@@ -214,6 +214,7 @@ export function SandboxesSettingsPage() {
     stopping.length,
     stopping.filter((row) => row.kind === 'ANDROID').length,
     stopping.filter((row) => row.kind === 'WINDOWS').length,
+    stopping.filter((row) => row.kind === 'MACOS').length,
   );
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
   const queued = activeRows.filter((row) => row.state === 'QUEUED').length;
@@ -553,7 +554,7 @@ function SandboxRow({
   const ran = runWhen(row, now);
   const res = historyResources(row);
   return (
-    <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
+    <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-kind={row.kind} data-sandbox-id={row.id}>
       <OsMark row={row} />
       <div className="settings-row-text">
         <div className="settings-row-title sandbox-account-name">{purpose ?? machineLabel(row)}</div>

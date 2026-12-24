@@ -676,6 +676,82 @@ func TestSandboxExecRefusals(t *testing.T) {
 	}
 }
 
+// exec waits for a sandbox that is starting, its checkout's copy included, and only then connects, once. A sandbox
+// that is queued, or that failed while it was waited for, is left to the server's refusal.
+func TestSandboxExecWaitsForAStartingSandbox(t *testing.T) {
+	t.Setenv("ORBIT_SESSION_ID", "")
+	poll := sandboxSeedPollEvery
+	sandboxSeedPollEvery = time.Millisecond
+	t.Cleanup(func() { sandboxSeedPollEvery = poll })
+	for _, tc := range []struct {
+		name   string
+		states []string // one per read; "" is a failed read, and the last one stays
+		code   int
+		waits  bool
+	}{
+		{"a create", []string{"RESOLVING", "PROVISIONING", "UNPACKING", "", "STARTING", "SEEDING", "RUNNING"}, 0, true},
+		{"a wake", []string{"WAKING", "RUNNING"}, 0, true},
+		{"already running", []string{"RUNNING"}, 0, false},
+		{"unreadable", []string{""}, 0, false},
+		{"queued", []string{"QUEUED"}, 255, false},
+		{"failed while waiting", []string{"UNPACKING", "FAILED"}, 255, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			reads, dials := 0, 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				last := tc.states[len(tc.states)-1]
+				if r.URL.Path == "/api/runner/sandboxes" {
+					state := tc.states[min(reads, len(tc.states)-1)]
+					reads++
+					if state == "" {
+						relayRefuse(w, http.StatusBadRequest, "", "no list")
+						return
+					}
+					fmt.Fprintf(w, `[{"id":"sbx-1","state":%q}]`, state)
+					return
+				}
+				if !strings.HasSuffix(r.URL.Path, "/exec") {
+					http.NotFound(w, r)
+					return
+				}
+				dials++
+				if reads < len(tc.states) {
+					t.Errorf("connected after %d reads of %v", reads, tc.states)
+				}
+				if tc.code != 0 {
+					relayRefuse(w, http.StatusConflict, "SANDBOX_NOT_RUNNING", "The sandbox is "+last+": only a running sandbox takes commands.")
+					return
+				}
+				c := relayAccept(t, w, r)
+				relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-1", "offset": 0})
+				relayControl(c, map[string]interface{}{"type": "exit", "code": 0})
+				_ = c.Close(websocket.StatusNormalClosure, "")
+			}))
+			t.Cleanup(srv.Close)
+			configureCLITestRunner(t, srv.URL)
+			var out, errb bytes.Buffer
+			err := runOrbitCLI([]string{"sandbox", "exec", "sbx-1", "--", "true"}, strings.NewReader(""), &out, &errb)
+			code := 0
+			var exit *cliExitError
+			if errors.As(err, &exit) {
+				code = exit.code
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.code || dials != 1 {
+				t.Errorf("exit %d after %d connections, want %d after 1 (stderr %q)", code, dials, tc.code, errb.String())
+			}
+			said := strings.Count(errb.String(), "the command runs once it has started")
+			if want := map[bool]int{true: 1}[tc.waits]; said != want {
+				t.Errorf("said %d times that it waits, want %d: %q", said, want, errb.String())
+			}
+		})
+	}
+}
+
 // fakeTerminal is a terminal of a fixed size.
 type fakeTerminal struct {
 	rows, cols int
@@ -823,8 +899,20 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 			t.Errorf("%v: %v", tc.args, err)
 			continue
 		}
-		if len(got) != 1 || got[0].method != tc.method || got[0].path != tc.path || got[0].body != tc.body {
-			t.Errorf("%v sent %+v, want %s %s %s", tc.args, got, tc.method, tc.path, tc.body)
+		want := []sent{{tc.method, tc.path, tc.body}}
+		if tc.args[0] == "wake" {
+			// A wake reads the sandbox's kind first, so a macOS or Windows sandbox is refused here.
+			want = append([]sent{{"GET", "/api/runner/sandboxes/page", ""}}, want...)
+		}
+		if len(got) != len(want) {
+			t.Errorf("%v sent %+v, want %+v", tc.args, got, want)
+			continue
+		}
+		for i := range want {
+			if got[i].method != want[i].method || got[i].path != want[i].path || got[i].body != want[i].body {
+				t.Errorf("%v sent %+v, want %+v", tc.args, got, want)
+				break
+			}
 		}
 	}
 	for _, args := range [][]string{{"wake"}, {"extend", "sbx-1", "--image", "x"}, {"create", "--purpose", "Try a seed", "--seed", "everything"}, {"list", "sbx-1"},
@@ -1240,5 +1328,84 @@ func TestSandboxCopyArgs(t *testing.T) {
 		if err := cmdSandboxCopyCLI(args, io.Discard); err == nil {
 			t.Errorf("%v: no refusal", args)
 		}
+	}
+}
+
+func TestSandboxExposeAndUnexposeCLI(t *testing.T) {
+	// Plan mode refuses expose and unexpose before anything is sent.
+	var reached bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		switch r.URL.Path {
+		case "/api/runner/sandboxes/sbx-1/expose":
+			_, _ = w.Write([]byte(`{"preview":{"id":"p1","sandboxId":"sbx-1","url":"https://p1.preview.invalid","port":3000,"visibility":"owner","state":"LIVE","publicUntil":null,"pendingPublicApproval":true}}`))
+		case "/api/runner/sandboxes/sbx-1/unexpose":
+			_, _ = w.Write([]byte(`{"sandboxId":"sbx-1","port":3000,"unexposed":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+	f := newGateFixture(t, "plan")
+	t.Setenv("ORBIT_SESSION_ID", "sess-1")
+	t.Setenv(envRunnerChild, "1")
+	t.Setenv(envSandbox, "on")
+	t.Setenv(envPreview, "on")
+	t.Setenv(envBgSocket, f.socket)
+	t.Setenv(envBgToken, "tok")
+
+	for _, args := range [][]string{{"sandbox", "expose", "sbx-1", "3000"}, {"sandbox", "unexpose", "sbx-1", "3000"}} {
+		err := runOrbitCLI(args, strings.NewReader(""), io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), planGateRefusalLead) {
+			t.Errorf("%v in Plan: got %v", args, err)
+		}
+	}
+	if reached {
+		t.Fatal("Plan mode sent a request to the server")
+	}
+
+	// Switch out of Plan mode and test flag parsing, pendingPublicApproval receipt, and unexpose.
+	f.setMode("default")
+	var out bytes.Buffer
+	if err := runOrbitCLI([]string{"sandbox", "expose", "sbx-1", "3000", "--name", "web", "--public", "--minutes", "60"}, strings.NewReader(""), &out, io.Discard); err != nil {
+		t.Fatalf("expose failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "pendingPublicApproval") || !strings.Contains(out.String(), "confirm a card") {
+		t.Errorf("expose human output = %q", out.String())
+	}
+
+	out.Reset()
+	if err := runOrbitCLI([]string{"sandbox", "expose", "--public", "sbx-1", "3000", "--json"}, strings.NewReader(""), &out, io.Discard); err != nil {
+		t.Fatalf("expose --json failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"pendingPublicApproval":true`) {
+		t.Errorf("expose --json output = %q", out.String())
+	}
+
+	out.Reset()
+	if err := runOrbitCLI([]string{"sandbox", "unexpose", "sbx-1", "3000", "--json"}, strings.NewReader(""), &out, io.Discard); err != nil {
+		t.Fatalf("unexpose --json failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"unexposed":true`) {
+		t.Errorf("unexpose --json output = %q", out.String())
+	}
+
+	// Invalid port or missing port fails locally.
+	for _, bad := range [][]string{
+		{"sandbox", "expose", "sbx-1"},
+		{"sandbox", "expose", "sbx-1", "80"},
+		{"sandbox", "unexpose", "sbx-1", "70000"},
+	} {
+		if err := runOrbitCLI(bad, strings.NewReader(""), io.Discard, io.Discard); err == nil {
+			t.Errorf("%v: expected error", bad)
+		}
+	}
+
+	// When ORBIT_PREVIEW is off in a session, CLI refuses before sending.
+	t.Setenv(envPreview, "off")
+	reached = false
+	if err := runOrbitCLI([]string{"sandbox", "expose", "sbx-1", "3000"}, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), previewsOffMessage) || reached {
+		t.Errorf("off preview CLI: err=%v reached=%v", err, reached)
 	}
 }

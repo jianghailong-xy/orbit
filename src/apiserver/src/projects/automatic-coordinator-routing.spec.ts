@@ -64,7 +64,7 @@ test('a delivery review is a kind the coordinator carries, with the doors any ca
   assert.deepEqual(
     openItemActions({
       kind: 'DELIVERY_REVIEW', assignee: 'COORDINATOR', taskId: 't', promotionId: null,
-      fuseEpisodeId: null, askable: true,
+      fuseEpisodeId: null,
     }),
     ['OPEN_COORDINATOR', 'OPEN_TASK_SESSION', 'RETRY', 'CANCEL_TASK'],
   );
@@ -72,11 +72,6 @@ test('a delivery review is a kind the coordinator carries, with the doors any ca
   assert.equal(
     ownerItemKind({ kind: 'DELIVERY_REVIEW', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT' }),
     null,
-  );
-  // Once it escalated it is the owner's, like every other exception that reached them.
-  assert.equal(
-    ownerItemKind({ kind: 'DELIVERY_REVIEW', assignee: 'OWNER', assigneeReason: 'ESCALATED' }),
-    'ESCALATED',
   );
 });
 
@@ -220,13 +215,14 @@ test('a classified landing failure reaches its coordinator as its own decision, 
     assert.ok(message.includes(want), `the failed-landing message does not say ${JSON.stringify(want)}`);
   }
   assert.ok(!message.includes('supersedesTaskId'), 'a DONE landing must not suggest a successor field');
-  // The landing is never the owner's question. What ask_owner is offered for (revision 13) is a
-  // trade-off only the owner can make while the coordinator handles it — and then the item stays
-  // the coordinator's; it is handed over only for what the owner has to do in person.
+  // The landing is never the owner's question. What ask_owner is offered for is a trade-off only
+  // the owner can make, or something only they can do in person, and the item stays the
+  // coordinator's either way (revision 48).
   assert.equal(message.split('ask_owner').length - 1, 1, 'ask_owner is offered once, for one thing');
-  assert.match(message, /a trade-off only the account owner can decide \(skipping or changing the merge check, for example\), ask with ask_owner/);
+  assert.match(message, /a trade-off only they can decide \(skipping or changing the merge check, for example\), or something only they can do \(their device, account or keys\) — ask with ask_owner/);
   assert.match(message, /the item stays with you/);
-  assert.match(message, /Only what the account owner must handle in person \(their device, account or keys\) is handed to them, with open_item_hand_over/);
+  assert.match(message, /or request_owner_action/);
+  assert.doesNotMatch(message, /open_item_hand_over/);
   assert.ok(!message.includes('If you cannot judge or handle it'), 'a failed landing is still handed over by default');
 });
 

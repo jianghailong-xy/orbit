@@ -1,4 +1,5 @@
 import { parseAndroidSection, type AndroidSection } from './android-sandbox-profile';
+import { parseMacosSection, type MacosSection } from './macos-sandbox-profile';
 import { parseWindowsSection, type WindowsSection } from './windows-sandbox-profile';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -211,6 +212,7 @@ export interface ManagedRunnerSandboxPreviewProfile {
 export interface ManagedRunnerSandboxProfile {
   android?: AndroidSection;
   windows?: WindowsSection;
+  macos?: MacosSection;
   /** The second context: the cluster's kubeconfig and context, API server, namespace and the identity of its manager. */
   context: {
     kubeconfig: string;
@@ -709,6 +711,7 @@ function sandboxOf(
   const sandbox: ManagedRunnerSandboxProfile = {
     ...(at('sandbox.android') === undefined ? {} : { android: parseAndroidSection(at('sandbox.android')) }),
     ...(at('sandbox.windows') === undefined ? {} : { windows: parseWindowsSection(at('sandbox.windows')) }),
+    ...(at('sandbox.macos') === undefined ? {} : { macos: parseMacosSection(at('sandbox.macos')) }),
     context: {
       kubeconfig,
       context: text('sandbox.context.context'),

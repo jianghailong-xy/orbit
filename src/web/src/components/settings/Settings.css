@@ -1642,6 +1642,10 @@
 .sandbox-account-failure {
   color: var(--error);
 }
+/* Why a macOS one failed is read whole: a person may have to unlock the Mac (docs/mocks/macos-sandbox). */
+.sandbox-trouble-row[data-sandbox-kind='MACOS'][data-sandbox-state='FAILED'] .sandbox-account-facts {
+  white-space: normal;
+}
 .sandbox-account-facts a {
   color: inherit;
   text-decoration: underline;

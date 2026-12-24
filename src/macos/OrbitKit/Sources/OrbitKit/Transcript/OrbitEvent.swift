@@ -219,8 +219,8 @@ public enum OrbitEvent {
                 let statusFact: String
                 var summaryParts = [image]
 
-                if live.state == "STOPPING" && (live.kind == "WINDOWS" || live.kind == "ANDROID") && live.stopReason == nil {
-                    // An Android or Windows reset: a stop with no reason, back to RUNNING with its time kept.
+                if live.state == "STOPPING" && (live.kind == "WINDOWS" || live.kind == "MACOS" || live.kind == "ANDROID") && live.stopReason == nil {
+                    // An Android, Windows or macOS reset: a stop with no reason, back to RUNNING with its time kept.
                     title = "Sandbox resetting"
                     statusFact = "Resetting"
                 } else if live.state == "STOPPING" {
@@ -235,7 +235,7 @@ public enum OrbitEvent {
                     tone = .error
                     if !failureReason.isEmpty { summaryParts.append(firstSentence(failureReason)) }
                     statusFact = failureReason.isEmpty ? "Failed" : "Failed: \(failureReason)"
-                } else if live.state == "PURGED" && live.kind == "WINDOWS" {
+                } else if live.state == "PURGED" && (live.kind == "WINDOWS" || live.kind == "MACOS") {
                     title = "Sandbox stopped"
                     summaryParts.append(stopWord ?? "files deleted")
                     statusFact = stopWord.map { "Stopped: \($0) · files deleted" } ?? "Stopped · files deleted"

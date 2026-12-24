@@ -22,13 +22,25 @@ import (
 // tool list. An explicit on turns them on, so a runner or server that predates the switch offers none. A call that
 // reaches a process with them off anyway is refused with sandboxesOffMessage.
 const envSandbox = "ORBIT_SANDBOX"
+const envPreview = "ORBIT_PREVIEW"
 
 // sandboxesOffMessage is what a sandbox call says on a server without sandboxes, from the switch or from the
 // server's own 404 (it answers the routes as a path it does not have while the switch is off).
 const sandboxesOffMessage = "This Orbit server has no sandboxes."
 
+// previewsOffMessage is what a preview call says on a server or runner without sandbox previews.
+const previewsOffMessage = "This Orbit server has no sandbox previews."
+
 // sandboxEnv renders the ORBIT_SANDBOX value the runner injects at spawn.
 func sandboxEnv(enabled bool) string {
+	if enabled {
+		return "on"
+	}
+	return "off"
+}
+
+// previewEnv renders the ORBIT_PREVIEW value the runner injects at spawn.
+func previewEnv(enabled bool) string {
 	if enabled {
 		return "on"
 	}
@@ -45,6 +57,16 @@ func sandboxToolsEnabledFromEnv() bool {
 	}
 }
 
+// previewToolsEnabledFromEnv reads ORBIT_PREVIEW: whether sandbox_expose / sandbox_unexpose are offered.
+func previewToolsEnabledFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(envPreview))) {
+	case "on", "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
 // sandboxCLIOffered says whether this process lists the sandbox operations: in a session, as the switch it was
 // spawned with says; outside one, always, since that is the owner's own shell (S17) and a server without sandboxes
 // answers so itself.
@@ -52,11 +74,21 @@ func sandboxCLIOffered() bool {
 	return strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")) == "" || sandboxToolsEnabledFromEnv()
 }
 
+// previewCLIOffered says whether this process lists `orbit sandbox expose` and `orbit sandbox unexpose`.
+func previewCLIOffered() bool {
+	return strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")) == "" || (sandboxToolsEnabledFromEnv() && previewToolsEnabledFromEnv())
+}
+
 // sandboxToolNames is the set callSandboxTool answers for, and what `orbit mcp` leaves out while the switch is off.
 var sandboxToolNames = map[string]bool{
 	"sandbox_create": true, "sandbox_wake": true, "sandbox_list": true,
 	"sandbox_mount": true, "sandbox_unmount": true,
+	"sandbox_expose": true, "sandbox_unexpose": true,
 	"sandbox_extend": true, "sandbox_stop": true, "sandbox_delete": true,
+}
+
+var sandboxPreviewToolNames = map[string]bool{
+	"sandbox_expose": true, "sandbox_unexpose": true,
 }
 
 // withoutSandboxTools is tools without the sandbox tools: what `orbit mcp` lists while sandboxes are off.
@@ -64,6 +96,18 @@ func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{
 	kept := make([]map[string]interface{}, 0, len(tools))
 	for _, tool := range tools {
 		if name, _ := tool["name"].(string); sandboxToolNames[name] {
+			continue
+		}
+		kept = append(kept, tool)
+	}
+	return kept
+}
+
+// withoutPreviewTools is tools without sandbox_expose and sandbox_unexpose: what `orbit mcp` lists while previews are off.
+func withoutPreviewTools(tools []map[string]interface{}) []map[string]interface{} {
+	kept := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		if name, _ := tool["name"].(string); sandboxPreviewToolNames[name] {
 			continue
 		}
 		kept = append(kept, tool)
@@ -104,6 +148,18 @@ const sandboxWindowsAdvice = "For Windows, create with kind windows (profile " +
 	"orbit sandbox cp ID:C:/work/out.txt ./out and orbit sandbox exec ID -w C:/work. seed checkout clones the checkout into C:\\work. " +
 	"orbit sandbox screenshot ID --out PATH captures the screen as a PNG, and orbit sandbox reset ID restores the clean machine, removing the checkout and installed programs. " +
 	"Windows takes no mount, wake or adb, and stopping it discards it."
+
+// sandboxMacosAdvice is how a macOS sandbox is used (docs/macos-sandbox-plan.md §1, W§8), in sandbox_create's
+// description and the guide's sandbox topic.
+const sandboxMacosAdvice = "For macOS, create with kind macos (profile " + macosProfile + ", the default and only one; its size is fixed). " +
+	"bg_run {sandbox} runs the command as bash -lc in /Users/orbit/work when it exists. macOS paths are POSIX absolute: " +
+	"orbit sandbox cp ID:/Users/orbit/work/out.txt ./out and orbit sandbox exec ID -w /Users/orbit/work. seed checkout clones the checkout into /Users/orbit/work. " +
+	"With no command, orbit sandbox exec ID opens an interactive login shell. " +
+	"orbit sandbox screenshot ID --out PATH captures the screen as a PNG, and orbit sandbox reset ID restores the clean machine, removing the checkout and installed programs. " +
+	"macOS takes no mount, wake or adb, and stopping it discards it."
+
+// sandboxMacosGuide is the same macOS facts, short enough for the sandbox guide topic's graded-answer budget.
+const sandboxMacosGuide = "macOS: kind macos, profile macos26-dev. bg_run {sandbox} runs bash -lc in /Users/orbit/work. exec with no command is a login shell. POSIX cp paths. No mount, wake or adb."
 
 // sandboxPurposeMax is the longest purpose the server keeps, in characters.
 const sandboxPurposeMax = 200
@@ -236,40 +292,51 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
 		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
 	}
-	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID", "WINDOWS"}}
+	previewObj := obj(map[string]interface{}{
+		"id":                    str,
+		"sandboxId":             str,
+		"url":                   str,
+		"port":                  integer("The exposed port in the sandbox (1024-65535)."),
+		"visibility":            map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
+		"state":                 map[string]interface{}{"type": "string", "enum": []string{"LIVE", "STARTING", "STOPPED", "REVOKED"}},
+		"publicUntil":           map[string]interface{}{"type": []string{"string", "null"}},
+		"pendingPublicApproval": map[string]interface{}{"type": "boolean", "description": "True when public access was requested and the owner must confirm a card before public access is turned on."},
+	}, "id", "sandboxId", "url", "port", "visibility", "state")
+	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID", "WINDOWS", "MACOS"}}
 	view["profile"] = map[string]any{"type": []string{"string", "null"}}
 	view["mount"] = map[string]any{"type": "object", "description": "The current mount or the last mount that ended unexpectedly: mountId, sessionId, mode, since, state, attached, unwatched, memory (budgetBytes and heldBytes), endedAt and endReason."}
+	view["previews"] = map[string]any{"type": "array", "description": "Exposed HTTPS preview routes for this sandbox (present when previews are enabled).", "items": previewObj}
 	sandboxOut := obj(view, "id", "state")
 	excludes := mountListProperty(mountfs.MaxExcludes, "Gitignore patterns to hide, without negation. Ignored files are otherwise visible.")
 	locals := mountListProperty(mountfs.MaxLocals, "Worktree-relative directories backed by the sandbox volume and kept per worktree. Their contents stay in the sandbox.")
 	return []map[string]interface{}{
 		{
 			"name": "sandbox_create",
-			"description": "Create an Android emulator for APK testing, a Windows 11 machine for Windows tests, native builds and desktop apps, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
+			"description": "Create an Android emulator for APK testing, a Windows 11 machine for Windows tests, native builds and desktop apps, a macOS machine for Swift builds, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
 				"disk, for a check that needs root, another OS or a service, untrusted code, or a heavy check. Returns at once with state RESOLVING and its id; this " +
-				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux and Windows, run commands with bg_run {sandbox: id}, which records " +
-				"the job you cite as evidence. " + sandboxWindowsAdvice + " purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
+				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux, Windows and macOS, run commands with bg_run {sandbox: id}, which records " +
+				"the job you cite as evidence. " + sandboxWindowsAdvice + " " + sandboxMacosAdvice + " purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
-				"its history, then the uncommitted changes and untracked files, at most 4 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
+				"its history, then the uncommitted changes and untracked files, at most 4 GiB) into /work once it runs (C:\\work on Windows, /Users/orbit/work on macOS). WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
 				"Stop it when you are done. " + sandboxQueueAdvice + " " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes. " + mountDescription,
 			"inputSchema": obj(map[string]interface{}{
-				"kind":    map[string]any{"type": "string", "enum": []string{"linux", "android", "windows"}, "default": "linux"},
-				"profile": map[string]any{"type": "string", "enum": []string{"api36-phone", "api36-tablet", windowsProfile}, "description": "Android: api36-phone (default) or api36-tablet. Windows: " + windowsProfile + ", the default and only profile. Not for Linux."},
+				"kind":    map[string]any{"type": "string", "enum": []string{"linux", "android", "windows", "macos"}, "default": "linux"},
+				"profile": map[string]any{"type": "string", "enum": []string{"api36-phone", "api36-tablet", windowsProfile, macosProfile}, "description": "Android: api36-phone (default) or api36-tablet. Windows: " + windowsProfile + ", the default and only profile. macOS: " + macosProfile + ", the default and only profile. Not for Linux."},
 				"mount":   mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "Linux only: the image to start from. Default orbit-sandbox."},
 				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
-				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, or C:\\work on Windows (read the warning above); none, the default, copies nothing. Not for Android."},
+				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, C:\\work on Windows, or /Users/orbit/work on macOS (read the warning above); none, the default, copies nothing. Not for Android."},
 			}, "purpose"),
 			"outputSchema": sandboxOut,
 		},
 		{
 			"name": "sandbox_wake",
 			"description": "Wake a stopped Linux sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
-				"Android and Windows sandboxes are discarded on stop and never wake: create a new one. " +
+				"Android, Windows and macOS sandboxes are discarded on stop and never wake: create a new one. " +
 				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
 				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
 				"The sandbox then runs for this session. " + sandboxQueueAdvice + " cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
@@ -328,12 +395,68 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"annotations": map[string]interface{}{"readOnlyHint": true},
 		},
 		{
-			"name": "sandbox_mount", "description": "Mount this session's worktree in a running Linux sandbox at /mnt/worktree; Android and Windows take no mount. Ask for readOnly to keep it read-only. Plan, Default and Don't Ask refuse writes while in that mode. " + mountDescription,
+			"name": "sandbox_mount", "description": "Mount this session's worktree in a running Linux sandbox at /mnt/worktree; Android, Windows and macOS take no mount. Ask for readOnly to keep it read-only. Plan, Default and Don't Ask refuse writes while in that mode. " + mountDescription,
 			"inputSchema": obj(map[string]any{"id": idProp, "readOnly": map[string]any{"type": "boolean"}, "exclude": excludes, "local": locals}, "id"),
 		},
 		{
 			"name": "sandbox_unmount", "description": "Unmount the worktree from this sandbox. Any session of the account or its owner may end the mount. It first waits up to 15 s for changes the sandbox still holds to reach the worktree, and its result names any that did not.",
 			"inputSchema": obj(map[string]any{"id": idProp}, "id"),
+		},
+		{
+			"name": "sandbox_expose",
+			"description": "Expose a port (1024-65535) of a Linux sandbox on a live HTTPS preview URL. " +
+				"Bind any address including 127.0.0.1, use a port 1024-65535 (7420 and 7421 are reserved by the sandbox supervisor), " +
+				"and verify the app is listening with `orbit sandbox exec <id> -- curl localhost:<port>` before or after exposing. " +
+				"Treat the returned URL as owner-only unless the owner approves public access: visibility defaults to \"owner\" (no card); " +
+				"requesting visibility \"public\" keeps the URL owner-only with pendingPublicApproval=true until the owner confirms a card. " +
+				"Refused in Plan and Don't Ask modes.",
+			"inputSchema": obj(map[string]interface{}{
+				"id": idProp,
+				"port": map[string]interface{}{
+					"type":        "integer",
+					"minimum":     1024,
+					"maximum":     65535,
+					"description": "Port in the sandbox to expose (1024-65535; 7420 and 7421 are reserved).",
+				},
+				"name": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional short label for this preview.",
+				},
+				"visibility": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"owner", "public"},
+					"default":     "owner",
+					"description": "\"owner\" (default): only the account owner can open it. \"public\": asks the owner to confirm a card; until confirmed, pendingPublicApproval is true and the URL stays owner-only.",
+				},
+				"publicMinutes": map[string]interface{}{
+					"type":        "integer",
+					"minimum":     1,
+					"maximum":     10080,
+					"default":     1440,
+					"description": "How many minutes a public preview stays public once approved (default 1440, max 10080).",
+				},
+			}, "id", "port"),
+			"outputSchema": obj(map[string]interface{}{"preview": previewObj}, "preview"),
+			"annotations":  map[string]interface{}{"readOnlyHint": false},
+		},
+		{
+			"name":        "sandbox_unexpose",
+			"description": "Close an exposed preview port on a sandbox and tear down its active connections. Refused in Plan and Don't Ask modes.",
+			"inputSchema": obj(map[string]interface{}{
+				"id": idProp,
+				"port": map[string]interface{}{
+					"type":        "integer",
+					"minimum":     1024,
+					"maximum":     65535,
+					"description": "Exposed port in the sandbox to unexpose (1024-65535).",
+				},
+			}, "id", "port"),
+			"outputSchema": obj(map[string]interface{}{
+				"sandboxId": str,
+				"port":      integer("The port that was unexposed."),
+				"unexposed": map[string]interface{}{"type": "boolean"},
+			}, "sandboxId", "port", "unexposed"),
+			"annotations": map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
 		},
 		{
 			"name":        "sandbox_extend",
@@ -346,7 +469,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		{
 			"name": "sandbox_stop",
-			"description": "Stopping Android discards its apps and data, and stopping Windows its files and installed programs. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
+			"description": "Stopping Android discards its apps and data, and stopping Windows or macOS its files and installed programs. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
 				"(30 days). sandbox_wake brings it back. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Stop a sandbox when you are done with it.",
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": sandboxOut,
@@ -370,6 +493,9 @@ func (s *mcpServer) callSandboxTool(name string, args map[string]interface{}) (m
 	if !s.sandboxOn {
 		return toolResult(sandboxesOffMessage, true), true
 	}
+	if sandboxPreviewToolNames[name] && !s.previewOn {
+		return toolResult(previewsOffMessage, true), true
+	}
 	if name == "sandbox_list" && summaryRequested(args) {
 		text, data, err := boundedSandboxList(s.t, s.sessionID, args)
 		if err != nil {
@@ -381,8 +507,53 @@ func (s *mcpServer) callSandboxTool(name string, args map[string]interface{}) (m
 	if err != nil {
 		return toolResult(err.Error(), true), true
 	}
-	text, _ := json.MarshalIndent(data, "", "  ")
-	return toolResultWithData(string(text), data, false), true
+	rawText, _ := json.MarshalIndent(data, "", "  ")
+	text := string(rawText)
+	if name == "sandbox_expose" && previewPendingPublicApproval(data) {
+		text += "\n\nThe owner must confirm a card in Orbit before public access is turned on; until then, the URL is owner-only."
+	}
+	return toolResultWithData(text, data, false), true
+}
+
+func previewPendingPublicApproval(data interface{}) bool {
+	top, _ := data.(map[string]interface{})
+	preview, _ := top["preview"].(map[string]interface{})
+	if preview == nil {
+		return false
+	}
+	pending, _ := preview["pendingPublicApproval"].(bool)
+	return pending
+}
+
+func parseSandboxIntArg(tool, key string, args map[string]interface{}, min, max int) (int, bool, error) {
+	raw, present := args[key]
+	if !present || raw == nil {
+		return 0, false, nil
+	}
+	var n int
+	switch v := raw.(type) {
+	case int:
+		n = v
+	case int64:
+		n = int(v)
+	case float64:
+		if v != float64(int(v)) {
+			return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d", tool, key, min, max)
+		}
+		n = int(v)
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d", tool, key, min, max)
+		}
+		n = parsed
+	default:
+		return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d", tool, key, min, max)
+	}
+	if n < min || n > max {
+		return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d (got %d)", tool, key, min, max, n)
+	}
+	return n, true, nil
 }
 
 // sandboxRequest is the route one tool calls: its method, path and JSON body.
@@ -421,8 +592,8 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 		kind := "linux"
 		if _, ok := args["kind"]; ok {
 			kind = getString(args, "kind")
-			if kind != "linux" && kind != "android" && kind != "windows" {
-				return "", "", nil, errors.New("kind must be linux, android or windows")
+			if kind != "linux" && kind != "android" && kind != "windows" && kind != "macos" {
+				return "", "", nil, errors.New("kind must be linux, android, windows or macos")
 			}
 			body["kind"] = strings.ToUpper(kind)
 		}
@@ -437,8 +608,12 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 				if profile != windowsProfile {
 					return "", "", nil, errors.New("The Windows profile is " + windowsProfile + ".")
 				}
+			case "macos":
+				if profile != macosProfile {
+					return "", "", nil, errors.New("The macOS profile is " + macosProfile + ".")
+				}
 			default:
-				return "", "", nil, errors.New("profile requires kind android (api36-phone or api36-tablet) or kind windows (" + windowsProfile + ")")
+				return "", "", nil, errors.New("profile requires kind android (api36-phone or api36-tablet), kind windows (" + windowsProfile + ") or kind macos (" + macosProfile + ")")
 			}
 		}
 		if kind == "android" {
@@ -461,6 +636,18 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 				}
 			}
 		}
+		if kind == "macos" {
+			for _, key := range []string{"mount", "mountExclude", "mountLocal"} {
+				if _, ok := args[key]; ok {
+					return "", "", nil, errors.New(sandboxMacosMountMessage)
+				}
+			}
+			for _, key := range []string{"image", "cpu"} {
+				if _, ok := args[key]; ok {
+					return "", "", nil, errors.New(sandboxMacosFixedMessage)
+				}
+			}
+		}
 		body["purpose"] = purpose
 		return "POST", base, body, nil
 	case "sandbox_wake":
@@ -476,6 +663,40 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 			return "", "", nil, errors.New("sandbox_extend needs minutes")
 		}
 		return "POST", base + "/" + url.PathEscape(id) + "/extend", pick("minutes"), nil
+	case "sandbox_expose":
+		port, present, err := parseSandboxIntArg(name, "port", args, 1024, 65535)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if !present {
+			return "", "", nil, errors.New("sandbox_expose needs port (1024-65535)")
+		}
+		body := map[string]interface{}{"port": port}
+		if previewName := strings.TrimSpace(getString(args, "name")); previewName != "" {
+			body["name"] = previewName
+		}
+		if visRaw, hasVis := args["visibility"]; hasVis && visRaw != nil {
+			vis := strings.TrimSpace(getString(args, "visibility"))
+			if vis != "owner" && vis != "public" {
+				return "", "", nil, fmt.Errorf("sandbox_expose: visibility must be owner or public (got %q)", vis)
+			}
+			body["visibility"] = vis
+		}
+		if mins, hasMins, err := parseSandboxIntArg(name, "publicMinutes", args, 1, 10080); err != nil {
+			return "", "", nil, err
+		} else if hasMins {
+			body["publicMinutes"] = mins
+		}
+		return "POST", base + "/" + url.PathEscape(id) + "/expose", body, nil
+	case "sandbox_unexpose":
+		port, present, err := parseSandboxIntArg(name, "port", args, 1024, 65535)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if !present {
+			return "", "", nil, errors.New("sandbox_unexpose needs port (1024-65535)")
+		}
+		return "POST", base + "/" + url.PathEscape(id) + "/unexpose", map[string]interface{}{"port": port}, nil
 	case "sandbox_stop":
 		return "POST", base + "/" + url.PathEscape(id) + "/stop", map[string]interface{}{}, nil
 	default:
@@ -527,6 +748,11 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 	if err != nil {
 		return nil, err
 	}
+	if name == "sandbox_wake" {
+		if _, err := sandboxKindCheck(t, sessionID, strings.TrimSpace(getString(args, "id")), "wake"); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+	}
 	config := map[string]any{}
 	if name == "sandbox_create" || name == "sandbox_wake" {
 		for from, to := range map[string]string{"mount": "mount", "mountExclude": "exclude", "mountLocal": "local"} {
@@ -537,13 +763,6 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 		if len(config) > 0 {
 			if sessionID == "" {
 				return nil, errors.New("Mount options require a session with its own worktree.")
-			}
-			if name == "sandbox_wake" && mountfs.Supported() == nil {
-				// The mount check reads this session's checkout: a Windows sandbox, which never wakes, says so first. A
-				// machine that serves no mount refuses it in the check, with no server call.
-				if _, err := sandboxKindCheck(t, sessionID, getString(args, "id"), "wake"); err != nil {
-					return nil, fmt.Errorf("%s: %w", name, err)
-				}
 			}
 			if _, err := mountSocketCall(mountCheckOp, config); err != nil {
 				return nil, err
@@ -888,13 +1107,16 @@ func sandboxSummaryRow(row map[string]any) map[string]any {
 		"id", "state", "purpose", "imageRef", "cpuMillis", "memoryMiB", "diskGiB",
 		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "purgedAt", "diskUsedBytes",
 		"failure", "seedFailure", "queuePosition", "queuedAt", "message",
-		"mount", "mountNote", "createdAt",
+		"mount", "mountNote", "previews", "createdAt",
 	} {
 		v, ok := row[key]
 		if !ok || v == nil {
 			continue
 		}
 		if s, isStr := v.(string); isStr && s == "" {
+			continue
+		}
+		if arr, isArr := v.([]any); isArr && len(arr) == 0 {
 			continue
 		}
 		out[key] = v

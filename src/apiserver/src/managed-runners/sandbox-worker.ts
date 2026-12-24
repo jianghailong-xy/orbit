@@ -6,6 +6,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import type { SandboxKubeClient } from './kube-client';
+import { MacHosts } from './mac-sandbox-hosts';
 import { sandboxKubeClientFromProfile } from './kube-http-client';
 import type { ManagedRunnerPreviewGate } from './managed-runner-preview-gate';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
@@ -186,8 +187,9 @@ export function createSandboxRuntime(deps: {
   }
   try {
     const kube = (deps.kubeClient ?? sandboxKubeClientFromProfile)(profile);
-    const readiness = enabled ? new SandboxReadiness(deps.prisma, kube, profile.sandbox, profile.environmentId, { windowsCanaryPod: buildWindowsCanaryPod }) : null;
-    const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, deps.images ?? new RegistryImageResolver(), { enabled, previewsEnabled: deps.previewGate?.enabled ?? false, ...(readiness ? { readiness } : {}) });
+    const macs = new MacHosts(profile.sandbox.macos);
+    const readiness = enabled ? new SandboxReadiness(deps.prisma, kube, profile.sandbox, profile.environmentId, { windowsCanaryPod: buildWindowsCanaryPod, macs }) : null;
+    const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, deps.images ?? new RegistryImageResolver(), { enabled, macs, previewsEnabled: deps.previewGate?.enabled ?? false, ...(readiness ? { readiness } : {}) });
     const sweep = new SandboxSweep(deps.prisma, kube, lifecycle, readiness, { notifier: deps.notifier });
     log.log(enabled
       ? `sandboxes are on in ${profile.environmentId} (namespace ${profile.sandbox.context.namespace})`

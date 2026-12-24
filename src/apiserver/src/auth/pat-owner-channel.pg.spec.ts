@@ -445,11 +445,6 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     {
-      route: 'POST /projects/:id/open-items/:itemId/return-to-coordinator',
-      path: `/projects/${anyProject}/open-items/${nobody()}/return-to-coordinator`,
-      login: 404,
-    },
-    {
       route: 'POST /projects/:id/open-items/:itemId/resolve',
       path: `/projects/${anyProject}/open-items/${nobody()}/resolve`,
       body: { note: 'handled' },

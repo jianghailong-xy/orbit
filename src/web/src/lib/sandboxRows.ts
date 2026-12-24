@@ -110,32 +110,35 @@ export const SANDBOX_OS: Partial<Record<string, { name: string; use: string }>> 
   LINUX: { name: 'Linux', use: 'Any container image' },
   WINDOWS: { name: 'Windows', use: 'Installers and apps' },
   ANDROID: { name: 'Android', use: 'Phone or tablet' },
+  MACOS: { name: 'macOS', use: 'Swift builds and tests' },
 };
 
-/** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken. */
-export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS';
+/** Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken. */
+export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS' || row.kind === 'MACOS';
 
 /** The operating system a sandbox runs. A payload from before kinds is Linux; null for a kind this build does not know. */
 export function osName(row: Pick<SandboxView, 'kind'>): string | null {
   return SANDBOX_OS[row.kind ?? 'LINUX']?.name ?? null;
 }
 
-/** What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image. */
+/** What a sandbox runs, after its system's name: an Android, Windows or macOS machine's profile, else its image. */
 export function machineDetail(row: SandboxView): string | null {
   return isEphemeral(row) ? row.profile || null : imageName(row);
 }
 
-/** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone". */
+/** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev". */
 export function machineLabel(row: SandboxView): string {
   return [osName(row), machineDetail(row)].filter(Boolean).join(' · ');
 }
 
 export const ANDROID_STOP_COPY = 'The Android device and its data are discarded. It cannot be woken.';
 export const WINDOWS_STOP_COPY = 'Stopping this Windows sandbox deletes its files and installed programs.';
+export const MACOS_STOP_COPY = 'Stopping this macOS sandbox deletes its files and installed programs.';
 
 /** What stopping a sandbox does, in its confirmation; null for Linux, whose copy depends on the surface. */
 export function ephemeralStopCopy(row: SandboxView): string | null {
   if (row.kind === 'WINDOWS') return WINDOWS_STOP_COPY;
+  if (row.kind === 'MACOS') return MACOS_STOP_COPY;
   return row.kind === 'ANDROID' ? ANDROID_STOP_COPY : null;
 }
 
@@ -143,10 +146,10 @@ export function stateLine(row: SandboxView): string {
   if (row.kind === 'ANDROID' && row.state === 'PURGED') {
     return row.stopReason ? `Stopped: ${STOP_WORDS[row.stopReason]} · Device discarded` : 'Device discarded';
   }
-  if (row.kind === 'WINDOWS' && row.state === 'PURGED') {
+  if ((row.kind === 'WINDOWS' || row.kind === 'MACOS') && row.state === 'PURGED') {
     return row.stopReason ? `Stopped: ${STOP_WORDS[row.stopReason]} · Files deleted` : 'Stopped · Files deleted';
   }
-  // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its TTL kept
+  // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its TTL kept
   // (docs/windows-sandbox-design.md §D2).
   if (isEphemeral(row) && row.state === 'STOPPING' && !row.stopReason) return 'Resetting';
   const word = STATE_WORDS[row.state];
@@ -210,7 +213,7 @@ export function runWhen(row: SandboxView, now: number): { label: string; value: 
 }
 
 /** What a sandbox holds, on its History row's strip: the cores and memory it asked for, and its disk ("5.8 / 40 GB"
- *  with a meter once measured, its size alone before that or once deleted); no disk for Android and Windows. */
+ *  with a meter once measured, its size alone before that or once deleted); no disk for Android, Windows and macOS. */
 export function historyResources(row: SandboxView): { cpu: string; memory: string; disk: SandboxResourceStrip['disk'] | null } {
   const strip = sandboxResourceStrip(row);
   if (isEphemeral(row)) return { cpu: strip.cpu, memory: strip.memory, disk: null };
@@ -345,14 +348,15 @@ export function stoppedByTurningOff<T extends Pick<SandboxView, 'state'>>(rows: 
 }
 
 /** The question the switch asks before it turns sandboxes off: how many will stop, and what is kept. */
-export function turnOffQuestion(running: number, android = 0, windows = 0): { title: string; description: string } {
-  const discarded = android + windows;
+export function turnOffQuestion(running: number, android = 0, windows = 0, macos = 0): { title: string; description: string } {
+  const discarded = android + windows + macos;
+  const machines = [windows > 0 && 'Windows', macos > 0 && 'macOS'].filter(Boolean).join(' and ');
   const stops =
     discarded > 0
       ? [
           `${running === 1 ? '1 sandbox' : `${running} sandboxes`} will stop.`,
           android > 0 && 'Android devices are discarded.',
-          windows > 0 && 'Windows sandboxes are discarded with their files and installed programs.',
+          machines && `${machines} sandboxes are discarded with their files and installed programs.`,
           running > discarded && 'Linux disks are kept for 30 days.',
         ].filter(Boolean).join(' ')
       : running === 0
@@ -376,10 +380,15 @@ export function groupRank(row: Pick<SandboxView, 'state'>): number {
   return 0;
 }
 
+/** Why a sandbox failed, without the state it failed in, nor a macOS one's reason code after it; null when nothing was kept. */
+export function failureReason(row: SandboxView): string | null {
+  return (row.failure ?? row.seedFailure ?? '').replace(row.kind === 'MACOS' ? /^(?:[A-Z_]+: )+/ : /^[A-Z_]+: /, '').trim().replace(/\.$/, '') || null;
+}
+
 /** A failed sandbox's own line: "Failed: <its failure, without the state it failed in>". */
 export function failureLine(row: SandboxView): string {
-  const why = (row.failure ?? row.seedFailure ?? '').replace(/^[A-Z_]+: /, '').trim();
-  return why ? `Failed: ${why.replace(/\.$/, '')}` : 'Failed';
+  const why = failureReason(row);
+  return why ? `Failed: ${why}` : 'Failed';
 }
 
 /** A sandbox's name on the bill: its purpose, or, for one made before create asked for a purpose, its image and the

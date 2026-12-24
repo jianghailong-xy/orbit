@@ -583,14 +583,21 @@ async function makeDue(stack: Stack, itemId: string): Promise<void> {
   );
 }
 
-async function escalate(stack: Stack, itemId: string): Promise<void> {
-  const target = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } });
-  const { coordinatorSessionId } = await stack.db.project.findUniqueOrThrow({
-    where: { id: target.projectId }, select: { coordinatorSessionId: true },
+/** The item as the retired `open_item_hand_over` left it: with the owner. */
+async function handedOver(stack: Stack, w: World, itemId: string): Promise<void> {
+  await stack.db.projectOpenItem.update({
+    where: { id: itemId },
+    data: {
+      assignee: 'OWNER', assigneeReason: 'HANDED_OVER', assignedAt: new Date(), escalateAt: null,
+      handoverNote: 'Handed to owner in coordinator-handling spec', handedOverAt: new Date(),
+      handedOverBySessionId: w.coordinatorSessionId,
+    },
   });
-  await stack.openItems.handOver(target.ownerId, target.projectId, itemId, {
-    note: 'Handed to owner in coordinator-handling spec',
-  }, { kind: 'SESSION', sessionId: coordinatorSessionId! });
+}
+
+/** What the tick took back from this world's owner. */
+async function reclaimed(stack: Stack, w: World): Promise<string[]> {
+  return (await stack.escalation.reclaimOwnerHeld()).filter((row) => row.projectId === w.projectId).map((row) => row.itemId);
 }
 
 /** Name the world's conversation as the project's coordinator: one opened after the fact. */
@@ -934,7 +941,7 @@ test('a task rerun queued or running is progress: it has no deadline, then its l
       const retried = await retryTask(stack, w, red.taskId);
       await makeDue(stack, red.itemId);
 
-      assert.deepEqual(await stack.escalation.sweep(), [], 'a queued rerun has no escalation deadline');
+      assert.deepEqual(await reclaimed(stack, w), [], 'a queued rerun has no escalation deadline');
       let held = await item(stack.db, red.itemId);
       assertStillOpen(held, 'the item whose rerun is queued');
       assert.equal(held.assignee, 'COORDINATOR');
@@ -947,7 +954,7 @@ test('a task rerun queued or running is progress: it has no deadline, then its l
       assert.equal(again.code, 'INTEGRATION_RETRY_IN_FLIGHT');
 
       const rerun = await onlyClaim(stack, w, 'LAND_TASK');
-      assert.deepEqual(await stack.escalation.sweep(), [], 'a running rerun has no escalation deadline either');
+      assert.deepEqual(await reclaimed(stack, w), [], 'a running rerun has no escalation deadline either');
       read = await stack.openItems.list(w.ownerId, w.projectId);
       assert.equal(read.withCoordinator.find((row) => row.itemId === red.itemId)?.handling?.state, 'RUNNING');
       assert.equal(read.withCoordinator.find((row) => row.itemId === red.itemId)?.escalateAt, null);
@@ -973,13 +980,13 @@ test('a promotion re-check queued or running is progress: it cannot escalate bef
       const blocked = await blockedCandidate(stack, w);
       const retried = await retryCandidate(stack, w, blocked.promotionId);
       await makeDue(stack, blocked.itemId);
-      assert.deepEqual(await stack.escalation.sweep(), [], 'a queued re-check has no deadline');
+      assert.deepEqual(await reclaimed(stack, w), [], 'a queued re-check has no deadline');
       let read = await stack.openItems.list(w.ownerId, w.projectId);
       const queued = read.withCoordinator.find((row) => row.itemId === blocked.itemId);
       assert.equal(queued?.handling?.state, 'QUEUED');
       assert.equal(queued?.escalateAt, null);
       const recheck = await onlyClaim(stack, w, 'CHECK_PROMOTION');
-      assert.deepEqual(await stack.escalation.sweep(), [], 'a running re-check has no deadline either');
+      assert.deepEqual(await reclaimed(stack, w), [], 'a running re-check has no deadline either');
       await report(stack, w, recheck, cleanCheck(LINE_FIRST));
       const handled = await item(stack.db, blocked.itemId);
       assert.equal(handled.state, 'RESOLVED');
@@ -997,9 +1004,9 @@ test('a promotion re-check queued or running is progress: it cannot escalate bef
       const again = await blockedCandidate(stack, v);
       const secondRetry = await retryCandidate(stack, v, again.promotionId);
       await makeDue(stack, again.itemId);
-      assert.deepEqual(await stack.escalation.sweep(), [], 'the queued failing re-check is still progress');
+      assert.deepEqual(await reclaimed(stack, v), [], 'the queued failing re-check is still progress');
       const red = await onlyClaim(stack, v, 'CHECK_PROMOTION');
-      assert.deepEqual(await stack.escalation.sweep(), [], 'the running failing re-check is still progress');
+      assert.deepEqual(await reclaimed(stack, v), [], 'the running failing re-check is still progress');
       const failed = await report(stack, v, red, redCheck(LINE_FIRST));
       const [first, second] = await itemsWhere(stack.db, { promotionId: again.promotionId });
       assert.equal(first!.state, 'SUPERSEDED');
@@ -1010,35 +1017,6 @@ test('a promotion re-check queued or running is progress: it cannot escalate bef
       assertStillOpen(await item(stack.db, second!.id), 'the new failure');
       assert.equal(second!.assignee, 'COORDINATOR');
       assert.equal(second!.assigneeReason, 'DEFAULT');
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('escalated before anything was done: the owner\'s item refuses the coordinator\'s re-check and its close — until the owner hands it back',
-  { skip, timeout: 240_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'promo-owner');
-      const blocked = await blockedCandidate(stack, w);
-      await escalate(stack, blocked.itemId);
-      const recheck = await denied(() => retryCandidate(stack, w, blocked.promotionId));
-      assert.equal(recheck.status, 409);
-      assert.equal(recheck.code, 'INTEGRATION_RETRY_OWNER_ITEM');
-      const close = await denied(() => stack.openItems.resolveOpenItem(w.ownerId, w.projectId, blocked.itemId,
-        { note: 'the baseline is fixed' }, { kind: 'SESSION', sessionId: w.coordinatorSessionId }));
-      assert.equal(close.code, 'OPEN_ITEM_NOT_COORDINATOR_ITEM');
-      assert.equal((await stack.db.projectPromotion.findUniqueOrThrow({
-        where: { id: blocked.promotionId }, select: { state: true },
-      })).state, 'BLOCKED', 'nothing moved');
-      assert.equal(await stack.db.projectIntegrationJob.count({
-        where: { promotionId: blocked.promotionId, kind: 'CHECK_PROMOTION' },
-      }), 1, 'no check was queued');
-      assertStillOpen(await item(stack.db, blocked.itemId), 'the owner\'s item');
-
-      await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId);
-      const retried = await retryCandidate(stack, w, blocked.promotionId);
-      assert.deepEqual(retried.handlingItemIds, [blocked.itemId], 'handed back, the decision came with it');
     } finally {
       await stack.db.$disconnect();
     }
@@ -1142,97 +1120,47 @@ test('the door\'s edges: only the coordinator, with a reason, one check at a tim
     }
   });
 
-// ── the owner asking the coordinator again about a merge into main ────────────────────────────
+// ── a merge into main the owner was handed before ────────────────────────────
 
-test('escalated merge into main: the owner\'s card offers "Ask the coordinator again"; pressed, the coordinator\'s re-check is accepted as it was before the clock ran out, and Automatic merges as it would have',
+test('a blocked merge handed to the owner before goes back to the coordinator on the tick, which is told again and re-checks it',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'promo-ask-again');
+      const w = await world(stack, 'promo-returned');
       const blocked = await blockedCandidate(stack, w);
-      await escalate(stack, blocked.itemId);
+      await handedOver(stack, w, blocked.itemId);
 
-      // The owner's card: the way back to the coordinator, beside the merge card the row leads to.
-      let read = await stack.openItems.list(w.ownerId, w.projectId);
-      const owners = read.needsYou.find((row) => row.itemId === blocked.itemId);
-      assert.ok(owners, 'the escalated item is in the owner\'s group');
-      assert.equal(owners!.kind, 'INTEGRATION_CHECK_FAILED');
-      assert.equal(owners!.promotionId, blocked.promotionId);
-      assert.equal(owners!.taskId, null, 'about the candidate, and about no task');
-      assert.equal(owners!.assigneeReason, 'HANDED_OVER');
-      assert.deepEqual(owners!.actions, ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW', 'OPEN_LANDING']);
-      const before = await denied(() => retryCandidate(stack, w, blocked.promotionId));
-      assert.equal(before.code, 'INTEGRATION_RETRY_OWNER_ITEM', 'until the press, the re-check is the owner\'s');
-
-      // The press: the item is the coordinator's again, and it is told afresh how to answer it.
-      const returned = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId);
-      assert.equal(returned.assignee, 'COORDINATOR');
-      const handed = await item(stack.db, blocked.itemId);
-      assertStillOpen(handed, 'the item handed back');
-      assert.equal(handed.assignee, 'COORDINATOR');
-      assert.equal(handed.assigneeReason, 'DEFAULT');
-      assert.equal(handed.escalatedAt, null);
-      // A turn of its own, keyed by the new assignment (`assigned_at` moves with `waiting_since`), not
-      // the one the item was first delivered in.
+      assert.deepEqual(await reclaimed(stack, w), [blocked.itemId]);
+      const back = await item(stack.db, blocked.itemId);
+      assertStillOpen(back, 'the item given back');
+      assert.equal(back.assignee, 'COORDINATOR');
+      assert.equal(back.assigneeReason, 'DEFAULT');
+      // A turn of its own, keyed by the new assignment, not the one the item was first delivered in.
+      await stack.openItems.deliverOwed(w.projectId);
       const told = await toldAbout(stack.db, w.coordinatorSessionId, blocked.itemId);
-      assert.equal(told.length, 2, 'delivered when it opened, and again when the owner handed it back');
-      const fresh = await stack.db.conversationTurn.findMany({
-        where: {
-          sessionId: w.coordinatorSessionId,
-          clientTurnId: `open-item:v1:${blocked.itemId}:${returned.waitingSince.getTime()}`,
-        },
-        select: { content: true },
-      });
-      assert.equal(fresh.length, 1, 'the hand-back is a fresh turn on the coordinator');
-      assert.match(fresh[0]!.content ?? '', /integration_retry/);
-      assert.match(fresh[0]!.content ?? '', new RegExp(`promotionId: ${uuidToBase62(blocked.promotionId)}`));
+      assert.equal(told.length, 2, 'delivered when it opened, and again when it came back');
+      assert.match(told[1]!, /integration_retry/);
+      assert.match(told[1]!, new RegExp(`promotionId: ${uuidToBase62(blocked.promotionId)}`));
       await receiveOpenItem(stack.db, blocked.itemId);
-      read = await stack.openItems.list(w.ownerId, w.projectId);
+      const read = await stack.openItems.list(w.ownerId, w.projectId);
       assert.equal(read.needsYou.some((row) => row.itemId === blocked.itemId), false);
       assert.deepEqual(read.withCoordinator.find((row) => row.itemId === blocked.itemId)?.actions,
-        ['RETRY', 'REVIEW', 'OPEN_LANDING'],
-        'the coordinator\'s own item is not asked again');
+        ['RETRY', 'REVIEW', 'OPEN_LANDING']);
 
-      // The coordinator's re-check door takes it, on the authority it had before the item escalated.
       const retried = await retryCandidate(stack, w, blocked.promotionId);
-      assert.equal(retried.retryOfJobId, blocked.checkJobId);
-      assert.deepEqual(retried.handlingItemIds, [blocked.itemId], 'handed back, the decision came with it');
-      const recheck = await onlyClaim(stack, w, 'CHECK_PROMOTION');
-      assert.equal(recheck.jobId, retried.jobId);
-      const checked = await report(stack, w, recheck, cleanCheck(LINE_FIRST));
-      assert.equal(checked.accepted, true);
-      const row = await item(stack.db, blocked.itemId);
-      assert.equal(row.resolution, 'HANDLED');
-      assert.equal(row.resolvedBy, 'COORDINATOR');
-      assert.equal(row.resolvedBySessionId, w.coordinatorSessionId);
-      assert.equal(row.resolvedByJobId, retried.jobId);
-      // Automatic's own rule over a clean check (M-T11), exactly as if the clock had never run out.
-      assert.equal(checked.openItemId, null, 'no owner card is opened');
-      assert.deepEqual(await stack.db.projectPromotion.findUniqueOrThrow({
-        where: { id: blocked.promotionId },
-        select: { state: true, confirmedAutomatically: true, confirmedByUserId: true },
-      }), { state: 'CONFIRMED', confirmedAutomatically: true, confirmedByUserId: null });
+      assert.deepEqual(retried.handlingItemIds, [blocked.itemId]);
     } finally {
       await stack.db.$disconnect();
     }
   });
 
-test('asked again, the coordinator re-checks the blocked merge, and the merge card that follows keeps "Review" alone and stays the owner\'s to merge',
+test('the coordinator re-checks the blocked merge, and the merge card that follows keeps "Review" alone and stays the owner\'s to merge',
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
-      // Handed over to the owner by the coordinator, and checked by a runner whose clean result is
-      // the owner's card to merge.
+      // Checked by a runner whose clean result is the owner's card to merge.
       const w = await world(stack, 'promo-ask-owner', { capabilities: OLDER });
       const blocked = await blockedCandidate(stack, w);
-      await escalate(stack, blocked.itemId);
-      let read = await stack.openItems.list(w.ownerId, w.projectId);
-      const born = read.needsYou.find((row) => row.itemId === blocked.itemId);
-      assert.equal(born?.assigneeReason, 'HANDED_OVER', 'handed over to the owner');
-      assert.deepEqual(born?.actions, ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW', 'OPEN_LANDING'],
-        'a coordinator conversation exists, so the press is offered');
-
-      await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId);
       const retried = await retryCandidate(stack, w, blocked.promotionId);
       assert.deepEqual(retried.handlingItemIds, [blocked.itemId]);
       const recheck = await onlyClaim(stack, w, 'CHECK_PROMOTION');
@@ -1247,14 +1175,12 @@ test('asked again, the coordinator re-checks the blocked merge, and the merge ca
       assert.equal(checked.openItemId, candidate.openItemId);
 
       // The merge card: the owner's, with the conversation there to ask, and still only "Review".
-      read = await stack.openItems.list(w.ownerId, w.projectId);
+      const read = await stack.openItems.list(w.ownerId, w.projectId);
       const approval = read.needsYou.find((row) => row.itemId === candidate.openItemId);
       assert.equal(approval?.kind, 'PROMOTION_APPROVAL');
       assert.equal(approval?.assignee, 'OWNER');
-      assert.deepEqual(approval?.actions, ['REVIEW'], 'a merge card is decided on its own card, never asked again');
-      const handBack = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, candidate.openItemId!)
-        .then(() => null, (error: unknown) => error);
-      assert.ok(handBack, 'pressed anyway, the merge card is not handed to the coordinator');
+      assert.deepEqual(approval?.actions, ['REVIEW'], 'a merge card is decided on its own card');
+      assert.deepEqual(await reclaimed(stack, w), [], 'the merge card is not the coordinator\'s to take');
       assert.deepEqual(await stack.db.projectOpenItem.findUniqueOrThrow({
         where: { id: candidate.openItemId! }, select: { state: true, assignee: true },
       }), { state: 'OPEN', assignee: 'OWNER' });
@@ -1276,29 +1202,6 @@ test('asked again, the coordinator re-checks the blocked merge, and the merge ca
         where: { id: blocked.promotionId },
         select: { state: true, confirmedAutomatically: true, confirmedByUserId: true },
       }), { state: 'CONFIRMED', confirmedAutomatically: false, confirmedByUserId: w.ownerId });
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('no conversation left to ask: an escalated merge-into-main item offers "Review" alone, and the press is refused',
-  { skip, timeout: 240_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'promo-ask-nobody');
-      const blocked = await blockedCandidate(stack, w);
-      await escalate(stack, blocked.itemId);
-      await stack.db.session.update({
-        where: { id: w.coordinatorSessionId },
-        data: { completedAt: new Date() },
-      });
-      const read = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.deepEqual(read.needsYou.find((row) => row.itemId === blocked.itemId)?.actions,
-        ['RETRY', 'REVIEW', 'OPEN_LANDING']);
-      const pressed = await denied(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, blocked.itemId));
-      assert.equal(pressed.status, 409);
-      assert.equal(pressed.code, 'OPEN_ITEM_NO_COORDINATOR');
-      assert.equal((await item(stack.db, blocked.itemId)).assignee, 'OWNER', 'nothing moved');
     } finally {
       await stack.db.$disconnect();
     }

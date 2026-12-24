@@ -40,8 +40,8 @@ import {
   OPEN_ITEM_CONDITION_STANDS,
   OPEN_ITEM_HAS_ITS_OWN_DOOR,
   OPEN_ITEM_NOT_OPEN,
-  OPEN_ITEM_NOT_RETURNABLE,
   OPEN_ITEM_OWNER_ONLY,
+  OPEN_ITEM_STAYS_WITH_COORDINATOR,
   ProjectOpenItemService,
 } from './project-open-item.service';
 
@@ -65,7 +65,7 @@ import {
  *      declared codeless → CODELESS through the task doors (`resolveByFact`), and the backstop writes
  *      the same ending as the edge when the edge was missed, LANDED included;
  *  (5) §10.7 §4.7: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR) for the coordinator
- *      and the owner, and `open_item_hand_over` gives it to the owner;
+ *      and the owner;
  *  (6) §10.7 §10.8: `LANDED_WITHOUT_CONFIRMATION` is the owner's from birth, never delivered to the
  *      coordinator, closed only by the owner's Accept (RESOLVED / ACCEPTED, USER) — not by a request
  *      from a session, not by `open_item_resolve`, not sent back to the coordinator — and by
@@ -472,7 +472,7 @@ test('(1) §10.7: LANDING_UNOBSERVED opens for an Automatic project\'s live coor
       assert.equal(turns.length, 1, 'the coordinator was not handed the item');
       const message = turns[0]!;
       assert.match(message, /^From Orbit · exception item: Not on main yet: pushed-a-rebase/);
-      for (const door of ['merge_receipt', 'task_reopen', 'open_item_hand_over']) {
+      for (const door of ['merge_receipt', 'task_reopen', 'ask_owner']) {
         assert.match(message, new RegExp(`\\b${door}\\b`), `the message does not name ${door}`);
       }
       assert.doesNotMatch(message, /\bopen_item_resolve\b/, 'the message offers the hand-close the item refuses');
@@ -715,9 +715,9 @@ test('(4) §10.7: cancelled → TASK_CLOSED, replaced → SUCCESSOR_FILED, task_
     }
   });
 
-// ═══ (5) open_item_resolve refuses it; the hand-over takes it ════════════════════════════════════
+// ═══ (5) open_item_resolve refuses it, and so does the hand-over ════════════════════════════════════
 
-test('(5) §10.7 §4.7: open_item_resolve refuses LANDING_UNOBSERVED (OPEN_ITEM_HAS_ITS_OWN_DOOR) and open_item_hand_over gives it to the owner',
+test('(5) §10.7 §4.7: open_item_resolve refuses LANDING_UNOBSERVED (OPEN_ITEM_HAS_ITS_OWN_DOOR) and it is not handed to the owner',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -738,17 +738,13 @@ test('(5) §10.7 §4.7: open_item_resolve refuses LANDING_UNOBSERVED (OPEN_ITEM_
       assert.equal(byOwner.code, OPEN_ITEM_HAS_ITS_OWN_DOOR);
       assert.equal((await item(stack.db, opened.itemId)).state, 'OPEN');
 
-      const handed = await stack.openItems.handOver(
-        w.ownerId, w.projectId, opened.itemId, { note: 'the owner has to push from their machine' },
-        { kind: 'SESSION', sessionId: w.coordinatorSessionId });
-      assert.equal(handed.assignee, 'OWNER');
-      assert.equal(handed.assigneeReason, 'HANDED_OVER');
+      const handed = await refusal(() => stack.openItems.refuseHandOver(w.ownerId, w.projectId, opened.itemId));
+      assert.equal(handed.status, 409);
+      assert.equal(handed.code, OPEN_ITEM_STAYS_WITH_COORDINATOR);
       const row = await item(stack.db, opened.itemId);
       assert.equal(row.state, 'OPEN');
-      assert.equal(row.assignee, 'OWNER');
-      assert.equal(row.escalateAt, null);
-      assert.equal(ownerItemKind(row), 'ESCALATED');
-      assert.deepEqual(stack.pushed, [opened.itemId], 'the owner was not told it is theirs now');
+      assert.equal(row.assignee, 'COORDINATOR');
+      assert.deepEqual(stack.pushed, [], 'the owner was told of an item that is the coordinator\'s');
     } finally {
       await stack.db.$disconnect();
     }
@@ -822,8 +818,6 @@ test('(6) §10.7 §10.8: LANDED_WITHOUT_CONFIRMATION is the owner\'s from birth,
       const resolved = await refusal(() => stack.openItems.resolveOpenItem(
         w.ownerId, w.projectId, opened.itemId, { note: 'fine' }, { kind: 'OWNER' }));
       assert.equal(resolved.code, OPEN_ITEM_HAS_ITS_OWN_DOOR);
-      const returned = await refusal(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, opened.itemId));
-      assert.equal(returned.code, OPEN_ITEM_NOT_RETURNABLE);
 
       // Only the owner presses Accept: a request made from a session is refused whatever credential
       // came with it, another account finds nothing, and Accept answers no other kind.
@@ -905,10 +899,10 @@ test('(7) O-X1 (§10.9 5): a task-landing INTEGRATION_* item is not closed by ha
       assert.equal(stands.status, 409);
       assert.equal(stands.code, OPEN_ITEM_CONDITION_STANDS);
       // The doors this cell really has, and none it has not.
-      for (const door of ['integration_retry', 'task_reopen', 'open_item_hand_over']) {
+      for (const door of ['integration_retry', 'task_reopen']) {
         assert.match(stands.message, new RegExp(`\\b${door}\\b`), `the refusal does not name ${door}`);
       }
-      for (const door of ['integration_observe', 'merge_receipt']) {
+      for (const door of ['integration_observe', 'merge_receipt', 'open_item_hand_over']) {
         assert.doesNotMatch(stands.message, new RegExp(`\\b${door}\\b`), `the refusal names ${door}, which this cell has not`);
       }
       const conflictStands = await refusal(() => stack.openItems.resolveOpenItem(

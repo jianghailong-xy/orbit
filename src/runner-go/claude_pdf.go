@@ -107,6 +107,7 @@ type claudeAttachmentResult struct {
 	WrittenPaths     []string
 	WrittenPDFs      bool
 	WrittenLargePDFs bool
+	Failed           []string
 }
 
 func defaultAttachmentExt(mimeType string) string {
@@ -141,6 +142,7 @@ func buildClaudeAttachmentContent(
 		data, ferr := fetch(att.ID)
 		if ferr != nil {
 			logln("attachment fetch failed for", sessionID, att.ID+":", ferr)
+			res.Failed = append(res.Failed, attachmentFailureName(att))
 			continue
 		}
 		isSupportedImage := att.MimeType == "image/png" || att.MimeType == "image/jpeg" ||
@@ -178,6 +180,7 @@ func buildClaudeAttachmentContent(
 			abs, werr := writeUpload(sessionID, name, att.ID, data)
 			if werr != nil {
 				logln("attachment write failed for", sessionID, att.ID+":", werr)
+				res.Failed = append(res.Failed, attachmentFailureName(att))
 				continue
 			}
 			res.WrittenPaths = append(res.WrittenPaths, abs)

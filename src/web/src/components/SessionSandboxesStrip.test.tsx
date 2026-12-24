@@ -8,6 +8,7 @@ import payloads from '../test/sandboxPayloads.json';
 import previewPayloads from '../test/sandboxPreviewPayloads.json';
 import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
+import macosPayloads from '../test/sandboxMacosPayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
 import { historyTime, imageName, machineLabel, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
@@ -531,6 +532,60 @@ describe('Windows sandboxes in the session panel', () => {
     expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
     expect(owner.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
     expect([ttl, owner].every((row) => !row.querySelector('button'))).toBe(true);
+  });
+});
+
+/** macOS machines, as the apiserver answered for one session (src/test/sandboxMacosPayloads.json, written by
+ *  macos-sandbox-clients.pg.spec.ts), in the words of docs/mocks/macos-sandbox. */
+describe('macOS sandboxes in the session panel', () => {
+  async function show(scene: Exclude<keyof typeof macosPayloads, 'sessionId'>) {
+    const session = macosPayloads[scene].session as SandboxView[];
+    vi.mocked(listSandboxes).mockResolvedValue(session);
+    vi.setSystemTime(new Date(macosPayloads[scene].usage.asOf));
+    await mount(macosPayloads.sessionId);
+    await open();
+    expect(rows()).toHaveLength(session.length);
+    for (const row of rows()) {
+      expect(row.querySelector('[data-os="macos"]')).not.toBeNull();
+      expect(row.textContent).not.toMatch(/@|GB disk|Disk kept until|Wake|30 days/);
+    }
+    return rows().map((row) => [row.querySelector('.sandbox-purpose')!.textContent, row.querySelector('.sandbox-state')!.textContent,
+      row.querySelector('.sandbox-facts')!.textContent!.replace(/since \d\d:\d\d/, 'since 17:26').replace(/started \d\d:\d\d · /, ''), row.querySelector('button')?.textContent ?? null]);
+  }
+  const M = 'macOS · macos26-dev';
+  const QUEUE = 'Reproduce the launchd restart loop on macOS 26';
+  const BUILD = 'Build OrbitKit on macOS 26';
+  const SAFARI = ['Check the Safari login page', 'Stopped: stopped by you · Files deleted 45m ago', M, null];
+  const GONE = [SAFARI, ['Run the runner-go tests on macOS', 'Stopped: its time ran out · Files deleted 1h ago', M, null], ['Try the pkg postinstall script', 'Stopped · Files deleted 2h ago', M, null]];
+
+  it('lists queued, running and discarded ones as the board does, and asks before Stop', async () => {
+    expect(await show('runningAndQueued')).toEqual([
+      [QUEUE, 'Queued', `${M} · Waiting for room · position 2 · since 17:26`, 'Stop waiting'],
+      [BUILD, 'Running', `${M} · 1h 15m left`, 'Stop'],
+      ...GONE,
+    ]);
+    await act(async () => rows()[1].querySelector('button')!.click());
+    expect(document.body.querySelector('.orbit-popconfirm')!.textContent).toContain('Stopping this macOS sandbox deletes its files and installed programs.');
+  });
+
+  it('says Resetting for a reset and Stopping for a stop', async () => {
+    expect((await show('resettingAndStopping')).slice(0, 2)).toEqual([[QUEUE, 'Resetting', M, null], [BUILD, 'Stopping', M, null]]);
+  });
+
+  it('says on a failed one\'s second line why it failed', async () => {
+    expect((await show('locked')).slice(0, 3)).toEqual([
+      [BUILD, 'Running', `${M} · 1h 15m left`, 'Stop'],
+      [QUEUE, 'Failed', `${M} · The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again`, null],
+      SAFARI,
+    ]);
+  });
+
+  it('keeps a failed Windows one to Failed', async () => {
+    const failed = (macosPayloads.locked.session as SandboxView[]).find((row) => row.state === 'FAILED')!;
+    vi.mocked(listSandboxes).mockResolvedValue([{ ...failed, kind: 'WINDOWS', profile: 'win11-dev' }]);
+    await mount(macosPayloads.sessionId);
+    await open();
+    expect(rows()[0].querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
   });
 });
 

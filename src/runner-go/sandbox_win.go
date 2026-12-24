@@ -15,6 +15,7 @@ const (
 	sandboxKindLinux   = "LINUX"
 	sandboxKindAndroid = "ANDROID"
 	sandboxKindWindows = "WINDOWS"
+	sandboxKindMacos   = "MACOS"
 
 	// windowsProfile is the one Windows profile, and the default (D2; the owner's decision of 2026-12-10).
 	windowsProfile = "win11-dev"
@@ -46,7 +47,11 @@ func sandboxPathFor(kind, p, example string) error {
 		return nil
 	}
 	if !strings.HasPrefix(p, "/") {
-		return fmt.Errorf("%q: a path in the sandbox is absolute, as in %s:/work", p, example)
+		examplePath := example + ":/work"
+		if kind == sandboxKindMacos {
+			examplePath = example + ":/Users/orbit/work"
+		}
+		return fmt.Errorf("%q: a path in the sandbox is absolute, as in %s", p, examplePath)
 	}
 	return nil
 }
@@ -81,6 +86,12 @@ func sandboxKindRefusal(kind, op string) string {
 		return sandboxWindowsMountMessage
 	case kind == sandboxKindWindows && op == "adb":
 		return sandboxWindowsADBMessage
+	case kind == sandboxKindMacos && op == "wake":
+		return sandboxMacosWakeMessage
+	case kind == sandboxKindMacos && op == "mount":
+		return sandboxMacosMountMessage
+	case kind == sandboxKindMacos && op == "adb":
+		return sandboxMacosADBMessage
 	case kind == sandboxKindAndroid && op == "run":
 		return sandboxAndroidRunMessage
 	case kind == sandboxKindAndroid && op == "mount":

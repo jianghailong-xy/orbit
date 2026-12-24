@@ -50,7 +50,8 @@ struct SandboxesSettingsPage: View {
         let stopping = AccountSandboxes.stoppedByTurningOff(rows)
         let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
                                                              android: stopping.filter(\.isAndroid).count,
-                                                             windows: stopping.filter(\.isWindows).count)
+                                                             windows: stopping.filter(\.isWindows).count,
+                                                             macos: stopping.filter(\.isMacos).count)
 
         let types = SandboxTypeTiles.types(usage)
 

@@ -2594,8 +2594,8 @@ describe('ProjectDetailPage — a project nobody has started', () => {
   };
 
   it('shows owner open items and hides open and settled coordinator items', () => {
-    const owner = { ...startRow, kind: 'INTEGRATION_CHECK_FAILED', title: 'Owner exception', startRequest: null };
-    const coordinator = { ...owner, itemId: 'coordinator-open', assignee: 'COORDINATOR', title: 'Coordinator open exception' };
+    const owner = { ...startRow, kind: 'LANDING_LEASE_EXPIRED', title: 'Owner exception', startRequest: null };
+    const coordinator = { ...owner, itemId: 'coordinator-open', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', title: 'Coordinator open exception' };
     const html = page({ startedAt: '2026-09-29T08:26:00.000Z' }, {
       needsYou: [owner],
       withCoordinator: [coordinator],
