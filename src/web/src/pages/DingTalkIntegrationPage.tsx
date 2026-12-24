@@ -1,11 +1,13 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   DINGTALK_APP_PERMISSIONS,
   DINGTALK_CONSOLE_URL,
   type DingTalkAppChange,
   type DingTalkAppConnect,
   type DingTalkAppSettings,
+  type DingTalkConnectCode,
   type DingTalkIntegration,
   type DingTalkTestMessageResult,
 } from '@orbit/shared';
@@ -16,10 +18,12 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Popconfirm } from '../components/ui/Popconfirm';
+import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
 import '../components/ui/Card.css';
 import { copyText } from '../lib/clipboard';
+import { workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 
 /** `GET /integrations/dingtalk`: never the Client Secret, only whether one is saved and readable. */
@@ -44,6 +48,12 @@ export const ONE_CONSUMER_NOTE =
   + 'Orbit server connected with the same app would take some of its messages.';
 export const SEND_TEST = 'Send me a test message';
 export const NO_OWNER_HINT = 'Nobody is connected as the owner of this app yet, so there is no one to send a test message to.';
+export const CONNECT_ACCOUNT = 'Connect your DingTalk account';
+export const OWNER_HINT =
+  'Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. '
+  + 'Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.';
+export const DEFAULT_WORKSPACE_HINT =
+  'A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several.';
 
 const at = (time: string) => new Date(time).toLocaleString();
 
@@ -69,6 +79,8 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
   const message = useToast();
   const switchId = useId();
   const testId = useId();
+  const workspaceId = useId();
+  const workspaces = useQuery(workspacesQuery());
   const change = useMutation({
     mutationFn: (body: DingTalkAppChange) => api<DingTalkIntegration>('/integrations/dingtalk', { method: 'PATCH', body }),
     onSuccess: (integration) => qc.setQueryData(dingtalkIntegrationQuery().queryKey, integration),
@@ -129,8 +141,27 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
           <Switch
             aria-labelledby={switchId}
             checked={app.enabled}
-            loading={change.isPending}
+            loading={change.isPending && change.variables?.enabled !== undefined}
             onCheckedChange={(enabled) => change.mutate({ enabled })}
+          />
+        </div>
+        <div className="admin-signin-row">
+          <div>
+            <div className="admin-signin-label" id={workspaceId}>
+              Default workspace
+            </div>
+            <div className="admin-signin-hint">{DEFAULT_WORKSPACE_HINT}</div>
+          </div>
+          <Select
+            aria-labelledby={workspaceId}
+            style={{ minWidth: 200 }}
+            placeholder="None"
+            clearable
+            clearLabel="No default workspace"
+            loading={workspaces.isPending || (change.isPending && change.variables?.defaultWorkspaceId !== undefined)}
+            value={app.defaultWorkspaceId}
+            onValueChange={(defaultWorkspaceId) => change.mutate({ defaultWorkspaceId })}
+            options={(workspaces.data ?? []).map((w: { id: string; name: string }) => ({ value: w.id, label: w.name }))}
           />
         </div>
         <div className="admin-signin-row">
@@ -166,6 +197,91 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
             }
           />
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** The app's owner, and the one-time code that makes whoever sends it to the bot the owner. */
+function OwnerSection({ app, allowed }: { app: DingTalkAppSettings; allowed: boolean }) {
+  const message = useToast();
+  const [made, setMade] = useState<{ code: DingTalkConnectCode; owner: string | null } | null>(null);
+  const owner = app.ownerStaffId;
+  // Made while someone else, or nobody, was the owner: a new owner means it was used.
+  const shown = made !== null && made.owner === owner ? made.code : null;
+  const generate = useMutation({
+    mutationFn: () => api<DingTalkConnectCode>('/integrations/dingtalk/connect-codes', { method: 'POST' }),
+    onSuccess: (code) => setMade({ code, owner }),
+    onError: (e: Error) => message.error("Couldn't generate a code", e.message),
+  });
+  const copy = async (code: string) => {
+    if (await copyText(code)) message.success('Code copied');
+    else message.error("Couldn't copy the code", 'Select it and copy it by hand.');
+  };
+  return (
+    <section className="orbit-card feishu-card" aria-label="Your DingTalk account">
+      <div className="orbit-card-head">
+        <h2 className="orbit-card-title">Your DingTalk account</h2>
+        {owner ? <Badge tone="success">Connected</Badge> : <Badge>Not connected</Badge>}
+      </div>
+      <div className="orbit-card-body feishu-fields">
+        <p className="feishu-owner-state">
+          {owner ? (
+            <>
+              Connected as <strong className="feishu-owner-name">{app.ownerName ?? owner}</strong>.
+            </>
+          ) : (
+            'No DingTalk account is connected yet, so the bot takes messages from nobody.'
+          )}
+        </p>
+        <p className="feishu-hint">{OWNER_HINT}</p>
+        {shown && (
+          <div className="feishu-code" aria-label="Your code">
+            <div className="feishu-code-row">
+              <code className="feishu-code-value">{shown.code}</code>
+              <Button size="small" onClick={() => void copy(shown.code)}>
+                Copy
+              </Button>
+            </div>
+            <p className="feishu-hint">
+              Publish the app first, then send this code to the bot in a direct message, not in a group. It works once, until{' '}
+              {new Date(shown.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+            </p>
+          </div>
+        )}
+        <div className="feishu-actions">
+          <Button variant={owner ? 'default' : 'primary'} disabled={!allowed} loading={generate.isPending} onClick={() => generate.mutate()}>
+            {shown ? 'Generate another code' : owner ? 'Connect a different account' : CONNECT_ACCOUNT}
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Replies that did not reach the owner, or may not have: DingTalk gives no way to ask, so nothing is sent twice. */
+function UndeliveredSection({ app }: { app: DingTalkAppSettings }) {
+  return (
+    <section className="orbit-card feishu-card" aria-label="Replies that may not have arrived">
+      <div className="orbit-card-head">
+        <h2 className="orbit-card-title">Replies that may not have arrived</h2>
+      </div>
+      <div className="orbit-card-body feishu-fields">
+        <p className="feishu-hint">Orbit does not send these again. Read them in their sessions.</p>
+        <ul className="feishu-names">
+          {app.undelivered.map((reply) => (
+            <li key={`${reply.sessionId} ${reply.at}`}>
+              <span className="feishu-copy">
+                {reply.sessionTitle === null ? 'A deleted session' : <Link to={`/sessions/${reply.sessionId}`}>{reply.sessionTitle}</Link>}
+                <Badge tone="warning">{reply.state === 'UNKNOWN' ? 'Delivery unknown' : 'Not delivered'}</Badge>
+              </span>
+              <span className="feishu-hint">
+                {at(reply.at)}
+                {reply.error && `. ${reply.error}`}
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
@@ -311,6 +427,10 @@ function SetupSteps() {
             <div className="admin-signin-label">Publish the app</div>
             <p>Create a version, set who can use the app (at least you), and publish it.</p>
           </li>
+          <li>
+            <div className="admin-signin-label">Connect your DingTalk account</div>
+            <p>Generate a code on this page and send it to the bot in a direct message. After that, any message you send it starts or continues a session.</p>
+          </li>
         </ol>
         <p className="feishu-hint">{ONE_CONSUMER_NOTE}</p>
       </div>
@@ -372,6 +492,8 @@ export function DingTalkIntegrationPage() {
         />
       )}
       {app && <AppSummary app={app} allowed={allowed} onReplace={() => setReplacing(true)} />}
+      {app && <OwnerSection app={app} allowed={allowed} />}
+      {app && app.undelivered.length > 0 && <UndeliveredSection app={app} />}
       {(!app || replacing) && (
         <CredentialsForm key={app?.clientId ?? 'new'} app={app} allowed={allowed} onDone={app ? () => setReplacing(false) : undefined} />
       )}

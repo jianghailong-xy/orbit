@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DINGTALK_APP_PERMISSIONS, DINGTALK_CONSOLE_URL, type DingTalkAppConnect, type DingTalkAppSettings, type DingTalkIntegration,
+  DINGTALK_APP_PERMISSIONS, DINGTALK_CONSOLE_URL, type DingTalkAppChange, type DingTalkAppConnect, type DingTalkAppSettings, type DingTalkIntegration,
 } from '@orbit/shared';
 import { ApiError } from '../api';
 
@@ -26,13 +26,13 @@ const copied: string[] = [];
 vi.mock('../lib/clipboard', () => ({ copyText: vi.fn(async (text: string) => (copied.push(text), true)) }));
 const { api } = await import('../api');
 const {
-  DingTalkIntegrationPage, NOT_ALLOWED_NOTICE, NO_OWNER_HINT, ONE_CONSUMER_NOTE, SECRET_UNREADABLE_NOTICE, SEND_TEST,
+  CONNECT_ACCOUNT, DingTalkIntegrationPage, NOT_ALLOWED_NOTICE, NO_OWNER_HINT, ONE_CONSUMER_NOTE, SECRET_UNREADABLE_NOTICE, SEND_TEST,
 } = await import('./DingTalkIntegrationPage');
 
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
@@ -99,9 +99,11 @@ beforeEach(() => {
     requests.push({ method, path, ...(options.body === undefined ? {} : { body: structuredClone(options.body) }) });
     if (refuse && method !== 'GET') throw refuse;
     if (path === '/integrations/dingtalk/test' && method === 'POST') return { sent: true };
+    if (path === '/integrations/dingtalk/connect-codes' && method === 'POST') return { code: 'ABCD2345', expiresAt: '2099-01-01T00:00:00.000Z' };
+    if (path === '/workspaces') return [{ id: 'ws-1', name: 'orbit' }, { id: 'ws-2', name: 'docs' }];
     if (path !== '/integrations/dingtalk') throw new Error(`the stand-in server has no ${method} ${path}`);
     if (method === 'PUT') server.app = saved({ clientId: (options.body as DingTalkAppConnect).clientId, connection: 'CONNECTING', lastConnectedAt: null });
-    if (method === 'PATCH') server.app = { ...server.app!, ...(options.body as { enabled: boolean }) };
+    if (method === 'PATCH') server.app = { ...server.app!, ...(options.body as DingTalkAppChange) };
     if (method === 'DELETE') server.app = null;
     return structuredClone(server);
   });
@@ -179,6 +181,69 @@ describe('Settings → Integrations → DingTalk', () => {
     expect(toast.success).toHaveBeenCalledWith('Test message sent', 'Look for it in your chat with the bot.');
   });
 
+  it('shows a one-time code to send to the bot, until somebody became the owner with it', async () => {
+    server.app = saved();
+    await open();
+    expect(card('Your DingTalk account')!.textContent).toContain('Not connected');
+    await click(button(CONNECT_ACCOUNT), CONNECT_ACCOUNT);
+    expect(writes()).toEqual([{ method: 'POST', path: '/integrations/dingtalk/connect-codes' }]);
+    const code = () => container!.querySelector('[aria-label="Your code"]');
+    expect(code()!.textContent).toContain('ABCD2345');
+    await click(button('Copy', code()!), 'Copy');
+    expect(copied).toEqual(['ABCD2345']);
+    // The page reads the app again when it is changed; by then the code was used.
+    server.app = saved({ ownerStaffId: 'staff-1', ownerName: 'Ada' });
+    await click(container!.querySelector('[role="switch"]'), 'Use this app');
+    expect(card('Your DingTalk account')!.textContent).toContain('Connected as Ada.');
+    expect(code()).toBeNull();
+    expect(button('Connect a different account')).toBeTruthy();
+  });
+
+  it('chooses the default workspace of direct messages with PATCH, and clears it', async () => {
+    server.app = saved();
+    await open();
+    const row = [...card('Your app')!.querySelectorAll<HTMLElement>('.admin-signin-row')]
+      .find((r) => r.querySelector('.admin-signin-label')?.textContent?.trim() === 'Default workspace')!;
+    const picker = () => row.querySelector<HTMLElement>('[role="combobox"]')!;
+    await click(picker(), 'Default workspace');
+    const docs = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === 'docs')!;
+    await act(async () => {
+      const init = { bubbles: true, cancelable: true, button: 0, buttons: 1, detail: 1 };
+      docs.dispatchEvent(new PointerEvent('pointerdown', { ...init, pointerType: 'mouse' }));
+      docs.dispatchEvent(new MouseEvent('mousedown', init));
+      docs.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0, pointerType: 'mouse' }));
+      docs.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+      docs.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
+    });
+    await settle();
+    expect(writes().at(-1)).toEqual({ method: 'PATCH', path: '/integrations/dingtalk', body: { defaultWorkspaceId: 'ws-2' } });
+    expect(picker().textContent).toContain('docs');
+    await click(row.querySelector('[aria-label="No default workspace"]'), 'clear');
+    expect(writes().at(-1)?.body).toEqual({ defaultWorkspaceId: null });
+  });
+
+  it('lists the replies that may not have arrived, each with its session, and nothing when there are none', async () => {
+    server.app = saved();
+    await open();
+    expect(card('Replies that may not have arrived')).toBeUndefined();
+    await act(async () => root!.unmount());
+    root = null;
+    container!.remove();
+    server.app = saved({
+      undelivered: [
+        { sessionId: 's-1', sessionTitle: 'Fix the export bug', state: 'UNKNOWN', error: 'no answer within 10s', at: '2026-12-24T08:00:00.000Z' },
+        { sessionId: 's-2', sessionTitle: null, state: 'GAVE_UP', error: null, at: '2026-12-24T07:00:00.000Z' },
+      ],
+    });
+    await open();
+    const rows = [...card('Replies that may not have arrived')!.querySelectorAll('li')];
+    expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/sessions/s-1');
+    expect(rows[0].textContent).toContain('Delivery unknown');
+    expect(rows[0].textContent).toContain('no answer within 10s');
+    expect(rows[1].textContent).toContain('A deleted session');
+    expect(rows[1].textContent).toContain('Not delivered');
+  });
+
   it('switches the app off, replaces its credentials, and removes it after a question', async () => {
     server.app = saved();
     await open();
@@ -227,6 +292,7 @@ describe('Settings → Integrations → DingTalk', () => {
       'Grant it this permission',
       'Enter its Client ID and Client Secret in Orbit',
       'Publish the app',
+      'Connect your DingTalk account',
     ]);
     expect(container!.querySelector(`a[href="${DINGTALK_CONSOLE_URL}"]`)).toBeTruthy();
     await click(container!.querySelector(`[aria-label="Copy ${DINGTALK_APP_PERMISSIONS[0]}"]`), 'Copy');
