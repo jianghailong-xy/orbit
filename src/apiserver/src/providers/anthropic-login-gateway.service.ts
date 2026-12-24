@@ -4,6 +4,7 @@ import type { OutgoingHttpHeaders } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { AgentProvider } from '@orbit/shared';
 import { ACCOUNT_DISABLED } from '../auth/disabled-accounts';
+import { askerInSession } from '../auth/work-people';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   assembleMessage,
@@ -212,11 +213,14 @@ export class AnthropicLoginGatewayService {
     const output = count(usage.output_tokens);
     const costUsd = responseCostMicros(model, outcome.serviceTier, usage) / 1_000_000;
     try {
+      const actorId = (typeof this.prisma.session?.findUnique === 'function'
+        ? await askerInSession(this.prisma, caller.sessionId)
+        : undefined) ?? caller.userId ?? null;
       await this.prisma.session.update({
         where: { id: caller.sessionId },
         data: {
           costUsd: { increment: costUsd },
-          llmUsage: { create: { model, inputTokens: input - cached, cacheReadInputTokens: cached, outputTokens: output, costUsd } },
+          llmUsage: { create: { actorId, model, inputTokens: input - cached, cacheReadInputTokens: cached, outputTokens: output, costUsd } },
         },
         select: { id: true },
       });

@@ -187,9 +187,9 @@ export class OwnerSandboxController {
 
   @Post()
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: SandboxCreateDto): Promise<SandboxView> {
-    return this.control.create(this.caller(user), dto);
+    return this.control.create({ ...this.caller(user), actorId: user.actorId }, dto);
   }
 
   /** `?runsForSessionId=` narrows to the sandboxes that run for that session: the web session panel's read (§9). */
@@ -233,9 +233,9 @@ export class OwnerSandboxController {
 
   @Post(':id/wake')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   wake(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxWakeDto): Promise<SandboxView> {
-    return this.control.wake(this.caller(user), id, dto);
+    return this.control.wake({ ...this.caller(user), actorId: user.actorId }, id, dto);
   }
 
   @Post(':id/extend')

@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Logger, Not
 import { Prisma, type ManagedSandbox, type ManagedSandboxKind, type ManagedSandboxState } from '@prisma/client';
 import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
 
+import { askerInSession } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
 import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue } from './sandbox-queue';
@@ -258,7 +259,7 @@ function diskOfCpu(cpuMillis: number, diskGiB: number | undefined, sizes: Sandbo
 /** The row's columns a create is given; its size, reservation and state are decided here. */
 export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
-  | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
+  | 'id' | 'accountId' | 'runActorId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
   | 'kind' | 'imageDigest' | 'androidProfile' | 'windowsProfile' | 'macosProfile' | 'podName' | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
 > & Partial<Pick<SandboxSize, 'cpuMillis'>> & {
   /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
@@ -334,6 +335,24 @@ export interface CreatedSandbox {
   recycled: ManagedSandbox | null;
 }
 
+/** Resolve the run's actor when a caller of createSandbox or wakeSandbox omitted `runActorId`. */
+async function resolveDefaultRunActor(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  sessionId: string | null | undefined,
+  fallbackActorId: string | null = null,
+): Promise<string | null> {
+  if (sessionId) {
+    const fromSession = await askerInSession(tx, sessionId);
+    if (fromSession) return fromSession;
+    const session = await tx.session.findUnique({ where: { id: sessionId }, select: { creatorId: true } });
+    if (session?.creatorId) return session.creatorId;
+  }
+  const account = await tx.account.findUnique({ where: { id: accountId }, select: { kind: true } });
+  if (account?.kind === 'PERSONAL') return accountId;
+  return fallbackActorId;
+}
+
 /**
  * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest; at the
  * kept limit, recycle the account's oldest stopped one (or refuse SANDBOX_KEPT_LIMIT if every kept sandbox holds
@@ -347,9 +366,12 @@ export async function createSandbox(
   sizes: SandboxSizes = sandboxSizes(undefined),
   keptLimit: number = SANDBOX_KEPT_CAP,
 ): Promise<CreatedSandbox> {
-  const { cpuMillis, memoryMiB, diskGiB, macosSize, at, queue, ...row } = input;
+  const { cpuMillis, memoryMiB, diskGiB, macosSize, at, queue, runActorId: givenActorId, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
+    const runActorId = givenActorId !== undefined
+      ? givenActorId
+      : await resolveDefaultRunActor(tx, row.accountId, row.runsForSessionId ?? row.createdBySessionId);
     // An Android, Windows or macOS machine: its profile's fixed size, no volume, no disk, nothing recycled for it.
     const fixed = row.kind === 'ANDROID' ? androidSandboxSize : row.kind === 'WINDOWS' ? windowsSandboxSize : row.kind === 'MACOS' ? macosSize! : null;
     const compute = fixed ?? computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
@@ -365,7 +387,7 @@ export async function createSandbox(
       && (queue.noRoom || await queuedAheadNoLarger(tx, row.deploymentId, 'compute', { ...held, kind: row.kind, diskGiB: size.diskGiB }));
     const created = await tx.managedSandbox.create({
       data: {
-        ...row, state,
+        ...row, runActorId, state,
         ...(at ? { createdAt: at, requestedAt: at } : {}),
         cpu: size.cpuMillis,
         memoryMiB: size.memoryMiB,
@@ -388,6 +410,8 @@ export async function createSandbox(
 export interface SandboxWake {
   accountId: string;
   sandboxId: string;
+  /** Who woke the sandbox for this run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   runsForSessionId: string | null;
   stateDeadlineAt: Date;
   /** A new CPU for the run, as `sandbox_wake`'s `cpu` asks, and its memory with it; absent: both as they were. */
@@ -438,6 +462,9 @@ export async function wakeSandbox(
     const compute = computeOfSize(size, sizes.ephemeralMiB);
     const diskGiB = grownDisk(found, size.cpuMillis, sizes);
     const at = wake.at ?? new Date();
+    const runActorId = wake.runActorId !== undefined
+      ? wake.runActorId
+      : await resolveDefaultRunActor(tx, wake.accountId, wake.runsForSessionId, found.runActorId);
     // The compute gate, at the call (§16.2), as a create's.
     const queued = wake.queue !== undefined
       && (wake.queue.noRoom || await queuedAheadNoLarger(tx, found.deploymentId, 'compute', { ...compute, diskGiB }));
@@ -461,6 +488,7 @@ export async function wakeSandbox(
         requestedAt: at,
         queuedMs: 0,
         queueEmptyRefusedAt: null,
+        runActorId,
         runsForSessionId: wake.runsForSessionId,
         ...(wake.ttlMinutes === undefined ? {} : { ttlMinutes: wake.ttlMinutes }),
         // A wake runs what the volume holds: it never seeds (§7.1), so no earlier seed's outcome stands for it.

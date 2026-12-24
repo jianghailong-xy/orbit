@@ -737,7 +737,7 @@ import {
   type PausedForGitIdentity,
 } from '../owner-requests/git-identity';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
-import { preferencesHolderOf, spenderOf, WORK_PEOPLE, WORK_PREFERENCES, type SpendingWork } from '../auth/work-people';
+import { personOf, preferencesHolderOf, spenderOf, WORK_PEOPLE, WORK_PREFERENCES, type SpendingWork } from '../auth/work-people';
 import { enrollmentTokenMaker, recordForTeam } from '../accounts/team-audit';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
@@ -9763,10 +9763,12 @@ export class RunnerApiController {
           },
         });
       }
+      const usageActorId = completedTurn?.sentById ?? personOf(current) ?? current.creatorId ?? null;
       if (totalsBase && !gatewayBooked) {
         // Each model's own share of this turn; a model the turn did not use writes no row.
         const rows = Object.entries(ownModelUsage(dto.modelUsage ?? {}, totalsBase)).map(([model, mu]) => ({
           sessionId,
+          actorId: usageActorId,
           model,
           inputTokens: mu.inputTokens ?? 0,
           outputTokens: mu.outputTokens ?? 0,
@@ -9780,6 +9782,7 @@ export class RunnerApiController {
         await tx.llmUsage.create({
           data: {
             sessionId,
+            actorId: usageActorId,
             model: current.model,
             inputTokens: dto.usage.input_tokens ?? 0,
             outputTokens: dto.usage.output_tokens ?? 0,

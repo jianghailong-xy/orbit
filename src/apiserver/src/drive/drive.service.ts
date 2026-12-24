@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Injectable, Logger, type OnApplicationBootst
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { classifyTransactionFault, loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { askerOf, SESSION_ASKER } from '../auth/work-people';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DRIVE_CHUNK_MAX } from './drive-chunks.service';
@@ -85,10 +86,16 @@ export interface DriveWriter {
   kind: 'OWNER' | 'AGENT';
   sessionId?: string | null;
   runnerId?: string | null;
+  /** The person whose action or session produced the write (history, no foreign key; 2433). */
+  actorId?: string | null;
   /** The owner's Apply of a Drive chat's held changes: what it makes is recorded into this change group. */
   changeGroupId?: string | null;
 }
 export const OWNER_WRITER: DriveWriter = { kind: 'OWNER' };
+export const ownerWriter = (actorId?: string | null): DriveWriter => ({
+  kind: 'OWNER',
+  ...(actorId !== undefined ? { actorId } : {}),
+});
 
 /** What a name clash does: an owner's new folder gets a suffix (board choice d); a door's create is refused. */
 export type DriveOnClash = 'SUFFIX' | 'REFUSE';
@@ -742,7 +749,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
    * The live folder at `segments` below `parentId` (the root when none), each missing folder made: what a dropped folder's
    * files are placed by (§4.1). A folder already there is used, not suffixed; a file of the same name refuses 409.
    */
-  async ensureFolderPath(ownerId: string, parentId: string | null, segments: string[]): Promise<EntryRow> {
+  async ensureFolderPath(ownerId: string, parentId: string | null, segments: string[], writer?: DriveWriter): Promise<EntryRow> {
     let current: EntryRow | null = parentId
       ? await this.prisma.driveEntry.findFirst({ where: { id: parentId, ownerId, kind: 'FOLDER', trashedAt: null } })
       : await this.ensureRoot(ownerId);
@@ -754,7 +761,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
       let next = await find();
       if (!next) {
         try {
-          const made = await this.createFolder(ownerId, { parentId: current.id, name, onClash: 'REFUSE' });
+          const made = await this.createFolder(ownerId, { parentId: current.id, name, writer, onClash: 'REFUSE' });
           next = await this.prisma.driveEntry.findFirst({ where: { id: made.id, ownerId } });
         } catch (error) {
           // A concurrent file of the drop made it first.
@@ -1218,7 +1225,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
    * moved to Trash instead, in a DELETE group of its own (TRASHED), so those items keep a folder to come back to. Under
    * the account's lock, as a folder trash is (§1.4). Anything else answers what it found, changing nothing.
    */
-  async removeEmptyFolder(ownerId: string, id: string, ifSeq: bigint): Promise<'REMOVED' | 'TRASHED' | 'CHANGED' | 'NOT_EMPTY'> {
+  async removeEmptyFolder(ownerId: string, id: string, ifSeq: bigint, writer: DriveWriter = OWNER_WRITER): Promise<'REMOVED' | 'TRASHED' | 'CHANGED' | 'NOT_EMPTY'> {
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       await bound(tx);
       await lockAccount(tx, ownerId);
@@ -1235,8 +1242,9 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
       if (live) return { result: 'NOT_EMPTY' as const, seq: null };
       if (await tx.driveEntry.findFirst({ where: { ownerId, parentId: id }, select: { id: true } })) {
         const entry = await tx.driveEntry.findUniqueOrThrow({ where: { id } });
+        const checked = await checkedWriter(tx, ownerId, writer);
         const now = new Date();
-        const groupId = await deleteGroupFor(tx, ownerId, entry, OWNER_WRITER, now, null);
+        const groupId = await deleteGroupFor(tx, ownerId, entry, checked, now, null);
         await tx.driveEntry.update({ where: { id }, data: { trashedAt: now, trashGroupId: groupId, trashTop: true, updatedAt: now } });
         await tx.driveTrashGroup.update({ where: { id: groupId }, data: { itemCount: 1, lastAddedAt: now } });
         const seq = await recordChanges(tx, ownerId, [{ entryId: id, parentId: folder.parent_id, op: 'REMOVE' }]);
@@ -1633,15 +1641,59 @@ export async function drivePathsOf(db: Tx | PrismaService, ownerId: string, ids:
   return new Map(rows.map((row) => [row.id, row.path]));
 }
 
+/** The person a sessionless runner write belongs to: an added personal runner's owner, an assigned Cloud Machine's member, or a personal account's user. */
+export async function runnerActorOf(
+  db: Pick<Tx, 'account' | 'runner'>,
+  ownerId: string,
+  runnerId: string | null | undefined,
+): Promise<string | null> {
+  if (runnerId) {
+    const runner = await db.runner.findUnique({
+      where: { id: runnerId },
+      select: { ownerId: true, managedRunner: { select: { assignedToId: true } } },
+    });
+    if (runner && runner.ownerId !== ownerId) return runner.ownerId;
+    if (runner?.managedRunner?.assignedToId) return runner.managedRunner.assignedToId;
+  }
+  const account = await db.account.findUnique({ where: { id: ownerId }, select: { kind: true } });
+  return account?.kind === 'PERSONAL' ? ownerId : null;
+}
+
 /** The writer as recorded (§3.6): an agent's session only when it is the owner's and runs on the runner the write came through. */
 async function checkedWriter(tx: Tx, ownerId: string, writer: DriveWriter): Promise<DriveWriter> {
   if (writer.kind === 'OWNER') {
-    return { kind: 'OWNER', sessionId: null, runnerId: null, ...(writer.changeGroupId ? { changeGroupId: writer.changeGroupId } : {}) };
+    const actorId = writer.actorId !== undefined
+      ? writer.actorId ?? null
+      : (await tx.account.findUnique({ where: { id: ownerId }, select: { kind: true } }))?.kind === 'PERSONAL'
+        ? ownerId
+        : null;
+    return {
+      kind: 'OWNER',
+      sessionId: null,
+      runnerId: null,
+      actorId,
+      ...(writer.changeGroupId ? { changeGroupId: writer.changeGroupId } : {}),
+    };
   }
   const runnerId = writer.runnerId ?? null;
-  if (!writer.sessionId || !runnerId) return { kind: 'AGENT', sessionId: null, runnerId };
-  const session = await tx.session.findFirst({ where: { id: writer.sessionId, ownerId, assignedRunnerId: runnerId }, select: { id: true } });
-  return { kind: 'AGENT', sessionId: session ? session.id : null, runnerId };
+  if (writer.sessionId && runnerId) {
+    const session = await tx.session.findFirst({
+      where: { id: writer.sessionId, ownerId, assignedRunnerId: runnerId },
+      select: { id: true, creatorId: true, ...SESSION_ASKER },
+    });
+    if (session) {
+      return {
+        kind: 'AGENT',
+        sessionId: session.id,
+        runnerId,
+        actorId: askerOf(session) ?? session.creatorId ?? writer.actorId ?? null,
+      };
+    }
+  }
+  const actorId = writer.actorId !== undefined && writer.actorId !== null
+    ? writer.actorId
+    : await runnerActorOf(tx, ownerId, runnerId);
+  return { kind: 'AGENT', sessionId: null, runnerId, actorId };
 }
 
 function lastWriterFields(writer: DriveWriter, now: Date) {
@@ -1649,12 +1701,18 @@ function lastWriterFields(writer: DriveWriter, now: Date) {
     lastWriterKind: writer.kind,
     lastWriterSessionId: writer.sessionId ?? null,
     lastWriterRunnerId: writer.runnerId ?? null,
+    actorId: writer.actorId ?? null,
     lastWrittenAt: now,
   };
 }
 
 function versionWriterFields(writer: DriveWriter) {
-  return { writerKind: writer.kind, writerSessionId: writer.sessionId ?? null, writerRunnerId: writer.runnerId ?? null };
+  return {
+    writerKind: writer.kind,
+    writerSessionId: writer.sessionId ?? null,
+    writerRunnerId: writer.runnerId ?? null,
+    actorId: writer.actorId ?? null,
+  };
 }
 
 /**
@@ -1666,7 +1724,7 @@ async function recordMove(tx: Tx, ownerId: string, writer: DriveWriter, entryId:
   await tx.driveMove.create({
     data: {
       ownerId, entryId, kind, folderId, actorKind: writer.kind, actorSessionId: writer.sessionId ?? null,
-      actorRunnerId: writer.runnerId ?? null, at: now,
+      actorRunnerId: writer.runnerId ?? null, actorId: writer.actorId ?? null, at: now,
     },
   });
 }
@@ -1715,7 +1773,7 @@ async function replaceVersion(tx: Tx, ownerId: string, entry: EntryRow, version:
       id: uuidv7(), ownerId, kind: 'VERSION', folderId: entry.parentId,
       folderPath: entry.parentId ? await pathOf(tx, ownerId, entry.parentId) : '/',
       createdAt: now, lastAddedAt: now, closedAt: now, actorKind: writer.kind, actorSessionId: writer.sessionId ?? null,
-      actorRunnerId: writer.runnerId ?? null, itemCount: 1, sizeBytes: version.sizeBytes,
+      actorRunnerId: writer.runnerId ?? null, actorId: writer.actorId ?? null, itemCount: 1, sizeBytes: version.sizeBytes,
     },
   });
   await tx.driveVersion.update({ where: { id: version.id }, data: { replacedAt: now, trashGroupId: group.id, handleId: null } });
@@ -1760,7 +1818,7 @@ async function createInTrash(
     data: {
       id: uuidv7(), ownerId, kind: 'DELETE', folderId: parent, folderPath: await pathOf(tx, ownerId, parent),
       createdAt: now, lastAddedAt: now, closedAt: now, actorKind: writer.kind, actorSessionId: writer.sessionId ?? null,
-      actorRunnerId: writer.runnerId ?? null, itemCount: 1,
+      actorRunnerId: writer.runnerId ?? null, actorId: writer.actorId ?? null, itemCount: 1,
     },
   });
   const entryId = uuidv7();
@@ -1810,7 +1868,7 @@ async function deleteGroupFor(
     data: {
       id: uuidv7(), ownerId, kind: 'DELETE', folderId: entry.parentId, folderPath: await pathOf(tx, ownerId, entry.parentId!),
       createdAt: now, lastAddedAt: now, closedAt: burstKey ? null : now, burstKey, actorKind: writer.kind,
-      actorSessionId: writer.sessionId ?? null, actorRunnerId: writer.runnerId ?? null,
+      actorSessionId: writer.sessionId ?? null, actorRunnerId: writer.runnerId ?? null, actorId: writer.actorId ?? null,
     },
   });
   return group.id;

@@ -239,6 +239,8 @@ export interface SandboxCreateRequest {
   kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
   profile?: string;
   accountId: string;
+  /** Who started the run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   createdBySessionId: string | null;
   /** Null: the owner's own terminal (S17). */
   runsForSessionId: string | null;
@@ -264,6 +266,8 @@ export interface SandboxCreateRequest {
 export interface SandboxWakeRequest {
   accountId: string;
   sandboxId: string;
+  /** Who woke the sandbox for this run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   runsForSessionId: string | null;
   cpuMillis?: number;
   memoryMiB?: number;
@@ -453,6 +457,7 @@ export class SandboxLifecycle {
     const { created: row, recycled } = await createSandbox(this.prisma, {
       id,
       accountId: request.accountId,
+      runActorId: request.runActorId,
       createdBySessionId: request.createdBySessionId,
       runsForSessionId: request.runsForSessionId,
       createdByRunnerId: request.createdByRunnerId,
@@ -540,6 +545,7 @@ export class SandboxLifecycle {
     const row = await wakeSandbox(this.prisma, {
       accountId: request.accountId,
       sandboxId: request.sandboxId,
+      runActorId: request.runActorId,
       runsForSessionId: request.runsForSessionId,
       stateDeadlineAt: deadlineOf(this.deadlines, 'WAKING', now),
       cpuMillis: request.cpuMillis,
@@ -1104,7 +1110,7 @@ export class SandboxLifecycle {
         stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
       });
       // The run its core-hours are metered from, at the size this run asked for: nothing is counted for a wait (§16.1).
-      if (started) await openSandboxRun(tx, row.id, row.cpu, now);
+      if (started) await openSandboxRun(tx, row.id, row.cpu, now, row.runActorId);
       // A request that waited for room has run: its waiting is over, and this is how long it was in all.
       if (started && row.queuedMs > 0) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUE_ENDED', queueOutcome: 'STARTED', waitedMs: row.queuedMs, at: now });
       return started;

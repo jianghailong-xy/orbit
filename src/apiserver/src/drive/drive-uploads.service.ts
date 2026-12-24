@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DRIVE_CHUNK_MAX, DriveChunksService } from './drive-chunks.service';
 import { DriveQuotaService } from './drive-quota.service';
 import { flagDriveUsage } from './drive-usage-sql';
-import { assertDriveName, DriveService, OWNER_WRITER } from './drive.service';
+import { assertDriveName, DriveService, ownerWriter } from './drive.service';
 
 export const DRIVE_UPLOAD_INCOMPLETE = 'DRIVE_UPLOAD_INCOMPLETE';
 export const DRIVE_UPLOAD_INVALID = 'DRIVE_UPLOAD_INVALID';
@@ -43,7 +43,14 @@ export class DriveUploadsService {
    */
   async open(
     ownerId: string,
-    input: { parentId?: string | null; name: string; size: number; relativePath?: string | null; dropRootId?: string | null },
+    input: {
+      parentId?: string | null;
+      name: string;
+      size: number;
+      relativePath?: string | null;
+      dropRootId?: string | null;
+      actorId?: string | null;
+    },
   ) {
     const name = assertDriveName(input.name);
     if (!Number.isSafeInteger(input.size) || input.size < 0) {
@@ -51,6 +58,7 @@ export class DriveUploadsService {
     }
     // Refused before any folder is made or any byte is sent; its chunks are checked again as they arrive.
     await this.quota?.assertRoom(ownerId, input.size);
+    const writer = ownerWriter(input.actorId);
     let parentId = input.parentId ?? null;
     let dropRootId: string | null = null;
     if (input.relativePath) {
@@ -58,17 +66,22 @@ export class DriveUploadsService {
       if (folders.length > 0) {
         folders.forEach(assertDriveName);
         if (input.dropRootId) {
-          dropRootId = (await this.drive.ensureFolderPath(ownerId, input.dropRootId, [])).id;
+          dropRootId = (await this.drive.ensureFolderPath(ownerId, input.dropRootId, [], writer)).id;
         } else {
-          dropRootId = (await this.drive.createFolder(ownerId, { parentId, name: folders[0], onClash: 'SUFFIX' })).id;
+          dropRootId = (await this.drive.createFolder(ownerId, { parentId, name: folders[0], writer, onClash: 'SUFFIX' })).id;
         }
-        parentId = (await this.drive.ensureFolderPath(ownerId, dropRootId, folders.slice(1))).id;
+        parentId = (await this.drive.ensureFolderPath(ownerId, dropRootId, folders.slice(1), writer)).id;
       }
     }
     if (parentId === null) parentId = (await this.drive.ensureRoot(ownerId)).id;
-    else await this.drive.ensureFolderPath(ownerId, parentId, []);
+    else await this.drive.ensureFolderPath(ownerId, parentId, [], writer);
     const staging = await this.chunks.openStaging(ownerId, {
-      source: 'OWNER_UPLOAD', parentId, name, relativePath: input.relativePath ?? null, declaredSize: input.size,
+      source: 'OWNER_UPLOAD',
+      parentId,
+      name,
+      relativePath: input.relativePath ?? null,
+      declaredSize: input.size,
+      actorId: input.actorId,
     });
     return { id: staging.id, chunkSize: DRIVE_CHUNK_MAX, parentId, name, dropRootId };
   }
@@ -95,15 +108,15 @@ export class DriveUploadsService {
    * committed on their own connections, so a second complete (a retry after a timeout, say) waits, then finds the
    * first's commit answer and returns its file.
    */
-  async complete(ownerId: string, id: string) {
+  async complete(ownerId: string, id: string, actorId?: string | null) {
     await this.find(ownerId, id);
     return withTransactionRetry(this.prisma, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${UPLOAD_COMPLETE_LOCK_NAMESPACE}, hashtext(${id}))`;
-      return this.completeLocked(ownerId, id);
+      return this.completeLocked(ownerId, id, actorId);
     }, loggedRetry(this.logger, 'drive.completeUpload', { transaction: UPLOAD_COMPLETE_TRANSACTION }));
   }
 
-  private async completeLocked(ownerId: string, id: string) {
+  private async completeLocked(ownerId: string, id: string, actorId?: string | null) {
     const staging = await this.find(ownerId, id);
     const answered = await this.prisma.driveCommit.findUnique({ where: { ownerId_commitId: { ownerId, commitId: id } } });
     if (answered) return this.drive.get(ownerId, answered.entryId);
@@ -124,6 +137,7 @@ export class DriveUploadsService {
         { missing: missing.slice(0, 100), expected },
       );
     }
+    const writer = ownerWriter(actorId ?? staging.actorId ?? undefined);
     const existing = await this.prisma.driveVersion.findFirst({ where: { ownerId, handleId: id }, select: { id: true, entryId: true } });
     let entryId: string;
     let versionId: string;
@@ -131,7 +145,7 @@ export class DriveUploadsService {
       ({ entryId, id: versionId } = existing);
     } else {
       const created = await this.drive.createFile(ownerId, {
-        parentId: staging.parentId, name: staging.name ?? 'upload', handleId: id, onClash: 'SUFFIX',
+        parentId: staging.parentId, name: staging.name ?? 'upload', handleId: id, writer, onClash: 'SUFFIX',
       });
       entryId = created.id;
       versionId = created.currentVersionId!;
@@ -144,7 +158,7 @@ export class DriveUploadsService {
       baseVersionId: versionId,
       chunks: staging.chunks.map((c) => ({ idx: c.idx, sha256: c.sha256, size: c.sizeBytes })),
       stagingId: id,
-      writer: OWNER_WRITER,
+      writer,
     });
     return this.drive.get(ownerId, entryId);
   }
