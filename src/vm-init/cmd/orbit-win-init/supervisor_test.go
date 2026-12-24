@@ -562,7 +562,11 @@ func TestEndWhileTheClientStillSends(t *testing.T) {
 		for i := 0; i < calls; i++ {
 			code, out := call()
 			recs := records(t, out)
-			if end := recs[len(recs)-1].ctl.Exit; code != 7 || end == nil || end.Code == nil || *end.Code != 7 {
+			var end *wire.Ended
+			if len(recs) > 0 {
+				end = recs[len(recs)-1].ctl.Exit
+			}
+			if code != 7 || end == nil || end.Code == nil || *end.Code != 7 {
 				lost++
 				if lost == 1 {
 					t.Logf("the first one lost: %d %+v", code, recs)
