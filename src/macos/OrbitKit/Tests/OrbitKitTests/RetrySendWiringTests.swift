@@ -400,7 +400,7 @@ final class RetrySendWiringTests: XCTestCase {
         let bubble = try section(console, from: "var lastUserMessage:", to: "var lastUserMessageText")
         XCTAssertTrue(bubble.contains("b.translation?.original ?? b.text"),
                       "an echoed translated bubble must re-send what the person typed, not the delivered English")
-        XCTAssertTrue(bubble.contains("return (words, b.attachments, b.sessionMessage)"),
+        XCTAssertTrue(bubble.contains("return (words, b.attachments, b.sessionMessage, b.repliedTo)"),
                       "whose the words are is not read off the bubble the words are")
     }
 
