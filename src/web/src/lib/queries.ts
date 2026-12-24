@@ -212,6 +212,9 @@ export interface UserPreferences {
   /** Whether agents may expose preview URLs for this account's running Linux sandboxes
    *  (Settings › Sandboxes, docs/cloud-services-design.md §6). Absent means on. */
   previewsEnabled?: boolean;
+  /** Whether agents may deploy and manage hosted services for this account
+   *  (Settings › Services, docs/cloud-services-design.md §6). Absent means on. */
+  servicesEnabled?: boolean;
   /** How many tasks a session creates before each create is carded; absent = 8, 0 = every one. */
   cardFreeTaskCreates?: number | null;
   /** Smart model selection for the whole account — the Suggested tiers and the Agent switch that
@@ -279,6 +282,8 @@ export interface Me {
   sandboxesAvailable?: boolean;
   /** The server has sandbox preview URLs enabled (`ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED`). */
   previewsAvailable?: boolean;
+  /** The server has hosted services enabled (`ORBIT_MANAGED_RUNNER_SERVICES_ENABLED`). */
+  servicesAvailable?: boolean;
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;

@@ -6108,10 +6108,22 @@ export interface SandboxCoreHours {
  * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
  * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
  */
+export interface ServiceCoreHours {
+  serviceId: string;
+  coreHours: number;
+}
+
 export interface SandboxUsageView {
   asOf: string;
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
+  months: Array<{
+    month: string;
+    coreHours: number;
+    sandboxes: SandboxCoreHours[];
+    services?: ServiceCoreHours[];
+    days?: SandboxDayUsage[];
+  }>;
   sandboxes: SandboxCoreHours[];
+  services?: ServiceCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
@@ -6134,6 +6146,7 @@ export interface SandboxDayUsage {
   day: string;
   coreHours: number;
   sandboxes: number;
+  services?: number;
 }
 
 /** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */

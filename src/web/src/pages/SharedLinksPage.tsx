@@ -46,6 +46,7 @@ const KIND_WORD: Record<ShareLink['kind'], string> = {
   PROJECT: 'Project',
   WIKI: 'Wiki',
   PREVIEW: 'Preview',
+  SERVICE: 'Service',
 };
 const KIND_LETTER: Record<ShareLink['kind'], string> = {
   SESSION: 'S',
@@ -53,6 +54,7 @@ const KIND_LETTER: Record<ShareLink['kind'], string> = {
   PROJECT: 'P',
   WIKI: 'W',
   PREVIEW: 'V',
+  SERVICE: 'H',
 };
 /** A project's status in the words the projects pages use (ProjectsPage STATUS_LABEL). */
 const PROJECT_WORD: Record<string, string> = { OPEN: 'Open', DONE: 'Completed', CANCELLED: 'Cancelled' };
@@ -65,7 +67,9 @@ const TURN_OFF_DETAIL = 'Anyone who has it loses access right away.';
  *  no status: "Wiki". */
 function rootWhere(link: ShareLink): string {
   const kind = KIND_WORD[link.kind];
-  if (link.kind === 'PREVIEW') return link.root.port ? `${kind} · Port ${link.root.port}` : kind;
+  if (link.kind === 'PREVIEW' || link.kind === 'SERVICE') {
+    return link.root.port ? `${kind} · Port ${link.root.port}` : kind;
+  }
   if (link.kind === 'WIKI') return kind;
   const status = link.root.status ?? '';
   if (link.kind === 'TASK') return `${kind} · ${taskStatusLabel(status)}`;
@@ -124,7 +128,7 @@ export function SharedLinksPage() {
   });
   const shareAgain = useMutation({
     mutationFn: (link: ShareLink) => {
-      if (link.kind === 'PREVIEW') throw new Error('Previews cannot be re-shared here');
+      if (link.kind === 'PREVIEW' || link.kind === 'SERVICE') throw new Error('Previews and services cannot be re-shared here');
       return putShareLink(link.kind, link.root.id, { include: link.include });
     },
     onSuccess: () => {
@@ -136,7 +140,7 @@ export function SharedLinksPage() {
   });
 
   const copy = (link: ShareLink) => {
-    const url = link.kind === 'PREVIEW' && link.root.url ? link.root.url : publicLinkUrl(link.token);
+    const url = (link.kind === 'PREVIEW' || link.kind === 'SERVICE') && link.root.url ? link.root.url : publicLinkUrl(link.token);
     void copyText(url).then((ok) => (ok ? message.success('Link copied') : message.error("Couldn't copy the link")));
   };
 
@@ -188,7 +192,7 @@ export function SharedLinksPage() {
             {shown.map((link) => {
               // An active link opens its Share dialog from a press anywhere on its row, but not from one on
               // its own controls (copy, ⋯) nor one that ended a drag across the words. Board 13.
-              const opens = link.state === 'ACTIVE' && link.kind !== 'PREVIEW' && canShareKind(link.kind);
+              const opens = link.state === 'ACTIVE' && link.kind !== 'PREVIEW' && link.kind !== 'SERVICE' && canShareKind(link.kind);
               return (
                 <div
                   key={link.id}
@@ -248,6 +252,7 @@ export function SharedLinksPage() {
                     {link.state === 'ENDED' &&
                       link.stateReason === 'EXPIRED' &&
                       link.kind !== 'PREVIEW' &&
+                      link.kind !== 'SERVICE' &&
                       !openRoots.has(link.root.id) && (
                         <Button size="small" loading={shareAgain.isPending} onClick={() => shareAgain.mutate(link)}>
                           Share again
@@ -278,7 +283,7 @@ export function SharedLinksPage() {
           </div>
         )}
       </div>
-      {settingsFor && settingsFor.kind !== 'PREVIEW' && (
+      {settingsFor && settingsFor.kind !== 'PREVIEW' && settingsFor.kind !== 'SERVICE' && (
         <ShareModal
           open
           onClose={() => setSettingsFor(null)}

@@ -42,7 +42,17 @@ const height = (value: number, top: number) => `${Math.max(2, (value / top) * 10
  * A month's core-hours by day (the browser's time zone's): a slot for every day of the month. For the current month (`today !== null`), future
  * days stay empty and today is the lighter step, still adding. Only the busiest day and today print their value.
  */
-export function DailyChart({ month, days, today }: { month: string; days: readonly SandboxDayUsage[]; today: number | null }) {
+export function DailyChart({
+  month,
+  days,
+  today,
+  unitLabel = 'sandbox',
+}: {
+  month: string;
+  days: readonly SandboxDayUsage[];
+  today: number | null;
+  unitLabel?: 'sandbox' | 'service';
+}) {
   const count = daysInMonth(month);
   const byDay = new Map(days.map((d) => [Number(d.day.slice(8, 10)), d]));
   const top = chartTop(Math.max(0, ...days.map((d) => d.coreHours)));
@@ -59,7 +69,10 @@ export function DailyChart({ month, days, today }: { month: string; days: readon
           const isToday = today !== null && day === today;
           const usage = byDay.get(day);
           const value = coreHoursLine(usage?.coreHours ?? 0);
-          const label = `${dayLabel(month, day)}${isToday ? ', so far' : ''}${usage ? ` · ${usage.sandboxes} sandbox${usage.sandboxes === 1 ? '' : 'es'}` : ''}`;
+          const activeCount = unitLabel === 'service' ? (usage?.services ?? 0) : (usage?.sandboxes ?? 0);
+          const noun = unitLabel === 'service' ? 'service' : 'sandbox';
+          const plural = unitLabel === 'service' ? 'services' : 'sandboxes';
+          const label = `${dayLabel(month, day)}${isToday ? ', so far' : ''}${usage ? ` · ${activeCount} ${activeCount === 1 ? noun : plural}` : ''}`;
           return (
             <Tip key={day} value={value} label={label}>
               <span className="sandbox-chart-slot" tabIndex={0} aria-label={`${label}: ${value}`} data-day={day}>
