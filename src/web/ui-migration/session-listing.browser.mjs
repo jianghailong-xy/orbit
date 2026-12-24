@@ -233,6 +233,25 @@ test('a folder\'s page reads the listing with its folderId', async ({ page }, te
   expect(wholeOpenReads(state)).toEqual([]);
 });
 
+test('an open folder\'s ⋯ takes no pointer past its own row', async ({ page }, testInfo) => {
+  test.skip(PREVIOUS, 'this build only');
+  await seedList(page, { theme: testInfo.project.use.colorScheme });
+  await page.goto(`/workspaces/${WORKSPACE.id}/new`);
+  const folder = folderRow(page, 'Release');
+  await folder.locator('.session-folder-toggle').click();
+  await expect(row(page, title(3))).toBeVisible();
+  // The ⋯ is drawn while the pointer is on the row, and its target with it.
+  await folder.hover();
+  const hit = await folder.evaluate((el) => {
+    const more = el.querySelector('.session-folder-more');
+    const { left, width } = more.getBoundingClientRect();
+    const { top, bottom } = el.getBoundingClientRect();
+    const at = (y) => more.contains(document.elementFromPoint(left + width / 2, y));
+    return { inside: at(top + 3) && at(bottom - 3), below: at(bottom + 4) };
+  });
+  expect(hit).toEqual({ inside: true, below: false });
+});
+
 test('Trash and a tag\'s list keep paging GET /sessions', async ({ page }, testInfo) => {
   test.skip(PREVIOUS, 'this build only');
   const state = await seedList(page, { theme: testInfo.project.use.colorScheme });

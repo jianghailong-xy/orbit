@@ -6840,6 +6840,13 @@ button.toast--pill:focus-visible {
   left: -10px;
   right: -10px;
 }
+/* A folder row's target ends at the row's edges. Past them it took the clicks of the row below, and grew an open
+   folder's pinned layer by 8px, which Chrome could show as a black bar over the first session. */
+.session-folder-more::before {
+  top: -9px;
+  bottom: -9px;
+  right: -4px;
+}
 .session-kebab:hover {
   background: var(--bg-hover-strong);
   color: var(--text-1);
