@@ -1791,6 +1791,8 @@ public struct RetryMessage: Codable, Equatable, Sendable {
     public let sessionMessage: SessionMessage?
     /// The message these words answer, when they are a Feishu reply: only the server's re-send keeps it (`RetryRoute`).
     public let repliedTo: String?
+    /// Who outside Orbit wrote these words: only the server's re-send keeps them that person's (`RetryRoute`).
+    public let externalSender: ExternalMessageFrom?
     /// Nothing of anybody's waits to go out — not the owner's words, and not a reply or
     /// confirmation turn the sweep re-sends on its own (`AutoRetryService.retryMessage`). The card
     /// swaps its verb for the platform's continue (`AutoRetryLogic.continueMessage`): sent by hand
@@ -1804,11 +1806,13 @@ public struct RetryMessage: Codable, Equatable, Sendable {
     public var effectiveDisplayPrompt: String { displayPrompt ?? text }
     public init(text: String, attachments: [TurnAttachment]? = nil,
                 sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil,
-                displayPrompt: String? = nil, turnId: String? = nil, repliedTo: String? = nil) {
+                displayPrompt: String? = nil, turnId: String? = nil, repliedTo: String? = nil,
+                externalSender: ExternalMessageFrom? = nil) {
         self.text = text
         self.attachments = attachments
         self.sessionMessage = sessionMessage
         self.repliedTo = repliedTo
+        self.externalSender = externalSender
         self.nothingToResend = nothingToResend
         self.displayPrompt = displayPrompt
         self.turnId = turnId
