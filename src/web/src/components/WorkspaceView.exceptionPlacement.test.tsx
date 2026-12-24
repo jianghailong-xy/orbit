@@ -40,11 +40,17 @@ describe('where the conversation’s exception cards come from', () => {
     const view = source();
     expect(
       view,
-      'the cards are still drawn without a moment of their own',
-    ).toContain('exceptionCardRows(openItems.data, transcriptEvents)');
+      'the cards are still drawn without timelinePlacement or without conversationCreatedAt',
+    ).toContain('exceptionCardRows(openItems.data, timelinePlacement, conversationCreatedAt)');
+    expect(view).toContain('live: isOwnerExceptionCard(row)');
     expect(view, 'the row is not handed the card its anchor is about').toContain(
       '<ItemAsCard',
     );
+  });
+
+  it('passes conversationCreatedAt to useCrossingDecisionCards so answered crossings obey clean-start', () => {
+    const view = source();
+    expect(view).toMatch(/useCrossingDecisionCards\([\s\S]*?conversationCreatedAt,\s*\)/);
   });
 
   it('hands each card the project’s main branch, off the promotion reads the pane already holds', () => {

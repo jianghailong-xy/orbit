@@ -202,8 +202,10 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(page, "<SettingsHeader title=\"\(SharedLinksList.title)\" description=\"\(SharedLinksList.subtitle)\"",
                    in: Self.sharedLinks)
         assertSays(page, "\(SharedLinksList.couldNotLoad) {linksQ.error.message}", in: Self.sharedLinks)
-        assertSays(page, "{ SESSION: '\(SharedLinksList.kindWord(.session))', TASK: '\(SharedLinksList.kindWord(.task))', PROJECT: '\(SharedLinksList.kindWord(.project))', WIKI: '\(SharedLinksList.kindWord(.wiki))' }",
-                   in: Self.sharedLinks)
+        assertSays(page, "SESSION: '\(SharedLinksList.kindWord(.session))',", in: Self.sharedLinks)
+        assertSays(page, "TASK: '\(SharedLinksList.kindWord(.task))',", in: Self.sharedLinks)
+        assertSays(page, "PROJECT: '\(SharedLinksList.kindWord(.project))',", in: Self.sharedLinks)
+        assertSays(page, "WIKI: '\(SharedLinksList.kindWord(.wiki))',", in: Self.sharedLinks)
         // A wiki has no status: its line is the kind alone, as the web's `rootWhere` says it.
         assertSays(page, "if (link.kind === 'WIKI') return kind;", in: Self.sharedLinks)
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .wiki, token: "t",

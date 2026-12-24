@@ -37,6 +37,7 @@ import {
   DONE_CARD_OPEN,
   DONE_CARD_STANDS_IN_WAY,
   DONE_CARD_STANDS_IN_WAY_ONE,
+  DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE,
   CRITERION_CONFIRM,
   CRITERION_CONFIRM_AGAIN,
   PROJECT_DONE_COPY,
@@ -990,20 +991,27 @@ function DoneGaps({
   project,
   gaps,
   words,
+  showNoMergeNotice = false,
 }: {
   project: ProjectDoneDocument;
   /** The project's translation while the card is drawn translated. */
   words?: ProjectTextTranslation;
+  showNoMergeNotice?: boolean;
   gaps: readonly {
     criterionKey: string;
     title?: string;
     whyNotProven?: string;
     coordinatorChecked?: string;
     evidenceRefs?: string[];
+    finding?: { reason?: string | null };
+    reason?: string | null;
   }[];
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? gaps : gaps.slice(0, 3);
+  const hasOnProjectBranch = showNoMergeNotice && gaps.some(
+    (gap) => gap.finding?.reason === 'ON_PROJECT_BRANCH' || gap.reason === 'ON_PROJECT_BRANCH',
+  );
   return (
     <div className="project-done-gaps">
       <div className="project-done-section-title">
@@ -1039,6 +1047,7 @@ function DoneGaps({
           {DONE_CARD_SHOW_ALL} {gaps.length}
         </button>
       ) : null}
+      {hasOnProjectBranch ? <p className="project-done-no-merge">{DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE}</p> : null}
     </div>
   );
 }
@@ -1197,6 +1206,9 @@ function DoneFindings({
         <div className="project-done-findings" role="note">
           <b>{warnings.length === 1 ? DONE_CARD_FINDINGS_HEADING_ONE : PROJECT_DONE_COPY.findingsHeading.replace('{n}', String(warnings.length))}</b>
           <ul>{summarizedWarnings.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+          {summarizedWarnings.hasOnProjectBranch ? (
+            <p className="project-done-no-merge">{DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE}</p>
+          ) : null}
           {summarizedWarnings.hasOnProjectBranch && onAskCoordinatorToLand ? (
             <button
               type="button"
@@ -1387,7 +1399,7 @@ export function ProjectDoneCard({
           </div>
         ) : null}
         <DoneWhenSummary project={project} counts={counts} words={words} onConfirm={project.id ? startConfirm : undefined} />
-        {doneRequest ? <DoneGaps project={project} gaps={gaps} words={words} /> : null}
+        {doneRequest ? <DoneGaps project={project} gaps={gaps} words={words} showNoMergeNotice /> : null}
         {flip.foot}
         <div className="project-done-orbit-checked">
           <span aria-hidden="true">✓</span>{' '}

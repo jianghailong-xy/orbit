@@ -107,6 +107,7 @@ public enum SettingsFromConversation {
             row("enableOrchestration", "Let sessions orchestrate", .general, "General", "Orchestration"),
             row("cardFreeTaskCreates", "Tasks a session files without asking", .general, "General", "Orchestration"),
             row("sandboxesEnabled", "Sandboxes", .sandboxes, "Sandboxes", nil),
+            row("previewsEnabled", "Previews", .sandboxes, "Sandboxes", nil),
             row("acceptBetaUpdates", SettingsCopy.betaUpdates, .general, "General", SettingsCopy.updates),
         ])
     }()

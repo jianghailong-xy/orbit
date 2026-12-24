@@ -208,14 +208,18 @@ public struct AcceptedGap: Codable, Equatable, Sendable {
         guard case .array(let refs)? = fields["evidenceRefs"] else { return [] }
         return refs.compactMap(\.stringValue)
     }
+    /// Optional landing-gap reason code (e.g. `ON_PROJECT_BRANCH`).
+    public var reason: String? { fields["reason"]?.stringValue }
 
     public init(criterionKey: String, title: String? = nil, whyNotProven: String? = nil,
-                coordinatorChecked: String? = nil, evidenceRefs: [String]? = nil) {
+                coordinatorChecked: String? = nil, evidenceRefs: [String]? = nil,
+                reason: String? = nil) {
         var fields: [String: JSONValue] = ["criterionKey": .string(criterionKey)]
         if let title { fields["title"] = .string(title) }
         if let whyNotProven { fields["whyNotProven"] = .string(whyNotProven) }
         if let coordinatorChecked { fields["coordinatorChecked"] = .string(coordinatorChecked) }
         if let evidenceRefs { fields["evidenceRefs"] = .array(evidenceRefs.map(JSONValue.string)) }
+        if let reason { fields["reason"] = .string(reason) }
         self.fields = fields
     }
 
@@ -641,6 +645,19 @@ public enum ProjectDone {
     public static let ownerCheckMeta = "owner close-out check"
     /// `DONE_CHECK_ON_PROJECT_BRANCH_GROUP`.
     public static let checkOnProjectBranchGroup = "{criteria} are on the project branch, not on {main} yet"
+    /// `DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE`.
+    public static let checkOnProjectBranchNoMerge = "Recording it done does not merge this work into main."
+
+    public static func hasOnProjectBranchGap(_ gaps: [AcceptedGap]) -> Bool {
+        gaps.contains { gap in
+            if gap.reason == CriterionLandingReason.onProjectBranch.rawValue { return true }
+            if case .object(let finding)? = gap.fields["finding"],
+               finding["reason"]?.stringValue == CriterionLandingReason.onProjectBranch.rawValue {
+                return true
+            }
+            return false
+        }
+    }
     /// `DONE_CARD_RECEIPT`.
     public static let receipt = "You recorded this project done"
     /// `DONE_CARD_GAPS_ACCEPTED`.
