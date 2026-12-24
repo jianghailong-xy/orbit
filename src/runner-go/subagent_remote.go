@@ -1109,7 +1109,7 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 		logln(fmt.Sprintf("remote SubAgent %s — running %s %s %s", claim.RunID, engine, where, workDir))
 		var conversation string
 		res, conversation, err = runChild(withSubagentApprovals(ctx, claim.RunID), subagentChild{
-			t: t, parent: parent, exec: childExec, def: def, runID: claim.RunID, engineSession: rec.EngineSession,
+			t: t, parent: parent, exec: childExec, def: def, runID: claim.RunID, description: claim.Description, engineSession: rec.EngineSession,
 			resume: isResume, cwd: cwd, scratch: scratch, stateDir: rec.StateDir, prompt: prompt,
 			emit: relay.add, spawned: spawned,
 		})
@@ -1388,18 +1388,13 @@ func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *
 	if usage != nil {
 		body["usage"] = usage
 	}
-	for attempt := 1; attempt <= 5; attempt++ {
+	return reportRunEnd("remote SubAgent "+runID, func() error {
 		err := t.do(nil, "PATCH", "/runner/subagent-runs/"+url.PathEscape(runID), body, nil, 15*time.Second)
-		if err == nil || isTransportHTTPStatus(err, http.StatusNotFound) || isTransportHTTPStatus(err, http.StatusConflict) {
-			return true
+		if isTransportHTTPStatus(err, http.StatusNotFound) || isTransportHTTPStatus(err, http.StatusConflict) {
+			return nil
 		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of remote SubAgent", runID+":", err)
-			return false
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
-	return false
+		return err
+	}) == nil
 }
 
 // ── The relay ────────────────────────────────────────────────────────────────────────────────────────────

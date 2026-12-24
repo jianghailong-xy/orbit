@@ -356,6 +356,9 @@
         "coreHours": 0.5,
         "sandboxes": 1
       }
+    ],
+    "kinds": [
+      "LINUX"
     ]
   },
   "stopWaitingReply": {
@@ -816,6 +819,9 @@
         "coreHours": 0.525,
         "sandboxes": 2
       }
+    ],
+    "kinds": [
+      "LINUX"
     ]
   },
   "history": {

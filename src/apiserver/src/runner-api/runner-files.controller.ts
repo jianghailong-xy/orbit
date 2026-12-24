@@ -51,7 +51,7 @@ export class RunnerFilesController {
     return file;
   }
 
-  /** `file_pin`: a file this session may read stays past its date (§2.8). */
+  /** `file_pin`: a file this session may read keeps its session in Trash (§2.8). */
   @Put('sessions/:id/files/:fileId/pin')
   pin(
     @CurrentRunner() runner: Runner,
@@ -62,7 +62,7 @@ export class RunnerFilesController {
     return this.setPinned(runner, sessionId, fileId, true, subagentRunId);
   }
 
-  /** `file_pin` with `unpin`: the file goes back to the date its references give it. */
+  /** `file_pin` with `unpin`: the file no longer keeps its session in Trash. */
   @Delete('sessions/:id/files/:fileId/pin')
   unpin(
     @CurrentRunner() runner: Runner,

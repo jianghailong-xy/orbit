@@ -381,6 +381,7 @@ func (d *codexSteerDispatcher) deliver(ctx context.Context, resp *RunInboxRespon
 		d.refuse(resp, errCodexSteerEngineGone)
 		return
 	}
+	emitAttachmentFailureNotice(nil, prepared.FailedAttachments)
 	aimCtx, cancelAim := context.WithTimeout(ctx, codexSteerRequestTimeout)
 	codexTurnID, err := beginCodexSteer(aimCtx, d.activeMu, d.active, resp.TurnID, resp.TargetTurnID,
 		resp.Content, prepared.AttachmentRefs)

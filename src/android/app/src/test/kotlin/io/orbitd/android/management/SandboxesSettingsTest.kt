@@ -19,6 +19,7 @@ import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -129,6 +130,7 @@ class SandboxesSettingsTest {
         assertTrue(page.contains("const ENABLE_TITLE = '${AccountSandboxes.ENABLE_TITLE}';"))
         assertTrue(index.contains("'${AccountSandboxes.ENABLE_DESCRIPTION}'"))
         assertTrue(page.contains(AccountSandboxes.HERO_NOTE))
+        assertTrue(page.contains("title=\"${AccountSandboxes.SANDBOX_TYPES_HEADER}\""))
         assertTrue(page.contains("title=\"${AccountSandboxes.RUNNING_AND_PENDING_HEADER}\""))
         assertTrue(page.contains("'${AccountSandboxes.EMPTY_RUNNING}'"))
         assertTrue(page.contains("aria-label=\"${AccountSandboxes.PREVIOUS_MONTH}\""))
@@ -237,9 +239,9 @@ class SandboxesSettingsTest {
         // Expanding History → All sandboxes shows all 6 captured sandboxes and loads event timeline on demand
         compose.onNodeWithTag("sandboxes-all-toggle").performScrollTo().performClick()
         compose.waitUntil(60_000) {
-            compose.onAllNodesWithText("Cancelled: stopped by an agent").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Cancelled: stopped by an agent", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB").assertExists()
+        compose.onNodeWithText("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB", substring = true).assertExists()
         // When each was made is in its strip under the first line (docs/mocks/sandbox-run-start-native/history-rows.png).
         for (state in listOf("CANCELLED", "FAILED")) {
             val row = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!).first { it.state == state }
@@ -257,7 +259,7 @@ class SandboxesSettingsTest {
         val scene = (Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxWindowsPayloads.json").readText()) as JsonObject)["runningAndQueued"] as JsonObject
         val cap = buildJsonObject {
             put("sandboxes", (scene["all"] as JsonObject)["items"]!!)
-            put("usageOff", scene["usage"]!!)
+            put("usageOff", JsonObject((scene["usage"] as JsonObject) + ("kinds" to Wire.json.parseToJsonElement("""["LINUX","WINDOWS"]"""))))
             put("history", buildJsonObject {})
         }
         val api = StubApi(cap, available = true)
@@ -266,6 +268,11 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Run the runner-go tests on Windows").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Windows · win11-dev · Running", substring = true).assertExists()
+        // The types this server has turned on lead the page: Android is off here.
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("sandbox-types").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Any container image", substring = true).assertExists()
+        compose.onNodeWithText("Installers and apps", substring = true).assertExists()
+        compose.onNodeWithText("Phone or tablet", substring = true).assertDoesNotExist()
         // Queued sandboxes appear in Running and pending even without core-hours this month, with no Stop (web `active`, 7a5451d20b).
         val queued = AccountSandboxes.decodeSandboxes((scene["all"] as JsonObject)["items"]!!).single { it.state == "QUEUED" }
         compose.onNode(hasText("Windows · win11-dev · Queued · position 2", substring = true) and hasAnyAncestor(hasTestTag("sandbox-active:${queued.id}")))
@@ -297,5 +304,62 @@ class SandboxesSettingsTest {
         compose.onNodeWithText("Queued: waiting for room since", substring = true).assertExists()
         compose.onAllNodesWithText("@cccccccccccc", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
+    }
+
+    /** macOS sandboxes as a real apiserver answered them (sandboxMacosPayloads.json; board docs/mocks/macos-sandbox). */
+    private fun openMacos(name: String): JsonObject {
+        val scene = (Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxMacosPayloads.json").readText()) as JsonObject)[name] as JsonObject
+        open(StubApi(buildJsonObject {
+            put("sandboxes", accountRows(scene))
+            put("usageOff", scene["usage"]!!)
+            put("history", buildJsonObject {})
+        }), page = "sandboxes")
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("sandbox-types").fetchSemanticsNodes().isNotEmpty() }
+        return scene
+    }
+
+    /** The capture's two pages as the one list this page reads: a queued one is on the active page alone. */
+    private fun accountRows(scene: JsonObject) = JsonArray(listOf("active", "all")
+        .flatMap { (scene[it] as JsonObject)["items"] as JsonArray }.distinctBy { (it as JsonObject)["id"] })
+
+    private fun openMacosHistory() {
+        compose.onNodeWithTag("sandboxes-all-toggle").performScrollTo().performClick()
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText("Stopped: stopped by you · Files deleted on", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun macosRowsReadAsWeb() {
+        val scene = openMacos("runningAndQueued")
+        val rows = AccountSandboxes.decodeSandboxes(accountRows(scene))
+        fun active(state: String) = hasAnyAncestor(hasTestTag("sandbox-active:${rows.single { it.state == state }.id}"))
+        compose.onNode(hasText("macOS · macos26-dev · Running", substring = true) and active("RUNNING")).assertExists()
+        compose.onNode(hasText("macOS · macos26-dev · Queued · position 2", substring = true) and active("QUEUED")).assertExists()
+        compose.onNodeWithText("Swift builds and tests", substring = true).assertExists()
+        compose.onNodeWithText("Installers and apps", substring = true).assertDoesNotExist()
+        compose.onAllNodesWithText("Disk").assertCountEquals(0)
+
+        compose.onNodeWithTag("sandboxes-enable").performClick()
+        compose.onNodeWithText(
+            "2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.",
+        ).assertExists()
+        compose.onNodeWithText(AccountSandboxes.CANCEL).performClick()
+
+        compose.onNode(hasText(AccountSandboxes.STOP_BUTTON) and hasClickAction() and active("RUNNING")).performClick()
+        compose.onNodeWithText("It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.").assertExists()
+        compose.onNodeWithText(AccountSandboxes.CANCEL).performClick()
+
+        openMacosHistory()
+        compose.onNodeWithText("Stopped: its time ran out · Files deleted on", substring = true).assertExists()
+        compose.onNodeWithText("Stopped · Files deleted on", substring = true).assertExists()
+        compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun aFailedMacosSandboxSaysTheMacIsLocked() {
+        openMacos("locked")
+        openMacosHistory()
+        compose.onNodeWithText(
+            "Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again", substring = true).assertExists()
+        compose.onAllNodesWithText("RESTORE_FAILED", substring = true).assertCountEquals(0)
     }
 }

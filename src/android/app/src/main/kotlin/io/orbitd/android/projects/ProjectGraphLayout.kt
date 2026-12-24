@@ -18,7 +18,7 @@ data class GraphMember(val taskId: String, val title: String, val status: String
 data class GraphMark(val kind: MarkKind, val id: String, val title: String, val parentTaskId: String? = null, val taskId: String? = null,
     val status: String? = null, val running: Boolean = false, val queued: Boolean = false, val workState: String? = null,
     val verificationState: String? = null, val taskCount: Int = 1, val statusCounts: Map<String, Int> = emptyMap(),
-    val members: List<GraphMember> = emptyList(), val samples: List<GraphMember> = emptyList(), val expandable: Boolean = false,
+    val instanceCount: Int? = null, val members: List<GraphMember> = emptyList(), val samples: List<GraphMember> = emptyList(), val expandable: Boolean = false,
     /** How the task is settled and whether Orbit starts it once ready — what the start card reads; absent from an older server. */
     val completionCriterion: String? = null, val autoRunWhenReady: Boolean? = null) {
     companion object {
@@ -30,7 +30,7 @@ data class GraphMark(val kind: MarkKind, val id: String, val title: String, val 
                 json.text("parentTaskId"), json.text("taskId"), json.text("status"), json.flag("running"), json.flag("queued"), json.text("workState"),
                 json.text("verificationState"), json.number("taskCount") ?: 1,
                 json.obj("statusCounts")?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.intOrNull?.let { k to it } }?.toMap().orEmpty(),
-                json.objects("members").mapNotNull(::member), json.objects("samples").mapNotNull(::member), json.flag("expandable"),
+                json.number("instanceCount"), json.objects("members").mapNotNull(::member), json.objects("samples").mapNotNull(::member), json.flag("expandable"),
                 completionCriterion = json.text("completionCriterion"), autoRunWhenReady = (json["autoRunWhenReady"] as? JsonPrimitive)?.booleanOrNull)
         }
     }
@@ -51,11 +51,29 @@ data class DependencyGraph(val marks: List<GraphMark>, val edges: List<GraphEdge
 }
 
 object ProjectGraphLayout {
-    /** The project page's graph with no marks, word for word as the web's `ProjectDependencyGraph` says it. */
-    const val empty = "No tasks to draw yet"
+    /** The project page's graph with nothing to draw, word for word as the web's `ProjectDependencyGraph` says it. */
+    const val empty = "No task dependencies to draw yet"
     enum class State { PENDING, ACTIVE, QUEUED, COMPLETE, FAILED }
     enum class Tone { READY, BLOCKED, ACTIVE, QUEUED, COMPLETE, FAILED }
     enum class Direction { LEFT_TO_RIGHT, TOP_TO_BOTTOM }
+
+    /** The graph without the tasks no dependency ties to anything (`linked`): what the project page draws. A parent and its
+     * subtasks stay or go together; a run, and a motif with fewer components than tasks, hold dependencies of their own. */
+    fun linked(graph: DependencyGraph): DependencyGraph {
+        val byId = graph.marks.associateBy { it.id }
+        val parents = graph.marks.mapNotNull { it.parentTaskId?.takeIf(byId::containsKey) }.toSet()
+        fun unit(mark: GraphMark) = if (mark.id in parents) mark.id else mark.parentTaskId?.takeIf(byId::containsKey) ?: mark.id
+        val linked = mutableSetOf<String>()
+        graph.edges.forEach { edge ->
+            val source = byId[edge.source] ?: return@forEach
+            val target = byId[edge.target] ?: return@forEach
+            linked += unit(source); linked += unit(target)
+        }
+        graph.marks.filter { it.kind == MarkKind.RUN || (it.kind == MarkKind.MOTIF && (it.instanceCount ?: it.taskCount) < it.taskCount) }
+            .forEach { linked += unit(it) }
+        val (drawn, dropped) = graph.marks.partition { unit(it) in linked }
+        return graph.copy(marks = drawn, taskCount = graph.taskCount - dropped.sumOf { if (it.kind == MarkKind.TASK) 1 else it.taskCount })
+    }
 
     /** Fold each connected block of finished tasks into one mark (`foldSettled`). */
     fun foldSettled(marks: List<GraphMark>, edges: List<GraphEdge>, expanded: Set<String>): Pair<List<GraphMark>, List<GraphEdge>> {

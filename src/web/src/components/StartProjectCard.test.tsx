@@ -54,7 +54,6 @@ import {
   startNobodyAskedLine,
   startPageRow,
   startPlanHead,
-  startWithin,
 } from '../lib/projectStart';
 import {
   ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER,
@@ -271,7 +270,6 @@ const documentOf = (startedAt: string | null = null): Record<string, unknown> =>
   status: 'OPEN',
   coordinatorEnabled: false,
   coordinatorSessionId: 'coordinator-1',
-  exceptionEscalationSeconds: 7_200,
   startedAt,
   _count: { tasks: 5 },
   acceptanceCriteriaItems: CRITERIA,
@@ -615,30 +613,26 @@ describe('the words, as the copy table has them', () => {
 
 describe('what still comes to the owner', () => {
   const p10 = [{ label: 'P10', title: '本部署切换到服务端执行' }];
-  it('is the tasks they confirm, the criteria and what the coordinator cannot resolve', () => {
+  it('is the tasks they confirm and the criteria', () => {
     expect(startComesToYou({
-      line: 'PROJECT_BRANCH', ownerConfirmed: p10, escalationSeconds: 7_200,
+      line: 'PROJECT_BRANCH', ownerConfirmed: p10,
     })).toEqual([
       { text: 'P10 · 本部署切换到服务端执行', detail: 'you confirm it' },
       { text: 'Any change to the criteria', detail: null },
-      { text: 'Problems it can’t resolve within 2 h', detail: null },
     ]);
     // Directly into main, every merge asks the owner whoever runs the project.
     expect(startComesToYou({
-      line: 'MAIN', ownerConfirmed: [], escalationSeconds: 1_800,
+      line: 'MAIN', ownerConfirmed: [],
     }).map((item) => item.text)).toEqual([
-      'Each merge into main', 'Any change to the criteria', 'Problems it can’t resolve within 30 min',
+      'Each merge into main', 'Any change to the criteria',
     ]);
   });
 
   it('counts the tasks the owner confirms once there are more than a list should name', () => {
     const many = ['A', 'B', 'C', 'D'].map((label) => ({ label, title: `${label} task` }));
     expect(startComesToYou({
-      line: 'PROJECT_BRANCH', ownerConfirmed: many, escalationSeconds: 7_200,
+      line: 'PROJECT_BRANCH', ownerConfirmed: many,
     })[0]).toEqual({ text: '4 tasks you confirm', detail: null });
-    expect(startWithin(7_200)).toBe('2 h');
-    expect(startWithin(5_400)).toBe('2 h');
-    expect(startWithin(600)).toBe('10 min');
   });
 });
 
@@ -721,7 +715,7 @@ describe('what a press sends', () => {
   it('words the coordinator’s sentence and the Comes-to-you list without a branch for a request with no line', () => {
     expect(runAutomaticSays(null, false)).toBe('The coordinator decides when each task is done.');
     expect(runAutomaticSays(null, true)).toBe('The coordinator decides when each task is done.');
-    const list = startComesToYou({ line: null, ownerConfirmed: [], escalationSeconds: 7_200 });
+    const list = startComesToYou({ line: null, ownerConfirmed: [] });
     expect(list.map((item) => item.text).join(' ')).not.toMatch(/\bmain\b|merge/i);
     // With a line the sentences are today's.
     expect(runAutomaticSays('PROJECT_BRANCH', false)).toContain('merges into main by itself');
@@ -890,7 +884,6 @@ describe('what the card says', () => {
     expect(comesToYou(card())).toEqual([
       'E · 上线 · you confirm it',
       'Any change to the criteria',
-      'Problems it can’t resolve within 2 h',
     ]);
     // The settings that can change later, one row each (no dead v1 Landing check or Merge check).
     expect(valueOf(card(), 'Tasks land on')).toBe('A project branch');
@@ -1411,7 +1404,7 @@ function integrationOf(over: Partial<ProjectIntegrationView> = {}): ProjectInteg
     line: null, lineAbsentReason: 'NOT_DECIDED', ref: null, upstreamRef: null, upstreamChosenAt: null,
     lastMainBranch: null, source: null, locked: false, startedAt: null,
     mergeCheckCommand: null, mergeCheckCommandAbsentReason: 'NOT_CONFIGURED', mergeCheckTimeoutSeconds: null,
-    escalationSeconds: 7_200, repository: 'acme/payments-api', branches: PAYMENTS,
+    repository: 'acme/payments-api', branches: PAYMENTS,
     commitsAheadOfUpstream: null, commitsAheadOfUpstreamAbsentReason: 'NO_LANDING_YET',
     lastUpstreamSyncAt: null, lastUpstreamSyncAbsentReason: 'NEVER_SYNCED',
     integratingCount: 0, queuedCount: 0, mergeCheckOnTip: 'UNKNOWN', inFlight: null,

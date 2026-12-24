@@ -120,6 +120,18 @@ test('every form of the coordinator role keeps a task’s criteria inside what i
   }
 });
 
+// Tasks added mid-project were filed with no dependencies, so nothing waited for work it needed. The
+// exception matters as much: a repair that waits on the landings its item holds blocks both for good.
+test('every form of the coordinator role says to link the tasks it adds, and which links not to make', () => {
+  for (const form of EVERY_FORM) {
+    assert.match(form, /above all one you add while the project is running/);
+    assert.match(form, /Name that task in dependsOnTaskIds\./);
+    assert.match(form, /task_dependency_add \(taskId: the task that waits, dependsOnTaskId: the new one\)/);
+    assert.match(form, /Link only a real need, never just to connect the graph/);
+    assert.match(form, /A fix for an open item never depends on a task that item is holding up/);
+  }
+});
+
 // `task_start` is refused until the owner starts the project, and a coordinator that learns it
 // only from the refusal has already told the owner its tasks are running. The owner's card appears
 // only once the coordinator asks, so every form also says how to ask — and when.
@@ -192,10 +204,11 @@ test('the coordinator is told it judges task completion, and when the owner is n
     // open, being handled, until its result is in.
     assert.match(form, /use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is still confirmed by the account owner or by Orbit/);
     assert.match(form, /ask with ask_owner, giving at least two options/);
-    assert.match(form, /handed to the account owner with open_item_hand_over, with an explanation/);
-    // Revision 13 (§4.6, §4.4 X-D4 5): an item the coordinator took up stays its own, what needs the
+    assert.match(form, /What only the account owner can do in person \(their device, account or keys\) is asked of them with request_owner_action/);
+    assert.doesNotMatch(form, /open_item_hand_over/);
+    // Revision 48 (§4.6, §4.4 X-D4 5): an open item stays the coordinator's own, what needs the
     // owner is asked, and a landed fix brings the item back to be closed or rerun.
-    assert.match(form, /Once you take up an open item it stays yours,\s*and the platform does not hand it to the account owner because time ran out/);
+    assert.match(form, /An open item stays yours: it is never handed to the account owner/);
     assert.match(form, /anything that needs the account owner’s decision while you handle an item is asked with ask_owner too, and the item stays with you/);
     assert.match(form, /After a fix task attached to an open item lands, the platform delivers the item again/);
     assert.doesNotMatch(form, /leaves it unhandled for longer than the project’s/);

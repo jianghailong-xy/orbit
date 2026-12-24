@@ -15,7 +15,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import type { Runner } from '@prisma/client';
+import type { ManagedSandboxKind, Runner } from '@prisma/client';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -162,7 +162,8 @@ export class RunnerSandboxController {
  *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
  *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours
  *   GET /sandboxes/usage         the account's core-hours per month, per day and per sandbox; `?tz=` the reader's IANA
- *                                time zone, whose days and months these are (UTC without it)
+ *                                time zone, whose days and months these are (UTC without it); and `kinds`, the types of
+ *                                sandbox this server has turned on
  *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
 @UseGuards(SandboxesAvailableGuard, JwtAuthGuard)
@@ -204,9 +205,9 @@ export class OwnerSandboxController {
   }
 
   @Get('usage')
-  usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage> {
+  async usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage & { kinds: ManagedSandboxKind[] }> {
     if (tz !== undefined && tz !== '' && !isTimeZone(tz)) throw new BadRequestException('invalid tz');
-    return this.control.usage(this.caller(user), new Date(), tz || 'UTC');
+    return { ...(await this.control.usage(this.caller(user), new Date(), tz || 'UTC')), kinds: this.control.kinds(user.userId) };
   }
 
   @Get(':id/history')

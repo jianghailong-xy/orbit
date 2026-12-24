@@ -515,10 +515,6 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.projectId, itemId: of.openItemId }, body: { text: 'the census' } }),
     nested: ['itemId'],
   },
-  'POST /projects/:id/open-items/:itemId/return-to-coordinator': {
-    request: (of) => ({ params: { id: of.projectId, itemId: of.openItemId } }),
-    nested: ['itemId'],
-  },
   'POST /projects/:id/open-items/:itemId/resolve': {
     request: (of) => ({ params: { id: of.projectId, itemId: of.openItemId }, body: { note: 'the census' } }),
     nested: ['itemId'],
@@ -1622,6 +1618,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({ params: { id: mine.sessionId }, body: { workspaceId: of.workspaceId } }),
   },
   'POST /sessions/:id/move body folderId': { request: (of, mine) => ({ params: { id: mine.sessionId }, body: { folderId: of.folderId } }) },
+  // A machine switch picks only among the machines of B's own session's workspace (sessions.service.ts switchMachine):
+  // A's machine is not one of them, which is the 409 of a machine id that names nothing, and no attempt is written.
+  'POST /sessions/:id/move body machineId': { request: (of, mine) => ({ params: { id: mine.sessionId }, body: { machineId: of.machineId } }) },
   'POST /sessions/:id/resume body attachmentIds': {
     request: (of, mine) => ({ params: { id: mine.sessionId }, body: { ...turn('resume-attached'), attachmentIds: [of.attachmentId] } }),
   },
@@ -1870,6 +1869,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /schedules query workspaceId':
     "a filter on the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:71)",
+  'GET /schedules/runs query workspaceId':
+    "a filter on the runs of the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:244 (pastRuns)); schedule-doors.pg.spec.ts sends another account's",
   'GET /sandboxes query runsForSessionId':
     "a filter on the caller's own sandboxes (accountId, then runsForSessionId), so another account's session id answers the empty list an id that names nothing does (managed-runners/sandbox-control.ts:275 (list)); sandbox-control.pg.spec.ts sends another account's session at the owner's web login",
   'POST /schedules/drafts body workspaceId':

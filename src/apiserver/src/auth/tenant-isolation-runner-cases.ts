@@ -123,7 +123,7 @@ export interface RunnerObjects {
   completedSessionId: string;
   deletedSessionId: string;
   archivedSessionId: string;
-  /** Open items of the project assigned to its coordinator: one to resolve, one to hand over. */
+  /** Open items of the project's coordinator: one to resolve, and one an older runner asks to hand over. */
   coordinatorItemId: string;
   handOverItemId: string;
   /**
@@ -261,6 +261,7 @@ const LEASE = '11111111-1111-4111-8111-111111111111';
 /** The key the platform files the turn that hands `of`'s open item to its coordinator under (project-open-item.ts). */
 const openItemTurnKey = (of: RunnerTenant) => `open-item:v1:${of.runner.coordinatorItemId}:1`;
 const SHA = 'a'.repeat(40);
+const SHA256 = 'a'.repeat(64);
 
 // ── The paths ────────────────────────────────────────────────────────────────────────────────────
 
@@ -308,6 +309,34 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   'POST /runner/integration-jobs/:jobId/sandbox': {
     as: RUNNER,
     request: (of) => ({ params: { jobId: of.runner.integrationJobId }, body: { claimGeneration: '1', leaseOwner: of.runner.leaseOwner } }),
+  },
+  // A carried landing candidate (parallel-landing-queue.md §3.9), fenced on the claim as progress is: A's own claim is no
+  // LAND_CANDIDATE, so A is answered that the job took no such record, and never one.
+  'POST /runner/integration-jobs/:jobId/fast-carry-attest': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { jobId: of.runner.integrationJobId },
+      body: {
+        claimGeneration: '1',
+        leaseOwner: of.runner.leaseOwner,
+        fromBaseSha: SHA,
+        toBaseSha: SHA,
+        fromCandidateCommitSha: SHA,
+        fromCandidateTreeSha: SHA,
+        candidateCommitSha: SHA,
+        candidateTreeSha: SHA,
+        proof: {
+          scopesBlobSha: SHA,
+          candidateScopes: ['web'],
+          candidateFilesChanged: 1,
+          candidateDeltaDigest: SHA256,
+          upstreamScopes: ['runner-go'],
+          upstreamFilesChanged: 1,
+          upstreamDeltaDigest: SHA256,
+          upstreamPaths: ['src/runner-go/main.go'],
+        },
+      },
+    }),
   },
   // With the claim's own lease owner and generation: a machine that learned them is still not A's.
   'POST /runner/integration-jobs/:jobId/result': {
@@ -430,6 +459,10 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
         exitCode: 0, outputPath: '/tmp/census-job.log', outputOffset: 0, outputSize: 0, outputExcerpt: '',
       },
     }),
+  },
+  'POST /runner/sessions/:id/acceptance-preflight': {
+    as: RUNNER,
+    request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { missing: ['census-tool'] } }),
   },
   'POST /runner/sessions/:id/subagents': {
     as: RUNNER,
@@ -702,10 +735,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   },
   'POST /runner/projects/:id/open-items/:itemId/hand-over': {
     as: RUNNER,
-    request: (of, mine) => ({
+    request: (of) => ({
       params: { id: of.projectId, itemId: of.runner.handOverItemId },
-      headers: calling(mine.runner.coordinatorSessionId),
-      body: { note: 'the census' },
     }),
     nested: ['itemId'],
   },
@@ -1093,10 +1124,6 @@ const coordinatorRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenan
     params: { id: mine.projectId, itemId: mine.runner.coordinatorItemId },
     body: { note: 'the census' },
   }),
-  'POST /runner/projects/:id/open-items/:itemId/hand-over': (mine) => ({
-    params: { id: mine.projectId, itemId: mine.runner.handOverItemId },
-    body: { note: 'the census' },
-  }),
   'POST /runner/projects/:id/tasks/:taskId/integration/retry': (mine) => ({
     params: { id: mine.projectId, taskId: mine.projectTaskId },
     body: { reason: 'the census' },
@@ -1172,6 +1199,17 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/heartbeat body agentDirProbes[].agentId': {
     as: RUNNER,
     request: (of) => ({ params: {}, body: heartbeat({ agentDirProbes: [{ agentId: of.workspaceId, exists: true, isGitRepo: false }] }) }),
+  },
+  // A machine-move result is matched only against the attempts waiting on the calling runner (sessions/session-machine-move.ts
+  // sessionMoveHeartbeat): one naming A's session matches none, so nothing of A's is advanced or failed. Sent with the
+  // capability that makes the heartbeat read the results at all.
+  'POST /runner/heartbeat body sessionMoveResults[].sessionId': {
+    as: RUNNER,
+    request: (of) => ({
+      params: {},
+      headers: { 'x-orbit-runner-capabilities': 'session-machine-move/v1' },
+      body: heartbeat({ sessionMoveResults: [{ sessionId: of.runner.machineSessionId, moveSyncId: LEASE, status: 'failed', moveSyncError: 'census' }] }),
+    }),
   },
   // A clone report about A's workspace from B's runner moves nothing (github/github-workspace.service.ts applyCloneReports).
   'POST /runner/heartbeat body cloneReports[].workspaceId': {
@@ -1380,6 +1418,11 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/sessions/:id/move body folderId': {
     as: SESSION,
     request: (of, mine) => ({ params: { id: mine.sessionId }, body: { folderId: of.folderId } }),
+  },
+  // As the owner's door: only a machine of B's own session's workspace can be chosen (sessions.service.ts switchMachine).
+  'POST /runner/sessions/:id/move body machineId': {
+    as: SESSION,
+    request: (of, mine) => ({ params: { id: mine.sessionId }, body: { machineId: of.machineId } }),
   },
   'POST /runner/sessions/:id/interrupt body clientTurnId': {
     as: SESSION,
@@ -2006,6 +2049,17 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/heartbeat body expiredCommitErrors[].operationId':
     'the commit attempt token the server minted for one of the machine\'s own sessions: compared only in the update '
     + 'scoped to that session on this runner (runner-api.controller.ts:1255)',
+  'POST /runner/heartbeat body sessionMoveResults[].moveSyncId':
+    'the machine-move attempt token the server minted and handed this runner: compared only among the attempts waiting '
+    + 'on the calling runner (sessions/session-machine-move.ts:33), and written only by a CAS that names that runner '
+    + '(sessions/session-machine-move.ts:18)',
+  'POST /runner/sessions/:id/finalize body moveSyncId':
+    'the machine-move attempt token the takeover handed this runner: recorded only after the lease-fenced finalize of '
+    + 'its own session (runner-api.controller.ts:11458), by a CAS that names the calling runner '
+    + '(sessions/session-machine-move.ts:18)',
+  'POST /runner/sessions/:id/release body moveSyncId':
+    'read only by the finalize the release hands its report to (runner-api.controller.ts:11458), as on finalize: a CAS '
+    + 'that names the calling runner and its own session (sessions/session-machine-move.ts:18)',
   'POST /runner/heartbeat body commands[].agentId':
     'part of the slash-command catalogue the machine reports about itself, stored on its own row and read back only '
     + 'through it (runner-api.controller.ts:1024)',

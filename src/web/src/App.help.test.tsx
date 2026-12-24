@@ -109,7 +109,6 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let requests: Array<{ url: string; auth: string | null }> = [];
 let sentTo: string[] = [];
-let currentHostname = 'localhost';
 /** Every POST /api/help/feedback body, in order. */
 let votes: unknown[] = [];
 
@@ -118,7 +117,7 @@ beforeEach(() => {
   localStorage.clear();
   requests = [];
   sentTo = [];
-  currentHostname = 'localhost';
+  document.documentElement.removeAttribute('data-homepage');
   votes = [];
   account = NEW_ACCOUNT;
   sessionAlive = true;
@@ -186,7 +185,6 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
-        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -372,16 +370,16 @@ describe('an article page', () => {
     expect(addressBar()).toBe('/help/machines-and-engines/machine-offline');
   });
 
-  it('signed in, an article ends with Ask the guide about this, which opens the guide holding it (board 04 ④ ④)', async () => {
+  it('signed in, an article ends with Ask the assistant about this, which opens the guide holding it (board 04 ④ ④)', async () => {
     signIn();
     await visit('/help/machines-and-engines/machine-offline');
     const ask = container.querySelector<HTMLElement>('.help-article > .guide-handoff')!;
     expect(container.querySelector('.help-article')!.lastElementChild).toBe(ask);
-    expect(ask.textContent).toBe('Still not sure what to do?✦ Ask the guide about this');
+    expect(ask.textContent).toBe('Still not sure what to do?✦ Ask the assistant about this');
     await act(async () => ask.querySelector<HTMLButtonElement>('.guide-pill')!.click());
     await settle();
     const panel = container.querySelector<HTMLElement>('aside.guide-panel')!;
-    expect(panel.getAttribute('aria-label')).toBe('Guide');
+    expect(panel.getAttribute('aria-label')).toBe('Assistant');
     expect(panel.querySelector('[data-help-pane="ask"]')?.getAttribute('data-help-article')).toBe('machine-offline');
     expect(panel.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
   });
@@ -486,8 +484,8 @@ describe('the /help home', () => {
     expect(jsonLd.url).toBe('https://orbitd.io/help');
   });
 
-  it('shows Pricing link in the help header on orbitd.io and renders without a footer', async () => {
-    currentHostname = 'orbitd.io';
+  it('shows Pricing link in the help header with the homepage on and renders without a footer', async () => {
+    document.documentElement.setAttribute('data-homepage', 'on');
     await visit('/help');
 
     expect(
@@ -561,13 +559,13 @@ describe('the /help home', () => {
     expect(container.querySelector('.help-get-started'), 'still hidden after a reload').toBeNull();
   });
 
-  it('Ask the guide beside the search hands the guide the words typed there', async () => {
+  it('Ask the assistant beside the search hands the guide the words typed there', async () => {
     signIn();
     await visit('/help');
-    expect(container.querySelector('.help-sub')?.textContent).toBe('Search the articles, or ask the guide, which has read them.');
+    expect(container.querySelector('.help-sub')?.textContent).toBe('Search the articles, or ask the assistant, which has read them.');
     await search('pool account');
     const ask = container.querySelector<HTMLButtonElement>('.help-search-row .help-ask')!;
-    expect(ask.textContent).toBe('✦ Ask the guide');
+    expect(ask.textContent).toBe('✦ Ask the assistant');
     await act(async () => ask.click());
     await settle();
     const pane = container.querySelector<HTMLElement>('aside.guide-panel [data-help-pane="ask"]')!;
@@ -582,7 +580,7 @@ describe('the /help home', () => {
     const results = container.querySelector<HTMLElement>('section[aria-label="Search results"]')!;
     expect(results.querySelector('.help-count')!.textContent).toBe('No articles match');
     const offer = results.querySelector<HTMLButtonElement>('.help-result--ask')!;
-    expect(offer.textContent).toBe('Ask the guide “machine keeps sleeping”It reads the articles and your account, and answers.');
+    expect(offer.textContent).toBe('Ask the assistant “machine keeps sleeping”It reads the articles and your account, and answers.');
     await act(async () => offer.click());
     await settle();
     expect(container.querySelector<HTMLElement>('aside.guide-panel [data-help-pane="ask"]')!.dataset.helpQuery).toBe('machine keeps sleeping');
@@ -595,10 +593,10 @@ describe('the /help home', () => {
     expect(container.querySelector('.help-result--ask'), 'signed out, no guide to offer').toBeNull();
   });
 
-  it('signed in, Ask the guide opens the guide’s panel docked beside the page, and Esc closes it', async () => {
+  it('signed in, Ask the assistant opens the guide’s panel docked beside the page, and Esc closes it', async () => {
     signIn();
     await visit('/help');
-    const guide = () => container.querySelector('aside.guide-panel[aria-label="Guide"]');
+    const guide = () => container.querySelector('aside.guide-panel[aria-label="Assistant"]');
     expect(guide(), 'closed until asked').toBeNull();
 
     await act(async () => (container.querySelector('.help-ask') as HTMLButtonElement).click());
@@ -608,7 +606,7 @@ describe('the /help home', () => {
     expect(shell.lastElementChild).toBe(guide());
     // Only the panel's drag handle stands between them.
     const handle = guide()!.previousElementSibling;
-    expect(handle?.getAttribute('aria-label')).toBe('Resize Guide');
+    expect(handle?.getAttribute('aria-label')).toBe('Resize Assistant');
     expect(handle?.previousElementSibling?.classList.contains('help-main')).toBe(true);
     expect(guide()!.querySelector('[data-help-pane]')?.getAttribute('data-help-pane')).toBe('ask');
 
@@ -624,18 +622,18 @@ describe('the /help home', () => {
     await visit('/help');
     expect(requests.map((r) => r.url)).toContain('/api/auth/capabilities');
     expect(container.querySelector('.help-sub')?.textContent).toBe('Search the articles.');
-    expect(container.querySelector('.help-ask'), 'no Ask the guide beside the search').toBeNull();
+    expect(container.querySelector('.help-ask'), 'no Ask the assistant beside the search').toBeNull();
     await search('machine keeps sleeping');
     expect(container.querySelector('.help-count')!.textContent).toBe('No articles match');
     expect(container.querySelector('.help-result--ask'), 'no guide offered the words').toBeNull();
 
     await visit('/help/machines-and-engines/machine-offline');
     expect(container.querySelector('h1')?.textContent).toBe('A machine shows Offline');
-    expect(container.querySelector('.guide-handoff'), 'no Ask the guide about this').toBeNull();
+    expect(container.querySelector('.guide-handoff'), 'no Ask the assistant about this').toBeNull();
 
     await visit('/help/questions');
     expect(container.querySelector('h1')?.textContent).toBe('Your questions');
-    expect(container.querySelector('.help-ask-pill'), 'no Ask the guide pill').toBeNull();
+    expect(container.querySelector('.help-ask-pill'), 'no Ask the assistant pill').toBeNull();
     expect(container.textContent).not.toContain('✦');
     expect(container.querySelector('.guide-panel')).toBeNull();
   });
@@ -643,13 +641,13 @@ describe('the /help home', () => {
   it('on a server with the key, the same pages offer the guide everywhere', async () => {
     signIn();
     await visit('/help');
-    expect(container.querySelector('.help-search-row .help-ask')?.textContent).toBe('✦ Ask the guide');
+    expect(container.querySelector('.help-search-row .help-ask')?.textContent).toBe('✦ Ask the assistant');
     await search('machine keeps sleeping');
     expect(container.querySelector('.help-result--ask')).not.toBeNull();
     await visit('/help/machines-and-engines/machine-offline');
     expect(container.querySelector('.guide-handoff')).not.toBeNull();
     await visit('/help/questions');
-    expect(container.querySelector('.help-ask-pill')?.textContent).toBe('✦ Ask the guide');
+    expect(container.querySelector('.help-ask-pill')?.textContent).toBe('✦ Ask the assistant');
   });
 
   it('signed out, renders with no drawer or guide, and the drawer event opens none', async () => {

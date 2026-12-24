@@ -5,10 +5,13 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
-import { SessionsService } from '../sessions/sessions.service';
-import { feishuDerivedUuid, feishuTurnKey, refusalWords } from './feishu-direct.service';
+import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { FeishuAttachments } from './feishu-attachments';
+import { feishuDerivedUuid } from './feishu-derived-uuid';
+import { feishuTurnKey, refusalWords } from './feishu-direct.service';
 import { FEISHU_GROUP_REPLIES } from './feishu-chat-route.service';
 import { FEISHU_OPEN_REPLIES, openSlotStarted, releaseOpenSlot, reserveOpenSlot } from './feishu-open-limits';
+import type { FeishuMessageFile } from './feishu-message-content';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
 import type { FeishuActor } from './feishu-router';
@@ -37,10 +40,10 @@ export const FEISHU_GROUP_NEUTRAL_REASON = "the bot's owner needs to look into i
 /**
  * A server's refusal as the group reads it (§15.1). Refusals are written for the account owner and may name Orbit, its
  * pages or its tools; one that does is replaced whole by a neutral reason rather than edited, so no half-sentence about
- * Orbit reaches the group.
+ * Orbit reaches the group. So is one of a revive that describes the account's machines, tasks or other sessions.
  */
 export function groupReason(reason: string): string {
-  return /orbit/i.test(reason) ? FEISHU_GROUP_NEUTRAL_REASON : reason;
+  return /orbit|managed runner|execution claim|may not be resumed/i.test(reason) ? FEISHU_GROUP_NEUTRAL_REASON : reason;
 }
 
 function sessionsWord(n: number): string {
@@ -79,8 +82,10 @@ export interface FeishuGroupMention {
   chatId: string;
   messageId: string;
   openId: string;
-  /** The words with the @mentions dropped; empty for anything that is not text. */
+  /** The words with the @mentions dropped; empty when there are none. */
   text: string;
+  /** The images, files and video sent with them. */
+  files: FeishuMessageFile[];
   /** Feishu's root_id: set when the message was sent inside a topic. */
   rootId?: string;
 }
@@ -112,6 +117,7 @@ export class FeishuGroupService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbound: FeishuOutbound,
+    private readonly attachments: FeishuAttachments,
     @Inject(forwardRef(() => SessionsService)) private readonly sessions: SessionsService,
   ) {}
 
@@ -125,7 +131,7 @@ export class FeishuGroupService {
       return;
     }
     const bot = app.botName ?? 'bot';
-    if (message.text === '') {
+    if (message.text === '' && message.files.length === 0) {
       await this.reply(app, message.messageId, 'empty', FEISHU_GROUP_WORK_REPLIES.empty(bot), inTopic);
       return;
     }
@@ -172,19 +178,22 @@ export class FeishuGroupService {
         return;
       }
       try {
+        const attachmentIds = await this.attachments.keep(app, message, null);
         const made = await this.sessions.create(
           route.ownerId,
-          { workspaceId: route.workspaceId, prompt: message.text, permissionMode: route.permissionMode },
+          { workspaceId: route.workspaceId, prompt: message.text, attachmentIds, permissionMode: route.permissionMode },
           { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', ...(sender ? { externalSender: sender } : {}), openingSenderClient: { client: 'feishu' } },
         );
         session = { id: made.id, title: made.title };
       } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') session = await find();
+        // Written by another worker handling the same event: its key is taken, or its files are already the session's.
+        if (error instanceof HttpException || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) session = await find();
         if (!session) {
           // Anything but a refusal fails the inbox attempt, and the next one finds the reservation and uses it.
           if (!(error instanceof HttpException)) throw error;
           if (open) await releaseOpenSlot(this.prisma, slot);
           else await this.release(app, message.chatId, message.messageId, sessionId);
+          await this.attachments.discard(app, message, null);
           this.logger.log(`feishu app ${app.appId}: a group session was not started (${error.getStatus()})`);
           await this.reply(app, message.messageId, 'not-started', FEISHU_GROUP_WORK_REPLIES.notStarted(refusalWords(error)), true);
           return;
@@ -220,7 +229,9 @@ export class FeishuGroupService {
     }
     const sessionId = thread.sessionId;
     try {
-      await this.sessions.createTurn(route.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, message.eventId), content: message.text }, {
+      const attachmentIds = await this.attachments.keep(app, message, sessionId);
+      const turn = { clientTurnId: feishuTurnKey(app.appId, message.eventId), content: message.text, attachmentIds };
+      const opts: Parameters<SessionsService['resume']>[3] = {
         senderClient: { client: 'feishu' },
         // A group member's message is a person's: the row moves to the top of the list.
         listed: true,
@@ -230,9 +241,17 @@ export class FeishuGroupService {
           await this.registerTopic(tx, app, route, message.chatId, root, sessionId);
           await this.recordActivity(tx, route.ownerId, actor, 'feishu.group.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
         },
-      });
+      };
+      try {
+        await this.sessions.createTurn(route.ownerId, sessionId, turn, opts);
+      } catch (error) {
+        // An ended session is revived, as a message from the App does. One in Trash is refused by resume too.
+        if (!(error instanceof SessionNotSendable)) throw error;
+        await this.sessions.resume(route.ownerId, sessionId, turn, opts);
+      }
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
+      await this.attachments.discard(app, message, sessionId);
       this.logger.log(`feishu app ${app.appId}: a group message was not sent to session ${sessionId} (${error.getStatus()})`);
       await this.reply(app, message.messageId, 'not-sent', FEISHU_GROUP_WORK_REPLIES.notSent(refusalWords(error)), true);
       return;

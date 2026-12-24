@@ -2432,7 +2432,7 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func graphSection(_ store: ProjectDetailModel) -> some View {
-        if let graph = store.graph, let section = ProjectGraph.section(graph) {
+        if let graph = store.graph.map(ProjectGraph.linked), let section = ProjectGraph.section(graph) {
             pageSection {
                 switch section {
                 case .card:
@@ -3442,8 +3442,6 @@ struct OwnerStartProjectSheet: View {
                 // A project nobody coordinates yet gets its first coordinator from its start, and
                 // the card says so.
                 hasCoordinator: document.coordinatorSessionId != nil,
-                escalationSeconds: document.integration?.escalationSeconds
-                    ?? StartProject.defaultEscalationSeconds,
                 branches: store.integration?.branches,
                 lastMainBranch: store.integration?.lastMainBranch,
                 draft: draft,

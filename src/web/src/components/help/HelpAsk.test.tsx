@@ -226,7 +226,7 @@ describe('a new question (board 02 ①)', () => {
     root = null;
     container.remove();
 
-    // "Ask the guide about this" on an article hands the article over: it rides as the chip.
+    // "Ask the assistant about this" on an article hands the article over: it rides as the chip.
     await mount('/', { article: 'a-machine-shows-offline' });
     expect(container.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
     await click(pane().querySelectorAll<HTMLElement>('.help-ask-suggestion')[0]);
@@ -336,7 +336,7 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
   it('offers the three ways out, in the board\'s words', async () => {
     await answeredNo();
     expect(stuckCard()!.textContent).toContain('Still stuck?');
-    expect(stuckCard()!.textContent).toContain("Say what's still wrong and the guide tries again, or hand it to a person.");
+    expect(stuckCard()!.textContent).toContain("Say what's still wrong and the assistant tries again, or hand it to a person.");
     expect(row('retry')!.textContent).toContain("Tell it what's still wrong");
     expect(row('admin')!.textContent).toContain('Ask your admin');
     expect(row('admin')!.textContent).toContain('Alex Li · sends this chat as a task');
@@ -497,7 +497,7 @@ describe('machine checks (guide-in-ask board 02 ③)', () => {
     }
   });
 
-  it('what was collected is read first: each check opens in full, and nothing is sent until Send to the guide', async () => {
+  it('what was collected is read first: each check opens in full, and nothing is sent until Send to the assistant', async () => {
     ask(PROPOSED, 'answered', [check('collected')]);
     doors = (url, init) => {
       if (url !== '/api/help/ask/s-ask/checks/c-1/send' || init?.method !== 'POST') return null;
@@ -522,11 +522,11 @@ describe('machine checks (guide-in-ask board 02 ③)', () => {
     );
     expect(posts).toEqual([]);
 
-    await click(button('Send to the guide')!);
+    await click(button('Send to the assistant')!);
     expect(posts).toEqual([{ url: '/api/help/ask/s-ask/checks/c-1/send', body: undefined }]);
     const sent = pane().querySelector<HTMLElement>('[data-guide-check-state="sent"]')!;
-    expect(sent.querySelector('.guide-check-heading')!.textContent).toMatch(/^Sent to the guide from build-box · /u);
-    expect(button('Send to the guide')).toBeUndefined();
+    expect(sent.querySelector('.guide-check-heading')!.textContent).toMatch(/^Sent to the assistant from build-box · /u);
+    expect(button('Send to the assistant')).toBeUndefined();
     expect(button('Discard')).toBeUndefined();
     expect([...pane().querySelectorAll('.help-ask-question')].at(-1)!.textContent).toBe('Here are the checks build-box collected. What do they show?');
   });
@@ -582,9 +582,9 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     decides('approve', SETTING, 'approved');
     await mount('/', { askSession: 's-ask' });
     expect(card()!.dataset.guideActionState).toBe('pending');
-    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('Change a settingProposed by the guide');
+    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('Change a settingProposed by the assistant');
     expect(card()!.querySelector('.guide-card-title')!.textContent).toBe('Model routing On → Off');
-    expect(card()!.textContent).toContain("The guide's reason: your account can't use Opus 5.5 right now, so new sessions fail at start.");
+    expect(card()!.textContent).toContain("The assistant's reason: your account can't use Opus 5.5 right now, so new sessions fail at start.");
     expect(posts).toEqual([]);
 
     await click(button('Approve')!);
@@ -630,10 +630,10 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     proposed(RESEND);
     decides('approve', RESEND, 'approved');
     await mount('/', { askSession: 's-ask' });
-    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('Re-send the last messageProposed by the guide');
+    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('Re-send the last messageProposed by the assistant');
     expect(card()!.querySelector('.guide-card-title')!.textContent).toBe('Fix the login redirect');
     expect(card()!.querySelector('.guide-card-quote')!.textContent).toBe('Fix the login redirect on the account page and run the tests.');
-    expect(card()!.textContent).not.toContain("The guide's reason");
+    expect(card()!.textContent).not.toContain("The assistant's reason");
     expect(posts).toEqual([]);
     await click(button('Re-send')!);
     expect(posts).toEqual([{ url: '/api/help/ask/s-ask/actions/a-2/approve', body: undefined }]);

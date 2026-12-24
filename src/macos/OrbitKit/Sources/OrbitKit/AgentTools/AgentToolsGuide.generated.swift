@@ -803,7 +803,6 @@ let agentToolsGuideJSON = #"""
       "tools": [
         "ask_owner",
         "notify",
-        "open_item_hand_over",
         "request_owner_action",
         "settings_get",
         "settings_propose",

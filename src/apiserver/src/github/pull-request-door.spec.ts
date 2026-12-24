@@ -201,10 +201,11 @@ test('§3: the mode a landing is handed out with', () => {
   assert.equal(landingModeOf(facts({ permissionsGranted: false })).rule, 'PERMISSIONS_PENDING');
   assert.equal(landingModeOf(facts({ permissionsGranted: null })).rule, 'PERMISSIONS_PENDING', 'a grant nobody could read is not one');
   assert.equal(landingModeOf(facts({ landingKey: null })).rule, 'NO_LANDING_SUBJECT');
-  // An open pull request is finished through, whatever the grant says now.
-  assert.deepEqual(landingModeOf(facts({ permissionsGranted: false, openPullRequest: { headSha: HEAD } })), {
-    landVia: 'PULL_REQUEST', rule: 'OPEN_PULL_REQUEST', landingRef: 'refs/heads/orbit/land/a7b9c2d0-0000-7000-8000-000000000001',
-    landingRefSha: HEAD, pullRequestOpen: true,
+  // An open pull request is finished through, whatever the grant says now, on the branch it is on: a Smart Catch-Up's
+  // child was handed one opened under another landing's id.
+  const headRef = 'refs/heads/orbit/land/b7b9c2d0-0000-7000-8000-000000000002';
+  assert.deepEqual(landingModeOf(facts({ permissionsGranted: false, openPullRequest: { headSha: HEAD, headRef } })), {
+    landVia: 'PULL_REQUEST', rule: 'OPEN_PULL_REQUEST', landingRef: headRef, landingRefSha: HEAD, pullRequestOpen: true,
   });
   // Only a runner that declared the capability is handed any of it.
   assert.deepEqual(landingCommandFields(landingModeOf(facts()), false), {});

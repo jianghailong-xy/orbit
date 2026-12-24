@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 48 |
 | `user` | 638 |
 | `admin` | 50 |
-| `runner` | 294 |
+| `runner` | 296 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1034** |
+| **Total** | **1036** |
 
 ## Public routes
 
@@ -400,7 +400,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/open-items/:itemId/accept` | path `id`, `itemId` | `ProjectsController.acceptOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/answer` | body `AnswerOpenItemDto`; path `id`, `itemId` | `ProjectsController.answerOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/resolve` | body `ResolveOpenItemDto`; path `id`, `itemId` | `ProjectsController.resolveOpenItem` |
-| `POST` | `/api/projects/:id/open-items/:itemId/return-to-coordinator` | path `id`, `itemId` | `ProjectsController.returnOpenItemToCoordinator` |
 | `GET` | `/api/projects/:id/panorama` | path `id` | `ProjectsController.panorama` |
 | `GET` | `/api/projects/:id/panorama/blocking` | path `id`; query `limit` | `ProjectsController.panoramaBlocking` |
 | `GET` | `/api/projects/:id/panorama/ready` | path `id`; query `limit` | `ProjectsController.panoramaReady` |
@@ -546,6 +545,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/schedules/chat` | body `SchedulePageChatDto` | `SchedulesController.openPageChat` |
 | `GET` | `/api/schedules/drafts` | — | `SchedulesController.drafts` |
 | `POST` | `/api/schedules/drafts` | body `ScheduleDraftDto` | `SchedulesController.draft` |
+| `GET` | `/api/schedules/runs` | query `before`, `limit`, `workspaceId` | `SchedulesController.pastRuns` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
@@ -919,6 +919,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/heartbeat` | body `Object` | `RunnerApiController.heartbeat` |
 | `GET` | `/api/runner/help-ask/:read` | path `read` | `RunnerHelpAskController.read` |
 | `POST` | `/api/runner/install-result` | body `Object` | `RunnerApiController.installResult` |
+| `POST` | `/api/runner/integration-jobs/:jobId/fast-carry-attest` | body `Object`; path `jobId` | `RunnerApiController.integrationJobFastCarryAttest` |
 | `POST` | `/api/runner/integration-jobs/:jobId/output` | body `Object`; path `jobId` | `RunnerApiController.integrationJobOutput` |
 | `POST` | `/api/runner/integration-jobs/:jobId/progress` | body `Object`; path `jobId` | `RunnerApiController.integrationJobProgress` |
 | `POST` | `/api/runner/integration-jobs/:jobId/release` | body `Object`; path `jobId` | `RunnerApiController.integrationJobRelease` |
@@ -960,7 +961,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/verdict` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.recordPolicyGateVerdict` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result` | body `Object`; path `candidateId`, `id`, `stepId` | `RunnerProjectsController.reportLandingVerifierResult` |
 | `POST` | `/api/runner/projects/:id/landings/candidates` | body `Object`; path `id` | `RunnerProjectsController.submitLandingCandidate` |
-| `POST` | `/api/runner/projects/:id/open-items/:itemId/hand-over` | body `HandOverOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.handOverOpenItem` |
+| `POST` | `/api/runner/projects/:id/open-items/:itemId/hand-over` | path `id`, `itemId` | `RunnerProjectsController.handOverOpenItem` |
 | `POST` | `/api/runner/projects/:id/open-items/:itemId/resolve` | body `ResolveOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.resolveOpenItem` |
 | `POST` | `/api/runner/projects/:id/owner-questions` | body `AskOwnerDto`; path `id` | `RunnerProjectsController.askOwner` |
 | `POST` | `/api/runner/projects/:id/promotions/:promotionId/integration/retry` | body `RetryIntegrationDto`; path `id`, `promotionId` | `RunnerProjectsController.retryPromotionCheck` |
@@ -1015,6 +1016,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions` | body `Object` | `RunnerSessionsController.createSession` |
 | `DELETE` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.deleteSession` |
 | `GET` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.getSession` |
+| `POST` | `/api/runner/sessions/:id/acceptance-preflight` | body `AcceptancePreflightDto`; path `id` | `RunnerApiController.acceptancePreflight` |
 | `POST` | `/api/runner/sessions/:id/activate-leases` | body `Object`; path `id` | `RunnerApiController.activateLeases` |
 | `POST` | `/api/runner/sessions/:id/approvals` | body `Object`; path `id` | `RunnerApiController.createApproval` |
 | `GET` | `/api/runner/sessions/:id/approvals/:approvalId` | path `approvalId`, `id` | `RunnerApiController.pollApproval` |

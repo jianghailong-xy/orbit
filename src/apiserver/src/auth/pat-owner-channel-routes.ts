@@ -85,7 +85,6 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'GET /projects/:id/acceptance/criteria-decisions/pending',
   'POST /projects/:id/fuse/:episodeId/resume',
   'POST /projects/:id/open-items/:itemId/answer',
-  'POST /projects/:id/open-items/:itemId/return-to-coordinator',
   'POST /projects/:id/open-items/:itemId/resolve',
   // §10.8's Accept: work that reached the branch without the owner's confirmation, accepted by them.
   'POST /projects/:id/open-items/:itemId/accept',

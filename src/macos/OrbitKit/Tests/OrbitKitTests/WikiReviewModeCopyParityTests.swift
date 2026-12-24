@@ -965,8 +965,8 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         assertSays(try web(button), "onClick={() => navigate(wikiSettingsPath(spaceSlug))}", in: button)
         assertSays(try web("src/web/src/App.tsx"), "<Route path=\"wikis/:space\" element={<SettingsWikiPage />} />", in: "src/web/src/App.tsx")
         let view = try native("Views/WikiView.swift")
-        let home = try slice(view, from: "struct WikiHomePage: View {", to: "private struct WikiRowLabel: View {")
-        let toolbar = try slice(home, from: ".toolbar {", to: ".task(id: query) {")
+        let home = try slice(view, from: "struct WikiHomePage: View {", to: "struct WikiRowLabel: View {")
+        let toolbar = try slice(home, from: ".toolbar {", to: ".task(id: search.key) {")
         assertOrder(toolbar, ["Button(action: actions.openSettings)", "Image(systemName: \"gearshape\")",
                               ".accessibilityLabel(WikiModeCopy.settings)"], "the native gear")
         let screens = try native("Views/WikiScreens.swift")

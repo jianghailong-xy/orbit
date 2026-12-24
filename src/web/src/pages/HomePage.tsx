@@ -42,12 +42,21 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { OrbitMark } from '../components/OrbitMark';
 import { copyText } from '../lib/clipboard';
-import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
+import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
 import { AppleMark } from './LoginPage';
 import './HomePage.css';
+
+declare const __PUBLIC_ORIGIN__: string;
+
+/**
+ * The origin the install commands name: the one this page was opened at. The prerendered page (dist/home.html) has no
+ * window, so it names the deployment's own PUBLIC_ORIGIN.
+ */
+const INSTALL_ORIGIN = typeof window !== 'undefined' ? window.location.origin : __PUBLIC_ORIGIN__;
 
 const INTERACTIVE_FOR_SPACE =
   'button, summary, input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="dialog"]';
@@ -279,10 +288,13 @@ function Composer({
   placeholder,
   onSend,
   inputRef,
+  device,
 }: {
   placeholder: string;
   onSend: (text: string) => void;
   inputRef?: RefObject<HTMLInputElement | null>;
+  /** Set where the composer sits inside a drawn device, which is tighter; a phone's row also drops the mode. */
+  device?: 'desktop' | 'phone';
 }) {
   const [draft, setDraft] = useState('');
   const canSend = draft.trim().length > 0;
@@ -296,7 +308,7 @@ function Composer({
   };
 
   return (
-    <form className="home-composer" onSubmit={handleSubmit}>
+    <form className={device ? 'home-mcomposer' : 'home-composer'} onSubmit={handleSubmit}>
       <input
         ref={inputRef}
         type="text"
@@ -308,9 +320,9 @@ function Composer({
         enterKeyHint="send"
         autoComplete="off"
       />
-      <div className="home-composer-row">
+      <div className={device ? 'home-mcomposer-row' : 'home-composer-row'}>
         <span aria-hidden="true">+</span>
-        <span>Auto</span>
+        {device !== 'phone' && <span>Auto</span>}
         <span className="home-mono">Claude Code</span>
         <button type="submit" className="home-send" disabled={!canSend} aria-label="Send message">
           <ArrowUpOutlined />
@@ -650,9 +662,9 @@ function MachinesScene() {
         </div>
         <div className="home-stack">
           <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
-          <div className="home-cmd">curl -fsSL https://orbitd.io/install.sh | bash</div>
+          <div className="home-cmd">{runnerInstallCommandUnix(INSTALL_ORIGIN)}</div>
           <div className="home-stack-head">On Windows, in PowerShell</div>
-          <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
+          <div className="home-cmd">{runnerInstallCommandWindows(INSTALL_ORIGIN)}</div>
           <div className="home-stack-head">Or ask the agent already on it</div>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
           <RequestCard kind={approved ? 'Machine approved' : 'Approve this machine?'} settled={approved}>
@@ -993,6 +1005,317 @@ const SCENE_VIEW: Record<Scene, () => ReactNode> = {
   you: YouScene,
 };
 
+const QUEUED_MESSAGE = 'After merge, cap webhook retry backoff at 5m.';
+
+const LANDING_DIFF: Array<{ kind: 'file' | 'del' | 'add'; text: string }> = [
+  { kind: 'file', text: 'src/billing/limits.ts' },
+  { kind: 'del', text: '- const key = req.ip;' },
+  { kind: 'add', text: '+ const key = req.apiKey.id;' },
+  { kind: 'add', text: '+ if (overLimit(key)) return tooMany(res);' },
+];
+
+type Device = 'desktop' | 'phone';
+
+/** One Coordinator session drawn on a computer and a phone. Both read the same state, so an answer on either settles both. */
+function AnywhereDemo() {
+  const [merged, setMerged] = useState(false);
+  const [queued, setQueued] = useState(true);
+  const [entries, setEntries] = useState<DemoEntry[]>([]);
+  const [diffOpen, setDiffOpen] = useState<Record<Device, boolean>>({ desktop: false, phone: false });
+  // The bodies' heights as first drawn, held from the first press on: new messages scroll inside the
+  // devices, so the control under a visitor's finger and the page below never move.
+  const [heights, setHeights] = useState<Record<Device, number> | null>(null);
+  const nextIdRef = useRef(1);
+  const deskRef = useRef<HTMLDivElement>(null);
+  const phoneRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (entries.length === 0) return;
+    for (const el of [deskRef.current, phoneRef.current]) {
+      if (el) el.scrollTop = el.scrollHeight;
+    }
+  }, [entries]);
+
+  // Once messages have scrolled the card away, a diff would open out of sight: bring it into its device's view.
+  useEffect(() => {
+    for (const el of [deskRef.current, phoneRef.current]) {
+      const diff = el?.querySelector('.home-mdiff');
+      if (!el || !diff) continue;
+      const view = el.getBoundingClientRect();
+      const box = diff.getBoundingClientRect();
+      if (box.top < view.top || box.bottom > view.bottom) el.scrollTop += box.top - view.top - 12;
+    }
+  }, [diffOpen]);
+
+  const holdHeights = () => {
+    if (heights || !deskRef.current || !phoneRef.current) return;
+    setHeights({ desktop: deskRef.current.offsetHeight, phone: phoneRef.current.offsetHeight });
+  };
+
+  const append = (added: Array<Omit<DemoEntry, 'id'>>) => {
+    holdHeights();
+    setEntries((prev) => [...prev, ...added.map((entry) => ({ ...entry, id: nextIdRef.current++ }))]);
+  };
+
+  const handleMerge = () => {
+    setMerged(true);
+    setDiffOpen({ desktop: false, phone: false });
+    const landed: Omit<DemoEntry, 'id'> = {
+      role: 'agent',
+      work: 'Landed 8c4e12a on main',
+      body: 'Merged. Webhooks are still finishing on build-server.',
+    };
+    if (!queued) {
+      append([landed]);
+      return;
+    }
+    // The landing ends the turn, so the message queued for the next one is delivered.
+    setQueued(false);
+    append([
+      landed,
+      { role: 'user', body: QUEUED_MESSAGE },
+      { role: 'agent', body: 'On it: capping webhook retry backoff at 5m.' },
+    ]);
+  };
+
+  const handleSteer = () => {
+    setQueued(false);
+    append([
+      { role: 'user', body: QUEUED_MESSAGE },
+      { role: 'agent', work: 'Steered into the running turn', body: 'Got it. I will cap the backoff at 5m once this lands.' },
+    ]);
+  };
+
+  const handleSend = (text: string) => {
+    append([
+      { role: 'user', body: text },
+      {
+        role: 'agent',
+        work: 'Preview · same session on both screens',
+        body: (
+          <>
+            In a live session, the coordinator would pick this up from whichever device you sent it.{' '}
+            <Link className="home-demo-link" to="/login">
+              Sign in to try Orbit →
+            </Link>
+          </>
+        ),
+      },
+    ]);
+  };
+
+  const handleReset = () => {
+    setMerged(false);
+    setQueued(true);
+    setEntries([]);
+    setDiffOpen({ desktop: false, phone: false });
+    setHeights(null);
+  };
+
+  const hasInteracted = merged || entries.length > 0;
+  const resetButton = (
+    <button type="button" className="home-demo-reset" onClick={handleReset}>
+      Reset
+    </button>
+  );
+
+  const bodyProps = (device: Device) =>
+    heights
+      ? { className: 'home-mbody home-mbody--held', style: { height: heights[device] } }
+      : { className: 'home-mbody' };
+
+  const landingCard = (device: Device) => (
+    <RequestCard kind={merged ? 'Landed' : 'Ready to land'} settled={merged}>
+      {merged ? (
+        <p>
+          Merged <code>orbit/billing-v2</code> into <code>main</code>.
+        </p>
+      ) : (
+        <>
+          <p>
+            Merge <code>orbit/billing-v2</code> into <code>main</code>?
+          </p>
+          {diffOpen[device] && (
+            <div className="home-mdiff">
+              {LANDING_DIFF.map((line) => (
+                <div key={line.text} className={`home-mdiff-${line.kind}`}>
+                  {line.text}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="home-opts">
+            <button type="button" className="home-btn home-btn--pri" onClick={handleMerge}>
+              Merge to main
+            </button>
+            <button
+              type="button"
+              className="home-btn"
+              aria-expanded={diffOpen[device]}
+              onClick={() => setDiffOpen((prev) => ({ ...prev, [device]: !prev[device] }))}
+            >
+              {diffOpen[device] ? 'Hide diff' : 'Inspect diff'}
+            </button>
+          </div>
+        </>
+      )}
+    </RequestCard>
+  );
+
+  return (
+    <div className="home-anywhere">
+      <div className="home-device-col">
+        <div className="home-desktop">
+          <div className="home-desktop-bar" aria-hidden="true">
+            <span className="home-wdots">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="home-desktop-title">Orbit</span>
+            <span className="home-handset-net">Mac &amp; Web · Live</span>
+          </div>
+          <div className="home-desktop-split">
+            <div className="home-desktop-list">
+              <div className="home-mhead">
+                <b>Billing API v2</b>
+                <span className="home-meta home-mhead-right">{merged ? 'All clear' : '1 needs you'}</span>
+              </div>
+              <div className="home-desktop-rows">
+                <div className="home-desktop-row home-item--on">
+                  <Dot kind={merged ? 'on' : 'wait'} />
+                  <div>
+                    <b>Coordinator</b>
+                    <span className={merged ? 'home-meta' : 'home-row-right--wait'}>
+                      {merged ? 'Merged to main' : 'Merge to main?'}
+                    </span>
+                  </div>
+                </div>
+                <div className="home-desktop-row">
+                  <Dot kind="on" />
+                  <div>
+                    <b>Per-key rate limits</b>
+                    <span className="home-meta">Confirmed done</span>
+                  </div>
+                </div>
+                <div className="home-desktop-row">
+                  <Dot kind="run" />
+                  <div>
+                    <b>Webhooks job queue</b>
+                    <span className="home-meta">build-server · Codex</span>
+                  </div>
+                </div>
+                <div className="home-desktop-row">
+                  <Dot kind="run" />
+                  <div>
+                    <b>Postgres 16 suite</b>
+                    <span className="home-meta">Orbit Cloud · Claude</span>
+                  </div>
+                </div>
+                <div className="home-desktop-row">
+                  <Dot kind="run" />
+                  <div>
+                    <b>Mobile client update</b>
+                    <span className="home-meta">mac-studio · Claude</span>
+                  </div>
+                </div>
+              </div>
+              <div className="home-desktop-foot">
+                <FolderOutlined />
+                <span>Drive · 3 reports today</span>
+              </div>
+            </div>
+            <div className="home-desktop-detail">
+              <div className="home-mhead">
+                <b>Billing API v2 · Coordinator</b>
+                {hasInteracted ? (
+                  resetButton
+                ) : (
+                  <span className="home-tag home-tag--ok">
+                    <Dot kind="on" />
+                    Checks green
+                  </span>
+                )}
+              </div>
+              <div ref={deskRef} {...bodyProps('desktop')}>
+                <div className="home-me home-me--desk">
+                  Ship Billing API v2 across build-server, mac-studio and Orbit Cloud, and ask before merging to
+                  main.
+                </div>
+                <p className="home-work">3 machines working · candidate 8c4e12a verified</p>
+                <p className="home-msay home-msay--top">
+                  Rate limits and the Postgres 16 migration passed policy checks in an Orbit Cloud sandbox. Ready
+                  to land while webhooks finish on <code>build-server</code>.
+                </p>
+                <div className="home-mfile">
+                  <FolderOutlined />
+                  <b>Reports/pg16-run.md</b>
+                  <span className="home-row-right">214 / 214 passed</span>
+                </div>
+                {landingCard('desktop')}
+                <DemoTranscript entries={entries} />
+              </div>
+              <Composer placeholder="Message the coordinator" onSend={handleSend} device="desktop" />
+            </div>
+          </div>
+        </div>
+        <p className="home-note">
+          <b>On your computer.</b> Plan projects, inspect diffs and read Drive reports side by side in the native
+          Mac app or any desktop browser.
+        </p>
+      </div>
+
+      <div className="home-device-col home-device-col--phone">
+        <div className="home-handset">
+          <div className="home-handset-bar" aria-hidden="true">
+            <span>9:41</span>
+            <span className="home-handset-net">5G</span>
+          </div>
+          <div className="home-mhead">
+            <span className="home-crumb">‹ Billing API v2</span>
+            <b>Coordinator</b>
+            {hasInteracted ? (
+              resetButton
+            ) : (
+              <span className="home-tag home-tag--ok">
+                <Dot kind="on" />
+                Synced
+              </span>
+            )}
+          </div>
+          <div ref={phoneRef} {...bodyProps('phone')}>
+            <p className="home-work home-work--top">3 machines working · candidate 8c4e12a</p>
+            <div className="home-mfile home-mfile--top">
+              <FolderOutlined />
+              <b>Reports/pg16-run.md</b>
+              <span className="home-row-right">214 / 214</span>
+            </div>
+            {landingCard('phone')}
+            <DemoTranscript entries={entries} />
+            {queued && (
+              <div className="home-mtray">
+                <div className="home-mtray-top">
+                  <Dot kind="wait" />
+                  <span>Queued for next turn</span>
+                  <button type="button" className="home-mtray-act" onClick={handleSteer}>
+                    Steer
+                  </button>
+                </div>
+                <p>{QUEUED_MESSAGE}</p>
+              </div>
+            )}
+          </div>
+          <Composer placeholder="Reply or share a screenshot" onSend={handleSend} device="phone" />
+        </div>
+        <p className="home-note">
+          <b>On your phone.</b> Open the same live stream away from your desk to answer approvals, share a
+          screenshot or steer a running turn.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function HomeQr({ value, label }: { value: string; label: string }) {
   const { viewBox, d } = useMemo(() => {
     const qr = encodeQr(value);
@@ -1311,17 +1634,17 @@ const INSTALL_MODES: Record<
   unix: {
     label: 'macOS & Linux',
     prompt: '$',
-    value: `curl -fsSL ${HOME_ORIGIN}/install.sh | bash`,
+    value: runnerInstallCommandUnix(INSTALL_ORIGIN),
   },
   windows: {
     label: 'Windows',
     prompt: 'PS>',
-    value: `irm ${HOME_ORIGIN}/install.ps1 | iex`,
+    value: runnerInstallCommandWindows(INSTALL_ORIGIN),
   },
   agent: {
     label: 'Ask an agent',
     prompt: '✦',
-    value: welcomeAgentPrompt(HOME_ORIGIN),
+    value: welcomeAgentPrompt(INSTALL_ORIGIN),
     prose: true,
   },
 };
@@ -1392,8 +1715,8 @@ function MachineInstallBar() {
 }
 
 /**
- * Orbit's public front page: what a signed-out visitor to orbitd.io's root sees (App.tsx shows it nowhere
- * else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
+ * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
+ * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage() {
   const navigate = useNavigate();
@@ -2665,175 +2988,7 @@ export function HomePage() {
               One live workspace on Mac, web and phone—step away from your desk while your machines keep running.
             </span>
           </h2>
-          <div className="home-anywhere">
-            <div className="home-device-col">
-              <div className="home-desktop">
-                <div className="home-desktop-bar" aria-hidden="true">
-                  <span className="home-wdots">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  <span className="home-desktop-title">Orbit</span>
-                  <span className="home-handset-net">Mac &amp; Web · Live</span>
-                </div>
-                <div className="home-desktop-split">
-                  <div className="home-desktop-list">
-                    <div className="home-mhead">
-                      <b>Billing API v2</b>
-                      <span className="home-meta home-mhead-right">1 needs you</span>
-                    </div>
-                    <div className="home-desktop-rows">
-                      <div className="home-desktop-row home-item--on">
-                        <Dot kind="wait" />
-                        <div>
-                          <b>Coordinator</b>
-                          <span className="home-row-right--wait">Merge to main?</span>
-                        </div>
-                      </div>
-                      <div className="home-desktop-row">
-                        <Dot kind="on" />
-                        <div>
-                          <b>Per-key rate limits</b>
-                          <span className="home-meta">Confirmed done</span>
-                        </div>
-                      </div>
-                      <div className="home-desktop-row">
-                        <Dot kind="run" />
-                        <div>
-                          <b>Webhooks job queue</b>
-                          <span className="home-meta">build-server · Codex</span>
-                        </div>
-                      </div>
-                      <div className="home-desktop-row">
-                        <Dot kind="run" />
-                        <div>
-                          <b>Postgres 16 suite</b>
-                          <span className="home-meta">Orbit Cloud · Claude</span>
-                        </div>
-                      </div>
-                      <div className="home-desktop-row">
-                        <Dot kind="run" />
-                        <div>
-                          <b>Mobile client update</b>
-                          <span className="home-meta">mac-studio · Claude</span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="home-desktop-foot">
-                      <FolderOutlined />
-                      <span>Drive · 3 reports today</span>
-                    </div>
-                  </div>
-                  <div className="home-desktop-detail">
-                    <div className="home-mhead">
-                      <b>Billing API v2 · Coordinator</b>
-                      <span className="home-tag home-tag--ok">
-                        <Dot kind="on" />
-                        Checks green
-                      </span>
-                    </div>
-                    <div className="home-mbody">
-                      <div className="home-me home-me--desk">
-                        Ship Billing API v2 across build-server, mac-studio and Orbit Cloud, and ask before merging to
-                        main.
-                      </div>
-                      <p className="home-work">3 machines working · candidate 8c4e12a verified</p>
-                      <p className="home-msay home-msay--top">
-                        Rate limits and the Postgres 16 migration passed policy checks in an Orbit Cloud sandbox. Ready
-                        to land while webhooks finish on <code>build-server</code>.
-                      </p>
-                      <div className="home-mfile">
-                        <FolderOutlined />
-                        <b>Reports/pg16-run.md</b>
-                        <span className="home-row-right">214 / 214 passed</span>
-                      </div>
-                      <RequestCard kind="Ready to land">
-                        <p>
-                          Merge <code>orbit/billing-v2</code> into <code>main</code>?
-                        </p>
-                        <div className="home-opts">
-                          <span className="home-btn home-btn--pri">Merge to main</span>
-                          <span className="home-btn">Inspect diff</span>
-                        </div>
-                      </RequestCard>
-                    </div>
-                    <div className="home-mcomposer">
-                      <span>Message the coordinator</span>
-                      <div className="home-mcomposer-row">
-                        <span>+</span>
-                        <span>Auto</span>
-                        <span className="home-mono">Claude Code</span>
-                        <span className="home-send">
-                          <ArrowUpOutlined />
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p className="home-note">
-                <b>On your computer.</b> Plan projects, inspect diffs and read Drive reports side by side in the native
-                Mac app or any desktop browser.
-              </p>
-            </div>
-
-            <div className="home-device-col home-device-col--phone">
-              <div className="home-handset">
-                <div className="home-handset-bar" aria-hidden="true">
-                  <span>9:41</span>
-                  <span className="home-handset-net">5G</span>
-                </div>
-                <div className="home-mhead">
-                  <span className="home-crumb">‹ Billing API v2</span>
-                  <b>Coordinator</b>
-                  <span className="home-tag home-tag--ok">
-                    <Dot kind="on" />
-                    Synced
-                  </span>
-                </div>
-                <div className="home-mbody">
-                  <p className="home-work home-work--top">3 machines working · candidate 8c4e12a</p>
-                  <div className="home-mfile home-mfile--top">
-                    <FolderOutlined />
-                    <b>Reports/pg16-run.md</b>
-                    <span className="home-row-right">214 / 214</span>
-                  </div>
-                  <RequestCard kind="Ready to land">
-                    <p>
-                      Merge <code>orbit/billing-v2</code> into <code>main</code>?
-                    </p>
-                    <div className="home-opts">
-                      <span className="home-btn home-btn--pri">Merge to main</span>
-                      <span className="home-btn">Inspect diff</span>
-                    </div>
-                  </RequestCard>
-                  <div className="home-mtray">
-                    <div className="home-mtray-top">
-                      <Dot kind="wait" />
-                      <span>Queued for next turn</span>
-                      <span className="home-mtray-act">Steer</span>
-                    </div>
-                    <p>After merge, cap webhook retry backoff at 5m.</p>
-                  </div>
-                </div>
-                <div className="home-mcomposer">
-                  <span>Reply or share a screenshot</span>
-                  <div className="home-mcomposer-row">
-                    <span>+</span>
-                    <span className="home-mono">Claude Code</span>
-                    <span className="home-send">
-                      <ArrowUpOutlined />
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <p className="home-note">
-                <b>On your phone.</b> Open the same live stream away from your desk to answer approvals, share a
-                screenshot or steer a running turn.
-              </p>
-            </div>
-          </div>
+          <AnywhereDemo />
           <div className="home-points">
             <p>
               <b>One live workspace, every screen.</b>
@@ -2990,7 +3145,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Cloud Machine</span>
-                  <span className="home-row-right home-row-right--strong">4c · 8 GiB · 512 GiB disk / seat</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk / seat</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>

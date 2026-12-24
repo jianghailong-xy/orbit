@@ -554,6 +554,43 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(runs[0].getAttribute('points')).toBe('40.0,35.2 42.0,33.0');
   });
 
+  it('shows Linux I/O pressure on the Disk tile when present and warns amber above 60% full', async () => {
+    const at = new Date(NOW - 10_000).toISOString();
+    const GB = 1024 ** 3;
+    resourcesAnswer = {
+      at,
+      latest: {
+        diskTotalBytes: 926 * GB,
+        diskFreeBytes: 500 * GB,
+        ioPressureFullAvg60: 22.49,
+        ioPressureSomeAvg60: 27.16,
+      },
+      samples: [],
+    };
+    await mount(machine('real wikova', { capabilities: [MACHINE_RESOURCES_CAPABILITY] }));
+    expect(tiles()[2]).toEqual(['disk', 'Disk46%426 of 926 GB used · 500 GB free · I/O pressure 22% full · 27% some']);
+    expect($('[data-resource="disk"]').className).toBe('machine-res-tile');
+
+    act(() => root?.unmount());
+    host?.remove();
+    resourcesAnswer = {
+      at,
+      latest: {
+        diskTotalBytes: 926 * GB,
+        diskFreeBytes: 500 * GB,
+        ioPressureFullAvg60: 68.4,
+        ioPressureSomeAvg60: 81.2,
+      },
+      samples: [],
+    };
+    await mount(machine('real wikova', { capabilities: [MACHINE_RESOURCES_CAPABILITY] }));
+    expect(tiles()[2]).toEqual([
+      'disk',
+      'Disk46%426 of 926 GB used · 500 GB free · I/O pressure 68% full · 81% someDisk I/O is heavily loaded — starts may be slow.',
+    ]);
+    expect($('[data-resource="disk"]').className).toBe('machine-res-tile warn');
+  });
+
   it('an offline machine shows its last reading in grey, and when it came', async () => {
     resourcesAnswer = {
       at: new Date(NOW - 14 * 60_000).toISOString(),
@@ -571,30 +608,29 @@ describe('a runner’s page, laid out as web.png', () => {
     await mount(machine('real wikova'));
     expect(about()).toEqual([
       ['Name', 'wikova', null],
-      ['Hostname', 'vmi3129740', null],
       ['Version', '0.1.197', 'Latest'],
       ['Runs As', 'root', null],
-      ['Repos Folder', '/root/orbit-repos', null],
-      ['Last Check-in', 'just now', null],
+      ['Repos Folder', '~/orbit-repos', null],
+      ['Hostname', 'vmi3129740', null],
       ['Registered', new Date(ENROLLED).toLocaleDateString([], { month: 'short', day: 'numeric' }), null],
     ]);
-    expect(text($('.machine-section-about .rd-hint'))).toBe('Runs as root, so sessions here can’t use Bypass permissions.');
+    expect($$('.machine-section-about .settings-row-description').map(text)).toContain('Sessions here can’t use Bypass permissions.');
     await click(button('Rename', $('.machine-section-about')));
     expect(nameOf($('[role="dialog"]'))).toBe('Rename runner');
   });
 
   it('says a root runner behind the release installs it when idle, and a regular user can’t update itself', async () => {
     await mount(machine('root and behind'));
-    expect(about()[2]).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
-    expect(about()[3]).toEqual(['Runs As', 'root', null]);
+    expect(about()[1]).toEqual(['Version', '0.1.190', '0.1.197 installs when no turn is running']);
+    expect(about()[2]).toEqual(['Runs As', 'root', null]);
 
     act(() => root?.unmount());
     host?.remove();
     await mount(machine('not root and behind'));
-    expect(about()[2]).toEqual(['Version', '0.1.190', 'Can’t update itself']);
+    expect(about()[1]).toEqual(['Version', '0.1.190', 'Can’t update itself']);
     expect($('.machine-section-about small').className).toBe('warn');
-    expect(about()[3]).toEqual(['Runs As', 'regular user', null]);
-    expect(document.body.querySelector('.machine-section-about .rd-hint')).toBeNull();
+    expect(about()[2]).toEqual(['Runs As', 'regular user', null]);
+    expect(text($('.machine-section-about'))).not.toContain('Bypass');
   });
 
   it('keeps the machine’s actions in the header’s ⋯: Rename, the updates, Rotate token and Delete', async () => {
@@ -634,6 +670,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(text($('[data-testid="arrived"]'))).toBe('/settings/general');
   });
 
+  it('offers neither Rotate token nor Delete on Orbit Cloud, which the server refuses for it', async () => {
+    await mount(machine('real wikova', { managed: true }));
+    expect((await openActions()).map(text)).toEqual(['Rename', 'Update engines', 'Refresh models']);
+    expect(sectionTitles()).toContain('About This Runner');
+    expect(sectionTitles()).not.toContain('Danger Zone');
+  });
+
   it('lists the workspaces on it, each a link to its own page, with its folder and running sessions', async () => {
     await mount(machine('real wikova'), [{ workspaceId: 'ws-orbit', running: 4 }]);
     const rows = $$('.machine-workspace-row').map((row) => [
@@ -654,6 +697,14 @@ describe('a runner’s page, laid out as web.png', () => {
     await click($('.machine-workspace-row'));
     expect(text($('.settings-header-title'))).toBe('orbit');
     expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
+  });
+
+  it('lists the workspaces with something running first, then by name', async () => {
+    await mount(machine('real wikova'), [
+      { workspaceId: 'ws-wikova-prod', running: 1 },
+      { workspaceId: 'ws-orbit', running: 4 },
+    ]);
+    expect($$('.machine-workspace-row .settings-row-title').map(text)).toEqual(['orbit', 'wikova-prod', 'wikova-develop']);
   });
 
   it('lists a workspace whose primary machine is another, with this machine’s own folder and disk', async () => {
@@ -700,7 +751,7 @@ describe('a runner’s page, laid out as web.png', () => {
     ).toEqual([]);
     expect(text($('.machine-section-engines .re-keys-foot button'))).toBe('Connect a provider');
     expect(text($('.machine-section-engines .rd-hint'))).toBe('Signing in and updating need the runner online.');
-    expect(about()[2]).toEqual(['Version', '0.1.155', 'Can’t update itself']);
+    expect(about()[1]).toEqual(['Version', '0.1.155', 'Can’t update itself']);
   });
 });
 

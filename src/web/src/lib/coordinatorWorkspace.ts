@@ -29,8 +29,7 @@ export const CHANGE_COPY = {
 } as const;
 
 /** The one fix a broken coordinator workspace has, by what is wrong with it: the project page's
- *  coordinator card (`ProjectCoordinatorCard`) and the owner exception card's coordinator row
- *  (`ProjectProgressStatus`, board owner-exception-who-fixes part 6) wear the same words. */
+ *  coordinator card (`ProjectCoordinatorCard`) wears these words. */
 export const COORDINATOR_FIX_LABEL = {
   WORKSPACE_DISABLED: (workspace: string) => `Enable ${workspace}`,
   WORKSPACE_TRASHED: (workspace: string) => `Restore ${workspace}`,

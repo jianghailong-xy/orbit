@@ -249,6 +249,12 @@ final class ConsoleModel {
     @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    /// Why this session's last turn failed, as the server classed it — adopted by name like
+    /// `sessionError` (contracts/session-state failureFields). Nil when the row carries none, and
+    /// from an older control plane, which reads as unclassified.
+    private(set) var sessionFailureReason: SessionFailureReason?
+    /// The end the row records, if anybody asked for one: such a failure is ended, not failed.
+    private(set) var sessionEndReason: String?
     private(set) var sessionNumTurns: Int?
     private(set) var sessionQueuedReason: String?
     private(set) var sessionSourceRef: String?
@@ -403,6 +409,127 @@ final class ConsoleModel {
             await refreshRunner()
             if ClaudeRegion.checkAnswered(checkedAt: runnerRegion?.checkedAt, askedAt: askedAt) { return }
         }
+    }
+
+    // MARK: - the failure card (docs/mocks/session-failure-cards)
+
+    /// Whether this console draws the failure card for the session's failed run: the run failed and
+    /// nobody asked for its end. With the server's class it is the ONE card for that failure (the
+    /// golden table's `oneCard`): the run-start card and the transcript's own error line or retry
+    /// card for the same failure give way. An older control plane sends no class, so a failure an
+    /// earlier card already reads out of the error's text (a never-started run, an engine repair, a
+    /// quota, an outage or a sign-in) keeps that card, and any other draws "This run failed".
+    var failureCardStands: Bool {
+        guard !isDraft, sessionStatus == .failed, (sessionEndReason ?? "").isEmpty else { return false }
+        if sessionFailureReason != nil { return true }
+        if runStart != nil || queuedDshRepair != nil || queuedAntigravityRepair != nil || state.hasOpenFailureCard { return false }
+        return !EngineErrors.isUsageLimitErrorText(sessionError)
+            && !EngineErrors.isRetryableApiErrorText(sessionError)
+            && !EngineAuth.isAuthErrorText(sessionError)
+    }
+
+    /// Whether the agent had done anything since the last message, so the card offers Continue
+    /// rather than Try again (web `failureWorkRan`). A window with neither says the engine did.
+    var failureWorkRan: Bool {
+        // A message lost before its echo is the last one, and nothing ran after it.
+        if undeliveredRetryBubble != nil { return false }
+        for item in state.items.reversed() {
+            switch item {
+            case .toolCall, .thinking: return true
+            // An engine that reports its failure as its own reply has not answered with it.
+            case .assistant(let bubble) where bubble.text != sessionError: return true
+            case .user: return false
+            default: continue
+            }
+        }
+        return conversationStarted
+    }
+
+    /// The input `SessionFailureCopy.card` renders this failure from, on the view's clock — web's
+    /// `SessionFailureCard` facts: who and where its sentences name, and whether a retry is armed.
+    func failureCardInput(now: Date) -> SessionFailureCopy.CardInput {
+        let retryAt = armedRetryAt
+        let apiKey = !ProviderEngines.isEngine(outageProvider)
+        let label = apiKey ? ProviderEngines.configuredRow(outageProvider, configuredProviders)?.label : nil
+        var resets: String?
+        if SessionFailureCopy.knownClass(sessionFailureReason?.class) == .providerLimit,
+           let at = EngineErrors.parseQuotaResetAt(sessionError, now: now) ?? retryAt {
+            resets = Self.resetsWhen(at, now: now)
+        }
+        return SessionFailureCopy.CardInput(
+            reason: sessionFailureReason,
+            error: sessionError?.trimmingCharacters(in: .whitespacesAndNewlines),
+            provider: SessionFailureCopy.providerName(outageProvider, label: label),
+            engine: ProviderEngines.cliName(engine),
+            machine: runnerName,
+            // The default is the machine's own sign-in, so the machine is its name (web parity).
+            account: apiKey ? nil : runnerName,
+            retrying: retryAt.map { $0.timeIntervalSince(now) > 0
+                ? AutoRetryLogic.countdownText(seconds: $0.timeIntervalSince(now)) : "now" },
+            workRan: failureWorkRan,
+            limit: SessionFailureCopy.limitName(sessionError),
+            resets: resets,
+            apiKey: apiKey,
+            branch: sessionSourceRefusalDetail?.ref)
+    }
+
+    /// `at 6:20 PM` today, `on Wed, Aug 6, 1:00 PM` beyond it (web `resetsWhen`).
+    static func resetsWhen(_ at: Date, now: Date) -> String {
+        if Calendar.current.isDate(at, inSameDayAs: now) {
+            return "at \(Self.failureClock.string(from: at))"
+        }
+        return "on \(Self.failureDayAndClock.string(from: at))"
+    }
+
+    private static let failureClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "h:mm a"
+        return f
+    }()
+
+    private static let failureDayAndClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE, MMM d, h:mm a"
+        return f
+    }()
+
+    /// The card's Continue: the platform's own sentence in the reader's name, through the same send
+    /// as anything typed (`AutoRetryLogic.continueMessage`).
+    func continueAfterFailure() async {
+        guard !sending, !retryInFlight else { return }
+        retryInFlight = true
+        defer { retryInFlight = false }
+        sendingAutoRetry = true
+        defer { sendingAutoRetry = false }
+        await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+    }
+
+    /// The card's Edit message: the failed message back in the composer, where changing it and
+    /// sending it is the fix (web `restoreUndelivered`).
+    func editFailedMessage() {
+        let words = retryMessageText
+        guard !words.isEmpty else { return }
+        composerText = words
+    }
+
+    /// The task check's own turn (a shell turn), whose bubble and output the card's View check
+    /// output scrolls to (web `checkOutputTurnId`). Nil when the failure's last message wasn't a
+    /// shell turn.
+    var failureCheckRowID: String? {
+        for item in state.items.reversed() {
+            if case .user(let bubble) = item { return bubble.shell ? bubble.id : nil }
+        }
+        return nil
+    }
+
+    /// The POLICY_GATE card's prerequisite: the task whose work the line this run starts from
+    /// lacks — the task's own first prerequisite (web `prerequisiteId`). Nil when the run names no
+    /// task or the task names none.
+    func failurePrerequisiteID() async -> String? {
+        guard let taskID else { return nil }
+        return try? await api.task(taskID).dependsOn?.first?.dependsOnTask?.id
     }
 
     /// "Start it again" for a refused run: SR34's recovery, which is a NEW run on the task — a
@@ -3101,19 +3228,27 @@ final class ConsoleModel {
             && !pendingAttachments.isEmpty && wikiChat?.create == nil
     }
 
+    /// Whether the session's turn is running now. The stream says so only to a console that was open when
+    /// the turn started (no stored event does), so one opened mid-turn goes by the server's record, until
+    /// the stream ends the turn: a record read before that must not keep it running.
+    var turnRunning: Bool {
+        if state.status == .running { return true }
+        return serverStatus == .running && !state.status.isTerminal && !detached && TurnHead.newestIsOpen(state)
+    }
+
     /// Whether to show a "working" row at the transcript tail: the agent owes a response it hasn't
     /// begun to stream. This fills the send→first-token gap where the message page would otherwise
     /// look inert — the native port of web's "Waiting for the agent…" note (AgentView.tsx),
     /// generalized to follow-ups on an existing session. Shown while a turn is in flight — `sending`
     /// covers the POST round-trip, `awaitingReply` bridges to the live `RUNNING` status, and
-    /// `state.status == .running` covers the rest — and suppressed the moment the tail already
+    /// `turnRunning` covers the rest — and suppressed the moment the tail already
     /// animates on its own (a streaming assistant/thinking block or a running tool) or an approval
     /// card is pending, since each of those already signals the state.
     var showWorkingIndicator: Bool {
         guard !isDraft else { return false }
         // Held for the Claude region, nothing is working on its message (web parity).
         guard !regionHeld else { return false }
-        guard sending || awaitingReply || state.status == .running else { return false }
+        guard sending || awaitingReply || turnRunning else { return false }
         guard state.pendingApprovals.isEmpty else { return false }
         // Nothing works under a message the server has not taken yet.
         guard !state.tailIsSending else { return false }
@@ -3134,7 +3269,7 @@ final class ConsoleModel {
     private var syncedConfig: (model: String, permissionMode: String, effort: String,
                                fastMode: Bool)?
 
-    private func adoptRunnerSnapshot(_ runner: Runner) {
+    func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
         runnerActiveSessions = runner.activeSessions
         runnerMaxConcurrent = runner.maxConcurrent
@@ -3465,6 +3600,13 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if sessionFailureReason != session.failureReason { sessionFailureReason = session.failureReason }
+        if sessionEndReason != session.endReason { sessionEndReason = session.endReason }
+        // A row that names no task says nothing (a session's task never changes over its life),
+        // so a payload that leaves it out is not taken as its end.
+        if let task = session.taskId, taskID != task { taskID = task }
+        // The runner the failure card's presses open (`Open the runner`, `Open Machines & models`).
+        if let runner = session.assignedRunnerId, runnerID != runner { runnerID = runner }
         if let turns = session.numTurns, sessionNumTurns != turns { sessionNumTurns = turns }
         if let ref = session.sourceRef, sessionSourceRef != ref { sessionSourceRef = ref }
         if sessionEngineStartedAt != session.engineStartedAt { sessionEngineStartedAt = session.engineStartedAt }
@@ -3643,10 +3785,10 @@ final class ConsoleModel {
     /// a live session's config PATCH, the resume that revives an ended one, and a draft's create —
     /// whose engine the new-session hero picks. `availability` excludes an ended session that cannot be
     /// revived at all — `canSend` already folds "terminal and not resumable" into `.blocked`. One entry
-    /// means there is nowhere to go, and the composer omits the menu entirely — the common case of a
-    /// single sign-in and no keys. The one row that is not among them is the session's own provider when
-    /// its engine no longer lists it (a key turned off or deleted, the legacy built-in `dsh`): it has no
-    /// natural position, so it leads (web `providerSwitchChoices`).
+    /// means there is nowhere to go, and the composer omits the menu when it is a sign-in — the common case
+    /// of a single sign-in and no keys — but still names a lone key. The one row that is not among them is
+    /// the session's own provider when its engine no longer lists it (a key turned off or deleted, the
+    /// legacy built-in `dsh`): it has no natural position, so it leads (web `providerSwitchChoices`).
     var providerSwitchChoices: [ProviderChoice] {
         guard isDraft || isLive || availability != .blocked else { return [] }
         let listed = engineProviders
@@ -6277,6 +6419,15 @@ final class ConsoleModel {
             placeholder: ExceptionCards.chatPlaceholder)
     }
 
+    /// Talk about a merge into main that cannot happen yet: an ordinary turn to the coordinator, with
+    /// the merge and what holds it carried in front of it.
+    func startPromotionReply(_ view: ProjectPromotionView, item: ProjectOpenItemRow?) {
+        replyContext = QuestionReply(
+            target: .ownerItem(context: PromotionCards.chatContext(projectTitle: projectTitle, view: view, item: item)),
+            banner: PromotionCards.chatBanner(view),
+            placeholder: ExceptionCards.chatPlaceholder)
+    }
+
     /// Talk about a request this session filed for the owner instead of answering it: the next
     /// composer send is an ordinary turn to this session, with the request named in front of it. The
     /// card stays, and its own buttons stay the ways out.
@@ -6319,8 +6470,10 @@ final class ConsoleModel {
         }
     }
 
+    /// `useBypass` is the Antigravity hooks-trust card's Use Bypass for this session.
     func decide(_ approval: PendingApproval, behavior: ApprovalBehavior,
                 answers: [String: [String]]? = nil, remember: Bool = false,
+                useBypass: Bool = false,
                 sendAsWritten: Bool = false) async {
         var rules: [PermissionRule]?
         if remember, behavior == .allow, !executesDsh, let input = approval.input {
@@ -6331,8 +6484,10 @@ final class ConsoleModel {
         reducer.removeApproval(id: approval.id)
         publishStateNow()
         approvalAnswers[approval.id] = .sending
-        let req = ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
+        // Use Bypass sends its own body; every other press sends the one it always has, with no useBypass key in it at all.
+        let own = ApprovalDecisionRequest(behavior: behavior, message: nil, answers: answers, rememberRules: rules,
                                           sendAsWritten: sendAsWritten ? true : nil)
+        let req = useBypass ? Approvals.agyHooksTrustUseBypassRequest : own
         do {
             try await api.decideApproval(sessionID: sessionID, approvalID: approval.id, req)
             untranslatedDecisions[approval.id] = nil
@@ -6411,9 +6566,13 @@ final class ConsoleModel {
     /// candidate (`PromotionCards.blockedByLine`). Kept as last read, and read only while one is
     /// blocked: the three states that are not blocked have nothing to look past.
     private(set) var promotionLandings: [ProjectLandTask] = []
+    /// Why a candidate asks, for the Mac's review (`PromotionCards.askReason`). Nil until its settings are read.
+    private(set) var promotionAskReason: String?
     /// The criteria themselves, carried on the confirmation card: confirming a set the reader
     /// cannot read is the "signed unread" the whole path exists to prevent.
     private(set) var projectCriteria: [ProjectCriteriaDocument.Item] = []
+    /// The project's open blockers, for the merge review's own row.
+    private(set) var projectBlockers: [ProjectBlocker] = []
     /// What the confirmation card's meta line calls this project — its own title, or the id when
     /// the read answered without one (web: `document?.title || project`).
     var projectTitle: String { projectDocumentTitle ?? projectID ?? "" }
@@ -6433,9 +6592,6 @@ final class ConsoleModel {
     /// read is not OPEN either — and `ProjectCriteriaDocument.taskCount` is where a document that
     /// did not say the count is read as none.
     private(set) var projectTaskCount = 0
-    /// How long a problem waits on this project's coordinator before it reaches the owner, off the
-    /// same read — what the start card's list of what still comes to the owner says.
-    private(set) var projectEscalationSeconds = StartProject.defaultEscalationSeconds
     /// The coordinator's request the start card in this conversation is drawn for — kept while the
     /// card is on screen, so a request that stops standing leaves its card stale in place rather
     /// than blank (web's `delivered`), and let go of once the project is started.
@@ -6518,6 +6674,8 @@ final class ConsoleModel {
     /// publishing a question once it is answered, and keeps at most its verdict, so this is the
     /// one copy of what was asked — kept as long as this console is.
     private(set) var answeredDecisions: [String: AnsweredDecision] = [:]
+    /// Where each criteria answer pressed here was sent, by proposal: the door says it once.
+    private(set) var criteriaReplies: [String: CriteriaDecisionReply] = [:]
     /// The coordinator's questions answered HERE, by item id. A question's record reads the same
     /// whoever answered it, and the review sheet has to tell them apart: its own press leaves it a
     /// moment later, and an answer from another end does not.
@@ -6852,11 +7010,11 @@ final class ConsoleModel {
         let documentAskedAt = Date()
         if let document = try? await api.projectCriteria(projectID: projectID) {
             projectCriteria = document.acceptanceCriteriaItems ?? []
+            projectBlockers = document.openBlockers
             projectDocumentTitle = document.title
             projectStatus = document.status
             projectStarted = document.started
             projectTaskCount = document.taskCount
-            projectEscalationSeconds = document.exceptionEscalationSeconds ?? projectEscalationSeconds
             projectDone = document.doneSubject
             // A read asked for after a press here, and still not DONE: the project was reopened, so
             // the press's own record no longer makes the card a receipt (`ProjectDone.recorded`).
@@ -6901,6 +7059,14 @@ final class ConsoleModel {
                                                 : .escalatedItem(itemID: row.itemId),
                         placement: DeliveryAnchor.exception(row, items: state.items))
             }
+            #if os(macOS)
+            // One whose handling has ended keeps its card, saying how, as the browser's does. The
+            // phone folds its settled items instead.
+            for row in ExceptionCards.settled(items) {
+                deliver(.escalatedItem(itemID: row.itemId),
+                        placement: DeliveryAnchor.exception(row, items: state.items))
+            }
+            #endif
         }
         // `do` rather than `try?`, because this door answers `null` for "asking nothing" and `try?`
         // would flatten that into the same nil a failed read gives (SE-0230). The two are opposite
@@ -6919,6 +7085,13 @@ final class ConsoleModel {
                let integration = try? await api.projectIntegration(projectID) {
                 promotionLandings = integration.landTasks
             }
+            #if os(macOS)
+            if PromotionCards.stage(current) == .askingYou,
+               let integration = try? await api.projectIntegration(projectID) {
+                promotionAskReason = PromotionCards.askReason(current, line: integration.line,
+                                                              deliveryMode: integration.deliveryMode)
+            }
+            #endif
             if let current, let stage = PromotionCards.stage(current) {
                 // A merge that has HAPPENED is neither asking nor telling anything now: it is a
                 // record, and the conversation draws it where it happened (`adoptPromotionReceipts`
@@ -7778,6 +7951,7 @@ final class ConsoleModel {
                 CriteriaDecisions.request(row: row, decision: decision))
             answeredDecisions[DeliveredDecisionCard(kind: .criteriaDecision(intentID: row.intentId)).id] =
                 .criteria(row, decision, resultingSeal: result.applied ? result.resultingSeal : nil, at: Date())
+            criteriaReplies[row.intentId] = result.reply
             close(.criteriaDecision(intentID: row.intentId))
             // The card that was answered HERE gives way to its receipt, which the re-read below
             // draws where the decision happened (`adoptReceipts`). Nothing is written locally: left
@@ -8159,7 +8333,6 @@ final class ConsoleModel {
         let asked = StartedHere(projectTitle: projectTitle, askedAt: row.waitingSince, request: request,
                                 criteria: projectCriteria.sorted { $0.ordinal < $1.ordinal },
                                 plan: StartProject.planView(graph: projectGraph, fallbackCount: projectTaskCount),
-                                escalationSeconds: projectEscalationSeconds,
                                 branches: startIntegration?.branches,
                                 lastMainBranch: startIntegration?.lastMainBranch,
                                 draft: draft, graph: projectGraph)
@@ -8366,6 +8539,15 @@ final class ConsoleModel {
     }
 
     /// The same for one delivered exception card, from the same read.
+    #if DEBUG
+    /// Test-only: what the project's read would have published, so a card can be drawn without a server.
+    func seedOpenItemsForTesting(_ items: ProjectOpenItemsView, projectID: String, title: String) {
+        self.projectID = projectID
+        projectDocumentTitle = title
+        openItems = items
+    }
+    #endif
+
     func ownerItemStanding(_ itemID: String) -> OwnerItemStanding {
         ExceptionCards.standing(items: openItems, itemId: itemID)
     }
@@ -8435,61 +8617,6 @@ final class ConsoleModel {
     /// so it wasn't sent"), then Retry and Send as written.
     var answersRefusedUntranslated: [String: [SessionTranslation.FootPart]] = [:]
 
-    /// Ask the coordinator again (§4.7, mock 5): the item goes back to the conversation that
-    /// should have had it, with the project's clock for it restarted. Nothing is retried and
-    /// nothing ends here — what the coordinator does about it is the coordinator's.
-    ///
-    /// The receipt is handed back rather than kept: the card that made the press is the one that
-    /// shows what was sent and where it went, exactly as the question card does. A refusal leaves
-    /// the card standing and says which refusal it met.
-    func returnEscalatedItem(_ row: ProjectOpenItemRow) async -> OpenItemReturned? {
-        guard let projectID else { return nil }
-        do {
-            let receipt = try await api.returnOpenItemToCoordinator(projectID: projectID,
-                                                                    itemID: row.itemId)
-            // Before the read that drops the item: the settled-items fold names how it ended.
-            ownerItemReceipts[row.itemId] = ExceptionCards.returned
-            await refreshRulerQuestions(force: true)
-            return receipt
-        } catch {
-            statusMessage = "\(ExceptionCards.notReturned) — \(APIClient.failureReason(error))."
-            return nil
-        }
-    }
-
-    /// The project's coordinator status, for the owner exception card's coordinator row (board
-    /// owner-exception-who-fixes part 6) — the same read the project page's coordinator card makes.
-    /// Nil for a session that coordinates no project, and for a read that did not come back: the
-    /// card then reads the cause off the row alone (`ExceptionCards.readCoordinatorCause`).
-    func readCoordinatorStatus() async -> ProjectCoordinatorStatus? {
-        guard let projectID else { return nil }
-        return try? await api.projectCoordinatorStatus(projectID)
-    }
-
-    /// The two facts of the coordinator's workspace a LIVE status does not carry — whether it is
-    /// enabled, and the runner it is bound to — off the workspace itself.
-    func readCoordinatorWorkspace(_ workspaceID: String) async -> CoordinatorWorkspaceFacts? {
-        guard let agent = try? await api.agent(workspaceID) else { return nil }
-        return CoordinatorWorkspaceFacts(enabled: agent.enabled, runnerId: agent.runnerId)
-    }
-
-    /// Start a new coordinator from the owner exception card — the project page's replace, without
-    /// leaving the card (D1 = A): the item list is read again, and once the new coordinator can be
-    /// asked the card turns into the reachable one in place. A workspace named opens it there
-    /// (Change workspace…'s Start a new one there). Returns the refusal to say, nil when it was taken.
-    func replaceProjectCoordinator(inWorkspace workspaceID: String? = nil) async -> String? {
-        guard let projectID else { return nil }
-        do {
-            _ = try await api.replaceProjectCoordinator(projectID, workspaceID: workspaceID)
-            await refreshRulerQuestions(force: true)
-            return nil
-        } catch {
-            let refused = "No new coordinator was started — \(APIClient.failureReason(error))."
-            statusMessage = refused
-            return refused
-        }
-    }
-
     /// Start a new coordinator from an ended or failed coordinator's recovery strip, returning the new session id on success.
     func startReplacementCoordinator() async -> String? {
         guard let projectID else { return nil }
@@ -8524,7 +8651,7 @@ final class ConsoleModel {
         }
     }
 
-    /// Mark an exception as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
+    /// Mark a silent landing as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
     /// The owner's ending for an item nobody has to act on any more — and the reason is the whole of
     /// what the record gains, because nothing on the line could verify the ending for itself.
     ///
@@ -8608,6 +8735,22 @@ final class ConsoleModel {
         } catch {
             statusMessage = "\(ExceptionCards.abandonFailed) — \(APIClient.failureReason(error))."
         }
+    }
+
+    /// Cancel task: recorded as cancelled, and the exceptions it opened close with it.
+    func cancelItemTask(_ row: ProjectOpenItemRow) async {
+        guard let taskID = row.taskId, ExceptionCards.addressed(row, .cancelTask) else { return }
+        do {
+            _ = try await api.updateTask(taskID, UpdateTaskRequest(status: .cancelled))
+            await refreshRulerQuestions(force: true)
+        } catch {
+            statusMessage = "\(ExceptionCards.taskNotCancelled) — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Bring a delivered exception's card into view.
+    func revealItem(_ itemID: String) {
+        requestScroll(to: DeliveredDecisionCard(kind: .escalatedItem(itemID: itemID)).id)
     }
 
     /// Accept (§10.8): the owner's answer to work that reached main without their confirmation. It
@@ -8797,7 +8940,6 @@ final class ConsoleModel {
         let request: ProjectStartRequest
         let criteria: [ProjectCriteriaDocument.Item]
         let plan: StartPlanView
-        let escalationSeconds: Int
         let branches: ProjectBranchCandidates?
         let lastMainBranch: ProjectLastMainBranch?
         let draft: StartSettingsDraft

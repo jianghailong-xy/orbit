@@ -53,6 +53,7 @@ public enum SessionRunStart {
         case engineSignedOut = "ENGINE_SIGNED_OUT"
         case runnerOffline = "RUNNER_OFFLINE"
         case workDir = "WORK_DIR"
+        case projectConfigRefused = "PROJECT_CONFIG_REFUSED"
         case engineDied = "ENGINE_DIED"
         case regionUnsupported = "REGION_UNSUPPORTED"
         case workspaceCloneFailed = "WORKSPACE_CLONE_FAILED"
@@ -244,6 +245,7 @@ public enum SessionRunStart {
         if retryPending { return nil }
         if queuedReason == QueuedClone.cloning
             || queuedReason == QueuedDiskLow.reason
+            || queuedReason == "runner_disk_busy"
             || queuedReason == QueuedMemoryLow.reason
             || queuedReason == SessionHoldReason.accountPaused.rawValue {
             return nil
@@ -513,7 +515,23 @@ public enum SessionRunStart {
                               timeZone: timeZone)
         }
 
-        // First: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
+        // Also before the patterns, for the path it quotes (web's `PROJECT_CONFIG_REFUSED`). Orbit refused on
+        // purpose, and the same message is refused the same way until the checkout or the mode changes, so
+        // sending it again is not offered. A run whose engine spoke before the refusal did start, and a queued
+        // row can still carry the last run's: neither is this card's, and the transcript has the refusal.
+        if let named = projectConfigRefused(error) {
+            // Not a refusal: a checkout the runner could not read ("cannot safely inspect …") is re-sent, on the
+            // transcript's auto-retry card.
+            if EngineErrors.isUsageLimitErrorText(error) || EngineErrors.isRetryableApiErrorText(error) { return nil }
+            guard status == .failed else { return nil }
+            return Card(why: "Orbit refused to start Antigravity because of \(named)",
+                        body: error,
+                        actions: [Action(kind: .openRunner, label: "Open the runner")],
+                        footer: waitingFoot,
+                        cause: .projectConfigRefused)
+        }
+
+        // Next: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
         if !error.isEmpty, let workDir = matchText(workDirRegex, in: error) {
             return Card(why: "The working directory on \(machine) can't be used",
                         body: "",
@@ -632,6 +650,27 @@ public enum SessionRunStart {
                         cause: .engineDied)
         }
 
+        return nil
+    }
+
+    /// The runner's refusal to start Antigravity on a checkout's own `.agents` configuration, and what it names:
+    /// runner-go `inspectAntigravityProjectConfig`'s three sentences, read as the web card reads them.
+    static let projectConfigSentences = [
+        #"^Antigravity didn't start\. (.+) defines .+ that run outside this session's permission checks\."#,
+        #"^cannot safely inspect (the checkout's \.agents configuration): "#,
+        #"^cannot safely inspect (.+[\\/]\.agents[\\/](?:hooks\.json|mcp_config\.json|plugins\.json|plugins)): "#,
+    ]
+
+    /// What an Antigravity `.agents` refusal names — the file, or the configuration as a whole — or nil for any
+    /// other error.
+    static func projectConfigRefused(_ error: String) -> String? {
+        for sentence in projectConfigSentences {
+            if let regex = try? NSRegularExpression(pattern: sentence),
+               let match = regex.firstMatch(in: error, range: NSRange(error.startIndex..., in: error)),
+               let named = Range(match.range(at: 1), in: error) {
+                return String(error[named])
+            }
+        }
         return nil
     }
 

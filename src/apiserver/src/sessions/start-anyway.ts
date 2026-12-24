@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
+import { RUNNER_DISK_BUSY } from '../common/runner-disk-pressure-gate';
 import { queuedGateLateral } from './queued-gate';
 import { sessionTurnStateSql } from './session-turn-state';
 
@@ -64,7 +65,11 @@ export async function grantStartAnyway(
   if (row.waivedAt && !row.startedAt && row.turnState === 'QUEUED' && row.runnerId) {
     return { ok: true, alreadyWaived: true, runnerId: row.runnerId };
   }
-  if (row.turnState !== 'QUEUED' || row.reason !== RUNNER_DISK_BELOW_FLOOR || !row.runnerId) {
+  if (
+    row.turnState !== 'QUEUED' ||
+    (row.reason !== RUNNER_DISK_BELOW_FLOOR && row.reason !== RUNNER_DISK_BUSY) ||
+    !row.runnerId
+  ) {
     throw new ConflictException({
       code: START_ANYWAY_REFUSED,
       queuedReason: row.reason ?? null,

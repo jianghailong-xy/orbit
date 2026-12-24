@@ -405,7 +405,7 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
 | 1? | `sandbox_list` | `orbit sandbox list` | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
-| 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\work on Windows). |
+| 2 | `sandbox_create` | `orbit sandbox create` | none | purpose is required: the owner's title. Answers RESOLVING; woken when RUNNING or FAILED. seed checkout copies into /work (C:\work on Windows, /Users/orbit/work on macOS). |
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
 | 4? | `sandbox_mount` | `orbit sandbox mount` | none | Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command. |
 | 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
@@ -534,7 +534,7 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Drive (10) | `drive_delete`, `drive_get`, `drive_list`, `drive_move`, `drive_put`, `drive_sync`, `file_fetch`, `file_list`, `file_pin`, `file_upload` |
 | SubAgents (1) | `subagent_rate` |
 | Background jobs (5) | `bg_kill`, `bg_list`, `bg_output`, `bg_run`, `schedule_wakeup` |
-| Questions for you (8) | `ask_owner`, `notify`, `open_item_hand_over`, `request_owner_action`, `settings_get`, `settings_propose`, `task_request_confirmation`, `withdraw_owner_request` |
+| Questions for you (7) | `ask_owner`, `notify`, `request_owner_action`, `settings_get`, `settings_propose`, `task_request_confirmation`, `withdraw_owner_request` |
 | Wiki (6) | `wiki_draft`, `wiki_get`, `wiki_note`, `wiki_propose`, `wiki_read`, `wiki_search` |
 | Orbit Cloud browser (4) | `browser_clear_logins`, `browser_open`, `browser_request_sign_in`, `browser_status` |
 | Orbit Cloud sandboxes (8) | `sandbox_create`, `sandbox_delete`, `sandbox_extend`, `sandbox_list`, `sandbox_mount`, `sandbox_stop`, `sandbox_unmount`, `sandbox_wake` |

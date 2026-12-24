@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import java.time.Instant
@@ -56,16 +57,17 @@ data class AccountSandbox(
     val stoppedAt: String? = null,
     /** When it was asked for: the create call, or the latest wake call. Null from an older apiserver. */
     val requestedAt: String? = null,
-    /** `LINUX`, `ANDROID` or `WINDOWS`; null from an apiserver that predates kinds, which is Linux. */
+    /** `LINUX`, `ANDROID`, `WINDOWS` or `MACOS`; null from an apiserver that predates kinds, which is Linux. */
     val kind: String? = null,
-    /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
+    /** An Android, Windows or macOS machine's profile (`api36-phone`, `win11-dev`, `macos26-dev`); null for Linux. */
     val profile: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
     val isAndroid: Boolean get() = kind == "ANDROID"
     val isWindows: Boolean get() = kind == "WINDOWS"
-    /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
-    val isEphemeral: Boolean get() = isAndroid || isWindows
+    val isMacos: Boolean get() = kind == "MACOS"
+    /** Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
+    val isEphemeral: Boolean get() = isAndroid || isWindows || isMacos
 }
 
 /** One lifecycle event from `GET /api/sandboxes/:id/history`. */
@@ -109,7 +111,25 @@ data class SandboxUsage(
     val months: List<SandboxMonthUsage> = emptyList(),
     val sandboxes: List<SandboxShare> = emptyList(),
     val days: List<SandboxDayUsage>? = null,
+    /** The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`, `MACOS`); empty from an older apiserver. */
+    val kinds: List<String> = emptyList(),
 )
+
+/** A type of sandbox, and what it is for in a few words (web `SANDBOX_OS`, docs/mocks/sandbox-os-label). */
+enum class SandboxOs(val title: String, val use: String) {
+    LINUX("Linux", "Any container image"),
+    WINDOWS("Windows", "Installers and apps"),
+    ANDROID("Android", "Phone or tablet"),
+    MACOS("macOS", "Swift builds and tests");
+
+    companion object {
+        /** A payload from before kinds is Linux; null for a kind this build does not know. */
+        fun of(kind: String?): SandboxOs? = if (kind == null) LINUX else entries.firstOrNull { it.name == kind }
+
+        /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`). */
+        internal fun label(kind: String?, detail: String?): String = listOfNotNull(of(kind)?.title, detail).joinToString(" · ")
+    }
+}
 
 /** Requested CPU/memory plus disk reading on a running/seeding sandbox row (web `SandboxResourceStrip`). */
 data class SandboxResourceStrip(
@@ -128,12 +148,14 @@ data class SandboxResourceStrip(
 object AccountSandboxes {
     // MARK: - Copy
 
+    const val SANDBOX_TYPES_HEADER = "Sandbox types"
+
     const val TITLE = "Sandboxes"
     const val PAGE_DESCRIPTION =
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     const val ENABLE_TITLE = "Enable sandboxes"
     const val ENABLE_DESCRIPTION =
-        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs."
+        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs."
     const val THIS_MONTH_FALLBACK = "This month"
     const val CORE_HOURS_UNIT = "core-hours"
     const val BY_DAY_TITLE = "By day"
@@ -153,6 +175,7 @@ object AccountSandboxes {
         "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
     const val ANDROID_STOP_COPY = "The Android device and its data are discarded. It cannot be woken."
     const val WINDOWS_STOP_COPY = "Stopping this Windows sandbox deletes its files and installed programs."
+    const val MACOS_STOP_COPY = "Stopping this macOS sandbox deletes its files and installed programs."
     const val STOP_CONFIRM = "Stop"
     const val TURN_OFF_CONFIRM = "Turn off"
     const val HISTORY_BUTTON = "History"
@@ -243,37 +266,20 @@ object AccountSandboxes {
 
     fun purposeLine(row: AccountSandbox): String? = row.purpose?.trim()?.takeIf { it.isNotEmpty() }
 
-    fun imageParts(row: AccountSandbox): Pair<String, String?> = imageParts(row.imageRef, row.imageDigest)
+    /** The image's short name: its last path component with its tag, without the registry or a digest it carries. */
+    fun imageName(imageRef: String): String =
+        imageRef.substringBefore('@').substringAfterLast('/').ifEmpty { imageRef }
 
-    fun imageParts(imageRef: String, imageDigest: String? = null): Pair<String, String?> {
-        val named = imageRef.substringBefore('@')
-        val pinned = imageRef.substringAfter('@', "").takeIf { imageRef.contains('@') }
-        val short = named.substringAfterLast('/')
-        val image = short.ifEmpty { imageRef }
-        val full = imageDigest ?: pinned
-        val digest = full?.removePrefix("sha256:")?.take(12)?.takeIf { it.isNotEmpty() }
-        return image to digest
-    }
+    /** What a sandbox runs, after its system's name: an Android, Windows or macOS machine's profile, else its image. */
+    fun machineDetail(row: AccountSandbox): String? =
+        if (row.isEphemeral) row.profile?.takeIf { it.isNotEmpty() } else imageName(row.imageRef)
 
-    fun imageLine(row: AccountSandbox): String {
-        val (image, digest) = imageParts(row)
-        return digest?.let { "$image @$it" } ?: image
-    }
-
-    /** "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
-     *  (web `machineLabel`). Null for Linux, and for a payload from before kinds, which is Linux. */
-    fun machineLabel(row: AccountSandbox): String? {
-        val name = when (row.kind) {
-            "WINDOWS" -> "Windows"
-            "ANDROID" -> "Android"
-            else -> return null
-        }
-        return row.profile?.takeIf { it.isNotEmpty() }?.let { "$name · $it" } ?: name
-    }
+    fun machineLabel(row: AccountSandbox): String = SandboxOs.label(row.kind, machineDetail(row))
 
     /** What Stop's question in Settings says it does (web `BillRow`). */
     fun stopDescription(row: AccountSandbox): String = when (row.kind) {
         "WINDOWS" -> "It stops adding core-hours. $WINDOWS_STOP_COPY"
+        "MACOS" -> "It stops adding core-hours. $MACOS_STOP_COPY"
         "ANDROID" -> "It stops adding core-hours. $ANDROID_STOP_COPY"
         else -> STOP_DESCRIPTION
     }
@@ -281,7 +287,7 @@ object AccountSandboxes {
     fun billName(row: AccountSandbox, zone: ZoneId = ZoneId.systemDefault()): String {
         purposeLine(row)?.let { return it }
         val day = parseInstant(row.createdAt)?.let { MONTH_DAY.format(it.atZone(zone)) }.orEmpty()
-        return "${machineLabel(row) ?: imageParts(row).first}, made $day"
+        return "${machineLabel(row)}, made $day"
     }
 
     fun diskLine(row: AccountSandbox): String {
@@ -296,7 +302,7 @@ object AccountSandboxes {
         return "$size of $total"
     }
 
-    /** The disk as Settings says it; null for an Android or Windows machine, which keeps none. */
+    /** The disk as Settings says it; null for an Android, Windows or macOS machine, which keeps none. */
     fun accountDiskLine(row: AccountSandbox): String? = when {
         row.isEphemeral -> null
         row.deleted -> "${row.diskGiB} GB disk"
@@ -307,10 +313,10 @@ object AccountSandboxes {
         if (row.isAndroid && row.state == "PURGED") {
             return row.stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · Device discarded" } ?: "Device discarded"
         }
-        if (row.isWindows && row.state == "PURGED") {
+        if ((row.isWindows || row.isMacos) && row.state == "PURGED") {
             return row.stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · Files deleted" } ?: "Stopped · Files deleted"
         }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its time kept
         // (docs/windows-sandbox-design.md §D2).
         if (row.isEphemeral && row.state == "STOPPING" && row.stopReason == null) return "Resetting"
         val word = STATE_WORDS[row.state] ?: row.state
@@ -405,12 +411,13 @@ object AccountSandboxes {
     }
 
     fun failureLine(row: AccountSandbox): String {
-        val raw = row.failure ?: row.seedFailure ?: ""
-        val stripped = raw.replace(Regex("^[A-Z_]+: "), "").trim()
-        if (stripped.isEmpty()) return "Failed"
-        val clean = stripped.removeSuffix(".")
-        return "Failed: $clean"
+        return failureReason(row.failure ?: row.seedFailure, row.kind)?.let { "Failed: $it" } ?: "Failed"
     }
+
+    /** A failure without the state it failed in, nor a macOS one's reason code after it (web `failureReason`). */
+    internal fun failureReason(raw: String?, kind: String?): String? =
+        raw.orEmpty().replace(Regex(if (kind == "MACOS") "^(?:[A-Z_]+: )+" else "^[A-Z_]+: "), "").trim()
+            .removeSuffix(".").ifEmpty { null }
 
     fun historyTime(iso: String, zone: ZoneId = ZoneId.systemDefault()): String =
         parseInstant(iso)?.let { HISTORY_TIME.format(it.atZone(zone)) } ?: iso
@@ -504,13 +511,14 @@ object AccountSandboxes {
     data class ConfirmQuestion(val title: String, val description: String)
 
     /** The question the switch asks before it turns sandboxes off: how many stop, and what is kept (web `turnOffQuestion`). */
-    fun turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0): ConfirmQuestion {
-        val discarded = android + windows
+    fun turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0, macos: Int = 0): ConfirmQuestion {
+        val discarded = android + windows + macos
+        val machines = listOfNotNull("Windows".takeIf { windows > 0 }, "macOS".takeIf { macos > 0 }).joinToString(" and ")
         val stops = when {
             discarded > 0 -> listOfNotNull(
                 "${if (running == 1) "1 sandbox" else "$running sandboxes"} will stop.",
                 "Android devices are discarded.".takeIf { android > 0 },
-                "Windows sandboxes are discarded with their files and installed programs.".takeIf { windows > 0 },
+                "$machines sandboxes are discarded with their files and installed programs.".takeIf { machines.isNotEmpty() },
                 "Linux disks are kept for 30 days.".takeIf { running > discarded },
             ).joinToString(" ")
             running == 0 -> "No sandbox is running."
@@ -525,7 +533,7 @@ object AccountSandboxes {
     }
 
     fun deleteQuestion(row: AccountSandbox): ConfirmQuestion {
-        val image = imageParts(row).first
+        val image = imageName(row.imageRef)
         val used = if (row.diskUsedBytes == null) "its ${row.diskGiB} GB disk" else "its disk (${diskLine(row)} used)"
         return ConfirmQuestion(
             title = "Delete this sandbox ($image)?",
@@ -655,7 +663,8 @@ object AccountSandboxes {
         }.orEmpty()
         val sandboxes = (obj["sandboxes"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map(::decodeShare).orEmpty()
         val days = decodeDays(obj["days"])
-        return SandboxUsage(asOf = obj.str("asOf").orEmpty(), months = months, sandboxes = sandboxes, days = days)
+        return SandboxUsage(asOf = obj.str("asOf").orEmpty(), months = months, sandboxes = sandboxes, days = days,
+            kinds = (obj["kinds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty())
     }
 
     // MARK: - Helpers & lookup tables

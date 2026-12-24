@@ -1174,25 +1174,6 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		}
 		return toolResult("The item is closed, with your reason on it.\n"+prettyJSON(raw), false)
 
-	case "open_item_hand_over":
-		id := getString(args, "projectId")
-		itemID := getString(args, "itemId")
-		if id == "" || itemID == "" {
-			return toolResult("projectId and itemId are required", true)
-		}
-		note := strings.TrimSpace(getString(args, "note"))
-		if note == "" {
-			return toolResult("note is required: explain why the coordinator is handing this item to the account owner", true)
-		}
-		// The acting session IS the authority: the server checks it against the project's coordinator
-		// pointer and refuses an item that is already the owner's or a caller from another session.
-		raw, err := s.t.handOverOpenItem(s.sessionID, id, itemID, note)
-		if err != nil {
-			return toolResult("hand over open item failed: "+err.Error(), true)
-		}
-		return toolResult("The item is now with the account owner, with your explanation on it.\n"+
-			prettyJSON(raw), false)
-
 	case "project_ruling_record":
 		id := getString(args, "projectId")
 		if id == "" {

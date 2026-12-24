@@ -76,7 +76,6 @@ import {
   RUNNER_ABOUT,
   RUNNER_ABOUT_HOSTNAME,
   RUNNER_ABOUT_LAST_CHECK_IN,
-  RUNNER_ABOUT_LAST_UPDATE,
   RUNNER_ABOUT_NAME,
   RUNNER_ABOUT_REGISTERED,
   RUNNER_ABOUT_REPOS_FOLDER,
@@ -107,7 +106,6 @@ import {
   runnerUpdateNowConfirmTitle,
   RUNNER_ONLINE,
   RUNNER_REPAIR,
-  RUNNER_ROOT_NO_BYPASS,
   RUNNER_RUNS_AS_REGULAR_USER,
   RUNNER_RUNS_AS_ROOT,
   RUNNER_SET_A_RESERVE,
@@ -125,7 +123,6 @@ import {
   runnerRunningOf,
   runnerRunningNow,
   runnerMaxBelowRunning,
-  runnerUpdatedFromTo,
   runnerVersionUpdatingTo,
   runnerWorkspaceRunning,
 } from '../../lib/runnerCopy';
@@ -159,6 +156,8 @@ const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigr
 
 const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by sessions on this machine.';
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
+/** Under Runs As: root costs one permission mode, as claude refuses Bypass under root. */
+const ROOT_NO_BYPASS_HERE = 'Sessions here can’t use Bypass permissions.';
 const DELETE_MACHINE = 'Delete machine';
 const DELETE_MACHINE_NOTE =
   'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.';
@@ -272,6 +271,11 @@ export function MachineSettingsPage() {
   const workspaces = runnerId ? workspacesOnRunner(workspacesQ.data ?? [], runnerId) : [];
   // Each workspace's sessions in flight, for its row's "N running" — the sidebar's own tallies.
   const sessionCounts = useQuery(workspaceSessionCountsQuery()).data ?? [];
+  const runningIn = (workspaceId: string) => sessionCounts.find((count) => count.workspaceId === workspaceId)?.running ?? 0;
+  // Those with something running first, then by name; never by how many, which would keep moving the rows.
+  const listedWorkspaces = [...workspaces].sort(
+    (a, b) => Number(runningIn(b.id) > 0) - Number(runningIn(a.id) > 0) || a.name.localeCompare(b.name),
+  );
   // The newest runner release anyone can see: this instance's /dl/version.json, or any of the
   // account's runners, whichever is newer.
   const latestVersion = latestRunnerVersion(useQuery(publishedRunnerVersionQuery()).data, runners.data ?? []);
@@ -505,7 +509,8 @@ export function MachineSettingsPage() {
   const managedWaiting = !!managedRow && managedRow.kind !== 'available' && !version;
   // Orbit Cloud's version line: the build it runs (`Build 95884b1 · Nov 16`), never "Kept up to date by Orbit".
   const managedBuild = isManaged ? managedVersionLine(managed, version, managedOutcome) : null;
-  const versionNote = (() => {
+  // `next`: the note names the release that waits, so it isn't read as being about the version beside it.
+  const versionNote = ((): { text: string; warn: boolean; next?: boolean } | null => {
     // Orbit rolls the managed runner's image; its Update card (managed.status.update) says when one waits.
     if (isManaged) return managedBuild || isReleaseVersion(version) ? { text: MANAGED_RUNNER_UPDATED_BY_ORBIT, warn: false } : null;
     if (!version || !latestVersion) return null;
@@ -521,28 +526,27 @@ export function MachineSettingsPage() {
       return { text: runnerVersionUpdatingTo(target), warn: true };
     }
     const state = runner.selfUpdate?.state;
-    if (state === 'heldByRollout') return { text: RUNNER_VERSION_NOT_ROLLED_OUT, warn: false };
+    if (state === 'heldByRollout') return { text: `${latestVersion} ${RUNNER_VERSION_NOT_ROLLED_OUT}`, warn: false, next: true };
     if (state === 'enabled' || state === 'waitingForIdle') {
       const quiet = runner.selfUpdate?.quietWindowSeconds;
       return {
-        text: quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet)) : RUNNER_VERSION_INSTALLS_WHEN_IDLE,
+        text: `${latestVersion} ${quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet)) : RUNNER_VERSION_INSTALLS_WHEN_IDLE}`,
         warn: false,
+        next: true,
       };
     }
     if (state) return null;
-    return runner.runsAsRoot ? { text: RUNNER_VERSION_INSTALLS_WHEN_IDLE, warn: false } : null;
+    return runner.runsAsRoot ? { text: `${latestVersion} ${RUNNER_VERSION_INSTALLS_WHEN_IDLE}`, warn: false, next: true } : null;
   })();
-  // The last update it installed into itself, for a runner that reports it: when, and its versions.
+  // How it came to the version it runs, under Version, for a runner that reports the last update it
+  // installed into itself. Nothing when it has been moved to another version by hand since.
   const lastUpdate = (() => {
     const report = runner.selfUpdate;
     // A managed runner never installs a release into itself: Orbit replaces its image.
-    if (!report || isManaged) return null;
-    const versions =
-      report.lastUpdatedFrom && report.lastUpdatedTo
-        ? runnerUpdatedFromTo(report.lastUpdatedFrom, report.lastUpdatedTo)
-        : report.lastUpdatedTo;
-    const parts = [report.lastUpdatedAt ? fmtTime(report.lastUpdatedAt) : null, versions];
-    return parts.filter(Boolean).join(RUNNER_LINE_SEPARATOR) || '—';
+    if (!report?.lastUpdatedAt || isManaged) return null;
+    if (report.lastUpdatedTo && report.lastUpdatedTo !== version) return null;
+    const updated = report.lastUpdatedFrom ? `Updated from ${report.lastUpdatedFrom}` : 'Updated';
+    return [updated, fmtTime(report.lastUpdatedAt)].join(RUNNER_LINE_SEPARATOR);
   })();
   // The Update card's Update Now… (interrupting the turns in flight) replaces About's Update Runner Now,
   // which only asks for an earlier check, on a runner that takes it.
@@ -695,7 +699,7 @@ export function MachineSettingsPage() {
 
   // The old page's Actions, and the escape hatches that sat in Engines' and About's heads (board-3 ①②):
   // Rename, Update runner now (where a check now can change something), Update engines and Refresh
-  // models (while it is online, as before), Rotate token, Delete.
+  // models (while it is online, as before), Rotate token, Delete (neither on Orbit Cloud).
   const kebab: MenuItem[] = [
     { key: 'rename', icon: <EditOutlined />, label: 'Rename', onSelect: openRename },
     ...(canUpdateNow
@@ -727,29 +731,34 @@ export function MachineSettingsPage() {
           },
         ]
       : []),
-    {
-      key: 'rotate',
-      icon: <KeyOutlined />,
-      label: 'Rotate token',
-      onSelect: () => rotation.confirmRotate(runner, actionsButton),
-    },
-    { type: 'separator', key: 'divider' },
-    {
-      key: 'delete',
-      icon: <DeleteOutlined />,
-      label: 'Delete',
-      danger: true,
-      onSelect: () =>
-        void confirm({
-          title: `Delete “${shownName}”?`,
-          description: DELETE_MACHINE_NOTE,
-          confirmText: 'Delete',
-          danger: true,
-          cancelText: 'Cancel',
-          onConfirm: () => deleteMut.mutateAsync(),
-          returnFocus: actionsButton,
-        }),
-    },
+    // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+    ...(isManaged
+      ? []
+      : ([
+          {
+            key: 'rotate',
+            icon: <KeyOutlined />,
+            label: 'Rotate token',
+            onSelect: () => rotation.confirmRotate(runner, actionsButton),
+          },
+          { type: 'separator', key: 'divider' },
+          {
+            key: 'delete',
+            icon: <DeleteOutlined />,
+            label: 'Delete',
+            danger: true,
+            onSelect: () =>
+              void confirm({
+                title: `Delete “${shownName}”?`,
+                description: DELETE_MACHINE_NOTE,
+                confirmText: 'Delete',
+                danger: true,
+                cancelText: 'Cancel',
+                onConfirm: () => deleteMut.mutateAsync(),
+                returnFocus: actionsButton,
+              }),
+          },
+        ] satisfies MenuItem[])),
   ];
 
   // The status pill: online and how many of its sessions are running, amber when something needs a
@@ -1106,8 +1115,8 @@ export function MachineSettingsPage() {
           </SettingsCard>
         ) : (
           <SettingsCard>
-            {workspaces.map((workspace) => {
-              const running = sessionCounts.find((count) => count.workspaceId === workspace.id)?.running ?? 0;
+            {listedWorkspaces.map((workspace) => {
+              const running = runningIn(workspace.id);
               return (
                 <Link
                   key={workspace.id}
@@ -1154,53 +1163,52 @@ export function MachineSettingsPage() {
               </span>
             }
           />
-          <SettingsRow anchor="hostname" title={RUNNER_ABOUT_HOSTNAME} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
           <SettingsRow
             title={RUNNER_ABOUT_VERSION}
+            description={lastUpdate ?? undefined}
             control={
               <span className="machine-about-value">
                 {managedBuild ?? (isManaged && !isReleaseVersion(version) ? '—' : (version ?? '—'))}
-                {versionNote && <small className={versionNote.warn ? 'warn' : undefined}>{versionNote.text}</small>}
+                {versionNote && <small className={versionNote.warn ? 'warn' : versionNote.next ? 'next' : undefined}>{versionNote.text}</small>}
               </span>
             }
           />
-          {lastUpdate && (
-            <SettingsRow title={RUNNER_ABOUT_LAST_UPDATE} control={<span className="machine-about-value">{lastUpdate}</span>} />
-          )}
-          <SettingsRow title={RUNNER_ABOUT_RUNS_AS} control={<span className="machine-about-value">{runsAs}</span>} />
+          <SettingsRow
+            title={RUNNER_ABOUT_RUNS_AS}
+            description={runner.runsAsRoot ? ROOT_NO_BYPASS_HERE : undefined}
+            control={<span className="machine-about-value">{runsAs}</span>}
+          />
           <SettingsRow
             title={RUNNER_ABOUT_REPOS_FOLDER}
-            control={<span className="machine-about-value">{runner.reposRoot || '—'}</span>}
-          />
-          <SettingsRow
-            title={RUNNER_ABOUT_LAST_CHECK_IN}
             control={
-              <span className="machine-about-value">{runner.lastHeartbeatAt ? ago(runner.lastHeartbeatAt, nowMs) : '—'}</span>
+              <span className="machine-about-value">
+                {runner.reposRoot ? <code className="machine-workdir">{tildePath(runner.reposRoot)}</code> : '—'}
+              </span>
             }
           />
+          <SettingsRow anchor="hostname" title={RUNNER_ABOUT_HOSTNAME} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
           <SettingsRow
             title={RUNNER_ABOUT_REGISTERED}
             control={<span className="machine-about-value">{fmtDate(runner.enrolledAt)}</span>}
           />
         </SettingsCard>
-        {/* Root costs one permission mode: claude refuses Bypass under root. Said here because the
-            picker only ever drops it without a word. */}
-        {runner.runsAsRoot && <div className="rd-hint">{RUNNER_ROOT_NO_BYPASS}</div>}
       </SettingsSection>
 
-      <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
-        <SettingsCard>
-          <SettingsRow
-            title={DELETE_MACHINE}
-            description={DELETE_MACHINE_NOTE}
-            control={
-              <Button danger loading={deleteMut.isPending} onClick={confirmDelete}>
-                Delete
-              </Button>
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
+      {!isManaged && (
+        <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
+          <SettingsCard>
+            <SettingsRow
+              title={DELETE_MACHINE}
+              description={DELETE_MACHINE_NOTE}
+              control={
+                <Button danger loading={deleteMut.isPending} onClick={confirmDelete}>
+                  Delete
+                </Button>
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       <Dialog
         className="runner-dialog machine-max-dialog"

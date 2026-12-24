@@ -28,7 +28,7 @@ import { answerUpgrade, routeUpgrades } from '../common/upgrade-routes';
 import { isDriveMountToken } from '../drive/drive-mount-credential';
 import { PrismaService } from '../prisma/prisma.service';
 import { admitRunner, RUNNER_OWNER_STATE } from '../runner-api/runner-auth.guard';
-import type { KubeExec } from './kube-client';
+import type { KubeExec, KubeExecOptions } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT, WINDOWS_CONTAINER } from './managed-sandbox-pods';
 import { isLandingShellStepSandbox, SandboxControl } from './sandbox-control';
@@ -104,6 +104,7 @@ import {
   stoppedWhy,
   WINDOWS_RUN_RECORD_MAX,
   windowsRunRecord,
+  macosRunRecord,
   type ExecRequest,
 } from './sandbox-exec-protocol';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
@@ -203,6 +204,11 @@ class Refusal extends Error {
   }
 }
 
+/** The first stdin record of a Windows or macOS run. */
+function runRecordOf(kind: ManagedSandbox['kind'], request: Extract<ExecRequest, { op: 'run' }>, env: string[]): Buffer {
+  return kind === 'MACOS' ? macosRunRecord(request, env) : windowsRunRecord(request, env);
+}
+
 /** The row's image environment, as the strings it holds. */
 function imageEnvOf(sandbox: Pick<ManagedSandbox, 'imageEnv'>): string[] {
   return Array.isArray(sandbox.imageEnv) ? (sandbox.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
@@ -289,7 +295,7 @@ export class ExecRelay {
 
   constructor(
     private readonly deps: SandboxExecDeps,
-    readonly sandbox: Pick<ManagedSandbox, 'id' | 'accountId' | 'podName' | 'imageEnv' | 'imageWorkingDir'> & { kind?: ManagedSandbox['kind'] },
+    readonly sandbox: Pick<ManagedSandbox, 'id' | 'accountId' | 'podName' | 'imageEnv' | 'imageWorkingDir'> & { kind?: ManagedSandbox['kind']; macHost?: string | null },
     private readonly request: ExecRequest,
     private readonly attachment: ExecAttachment | MountAttachment | null,
     private readonly onEnd: (relay: ExecRelay) => void,
@@ -301,13 +307,19 @@ export class ExecRelay {
     this.mountAt = this.mounting && attachment && 'holder' in attachment ? attachment : null;
   }
 
-  /** The Android-shaped ops: adb, and the one-shot screenshot and reset that Windows takes too. */
+  /** The Android-shaped ops: adb, and the one-shot screenshot and reset that Windows and macOS take too. */
   private get android(): boolean {
     return this.request.op === 'adb' || this.request.op === 'emu-reset' || this.request.op === 'emu-screenshot';
   }
 
-  private get windows(): boolean {
-    return this.sandbox.kind === 'WINDOWS';
+  /** Windows or macOS, whose run is told in its first stdin record. */
+  private get machine(): boolean {
+    return this.sandbox.kind === 'WINDOWS' || this.sandbox.kind === 'MACOS';
+  }
+
+  /** What a kind that is not Linux is called. */
+  private get system(): string {
+    return this.sandbox.kind === 'WINDOWS' ? 'Windows' : this.sandbox.kind === 'MACOS' ? 'macOS' : 'Android';
   }
 
   private get mounting(): boolean {
@@ -334,9 +346,9 @@ export class ExecRelay {
   async start(ws: WsSocket): Promise<void> {
     this.ws = ws;
     const request = this.request;
-    if (this.windows && request.op === 'run') {
-      // A Windows run's command is its first stdin record (§7): first in the stdin chain, before any client message.
-      const record = windowsRunRecord(request, imageEnvOf(this.sandbox));
+    if (this.machine && request.op === 'run') {
+      // A machine's run command is its first stdin record (§7): first in the stdin chain, before any client message.
+      const record = runRecordOf(this.sandbox.kind!, request, imageEnvOf(this.sandbox));
       this.stdinChain = this.stdinChain.then(async () => {
         if (!this.ended && this.exec) await this.exec.write(record);
       }).catch(() => undefined);
@@ -363,8 +375,8 @@ export class ExecRelay {
           if (!row || row.state !== 'RUNNING') {
             if (row?.state === 'EXITED' && row.exitCode === 0) {
               this.send(controlMessage({ type: 'exit', code: 0 }));
-              this.end('sandbox', `${this.windows ? 'Windows' : 'Android'} reset completed`);
-            } else this.fail(`${this.windows ? 'Windows' : 'Android'} reset failed.`);
+              this.end('sandbox', `${this.system} reset completed`);
+            } else this.fail(`${this.system} reset failed.`);
             return;
           }
           await new Promise(resolve => setTimeout(resolve, 1000));
@@ -381,9 +393,10 @@ export class ExecRelay {
     const since = this.deps.now();
     let exec: KubeExec;
     try {
-      exec = await this.deps.runtime.lifecycle.kube.exec(this.sandbox.podName!, {
+      const { kube, macs } = this.deps.runtime.lifecycle;
+      const options: KubeExecOptions = {
         command,
-        ...(this.windows ? { container: WINDOWS_CONTAINER } : this.android && { container: 'emulator' }),
+        ...(this.sandbox.kind === 'WINDOWS' ? { container: WINDOWS_CONTAINER } : this.android && { container: 'emulator' }),
         stdin: frames || op === 'tar-in',
         onStdout: (chunk) => {
           if (frames) this.fromCtl(chunk);
@@ -394,9 +407,11 @@ export class ExecRelay {
           if (op === 'tar-in' || op === 'tar-out') this.send(message(KIND_STDERR, chunk));
           else this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-2000);
         },
-      });
+      };
+      // A macOS sandbox's machine is behind its Mac's channel, which frames an exec as pods/exec does.
+      exec = this.sandbox.kind === 'MACOS' ? await macs.exec(this.sandbox.macHost ?? null, this.sandbox.podName!, options) : await kube.exec(this.sandbox.podName!, options);
     } catch (error) {
-      if (this.android) return this.end('server', `The ${this.windows ? 'Windows' : 'Android'} relay could not reach the ${this.windows ? 'machine' : 'device'}`, 1011);
+      if (this.android) return this.end('server', `The ${this.system} relay could not reach the ${this.machine ? 'machine' : 'device'}`, 1011);
       // A mount that never reached the sandbox is not one to reattach to.
       this.fail(`The sandbox could not be reached: ${(error as Error).message}`, op === 'mount' ? 1000 : 1011);
       return;
@@ -470,8 +485,8 @@ export class ExecRelay {
   private stopped(stopReason: string | null, failure: string | null = null): void {
     const why = stoppedWhy(stopReason, failure);
     if (this.android) {
-      this.send(controlMessage(this.windows
-        ? { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'SANDBOX_RESET', message: stopReason ? `The Windows sandbox stopped${why}.` : 'The Windows sandbox stopped or reset.' }
+      this.send(controlMessage(this.machine
+        ? { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'SANDBOX_RESET', message: stopReason ? `The ${this.system} sandbox stopped${why}.` : `The ${this.system} sandbox stopped or reset.` }
         : { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: stopReason ? `The Android device stopped${why}.` : 'The Android device stopped or reset.' }));
     } else if (this.mounting || this.directing) {
       this.send(controlMessage({ type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', ...(stopReason ? { stopReason } : {}) }));
@@ -911,7 +926,7 @@ export class ExecRelay {
     if (this.ended) return;
     this.copied += chunk.length;
     if (this.request.op === 'emu-screenshot') {
-      if (this.copied > (32 << 20)) return this.fail(`${this.windows ? 'The Windows' : 'Android'} capture exceeds 32 MiB.`);
+      if (this.copied > (32 << 20)) return this.fail(`${this.machine ? 'The ' : ''}${this.system} capture exceeds 32 MiB.`);
       for (let at = 0; at < chunk.length; at += MAX_FRAME) this.send(message(KIND_STDOUT, chunk.subarray(at, at + MAX_FRAME)));
       return;
     }
@@ -1203,7 +1218,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     if (refusedKind) throw new Refusal(400, refusedKind);
     try {
       checkExecPaths(request, sandbox.kind);
-      if (sandbox.kind === 'WINDOWS' && request.op === 'run' && windowsRunRecord(request, imageEnvOf(sandbox)).length > WINDOWS_RUN_RECORD_MAX) {
+      if ((sandbox.kind === 'WINDOWS' || sandbox.kind === 'MACOS') && request.op === 'run' && runRecordOf(sandbox.kind, request, imageEnvOf(sandbox)).length > WINDOWS_RUN_RECORD_MAX) {
         throw new ExecQueryRefused(SANDBOX_EXEC_BAD_REQUEST, 'The command is too long.');
       }
     } catch (error) {

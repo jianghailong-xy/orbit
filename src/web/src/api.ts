@@ -81,7 +81,7 @@ import type {
 import type { ProjectPanoramaBuckets, ProjectPanoramaShape } from './components/ProjectPanoramaHeader';
 import type { ProjectDependencyGraphResponse } from './lib/projectDependencyGraph';
 import type { CodexLogin } from './lib/codexLogin';
-import { ExpiredAttachmentError, type EvidenceFilePinAnswer } from './lib/evidenceFiles';
+import { ExpiredAttachmentError } from './lib/evidenceFiles';
 import type { TrashHold } from './lib/trashNote';
 import type { SkippedMachine } from './lib/machinePlacement';
 import { userFileUrl } from './lib/userFile';
@@ -919,10 +919,6 @@ export interface AttachmentFolder {
 export const fetchAttachmentFolder = async (id: string): Promise<AttachmentFolder | null> =>
   (await api<{ folder: AttachmentFolder | null }>(`/attachments/${encodeURIComponent(id)}/folder`)).folder;
 
-/** Pin a file, or take its pin away. A pin brings back a file with a tombstone whose bytes remain; once they have gone, 410. */
-export const setAttachmentPinned = (id: string, pinned: boolean): Promise<EvidenceFilePinAnswer> =>
-  api<EvidenceFilePinAnswer>(`/attachments/${encodeURIComponent(id)}/pin`, { method: pinned ? 'PUT' : 'DELETE' });
-
 /** Delete a file everywhere this account keeps it, from Settings → Storage. 409 while evidence or a session holds it. */
 export const deleteAttachmentEverywhere = (id: string): Promise<void> =>
   api<void>(`/attachments/${encodeURIComponent(id)}/everywhere`, { method: 'DELETE' });
@@ -1043,6 +1039,8 @@ export interface TurnCards {
   /** The outcomes of this session's own requests a reply turn hands back (`SessionReplyCard`), as
    *  the runner's echo will carry them. Absent on every other turn. */
   sessionReplies?: SessionReplyCard[];
+  /** The start of the message a Feishu reply was made to: quoted over the words, which stay the sender's bubble. */
+  repliedTo?: string;
 }
 
 export interface ActiveSessionTurn extends TurnCards {
@@ -1152,7 +1150,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject'> {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession'> {
   id: string;
   sessionId: string;
   toolName: string;
@@ -1221,6 +1219,8 @@ export const decideApproval = (
   rememberRules?: PermissionRule[],
   startAfterCreate?: boolean,
   sendAsWritten?: boolean,
+  /** The hooks trust card's Use Bypass for this session: a deny that also moves the session to Bypass. */
+  useBypass?: boolean,
 ) =>
   api<ApprovalInfo>(`/sessions/${sessionId}/approvals/${approvalId}/decision`, {
     method: 'POST',
@@ -1231,6 +1231,7 @@ export const decideApproval = (
       rememberRules,
       ...(startAfterCreate ? { startAfterCreate: true } : {}),
       ...(sendAsWritten ? { sendAsWritten: true } : {}),
+      ...(useBypass ? { useBypass: true } : {}),
     },
   });
 
@@ -1417,6 +1418,13 @@ export const moveSession = (sessionId: string, body: { folderId: string | null; 
     method: 'POST',
     // An explicit null rather than an omitted key: "in no folder" is what the request asks for.
     body: { folderId: body.folderId, ...(body.workspaceId ? { workspaceId: body.workspaceId } : {}) },
+  });
+
+/** Switch machines within the session's workspace, keeping its folder. */
+export const moveSessionMachine = (sessionId: string, machineId: string) =>
+  api<{ id: string; workspaceId: string | null; folderId: string | null }>(`/sessions/${sessionId}/move`, {
+    method: 'POST',
+    body: { machineId },
   });
 
 /** What the Move dialog's Move to Another Workspace group and its confirmation need. */

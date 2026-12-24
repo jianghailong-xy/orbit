@@ -612,8 +612,11 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
       { seq: 2, type: RunEventType.TEXT_DELTA, payload: { text: 'Te' } },
       { seq: 3, type: RunEventType.TOOL_RESULT, payload: { toolUseId: 'toolu_child1', content: 'Test Suite passed', isError: false } },
       { seq: 4, type: RunEventType.ASSISTANT, payload: { text: 'All 212 iOS tests pass.' } },
+      // Of its system events only the .agents refusal reaches the parent's owner, as a line of the parent's own.
+      { seq: 5, type: RunEventType.SYSTEM, payload: { subtype: 'init', notice: 'a line of the child engine' } },
+      { seq: 6, type: RunEventType.SYSTEM, payload: { noticeKind: 'antigravity-subagent-refused', notice: 'The SubAgent didn’t run.', subtype: 'init' } },
     ] });
-    assert.deepEqual(relayed, { ok: true, stored: 3, dropped: 1 });
+    assert.deepEqual(relayed, { ok: true, stored: 4, dropped: 2 });
     const again = await subagents.relaySubagentEvents(e.mac, opened.runId, { events: [
       { seq: 4, type: RunEventType.ASSISTANT, payload: { text: 'All 212 iOS tests pass.' } },
     ] });
@@ -622,7 +625,9 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
     // The parent's runner reads them back, rewritten, and emits them into its own stream through the events door.
     const page = await subagents.readRelayedSubagentEvents(e.hpc, e.sessionId, opened.runId, '0');
     assert.equal(page.status, 'RUNNING');
-    assert.deepEqual(page.events.map((ev) => ev.seq), [1, 3, 4]);
+    assert.deepEqual(page.events.map((ev) => ev.seq), [1, 3, 4, 6]);
+    assert.deepEqual(page.events[3].payload,
+      { noticeKind: 'antigravity-subagent-refused', notice: 'The SubAgent didn’t run.', subagentRunId: opened.runId });
     const leaseOwner = randomUUID();
     await door.takeoverLeases(e.hpc, e.sessionId, { leaseOwner, expectedLeaseOwner: null } as never);
     let seq = 0;
@@ -649,7 +654,7 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
       status: 'DONE', resultSummary: 'All 212 iOS tests pass.\nDiscarded changes: 0 files', costUsd: 0.4,
     }));
     assert.deepEqual(ended, { runId: opened.runId, status: 'DONE', applied: true });
-    const read = await subagents.readRelayedSubagentEvents(e.hpc, e.sessionId, opened.runId, '4');
+    const read = await subagents.readRelayedSubagentEvents(e.hpc, e.sessionId, opened.runId, '6');
     assert.deepEqual(read, { events: [], status: 'DONE', resultSummary: 'All 212 iOS tests pass.\nDiscarded changes: 0 files' });
     assert.equal((await prisma.session.findUniqueOrThrow({ where: { id: e.sessionId } })).costUsd, 0.4, "its cost is the parent's");
     await assert.rejects(subagents.relaySubagentEvents(e.mac, opened.runId, { events: [{ seq: 5, type: 'assistant', payload: { text: 'late' } }] }),

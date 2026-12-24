@@ -105,8 +105,11 @@ public enum CodexLoginPool {
         return "\(named)\(plan) · \(login.fingerprint)"
     }
 
-    /// Each window the account's quota reports, in the order the pages draw them.
-    public static func windows(_ login: CodexLogin) -> [PlanUsageRow] { login.usage?.rows ?? [] }
+    /// Each window the account's quota reports, in the order the pages draw them, as it stands at `now`
+    /// (`currentRows`).
+    public static func windows(_ login: CodexLogin, now: Date = Date()) -> [PlanUsageRow] {
+        login.usage?.currentRows(at: now) ?? []
+    }
 
     /// "resets 14:05" under a window's gauge, or nil when it names no reset.
     public static func resets(_ row: PlanUsageRow, now: Date = Date(), timeZone: TimeZone = .current) -> String? {

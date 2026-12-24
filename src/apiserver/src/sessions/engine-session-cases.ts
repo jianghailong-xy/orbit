@@ -259,8 +259,8 @@ export const ENGINE_SESSION_GUARD_SITES: Readonly<Record<string, EngineSessionGu
   },
   'SessionsService.move': {
     file: 'sessions/sessions.service.ts',
-    snippet: 'assertEngineSessionRow(session);\n      if (workspaceId && workspaceId !== session.workspaceId) {',
-    note: 'POST /move',
+    snippet: "if (!session) throw new NotFoundException('session not found');\n    assertEngineSessionRow(session);\n    return { workspace, folder, session };",
+    note: 'POST /move: lockMoveRows, which move and the end of a machine switch lock every row through; the switch also asserts before it starts',
   },
   'SessionTagsService.setForSession': {
     file: 'session-tags/session-tags.service.ts',
@@ -409,6 +409,7 @@ export const ENGINE_SESSION_DOORS: Readonly<Record<string, string>> = {
   'POST /runner/sessions/:id/artifacts/result': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/approvals': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/background-wake': 'RunnerApiController.assertSessionOwnership',
+  'POST /runner/sessions/:id/acceptance-preflight': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/notify': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/reply-file-wake': 'RunnerApiController.assertSessionOwnership',
   'POST /runner/sessions/:id/scheduled-wakeup': 'RunnerApiController.assertSessionOwnership',

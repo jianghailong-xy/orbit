@@ -188,6 +188,19 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     }
     return complete(sessionId, turnId);
   }
+  /** What the runner's inbox hands an engine that already holds the session (a turn of it ran above). */
+  async function deliver(sessionId: string): Promise<{ turnId: string; content: string }> {
+    const { generation } = leases.get(sessionId)!;
+    await sql.query('BEGIN');
+    await sql.query(`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`);
+    await sql.query(`UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
+      "inbox_lease_generation" = $4::uuid, "runtime_session_id" = coalesce("runtime_session_id", 'runtime') WHERE "id" = $1::uuid`,
+    [sessionId, runnerId, leases.get(sessionId)!.owner, generation]);
+    await sql.query('COMMIT');
+    const fetched = await runner('GET', route(sessionId, `inbox?acceptsSteer=1&leaseGeneration=${generation}`));
+    assert.equal(fetched.status, 200, fetched.text);
+    return JSON.parse(fetched.text);
+  }
   const complete = (sessionId: string, turnId: string) => runner('POST', route(sessionId, 'turn-complete'), {
     turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0,
   });
@@ -244,12 +257,14 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     // An alert card of the session, which the owner replies to: that chain is now the one spoken in last.
     const cardId = `om_card_${RUN}`;
     await db.feishuMessage.create({
-      data: { ownerId, appId: X.appId, collapseKey: `finished-${cardId}`, kind: 'finished', receiveId: ALICE, chatId: CHAT, messageId: cardId, sessionId: session!.id, status: 'SENT', sentAt: new Date() },
+      data: { ownerId, appId: X.appId, collapseKey: `finished-${cardId}`, kind: 'finished', receiveId: ALICE, chatId: CHAT, messageId: cardId, sessionId: session!.id, status: 'SENT', sentAt: new Date(),
+        alert: { kind: 'finished', sessionTitle: 'export', body: 'The export bug is fixed.' } },
     });
     // Parked, as a session whose turn ended is.
     await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [session!.id]);
     const r = await dm('Now add a test for it', { root: cardId });
     const turn = await until('the reply as a turn', () => db.conversationTurn.findFirst({ where: { sessionId: session!.id, content: 'Now add a test for it' } }));
+    assert.equal(turn.quotedMessage, 'The export bug is fixed.', "the card's words, for the agent");
 
     fake.mode = 'server-error';
     const requestsBefore = fake.requests.length;
@@ -277,6 +292,42 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     assert.equal(sent.rootMessageId, cardId, 'the chain spoken in last');
     assert.equal(repliesTo(session!.dm).filter((m) => (m.body as { msg_type: string }).msg_type === 'interactive').length, 1, 'not the first chain');
     assert.deepEqual(repliesTo(r.messageId), [], 'and not the reply itself');
+  });
+
+  await t.test('(3b) a thread started on the bot\'s own answer, or on its receipt, is the session\'s, and is answered in that thread', async () => {
+    const answer = repliesTo(session!.dm).find((m) => (m.body as { msg_type: string }).msg_type === 'interactive')!.answeredWith!;
+    const receipt = repliesTo(session!.dm).find((m) => (m.body as { msg_type: string }).msg_type === 'text')!.answeredWith!;
+    for (const [root, words] of [[answer, 'What time now'], [receipt, 'And in UTC?']] as const) {
+      await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [session!.id]);
+      const m = await dm(words, { root });
+      const turn = await until(`"${words}" as a turn`, () => db.conversationTurn.findFirst({ where: { sessionId: session!.id, content: words } }));
+      assert.deepEqual(repliesTo(m.messageId), [], 'not answered as unlinked');
+      // The agent is told which message it answers: a session's answer is quoted, a receipt has no words of its own.
+      assert.equal(turn.quotedMessage, root === answer ? '**Fixed.** The header row is written once now.' : null);
+      const handed = await deliver(session!.id);
+      assert.equal(handed.turnId, turn.id);
+      if (root === answer) {
+        const note = handed.content.slice(words.length);
+        assert.ok(handed.content.startsWith(`${words}\n\n<orbit-replied-to>\n`), handed.content);
+        assert.ok(note.endsWith('\n> **Fixed.** The header row is written once now.\n</orbit-replied-to>'), note);
+        // The runner's echo of it: the note is Orbit's, and the words stay the owner's.
+        const seq = ++eventSeq;
+        const echoed = await runner('POST', route(session!.id, 'events'), {
+          leaseOwner: leases.get(session!.id)!.owner,
+          events: [{ seq, type: 'user', turnId: turn.id, ts: new Date().toISOString(), payload: { text: handed.content } }],
+        });
+        assert.equal(echoed.status, 202, echoed.text);
+        const stored = (await db.runEvent.findFirstOrThrow({ where: { sessionId: session!.id, seq } })).payload as Record<string, unknown>;
+        assert.equal(stored.controlPlaneNote, note);
+      } else assert.equal(handed.content, words, 'nothing to quote, nothing added');
+      const done = await runTurn(session!.id, turn.id, [{ text: `Answer to: ${words}` }]);
+      assert.equal(done.status, 200, done.text);
+      await until('the answer sent', async () => (await outbox(turn.id))?.status === 'SENT');
+      const replies = repliesTo(root);
+      assert.equal(replies.length, 1, 'answered on the message the thread was started on');
+      assert.equal(contentOf(replies[0]!).body.elements[0].content, `Answer to: ${words}`);
+      assert.equal((replies[0]!.body as { reply_in_thread: boolean }).reply_in_thread, true, 'in its thread');
+    }
   });
 
   await t.test('(4) no assistant text, or no chain: no row', async () => {

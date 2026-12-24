@@ -59,7 +59,7 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertEqual(fold.accessibilityLabel, "Sandboxes, 1 running")
         XCTAssertEqual(fold.countLine, "1 running")
         XCTAssertEqual(rows.map(\.diskLine), ["1.2 GB of 10 GB", "4 GB of 20 GB"])
-        XCTAssertEqual(rows.last?.imageLine, "postgres:17 @e711be2c7ff6")
+        XCTAssertEqual(rows.last?.machineLabel, "Linux · postgres:17")
         XCTAssertEqual(rows.last?.stateLine(now: .now), "Stopped: idle for 15 minutes")
     }
     func testThreeRunning() throws {
@@ -86,7 +86,7 @@ final class SessionSandboxTests: XCTestCase {
         let rows = try capture().listAfterDelete.filter(\.deleted)
         let fold = try XCTUnwrap(SessionSandbox.fold(rows))
         guard case .one(let item) = fold.name else { return XCTFail("Expected one name") }
-        XCTAssertEqual(item.name, "postgres:17")
+        XCTAssertEqual(item.name, "Linux · postgres:17")
         XCTAssertNotEqual(item.mark, .running)
         XCTAssertNil(fold.countLine)
     }
@@ -180,7 +180,7 @@ final class SessionSandboxTests: XCTestCase {
         let rows = SessionSandbox.ordered(capture.runningAndQueued.session, for: capture.sessionId)
         XCTAssertEqual(rows.map(\.state), ["QUEUED", "RUNNING", "PURGED", "PURGED"])
         for row in rows {
-            XCTAssertEqual(row.machineLine, "Windows · win11-dev")
+            XCTAssertEqual(row.machineLabel, "Windows · win11-dev")
             XCTAssertNil(row.diskLine, "a Windows machine keeps no disk")
             XCTAssertTrue(row.isEphemeral)
         }
@@ -203,13 +203,48 @@ final class SessionSandboxTests: XCTestCase {
         // An Android device's reset reads the same (web W7); a discarded one without a reason says only that.
         XCTAssertEqual(SessionSandbox(id: "a", state: "STOPPING", kind: "ANDROID").stateLine(now: now), "Resetting")
         XCTAssertEqual(SessionSandbox(id: "a", state: "PURGED", kind: "WINDOWS").stateLine(now: now), "Stopped · Files deleted")
-        XCTAssertEqual(SessionSandbox(id: "a", state: "PURGED", kind: "ANDROID", profile: "api36-phone").machineLine,
+        XCTAssertEqual(SessionSandbox(id: "a", state: "PURGED", kind: "ANDROID", profile: "api36-phone").machineLabel,
                        "Android · api36-phone")
         // A Linux one stopping is stopping, whatever its reason.
         XCTAssertEqual(SessionSandbox(id: "a", state: "STOPPING", kind: "LINUX").stateLine(now: now), "Stopping")
     }
 
-    /// A payload from before kinds is Linux: image and digest, its disk, the 30-day promise, "Deleted". The capture's
+    /// macOS sandboxes as a real apiserver answered them (macos-sandbox-clients.pg.spec.ts → sandboxMacosPayloads.json), in
+    /// the words of the owner's board (docs/mocks/macos-sandbox).
+    func testMacosRowsReadAsWeb() throws {
+        struct Scene: Decodable {
+            struct Usage: Decodable { let asOf: String }
+            let session: [SessionSandbox]
+            let usage: Usage
+        }
+        struct Capture: Decodable { let sessionId: String; let runningAndQueued, resettingAndStopping, locked: Scene }
+        let capture = try JSONDecoder().decode(Capture.self, from: captureData("sandboxMacosPayloads"))
+        let now = try XCTUnwrap(RelativeTime.parse(capture.runningAndQueued.usage.asOf))
+        let rows = SessionSandbox.ordered(capture.runningAndQueued.session, for: capture.sessionId)
+        XCTAssertEqual(rows.map { $0.stateLine(now: now) }, [
+            "Queued", "Running", "Stopped: stopped by you · Files deleted 45m ago",
+            "Stopped: its time ran out · Files deleted 1h ago", "Stopped · Files deleted 2h ago",
+        ])
+        for row in rows {
+            XCTAssertEqual(row.machineLabel, "macOS · macos26-dev")
+            XCTAssertNil(row.diskLine)
+            XCTAssertNil(row.failureLine)
+        }
+        XCTAssertTrue(try XCTUnwrap(rows[0].timeLine(now: now)).hasPrefix("Waiting for room · position 2 · since "))
+        XCTAssertTrue(try XCTUnwrap(rows[1].timeLine(now: now)).hasSuffix("1h 15m left"))
+        XCTAssertEqual(rows[1].stopMessage, "Stopping this macOS sandbox deletes its files and installed programs.")
+
+        let later = SessionSandbox.ordered(capture.resettingAndStopping.session, for: capture.sessionId)
+        XCTAssertEqual(later.prefix(2).map { $0.stateLine(now: now) }, ["Resetting", "Stopping"])
+
+        // The one new line of the board (Q2): why it failed, for macOS alone.
+        let failed = try XCTUnwrap(capture.locked.session.first { $0.state == "FAILED" })
+        XCTAssertEqual(failed.stateLine(now: now), "Failed")
+        XCTAssertEqual(failed.failureLine, "The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again")
+        XCTAssertNil(SessionSandbox(id: "a", state: "FAILED", kind: "WINDOWS", failure: failed.failure).failureLine)
+    }
+
+    /// A payload from before kinds is Linux: its name and image, its disk, the 30-day promise, "Deleted". The capture's
     /// rows say LINUX; dropping the field gives what an apiserver from before kinds answered.
     func testKindlessPayloadStillReadsAsLinux() throws {
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: captureData()) as? [String: Any])
@@ -221,12 +256,11 @@ final class SessionSandboxTests: XCTestCase {
             let list = try rows("list", keepKind: keepKind), afterDelete = try rows("listAfterDelete", keepKind: keepKind)
             XCTAssertTrue((list + afterDelete).allSatisfy { $0.kind == (keepKind ? "LINUX" : nil) })
             for row in list + afterDelete {
-                XCTAssertNil(row.machineLabel)
                 XCTAssertFalse(row.isEphemeral)
-                XCTAssertEqual(row.machineLine, row.imageLine)
+                XCTAssertEqual(row.machineLabel, "Linux · \(row.image)")
             }
             let ordered = SessionSandbox.ordered(list, for: try XCTUnwrap(list.first?.runsForSessionId))
-            XCTAssertEqual(ordered.last?.machineLine, "postgres:17 @e711be2c7ff6")
+            XCTAssertEqual(ordered.last?.machineLabel, "Linux · postgres:17")
             XCTAssertEqual(ordered.map(\.diskLine), ["1.2 GB of 10 GB", "4 GB of 20 GB"])
             XCTAssertEqual(ordered[0].stopMessage,
                            "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was.")

@@ -337,20 +337,23 @@ private fun WikiHomePage(space: WikiSpace, state: WikiState, seen: Double?, stor
     listState: androidx.compose.foundation.lazy.LazyListState, retry: () -> Unit, pickSpace: (String) -> Unit, manageSpaces: () -> Unit, newWiki: () -> Unit,
     setUp: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    var hits by remember { mutableStateOf<List<WikiSearchHit>>(emptyList()) }
-    var searched by rememberSaveable { mutableStateOf("") }
+    /** What the last search answered, with its query; null before one, and [searchFailed] when it failed. */
+    var found by remember { mutableStateOf<Pair<String, WikiSearchResponse>?>(null) }
+    var searchFailed by remember { mutableStateOf(false) }
+    var searchAgain by remember { mutableStateOf(0) }
+    /** Every section sent, past the first five (`Show all N sections`). */
+    var allSections by remember { mutableStateOf(false) }
     /** Every principle, past the first three (`All N ›`). */
     var allPrinciples by rememberSaveable { mutableStateOf(false) }
     /** The categories whose documents not written yet are listed, their folded row opened. */
     var unfolded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val searching = query.trim { it == ' ' }.isNotEmpty()
-    LaunchedEffect(query) {
+    LaunchedEffect(query, searchAgain) {
         val text = query
-        if (text.trim { it == ' ' }.isEmpty()) { hits = emptyList(); searched = ""; return@LaunchedEffect }
+        if (text.trim { it == ' ' }.isEmpty()) { found = null; searchFailed = false; return@LaunchedEffect }
         delay(250)
-        // A failed search reads as no results, as iOS's `try?` does.
-        val found = try { store.search(text) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
-        hits = found; searched = text
+        val answer = try { store.search(text) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+        found = answer?.let { text to it }; searchFailed = answer == null; allSections = false
     }
     val loading = state.homeLoading
     val principles = WikiLogic.principles(state.principles)
@@ -375,13 +378,11 @@ private fun WikiHomePage(space: WikiSpace, state: WikiState, seen: Double?, stor
             }
         }
         if (searching) {
-            if (hits.isEmpty() && searched == query && query.isNotEmpty()) item(key = "no-results") {
-                // iOS's system `ContentUnavailableView.search(text:)`, in its English words.
-                StatusMessage("No Results for “$query”", "Check the spelling or try a new search.")
-            } else items(hits, key = { "hit:${it.id}" }) { hit ->
-                WikiRowButton("wiki-hit:${hit.id}", onClick = { nav.entry(hit.id) }) {
-                    WikiRowLabel(hit.title ?: hit.id, detail = listOf(WikiCopy.kindLabel(hit.kind), hit.summary ?: "").filter { it.isNotEmpty() }.joinToString(" · "))
-                }
+            if (searchFailed) item(key = "search-failed") {
+                StatusMessage(WikiSearchCopy.failed, "Check the connection, then try again.", retry = { searchAgain++ })
+            } else found?.let { (asked, answer) ->
+                wikiSearchResults(answer, asked, allSections, showAll = { allSections = true }, openEntry = nav::entry,
+                    openSection = { hit -> nav.open(OrbitRoute(Destination.WIKI_DOC, hit.docSlug, wikiSection = hit.sectionKey)) })
             }
         }
         item(key = "end") { Spacer(Modifier.height(24.dp)) }

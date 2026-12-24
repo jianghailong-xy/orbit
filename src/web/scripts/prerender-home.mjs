@@ -7,8 +7,8 @@ import { build } from 'vite';
  * Generates `dist/home.html` from the Vite-built `dist/index.html` by statically rendering
  * `src/pages/HomePage.tsx` and injecting the homepage's SEO/GEO `<head>` tags and JSON-LD.
  *
- * `nginx.conf` serves `dist/home.html` on `GET /` for `orbitd.io` while every other host and
- * route keeps `dist/index.html`. Signed-in visitors on `orbitd.io/` get `data-boot="app"` from
+ * `nginx.conf` serves `dist/home.html` on `GET /` where the deployment sets `ORBIT_HOMEPAGE=true`
+ * (`homepage.sh`); otherwise, and on every other route, it serves `dist/index.html`. Signed-in visitors on that root get `data-boot="app"` from
  * `theme-boot.js` before first paint so the loading splash covers the prerendered homepage cleanly.
  */
 

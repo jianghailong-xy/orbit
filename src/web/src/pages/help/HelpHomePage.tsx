@@ -49,12 +49,12 @@ export function HelpHomePage() {
     <div className="help-column">
       <section className="help-hero">
         <h1>How can we help?</h1>
-        <p className="help-sub">Search the articles{askable ? ', or ask the guide, which has read them' : ''}.</p>
+        <p className="help-sub">Search the articles{askable ? ', or ask the assistant, which has read them' : ''}.</p>
         <div className="help-search-row">
           <SearchBox query={query} onQuery={setQuery} />
           {askable && (
             <button type="button" className="help-ask" onClick={() => guide.openGuide({ query: query.trim() || null })}>
-              ✦ Ask the guide
+              ✦ Ask the assistant
             </button>
           )}
         </div>
@@ -188,7 +188,7 @@ function SearchResults({ query, askable }: { query: string; askable: boolean }) 
         ))}
         {askable && (
           <button type="button" className="help-result help-result--ask" onClick={() => guide.openGuide({ query })}>
-            <span className="help-result-title">Ask the guide “{query}”</span>
+            <span className="help-result-title">Ask the assistant “{query}”</span>
             <span className="help-result-snippet">It reads the articles and your account, and answers.</span>
           </button>
         )}

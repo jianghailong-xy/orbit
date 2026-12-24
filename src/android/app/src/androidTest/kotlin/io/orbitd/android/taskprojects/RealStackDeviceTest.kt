@@ -380,29 +380,17 @@ class RealStackDeviceTest {
 
     // MARK: UI-C08 · the coordinator conversation's cards
 
-    @Test fun s08_anExceptionIsHandledOnItsCardInTheCoordinatorConversation() = journey("stack-exception-card") {
+    /** A real TASK_FAILED item is the coordinator's: the server never lists it for the owner, and no card asks them to handle it. */
+    @Test fun s08_anExceptionStaysWithTheCoordinator() = journey("stack-exception") {
         val main = project("main"); val id = main.text("id")!!; val item = main.obj("items")!!.obj("TASK_FAILED")!!.text("id")!!
+        assertTrue(get("/projects/$id/open-items").jsonObject.objects("needsYou").none { it.text("itemId") == item })
         signIn(); open("orbit-project:$id"); awaitTag("project-detail"); awaitIn("project-detail", main.text("title")!!)
-        awaitScrollTo("project-detail", hasTestTag("open-item:$item")); capture("stack-exception-item")
-        compose.onNodeWithTag("open-item:$item").performClick()
-        awaitTag("interaction-cards")
+        compose.onNodeWithTag("open-item:$item").assertDoesNotExist(); capture("stack-exception-project")
         val coordinator = record("coordinator session (server)", get("/projects/$id/coordinator/status").jsonObject.obj("coordination")?.text("sessionId"))
+        open("orbit-session:$coordinator"); awaitTag("interaction-cards")
         compose.waitUntil(30_000) { io.orbitd.android.navigation.ObjectId.same(app.realtime.state.value.session?.id, coordinator) }
         record("conversation the app opened", app.realtime.state.value.session?.id)
-        compose.waitUntil(30_000) { runCatching { compose.onNodeWithTag("item:$item").assertIsDisplayed() }.isSuccess }
-        capture("stack-exception-card")
-        val note = "Checked on the stack: the smoke run's failure is understood ($stamp)"
-        compose.onNodeWithTag("item:$item:MARK_HANDLED").performScrollTo().performClick()
-        compose.onNodeWithText("Why is it no longer open?").performScrollTo().performTextInput(note)
-        hideKeyboard()
-        compose.onNodeWithTag("item:$item:mark-handled-confirm").performScrollTo().performClick()
-        compose.waitUntil(30_000) { get("/projects/$id/open-items").jsonObject.objects("needsYou").none { it.text("itemId") == item } }
-        val settled = get("/projects/$id/open-items").jsonObject.objects("settled").firstOrNull { it.text("itemId") == item }
-        record("item after Mark handled", settled ?: "not open, not in settled")
-        capture("stack-exception-handled")
-        back(); awaitTag("project-detail")
-        compose.waitUntil(30_000) { compose.onAllNodesWithTag("open-item:$item").fetchSemanticsNodes().isEmpty() }
-        capture("stack-exception-back-on-project")
+        compose.onNodeWithTag("item:$item").assertDoesNotExist(); capture("stack-exception-conversation")
     }
 
     @Test fun s09_theMergeToMainIsReviewedOnItsCard() = journey("stack-merge-review") {

@@ -476,6 +476,9 @@ import { loginKey, PROBE_WAIT_MS, probeReportsSignedIn } from './RunnerSignIn';
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
 import { DriveFilePicker } from './drive/DriveFilePicker';
+import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame';
+import { SessionFailureCard } from './SessionFailureCard';
+import { checkOutputTurnId, failureEventTs, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
 import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
@@ -681,6 +684,8 @@ import {
   AgentProvider,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
+  isEngine,
+  quotaLimitModel,
   derivePermissionSemantics,
   encodeCursorModel,
   fastModeAvailable,
@@ -730,6 +735,7 @@ import {
   sessionHoldReasonOf,
   sessionWaitingOnOf,
   sessionEndedBanner,
+  sessionFailedOffline,
   sessionIsStarting,
   sessionLifecycleLabel,
   sessionLifecycleStateOf,
@@ -839,7 +845,7 @@ import {
   queuedTitle,
   DISK_LOW_START_ANYWAY,
   DISK_LOW_START_ANYWAY_FAILED,
-  isDiskLowHeld,
+  isStartAnywayHeld,
   runnerSlotUsage,
   startingDescription,
   startingLabel,
@@ -2666,8 +2672,7 @@ export function statusLabel(
   }
   if (state === 'FAILED') {
     if (sessionRetryPending(session)) return 'Retrying';
-    const err: string = typeof session.error === 'string' ? session.error : '';
-    return err.toLowerCase().includes('offline') ? 'Disconnected' : 'Failed';
+    return sessionFailedOffline(session) ? 'Disconnected' : 'Failed';
   }
   if (state === 'INTERRUPTED') return 'Interrupted';
   if (state === 'ENDED') return 'Ended';
@@ -2679,7 +2684,7 @@ export function statusLabel(
 function failedTitle(session: any): string {
   if (sessionRetryPending(session)) return 'Retrying — the run resumes on its own';
   const err: string = typeof session.error === 'string' ? session.error : '';
-  if (err.toLowerCase().includes('offline')) return 'Disconnected — runner went offline';
+  if (sessionFailedOffline(session)) return 'Disconnected — runner went offline';
   return err || 'Failed';
 }
 
@@ -2914,7 +2919,7 @@ export function StatusIcon({
         </Tooltip>
       );
     const err: string = typeof session.error === 'string' ? session.error : '';
-    if (err.toLowerCase().includes('offline'))
+    if (sessionFailedOffline(session))
       return (
         <Tooltip content="Disconnected — runner went offline">
           <DisconnectOutlined style={{ color: 'var(--text-3)', fontSize }} />
@@ -6297,7 +6302,10 @@ export function WorkspaceView({
     ? placementStory : null;
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
-  const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
+  // Not while a card is waiting on the owner: a turn held behind one (the hooks trust card) has not started for
+  // that reason, and the card says so itself, as the session's row already does.
+  const selectedHeldByCard = ((selectedStartingSession as { pendingApprovals?: number } | null)?.pendingApprovals ?? 0) > 0;
+  const selectedWaiting = selected && !selectedHeldByCard ? waitingNoticeFor(selectedStartingSession) : null;
   // A normal cold start is only a few seconds. Preserve its honest state everywhere else, but
   // keep this explanatory transcript notice out of the common fast path so sending a message does
   // not immediately make a large banner flash below it. Scoped per run (waitingNoticeScope), so
@@ -6673,8 +6681,8 @@ export function WorkspaceView({
   // The tag says it on each turn of the queued tail the update holds — what is actually waiting
   // (board queued-card-runner-updating ②⑤) — and falls back to that last message only where the
   // tail holds none.
-  // Keep Free's hold, with the press that starts the session on the full disk regardless.
-  const startAnywayAction = selectedId && !selectedTrashed && isDiskLowHeld(selectedSession ?? selected) ? (
+  // Keep Free / disk pressure holds, with the press that starts the session regardless.
+  const startAnywayAction = selectedId && !selectedTrashed && isStartAnywayHeld(selectedSession ?? selected) ? (
     <div className="queued-start-anyway">
       <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
         onClick={() => startAnywayMut.mutate(selectedId)}>
@@ -7044,7 +7052,9 @@ export function WorkspaceView({
   const answerableApprovalIds = new Set(
     approvals
       .filter((a) =>
-        a.subagentRunId
+        // A card of a session this one created is read there, whatever this one is doing; the server lists it only
+        // while it can be answered.
+        a.childSession ? true : a.subagentRunId
           ? (turnStillGenerating || subagentsStillRunning) && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))
           : readByLiveJob(a) ||
             (turnStillGenerating && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))),
@@ -8883,6 +8893,22 @@ export function WorkspaceView({
     }
     return undefined;
   };
+  // A project row on the list, or inside a folder expanded on it: those rows are the folder's own
+  // listing, which `folderListing` does not hold.
+  const findProjectRow = (match: (project: SessionProjectRow<SessionListItem>) => boolean): SessionProjectRow<SessionListItem> | undefined => {
+    const listed = folderListing.projects.find(match);
+    if (listed) return listed;
+    for (const folderId of openFolders.ids) {
+      const cached = qc.getQueryData(
+        sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+      );
+      if (!cached?.pages.length) continue;
+      for (const entry of folderListingEntries(folderId, cached.pages)) {
+        if (entry.kind === 'project' && match(entry)) return entry;
+      }
+    }
+    return undefined;
+  };
   // When `id` belongs to an inline-expanded folder on the workspace list, return that folder's
   // sessions in preview order (needs-you first, then listing order — including loaded rows past
   // the preview cap so completing the last previewed row advances to the row sliding into view).
@@ -9099,7 +9125,7 @@ export function WorkspaceView({
       }
       // A finished project's row completes as its menu's Complete does: the coordinator and the
       // members still open, together. Its menu is keyed by the project's id, not a session's.
-      const completeFinishedProject = (project: (typeof folderListing.projects)[number] | undefined): boolean => {
+      const completeFinishedProject = (project: SessionProjectRow<SessionListItem> | undefined): boolean => {
         if (!project || projectStateAction(project, effectiveView) !== 'complete') return false;
         completeProjectMut.mutate({ projectId: project.projectId, memberIds: project.members.map((m: any) => m.id) });
         return true;
@@ -9107,7 +9133,7 @@ export function WorkspaceView({
       if (menuOpenId) {
         e.preventDefault();
         e.stopPropagation();
-        const project = folderListing.projects.find((p) => p.id === menuOpenId);
+        const project = findProjectRow((p) => p.id === menuOpenId);
         if (project) {
           if (completeFinishedProject(project)) setMenuOpenId(null);
           return;
@@ -9126,7 +9152,7 @@ export function WorkspaceView({
       // The coordinator stands for its project's row, which may stay in Open after the coordinator
       // itself is completed, while members are still open.
       const coordinated = selectedSession?.projectMembership?.role === 'COORDINATOR'
-        ? folderListing.projects.find((p) => p.coordinator?.id === selectedSession.id)
+        ? findProjectRow((p) => p.coordinator?.id === selectedSession.id)
         : undefined;
       if (coordinated && projectStateAction(coordinated, effectiveView) === 'complete') {
         e.preventDefault();
@@ -9150,7 +9176,7 @@ export function WorkspaceView({
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
       !inOpenFolder(menuOpenId) &&
-      !folderListing.projects.some((p) => p.id === menuOpenId) &&
+      !findProjectRow((p) => p.id === menuOpenId) &&
       !(projectColumnOpen && projectMembers.some((s) => s.id === menuOpenId))) setMenuOpenId(null);
   }, [menuOpenId, orderedSessions, openFolders, folderListing.projects, projectColumnOpen, projectMembers]);
   const deleteMut = useMutation({
@@ -12390,7 +12416,7 @@ export function WorkspaceView({
   const failedProvider = selectedPick.provider;
   const hasOpenSignInFailure =
     !!selected && !selectedTrashed && !selectedMissing && !live
-    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT');
+    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT' || selectedSession?.failureReason?.class === 'AUTH');
   const cachedRunners = useQuery({ ...runnersQuery(), enabled: false }).data as Runner[] | undefined;
   const liveRunner = useMemo(
     () => cachedRunners?.find((r) => r.id === runner.id) ?? runner,
@@ -12674,6 +12700,94 @@ export function WorkspaceView({
     retryClone: detailForSelected?.workspace?.cloneState === 'FAILED' ? () => retryCloneNow.mutate(detailForSelected.workspace!.id) : undefined,
     busy: retryCloneNow.isPending || retryInFlight || startRunAgain.isPending || installCursor.isPending || regionCheck.asking,
   };
+  // The card of a session its last turn failed (docs/mocks/session-failure-cards): one card per failure, so the
+  // never-started card and the transcript's own line or card for the same failure give way to it.
+  const failed =
+    selected && selectedSession && !selectedTrashed && !selectedMissing && !scheduleRunCard
+    && showsFailureCard(selectedSession, neverStarted !== null)
+      ? selectedSession
+      : null;
+  const failedClass = failed?.failureReason?.class;
+  // The prerequisite whose work the line lacks: the one the refusal named, else the task's own.
+  const gatedTask = useQuery({
+    queryKey: ['task', failed?.taskId, 'prerequisite'],
+    queryFn: () => api(`/tasks/${failed!.taskId}`),
+    enabled: failedClass === 'POLICY_GATE' && !!failed?.taskId,
+    meta: { entities: ['task'] },
+  }).data as any;
+  const prerequisiteId: string | undefined =
+    gatedTask?.dispatchRefusal?.missing?.find((m: any) => m.taskId)?.taskId ?? gatedTask?.dependsOn?.[0]?.dependsOnTaskId;
+  const checkTurnId = failedClass === 'TASK_CHECK' ? checkOutputTurnId(shownTranscriptEvents) : null;
+  const failureApiKey = !isEngine(outageProvider);
+  const failedKeyRow = ownKeys.data?.find((p) => p.slug === outageProvider);
+  // A refused sign-in done again since it failed, by the same reading as the transcript's own sign-in card.
+  const failureSignedIn =
+    failedClass === 'AUTH' && failed?.failureReason?.code === 'CREDENTIAL_REFUSED' && !failureApiKey
+    && checkSignedIn(failureEventTs(shownTranscriptEvents, failed.error) ?? undefined, failed.error ?? undefined);
+  const failureRunAgain = neverStartedActions.startAgain ?? autoRetryHelp.onRetry;
+  const failurePresses: FailureCardPresses = {
+    TRY_NOW: autoRetryHelp.onRetry,
+    TURN_OFF_AUTO_RETRY: autoRetryHelp.onCancelAuto,
+    TRY_AGAIN: autoRetryHelp.onRetry,
+    CONTINUE: () => {
+      if (retryInFlight) return;
+      sendMutate({ content: CONTINUE_MESSAGE, images: [], attachmentIds: [], source: 'autoRetry' });
+    },
+    CHAT_ABOUT_THIS: neverStartedActions.chatAbout,
+    // Another Cursor CLI account is a new session's (cursorQuotaHelp); a model's own limit leaves the other models.
+    SWITCH_ACCOUNT_OR_MODEL:
+      cursorQuotaHelp?.elsewhere?.start
+      ?? (providerSwitchChoices.length > 1 && !quotaLimitModel(failed?.error) && configEditableForCard
+        ? openProviderMenu
+        : autoRetryHelp.onOtherModel),
+    RETRY_ON_MODEL: autoRetryHelp.retryOnNextModel?.run,
+    modelLabel: autoRetryHelp.retryOnNextModel?.label,
+    OPEN_MACHINES_AND_MODELS: () =>
+      navigate(
+        failureApiKey
+          ? failedKeyRow ? `/settings/providers/keys/${encodeId(failedKeyRow.id)}` : '/settings/providers'
+          : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
+      ),
+    OPEN_THE_RUNNER: neverStartedActions.openRunner,
+    START_IT_AGAIN: failureRunAgain,
+    EDIT_MESSAGE:
+      restoreUndelivered && autoRetryText
+        ? () => restoreUndelivered(autoRetryText, retryIsTheReaders ? retry.attachmentIds.map((id) => ({ id })) : undefined)
+        : undefined,
+    VIEW_CHECK_OUTPUT: checkTurnId
+      ? () =>
+          document
+            .querySelector(`[data-turn-id="${CSS.escape(checkTurnId)}"]`)
+            ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      : undefined,
+    OPEN_THE_PREREQUISITE: prerequisiteId ? () => openTaskOverPage(encodeId(prerequisiteId)) : undefined,
+    busy: retryInFlight || startRunAgain.isPending,
+  };
+  const failureCard = failed && selectedId && (
+    <SessionFailureCard
+      key={`failure:${selectedId}`}
+      session={failed}
+      sessionId={encodeId(selectedId)}
+      names={{
+        provider: outageProvider,
+        providerLabel: outageProviderName,
+        engine: ENGINE_CLI_NAMES[selectedRuntime],
+        machine: runnerShownName,
+        // Default is the machine's own sign-in, so the machine is its name.
+        account: failureApiKey ? null : shownAccountRow && shownAccountRow.id !== 'default' ? shownAccountLabel : runnerShownName,
+        apiKey: failureApiKey,
+      }}
+      workRan={failureWorkRan(shownTranscriptEvents, failed)}
+      failedAt={failed.lastTurnAt ?? null}
+      signedIn={failureSignedIn ? { account: readyAccountLabel } : null}
+      help={autoRetryHelp}
+      presses={failurePresses}
+    />
+  );
+  const failureShown = useMemo(
+    () => (failed?.error ? { error: failed.error as string, after: lastMessageSeq(shownTranscriptEvents) } : null),
+    [failed?.error, shownTranscriptEvents],
+  );
   const authSignedInForNeverStarted =
     neverStarted?.cause === 'ENGINE_SIGNED_OUT'
       ? checkSignedIn(
@@ -13163,7 +13277,7 @@ export function WorkspaceView({
     shownEngine,
     engineTitle,
     smartRoute,
-    providerSwitchable: providerSwitchChoices.length > 1 || accountsOffered,
+    providerRowShown: providerSwitchChoices.length > 1 || accountsOffered || providerSwitchChoices[0]?.kind === 'key',
     providerMenuOpen,
     setProviderMenuOpen,
     shownKeyGone,
@@ -14712,7 +14826,8 @@ export function WorkspaceView({
                   take, and suppresses them: the same empty transcript cannot be both a start that
                   is on its way and a start that was refused. Under a transcript that already has
                   content it stands where their one-line forms do, below the last turn. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStartedForView && shownTranscriptEvents.length === 0 && (
+              {shownTranscriptEvents.length === 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && shownTranscriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
@@ -14775,6 +14890,7 @@ export function WorkspaceView({
               <TurnStatusFootCtx.Provider value={turnFoot}>
               <AcceptedTurnCancelCtx.Provider value={acceptedTurnCancels}>
               <ResolutionTurnsCtx.Provider value={resolutionTurns}>
+              <FailureCardShownCtx.Provider value={failureShown}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={shownTranscriptEvents === transcriptEvents ? stream : { ...stream, transcriptEvents: shownTranscriptEvents }}
@@ -14805,6 +14921,7 @@ export function WorkspaceView({
                 projectId={coordinatedProjectId ?? selectedSession?.projectMembership?.projectId ?? null}
                 onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
+              </FailureCardShownCtx.Provider>
               </ResolutionTurnsCtx.Provider>
               </AcceptedTurnCancelCtx.Provider>
               </TurnStatusFootCtx.Provider>
@@ -14960,7 +15077,8 @@ export function WorkspaceView({
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStartedForView && !transcriptCoversNeverStarted && shownTranscriptEvents.length > 0 && (
+              {shownTranscriptEvents.length > 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && !transcriptCoversNeverStarted && shownTranscriptEvents.length > 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {selected &&
@@ -17546,7 +17664,7 @@ export function composerModelMenuItems({
   shownEngine,
   engineTitle,
   smartRoute,
-  providerSwitchable,
+  providerRowShown,
   providerMenuOpen,
   setProviderMenuOpen,
   shownKeyGone,
@@ -17574,8 +17692,8 @@ export function composerModelMenuItems({
   /** The menu's title: the engine the session runs on (`engineTitleFor`). */
   engineTitle: ReturnType<typeof engineTitleFor>;
   smartRoute: Pick<TaskRunRoute, 'level' | 'reasons'> | null;
-  /** Another credential the session's engine runs, or another of the runner's accounts, to switch to. */
-  providerSwitchable: boolean;
+  /** There is another credential or account to switch to, or the only credential is a key, which the row names. */
+  providerRowShown: boolean;
   providerMenuOpen?: boolean;
   setProviderMenuOpen?: (open: boolean) => void;
   shownKeyGone: { status: string } | null;
@@ -17659,11 +17777,11 @@ export function composerModelMenuItems({
           { key: 'smart-route-divider', type: 'separator' as const },
         ]
       : []),
-    // Only when there is somewhere to go: another credential the session's engine runs — a key, a
-    // pool, its own sign-in — or another of the runner's accounts. One entry means no switch is
-    // possible, and the row is left out rather than shown inert — the common case, one Claude sign-in
-    // and no keys.
-    ...(providerSwitchable
+    // When there is somewhere to go: another credential the session's engine runs — a key, a pool, its
+    // own sign-in — or another of the runner's accounts. A lone sign-in is left out rather than shown
+    // inert; a lone key is named, since nothing else here says which key the session spends (DeepSeek
+    // Harness has no sign-in, so one DeepSeek key is all it lists).
+    ...(providerRowShown
       ? [
           {
             key: 'provider',

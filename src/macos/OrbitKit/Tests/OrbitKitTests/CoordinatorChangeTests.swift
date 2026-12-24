@@ -46,7 +46,7 @@ final class CoordinatorChangeTests: XCTestCase {
           {"workspaceId":"w2","name":"orbit-prod","provider":"claude","runnerId":"r1","runnerName":"workstation-gpu",
            "runnerOnline":true,"reason":null,"conversation":"continues","folders":[],"startsCoordinator":true},
           {"workspaceId":"w3","name":"wikova-develop","provider":"codex","runnerId":"r2","runnerName":"wikova",
-           "runnerOnline":false,"reason":"Codex keeps this conversation on workstation-gpu","conversation":"rebuilt",
+           "runnerOnline":false,"reason":"Update wikova to move sessions here","conversation":"rebuilt",
            "folders":[],"startsCoordinator":true},
           {"workspaceId":"w4","name":"HPC","provider":"claude","reason":"This workspace has no runner.",
            "conversation":"rebuilt","folders":[],"startsCoordinator":false}
@@ -77,7 +77,7 @@ final class CoordinatorChangeTests: XCTestCase {
         XCTAssertEqual(rows.map(\.name), ["orbit", "orbit-prod", "wikova-develop", "HPC"])
         XCTAssertEqual(rows.map(\.detail), ["", "Claude · workstation-gpu", "Codex · wikova", "This workspace has no runner."])
         XCTAssertEqual(rows.map(\.way), [nil, .move, .new, nil])
-        XCTAssertEqual(rows.map(\.reason), [nil, nil, "Codex keeps this conversation on workstation-gpu",
+        XCTAssertEqual(rows.map(\.reason), [nil, nil, "Update wikova to move sessions here",
                                             "This workspace has no runner."])
         XCTAssertEqual(rows.map(\.isCurrent), [true, false, false, false])
         XCTAssertEqual(rows.map(\.runnerOffline), [false, false, true, false])
@@ -142,8 +142,8 @@ final class CoordinatorChangeTests: XCTestCase {
 
     func testWhyFirstWhenOnlyANewOneCanOpenThere() {
         XCTAssertEqual(CoordinatorChangeCopy.newParagraphs(to: "wikova", from: "orbit", outgoing: .open,
-                                                           reason: "Codex keeps this conversation on workstation-gpu"), [
-            "This conversation can’t come along: Codex keeps this conversation on workstation-gpu.",
+                                                           reason: "Update wikova to move sessions here"), [
+            "This conversation can’t come along: Update wikova to move sessions here.",
             "It is completed — a turn in flight finishes first — and stays readable in orbit. A new, empty one opens in wikova.",
             "Its tasks keep running where they are.",
         ])

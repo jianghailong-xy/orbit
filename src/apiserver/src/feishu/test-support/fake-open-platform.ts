@@ -83,7 +83,7 @@ export interface FakeRequest {
   answeredWith?: string;
 }
 
-/** What a route answers: an HTTP status, a JSON body, and any headers beside the content type. */
+/** What a route answers: an HTTP status, a JSON body (or, as a Buffer, the bytes themselves), and any headers beside the content type. */
 export interface FakeAnswer {
   status: number;
   body: unknown;
@@ -104,6 +104,8 @@ export const FAKE_WS_AUTH_FAILED = { code: 514, msg: 'auth failed' } as const;
 export const FAKE_NO_USER_AUTHORITY = { code: 41050, msg: 'no user authority error' } as const;
 /** The chat API refusing a chat the bot is not in, or that does not exist. */
 export const FAKE_CHAT_NOT_FOUND = { code: 232011, msg: 'the bot is not in the chat' } as const;
+/** The resource download refusing an app without `im:message:readonly`. */
+export const FAKE_SCOPE_MISSING = { code: 99991672, msg: 'Access denied. One of the following scopes is required: [im:message, im:message:readonly, im:message.history:readonly]' } as const;
 /** A request whose tenant_access_token the platform did not hand out. */
 export const FAKE_TOKEN_INVALID = { code: 99991663, msg: 'Invalid access token for authorization. Please make a request with token attached.' } as const;
 
@@ -131,6 +133,8 @@ export class FakeOpenPlatform {
    * names it). An open_id not here is OUT, as Feishu answers every id it is asked about.
    */
   readonly availability = new Map<string, 'IN' | 'PAID' | 'BLOCKED' | 'OUT' | 'SERVER_ERROR'>();
+  /** The files people sent, by file key, as the resource download serves them; a key not here is refused for the permission. */
+  readonly resources = new Map<string, { type: 'image' | 'file'; bytes: Buffer; contentType: string }>();
   private readonly apps = new Map<string, FakeFeishuApp>();
   /** The message each de-duplication key (`uuid`) delivered, per app. */
   private readonly byUuid = new Map<string, string>();
@@ -203,6 +207,13 @@ export class FakeOpenPlatform {
           return { user_id: id, in_white_list: state === 'IN' || state === 'BLOCKED', in_black_list: state === 'BLOCKED', in_paid_list: state === 'PAID' };
         });
         return { status: 200, body: { code: 0, msg: 'success', data: { user_visibility_list, department_visibility_list: [], group_visibility_list: [] } } };
+      }));
+    this.route('GET', '/open-apis/im/v1/messages/:message_id/resources/:file_key', (request) =>
+      this.withToken(request, () => {
+        const resource = this.resources.get(decodeURIComponent(request.path.split('/').pop() ?? ''));
+        return resource === undefined || request.query.get('type') !== resource.type
+          ? { status: 400, body: FAKE_SCOPE_MISSING }
+          : { status: 200, body: resource.bytes, headers: { 'content-type': resource.contentType } };
       }));
     this.route('POST', '/open-apis/im/v1/messages', message);
     this.route('POST', '/open-apis/im/v1/messages/:message_id/reply', message);
@@ -368,6 +379,11 @@ export class FakeOpenPlatform {
           : { status: 404, body: { code: 404, msg: `no route for ${request.method} ${request.path}` } };
     // What the route answered a send or reply with, on the request `requests` holds too.
     if (routed?.answeredWith) request.answeredWith = routed.answeredWith;
+    if (Buffer.isBuffer(answer.body)) {
+      res.writeHead(answer.status, answer.headers);
+      res.end(answer.body);
+      return;
+    }
     res.writeHead(answer.status, { ...answer.headers, 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(answer.body));
   }
