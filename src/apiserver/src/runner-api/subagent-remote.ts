@@ -28,7 +28,7 @@ import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
 import { accountLabel } from '../providers/plan-usage-accounts';
-import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
+import { loginsFor, machineLoginClaimFields, RUNNER_LOGINS } from '../providers/runner-logins';
 import {
   conditionRunAllowedTools, conditionRunRunnerRefusal, runAccessLevel, runTrigger, scheduleRunAgentFields, scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
@@ -434,6 +434,8 @@ export interface RemoteSubagentExec {
   account?: string;
   /** The parent session's mode, which a read-only child's requests are answered by on the target runner. */
   parentMode?: PermissionMode;
+  /** What a claim says of the target machine's own logins (machineLoginClaimFields). */
+  machineLogin?: ReturnType<typeof machineLoginClaimFields>;
   /** When `exec.permissionMode` is not the mode the child asked for: what it asked for, and why (claimPermissionMode). */
   permissionModeSubstitution?: NonNullable<SubagentAttempt['permissionModeSubstitution']>;
   refusal?: string;
@@ -592,6 +594,7 @@ export async function remoteSubagentExec(
     effort: effort ?? null,
     ...(launchedAccount ? { account: launchedAccount } : {}),
     parentMode,
+    machineLogin: machineLoginClaimFields(workspace.runner),
     ...(handed.substitution ? { permissionModeSubstitution: { ...handed.substitution, mode: handed.mode } } : {}),
   };
 }

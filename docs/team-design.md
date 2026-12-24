@@ -341,8 +341,24 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   - **What the runner writes itself** for a session is held to the same rule. It asks a model for the message of a commit
     that Orbit makes, and to summarize a conversation too long to carry over, on the machine's own Claude login. Where that
     is not the requester's (`noMachineLogin` on the claim) it asks no model: the message lists the changed files, and the
-    summary is a shortened transcript. A team's own runner from before `no-machine-login/v1` may still ask on a login made
-    in the machine's terminal until it has updated, never on one that a member made from Orbit.
+    summary is a shortened transcript.
+  - **An engine on a key does not use a login it only finds there**, which several do. Claude Code and Codex send the login
+    in the folder they start in to its vendor, Kimi Code and OpenCode also spend it, and Grok runs on it instead of the
+    key. So where the machine's logins are not the requester's, Claude Code is told that its provider is given
+    (`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`). It then goes by no login in its folder, and by no key, key helper, endpoint,
+    model or cloud credential of a settings file, the repository's included. It passes over the network settings there as
+    well, so the runner hands it the proxies and the trusted certificates that the machine's own file names. Kimi Code starts
+    without the login in its home, and Codex and Grok start in a home of the session's own. On a member's own runner OpenCode
+    keeps its data in a folder of Orbit's (`noMachineSetup`).
+  - **Nor does it take one from the environment of the runner.** The claim hides each key, token, header and switch there that
+    an engine takes ahead of what it is handed (`withoutOthersCredentials`), and has Claude Code on a member's login look for
+    an Anthropic profile in that login's folder: it otherwise finds one of the machine's, and runs on it once the login stops
+    working or even before. An OpenAI workload identity there is the machine's: Codex runs on it before anything else, and
+    does not start when it is hidden.
+  - What a team's sessions are to have of all this is set in the workspace's environment, which is the team's.
+  - A team's own runner from before `no-machine-login/v1` may still use a login made in the machine's terminal in some of these
+    ways until it has updated. One a member made from Orbit it does not use, unless it is Grok's and the runner itself was
+    started with a `GROK_HOME`.
   - **Who changes one.** Its member renames and pauses it, and signs it out even once they only view the team. An ADMIN
     reads that it is there and whose it is (`memberLogins` on the runner), not which account it is or what is left of its
     quota, and takes away only one that is nobody's.

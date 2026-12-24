@@ -41,7 +41,9 @@ import { catalogModelMetadata, catalogModels, presetModelPrice } from './model-c
 import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
-import { NO_LOGIN_HERE, noLoginHere, noLoginRefusal, withoutLoginFolders } from './runner-logins';
+import {
+  NO_LOGIN_HERE, noLoginHere, noLoginRefusal, onKeyBesideOthers, onLoginBesideOthers, withoutOthersCredentials,
+} from './runner-logins';
 import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel, type PresetBackedRow } from './preset-overlay';
 import { stringEnv } from '../sessions/session-settings';
 import {
@@ -878,8 +880,9 @@ export function resolveProviderExec(args: {
   reasoningLevels?: string[];
 } {
   const { customRow, sessionModel, workspaceModel } = args;
-  // The workspace's env with the session's own over it: everything below lays itself over this.
-  const workspaceEnv = engineBaseEnv(args.workspaceEnv, args.sessionEnv);
+  // The workspace's env with the session's own over it, and nothing in it of a login that is not the requester's
+  // (withoutOthersCredentials): everything below lays itself over this.
+  const workspaceEnv = withoutOthersCredentials(engineBaseEnv(args.workspaceEnv, args.sessionEnv), args.engine, args.runner);
   if (customRow && !customRow.enabled) {
     throw new BadRequestException('provider is disabled');
   }
@@ -965,10 +968,10 @@ export function resolveProviderExec(args: {
       // Provider env wins over any user-set workspace env (e.g. a hand-typed ANTHROPIC_BASE_URL).
       // The kimi runtime also reads the model from here, so it can only be built once the
       // model above is resolved.
-      env: {
+      env: onKeyBesideOthers({
         ...(workspaceEnv ?? {}),
         ...injectedEnv(engine, customRow, model, apiKey, customRow.codexLogin ? catalogWindow(args.modelCatalog, model) : undefined),
-      },
+      }, engine, args.runner),
       ...(retired ? { retiredPin: true } : {}),
       ...(reasoningLevels ? { reasoningLevels } : {}),
     };
@@ -992,16 +995,15 @@ export function resolveProviderExec(args: {
   // picks among those that remain instead (accountOnRunner): never one without it.
   // It is an account of the one who asked for the session, on a runner where others sign in too (runner-logins.ts).
   // With none, and no key in its env, nothing is built.
-  const baseEnv = withoutLoginFolders(workspaceEnv, args.runner);
-  const noLogin = noLoginHere(provider, args.runner, { env: baseEnv, model: sessionModel });
+  const noLogin = noLoginHere(provider, args.runner, { env: workspaceEnv, model: sessionModel });
   if (noLogin) throw noLoginRefusal(noLogin);
   const accountId = isAccountEngine(provider) ? args[ACCOUNT_CHOICE[provider]] : undefined;
-  const account = accountOnRunner(provider, accountId, args.runner, baseEnv);
+  const account = accountOnRunner(provider, accountId, args.runner, workspaceEnv);
   const dirVar = accountEnvVar(provider);
   let env =
     account && dirVar
-      ? { ...(baseEnv ?? {}), [dirVar]: accountDir(account) }
-      : (baseEnv ?? undefined);
+      ? onLoginBesideOthers({ ...(workspaceEnv ?? {}), [dirVar]: accountDir(account) }, provider, accountDir(account), args.runner)
+      : (onKeyBesideOthers(workspaceEnv, provider, args.runner) ?? undefined);
   // A Cursor CLI session on its sign-in spends no key: the variable a Cursor key reaches the runner in is
   // dispatch's alone to set (injectedEnv), never one typed into the workspace's env. Same for PI's
   // runner-local `~/.pi/agent` config mode (`ORBIT_PI_MODELS_JSON`).

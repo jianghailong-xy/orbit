@@ -10,15 +10,17 @@
  *   (1) on a team's runner a session runs on a login of the one who asked for it; another member's waits with that reason
  *       and is never handed the login that is there, by any name it is asked for with;
  *   (2) it starts once they sign in, on their own;
- *   (3) a folder in the agent's environment lends nobody's login, and a key there needs none;
+ *   (3) a folder in the agent's environment lends nobody's login, whatever the session runs on, and a key there needs none;
  *   (4) what nobody asked for runs on nobody's login, and a session handed over runs on its requester's still;
  *   (5) an engine that is already running takes no further message once the login is gone;
  *   (6) a daemon that starts again is handed no login for a session but its requester's;
- *   (7) a SubAgent runs on the login of the one who asked for the session it is in;
+ *   (7) a SubAgent runs on the login of the one who asked for the session it is in, on another machine too;
  *   (8) of two machines, a session starts where its requester is signed in;
  *   (9) a member's own runner, open to the team, lends the machine and never the member's logins;
- *   and with each session the machine is told whether its own login may write the session's commit messages
- *       (`noMachineLogin`, held to by the runner's no_machine_login_test.go).
+ *   and with each session the machine is told what of its own is not the requester's: its logins (`noMachineLogin`), what
+ *       OpenCode is set up with on a member's own machine (`noMachineSetup`), both held to by the runner's
+ *       no_machine_login_test.go and no_machine_login_engines_test.go, by an empty value over each, the credentials
+ *       its environment may hold, and what Claude Code would find in a folder of the machine's (`apart`).
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -126,7 +128,7 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
   const ask = async (who: CensusAccount, more: Record<string, unknown> = {}) =>
     idOf(await api(inTeam(who), 'POST', '/api/sessions', { prompt: 'Look at the failing build', workspaceId: repo, provider: 'claude', ...more }), 'a session');
   const row = (id: string) => db.session.findUniqueOrThrow({ where: { id } });
-  interface Claimed { sessionId: string; noMachineLogin?: boolean; agent: { env?: Record<string, string> } }
+  interface Claimed { sessionId: string; noMachineLogin?: boolean; noMachineSetup?: boolean; agent: { env?: Record<string, string> } }
   /** What this machine is handed next, or null. */
   async function claim(runner: string): Promise<Claimed | null> {
     const reply = await call(server!, 'GET', '/api/runner/sessions/claim', tokenOf(runner), undefined, {
@@ -140,12 +142,25 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
   /** The folder of the login a session starts on: undefined for Default, whose the machine's own environment says. */
   const folder = ({ agent }: Claimed, name = 'CLAUDE_CONFIG_DIR') => agent.env?.[name];
   const holds = (value: unknown, who: CensusAccount) => JSON.stringify(value).includes(slotOf(who.userId));
+  /** The credentials of the machine's own environment that a session is kept from: those it is handed an empty value over. */
+  const kept = (env: Record<string, string> | undefined) => Object.keys(env ?? {}).filter((name) => env![name] === '').sort();
+  const CLAUDE_CREDENTIALS = [
+    'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_PROFILE',
+    'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_BEDROCK',
+    'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX',
+  ];
+  const allBut = (...names: string[]) => CLAUDE_CREDENTIALS.filter((other) => !names.includes(other));
+  /** What keeps Claude Code off the rest: on a key, that its provider is given; on a login, that login's folder to look for an
+   *  Anthropic profile in. */
+  const apart = (env: Record<string, string> | undefined) => [env?.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST, env?.ANTHROPIC_CONFIG_DIR];
   /** It started, on `who`'s own login. */
   async function startsOn(runner: string, id: string, who: CensusAccount, engine = 'claude'): Promise<void> {
     const got = await claim(runner);
     assert.equal(got?.sessionId, id, (await row(id)).error ?? 'nothing was claimed');
     assert.equal(folder(got!, engine === 'codex' ? 'CODEX_HOME' : undefined), homeOf(engine, who.userId));
     assert.equal(got!.noMachineLogin, true, "and what the runner writes for it is not written on the machine's own login");
+    assert.deepEqual(kept(got!.agent.env), engine === 'codex' ? ['CODEX_ACCESS_TOKEN'] : CLAUDE_CREDENTIALS, 'nor does one in its environment take over');
+    assert.deepEqual(apart(got!.agent.env), [undefined, engine === 'codex' ? undefined : homeOf(engine, who.userId)], 'nor one in a folder of the machine');
     assert.equal((await row(id)).error, null);
   }
   /** It waits, and says `why`, however often the machine asks; and it is neither claimed nor written over and over. */
@@ -181,7 +196,8 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
 
     // Nobody at the machine signed OpenCode in from Orbit: on a team's runner it is the team's, as its terminal is.
     const open = await ask(blair, { provider: 'opencode' });
-    assert.equal((await claim(lab))?.sessionId, open);
+    const got = await claim(lab);
+    assert.deepEqual([got?.sessionId, got?.noMachineSetup, kept(got?.agent.env)], [open, undefined, []]);
     await drop(open);
   });
 
@@ -200,13 +216,14 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     const agentEnv = (env: Record<string, string> | null) => db.workspace.update({ where: { id: repo }, data: { env: env ?? {} } })
       .then(() => db.workspaceMachine.updateMany({ where: { workspaceId: repo }, data: { env: {} } }));
     await signOut(blair, lab);
-    await agentEnv({ CLAUDE_CONFIG_DIR: homeOf('claude', alice.userId), CODEX_HOME: homeOf('codex', alice.userId), OPENAI_API_KEY: 'sk-bare' });
+    const alices = { CLAUDE_CONFIG_DIR: homeOf('claude', alice.userId), ANTHROPIC_CONFIG_DIR: homeOf('claude', alice.userId), CODEX_HOME: homeOf('codex', alice.userId) };
+    await agentEnv({ ...alices, OPENAI_API_KEY: 'sk-bare' });
     const [claude, codex] = [await ask(blair), await ask(blair, { provider: 'codex' })];
     await waits(lab, claude, NOT_SIGNED_IN('Claude Code'));
     await waits(lab, codex, NOT_SIGNED_IN('Codex'));
     await signIn(blair, lab);
     await startsOn(lab, claude, blair);
-    await agentEnv({ ANTHROPIC_API_KEY: 'sk-ant-team' });
+    await agentEnv({ ...alices, ANTHROPIC_API_KEY: 'sk-ant-team', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '' });
     await signOut(blair, lab);
     await drop(claude, codex);
 
@@ -214,11 +231,16 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     const got = await claim(lab);
     assert.equal(got?.sessionId, keyed);
     assert.deepEqual([got!.agent.env?.ANTHROPIC_API_KEY, folder(got!), holds(got, alice)], ['sk-ant-team', undefined, false]);
-    await agentEnv(null);
+    assert.deepEqual(kept(got!.agent.env), allBut('ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK'));
+    assert.deepEqual([...apart(got!.agent.env), got!.agent.env?.DISABLE_TELEMETRY], ['1', undefined, '1'], "on a cloud's models it still reports nothing");
+    await agentEnv(alices);
     const onTeamKey = await ask(blair, { provider: KEY });
     const other = await claim(lab);
     assert.equal(other?.sessionId, onTeamKey, "one of the team's keys");
     assert.deepEqual([folder(other!), holds(other, alice), other!.noMachineLogin], [undefined, false, true]);
+    assert.deepEqual(kept(other!.agent.env), allBut('ANTHROPIC_AUTH_TOKEN'));
+    assert.deepEqual([...apart(other!.agent.env), other!.agent.env?.DISABLE_TELEMETRY], ['1', undefined, undefined]);
+    await agentEnv(null);
     await drop(keyed, onTeamKey);
   });
 
@@ -266,35 +288,41 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     await signOut(blair, lab);
   });
 
+  /** What a machine that starts again is handed for the sessions it has. */
+  async function told(runner: string): Promise<Record<string, Claimed>> {
+    const { sessions } = ok(await call(server!, 'GET', '/api/runner/sessions/reclaim', tokenOf(runner), undefined, {
+      'x-orbit-runner-capabilities': DECLARES.join(), 'x-orbit-supported-providers': PROVIDERS,
+    }), 'its sessions').json as { sessions: Claimed[] };
+    return Object.fromEntries(sessions.map((session) => [toUuid(session.sessionId), session]));
+  }
+
   await t.test("(6) a daemon that starts again is handed no login for a session but its requester's", async () => {
     await signIn(blair, lab);
     const [alices, blairs] = [await warm(alice), await warm(blair)];
-    const told = async () => {
-      const { sessions } = ok(await call(server!, 'GET', '/api/runner/sessions/reclaim', tokenOf(lab), undefined, {
-        'x-orbit-runner-capabilities': DECLARES.join(), 'x-orbit-supported-providers': PROVIDERS,
-      }), 'its sessions').json as { sessions: Claimed[] };
-      return Object.fromEntries(sessions.map((session) => [toUuid(session.sessionId), session]));
-    };
-    const both = await told();
+    const both = await told(lab);
     assert.deepEqual([folder(both[alices]), folder(both[blairs])], [homeOf('claude', alice.userId), homeOf('claude', blair.userId)]);
-    assert.deepEqual([both[alices].noMachineLogin, both[blairs].noMachineLogin], [true, true]);
+    for (const { noMachineLogin, noMachineSetup, agent } of [both[alices], both[blairs]]) {
+      assert.deepEqual([noMachineLogin, noMachineSetup, kept(agent.env), apart(agent.env)], [true, undefined, CLAUDE_CREDENTIALS, [undefined, agent.env?.CLAUDE_CONFIG_DIR]]);
+    }
     await signOut(blair, lab);
-    const after = await told();
+    const after = await told(lab);
     assert.equal(folder(after[alices]), homeOf('claude', alice.userId));
     assert.equal(after[blairs]?.agent, undefined);
     assert.ok(!holds(after[blairs] ?? {}, alice));
     await drop(alices, blairs);
   });
 
+  const delegate = async (sessionId: string, more: Record<string, unknown> = { provider: 'claude', model: SONNET }) => call(server!, 'POST', `/api/runner/sessions/${sessionId}/subagents`, tokenOf(lab), {
+    toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', prompt: 'x', ...more,
+  }, { 'x-orbit-session-id': sessionId, 'x-orbit-caller-session': sessionId });
+
   await t.test('(7) a SubAgent runs on the login of the one who asked for the session it is in', async () => {
-    const delegate = async (sessionId: string, more: Record<string, unknown> = { provider: 'claude', model: SONNET }) => call(server!, 'POST', `/api/runner/sessions/${sessionId}/subagents`, tokenOf(lab), {
-      toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', prompt: 'x', ...more,
-    }, { 'x-orbit-session-id': sessionId, 'x-orbit-caller-session': sessionId });
     const [alices, blairs] = [await ask(alice, { provider: KEY }), await ask(blair, { provider: KEY })];
     for (const id of [await claim(lab), await claim(lab)].map((got) => got?.sessionId)) assert.ok(id === alices || id === blairs);
     const run = await delegate(alices);
     assert.ok(run.status < 300, run.text);
     assert.equal(run.json.exec.env?.CLAUDE_CONFIG_DIR, homeOf('claude', alice.userId), run.text.slice(0, 600));
+    assert.deepEqual([kept(run.json.exec.env), apart(run.json.exec.env)], [CLAUDE_CREDENTIALS, [undefined, homeOf('claude', alice.userId)]]);
     const refused = await delegate(blairs);
     t.diagnostic(`Blair's SubAgent on Claude's own sign-in: ${refused.status} ${refused.json?.message}`);
     assert.equal(refused.status, 409, refused.text);
@@ -321,7 +349,8 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     const machineId = await at(laptop, 1);
     const alices = await ask(alice, { machineId });
     const got = await claim(laptop);
-    assert.deepEqual([got?.sessionId, folder(got!), got?.noMachineLogin], [alices, undefined, undefined], "its person's own starts on their Default");
+    assert.deepEqual([got?.sessionId, folder(got!), got?.noMachineLogin, got?.noMachineSetup, kept(got?.agent.env), apart(got?.agent.env)],
+      [alices, undefined, undefined, undefined, [], [undefined, undefined]], "its person's own starts on their Default, and on whatever the machine has");
     const blairs = await ask(blair, { machineId });
     await waits(laptop, blairs, MEMBERS_OWN);
     // Nor what they set up on the machine itself.
@@ -329,7 +358,27 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     await waits(laptop, open, MEMBERS_OWN.replace('Claude Code', 'OpenCode'));
     const onKey = await ask(blair, { machineId, provider: KEY });
     const keyed = await claim(laptop);
-    assert.deepEqual([keyed?.sessionId, keyed?.noMachineLogin], [onKey, true]);
-    await drop(alices, blairs, open, onKey);
+    assert.deepEqual([keyed?.sessionId, keyed?.noMachineLogin, keyed?.noMachineSetup, apart(keyed?.agent.env)], [onKey, true, true, ['1', undefined]]);
+    const onFree = await ask(blair, { machineId, provider: 'opencode', model: 'opencode/deepseek-v4-flash-free' });
+    const free = await claim(laptop);
+    assert.deepEqual([free?.sessionId, free?.noMachineSetup, kept(free?.agent.env)], [onFree, true, ['OPENCODE_API_KEY']]);
+    const again = await told(laptop);
+    assert.deepEqual([alices, onKey, onFree].map((id) => [again[id].noMachineLogin, again[id].noMachineSetup]),
+      [[undefined, undefined], [true, true], [true, true]], 'and so it is once its daemon starts again');
+    await drop(alices, blairs, open, onKey, onFree);
+
+    // A SubAgent handed to that machine from a session on another is told the same.
+    await db.workspace.create({ data: {
+      ownerId: harbor, runnerId: laptop, name: 'on-the-laptop', enabled: true, source: 'GITHUB', githubRepoId: 1n, repoUrl: 'https://github.com/octo/repo.git',
+      workDir: '/srv/laptop/repo', cloneState: 'READY',
+    } });
+    const parent = await ask(blair, { provider: KEY });
+    assert.equal((await claim(lab))?.sessionId, parent);
+    const run = await delegate(parent, { workspace: 'on-the-laptop', provider: KEY, model: 'deepseek-chat', readonly: true });
+    assert.ok(run.status < 300, run.text);
+    const handed = ok(await call(server!, 'POST', `/api/runner/subagent-runs/${run.json.runId}/claim`, tokenOf(laptop), {}), 'the run').json;
+    assert.deepEqual([handed.noMachineLogin, handed.noMachineSetup, kept(handed.exec.env), apart(handed.exec.env)],
+      [true, true, allBut('ANTHROPIC_AUTH_TOKEN'), ['1', undefined]]);
+    await drop(parent);
   });
 });

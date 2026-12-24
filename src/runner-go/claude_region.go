@@ -577,10 +577,10 @@ func claudeTurnIsAnthropicBound(agentEnv map[string]string) bool {
 
 // claudeEnvLookup reads a variable as a `claude` spawned with agentEnv layered over this process's environment
 // sees it: the session's env, then the `env` of the settings.json in its CLAUDE_CONFIG_DIR, then this process's
-// environment, the first that sets it winning.
+// environment, the first that sets it winning. One whose provider is given (claudeProviderGivenVar) passes over that file.
 func claudeEnvLookup(agentEnv map[string]string) func(key string) string {
 	var settings map[string]string
-	if dir, err := claudeSessionAccountDir(agentEnv, ""); err == nil {
+	if dir, err := claudeSessionAccountDir(agentEnv, ""); err == nil && agentEnv[claudeProviderGivenVar] == "" {
 		settings = claudeSettingsEnv(dir)
 	}
 	return func(key string) string {

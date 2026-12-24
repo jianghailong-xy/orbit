@@ -3650,10 +3650,6 @@ func (r *failedCommitRegistry) forget(reported []CommitErrorExpiry) {
 	}
 }
 
-// noMachineLoginCapabilityV1 declares that this runner honours ClaimedSession.NoMachineLogin. The control plane
-// lets a member open their own runner to a team only once it does.
-const noMachineLoginCapabilityV1 = "no-machine-login/v1"
-
 // sessionCommitMessage is the message of a commit Orbit makes of a session's work. A model writes it on the login of this
 // machine itself, so the diffstat does for a session whose requester may not use that
 // (ClaimedSession.NoMachineLogin), and for one this machine has no record of.

@@ -106,11 +106,13 @@ export function withoutAccounts(engines: RunnerEngineHealth[] | null): RunnerEng
 
 /**
  * What a claim and a reclaim say of it: nothing where every login is the requester's, the payload runners have always had,
- * and `noMachineLogin` anywhere else, so that the runner asks no model on the machine's own login for the session either:
- * not for the message of a commit, nor to summarize an earlier conversation.
+ * and `noMachineLogin` anywhere else, so that the runner uses the machine's own login for nothing of the session: neither
+ * for what it writes itself, the message of a commit or the summary of an earlier conversation, nor in an engine it starts
+ * beside that login. On a member's own runner, `noMachineSetup` too: what OpenCode is set up with there is that person's.
  */
-export function machineLoginClaimFields(runner: LoginView | null | undefined): { noMachineLogin?: true } {
-  return runner?.noLoginFor ? { noMachineLogin: true } : {};
+export function machineLoginClaimFields(runner: LoginView | null | undefined): { noMachineLogin?: true; noMachineSetup?: true } {
+  if (!runner?.noLoginFor) return {};
+  return { noMachineLogin: true, ...(runner.noLoginFor[AgentProvider.OPENCODE] ? { noMachineSetup: true as const } : {}) };
 }
 
 /** The runner with every login on it, for what is asked of the machine and not for anybody's work. */
@@ -131,13 +133,78 @@ export function noLoginHere(
   return refusal;
 }
 
-/** The variables that name the folder an engine keeps its login in. */
-const LOGIN_FOLDERS: readonly string[] = [...Object.values(ACCOUNT_DIR_VAR), 'GROK_HOME'];
+/** The variables that name where an engine looks for a login: the folder it keeps its own in, or a place beside that. */
+const LOGIN_FOLDERS: readonly string[] = [...Object.values(ACCOUNT_DIR_VAR), 'GROK_HOME', 'GROK_AUTH_PATH', 'ANTHROPIC_CONFIG_DIR'];
 
 /** `env` without the folders it names, where not every login is the requester's: each may hold another member's. */
 export function withoutLoginFolders<E extends Record<string, string> | null | undefined>(env: E, runner: LoginView | null | undefined): E {
   if (!env || !runner?.noLoginFor) return env;
   return Object.fromEntries(Object.entries(env).filter(([name]) => !LOGIN_FOLDERS.includes(name))) as E;
+}
+
+/** What has Claude Code run on a cloud's models, with that cloud's credentials. */
+const CLAUDE_CLOUDS: readonly string[] = [
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
+];
+
+/** What an engine takes out of the environment the machine's runner was started with, ahead of the login or key it is handed or
+ *  beside it: a key or token, a header that carries one, the file or the command of a sign-in, a switch to another provider.
+ *  Cursor CLI is absent: it is started with nothing of that environment. */
+const MACHINE_CREDENTIALS: Readonly<Record<string, readonly string[]>> = {
+  claude: [
+    'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS',
+    'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', ...CLAUDE_CLOUDS,
+  ],
+  codex: ['CODEX_ACCESS_TOKEN'],
+  // The rest the runner keeps from it beside a Google sign-in, and a key outranks it.
+  antigravity: ['AGY_ADC_AUTH', 'AGY_LLM_GATEWAY_URL'],
+  kimi: ['KIMI_MODEL_NAME', 'KIMI_MODEL_API_KEY', 'KIMI_CODE_CUSTOM_HEADERS'],
+  grok: [
+    'XAI_API_KEY', 'GROK_CODE_XAI_API_KEY',
+    'GROK_AUTH_PATH', 'GROK_AUTH_PROVIDER_COMMAND', 'GROK_AUTH_PROVIDER_ACCESS_TOKEN', 'GROK_DEPLOYMENT_KEY',
+  ],
+  opencode: ['OPENCODE_API_KEY'],
+};
+
+/**
+ * The env `engine` starts on where not every login is the requester's: without the folders it names, and with an empty value
+ * for each credential the machine's own environment may hold. The runner lays the env over its own, so an empty value hides
+ * the machine's, and each of these engines takes it for none.
+ */
+export function withoutOthersCredentials(
+  env: Record<string, string> | null, engine: string | null | undefined, runner: LoginView | null | undefined,
+): Record<string, string> | null {
+  // What a team's own runner has OpenCode set up with is the machine's, and so the team's.
+  const hidden = engine === AgentProvider.OPENCODE && !runner?.noLoginFor?.[engine] ? [] : MACHINE_CREDENTIALS[engine ?? ''] ?? [];
+  if (!runner?.noLoginFor || hidden.length === 0) return withoutLoginFolders(env, runner);
+  return { ...Object.fromEntries(hidden.map((name) => [name, ''])), ...withoutLoginFolders(env, runner) };
+}
+
+/**
+ * `env` for an engine that runs on a key where not every login is the requester's. Claude Code does so in the machine's own
+ * folder, and is told there that whoever starts it chose its provider. It then uses nothing of a login stored in that folder,
+ * which it otherwise sends as it starts and refreshes when it has expired, and goes by no endpoint, key or key helper of a
+ * settings file, which otherwise outrank the key it is handed. A session on a login is never told so: it would not find it.
+ * On a cloud's models Claude Code reports nothing to Anthropic, but does once it is told so, and is therefore told not to.
+ */
+export function onKeyBesideOthers<E extends Record<string, string> | null>(
+  env: E, engine: string | null | undefined, runner: LoginView | null | undefined,
+): E | Record<string, string> {
+  if (engine !== AgentProvider.CLAUDE || !runner?.noLoginFor) return env;
+  const onCloud = CLAUDE_CLOUDS.some((name) => env?.[name]?.trim());
+  return { ...(onCloud ? { DISABLE_TELEMETRY: '1' } : {}), ...env, CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1' };
+}
+
+/**
+ * `env` for an engine that runs on the requester's own login, kept in `dir`, where not every login is theirs. Claude Code looks
+ * for an Anthropic profile in a folder of the machine's as well, and runs on the one it finds there once the login no longer
+ * works, or even ahead of it. It is told to look in `dir`, which has none.
+ */
+export function onLoginBesideOthers(
+  env: Record<string, string>, engine: string, dir: string, runner: LoginView | null | undefined,
+): Record<string, string> {
+  return engine === AgentProvider.CLAUDE && runner?.noLoginFor ? { ...env, ANTHROPIC_CONFIG_DIR: dir } : env;
 }
 
 export const NO_LOGIN_HERE = 'NO_LOGIN_HERE';

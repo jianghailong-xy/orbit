@@ -382,6 +382,8 @@ type sessionMeta struct {
 	// NoMachineLogin is ClaimedSession.NoMachineLogin, for what is written for the session by its id
 	// (sessionCommitMessage).
 	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
+	// NoMachineSetup is ClaimedSession.NoMachineSetup, for `orbit resume` to find an OpenCode conversation by.
+	NoMachineSetup bool `json:"noMachineSetup,omitempty"`
 }
 
 func runtimeProvider(job *ClaimedSession) string {
@@ -579,6 +581,7 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		ArrivedWithHistory:   arrived,
 		Title:                job.Title,
 		NoMachineLogin:       job.NoMachineLogin,
+		NoMachineSetup:       job.NoMachineSetup,
 	}
 	if b, err := json.Marshal(meta); err == nil {
 		_ = writeFileAtomically(filepath.Join(scratch, "meta.json"), b, 0o644)

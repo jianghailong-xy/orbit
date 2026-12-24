@@ -353,6 +353,21 @@ func resolveCodexStateDir(scratch, runtimeSessionID string, meta *sessionMeta, e
 	return sharedCodexStateForEnv(env, execDir)
 }
 
+// codexStateFor is resolveCodexStateDir for job, except that a session whose requester may not use the machine's own login
+// (ClaimedSession.NoMachineLogin) never runs in the machine's own home. Codex sends the login there as it starts, on
+// another provider's key too, and offers the model that person's connectors. A thread that would lead there, as one does
+// whose run folder was cleaned up since, is passed over, and the session is placed as a new one is.
+func codexStateFor(scratch string, job *ClaimedSession, meta *sessionMeta, env []string, execDir string) (codexStateSelection, error) {
+	state, err := resolveCodexStateDir(scratch, job.RuntimeSessionID, meta, env, execDir)
+	if err != nil || !job.NoMachineLogin {
+		return state, err
+	}
+	if own, err := effectiveCodexHome(os.Environ(), execDir); err != nil || own != state.CodexHome {
+		return state, err
+	}
+	return resolveCodexStateDir(scratch, "", nil, env, execDir)
+}
+
 func codexStateForResume(sessionDir string, meta *sessionMeta) (codexStateSelection, error) {
 	cwd := meta.WorkDir
 	if cwd == "" {

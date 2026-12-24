@@ -1847,8 +1847,12 @@ type ClaimedSession struct {
 	// itself: they are their team's, or those of a member whose own runner is open to the team
 	// (docs/team-design.md §6.2). What the runner writes for the session beside its engine, a commit message
 	// (sessionCommitMessage) and the summary of an earlier conversation (summarizeSessionHead), it then writes without a
-	// model. Absent means they may.
+	// model, and an engine it starts on a key beside such a login sends nothing with it (besideOthersLogin). Absent means
+	// they may.
 	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
+	// NoMachineSetup is set beside NoMachineLogin on a member's own runner, where what OpenCode is set up with is that
+	// member's too: the session's OpenCode keeps its data apart from the machine's (openCodeOrbitDataHome).
+	NoMachineSetup bool `json:"noMachineSetup,omitempty"`
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
@@ -2135,8 +2139,9 @@ type ReclaimSession struct {
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
-	// NoMachineLogin, cf. ClaimedSession.NoMachineLogin.
+	// NoMachineLogin and NoMachineSetup, cf. ClaimedSession.
 	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
+	NoMachineSetup bool `json:"noMachineSetup,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
 	// OpenedBy, cf. ClaimedSession.OpenedBy.

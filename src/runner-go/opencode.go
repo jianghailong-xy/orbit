@@ -662,7 +662,7 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// another machine. OPENCODE_CONFIG_DIR is not the lever — 1.18.35 ignores it (`opencode debug
 	// paths` keeps reporting the global directory) — and OPENCODE_CONFIG only adds a layer.
 	// XDG_CONFIG_HOME moves the configuration directory; the data directory, where the sign-in
-	// lives, is a different variable and stays put.
+	// lives, is a different variable and stays put (but see openCodeOrbitDataHome).
 	_ = os.MkdirAll(openCodeConfigDir(scratchDir), machineHomePerm)
 	env := replaceEnv(envWithAgent(job.Agent.Env), map[string]string{
 		"PWD":                          execDir,
@@ -698,6 +698,10 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 		envMCPPermissionPrompt:            "0",
 		envSpawnDepth:                     strconv.Itoa(job.SpawnDepth),
 	})
+	if job.NoMachineSetup {
+		_ = os.MkdirAll(openCodeOrbitDataHome(), machineHomePerm)
+		env = envWithValue(env, "XDG_DATA_HOME", openCodeOrbitDataHome())
+	}
 	if isLandingReadOnlySession(job) {
 		env = append(withoutOrbitGitCredential(env), envSessionRole+"="+job.OpenedBy)
 		env = append(env, readOnlySessionGitEnv()...)
@@ -1358,6 +1362,14 @@ func newOpenCodeAgentName() (string, error) {
 // lives — unchanged.
 func openCodeConfigDir(scratchDir string) string {
 	return filepath.Join(scratchDir, "opencode-config")
+}
+
+// openCodeOrbitDataHome is where OpenCode keeps its data for the sessions that run without what it is set up with on the
+// machine (ClaimedSession.NoMachineSetup): beside the machine's own, with their conversations in it and nobody signed in.
+// OpenCode sends the sign-ins it finds in its data folder as it starts, whatever key it runs on, and runs a free model on
+// one; no variable of its own keeps it from that.
+func openCodeOrbitDataHome() string {
+	return filepath.Join(machineHome(), "opencode-data")
 }
 
 func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, escapingPaths []string) (string, error) {

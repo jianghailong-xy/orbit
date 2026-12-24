@@ -680,6 +680,9 @@ type remoteSubagentClaim struct {
 	ParentPermissionMode string `json:"parentPermissionMode"`
 	// InPlace runs the child read-only in WorkDir itself, which is not a git repository: no worktree is made.
 	InPlace bool `json:"inPlace"`
+	// NoMachineLogin and NoMachineSetup, of this machine, cf. ClaimedSession.
+	NoMachineLogin bool `json:"noMachineLogin"`
+	NoMachineSetup bool `json:"noMachineSetup"`
 }
 
 // remoteSubagentParent is the parent session's claim as far as a remote child needs one, and the child's exec:
@@ -700,7 +703,7 @@ func remoteSubagentParent(claim remoteSubagentClaim, cwd string) (AgentExecConfi
 	}
 	parent := &ClaimedSession{
 		SessionID: claim.SessionID, Provider: childExec.Provider, Agent: childExec, WorkDir: cwd,
-		WatchesDisabled: true, WikiDisabled: true,
+		WatchesDisabled: true, WikiDisabled: true, NoMachineLogin: claim.NoMachineLogin, NoMachineSetup: claim.NoMachineSetup,
 	}
 	parent.Agent.PermissionMode = parentMode
 	return childExec, parent

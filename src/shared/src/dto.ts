@@ -3730,6 +3730,9 @@ export interface RemoteSubagentClaim {
   parentPermissionMode: string | null;
   /** The earlier run of this runner whose conversation this one continues, or null for a new conversation. */
   resumeOf: string | null;
+  /** The target machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
+  noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
 }
 
 /** One child event the target runner relays (§10.3), numbered by the run from 1. */
@@ -4262,8 +4265,12 @@ export interface ClaimedSession {
   workflowsDisabled?: boolean;
   /** Present, and true, only when whoever asked for this session may not use the engine logins of the machine itself:
    *  they are their team's, or those of a member whose own runner is open to the team (docs/team-design.md §6.2). The
-   *  runner then writes the session's commit messages and the summary of an earlier conversation without a model. */
+   *  runner then writes the session's commit messages and the summary of an earlier conversation without a model, and an
+   *  engine it starts on a key beside such a login starts so that nothing is sent with it. */
   noMachineLogin?: boolean;
+  /** Present, and true, only beside `noMachineLogin` on a member's own runner, where what OpenCode is set up with is
+   *  that member's too: its sessions keep their data in a folder of Orbit's, which holds no sign-in. */
+  noMachineSetup?: boolean;
   /** Present, and true, only for the session of a scheduled task's run (`Session.scheduleRunId`, docs/scheduled-
    *  tasks-design.md §7.1). Injected as ORBIT_SCHEDULE_RUN=1 so `orbit mcp` lists schedule_run_report. */
   scheduleRun?: boolean;
@@ -4837,8 +4844,9 @@ export interface ReclaimSession {
   sandboxEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
-  /** The machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin. */
+  /** The machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin and noMachineSetup. */
   noMachineLogin?: boolean;
+  noMachineSetup?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
   scheduleRun?: boolean;
   /** Isolated Agent-First Landing role, cf. ClaimedSession.openedBy. */

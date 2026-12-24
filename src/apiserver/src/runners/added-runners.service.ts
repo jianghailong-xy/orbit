@@ -16,7 +16,8 @@ type Tx = Prisma.TransactionClient;
 /** A Cloud Machine works for the account it was made for: a team has its own, one a seat (docs/team-design.md §6.1). */
 export const RUNNER_IS_CLOUD_MACHINE = 'RUNNER_IS_CLOUD_MACHINE';
 
-/** The runner honours `ClaimedSession.noMachineLogin`: it asks no model on its own login for somebody else's session. */
+/** The runner honours `ClaimedSession.noMachineLogin` and `noMachineSetup`: for somebody else's session it uses nothing of the
+ *  machine's own logins, neither in what it writes itself nor in an engine it starts. */
 export const NO_MACHINE_LOGIN_V1 = 'no-machine-login/v1';
 /** Opening a runner from before that, which its person's own login would then serve others on (docs/team-design.md §6.2). */
 export const RUNNER_TOO_OLD = 'RUNNER_TOO_OLD';

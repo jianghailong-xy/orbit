@@ -295,7 +295,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 
 	processEnv := envWithAgent(job.Agent.Env)
 	meta := readSessionMeta(filepath.Join(scratchDir, "meta.json"))
-	state, err := resolveCodexStateDir(scratchDir, job.RuntimeSessionID, meta, processEnv, execDir)
+	state, err := codexStateFor(scratchDir, job, meta, processEnv, execDir)
 	if err != nil {
 		emit(evError, map[string]interface{}{"message": "failed to prepare codex state: " + err.Error()})
 		return stFailed, true, false

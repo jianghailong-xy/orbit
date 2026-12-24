@@ -1017,6 +1017,7 @@ export class RunnerSubagentsController {
         parentPermissionMode: built.parentMode ?? null,
         resumeOf: facts.resumeOf ?? null,
         inPlace: facts.inPlace === true && facts.readonly === true,
+        ...built.machineLogin,
       };
       return { claim, substitutionLine };
     }, loggedRetry(this.logger, 'runnerSubagents.claimRemoteSubagentRun'));

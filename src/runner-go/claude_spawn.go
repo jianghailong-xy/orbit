@@ -325,6 +325,7 @@ func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args 
 	// A claude that does not talk to Anthropic runs while the region check answers blocked, with its nonessential
 	// traffic off: that keeps a Claude login stored here from going to Anthropic with it (claude_region.go).
 	cmd.Env = claudeQuietEnv(cmd.Env, job.Agent.Env)
+	cmd.Env = claudeNetworkEnv(cmd.Env, job.Agent.Env)
 	// The workspace is trusted, so the CLI applies its .claude/settings.json (claude_workspace_trust.go).
 	// A failure leaves the spawn as it was: the CLI then only warns and ignores those settings.
 	if err := recordClaudeWorkspaceTrust(cmd.Env, execDir); err != nil {
