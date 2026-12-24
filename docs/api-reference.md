@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 641 |
+| `user` | 642 |
 | `admin` | 53 |
 | `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1039** |
+| **Total** | **1040** |
 
 ## Public routes
 
@@ -308,6 +308,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/integrations/dingtalk` | — | `DingTalkController.read` |
 | `PATCH` | `/api/integrations/dingtalk` | body `ChangeDingTalkAppDto` | `DingTalkController.change` |
 | `PUT` | `/api/integrations/dingtalk` | body `ConnectDingTalkAppDto` | `DingTalkController.connect` |
+| `POST` | `/api/integrations/dingtalk/connect-codes` | — | `DingTalkController.createConnectCode` |
 | `POST` | `/api/integrations/dingtalk/test` | — | `DingTalkController.sendTest` |
 | `DELETE` | `/api/integrations/feishu` | — | `FeishuController.remove` |
 | `GET` | `/api/integrations/feishu` | — | `FeishuController.read` |

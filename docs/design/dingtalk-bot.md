@@ -58,8 +58,10 @@ Feishu's card spec, and each transport finds its own target. Housekeeping alerts
 - A small client on `ws` (already a dependency) rather than the SDK, because of F12 and because the settings page needs DingTalk's
   real failure reason. The protocol is one POST for an endpoint and ticket, then JSON frames.
 - **The `ControlPlaneLeader` holds every app's connection** (F4). A takeover takes time: a waiting replica asks for the lock every
-  5 s, the DingTalk module looks at it every 1 s, then connections open 0.1 s apart, up to 30 s in all. A host that vanishes is
-  noticed only after about 25 s. These are S1's figures; the task that shortens the gaps before S3 reports the final ones.
+  5 s, and the DingTalk module looks at it every 1 s. A connection that ends alone is reopened at once; when many are to be
+  opened together (a takeover, a network that dropped them all), they start 20 ms apart, 50 a second, so 1,000 apps take 20 s. A
+  failure waits 5 s and doubles, to at most 30 s, or 15 minutes after a refusal such as a wrong secret. A host that vanishes is
+  noticed only after about 25 s. (`dingtalk-timing.ts`, `dingtalk-link.service.ts`)
 - **What arrives while no connection is open is lost** (§7.1, answer 6). The 60 s redelivery only repeats what a connection received
   and did not acknowledge. **The remedy is short gaps;** users get no notice of one in the first release. DingTalk shows the sender
   no error either. A lost click can be pressed again; a lost message has to be sent again.
@@ -75,7 +77,10 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 - Messages are unique on `(app_id, data.msgId)`. A card click carries an `eventId` that stays the same when it is pushed again.
   It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending.
 - `dingtalk_message` keeps the id each send returned: `processQueryKey` for a message, `carrierId` for a card (§5).
-- Store first, then acknowledge.
+- Store first, then acknowledge. A chat's messages are processed one at a time, in the order they came.
+- **Decide, then do.** What a message comes to is written on its inbox row before it is carried out, and each effect has a key
+  derived from the message: the session's id, the turn's client id, the activity's id. A worker that dies before the row is marked
+  processed leaves a row that is routed again and repeats nothing.
 - `FEISHU` is also a value outside its module, and each place needs `DINGTALK`: `AuthCredential`, credential kinds on `approval` and
   `activity`, `session.opened_by`, `sender_client` (`turn-sender-client.ts`, `session-tree-sql.ts`), an allowed-actions list like
   `feishu-actions.ts`, and a row in `human-only-authority.md`. Groups add `external_sender_source` and the runner's `external_sender.go`.
@@ -110,6 +115,17 @@ A direct chat has one **current session**: the last one started there, or contin
 **Every message that can be continued by quoting is sent through the send API, not `sessionWebhook`,** because a webhook reply returns
 no id to match. The webhook is only for messages that belong to no session, such as "quote a message or use `/new`".
 
+Details the rules leave open, as built in S2:
+
+- **The owner spoke** means a message of theirs reached a session. One that was only answered (rules 2 and 6) does not count, so
+  asking twice does not make the second message go through. Times are the message's `createAt`; "a few seconds" is 5.
+- A session's post counts from before its send, and also when DingTalk gave no answer to it.
+- `/new` starts a session even when it is written as a quote.
+- A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
+- A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
+  asks for a choice and starts nothing.
+- Starting a session or sending a turn is not confirmed in the chat; the finished turn's reply is the answer (§6).
+
 So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it gets a question back. Feishu starts
 a new session for every unquoted message; its topics and quotes make that workable, and DingTalk's do not.
 
@@ -126,7 +142,8 @@ quoted message are used, never its text.
   5 minutes.
 - **Delivery:** the result lists are checked, not just the status. A refusal that proves nothing was delivered is retried with backoff.
   A send with no answer is not retried, to avoid duplicates; that includes a card create, whose `outTrackId` does not prevent a second
-  card. It is recorded as "delivery unknown" where the owner can see it.
+  card. It is recorded as "delivery unknown" where the owner can see it: Settings lists the last such replies with their sessions.
+  A 5xx other than 503 counts as no answer. A call that never left (no token, no connection) proves nothing was delivered.
 - Nothing here can hold up turn-complete (Feishu §7.5).
 
 ## 7. Steps
