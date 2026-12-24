@@ -648,3 +648,243 @@ test('a criterion nobody ever sent back derives the version it always had, so a 
     await t.test('one task, which reported progress', () => deployedOver('progress-only', 1, true));
     await t.test('two siblings', () => deployedOver('siblings', 2, false));
   });
+
+const sha40 = (nibble: string) => nibble.repeat(40);
+
+async function configureLandingFixture(
+  stack: Stack,
+  f: Fixture,
+  options: {
+    sealed: boolean;
+    deliveryMode: 'PLATFORM' | 'AGENT_PUSH';
+    integrationRef?: string;
+  },
+): Promise<{ codebaseId: string; repoUrl: string; integrationRef: string }> {
+  const repoUrl = `https://example.invalid/sealed-${f.projectId}`;
+  const upstreamRef = 'refs/heads/main';
+  const integrationRef = options.integrationRef
+    ?? (options.deliveryMode === 'AGENT_PUSH' ? upstreamRef : `refs/heads/project/${f.projectId.slice(0, 8)}`);
+  const codebase = await stack.db.projectCodebase.create({
+    data: {
+      ownerId: f.ownerId,
+      projectId: f.projectId,
+      canonicalRepoUrl: repoUrl,
+      upstreamRef,
+      integrationRef,
+      integrationRefSource: 'EXPLICIT',
+      integrationStartedAt: new Date(),
+      refAuthority: 'REMOTE',
+      remoteName: 'origin',
+      deliveryMode: options.deliveryMode,
+    },
+    select: { id: true },
+  });
+  await stack.db.projectLandingPolicy.create({
+    data: {
+      projectId: f.projectId,
+      ownerId: f.ownerId,
+      authority: 'ASK_OWNER',
+      policyText: 'Verify changes via the Policy Gate before landing on main.',
+      hardGuardrails: [],
+      policyRevision: 1,
+      confirmedAt: options.sealed ? new Date() : null,
+      confirmedByUserId: options.sealed ? f.ownerId : null,
+    },
+  });
+  return { codebaseId: codebase.id, repoUrl, integrationRef };
+}
+
+async function createStageJob(
+  stack: Stack,
+  f: Fixture,
+  input: {
+    codebaseId: string;
+    repoUrl: string;
+    taskId: string;
+    sessionId: string;
+    state: 'QUEUED' | 'LANDED';
+    targetRef?: string;
+    sourceSha?: string;
+    landedSha?: string;
+    createdAt?: Date;
+    generation?: number;
+  },
+): Promise<void> {
+  const targetRef = input.targetRef ?? `refs/heads/orbit/task/${input.taskId}`;
+  const at = input.createdAt ?? new Date();
+  await stack.db.projectIntegrationJob.create({
+    data: {
+      projectId: f.projectId,
+      ownerId: f.ownerId,
+      codebaseId: input.codebaseId,
+      kind: 'STAGE_TASK',
+      generation: input.generation ?? 1,
+      taskId: input.taskId,
+      sessionId: input.sessionId,
+      serialKey: `${input.repoUrl}#${targetRef}`,
+      targetRef,
+      upstreamRef: 'refs/heads/main',
+      sourceRef: `refs/heads/orbit/work-${input.taskId}`,
+      state: input.state,
+      ...(input.state === 'LANDED'
+        ? {
+          phase: 'VERIFY',
+          sourceSha: input.sourceSha ?? sha40('a'),
+          landedSha: input.landedSha ?? sha40('b'),
+          testedTreeSha: sha40('c'),
+          landedTreeSha: sha40('c'),
+          finishedAt: at,
+        }
+        : {}),
+      createdAt: at,
+      idempotencyKey: `ij:v1:STAGE_TASK:${input.taskId}:${input.generation ?? 1}:${randomUUID()}`,
+    },
+  });
+}
+
+// (f) ----------------------------------------------------------------------------------------
+test('sealed PLATFORM projects make CRITERION_UNLANDED record-only when tasks are staged or staging, '
+  + 'keep delivery reviews, and deliver sealed copy when unstaged rework arrives',
+  { skip, timeout: 300_000 }, async (t) => {
+    const stack = await connect();
+    t.after(() => disconnect(stack));
+
+    await t.test('STAGE_TASK QUEUED (staging) is record-only', async () => {
+      const f = await fixture(stack, 'sealed-staging');
+      const line = await configureLandingFixture(stack, f, { sealed: true, deliveryMode: 'PLATFORM' });
+      const key = await state(stack, f, 'Sealed staging: task is actively staging');
+      const task = await fileWork(stack, f, key, 'sealed staging task');
+      const sessionId = await attempt(stack, f, task, 'sealed-staging-run', [IN_SCOPE]);
+      await settle(stack, task);
+      await createStageJob(stack, f, { ...line, taskId: task, sessionId, state: 'QUEUED' });
+
+      const [spent] = await stack.router.routeUnlandedCriteria([f.projectId]);
+      assert.equal(spent?.outcome, 'CONSUMED');
+      const wakes = await unlandedWakes(stack, f);
+      assert.deepEqual(wakes.map((wake) => wake.status), ['CONSUMED']);
+      assert.deepEqual(await turnsTo(stack, f), []);
+    });
+
+    await t.test('STAGE_TASK LANDED (holding ref) is record-only, and unstaged rework after send-back delivers sealed copy', async () => {
+      const f = await fixture(stack, 'sealed-staged');
+      const line = await configureLandingFixture(stack, f, { sealed: true, deliveryMode: 'PLATFORM' });
+      const key = await state(stack, f, 'Sealed staged: task already staged onto holding ref');
+      const task = await fileWork(stack, f, key, 'sealed staged task');
+      const sessionId = await attempt(stack, f, task, 'sealed-staged-run', [IN_SCOPE]);
+      await settle(stack, task);
+      await createStageJob(stack, f, {
+        ...line,
+        taskId: task,
+        sessionId,
+        state: 'LANDED',
+        createdAt: new Date(Date.now() - 60_000),
+      });
+
+      const [first] = await stack.router.routeUnlandedCriteria([f.projectId]);
+      assert.equal(first?.outcome, 'CONSUMED');
+      assert.deepEqual((await unlandedWakes(stack, f)).map((wake) => wake.status), ['CONSUMED']);
+      assert.deepEqual(await turnsTo(stack, f), []);
+
+      // Reopen and redeliver clean without a new STAGE_TASK: the pre-reopen job must not mask it.
+      await sendBack(stack, f, task);
+      await coordinatorReads(stack, f);
+      const again = await deliver(stack, f, task, key, 'sealed-staged-rework', [IN_SCOPE]);
+      assert.equal(again.spent?.outcome, 'DELIVERED');
+      const wakes = await derivedTwice(stack, f, key);
+      assert.deepEqual(wakes.map((wake) => wake.status), ['CONSUMED', 'DELIVERED']);
+      const handed = await wakeHandedOver(stack, f, wakes[1]!.idempotencyKey);
+      assert.equal(handed.length, 1);
+      assert.match(handed[0]!.content, /landing_submit_candidate/);
+      assert.doesNotMatch(handed[0]!.content, /project_merge_evidence|merge_receipt|manual merge/i);
+    });
+
+    await t.test('ON_INTEGRATION_LINE receipt on project branch is record-only', async () => {
+      const f = await fixture(stack, 'sealed-line');
+      const line = await configureLandingFixture(stack, f, { sealed: true, deliveryMode: 'PLATFORM' });
+      const key = await state(stack, f, 'Sealed line: task has staged receipt on project branch');
+      const task = await fileWork(stack, f, key, 'sealed line task');
+      const sessionId = await attempt(stack, f, task, 'sealed-line-run', [IN_SCOPE]);
+      await settle(stack, task);
+      await stack.db.sessionMergeReceipt.create({
+        data: {
+          ownerId: f.ownerId,
+          sessionId,
+          taskId: task,
+          projectId: f.projectId,
+          result: 'MERGED',
+          sourceBranch: 'orbit/sealed-line-run',
+          sourceSha: sha40('1'),
+          targetBranch: line.integrationRef.replace(/^refs\/heads\//, ''),
+          targetShaBefore: sha40('0'),
+          targetShaAfter: sha40('2'),
+          recordedBy: 'RUNNER',
+          idempotencyKey: `sealed-line:${task}`,
+        },
+      });
+
+      const [spent] = await stack.router.routeUnlandedCriteria([f.projectId]);
+      assert.equal(spent?.outcome, 'CONSUMED');
+      assert.deepEqual((await unlandedWakes(stack, f)).map((wake) => wake.status), ['CONSUMED']);
+      assert.deepEqual(await turnsTo(stack, f), []);
+    });
+
+    await t.test('staged task touching a stray file still records CONSUMED and delivers OUTSIDE_DECLARED_SCOPE review', async () => {
+      const f = await fixture(stack, 'sealed-stray');
+      const line = await configureLandingFixture(stack, f, { sealed: true, deliveryMode: 'PLATFORM' });
+      const key = await state(stack, f, 'Sealed stray: delivery review still runs when staged');
+      const task = await fileWork(stack, f, key, 'sealed stray task');
+      const sessionId = await attempt(stack, f, task, 'sealed-stray-run', [IN_SCOPE, STRAY]);
+      await settle(stack, task);
+      await createStageJob(stack, f, { ...line, taskId: task, sessionId, state: 'LANDED' });
+
+      const [spent] = await stack.router.routeUnlandedCriteria([f.projectId]);
+      assert.equal(spent?.outcome, 'CONSUMED');
+      assert.equal(spent?.review?.reason, 'OUTSIDE_DECLARED_SCOPE');
+      const reviews = await reviewsOf(stack, task);
+      assert.equal(reviews.length, 1);
+      assert.equal((await reviewHandedOver(stack, f, reviews[0]!.id)).length, 1);
+    });
+  });
+
+// (g) & (h) ----------------------------------------------------------------------------------
+test('sealed AGENT_PUSH and unsealed PLATFORM projects keep delivering CRITERION_UNLANDED',
+  { skip, timeout: 300_000 }, async (t) => {
+    const stack = await connect();
+    t.after(() => disconnect(stack));
+
+    await t.test('sealed AGENT_PUSH project is not suppressed and renders sealed copy', async () => {
+      const f = await fixture(stack, 'sealed-agent-push');
+      const line = await configureLandingFixture(stack, f, { sealed: true, deliveryMode: 'AGENT_PUSH' });
+      const key = await state(stack, f, 'Sealed AGENT_PUSH: not suppressed');
+      const task = await fileWork(stack, f, key, 'sealed agent push task');
+      const sessionId = await attempt(stack, f, task, 'sealed-agent-push-run', [IN_SCOPE]);
+      await settle(stack, task);
+      await createStageJob(stack, f, { ...line, taskId: task, sessionId, state: 'LANDED' });
+
+      const [spent] = await stack.router.routeUnlandedCriteria([f.projectId]);
+      assert.equal(spent?.outcome, 'DELIVERED');
+      const [wake] = await unlandedWakes(stack, f);
+      const handed = await wakeHandedOver(stack, f, wake!.idempotencyKey);
+      assert.equal(handed.length, 1);
+      assert.match(handed[0]!.content, /landing_submit_candidate/);
+      assert.doesNotMatch(handed[0]!.content, /project_merge_evidence|merge_receipt|manual merge/i);
+    });
+
+    await t.test('unsealed PLATFORM project is not suppressed and renders unsealed copy', async () => {
+      const f = await fixture(stack, 'unsealed-platform');
+      const line = await configureLandingFixture(stack, f, { sealed: false, deliveryMode: 'PLATFORM' });
+      const key = await state(stack, f, 'Unsealed PLATFORM: not suppressed');
+      const task = await fileWork(stack, f, key, 'unsealed platform task');
+      const sessionId = await attempt(stack, f, task, 'unsealed-platform-run', [IN_SCOPE]);
+      await settle(stack, task);
+      await createStageJob(stack, f, { ...line, taskId: task, sessionId, state: 'LANDED' });
+
+      const [spent] = await stack.router.routeUnlandedCriteria([f.projectId]);
+      assert.equal(spent?.outcome, 'DELIVERED');
+      const [wake] = await unlandedWakes(stack, f);
+      const handed = await wakeHandedOver(stack, f, wake!.idempotencyKey);
+      assert.equal(handed.length, 1);
+      assert.match(handed[0]!.content, /no merge receipt proves/);
+      assert.match(handed[0]!.content, /project_merge_evidence/);
+    });
+  });

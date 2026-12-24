@@ -43,6 +43,8 @@ export const MAX_STORED_SESSIONS = 50;
  * keeps the NEWEST events and moves the older-pagination boundary with them, so what's left is a
  * contiguous window ending at the tail — never a hole.
  */
+import type { TimelineMarker } from '@orbit/shared';
+import { trimTimelineMarkersForWindow } from './decisionReceipt';
 import { decodeId } from './idCodec';
 
 export const MAX_STORED_EVENTS = 1000;
@@ -60,6 +62,8 @@ export interface StoredEvent {
 /** One session's stored window — mirrors WorkspaceView's TranscriptCacheEntry. */
 export interface TranscriptSnapshot {
   events: StoredEvent[];
+  /** Server-projected timeline markers cached alongside the stored window. */
+  markers?: TimelineMarker[];
   /** seq of the earliest stored event (null = nothing stored). */
   oldestSeq: number | null;
   /** Older events exist before `oldestSeq` on the server. */
@@ -114,10 +118,23 @@ export function trimForStorage(
 ): TranscriptSnapshot {
   const sorted = [...snapshot.events].sort((a, b) => a.seq - b.seq);
   if (sorted.length <= limit) {
-    return { events: sorted, oldestSeq: snapshot.oldestSeq, hasMoreOlder: snapshot.hasMoreOlder };
+    return {
+      events: sorted,
+      ...(snapshot.markers !== undefined ? { markers: snapshot.markers } : {}),
+      oldestSeq: snapshot.oldestSeq,
+      hasMoreOlder: snapshot.hasMoreOlder,
+    };
   }
   const kept = sorted.slice(-limit);
-  return { events: kept, oldestSeq: kept[0].seq, hasMoreOlder: true };
+  const oldestSeq = kept[0].seq;
+  return {
+    events: kept,
+    ...(snapshot.markers !== undefined
+      ? { markers: trimTimelineMarkersForWindow(snapshot.markers, oldestSeq, true) }
+      : {}),
+    oldestSeq,
+    hasMoreOlder: true,
+  };
 }
 
 /**
@@ -294,7 +311,7 @@ export async function loadTranscript(id: string): Promise<TranscriptSnapshot | n
     // transaction goes inactive at the first microtask checkpoint, so awaiting the first one and
     // then touching `tx` again would throw TransactionInactiveError.
     const tx = db.transaction([EVENTS_STORE, SESSIONS_STORE], 'readonly');
-    const metaReq = request<{ oldestSeq: number | null; hasMoreOlder: boolean } | undefined>(
+    const metaReq = request<{ oldestSeq: number | null; hasMoreOlder: boolean; markers?: TimelineMarker[] } | undefined>(
       tx.objectStore(SESSIONS_STORE).get([userId, sessionId]),
     );
     const rowsReq = request<(StoredEvent & { userId: string; sessionId: string })[]>(
@@ -317,7 +334,12 @@ export async function loadTranscript(id: string): Promise<TranscriptSnapshot | n
     const range = rangeOf(events);
     if (range) written.set(sessionId, range);
     const edge = storedOlderEdge(meta, events);
-    return { events, oldestSeq: edge.oldestSeq, hasMoreOlder: edge.hasMoreOlder };
+    return {
+      events,
+      ...(Array.isArray(meta.markers) ? { markers: meta.markers } : {}),
+      oldestSeq: edge.oldestSeq,
+      hasMoreOlder: edge.hasMoreOlder,
+    };
   } catch {
     return null;
   }
@@ -399,6 +421,7 @@ async function flush(): Promise<void> {
         sessionId,
         oldestSeq: snapshot.oldestSeq,
         hasMoreOlder: snapshot.hasMoreOlder,
+        ...(snapshot.markers !== undefined ? { markers: snapshot.markers } : {}),
         lastOpenedAt: Date.now(),
       });
     }
