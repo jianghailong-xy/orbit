@@ -6592,9 +6592,6 @@ final class ConsoleModel {
     /// read is not OPEN either — and `ProjectCriteriaDocument.taskCount` is where a document that
     /// did not say the count is read as none.
     private(set) var projectTaskCount = 0
-    /// How long a problem waits on this project's coordinator before it reaches the owner, off the
-    /// same read — what the start card's list of what still comes to the owner says.
-    private(set) var projectEscalationSeconds = StartProject.defaultEscalationSeconds
     /// The coordinator's request the start card in this conversation is drawn for — kept while the
     /// card is on screen, so a request that stops standing leaves its card stale in place rather
     /// than blank (web's `delivered`), and let go of once the project is started.
@@ -7018,7 +7015,6 @@ final class ConsoleModel {
             projectStatus = document.status
             projectStarted = document.started
             projectTaskCount = document.taskCount
-            projectEscalationSeconds = document.exceptionEscalationSeconds ?? projectEscalationSeconds
             projectDone = document.doneSubject
             // A read asked for after a press here, and still not DONE: the project was reopened, so
             // the press's own record no longer makes the card a receipt (`ProjectDone.recorded`).
@@ -8337,7 +8333,6 @@ final class ConsoleModel {
         let asked = StartedHere(projectTitle: projectTitle, askedAt: row.waitingSince, request: request,
                                 criteria: projectCriteria.sorted { $0.ordinal < $1.ordinal },
                                 plan: StartProject.planView(graph: projectGraph, fallbackCount: projectTaskCount),
-                                escalationSeconds: projectEscalationSeconds,
                                 branches: startIntegration?.branches,
                                 lastMainBranch: startIntegration?.lastMainBranch,
                                 draft: draft, graph: projectGraph)
@@ -8622,61 +8617,6 @@ final class ConsoleModel {
     /// so it wasn't sent"), then Retry and Send as written.
     var answersRefusedUntranslated: [String: [SessionTranslation.FootPart]] = [:]
 
-    /// Ask the coordinator again (§4.7, mock 5): the item goes back to the conversation that
-    /// should have had it, with the project's clock for it restarted. Nothing is retried and
-    /// nothing ends here — what the coordinator does about it is the coordinator's.
-    ///
-    /// The receipt is handed back rather than kept: the card that made the press is the one that
-    /// shows what was sent and where it went, exactly as the question card does. A refusal leaves
-    /// the card standing and says which refusal it met.
-    func returnEscalatedItem(_ row: ProjectOpenItemRow) async -> OpenItemReturned? {
-        guard let projectID else { return nil }
-        do {
-            let receipt = try await api.returnOpenItemToCoordinator(projectID: projectID,
-                                                                    itemID: row.itemId)
-            // Before the read that drops the item: the settled-items fold names how it ended.
-            ownerItemReceipts[row.itemId] = ExceptionCards.returned
-            await refreshRulerQuestions(force: true)
-            return receipt
-        } catch {
-            statusMessage = "\(ExceptionCards.notReturned) — \(APIClient.failureReason(error))."
-            return nil
-        }
-    }
-
-    /// The project's coordinator status, for the owner exception card's coordinator row (board
-    /// owner-exception-who-fixes part 6) — the same read the project page's coordinator card makes.
-    /// Nil for a session that coordinates no project, and for a read that did not come back: the
-    /// card then reads the cause off the row alone (`ExceptionCards.readCoordinatorCause`).
-    func readCoordinatorStatus() async -> ProjectCoordinatorStatus? {
-        guard let projectID else { return nil }
-        return try? await api.projectCoordinatorStatus(projectID)
-    }
-
-    /// The two facts of the coordinator's workspace a LIVE status does not carry — whether it is
-    /// enabled, and the runner it is bound to — off the workspace itself.
-    func readCoordinatorWorkspace(_ workspaceID: String) async -> CoordinatorWorkspaceFacts? {
-        guard let agent = try? await api.agent(workspaceID) else { return nil }
-        return CoordinatorWorkspaceFacts(enabled: agent.enabled, runnerId: agent.runnerId)
-    }
-
-    /// Start a new coordinator from the owner exception card — the project page's replace, without
-    /// leaving the card (D1 = A): the item list is read again, and once the new coordinator can be
-    /// asked the card turns into the reachable one in place. A workspace named opens it there
-    /// (Change workspace…'s Start a new one there). Returns the refusal to say, nil when it was taken.
-    func replaceProjectCoordinator(inWorkspace workspaceID: String? = nil) async -> String? {
-        guard let projectID else { return nil }
-        do {
-            _ = try await api.replaceProjectCoordinator(projectID, workspaceID: workspaceID)
-            await refreshRulerQuestions(force: true)
-            return nil
-        } catch {
-            let refused = "No new coordinator was started — \(APIClient.failureReason(error))."
-            statusMessage = refused
-            return refused
-        }
-    }
-
     /// Start a new coordinator from an ended or failed coordinator's recovery strip, returning the new session id on success.
     func startReplacementCoordinator() async -> String? {
         guard let projectID else { return nil }
@@ -8711,7 +8651,7 @@ final class ConsoleModel {
         }
     }
 
-    /// Mark an exception as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
+    /// Mark a silent landing as handled by hand, with the reason the door requires (§4.7, mock 7 方案 B).
     /// The owner's ending for an item nobody has to act on any more — and the reason is the whole of
     /// what the record gains, because nothing on the line could verify the ending for itself.
     ///
@@ -9000,7 +8940,6 @@ final class ConsoleModel {
         let request: ProjectStartRequest
         let criteria: [ProjectCriteriaDocument.Item]
         let plan: StartPlanView
-        let escalationSeconds: Int
         let branches: ProjectBranchCandidates?
         let lastMainBranch: ProjectLastMainBranch?
         let draft: StartSettingsDraft

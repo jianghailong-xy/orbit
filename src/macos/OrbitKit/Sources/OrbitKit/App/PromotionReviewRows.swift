@@ -33,13 +33,13 @@ public enum PromotionReviewRows {
         public var value: String { runs.map(\.text).joined() }
     }
 
-    public static func rows(_ view: ProjectPromotionView, item: ProjectOpenItemRow? = nil,
+    public static func rows(_ view: ProjectPromotionView,
                             landings: [ProjectLandTask] = [], criteriaMet: (met: Int, total: Int)? = nil,
                             blockers: [ProjectBlocker] = [], now: Date = Date()) -> [Row] {
         switch PromotionCards.stage(view) {
         case .askingYou: return ready(view, criteriaMet: criteriaMet, blockers: blockers, now: now)
         case .merging: return merging(view, now: now)
-        case .blocked: return blocked(view, item: item, landings: landings, now: now)
+        case .blocked: return blocked(view, landings: landings)
         case .merged: return merged(view, now: now)
         case .none: return []
         }
@@ -109,8 +109,7 @@ public enum PromotionReviewRows {
 
     // MARK: D — it cannot merge yet
 
-    private static func blocked(_ view: ProjectPromotionView, item: ProjectOpenItemRow?,
-                                landings: [ProjectLandTask], now: Date) -> [Row] {
+    private static func blocked(_ view: ProjectPromotionView, landings: [ProjectLandTask]) -> [Row] {
         let source = PromotionCards.shortRef(view.sourceRef)
         let into = RunSettings.mainBranchName(view.upstreamRef)
         let failed = view.checks.filter { !$0.passed }
@@ -133,14 +132,7 @@ public enum PromotionReviewRows {
         if let inFront = PromotionCards.blockedByLine(view, landings: landings) {
             rows.append(Row(PromotionCards.blockedByLabel, [Run(inFront)]))
         }
-        var then = "checks re-run and this card comes back as “Merge \(source) into \(into)?”"
-        let left = item?.escalateAt.flatMap(RelativeTime.parse).map { $0.timeIntervalSince(now) }
-        if let left, left > 0 {
-            then += " · goes to you if untouched for \(RelativeTime.span(left))"
-        } else if item?.assignee == .coordinator {
-            then += " · goes to you when it runs out of time"
-        }
-        rows.append(Row("Then", [Run(then)]))
+        rows.append(Row("Then", [Run("checks re-run and this card comes back as “Merge \(source) into \(into)?”")]))
         return rows
     }
 

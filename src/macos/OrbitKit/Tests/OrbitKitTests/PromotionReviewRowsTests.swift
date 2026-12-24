@@ -64,12 +64,9 @@ final class PromotionReviewRowsTests: XCTestCase {
     }
 
     func testWhyItCannotMergeAndWhatComesNext() {
-        let item = ProjectOpenItemRow(itemId: "i", kind: .integrationConflict, title: "Conflict", waitingSince: ago(60),
-                                      assignee: .coordinator)
-        let rows = PromotionReviewRows.rows(view(.blocked, conflicts: ["a.ts", "b.ts"]), item: item, now: now)
+        let rows = PromotionReviewRows.rows(view(.blocked, conflicts: ["a.ts", "b.ts"]), now: now)
         XCTAssertEqual(value(rows, "Why"), "2 files conflict with main after syncing: a.ts, b.ts")
-        XCTAssertEqual(value(rows, "Then"), "checks re-run and this card comes back as “Merge project/launch into main?”"
-                           + " · goes to you when it runs out of time")
+        XCTAssertEqual(value(rows, "Then"), "checks re-run and this card comes back as “Merge project/launch into main?”")
         let failed = IntegrationCheckResult(name: "t", command: "npm test", exitCode: 1, durationMs: 84_000)
         XCTAssertEqual(value(PromotionReviewRows.rows(view(.blocked, checks: [failed]), now: now), "Why"),
                        "Checks failed on the combined tree · npm test · 1m 24s")
@@ -86,7 +83,7 @@ final class PromotionReviewRowsTests: XCTestCase {
                       "as a merge commit", "by fast-forward", " since the check — ", "re-checking the combined tree",
                       "The merge stopped on an error — no check failed", "Checks failed on the combined tree",
                       "The combined tree could not be built on ", "checks re-run and this card comes back as “Merge ",
-                      " · goes to you if untouched for ", " · goes to you when it runs out of time", "keeps going"] {
+                      "keeps going"] {
             XCTAssertTrue(web.contains(words), "web no longer says “\(words)”")
         }
     }

@@ -231,13 +231,8 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         let web = try flat(Self.words)
         assertSentence(web, StartProject.tasksYouConfirm(Self.count), [(n, "${count}")],
                        "the tasks the owner confirms, counted")
-        assertSentence(web, StartProject.problemsUnresolved(within: "WITHIN"), [("WITHIN", "${within}")],
-                       "what reaches the owner after the escalation window")
         XCTAssertTrue(web.contains("`${task.label} · ${task.title}`"),
                       "the web no longer names a task the owner confirms the way this end does")
-        XCTAssertTrue(web.contains("`${Math.max(1, Math.round(seconds / 60))} min`"))
-        XCTAssertTrue(web.contains("`${Math.round(seconds / 3600)} h`"))
-        XCTAssertEqual(StartProject.within(seconds: 7_200), "2 h")
     }
 
     /// The plan's own words: a level of several tasks, the names a list is joined with, and the rule

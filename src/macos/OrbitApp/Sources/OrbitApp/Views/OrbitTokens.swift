@@ -28,8 +28,6 @@ enum OrbitTokens {
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
         /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.
         static let bgHoverStrong = Color(light: OrbitTokens.hex(0xE3E6EB), dark: OrbitTokens.hex(0x424246))
-        /// The box one part of a card is set into (web `--fill-inset`).
-        static let fillInset = Color(light: .black.opacity(0.05), dark: .black.opacity(0.25))
         /// `--fill-muted`: a quiet pill's fill.
         static let fillMuted = Color(light: OrbitTokens.hex(0xF1F1F4), dark: OrbitTokens.hex(0x38383C))
         /// `--bg-sunken`: inline code's chip.
