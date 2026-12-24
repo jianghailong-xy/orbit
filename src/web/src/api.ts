@@ -26,13 +26,17 @@ import type {
   SubagentRoutingReport,
   SubagentRunUpdateResponse,
   SubagentRunView,
+  TimelineMarker,
+  TimelineMarkerPlacement,
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
   AccountSandboxPage,
   AccountSandboxView,
+  AdminPublicPreviewView,
   BackgroundJobStopResponse,
   SandboxEventView,
+  SandboxPreviewView,
   SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
@@ -429,10 +433,14 @@ export interface EventPageEvent {
 }
 
 /** A page of a session's persisted events, chronological (seq asc). `hasMore` = older
- *  events remain before this page. */
+ *  events remain before this page. `markers` carries server-projected timeline markers
+ *  for this page's time slice ("pointer-from-page, state-from-door"). */
 export interface EventPage {
   events: EventPageEvent[];
+  markers?: TimelineMarker[];
   hasMore: boolean;
+  before?: number | null;
+  after?: number | null;
 }
 
 /** Fetch a page of a session's history for tail-first lazy loading: `tail` gets the newest N
@@ -461,10 +469,18 @@ export interface TranscriptWindowPage extends EventPage {
   after: number | null;
 }
 
-/** The page around one record, and where the record resolved to: an event is itself, a turn the
- *  `user` event its message entered the transcript as, a tool call its `tool_use`. */
+/** The record or timeline target a page was read around, and where it resolved to in the transcript. */
+export interface TranscriptAroundAnchor {
+  kind: 'turn' | 'event' | 'tool_call' | 'marker' | 'timestamp';
+  id: string;
+  seq: number | null;
+  afterSeq?: TimelineMarkerPlacement;
+  at?: string;
+}
+
+/** The page around one record or timeline marker/timestamp, and where it resolved to. */
 export interface TranscriptAroundPage extends TranscriptWindowPage {
-  anchor: { kind: 'turn' | 'event' | 'tool_call'; id: string; seq: number };
+  anchor: TranscriptAroundAnchor;
 }
 
 /** The page of a session's history around one record — a turn, an event or a tool call, named by
@@ -542,6 +558,38 @@ export const stopSandbox = (id: string): Promise<SandboxView> =>
 /** Deletes a sandbox and its storage at once (§6). */
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Exposes a port on a sandbox, or changes its visibility (`owner` / `public`). */
+export const exposeSandbox = (
+  id: string,
+  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number },
+): Promise<{ preview: SandboxPreviewView }> =>
+  api<{ preview: SandboxPreviewView }>(`/sandboxes/${encodeURIComponent(id)}/expose`, { method: 'POST', body });
+
+/** Removes a preview route from a sandbox. */
+export const unexposeSandbox = (
+  id: string,
+  body: { port: number },
+): Promise<{ sandboxId: string; port: number; unexposed: true }> =>
+  api<{ sandboxId: string; port: number; unexposed: true }>(`/sandboxes/${encodeURIComponent(id)}/unexpose`, {
+    method: 'POST',
+    body,
+  });
+
+/** Mints a short-lived owner-interactive authorization URL (`https://<host>/.orbit/auth?code=...`) for a preview. */
+export const grantPreview = (host: string, rt = '/'): Promise<{ authorizationUrl: string }> =>
+  api<{ authorizationUrl: string }>('/previews/grant', { method: 'POST', body: { host, rt } });
+
+/** Lists active public preview routes across all accounts (Admin → Sandboxes). */
+export const listAdminPublicPreviews = (): Promise<{ previews: AdminPublicPreviewView[] }> =>
+  api<{ previews: AdminPublicPreviewView[] }>('/admin/sandboxes/previews');
+
+/** Revokes an active public preview route (Admin → Sandboxes). */
+export const revokeAdminPreview = (id: string): Promise<{ id: string; revoked: true }> =>
+  api<{ id: string; revoked: true }>(`/admin/sandboxes/previews/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: '{}',
+  });
 
 /** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
 export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
@@ -1510,8 +1558,11 @@ export const armAutoRetry = (sessionId: string, retryAt: Date) =>
 // SessionDetail.shareToken.
 
 export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI';
+export type ShareLinkKind = ShareRootKind | 'PREVIEW';
 /** Every kind of root this client draws — what it asks Settings → Shared links for by name. */
 export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI'];
+/** Every kind Settings → Shared links queries, including public sandbox previews. */
+export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW'];
 /** The layers a link can turn on or off; which of them a link has depends on its root. Overview is
  *  not one of them: it is always included. */
 export type ShareLayer = 'taskPages' | 'commentsAndFiles' | 'conversations' | 'toolOutput' | 'footnotes';
@@ -1522,7 +1573,7 @@ export type ShareLinkState = 'ACTIVE' | 'PAUSED' | 'ENDED';
 
 export interface ShareLink {
   id: string;
-  kind: ShareRootKind;
+  kind: ShareLinkKind;
   token: string;
   include: ShareInclude;
   expiresAt: string | null;
@@ -1534,7 +1585,8 @@ export interface ShareLink {
   state: ShareLinkState;
   stateReason: 'TURNED_OFF' | 'EXPIRED' | 'IN_TRASH' | null;
   /** The root, named and placed: a session root also says where it is filed and when it completed.
-   *  A wiki space has no status; its `slug` is the owner's address for it (`/wiki/<slug>`). */
+   *  A wiki space has no status; its `slug` is the owner's address for it (`/wiki/<slug>`).
+   *  A public preview carries its `port` and HTTPS `url`. */
   root: {
     id: string;
     title: string;
@@ -1542,6 +1594,8 @@ export interface ShareLink {
     lifecycleState?: string;
     completedAt?: string | null;
     slug?: string;
+    port?: number;
+    url?: string;
   };
 }
 
@@ -1603,7 +1657,7 @@ export const turnOffShareLink = (kind: ShareRootKind, id: string) =>
 /** Every link this account has made, ended ones included, newest first (Settings → Shared links) —
  *  of every kind this client draws. A server lists only the kinds a client names, so an app that
  *  predates a kind is never handed one it cannot decode. */
-export const listShareLinks = () => api<{ links: ShareLink[] }>(`/share-links?kind=${SHARE_ROOT_KINDS.join(',')}`);
+export const listShareLinks = () => api<{ links: ShareLink[] }>(`/share-links?kind=${SHARE_LIST_KINDS.join(',')}`);
 
 /** Turn off these links in one request; `count` is how many were still open. */
 export const turnOffShareLinks = (shareLinkIds: string[]) =>
@@ -1777,6 +1831,8 @@ export interface SharedSession {
   createdAt: string;
   /** The transcript's newest page, not all of it. */
   events: SharedEvent[];
+  /** Sanitized, read-only timeline marker summaries for this page (never commitTokens or owner controls). */
+  markers?: TimelineMarker[];
   /** Older events remain before `events` (getSharedEventPage). Absent from a server that still
    *  sends the whole transcript at once. */
   hasMore?: boolean;
@@ -2046,7 +2102,7 @@ export const getSharedWikiDoc = (token: string, slug: string): Promise<SharedWik
 export const getSharedEventPage = (
   token: string,
   opts: { before?: number; limit: number; sessionId?: string },
-): Promise<{ events: SharedEvent[]; hasMore: boolean }> => {
+): Promise<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }> => {
   const qs = new URLSearchParams();
   if (opts.before != null) qs.set('before', String(opts.before));
   qs.set('limit', String(opts.limit));
@@ -2112,7 +2168,7 @@ const guestPath = (id: string) => `/guest-sessions/${encodeURIComponent(id)}`;
 export const getGuestSession = (id: string, limit: number) =>
   api<GuestSession>(`${guestPath(id)}?limit=${limit}&maxPayload=${MAX_EVENT_PAYLOAD}`);
 export const getGuestEventPage = (id: string, opts: { before: number; limit: number }) =>
-  api<{ events: SharedEvent[]; hasMore: boolean }>(
+  api<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }>(
     `${guestPath(id)}/events?before=${opts.before}&limit=${opts.limit}&maxPayload=${MAX_EVENT_PAYLOAD}`,
   );
 export const getGuestEventsAfter = (id: string, opts: { after: number; limit: number }) =>

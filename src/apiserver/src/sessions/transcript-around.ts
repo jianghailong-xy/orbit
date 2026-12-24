@@ -1,4 +1,10 @@
 import { Prisma } from '@prisma/client';
+import {
+  type TimelineMarker,
+  type TimelineMarkerKind,
+  type TimelineMarkerPlacement,
+  parseTimelineMarkerId,
+} from '@orbit/shared';
 import { replayableEventSql } from '../common/system-noise';
 import { toolCallSeqSql } from '../common/run-event-tool-calls';
 import { truncatePayload } from './truncate-payload';
@@ -54,29 +60,65 @@ export function toPageEvent(row: PageRow, maxPayload: number | undefined): PageE
  */
 export interface TranscriptPage {
   events: PageEvent[];
+  markers: TimelineMarker[];
   hasMore: boolean;
   before: number | null;
   after: number | null;
 }
 
-/** The records a link can name inside a transcript: the three first-hand kinds a wiki source cites. */
-export type TranscriptRecordKind = 'turn' | 'event' | 'tool_call';
+/** The records a link can name inside a transcript: first-hand records plus server timeline markers/timestamps. */
+export type TranscriptRecordKind = 'turn' | 'event' | 'tool_call' | 'marker' | 'timestamp';
 
-/** The record a page was read around, and the seq it sits at in the transcript. */
+/** The record or timeline target a page was read around, and where it sits in the transcript. */
 export interface TranscriptAnchor {
   kind: TranscriptRecordKind;
   id: string;
-  seq: number;
+  seq: number | null;
+  afterSeq?: TimelineMarkerPlacement;
+  at?: string;
 }
 
 /**
  * What an engine's tool_use id is spelled with: on production (2026-12-01) `toolu_…`, `call_…`, `exec-<uuid>`,
- * `bgj_…`, and the same prefixed with a run id and `:`. Letters, digits, `_`, `-`, `.` and `:`. The `around=` query
- * hands such a value through untouched when it is not an id (`PublicIdPipe.orMatching`).
+ * `bgj_…`, and the same prefixed with a run id and `:`. Letters, digits, `_`, `-`, `.` and `:`.
  */
 export const TOOL_USE_ID_RE = /^[A-Za-z0-9_.:-]{1,200}$/;
 
+/**
+ * What `?around=` accepts when the value is not a public id / UUID:
+ * - tool_use ids (`toolu_...`, `call_...`, `exec-<uuid>`, `bgj_...`)
+ * - ISO 8601 timestamps (`2026-12-22T02:15:35.574Z`, `2026-12-22T02:15:35+08:00`)
+ * - TimelineMarker ids (`<kind>:<refId>`, including `@` for `<taskId>@<rev>` and `:` for `<scheduleId>:<rev>`).
+ */
+export const AROUND_VALUE_RE = /^[A-Za-z0-9_.:@+-]{1,200}$/;
+
+export const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type AroundTarget =
+  | { kind: 'uuid'; id: string }
+  | { kind: 'timestamp'; at: Date; raw: string }
+  | { kind: 'marker'; markerId: string; markerKind: TimelineMarkerKind; refId: string }
+  | { kind: 'tool_use'; toolUseId: string };
+
+/** Classify an `?around=` query value after `PublicIdPipe.orMatching(AROUND_VALUE_RE)`. */
+export function parseAroundTarget(value: string): AroundTarget {
+  if (UUID_RE.test(value)) {
+    return { kind: 'uuid', id: value };
+  }
+  if (ISO_TIMESTAMP_RE.test(value)) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      return { kind: 'timestamp', at: parsed, raw: value };
+    }
+  }
+  const marker = parseTimelineMarkerId(value);
+  if (marker) {
+    return { kind: 'marker', markerId: value, markerKind: marker.kind, refId: marker.refId };
+  }
+  return { kind: 'tool_use', toolUseId: value };
+}
 
 /**
  * What an `around=` value names, once the pipe has resolved it: a turn or an event by its id (a UUID), or a tool call
@@ -149,7 +191,7 @@ export function pageAround<T extends { seq: number }>(
   older: readonly T[],
   newer: readonly T[],
   take: number,
-): { events: T[]; before: number | null; after: number | null } {
+): { events: T[]; before: number | null; after: number | null; nextAfter: T | null } {
   let olderKept = Math.min(older.length, Math.floor(take / 2));
   const newerKept = Math.min(newer.length, take - olderKept);
   olderKept = Math.min(older.length, take - newerKept);
@@ -160,5 +202,6 @@ export function pageAround<T extends { seq: number }>(
     events,
     before: older.length > olderKept ? first : null,
     after: newer.length > newerKept ? last : null,
+    nextAfter: newer.length > newerKept ? (newer[newerKept] ?? null) : null,
   };
 }

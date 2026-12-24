@@ -351,6 +351,9 @@ func orbitCLIAllowedTools(executable string, allowOrchestration, allowBrowser, a
 			if cli.sandbox && !allowSandbox {
 				continue
 			}
+			if sandboxPreviewToolNames[cli.tool] && !previewToolsEnabledFromEnv() {
+				continue
+			}
 			// browser_request_sign_in is the Orbit Cloud runner's sessions' only (browser_tools.go).
 			if cli.tool == browserRequestSignInTool && !onOrbitCloudRunner() {
 				continue

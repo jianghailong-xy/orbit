@@ -17,7 +17,7 @@ import { answerRefusedUntranslated } from '../lib/translation';
 import { copyText } from '../lib/clipboard';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { rehypeReferenceGaps } from '../lib/markdownLinks';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
+import { placeTimelineMarker, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import {
   BROWSER_SIGN_IN_COPY,
   CHANGE_COPY,
@@ -93,7 +93,9 @@ type Ending =
   // CHANGE's Apply: the owner's door that writes the runner setting and settles the card.
   | { to: 'apply'; body: { maxConcurrent: number } }
   // GIT_IDENTITY's Save and continue: the owner's door that saves the identity to the repository and resumes the writes.
-  | { to: 'git-identity'; body: { name: string; email: string } };
+  | { to: 'git-identity'; body: { name: string; email: string } }
+  // PUBLIC_PREVIEW's Confirm: the only server door that grants public access.
+  | { to: 'confirm-public-preview'; body: Record<string, never> };
 
 /**
  * A request's agent-written words as the card draws them: translated while it is shown translated
@@ -131,6 +133,7 @@ const PRIMARY: Readonly<Record<AgentRequestKind, string>> = {
   BROWSER_SIGN_IN: BROWSER_SIGN_IN_COPY.openBrowser,
   CHANGE: CHANGE_COPY.primary,
   GIT_IDENTITY: GIT_IDENTITY_COPY.primary,
+  PUBLIC_PREVIEW: 'Make public',
 };
 
 /**
@@ -707,6 +710,10 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
       end.mutate({ to: 'git-identity', body: { name: gitName.trim(), email: gitEmail.trim() } });
       return;
     }
+    if (request.kind === 'PUBLIC_PREVIEW') {
+      end.mutate({ to: 'confirm-public-preview', body: {} });
+      return;
+    }
     const body = request.kind === 'DECISION'
       ? { ...(chosenOption !== null ? { option: chosenOption } : {}), ...(trimmed ? { text: trimmed } : {}) }
       : {};
@@ -986,6 +993,7 @@ function outcomeLine(request: OwnerRequest, runner: string): string {
   }
   if (request.kind === 'BROWSER_SIGN_IN') return BROWSER_SIGN_IN_COPY.signedIn(request.browserSite ?? '');
   if (request.kind === 'WIKI_CREATE') return request.answer?.name ? `Created the wiki ${request.answer.name}` : 'Wiki created';
+  if (request.kind === 'PUBLIC_PREVIEW') return 'Public preview approved';
   if (request.kind === 'GIT_IDENTITY') {
     return request.answer?.name && request.answer.email ? GIT_IDENTITY_COPY.saved(request.answer.name, request.answer.email) : 'Saved';
   }
@@ -1152,7 +1160,7 @@ function ConversationRequest({ request, onChat }: { request: OwnerRequest; onCha
  */
 export function useSessionOwnerRequestInserts(
   sessionId: string | null | undefined,
-  events: ReadonlyArray<{ seq: number; ts?: string }>,
+  placement: TimelinePlacementInput,
   onChat?: ChatAbout,
 ): TranscriptInsert[] {
   const open = useQuery({ ...ownerRequestsQuery('open'), enabled: Boolean(sessionId) });
@@ -1166,17 +1174,25 @@ export function useSessionOwnerRequestInserts(
     // Oldest first — the read is newest first — so two filed between the same two events read in the order they were asked.
     const asked = [...byId.values()].sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
     return asked.flatMap((request) => {
-      const anchor = decisionReceiptAnchor(events, request.createdAt);
+      const live = request.state === 'PENDING';
+      const anchor = placeTimelineMarker(
+        placement,
+        'owner_request',
+        request.id,
+        { at: request.createdAt, historical: false, live },
+      );
       return anchor === null
         ? []
         : [{
             anchor,
             moment: request.createdAt,
+            live,
             key: `owner-request:${request.id}`,
+            needsReader: live,
             element: <ConversationRequest request={request} onChat={onChat} />,
           }];
     });
-  }, [sessionId, events, open.data, all.data, onChat]);
+  }, [sessionId, placement, open.data, all.data, onChat]);
 }
 
 /** One of this session's requests still waiting on its card, for the pinned strip to point at. */
@@ -1185,6 +1201,7 @@ export interface OwnerRequestPointer {
   /** The card's own title. */
   title: string;
   ageSeconds: number | null;
+  createdAt?: string;
 }
 
 /**
@@ -1208,6 +1225,7 @@ export function useSessionOwnerRequestPointers(sessionId: string | null | undefi
         id: request.id,
         title: request.title,
         ageSeconds: Math.max(0, Math.floor((now - Date.parse(request.createdAt)) / 1000)),
+        createdAt: request.createdAt,
       }));
   }, [sessionId, open.data, snoozes]);
 }

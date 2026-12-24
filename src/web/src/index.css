@@ -6840,6 +6840,13 @@ button.toast--pill:focus-visible {
   left: -10px;
   right: -10px;
 }
+/* A folder row's target ends at the row's edges. Past them it took the clicks of the row below, and grew an open
+   folder's pinned layer by 8px, which Chrome could show as a black bar over the first session. */
+.session-folder-more::before {
+  top: -9px;
+  bottom: -9px;
+  right: -4px;
+}
 .session-kebab:hover {
   background: var(--bg-hover-strong);
   color: var(--text-1);
@@ -7238,6 +7245,14 @@ button.session-folder-toggle ~ .session-folder-end {
 .session-folder-row.menu-open .session-folder-toggle ~ .session-folder-end {
   display: flex;
 }
+/* Beside a needs-you count the ⋯ takes the count's place, as on a Workspace row, so nothing in the row shifts. */
+button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
+  position: absolute;
+  right: 8px;
+}
+.session-folder-row.menu-open button.session-folder-toggle ~ .session-folder-needs {
+  visibility: hidden;
+}
 .session-folder-chev {
   color: var(--text-4);
   font-size: 10px;
@@ -7266,6 +7281,9 @@ button.session-folder-toggle ~ .session-folder-end {
   }
   .session-folder-row:hover .session-folder-toggle ~ .session-folder-end {
     display: flex;
+  }
+  .session-folder-row:hover button.session-folder-toggle ~ .session-folder-needs {
+    visibility: hidden;
   }
   .session-folder-row:hover .session-folder-chev {
     display: none;
@@ -9899,6 +9917,70 @@ button.composer-usage:focus-visible {
 .chat-mode-line.is-gap,
 .chat-mode-line.is-gap b {
   color: var(--warning);
+}
+/* Sanitized read-only timeline marker summaries on public share pages, guest views, and HTML exports. */
+.timeline-marker-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.timeline-marker-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.timeline-marker-summary.is-positive .timeline-marker-kind {
+  color: var(--success, var(--text-2));
+}
+.timeline-marker-summary.is-warning .timeline-marker-kind {
+  color: var(--warning);
+}
+.timeline-marker-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  flex: 1;
+}
+.timeline-marker-title {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.timeline-marker-outcome {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  color: var(--text-2);
+}
+.timeline-marker-summary.is-warning .timeline-marker-outcome {
+  color: var(--warning);
+}
+.timeline-marker-detail {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.timeline-marker-time {
+  margin-left: auto;
+  padding-left: 8px;
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
 }
 /* What is above the loaded window: a page in flight, or the way back to the first message. Sticky
    inside the scroller — it has to stay reachable wherever the reader is, and the top of the content
@@ -33575,6 +33657,7 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-no-merge { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
 .project-done-land-action {
   margin-top: 8px;
   width: 100%;
@@ -35173,6 +35256,69 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-purged .bg-shell-head:hover {
   background: transparent;
+}
+
+.sandbox-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 10px;
+}
+.sandbox-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--fill-subtle);
+  font-size: 12px;
+}
+.sandbox-preview-port {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.sandbox-preview-chip.is-public {
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.sandbox-preview-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.admin-previews-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-previews-table th,
+.admin-previews-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.admin-previews-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.admin-previews-table tr:last-child td {
+  border-bottom: none;
 }
 
 /* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider

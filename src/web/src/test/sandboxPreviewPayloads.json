@@ -1,0 +1,287 @@
+{
+  "sessionId": "35JwsSsAkRbvqWfVHeIvG",
+  "me": {
+    "id": "4O3USa0Yr4qH9SQXvKIT0y",
+    "email": "owner-0a561887@preview-wire.invalid",
+    "name": "Owner",
+    "createdAt": "2026-12-24T00:09:49.968Z",
+    "preferences": {},
+    "role": "MEMBER",
+    "avatarUpdatedAt": null,
+    "signInMethods": {
+      "password": true,
+      "google": null
+    },
+    "translationAvailable": false,
+    "translationUnavailableUntil": null,
+    "promptOptimizerAvailable": false,
+    "sandboxesAvailable": true,
+    "previewsAvailable": true,
+    "changedBy": {},
+    "changedByGuide": {},
+    "publicId": "4O3USa0Yr4qH9SQXvKIT0y"
+  },
+  "meOff": {
+    "id": "4O3USa0Yr4qH9SQXvKIT0y",
+    "email": "owner-0a561887@preview-wire.invalid",
+    "name": "Owner",
+    "createdAt": "2026-12-24T00:09:49.968Z",
+    "preferences": {
+      "previewsEnabled": false
+    },
+    "role": "MEMBER",
+    "avatarUpdatedAt": null,
+    "signInMethods": {
+      "password": true,
+      "google": null
+    },
+    "translationAvailable": false,
+    "translationUnavailableUntil": null,
+    "promptOptimizerAvailable": false,
+    "sandboxesAvailable": true,
+    "previewsAvailable": true,
+    "changedBy": {},
+    "changedByGuide": {},
+    "publicId": "4O3USa0Yr4qH9SQXvKIT0y"
+  },
+  "meOn": {
+    "id": "4O3USa0Yr4qH9SQXvKIT0y",
+    "email": "owner-0a561887@preview-wire.invalid",
+    "name": "Owner",
+    "createdAt": "2026-12-24T00:09:49.968Z",
+    "preferences": {
+      "previewsEnabled": true
+    },
+    "role": "MEMBER",
+    "avatarUpdatedAt": null,
+    "signInMethods": {
+      "password": true,
+      "google": null
+    },
+    "translationAvailable": false,
+    "translationUnavailableUntil": null,
+    "promptOptimizerAvailable": false,
+    "sandboxesAvailable": true,
+    "previewsAvailable": true,
+    "changedBy": {},
+    "changedByGuide": {},
+    "publicId": "4O3USa0Yr4qH9SQXvKIT0y"
+  },
+  "adminSettings": {
+    "largestCpu": 16,
+    "memoryGiBPerCore": 4,
+    "diskGiBPerCore": 10,
+    "publicPreviews": true
+  },
+  "exposeOwner": {
+    "preview": {
+      "id": "35JwsY4FGyCBLmaWuUlgT",
+      "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+      "url": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+      "port": 3000,
+      "visibility": "owner",
+      "state": "LIVE",
+      "publicUntil": null,
+      "pendingPublicApproval": false,
+      "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
+      "publicId": "35JwsY4FGyCBLmaWuUlgT"
+    }
+  },
+  "exposePublic": {
+    "preview": {
+      "id": "35JwsY97W1EJSI6RV4sXt",
+      "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+      "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+      "port": 8080,
+      "visibility": "public",
+      "state": "LIVE",
+      "publicUntil": "2026-12-25T00:09:53.431Z",
+      "pendingPublicApproval": false,
+      "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
+      "publicId": "35JwsY97W1EJSI6RV4sXt"
+    }
+  },
+  "sessionList": [
+    {
+      "id": "6ndCa96y90VRnOZ2STtW0a",
+      "kind": "LINUX",
+      "profile": null,
+      "state": "RUNNING",
+      "purpose": "Preview web app",
+      "imageRef": "registry.invalid/orbit-sandbox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "cpuMillis": 1000,
+      "memoryMiB": 4096,
+      "diskGiB": 10,
+      "runsForSessionId": "35JwsSsAkRbvqWfVHeIvG",
+      "createdBySessionId": "35JwsSsAkRbvqWfVHeIvG",
+      "ttlMinutes": 60,
+      "stopsAt": "2026-12-24T01:09:53.330Z",
+      "stopReason": null,
+      "purgeAt": null,
+      "diskUsedBytes": null,
+      "failure": null,
+      "seedFailure": null,
+      "createdAt": "2026-12-24T00:09:53.290Z",
+      "queuePosition": null,
+      "queuedAt": null,
+      "runStartedAt": "2026-12-24T00:09:53.330Z",
+      "stoppedAt": null,
+      "requestedAt": "2026-12-24T00:09:53.290Z",
+      "previews": [
+        {
+          "id": "35JwsY4FGyCBLmaWuUlgT",
+          "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+          "url": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+          "port": 3000,
+          "visibility": "owner",
+          "state": "LIVE",
+          "publicUntil": null,
+          "pendingPublicApproval": false,
+          "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
+          "publicId": "35JwsY4FGyCBLmaWuUlgT"
+        },
+        {
+          "id": "35JwsY97W1EJSI6RV4sXt",
+          "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+          "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+          "port": 8080,
+          "visibility": "public",
+          "state": "LIVE",
+          "publicUntil": "2026-12-25T00:09:53.431Z",
+          "pendingPublicApproval": false,
+          "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
+          "publicId": "35JwsY97W1EJSI6RV4sXt"
+        }
+      ],
+      "createdBySessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
+      "runsForSessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
+      "publicId": "6ndCa96y90VRnOZ2STtW0a"
+    }
+  ],
+  "accountPage": {
+    "items": [
+      {
+        "id": "6ndCa96y90VRnOZ2STtW0a",
+        "kind": "LINUX",
+        "profile": null,
+        "state": "RUNNING",
+        "purpose": "Preview web app",
+        "imageRef": "registry.invalid/orbit-sandbox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cpuMillis": 1000,
+        "memoryMiB": 4096,
+        "diskGiB": 10,
+        "runsForSessionId": "35JwsSsAkRbvqWfVHeIvG",
+        "createdBySessionId": "35JwsSsAkRbvqWfVHeIvG",
+        "ttlMinutes": 60,
+        "stopsAt": "2026-12-24T01:09:53.330Z",
+        "stopReason": null,
+        "purgeAt": null,
+        "diskUsedBytes": null,
+        "failure": null,
+        "seedFailure": null,
+        "createdAt": "2026-12-24T00:09:53.290Z",
+        "queuePosition": null,
+        "queuedAt": null,
+        "runStartedAt": "2026-12-24T00:09:53.330Z",
+        "stoppedAt": null,
+        "requestedAt": "2026-12-24T00:09:53.290Z",
+        "previews": [
+          {
+            "id": "35JwsY4FGyCBLmaWuUlgT",
+            "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+            "url": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+            "port": 3000,
+            "visibility": "owner",
+            "state": "LIVE",
+            "publicUntil": null,
+            "pendingPublicApproval": false,
+            "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
+            "publicId": "35JwsY4FGyCBLmaWuUlgT"
+          },
+          {
+            "id": "35JwsY97W1EJSI6RV4sXt",
+            "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+            "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+            "port": 8080,
+            "visibility": "public",
+            "state": "LIVE",
+            "publicUntil": "2026-12-25T00:09:53.431Z",
+            "pendingPublicApproval": false,
+            "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
+            "publicId": "35JwsY97W1EJSI6RV4sXt"
+          }
+        ],
+        "runsForSessionTitle": "Run the preview app",
+        "purgeReason": null,
+        "purgedAt": null,
+        "coreHours": 0,
+        "createdBySessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
+        "runsForSessionPublicId": "35JwsSsAkRbvqWfVHeIvG",
+        "publicId": "6ndCa96y90VRnOZ2STtW0a"
+      }
+    ],
+    "nextCursor": null,
+    "total": 1
+  },
+  "grant": {
+    "authorizationUrl": "https://p-3000-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid/.orbit/auth?code=p_NnqiLBaubqJeMnlma9OcxgJ2CYjgMWsCk-QfyhVzY&state=eyJ2IjoxLCJob3N0IjoicC0zMDAwLWRmNzE5OGRkOGYzMDQ1ZjFhMmMxZGI3ZmFkOTRkMzNjLnByZXZpZXcuaW52YWxpZCIsInJ0IjoiLyIsIm5vbmNlIjoicmdFbzR6eXhZWmZQMmUzOHc4bUJ2UFRDRjJrblQ1amJVR1JMWXNXQ2VSVSIsIm5vbmNlSGFzaCI6IjQyNWY1MGQ3MDViZjQzMTI2NjJhZTVhOTAwZGQ5ODRmYTk1YzRlZmNmZmM5ZTJkYTQ2ZGE0YWVmYWVlMjcyMjgiLCJleHAiOjE3OTgwNzEyOTN9.-u4Tp5uXOWLrT1Qqczcp_GrS8WtnXxvDc0n4JMpjqRw"
+  },
+  "shareLinksDefault": {
+    "links": []
+  },
+  "shareLinksWithPreview": {
+    "links": [
+      {
+        "id": "35JwsY97W1EJSI6RV4sXt",
+        "kind": "PREVIEW",
+        "token": "p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+        "include": {},
+        "expiresAt": "2026-12-25T00:09:53.431Z",
+        "revokedAt": null,
+        "viewCount": 0,
+        "lastViewedAt": null,
+        "createdAt": "2026-12-24T00:09:53.435Z",
+        "updatedAt": "2026-12-24T00:09:53.435Z",
+        "state": "ACTIVE",
+        "stateReason": null,
+        "root": {
+          "id": "6ndCa96y90VRnOZ2STtW0a",
+          "title": "Preview web app",
+          "port": 8080,
+          "url": "https://p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+          "publicId": "6ndCa96y90VRnOZ2STtW0a"
+        },
+        "publicId": "35JwsY97W1EJSI6RV4sXt"
+      }
+    ]
+  },
+  "adminPreviews": {
+    "previews": [
+      {
+        "id": "35JwsY97W1EJSI6RV4sXt",
+        "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+        "host": "p-8080-df7198dd8f3045f1a2c1db7fad94d33c.preview.invalid",
+        "port": 8080,
+        "publicUntil": "2026-12-25T00:09:53.431Z",
+        "userId": "4O3USa0Yr4qH9SQXvKIT0y",
+        "ownerEmail": "owner-0a561887@preview-wire.invalid",
+        "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a",
+        "publicId": "35JwsY97W1EJSI6RV4sXt",
+        "userPublicId": "4O3USa0Yr4qH9SQXvKIT0y"
+      }
+    ]
+  },
+  "revokeReply": {
+    "id": "35JwsY97W1EJSI6RV4sXt",
+    "revoked": true,
+    "publicId": "35JwsY97W1EJSI6RV4sXt"
+  },
+  "unexposeReply": {
+    "sandboxId": "6ndCa96y90VRnOZ2STtW0a",
+    "port": 3000,
+    "unexposed": true,
+    "sandboxPublicId": "6ndCa96y90VRnOZ2STtW0a"
+  }
+}

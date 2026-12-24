@@ -398,10 +398,14 @@ model User {
   managedRunner    ManagedRunner?
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
+  /// Single-use preview auth codes granted to it (migration 2379; docs/cloud-services-design.md §3.1).
+  managedSandboxRouteAuthCodes ManagedSandboxRouteAuthCode[]
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
 
+  /// The account's own DingTalk app, when it connected one (migration 2412).
+  dingtalkApp      DingTalkApp?
   /// The account's own Feishu (Lark) app, when it connected one (migration 0489).
   feishuApp        FeishuApp?
   /// The GitHub account connected through the deployment's App, and connections in flight (migration 0820).
@@ -1722,6 +1726,8 @@ model Workspace {
   feishuAppOpenAccess FeishuApp[] @relation("FeishuAppOpenWorkspace")
   /// Feishu groups whose sessions open here (migration 0496).
   feishuChatRoutes FeishuChatRoute[]
+  /// The DingTalk app whose direct-message sessions open here, when its owner chose this one (migration 2440).
+  dingtalkAppDefaults DingTalkApp[]
   /// Compute machines attached to this workspace, ordered by `position` (migration 2276,
   /// docs/workspace-machines-design.md §3.1).
   machines WorkspaceMachine[]
@@ -2458,7 +2464,7 @@ model Session {
   phase                String?
   /// Who opened this conversation (migration 0670, docs/workspace-default-model-design.md §2.2):
   /// PERSON, or the Orbit door that opened it on its own — COORDINATOR, COORDINATOR_JUDGMENT,
-  /// TASK_LIST_CONSOLE, WIKI_CHAT, DRIVE_CHAT, FEISHU, SERVICE_TOKEN, MENTION_REPLY, or ORBIT for a row 0670 knew
+  /// TASK_LIST_CONSOLE, WIKI_CHAT, DRIVE_CHAT, FEISHU, DINGTALK, SERVICE_TOKEN, MENTION_REPLY, or ORBIT for a row 0670 knew
   /// was Orbit's but not through which door. Held to that set by `session_opened_by_check`. Written by
   /// the creating door, never from a title; the workspace default (workspace-provider.ts) counts only
   /// PERSON, through the partial index `session_workspace_person_opened_idx` (SQL only).
@@ -3047,6 +3053,8 @@ model Session {
   runningManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxRunsFor")
   managedSandboxExecs      ManagedSandboxExec[]
   managedSandboxEvents     ManagedSandboxEvent[]
+  /// Preview routes this session created (migration 2379; docs/cloud-services-design.md §4.1).
+  createdManagedSandboxRoutes ManagedSandboxRoute[] @relation("ManagedSandboxRouteCreatedBy")
   // The auto-retry sweeper's only query: armed retries that have come due.
   @@index([retryAt])
   // What a folder delete's ON DELETE SET NULL looks its sessions up by.
@@ -3363,7 +3371,7 @@ model Approval {
   startAfterCreate Boolean @default(false) @map("start_after_create")
   // User who decided it (no FK; cf. Activity.actorId).
   decidedById  String?   @map("decided_by_id") @db.Uuid
-  /// The credential the decider used (0500, 0505, 0661): `LOGIN` | `PAT` | `IMPERSONATION` | `FEISHU` | `COORDINATOR` | `TERMINAL` — a click on a Feishu card
+  /// The credential the decider used (0500, 0505, 0661): `LOGIN` | `PAT` | `IMPERSONATION` | `FEISHU` | `DINGTALK` (2441) | `COORDINATOR` | `TERMINAL` — a click on a Feishu card
   /// (docs/feishu-bot-design.md §7.2). NULL on a row nobody decided and on every row decided before 0500.
   decidedCredentialKind String? @map("decided_credential_kind")
   /// The clicker's open_id and the card's message_id when `decidedCredentialKind` is `FEISHU`, and only then
@@ -4458,7 +4466,7 @@ model Activity {
   type           String
   payload        Json?
   /// The door the write came in through (docs/personal-access-token-design.md §6.4): `LOGIN` |
-  /// `PAT` | `FEISHU` (the account's Feishu bot, docs/feishu-bot-design.md §7.2, 0499) | `GUEST` (0560) | `TERMINAL`
+  /// `PAT` | `FEISHU` (the account's Feishu bot, docs/feishu-bot-design.md §7.2, 0499) | `DINGTALK` (2441) | `GUEST` (0560) | `TERMINAL`
   /// (an approval answered from `orbit` in a terminal, 0663). NULL on a row no user credential wrote.
   credentialKind String?  @map("credential_kind")
   /// The personal access token's id when `credentialKind` is `PAT`, and only then
@@ -9362,7 +9370,9 @@ model OwnerRequest {
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
   /// GUIDE_RESEND (migration 2330): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
-  /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
+  /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card.
+  /// PUBLIC_PREVIEW (migration 2381): `{ routeId, host, publicMinutes }`, written by the server;
+  /// `owner_request_public_preview_pending_key` holds a route to one PENDING card. NULL for every other kind.
   payload             Json?
   /// BROWSER_SIGN_IN (migration 1393): the site the agent asked the owner to sign in to, and the Orbit Cloud runner
   /// whose browser they sign in on. Nothing else of the browser is stored. History, no FK.
@@ -10956,6 +10966,205 @@ model WikiRepoFile {
   @@map("wiki_repo_file")
 }
 
+/// An account's own DingTalk internal app (docs/design/dingtalk-bot.md §3.3, migration 2412): at most one per account, and a
+/// Client ID reaches at most one account of this deployment, because DingTalk serves one Stream service per Client ID.
+/// Written by dingtalk/dingtalk-app.service.ts, and only after DingTalk traded these credentials for an access token.
+/// The Client Secret is kept encrypted (providers/provider-crypto.ts), and no response carries it in either form. Another
+/// Client ID is another app, so it replaces the row, and the owner's identity and the status go with the old one.
+model DingTalkApp {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  ownerId         String    @unique(map: "dingtalk_app_owner_id_key") @map("owner_id") @db.Uuid
+  owner           User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "dingtalk_app_owner_id_fkey")
+  clientId        String    @unique(map: "dingtalk_app_client_id_key") @map("client_id")
+  /// AES-256-GCM ciphertext of the Client Secret ("iv:tag:ct", each base64).
+  clientSecretEnc String    @map("client_secret_enc")
+  /// The bot's robotCode, learned from the messages it receives; until the first one, the Client ID stands in for it.
+  robotCode       String?   @map("robot_code")
+  /// The app's own switch: off, Orbit neither connects it nor sends through it.
+  enabled         Boolean   @default(true)
+  /// The owner's userId in the app's organization (senderStaffId), once they bound it (§4).
+  ownerStaffId    String?   @map("owner_staff_id")
+  /// The organization they were bound in (senderCorpId).
+  ownerCorpId     String?   @map("owner_corp_id")
+  ownerName       String?   @map("owner_name")
+  /// Where a direct message starts a session; null is the account's only workspace, when it has one.
+  defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
+  defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
+  lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)
+  lastMessageAt   DateTime? @map("last_message_at") @db.Timestamptz(3)
+  /// DingTalk's error code and message, never a credential.
+  lastError       String?   @map("last_error")
+  /// When DingTalk last said the organization is over its monthly quota (§6); null once a call or a message shows it is not.
+  quotaExceededAt DateTime? @map("quota_exceeded_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  link            DingTalkLink?
+  inboundEvents   DingTalkInboundEvent[]
+  connectCode     DingTalkConnectCode?
+  threads         DingTalkThread[]
+  messages        DingTalkMessage[]
+  outbox          DingTalkOutbox[]
+
+  @@map("dingtalk_app")
+}
+
+/// The one live connect code of an app (docs/design/dingtalk-bot.md §4, migration 2440), written by
+/// dingtalk/dingtalk-owner.service.ts. Only the code's SHA-256 is kept; the row goes when the code is used.
+model DingTalkConnectCode {
+  appId     String      @id(map: "dingtalk_connect_code_pkey") @map("app_id") @db.Uuid
+  app       DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_connect_code_app_id_fkey")
+  codeHash  String      @map("code_hash")
+  expiresAt DateTime    @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("dingtalk_connect_code")
+}
+
+/// A session that belongs to a direct chat (docs/design/dingtalk-bot.md §5, migration 2440), written by
+/// dingtalk/dingtalk-direct.service.ts. The chat's current session is the one with the latest `lastSpokenAt`.
+model DingTalkThread {
+  appId          String      @map("app_id") @db.Uuid
+  app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_thread_app_id_fkey")
+  /// The chat, as its messages name it.
+  conversationId String      @map("conversation_id")
+  /// No foreign key, as FeishuThread.sessionId has none: every reader scopes it by the app's owner.
+  sessionId      String      @map("session_id") @db.Uuid
+  /// The person in the chat (senderStaffId): where a reply is sent.
+  staffId        String      @map("staff_id")
+  /// When the owner last spoke to the session here, by the message's createAt; null until its opening is applied.
+  lastSpokenAt   DateTime?   @map("last_spoken_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([appId, conversationId, sessionId], map: "dingtalk_thread_pkey")
+  @@index([sessionId], map: "dingtalk_thread_session_id_idx")
+  @@map("dingtalk_thread")
+}
+
+/// A session's message in a chat (docs/design/dingtalk-bot.md §5, migration 2440), written by dingtalk/dingtalk-outbox.ts
+/// before the send. Kept as long as the app: a quoted reply names one by `messageKey`.
+model DingTalkMessage {
+  /// The dingtalk_outbox row it was sent from.
+  id             String      @id(map: "dingtalk_message_pkey") @db.Uuid
+  appId          String      @map("app_id") @db.Uuid
+  app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_message_app_id_fkey")
+  conversationId String      @map("conversation_id")
+  sessionId      String      @map("session_id") @db.Uuid
+  /// The processQueryKey the send answered; null while there is none, and for good when no answer came.
+  messageKey     String?     @map("message_key")
+  /// When the send was answered, or given up on without an answer; null while it is under way.
+  postedAt       DateTime?   @map("posted_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([appId, messageKey], map: "dingtalk_message_app_id_message_key_key")
+  @@index([appId, conversationId, postedAt], map: "dingtalk_message_app_id_conversation_id_posted_at_idx")
+  @@map("dingtalk_message")
+}
+
+/// A session's reply on its way to DingTalk (docs/design/dingtalk-bot.md §6, migration 2440): one row per finished turn of a
+/// session with a dingtalk_thread. turn-complete writes it after its own transaction committed
+/// (dingtalk/dingtalk-outbox-register.ts); a worker on any replica sends it (dingtalk/dingtalk-outbox.ts). `status` is
+/// PENDING | FAILED | SENDING | SENT | UNKNOWN | GAVE_UP (a CHECK); `dingtalk_outbox_due_idx` is partial and cannot be
+/// spelled here. Settled rows go after 7 days.
+model DingTalkOutbox {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  appId          String      @map("app_id") @db.Uuid
+  app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_outbox_app_id_fkey")
+  sessionId      String      @map("session_id") @db.Uuid
+  turnId         String      @unique(map: "dingtalk_outbox_turn_id_key") @map("turn_id") @db.Uuid
+  conversationId String      @map("conversation_id")
+  staffId        String      @map("staff_id")
+  /// The turn's last assistant text.
+  text           String
+  status         String      @default("PENDING")
+  attempts       Int         @default(0)
+  /// When it is next due: now, a claim's lease, or the backoff after a refusal.
+  dueAt          DateTime    @default(now()) @map("due_at") @db.Timestamptz(3)
+  /// Why the last attempt did not deliver it, never a credential or the text.
+  lastError      String?     @map("last_error")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([sessionId, createdAt], map: "dingtalk_outbox_session_id_created_at_idx")
+  @@index([appId, updatedAt], map: "dingtalk_outbox_app_id_updated_at_idx")
+  @@map("dingtalk_outbox")
+}
+
+/// An app's one Stream connection (docs/design/dingtalk-bot.md §3.2, migration 2412), written by the control-plane leader that
+/// holds it (dingtalk/dingtalk-link.service.ts). A row whose heartbeat stopped counts as not connected.
+model DingTalkLink {
+  appId         String      @id(map: "dingtalk_link_pkey") @map("app_id") @db.Uuid
+  app           DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_link_app_id_fkey")
+  /// ControlPlaneLeader.processId of the apiserver holding it.
+  holderId      String      @map("holder_id")
+  /// `CONNECTING` | `CONNECTED` | `RETRYING` (waiting for `nextAttemptAt`).
+  state         String
+  /// Failures in a row.
+  failures      Int         @default(0)
+  nextAttemptAt DateTime?   @map("next_attempt_at") @db.Timestamptz(3)
+  heartbeatAt   DateTime    @default(now()) @map("heartbeat_at") @db.Timestamptz(3)
+
+  @@map("dingtalk_link")
+}
+
+/// A message an app's connection delivered (docs/design/dingtalk-bot.md §3.3, migration 2412): written before it is
+/// acknowledged, once per (app, data.msgId), then processed by a worker on any replica (dingtalk/dingtalk-inbox.service.ts).
+/// Rows go 7 days after they were processed or given up on.
+model DingTalkInboundEvent {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  appId       String      @map("app_id") @db.Uuid
+  app         DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_inbound_event_app_id_fkey")
+  /// `data.msgId`, the same on a redelivery; the frame's `headers.messageId` is not.
+  msgId       String      @map("msg_id")
+  /// The frame's `data`, parsed, as DingTalk sent it.
+  payload     Json        @db.JsonB
+  receivedAt  DateTime    @default(now()) @map("received_at") @db.Timestamptz(3)
+  receivedBy  String      @map("received_by")
+  processedAt DateTime?   @map("processed_at") @db.Timestamptz(3)
+  processedBy String?     @map("processed_by")
+  /// Claims so far, the one in flight included.
+  attempts    Int         @default(0)
+  /// Until when the claim in flight holds it; a retry waits for it too.
+  leaseUntil  DateTime?   @map("lease_until") @db.Timestamptz(3)
+  /// Why the last attempt failed.
+  error       String?
+  /// What the router decided (migration 2440), written before it is carried out, so a message routed again does the same:
+  /// `START` | `CURRENT` | `QUOTED` a session's turn, `ANSWER` a line in the chat, `NONE`. A CHECK holds the set.
+  decision    String?
+  /// The session START, CURRENT and QUOTED are about.
+  sessionId   String?     @map("session_id") @db.Uuid
+  /// The line said back in the chat, when there is one.
+  answer      String?
+  /// How far `answer` got: null not tried, `SENDING` the request may be out, `SENT`, `UNKNOWN` no answer came, `FAILED`.
+  answerState String?     @map("answer_state")
+
+  @@unique([appId, msgId], map: "dingtalk_inbound_event_app_id_msg_id_key")
+  @@map("dingtalk_inbound_event")
+}
+
+/// The administrators' switch "Allow accounts to connect DingTalk bots" (migration 2412): at most one row, id 1. No row is
+/// the same as a row that does not allow it. `dingtalk_deployment_setting_one_row_chk` lives only in the migration.
+model DingTalkDeploymentSetting {
+  id          Int      @id @default(1) @db.SmallInt
+  allowed     Boolean
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The administrator who switched it. An id rather than a relation, so deleting them writes nothing here.
+  updatedById String?  @map("updated_by_id") @db.Uuid
+
+  @@map("dingtalk_deployment_setting")
+}
+
+/// Calls to DingTalk in the current second (docs/design/dingtalk-bot.md §6, migration 2412), counted across every apiserver:
+/// `*` for the deployment, and one row per Client ID. On `*`, `blockedUntil` is the breaker: until then DingTalk refuses
+/// this server's address and nothing calls it. Written by dingtalk/dingtalk-limiter.ts alone.
+model DingTalkCallLimit {
+  scope        String    @id(map: "dingtalk_call_limit_pkey")
+  windowStart  DateTime  @map("window_start") @db.Timestamptz(3)
+  calls        Int
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz(3)
+
+  @@map("dingtalk_call_limit")
+}
+
 /// An account's own Feishu (Lark) self-built app (docs/feishu-bot-design.md §4.1, migration 0489): at most one per
 /// account, and an app reaches at most one account of this deployment, because an app's long connection has one
 /// consumer (§3.2). The account's Settings → Integrations → Feishu writes it (feishu/feishu-app.service.ts), and only
@@ -12334,6 +12543,8 @@ model ManagedSandbox {
   execs                 ManagedSandboxExec[]
   events                ManagedSandboxEvent[]
   runs                  ManagedSandboxRun[]
+  /// Preview routes exposing its ports (migration 2379; docs/cloud-services-design.md §4.1).
+  routes                ManagedSandboxRoute[]
 
   @@unique([deploymentId, pvcName], map: "managed_sandbox_pvc_key")
   /// The per-account caps and the lists a tool reads.
@@ -12368,6 +12579,8 @@ model SandboxDeploymentSetting {
   id               Int      @id @default(1) @db.SmallInt
   /// The most CPU one sandbox may ask for, in millicores; null: no limit.
   largestCpuMillis Int?     @map("largest_cpu_millis")
+  /// Whether the administrator allows owners to make previews public; false, including when no row exists.
+  publicPreviews    Boolean  @default(false) @map("public_previews")
   updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
   updatedById      String?  @map("updated_by_id") @db.Uuid
@@ -12461,4 +12674,66 @@ model ManagedSandboxRun {
 
   @@index([sandboxId, startedAt])
   @@map("managed_sandbox_run")
+}
+
+/// Who a preview route serves (docs/cloud-services-design.md §3): the owner behind Orbit auth by
+/// default, or anyone while a time-boxed public grant is in force (gated by an owner card, never
+/// written by a runner route). Migration 2379.
+enum ManagedSandboxRouteVisibility {
+  OWNER
+  PUBLIC
+
+  @@map("managed_sandbox_route_visibility")
+}
+
+/// One HTTPS preview route exposing a port of a running Linux sandbox (docs/cloud-services-design.md
+/// §4.1; migration 2379). The row lives while its sandbox is kept and serves traffic only while the
+/// sandbox is RUNNING; purging or deleting the sandbox cascades. `host` is the single-label
+/// hostname under PREVIEW_DOMAIN. `pendingPublicApproval` marks a runner-requested PUBLIC route
+/// waiting on the owner's card; `revokedAt` ends serving at once. `peerPublicKey` is the Ed25519 key
+/// (hex) the run Pod's supervisor answered `ctl expose` with, and `peerRunStartedAt` the
+/// `runStartedAt` of the run it is of: a key of an earlier run opens nothing (migration 2380).
+model ManagedSandboxRoute {
+  id                    String                         @id @default(uuid(7)) @db.Uuid
+  sandboxId             String                         @map("sandbox_id") @db.Uuid
+  sandbox               ManagedSandbox                 @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  port                  Int
+  host                  String
+  visibility            ManagedSandboxRouteVisibility  @default(OWNER)
+  publicUntil           DateTime?                      @map("public_until") @db.Timestamptz(3)
+  pendingPublicApproval Boolean                        @default(false) @map("pending_public_approval")
+  createdBySessionId    String?                        @map("created_by_session_id") @db.Uuid
+  createdBySession      Session?                       @relation("ManagedSandboxRouteCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  lastIngressAt         DateTime?                      @map("last_ingress_at") @db.Timestamptz(3)
+  revokedAt             DateTime?                      @map("revoked_at") @db.Timestamptz(3)
+  peerPublicKey         String?                        @map("peer_public_key")
+  peerRunStartedAt      DateTime?                      @map("peer_run_started_at") @db.Timestamptz(3)
+  createdAt             DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+  authCodes             ManagedSandboxRouteAuthCode[]
+
+  @@unique([sandboxId, port], map: "managed_sandbox_route_sandbox_port_key")
+  @@unique([host], map: "managed_sandbox_route_host_key")
+  @@index([sandboxId])
+  @@map("managed_sandbox_route")
+}
+
+/// A single-use owner-auth handshake code for a preview route (docs/cloud-services-design.md §3.1;
+/// migration 2379). Only its SHA-256 hash is stored; `consumedAt` marks a code that has been
+/// redeemed, and expired rows are swept.
+model ManagedSandboxRouteAuthCode {
+  id         String              @id @default(uuid(7)) @db.Uuid
+  codeHash   String              @unique @map("code_hash")
+  routeId    String              @map("route_id") @db.Uuid
+  route      ManagedSandboxRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  userId     String              @map("user_id") @db.Uuid
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  host       String
+  nonceHash  String              @map("nonce_hash")
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?           @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([routeId])
+  @@index([expiresAt])
+  @@map("managed_sandbox_route_auth_code")
 }

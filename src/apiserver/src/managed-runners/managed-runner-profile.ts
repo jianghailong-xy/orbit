@@ -206,6 +206,21 @@ export const SANDBOX_CLUSTER_DNS_DEFAULT = '10.43.0.10:53';
 /** The StorageClass of a sandbox's volume (§4.2). */
 export const SANDBOX_STORAGE_CLASS = 'sandbox-data-xfs';
 
+/** What serves a sandbox preview route (docs/cloud-services-design.md §2–§3): the dedicated registrable
+ * domain, the namespace of `orbit-preview-edge`, the HMAC key signing `X-Orbit-Preview-Target`, and the edge
+ * proxy's Ed25519 public key the supervisor's `:7421` forwarder pins. Absent, this environment serves no
+ * previews even with ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED=true. */
+export interface ManagedRunnerSandboxPreviewProfile {
+  /** Dedicated registrable domain of `*.PREVIEW_DOMAIN` (e.g. `orbitd.app`): never `orbitd.io`. */
+  domain: string;
+  /** Namespace of `orbit-preview-edge` (the P3 kit's `orbit-cloud-ingress`). */
+  edgeNamespace: string;
+  /** 256-bit HMAC key, 64 lowercase hex digits. Stored as a Kubernetes Secret by the P3 kit, never on argv. */
+  hmacKey: string;
+  /** The edge proxy's Ed25519 public key, 64 lowercase hex digits (32 bytes), pinned by `:7421`. */
+  edgePublicKey: string;
+}
+
 /** What the sandbox manager acts on (docs/sandbox-design.md §4.1, §4.4, §5). */
 export interface ManagedRunnerSandboxProfile {
   android?: AndroidSection;
@@ -264,6 +279,12 @@ export interface ManagedRunnerSandboxProfile {
    * (deploy/managed-runner/mount-direct/README.md).
    */
   mountDirect?: boolean;
+  /**
+   * Sandbox previews (docs/cloud-services-design.md §2–§3, milestone P1). Absent, this environment serves no
+   * previews even with the preview switch on. Present, it names the preview domain, the edge namespace, and the
+   * HMAC and Ed25519 keys below.
+   */
+  preview?: ManagedRunnerSandboxPreviewProfile;
 }
 
 /**
@@ -791,6 +812,7 @@ function sandboxOf(
   const mountDirect = at('sandbox.mountDirect');
   if (mountDirect !== undefined && typeof mountDirect !== 'boolean') problems.push('sandbox.mountDirect must be true or false');
   else if (mountDirect === true) sandbox.mountDirect = true;
+  const preview = previewOf(text, at, problems);
   const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
   // The sandboxes' totals are the namespace's ResourceQuota, which the operator sets and Orbit never reads (§5): a
   // budget left in the profile would look like a limit Orbit keeps, and it keeps none.
@@ -798,7 +820,36 @@ function sandboxOf(
     problems.push("sandbox.budget is not read: the sandboxes' totals are the ResourceQuota sandbox-budget in orbit-cloud-sandboxes, which the operator sets (deploy/managed-runner/sandbox/README.md); remove it");
   }
   const sizes = parseSandboxSizes(at('sandbox.sizes'), problems);
-  return { ...sandbox, ...(deadlines === undefined ? {} : { deadlines }), ...(sizes === undefined ? {} : { sizes }) };
+  return { ...sandbox, ...(preview === undefined ? {} : { preview }), ...(deadlines === undefined ? {} : { deadlines }), ...(sizes === undefined ? {} : { sizes }) };
+}
+
+/**
+ * The sandbox preview section (ManagedRunnerSandboxPreviewProfile, docs/cloud-services-design.md §2–§3).
+ * Absent: no previews in this environment. Present, every field is required and checked; an unknown field
+ * is refused rather than ignored, so a misspelled key cannot silently disable previews.
+ */
+function previewOf(
+  text: (path: string, shape?: RegExp, why?: string) => string,
+  at: (path: string) => unknown,
+  problems: string[],
+): ManagedRunnerSandboxPreviewProfile | undefined {
+  if (at('sandbox.preview') === undefined) return undefined;
+  const value = at('sandbox.preview');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    problems.push('sandbox.preview must be an object with domain, edgeNamespace, hmacKey and edgePublicKey');
+    return undefined;
+  }
+  const allowed = new Set(['domain', 'edgeNamespace', 'hmacKey', 'edgePublicKey']);
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (!allowed.has(key)) problems.push(`sandbox.preview.${key} is not a preview field: want one of domain, edgeNamespace, hmacKey, edgePublicKey`);
+  }
+  const domain = text('sandbox.preview.domain', DNS_SUBDOMAIN, 'must be a DNS subdomain');
+  if (domain && !domain.includes('.')) problems.push('sandbox.preview.domain must name a registrable domain with a dot (e.g. orbitd.app), never a bare label');
+  if (domain && /(^|\.)orbitd\.io$/.test(domain)) problems.push('sandbox.preview.domain must not be orbitd.io: tenant content is never served from orbitd.io');
+  const edgeNamespace = text('sandbox.preview.edgeNamespace', DNS_LABEL, 'must be a DNS label');
+  const hmacKey = text('sandbox.preview.hmacKey', SHA256_HEX, 'must be the 64 lowercase hex digits of a 256-bit HMAC key');
+  const edgePublicKey = text('sandbox.preview.edgePublicKey', SHA256_HEX, 'must be the 64 lowercase hex digits of the edge Ed25519 public key');
+  return { domain, edgeNamespace, hmacKey, edgePublicKey };
 }
 
 /** The retry backoff of the lifecycle, read first: its two bounds are compared before the rest. */

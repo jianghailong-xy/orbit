@@ -120,6 +120,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         ("DONE_CARD_ESCALATED_META", ProjectDone.escalatedMeta),
         ("DONE_CARD_OWNER_CHECK_META", ProjectDone.ownerCheckMeta),
         ("DONE_CHECK_ON_PROJECT_BRANCH_GROUP", ProjectDone.checkOnProjectBranchGroup),
+        ("DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE", ProjectDone.checkOnProjectBranchNoMerge),
         ("DONE_CARD_RECEIPT", ProjectDone.receipt),
         ("DONE_CARD_GAPS_ACCEPTED", ProjectDone.gapsAccepted),
         ("DONE_CARD_SEE_ACCEPTED", ProjectDone.seeWhatAccepted),
@@ -862,5 +863,15 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         let rest = source[start.lowerBound...]
         let end = opening.hasSuffix("{") ? rest.range(of: "\n}") : rest.range(of: ";\n")
         return String(rest[..<(end?.upperBound ?? rest.endIndex)])
+    }
+
+    func testOnProjectBranchGapNotice() {
+        XCTAssertEqual(ProjectDone.checkOnProjectBranchNoMerge,
+                       "Recording it done does not merge this work into main.")
+        let withBranch = [AcceptedGap(criterionKey: "c1", reason: "ON_PROJECT_BRANCH")]
+        let withoutBranch = [AcceptedGap(criterionKey: "c1", reason: "NO_RECEIPT")]
+        XCTAssertTrue(ProjectDone.hasOnProjectBranchGap(withBranch))
+        XCTAssertFalse(ProjectDone.hasOnProjectBranchGap(withoutBranch))
+        XCTAssertFalse(ProjectDone.hasOnProjectBranchGap([]))
     }
 }
