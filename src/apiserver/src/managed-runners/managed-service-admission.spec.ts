@@ -40,10 +40,13 @@ import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { SERVICE_NAMESPACE, parseManagedRunnerProfile } from './managed-runner-profile';
 import {
   SERVICE_CONFIGURE_COMMAND,
+  SERVICE_COPY_CONTAINER,
+  SERVICE_IMPORT_COMMAND,
   SERVICE_RUN_CONTAINER,
   buildServiceExposePolicy,
   buildServiceRunPod,
   buildServiceUnpackPod,
+  serviceCopyPodName,
   serviceOfExposePolicy,
   servicePodOfName,
   servicePvcName,
@@ -257,6 +260,13 @@ test('service exec admission is strictly limited to the manager configure-servic
   assert.deepEqual(decideServiceExecAdmission(execReq(), active, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
   assert.deepEqual(decideServiceExecAdmission(execReq(), { ...active, state: 'RUNNING' }, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
   assert.deepEqual(decideServiceExecAdmission(execReq({ userInfo: { username: 'kubernetes-admin' } }), active, execPolicy), { allowed: true, reason: 'NOT_MANAGED' });
+
+  const copy = { ...active, podName: serviceCopyPodName(ID), sourceKind: 'SANDBOX' as const };
+  const copyRequest = execReq({ name: copy.podName }, { command: SERVICE_IMPORT_COMMAND, container: SERVICE_COPY_CONTAINER });
+  assert.deepEqual(decideServiceExecAdmission(copyRequest, copy, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, state: 'RUNNING' }, execPolicy), 'SERVICE_EXEC_REFUSED', 'copier outside deployment');
+  refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, sourceKind: 'IMAGE' }, execPolicy), 'SERVICE_EXEC_REFUSED', 'copier for an image source');
+  refusedWith(decideServiceExecAdmission(execReq({ name: copy.podName }), copy, execPolicy), 'SERVICE_EXEC_REFUSED', 'configure-service on copier');
 
   // Sandbox manager cannot exec into orbit-cloud-services either.
   refusedWith(
