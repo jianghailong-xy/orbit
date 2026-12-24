@@ -115,6 +115,7 @@ import { INTEGRATION_JOB_CLAIM, INTEGRATION_PROGRESS_V2, enqueueForDoneTask } fr
 import { readInFlightJobs, stopInFlightJob } from '../projects/project-integration-line';
 import { readLandingView } from '../projects/landing-view';
 import { ensureLandingSession } from '../projects/landing-session';
+import { MAX_TOTAL_CATCH_UP_LINEAGE } from '../projects/landing-candidate';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { ProjectIntegrationRetryController } from '../projects/project-integration-retry.controller';
 import { readTaskIntegrationViews } from '../projects/project-task-integration';
@@ -2180,7 +2181,7 @@ test('(23) §4.8: a landing that settles without its pull request closes it at o
     {
       how: 'main moving once too often', as: ['FAILED', 'TARGET_MOVED_EXHAUSTED'], says: 'main kept moving while Orbit was landing it',
       end: async (w) => {
-        await h.prisma.projectLandingCandidate.update({ where: { id: w.c.candidateId }, data: { catchUpAttempt: 3 } });
+        await h.prisma.projectLandingCandidate.update({ where: { id: w.c.candidateId }, data: { catchUpAttempt: MAX_TOTAL_CATCH_UP_LINEAGE } });
         w.scenario.checks = [{ name: 'PostgreSQL specs', required: true, status: 'COMPLETED', conclusion: 'SUCCESS' }];
         w.scenario.mergeStateStatus = 'BEHIND';
         return door.reread(w.prId);

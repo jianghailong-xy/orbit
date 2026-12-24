@@ -255,6 +255,7 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /projects/sidebar': AS_IT_IS,
   'GET /projects/:id/handoffs': AS_IT_IS,
   'GET /schedules': AS_IT_IS,
+  'GET /schedules/runs': AS_IT_IS,
   'GET /schedules/chat': AS_IT_IS,
   'GET /schedules/drafts': AS_IT_IS,
   'GET /schedule-requests': AS_IT_IS,

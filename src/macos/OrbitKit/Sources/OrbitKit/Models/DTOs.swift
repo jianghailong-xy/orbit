@@ -415,6 +415,17 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// What the page says where other members' agents run on the machine too (docs/team-design.md §6.1): a team's own runner,
     /// or one of the person's own that is open to a team. Nil on any other, and from an older server.
     public var sharedNotice: String? = nil
+    /// Number of queued session turns (including LANDING_VERIFIER and online queued subagent runs).
+    /// Nil from an older server.
+    public var queuedSessions: Int? = nil
+    /// Why queued work on this runner is currently held (e.g. `runner_memory_low`, `disk_below_floor`),
+    /// or nil when nothing is queued or from an older server.
+    public var queuedHoldReason: String? = nil
+    /// Integration / Landing Job pool usage on this runner. Nil from an older server.
+    public var integrationJobs: RunnerIntegrationJobs? = nil
+    /// Whether this runner currently has active or queued work (active sessions, queued turns, or landing jobs).
+    /// Nil from an older server.
+    public var hasActiveWork: Bool? = nil
 
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
@@ -466,6 +477,19 @@ public struct RunnerTeamsAnswer: Codable, Equatable, Sendable {
     public init(teams: [RunnerTeamView], card: Card) {
         self.teams = teams
         self.card = card
+    }
+}
+
+/// Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+public struct RunnerIntegrationJobs: Codable, Equatable, Sendable {
+    public let running: Int
+    public let queued: Int
+    public let maxConcurrent: Int
+
+    public init(running: Int, queued: Int, maxConcurrent: Int) {
+        self.running = running
+        self.queued = queued
+        self.maxConcurrent = maxConcurrent
     }
 }
 

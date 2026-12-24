@@ -7070,8 +7070,8 @@ body.dragging-session-global {
   line-height: 18px;
 }
 /* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
-   opens it, the rest of the row still opens its page. Its box is 32px, reaching left toward the row's edge
-   (owner 2026-12-21: 24px was easy to miss); the triangle, the icon and the name stay where they were. Its rows
+   opens it, the rest of the row still opens its page. Its box is 32px, reaching left to the row's edge
+   (owner 2026-12-21: 24px was easy to miss), with the triangle centred where a session row's icon is. Its rows
    are the list's own session and project rows, moved in so their icon sits under the folder's and their title
    under its name. */
 .session-folder-toggle {
@@ -7081,8 +7081,8 @@ body.dragging-session-global {
   justify-content: center;
   width: 32px;
   height: 32px;
-  margin-left: -4px;
-  margin-right: -12px;
+  margin-left: -8px;
+  margin-right: -8px;
   padding: 0;
   border: 0;
   background: none;
@@ -7230,6 +7230,14 @@ button.session-folder-toggle::before {
   justify-content: center;
   width: 16px;
 }
+/* A folder with a triangle has no chevron: its slot takes no room until the ⋯ shows, so the needs-you count ends
+   where a session row's time does. */
+button.session-folder-toggle ~ .session-folder-end {
+  display: none;
+}
+.session-folder-row.menu-open .session-folder-toggle ~ .session-folder-end {
+  display: flex;
+}
 .session-folder-chev {
   color: var(--text-4);
   font-size: 10px;
@@ -7255,6 +7263,9 @@ button.session-folder-toggle::before {
   .session-folder-row:hover:where(:not(:has(button.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
+  }
+  .session-folder-row:hover .session-folder-toggle ~ .session-folder-end {
+    display: flex;
   }
   .session-folder-row:hover .session-folder-chev {
     display: none;
@@ -25103,6 +25114,28 @@ a.evidence-decision-receipt-title:hover {
 }
 .project-land-task-title:hover {
   color: var(--brand);
+}
+.project-land-task-stop {
+  margin-top: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--error);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-land-task-stop:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.project-land-task-error {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--error);
 }
 /* A task's newest landing attempt: the task's status and the landing's apart, the reason, the facts. */
 .land-task-status {

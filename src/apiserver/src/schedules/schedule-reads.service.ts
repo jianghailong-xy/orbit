@@ -16,6 +16,7 @@ import {
   type ScheduleChangeRequestKind,
   type ScheduleChangeRequestState,
   type ScheduleRun,
+  type ScheduleRunState,
   type ScheduleState,
 } from '@prisma/client';
 
@@ -45,6 +46,9 @@ type Tx = Prisma.TransactionClient;
 /** The Scheduled page's past runs are today's, in the viewer's zone: today never began more than a day ago. */
 const TIMELINE_WINDOW_MS = 24 * 60 * 60_000;
 const TIMELINE_RUNS_MAX = 500;
+
+/** The runs an earlier day lists: they ended, and were not skipped or called off (those did no work of their own). */
+const PAST_RUN_STATES: ScheduleRunState[] = ['NO_CHANGE', 'CHANGED', 'FAILED', 'MISSED', 'HELD'];
 
 const SCHEDULE_STATES: readonly ScheduleState[] = ['ACTIVE', 'PAUSED', 'HELD', 'ENDED'];
 const REQUEST_STATES: readonly ScheduleChangeRequestState[] = ['PENDING', 'ALLOWED', 'DECLINED', 'SUPERSEDED'];
@@ -220,20 +224,74 @@ export class ScheduleReadsService {
           })
         : [],
     ]);
+    return {
+      pausedAt: new Map(pauses.map((p) => [p.scheduleId, p.createdAt.toISOString()])),
+      runs: await this.withFindings(runs),
+    };
+  }
+
+  /** Runs as the page places them: each with whether its finding was new and whether the owner was told. */
+  private async withFindings(runs: ScheduleRun[]) {
     const findings = runs.length
       ? await this.prisma.scheduleFinding.findMany({
-          where: { scheduleId: { in: ids }, firstRunId: { in: runs.map((r) => r.id) } },
+          where: {
+            scheduleId: { in: [...new Set(runs.map((r) => r.scheduleId))] },
+            firstRunId: { in: runs.map((r) => r.id) },
+          },
           select: { key: true, firstRunId: true, notifiedAt: true },
         })
       : [];
     const firstFound = new Map(findings.map((f) => [f.firstRunId!, f]));
+    return runs.map((run) => {
+      const finding = firstFound.get(run.id);
+      const newFinding = Boolean(finding && run.key !== null && finding.key === run.key);
+      return { ...scheduleRunView(run), newFinding, notified: newFinding && finding!.notifiedAt !== null };
+    });
+  }
+
+  /**
+   * `GET /api/schedules/runs`: the Scheduled page's earlier days, newest first: every schedule's ended runs planned
+   * before `before`, with the schedules they are of. An ended schedule's runs are here; a deleted one's are not (the
+   * page no longer shows it or its history). `nextBefore` reads the next page, null at the end. Schedules share slots,
+   * so a page takes every run of its last instant and no run is lost between two pages.
+   */
+  async pastRuns(reader: WorkReader, opts: { workspaceId?: string; limit?: number; before?: string } = {}) {
+    const { ownerId } = viewerFrom(reader);
+    const limit = Math.min(Math.max(Math.trunc(Number(opts.limit) || 50), 1), 200);
+    const asked = opts.before ? new Date(opts.before) : null;
+    const before = asked && !Number.isNaN(asked.getTime()) ? asked : this.now();
+    const where = {
+      state: { in: PAST_RUN_STATES },
+      schedule: {
+        ...seenWhere(reader, 'schedule'),
+        OR: [{ endedReason: null }, { endedReason: { not: 'DELETED' as const } }],
+        ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}),
+      },
+    };
+    const page = await this.prisma.scheduleRun.findMany({
+      where: { ...where, plannedAt: { lt: before } },
+      orderBy: [{ plannedAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+    });
+    const last = page.length === limit ? page[page.length - 1]!.plannedAt : null;
+    const rest = last
+      ? await this.prisma.scheduleRun.findMany({
+          where: { ...where, plannedAt: last, id: { notIn: page.map((r) => r.id) } },
+          orderBy: { id: 'desc' },
+        })
+      : [];
+    const runs = [...page, ...rest];
+    const schedules = runs.length
+      ? await this.prisma.schedule.findMany({ where: { ...seenWhere(reader, 'schedule'), id: { in: [...new Set(runs.map((r) => r.scheduleId))] } } })
+      : [];
+    const [names, viewNames] = await Promise.all([
+      workspaceNames(this.prisma, ownerId, schedules.map((s) => s.workspaceId)),
+      scheduleViewNames(this.prisma, ownerId, schedules),
+    ]);
     return {
-      pausedAt: new Map(pauses.map((p) => [p.scheduleId, p.createdAt.toISOString()])),
-      runs: runs.map((run) => {
-        const finding = firstFound.get(run.id);
-        const newFinding = Boolean(finding && run.key !== null && finding.key === run.key);
-        return { ...scheduleRunView(run), newFinding, notified: newFinding && finding!.notifiedAt !== null };
-      }),
+      schedules: schedules.map((s) => scheduleView(s, names, viewNames)),
+      runs: await this.withFindings(runs),
+      nextBefore: last ? last.toISOString() : null,
     };
   }
 

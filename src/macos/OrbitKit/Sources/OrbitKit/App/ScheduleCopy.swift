@@ -25,6 +25,11 @@ public enum ScheduleCopy {
     public enum Page {
         public static let title = "Scheduled"
         public static let allWorkspaces = "All workspaces"
+        public static let earlierDays = "Earlier days"
+        public static let loadingEarlier = "Loading earlier days…"
+        public static let noEarlier = "No earlier runs"
+        public static let earlierFailed = "Earlier days could not be loaded. Try again"
+        public static let backToToday = "Back to Today"
     }
     public static let groups: [String: String] = [
         "TODAY": "Today",
@@ -437,6 +442,11 @@ public enum ScheduleCopy {
         "nav.scheduled": ScheduleCopy.Nav.scheduled,
         "page.title": ScheduleCopy.Page.title,
         "page.allWorkspaces": ScheduleCopy.Page.allWorkspaces,
+        "page.earlierDays": ScheduleCopy.Page.earlierDays,
+        "page.loadingEarlier": ScheduleCopy.Page.loadingEarlier,
+        "page.noEarlier": ScheduleCopy.Page.noEarlier,
+        "page.earlierFailed": ScheduleCopy.Page.earlierFailed,
+        "page.backToToday": ScheduleCopy.Page.backToToday,
         "groups.TODAY": ScheduleCopy.groups["TODAY"]!,
         "groups.TOMORROW": ScheduleCopy.groups["TOMORROW"]!,
         "groups.LATER": ScheduleCopy.groups["LATER"]!,

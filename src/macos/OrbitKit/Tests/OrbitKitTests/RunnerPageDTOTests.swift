@@ -528,4 +528,24 @@ final class RunnerPageAPIClientTests: XCTestCase {
         XCTAssertEqual(RunnerAttention.runnerDisk([olderServer], forRunner: macID),
                        RunnerDisk(freeBytes: 5_583_457_484, totalBytes: 245_107_195_904, usedPercent: 98))
     }
+
+    func testDecodesQueuedSessionsHoldReasonIntegrationJobsAndHasActiveWork() throws {
+        let withCapacity = try JSONDecoder().decode(Runner.self, from: Data("""
+            {"id":"r1","name":"orbit-cloud","status":"ONLINE","online":true,"maxConcurrent":8,
+             "activeSessions":2,"queuedSessions":4,"queuedHoldReason":"runner_memory_low",
+             "integrationJobs":{"running":1,"queued":2,"maxConcurrent":2},"hasActiveWork":true}
+            """.utf8))
+        XCTAssertEqual(withCapacity.queuedSessions, 4)
+        XCTAssertEqual(withCapacity.queuedHoldReason, "runner_memory_low")
+        XCTAssertEqual(withCapacity.integrationJobs, RunnerIntegrationJobs(running: 1, queued: 2, maxConcurrent: 2))
+        XCTAssertEqual(withCapacity.hasActiveWork, true)
+
+        let legacy = try JSONDecoder().decode(Runner.self, from: Data("""
+            {"id":"r2","name":"old-runner","status":"ONLINE","online":true,"maxConcurrent":4,"activeSessions":1}
+            """.utf8))
+        XCTAssertNil(legacy.queuedSessions)
+        XCTAssertNil(legacy.queuedHoldReason)
+        XCTAssertNil(legacy.integrationJobs)
+        XCTAssertNil(legacy.hasActiveWork)
+    }
 }

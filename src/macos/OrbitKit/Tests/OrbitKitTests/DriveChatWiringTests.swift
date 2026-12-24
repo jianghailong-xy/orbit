@@ -75,6 +75,15 @@ final class DriveChatWiringTests: XCTestCase {
         assertOrder(card, ["Button { openFolder(sync) } label: {", "Text(sync.destPath)"], "the path chip")
     }
 
+    /// A table's file links open: a cell that has one is drawn by the text whose link handler opens files.
+    func testATableCellThatLinksAFileIsDrawnByTheTextThatOpensIt() throws {
+        let markdown = code(try source("Views/MarkdownView.swift"))
+        let table = try slice(markdown, from: "private struct MarkdownTableView", to: "private func frameAlignment")
+        assertOrder(table, ["case .paragraph(let text) where !header && tableCellLinksFile(text):",
+                            "SelectableText(segments: [ProseSegment(text: text, role: .tableCell, markdown: true)]",
+                            "case .paragraph(let text):", "inlineMarkdownRendered(text, style: .tableCell)"], "a cell")
+    }
+
     /// A transfer card's files and its folder open on iOS too, over a phone's conversation; they were text there.
     func testATransferCardsFilesAndFolderOpenOnIOS() throws {
         let console = code(try source("Views/Console/ConsoleView.swift"))
