@@ -18,7 +18,7 @@ installer -pkg python.pkg -target /
 ln -sf ../go/bin/{go,gofmt} ../node/bin/{node,npm,npx} /usr/local/bin/
 # python.org's Python has no CA certificates until its own installer script fetches some; macOS has them.
 ln -sfn /etc/ssl/cert.pem "$(/usr/local/bin/python3 -c 'import ssl; print(ssl.get_default_verify_paths().openssl_cafile)')"
-printf '/opt/homebrew/bin\n/usr/local/node/bin\n' > /etc/paths.d/orbit
+echo /usr/local/node/bin > /etc/paths.d/orbit-node # npm's global commands; the base names Homebrew's
 
 log "Homebrew without the base's CI agents and second toolchains"
 brew() { sudo -u admin -H env HOMEBREW_NO_AUTO_UPDATE=1 /opt/homebrew/bin/brew "$@"; }

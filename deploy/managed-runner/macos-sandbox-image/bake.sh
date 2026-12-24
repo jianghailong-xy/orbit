@@ -79,7 +79,7 @@ halt() { tart exec "$running" /bin/sh -c 'sync; sleep 2; sync'; tart stop "$runn
 
 guest_check() {
   local facts=() name value
-  while read -r _ name value; do [[ $name == brew-remove ]] || facts+=("$name=$value"); done < <(locked fact)
+  while read -r _ name value; do facts+=("$name=$value"); done < <(locked fact)
   tart exec -i "$running" /bin/bash -s "${facts[@]}" < "$recipe/guest-check.sh"
   local ip; ip=$(tart ip "$running" --resolver agent)
   for port in 22 5900; do
@@ -98,7 +98,7 @@ case $1 in
     cp "$3" "$dir/payload/orbit-image/orbit-mac-agent"
     running=$vm
     packer build -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" \
-      -var "brew_remove=$(locked fact | sed -n 's/^fact brew-remove //p')" "$recipe/macos26-dev.pkr.hcl" >&2
+      -var "brew_remove=$(locked brew-remove | cut -d' ' -f2-)" "$recipe/macos26-dev.pkr.hcl" >&2
     log "first login of orbit"
     boot "$vm"
     for _ in $(seq 120); do tart exec "$vm" test -e /var/db/orbit-image/finished && break; sleep 1; done
