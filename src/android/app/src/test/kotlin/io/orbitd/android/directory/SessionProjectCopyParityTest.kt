@@ -35,9 +35,10 @@ class SessionProjectCopyParityTest {
             "startReview" to SessionProjectCopy.startReview, "startNotAsked" to SessionProjectCopy.startNotAsked, "startHint" to SessionProjectCopy.startHint,
             "landingTimedOut" to SessionProjectCopy.landingTimedOut,
             "landingNoWordFromRunner" to SessionProjectCopy.landingNoWordFromRunner,
+            "landingBlockedByConflict" to SessionProjectCopy.landingBlockedByConflict,
         ).forEach { (name, value) -> assertDeclares(name, value) }
         val declared = SessionProjectCopy::class.java.declaredFields.filter { it.type == String::class.java }.map { it.isAccessible = true; it.get(null) as String }
-        assertEquals("a SessionProjectCopy word is not held above", 15, declared.size)
+        assertEquals("a SessionProjectCopy word is not held above", 16, declared.size)
     }
 
     @Test fun everyBuiltSentenceIsOneSwiftLiteral() {
@@ -171,7 +172,6 @@ class SessionProjectCopyParityTest {
         assertEquals("Landing · blocked by merge conflict · 4m", line("WAITING_MAIN_SYNC").text)
         assertEquals(SessionLine.Tone.WARNING, line("WAITING_MAIN_SYNC").tone)
         assertEquals("Landing · queued · 4m", line("WAITING_RUNNER").text)
-        assertTrue("SessionProjectCopy.swift no longer says it", copy.contains("\"${SessionProjectCopy.landingBlockedByConflict}\""))
     }
 
     @Test fun theCoordinatorLeadsAreTheSwifts() {
