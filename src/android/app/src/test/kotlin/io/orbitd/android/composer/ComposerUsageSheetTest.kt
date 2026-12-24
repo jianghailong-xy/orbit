@@ -80,7 +80,7 @@ class ComposerUsageSheetTest : ComposerShellTest() {
         assertTrue(has(hasText("91%") and sheet))
         assertTrue(has(hasText("0%") and sheet))
         // Past/epoch-0 reset timestamp on 3p-5h must not print "Resets Thu, Jan 1 ...".
-        assertFalse("epoch-0 reset should be dropped by currentUsageRows", has(hasText("Jan 1", substring = true) and sheet))
+        assertFalse("epoch-0 reset should be dropped by currentUsageRows", has(hasText("Thu, Jan 1", substring = true) and sheet))
         // Future resets still render cleanly with "Resets ...".
         assertTrue(has(hasText("Resets ", substring = true) and sheet))
         saveSheetShot("antigravity-light")

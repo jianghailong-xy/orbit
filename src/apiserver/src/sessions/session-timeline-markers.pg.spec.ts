@@ -251,13 +251,13 @@ async function createProject(
 async function createTask(
   h: Harness,
   ownerId: string,
-  opts: { title: string; projectId?: string | null; completionCriterion?: string },
+  opts: { title: string; projectId?: string | null; completionCriterion: string },
 ): Promise<string> {
   const id = randomUUID();
   await h.sql.query(
     `INSERT INTO "task"("id","title","description","owner_id","creator_type","creator_id","project_id","status","completion_criterion","created_at","updated_at")
      VALUES ($1,$2,'desc',$3,'USER',$3,$4,'OPEN',$5,$6,$6)`,
-    [id, opts.title, ownerId, opts.projectId ?? null, opts.completionCriterion ?? 'EVIDENCE_JUDGMENT', iso(atMin(-90))],
+    [id, opts.title, ownerId, opts.projectId ?? null, opts.completionCriterion, iso(atMin(-90))],
   );
   return id;
 }
@@ -612,7 +612,7 @@ test('projects markers across pages without gaps or duplicates, emits head only 
     doneAt: atMin(55),
   });
   const sourceProject = await createProject(h, owner.id, { title: 'Source Project' });
-  const taskId = await createTask(h, owner.id, { title: 'Verify projection', projectId: project.id });
+  const taskId = await createTask(h, owner.id, { title: 'Verify projection', projectId: project.id, completionCriterion: 'EVIDENCE_JUDGMENT' });
 
   await insertEvent(h, sessionId, 1, 'user', { text: 'msg 1' }, atMin(10));
   await insertEvent(h, sessionId, 2, 'assistant', { text: 'msg 2' }, atMin(20));

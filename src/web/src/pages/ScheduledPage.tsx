@@ -2,7 +2,8 @@ import { usePanelWidth } from '../lib/usePanelWidth';
 import { SidePanel } from '../components/ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useMediaQuery } from '../lib/useMediaQuery';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type WheelEvent } from 'react';
+import { usePastPull } from '../lib/usePastPull';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -318,23 +319,47 @@ export function ScheduledPage(): JSX.Element {
 
   const now = new Date();
   const runs = list.data?.runs ?? [];
-  // The days above Today (the inspector's history is one schedule's; this is every schedule's), read once opened.
-  const [pastOpen, setPastOpen] = useState(false);
-  const past = useInfiniteQuery({
-    ...schedulePastRunsQuery(workspaceFilter, scheduleTodayStart(now, timezone).toISOString()),
-    enabled: pastOpen,
-  });
-  const pastPages = pastOpen ? past.data?.pages ?? [] : [];
+  // The days above Today (the inspector's history is one schedule's; this is every schedule's). The page reads ahead of
+  // what it shows, so the next day is normally here before it is asked for, and the hint can name it.
+  const todayStart = scheduleTodayStart(now, timezone).toISOString();
+  const past = useInfiniteQuery(schedulePastRunsQuery(workspaceFilter, todayStart));
+  const pastPages = past.data?.pages ?? [];
   const pastRuns = pastPages.flatMap((page) => page.runs);
   // A schedule that is listed is drawn as it is now; an ended one only its runs name.
   const pastSchedules = new Map<string, ScheduleListRow>(
     [...pastPages.flatMap((page) => page.schedules.map((s) => ({ ...s, lastRun: null }))), ...schedules].map((s) => [s.id, s]),
   );
-  const pastScroll = usePastScroll({
-    open: pastOpen,
-    onOpen: () => setPastOpen(true),
-    pages: pastPages.length,
-    more: past.hasNextPage && !past.isFetching && !past.isError ? () => void past.fetchNextPage() : null,
+  // How many days are shown, and whether one more was asked for and is on its way. Another filter's days are other days.
+  const pastKey = `${workspaceFilter ?? ''}:${todayStart}`;
+  const [pastState, setPastState] = useState({ key: pastKey, shown: 0, wanted: false });
+  const { shown: pastShown, wanted: pastWanted } = pastState.key === pastKey ? pastState : { shown: 0, wanted: false };
+  const readDays = schedulePastDays({ schedules: [...pastSchedules.values()], runs: pastRuns, now, timezone }, t);
+  // The oldest day read may go on in the next page: it is not a day to show until that is known.
+  const wholeDays = past.hasNextPage ? readDays.slice(1) : readDays;
+  const pastDays = wholeDays.slice(Math.max(0, wholeDays.length - pastShown));
+  const nextDay = wholeDays[wholeDays.length - 1 - pastShown] ?? null;
+  const pastNext = nextDay ? 'ready' : past.isError ? 'failed' : past.isPending || past.hasNextPage ? 'loading' : 'end';
+  const readAhead = !nextDay && past.hasNextPage && !past.isFetching && !past.isError;
+  const { fetchNextPage } = past;
+  useEffect(() => { if (readAhead) void fetchNextPage(); }, [readAhead, fetchNextPage]);
+  const showDay = () => setPastState({ key: pastKey, shown: pastShown + 1, wanted: false });
+  useEffect(() => {
+    if (pastWanted && nextDay) showDay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pastWanted, nextDay === null]);
+  const askDay = (): boolean => {
+    if (nextDay) {
+      showDay();
+      return true;
+    }
+    setPastState({ key: pastKey, shown: pastShown, wanted: true });
+    if (pastNext === 'failed') void (past.data ? past.fetchNextPage() : past.refetch());
+    return pastNext !== 'end';
+  };
+  const pull = usePastPull({
+    shown: pastDays.length,
+    ask: askDay,
+    onFold: () => setPastState({ key: pastKey, shown: 0, wanted: false }),
   });
   const placed = new Map([...pastRuns, ...runs].map((run) => [run.id, run]));
   const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, now, timezone }, t);
@@ -499,7 +524,7 @@ export function ScheduledPage(): JSX.Element {
     rows: scheduleCollapseMissed(group.items).map((item) => rowOf(group, item)),
   });
   const sections = groups.map(sectionOf);
-  const pastSections = schedulePastDays({ schedules: [...pastSchedules.values()], runs: pastRuns, now, timezone }, t).map(sectionOf);
+  const pastSections = pastDays.map((day) => ({ ...sectionOf(day), gap: day.gap }));
   if (waitingRows.length) {
     sections.unshift({
       key: 'CONDITION', title: t(K.group), subtitle: String(waitingRows.length), rows: waitingRows,
@@ -536,17 +561,31 @@ export function ScheduledPage(): JSX.Element {
   cursorAtRef.current = selectedAt === -1 && selection?.kind === 'schedule' && selection.run
     ? cursorRows.findIndex((row, i) => i >= pastRows.length && !!row.schedule && sameResourceId(row.schedule.id, selection.id))
     : selectedAt;
+  // Up on the first row, and Page Up with the list at its top, bring the day before; a held key is one press.
+  const dayKeysRef = useRef({ ask: askDay, atTop: pull.atTop });
+  dayKeysRef.current = { ask: askDay, atTop: pull.atTop };
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'PageUp') return;
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || isTypingTarget(e.target)) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (e.key === 'PageUp') {
+        if (e.repeat || !dayKeysRef.current.atTop() || !(e.target === document.body || (e.target as Element).closest?.('.sched-list'))) return;
+        e.preventDefault();
+        dayKeysRef.current.ask();
+        return;
+      }
       const rows = cursorRef.current;
       if (rows.length === 0) return;
       const down = e.key === 'ArrowDown';
       const cur = cursorAtRef.current;
       const next = cur === -1 ? (down ? cursorStartRef.current : rows.length - 1) : cur + (down ? 1 : -1);
-      if (next < 0 || next >= rows.length) return;
+      if (next < 0) {
+        e.preventDefault();
+        if (!e.repeat) dayKeysRef.current.ask();
+        return;
+      }
+      if (next >= rows.length) return;
       e.preventDefault();
       const row = rows[next]!;
       row.onSelect();
@@ -681,7 +720,14 @@ export function ScheduledPage(): JSX.Element {
       className={`sched-page panel-row${inspectorPanel.resizing ? ' is-resizing' : ''}`}
       style={inspectorPanel.customized ? ({ '--sched-inspector-width': `${inspectorPanel.width}px` } as CSSProperties) : undefined}
     >
-      <div className="sched-list panel">
+      <div
+        className="sched-list panel"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || pastShown === 0 || isTypingTarget(event.target)) return;
+          event.preventDefault();
+          pull.fold();
+        }}
+      >
         <div className="sched-list-top">
           <header className="sched-head">
             <div className="sched-head-title">
@@ -707,7 +753,7 @@ export function ScheduledPage(): JSX.Element {
             </div>
           )}
         </div>
-        <div className="sched-list-body" ref={pastScroll.body} onScroll={pastScroll.onScroll} onWheel={pastScroll.onWheel}>
+        <div className="sched-list-body" ref={pull.pane}>
           {empty && !workspaceFilter ? (
             <>
               <p className="sched-lead">{t(C.empty.lead)}</p>
@@ -723,30 +769,39 @@ export function ScheduledPage(): JSX.Element {
               </ul>
             </>
           ) : (
-            <>
-              <div className="sched-past" ref={pastScroll.past} data-schedule-past="">
-                {past.isError ? (
-                  <button type="button" className="sched-link sched-past-edge" onClick={() => void (pastPages.length ? past.fetchNextPage() : past.refetch())}>
-                    {t(C.page.earlierFailed)}
-                  </button>
-                ) : pastOpen && past.isFetching && (!pastPages.length || past.isFetchingNextPage) ? (
-                  <div className="sched-past-edge" role="status">{t(C.page.loadingEarlier)}</div>
-                ) : pastOpen && !past.hasNextPage ? (
-                  <div className="sched-past-edge">{t(C.page.noEarlier)}</div>
-                ) : (
-                  <button type="button" className="sched-link sched-past-edge" onClick={() => (pastOpen ? void past.fetchNextPage() : setPastOpen(true))}>
-                    <span aria-hidden="true">↑ </span>{t(C.page.earlierDays)}
-                  </button>
-                )}
+            <div className="sched-slide" ref={pull.slide}>
+              <button
+                type="button"
+                className="sched-past-edge"
+                data-past-next={pastNext}
+                data-asked={pastWanted || (pastNext === 'end' && pastShown > 0) ? '' : undefined}
+                onClick={askDay}
+              >
+                {nextDay ? (
+                  <>
+                    <span aria-hidden="true">↑ </span><b>{nextDay.name}</b>{`${SCHEDULE_SEPARATOR}${nextDay.runs}`}
+                    {nextDay.failed ? <>{SCHEDULE_SEPARATOR}<span className="sched-past-failed">{nextDay.failed}</span></> : null}
+                  </>
+                ) : pastNext === 'failed' ? t(C.page.earlierFailed) : pastNext === 'end' ? t(C.page.noEarlier)
+                  : pastWanted ? t(C.page.loadingEarlier) : <><span aria-hidden="true">↑ </span>{t(C.page.earlierDays)}</>}
+              </button>
+              <span className="sr-only" role="status">
+                {pastDays[0] ? t(C.page.showingDay, { day: pastDays[0].name, runs: pastDays[0].runs }) : ''}
+              </span>
+              <div ref={pull.past} data-schedule-past="">
                 {pastSections.map((section) => (
-                  <section key={section.title} className="sched-group" data-group={section.key}>
-                    <h2>{section.title}{section.subtitle ? <small>{section.subtitle}</small> : null}</h2>
-                    {section.rows.map((row) => (
-                      <Row key={row.key} row={row} onMenu={row.schedule?.state === 'ENDED' ? undefined : openRowMenu} />
-                    ))}
-                  </section>
+                  <div key={`${section.title}:${section.subtitle}`} className="sched-past-day">
+                    <section className="sched-group" data-group={section.key}>
+                      <h2>{section.title}{section.subtitle ? <small>{section.subtitle}</small> : null}</h2>
+                      {section.rows.map((row) => (
+                        <Row key={row.key} row={row} onMenu={row.schedule?.state === 'ENDED' ? undefined : openRowMenu} />
+                      ))}
+                    </section>
+                    {section.gap ? <p className="sched-past-gap">{section.gap}</p> : null}
+                  </div>
                 ))}
               </div>
+              <div ref={pull.now}>
               {scheduleItems.length > 0 ? (
                 <div className="sched-waiting-list" data-schedule-waiting="">
                   {scheduleItems.map((request) => <OwnerRequestCard key={request.id} request={request} now={now.getTime()} />)}
@@ -766,11 +821,12 @@ export function ScheduledPage(): JSX.Element {
               ))}
               {pendingRowViews.map((row) => <Row key={row.key} row={row} />)}
               {quickAdd}
-            </>
+              </div>
+            </div>
           )}
         </div>
-        {pastScroll.away ? (
-          <Button size="small" className="sched-back-today" onClick={pastScroll.toToday}>{t(C.page.backToToday)}</Button>
+        {pull.away ? (
+          <Button size="small" className="sched-back-today" onClick={pull.fold}>{t(C.page.backToToday)}</Button>
         ) : null}
       </div>
       {/* One right-hand column: while the chat holds it the selected row rides in its composer as a chip instead. */}
@@ -852,60 +908,6 @@ export function ScheduledPage(): JSX.Element {
 // The inspector's width is dragged by its left edge and kept in this browser; null until the first drag (CSS default).
 const INSPECTOR_WIDTH_KEY = 'orbit.scheduleInspectorWidth';
 const INSPECTOR_WIDTH = { min: 320, max: 1400, listMin: 360 } as const;
-
-/** How near the top of the earlier days a scroll reads the next page, and the pause that tells two wheel gestures apart. */
-const PAST_EDGE_PX = 200;
-const WHEEL_GESTURE_MS = 200;
-
-/**
- * The earlier days above the list (docs/scheduled-tasks-design.md §9.2). The page opens on Today; a wheel up that
- * starts at the top opens the days before it, and nearing their top reads more. Rows added above never move what is
- * being read: the first page puts the present at half height, so the days it brought are in view, and every later one
- * keeps the scroll where it was.
- */
-function usePastScroll({ open, onOpen, pages, more }: {
-  open: boolean;
-  onOpen: () => void;
-  pages: number;
-  /** Reads the next page back; null while one is on its way, after a failure, and at the end. */
-  more: (() => void) | null;
-}) {
-  const body = useRef<HTMLDivElement>(null);
-  const past = useRef<HTMLDivElement>(null);
-  const drawn = useRef({ pages: 0, height: 0 });
-  const gesture = useRef({ at: 0, fromTop: false });
-  const [away, setAway] = useState(false);
-  const onScroll = () => {
-    const el = body.current;
-    if (!el || !open) return;
-    setAway((past.current?.offsetHeight ?? 0) - el.scrollTop > el.clientHeight * 0.75);
-    if (el.scrollTop < PAST_EDGE_PX) more?.();
-  };
-  useLayoutEffect(() => {
-    const el = body.current;
-    const height = past.current?.offsetHeight ?? 0;
-    if (el && pages > drawn.current.pages) {
-      if (drawn.current.pages === 0) el.scrollTop = Math.max(0, height - el.clientHeight / 2);
-      else el.scrollTop += height - drawn.current.height;
-    }
-    drawn.current = { pages, height };
-    if (pages === 0) setAway(false);
-  }, [pages]);
-  const onWheel = (event: WheelEvent) => {
-    const el = body.current;
-    if (!el) return;
-    // A flick that ran up the list and hit its top does not open anything: only one that starts there.
-    if (event.timeStamp - gesture.current.at > WHEEL_GESTURE_MS) gesture.current.fromTop = el.scrollTop <= 0;
-    gesture.current.at = event.timeStamp;
-    if (event.deltaY >= 0) return;
-    if (!open && gesture.current.fromTop) onOpen();
-    else if (open && el.scrollTop <= 0) more?.();
-  };
-  const toToday = () => {
-    if (body.current) body.current.scrollTop = past.current?.offsetHeight ?? 0;
-  };
-  return { body, past, away, onScroll, onWheel, toToday };
-}
 
 /** The line at the end of the list: one sentence and the workspace it goes to (board 1/2 ③ ⑤). Not a form. */
 function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into, onSent }: {

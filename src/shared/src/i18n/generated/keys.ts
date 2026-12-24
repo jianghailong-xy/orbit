@@ -6592,6 +6592,12 @@ export interface MessageParams {
   "projects.schedulePageLoadingEarlier": undefined;
   "projects.schedulePageNoEarlier": undefined;
   "projects.schedulePageEarlierFailed": undefined;
+  "projects.schedulePageDayRunsOne": { count: string };
+  "projects.schedulePageDayRunsOther": { count: string };
+  "projects.schedulePageDayFailed": { count: string };
+  "projects.schedulePageNoRunsOn": { day: string };
+  "projects.schedulePageNoRunsBetween": { from: string; to: string };
+  "projects.schedulePageShowingDay": { day: string; runs: string };
   "projects.schedulePageBackToToday": undefined;
   "projects.scheduleGroupsToday": undefined;
   "projects.scheduleGroupsTomorrow": undefined;

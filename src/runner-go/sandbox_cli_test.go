@@ -685,8 +685,8 @@ func TestSandboxExecRefusals(t *testing.T) {
 	}
 }
 
-// exec waits for a sandbox that is starting, its checkout's copy included, and only then connects, once. A sandbox
-// that is queued, or that failed while it was waited for, is left to the server's refusal.
+// exec waits for a sandbox that is queued or starting, its checkout's copy included, and only then connects, once. A
+// sandbox that failed or was cancelled while it was waited for is left to the server's refusal.
 func TestSandboxExecWaitsForAStartingSandbox(t *testing.T) {
 	t.Setenv("ORBIT_SESSION_ID", "")
 	poll := sandboxSeedPollEvery
@@ -696,14 +696,16 @@ func TestSandboxExecWaitsForAStartingSandbox(t *testing.T) {
 		name   string
 		states []string // one per read; "" is a failed read, and the last one stays
 		code   int
-		waits  bool
+		says   int // how often it says that it waits
 	}{
-		{"a create", []string{"RESOLVING", "PROVISIONING", "UNPACKING", "", "STARTING", "SEEDING", "RUNNING"}, 0, true},
-		{"a wake", []string{"WAKING", "RUNNING"}, 0, true},
-		{"already running", []string{"RUNNING"}, 0, false},
-		{"unreadable", []string{""}, 0, false},
-		{"queued", []string{"QUEUED"}, 255, false},
-		{"failed while waiting", []string{"UNPACKING", "FAILED"}, 255, true},
+		{"a create", []string{"RESOLVING", "PROVISIONING", "UNPACKING", "", "STARTING", "SEEDING", "RUNNING"}, 0, 1},
+		{"a wake", []string{"WAKING", "RUNNING"}, 0, 1},
+		{"already running", []string{"RUNNING"}, 0, 0},
+		{"unreadable", []string{""}, 0, 0},
+		{"queued", []string{"QUEUED", "QUEUED", "PROVISIONING", "RUNNING"}, 0, 1},
+		{"queued after it began to start", []string{"PROVISIONING", "QUEUED", "QUEUED", "UNPACKING", "RUNNING"}, 0, 2},
+		{"cancelled while queued", []string{"QUEUED", "CANCELLED"}, 255, 1},
+		{"failed while waiting", []string{"UNPACKING", "FAILED"}, 255, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
@@ -754,8 +756,8 @@ func TestSandboxExecWaitsForAStartingSandbox(t *testing.T) {
 				t.Errorf("exit %d after %d connections, want %d after 1 (stderr %q)", code, dials, tc.code, errb.String())
 			}
 			said := strings.Count(errb.String(), "the command runs once it has started")
-			if want := map[bool]int{true: 1}[tc.waits]; said != want {
-				t.Errorf("said %d times that it waits, want %d: %q", said, want, errb.String())
+			if said != tc.says {
+				t.Errorf("said %d times that it waits, want %d: %q", said, tc.says, errb.String())
 			}
 		})
 	}

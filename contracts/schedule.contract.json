@@ -158,6 +158,14 @@
       "loadingEarlier": "projects.schedulePageLoadingEarlier",
       "noEarlier": "projects.schedulePageNoEarlier",
       "earlierFailed": "projects.schedulePageEarlierFailed",
+      "dayRuns": {
+        "one": "projects.schedulePageDayRunsOne",
+        "other": "projects.schedulePageDayRunsOther"
+      },
+      "dayFailed": "projects.schedulePageDayFailed",
+      "noRunsOn": "projects.schedulePageNoRunsOn",
+      "noRunsBetween": "projects.schedulePageNoRunsBetween",
+      "showingDay": "projects.schedulePageShowingDay",
       "backToToday": "projects.schedulePageBackToToday"
     },
     "groups": {

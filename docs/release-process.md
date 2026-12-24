@@ -50,6 +50,8 @@ from `main` between releases without publishing new runner code under the last r
 
 - Runner changes reach runners when a release is tagged and deployed, never before. Deploy after pushing the
   tag; until then `/dl` keeps serving the release before it.
+- A commit deployed before the tag was pushed keeps the runner its web image was built with: that image is in the
+  registry already and is never built again. Deploy a later commit for `/dl` to serve the new release.
 - A checkout with no `v*` tag behind HEAD (a fork, a shallow clone) builds the runner from itself and warns.
   So does a plain `docker compose build` or `docker build`, which pass no runner source.
 

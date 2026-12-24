@@ -32,6 +32,12 @@ object ScheduleCopy {
         const val loadingEarlier = Projects.schedulePageLoadingEarlier
         const val noEarlier = Projects.schedulePageNoEarlier
         const val earlierFailed = Projects.schedulePageEarlierFailed
+        const val dayRunsOne = Projects.schedulePageDayRunsOne
+        const val dayRunsOther = Projects.schedulePageDayRunsOther
+        const val dayFailed = Projects.schedulePageDayFailed
+        const val noRunsOn = Projects.schedulePageNoRunsOn
+        const val noRunsBetween = Projects.schedulePageNoRunsBetween
+        const val showingDay = Projects.schedulePageShowingDay
         const val backToToday = Projects.schedulePageBackToToday
     }
     val groups: Map<String, String> = mapOf(
@@ -441,6 +447,12 @@ object ScheduleCopy {
         "page.loadingEarlier" to Page.loadingEarlier,
         "page.noEarlier" to Page.noEarlier,
         "page.earlierFailed" to Page.earlierFailed,
+        "page.dayRuns.one" to Page.dayRunsOne,
+        "page.dayRuns.other" to Page.dayRunsOther,
+        "page.dayFailed" to Page.dayFailed,
+        "page.noRunsOn" to Page.noRunsOn,
+        "page.noRunsBetween" to Page.noRunsBetween,
+        "page.showingDay" to Page.showingDay,
         "page.backToToday" to Page.backToToday,
         "groups.TODAY" to groups.getValue("TODAY"),
         "groups.TOMORROW" to groups.getValue("TOMORROW"),
