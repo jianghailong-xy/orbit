@@ -3959,9 +3959,9 @@ model Attachment {
   blob      FileBlob?         @relation(fields: [sha256], references: [sha256], onDelete: Restrict)
   /// Columns of the retention rules (§2.8), folder bundles (§2.2) and FILE evidence (§2.4), created by
   /// 0462 for the tasks that build those. NULL: the row follows its session or task, as every attachment
-  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row can expire,
-  /// `expiresAt` when, NULL while evidence holds it; `expiredAt` is its tombstone; `pinnedAt` keeps it past
-  /// `expiresAt` for as long as it is set.
+  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row is an agent's file,
+  /// `expiresAt` when evidence stops keeping its session in Trash, NULL while evidence holds it; `expiredAt` is
+  /// its tombstone; `pinnedAt` keeps its session in Trash for as long as it is set.
   retention String?
   expiresAt DateTime?         @map("expires_at")
   expiredAt DateTime?         @map("expired_at")

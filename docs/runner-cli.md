@@ -458,11 +458,11 @@ The four verbs are the four MCP tools of the same name (`file_upload`, `file_fet
 (`ORBIT_SESSION_ID`), so they have no headless form; `list` runs anywhere the runner's credential does,
 as long as it names what to list. With nothing named it lists the session it runs in.
 
-A file expires 14 days after upload unless evidence cites it, and 30 days after a version citing it is
-sent back or replaced; a confirmed version holds it until its task is deleted. Only the bytes go: the
-file's name, size, sha256 and test summary stay, and `list` answers `expiredAt`. `pin`, or
-`upload --pin`, keeps a file past that date, and pinning an expired file brings it back while its bytes
-are still kept.
+A file does not expire. It stays until a person deletes it in Settings, or its session is deleted for
+good, 30 days after it goes to Trash. A file deleted in Settings loses only its bytes: its name, size,
+sha256 and test summary stay, and `list` answers `expiredAt`. `pin`, or `upload --pin`, keeps the file's
+session in Trash past the 30 days, and pinning a deleted file brings it back while its bytes are still
+kept.
 
 `upload` reads only the session's checkout and its uploads directory, the same two directories a reply
 can link from. The check goes by a path's real location, with links resolved, so a link in a repository
@@ -490,7 +490,7 @@ file by file.
 by its name, and keeps a summary with the file: `total`, `passed`, `failed`, `skipped`, `durationMs`,
 and `failedNames` and `skippedNames`, at most 20 of each. `upload` answers it as `testReport`, `fetch`
 and `list` show it, and `orbit task evidence-list` shows it on a citation of the file, in the `label`
-and as `testReport`. It stays after the file has expired. A test that passed on a retry counts as
+and as `testReport`. It stays after the file has been deleted. A test that passed on a retry counts as
 passed, and an error outside any test counts as a failed case, so a run that failed cannot read as
 green. Anything else is kept all the same and `note` says why: a file that is no report or only part
 of one, a directory, which stays a plain bundle, or a server that does not read reports.
