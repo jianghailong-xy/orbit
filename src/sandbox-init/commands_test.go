@@ -130,6 +130,9 @@ func testSupervisor(t *testing.T, configure ...func(*supervisor)) (*supervisor, 
 		}
 	}()
 	t.Cleanup(func() {
+		if s.ingress != nil {
+			s.ingress.close()
+		}
 		ln.Close()
 		for _, c := range s.commands {
 			s.kill(c, killedByCtl)

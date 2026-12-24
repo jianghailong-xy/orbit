@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
@@ -38,6 +39,8 @@ const ctlUsage = `usage:
   init ctl tar-in PATH     (the archive on stdin)
   init ctl tar-out PATH    (the archive on stdout)
   init ctl df
+  init ctl expose PORT --edge-key PUBKEY
+  init ctl unexpose PORT
   init ctl mount ID [--read-only]
   init ctl mount-attach ID
   init ctl mount-direct ID (open the mount daemon's direct listener and print its port)
@@ -68,6 +71,20 @@ func ctlMain(args []string) int {
 		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)
 	case op == "kill" && len(args) == 1:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op, ID: args[0]}, os.Stdout, os.Stderr)
+	case op == "expose":
+		req, ok := parseExposeArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, ctlUsage)
+			return 2
+		}
+		return ctlQuery(ctlSocket, req, os.Stdout, os.Stderr)
+	case op == "unexpose":
+		req, ok := parseUnexposeArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, ctlUsage)
+			return 2
+		}
+		return ctlQuery(ctlSocket, req, os.Stdout, os.Stderr)
 	case (op == "tar-in" || op == "tar-out") && len(args) == 1:
 		return ctlWithFds(ctlSocket, ctlRequest{Op: op, Path: args[0]})
 	case op == "run" || op == "attach":
@@ -168,6 +185,52 @@ func parseSessionArgs(op string, args []string) (ctlRequest, bool, bool) {
 	return req, frames, true
 }
 
+func parsePortArg(raw string) (int, bool) {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 65535 {
+		return 0, false
+	}
+	return n, true
+}
+
+// parseExposeArgs parses `ctl expose PORT [--edge-key PUBKEY]`.
+func parseExposeArgs(args []string) (ctlRequest, bool) {
+	req := ctlRequest{Op: "expose"}
+	havePort := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--edge-key" && i+1 < len(args):
+			i++
+			req.EdgeKey = args[i]
+		case strings.HasPrefix(a, "--edge-key="):
+			req.EdgeKey = strings.TrimPrefix(a, "--edge-key=")
+		case len(a) > 0 && a[0] != '-' && !havePort:
+			p, ok := parsePortArg(a)
+			if !ok {
+				return req, false
+			}
+			req.Port = p
+			havePort = true
+		default:
+			return req, false
+		}
+	}
+	return req, havePort
+}
+
+// parseUnexposeArgs parses `ctl unexpose PORT`.
+func parseUnexposeArgs(args []string) (ctlRequest, bool) {
+	if len(args) != 1 {
+		return ctlRequest{}, false
+	}
+	p, ok := parsePortArg(args[0])
+	if !ok {
+		return ctlRequest{}, false
+	}
+	return ctlRequest{Op: "unexpose", Port: p}, true
+}
+
 func dialSupervisor(addr string) (*net.UnixConn, error) {
 	return net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: addr, Net: "unixpacket"})
 }
@@ -222,6 +285,10 @@ func ctlQuery(addr string, req ctlRequest, out, errw io.Writer) int {
 		v = m.Df
 	case m.Kill != nil:
 		v = m.Kill
+	case m.Expose != nil:
+		v = m.Expose
+	case m.Unexpose != nil:
+		v = m.Unexpose
 	default:
 		fmt.Fprintln(errw, "orbit-sandbox-init: an answer with nothing in it")
 		return exitLost

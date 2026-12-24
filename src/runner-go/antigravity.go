@@ -308,6 +308,7 @@ func antigravityEnv(job *ClaimedSession, execDir string) []string {
 		envDocuments:                documentsEnv(job.DocumentsDisabled),
 		envBrowser:                  browserEnv(job.BrowserEnabled),
 		envSandbox:                  sandboxEnv(job.SandboxEnabled),
+		envPreview:                  previewEnv(job.PreviewEnabled),
 		envWorkflows:                workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:              scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt:      "0",

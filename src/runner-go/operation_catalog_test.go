@@ -38,6 +38,7 @@ func catalogFullestCLIContext(t *testing.T) {
 	t.Setenv(envWiki, "on")
 	t.Setenv(envBrowser, "on")
 	t.Setenv(envSandbox, "on")
+	t.Setenv(envPreview, "on")
 	// On the Orbit Cloud runner: browser_request_sign_in is offered only there (browser_tools.go).
 	t.Setenv(envManagedRunnerGeneration, "3")
 	t.Setenv("ORBIT_USER_TOKEN", "")
