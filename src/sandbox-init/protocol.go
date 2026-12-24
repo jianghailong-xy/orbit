@@ -39,32 +39,35 @@ const (
 
 // ctlRequest is the first packet of every call.
 type ctlRequest struct {
-	Op      string   `json:"op"` // run, attach, kill, status, tar-in, tar-out, df, expose, unexpose
-	Argv    []string `json:"argv,omitempty"`
-	Cwd     string   `json:"cwd,omitempty"`
-	Env     []string `json:"env,omitempty"`
-	Tty     bool     `json:"tty,omitempty"`
-	Rows    uint16   `json:"rows,omitempty"`
-	Cols    uint16   `json:"cols,omitempty"`
-	ID      string   `json:"id,omitempty"`      // attach, kill
-	Offset  int64    `json:"offset,omitempty"`  // attach
-	Path    string   `json:"path,omitempty"`    // tar-in, tar-out
-	Port    int      `json:"port,omitempty"`    // expose, unexpose
-	EdgeKey string   `json:"edgeKey,omitempty"` // expose
+	Op          string              `json:"op"` // run, attach, kill, status, tar-in, tar-out, df, expose, unexpose, configure-service, service-logs
+	Argv        []string            `json:"argv,omitempty"`
+	Cwd         string              `json:"cwd,omitempty"`
+	Env         []string            `json:"env,omitempty"`
+	Tty         bool                `json:"tty,omitempty"`
+	Rows        uint16              `json:"rows,omitempty"`
+	Cols        uint16              `json:"cols,omitempty"`
+	ID          string              `json:"id,omitempty"`          // attach, kill
+	Offset      int64               `json:"offset,omitempty"`      // attach
+	Path        string              `json:"path,omitempty"`        // tar-in, tar-out
+	Port        int                 `json:"port,omitempty"`        // expose, unexpose
+	EdgeKey     string              `json:"edgeKey,omitempty"`     // expose, configure-service
+	ServiceLogs *serviceLogsRequest `json:"serviceLogs,omitempty"` // service-logs
 }
 
 // control is a kindControl message. PID 1 sends started once, then the output, then exit (or error); a client sends
 // resize.
 type control struct {
-	Started  *started        `json:"started,omitempty"`
-	Exit     *ended          `json:"exit,omitempty"`
-	Error    string          `json:"error,omitempty"`
-	Resize   *size           `json:"resize,omitempty"`
-	Status   *status         `json:"status,omitempty"`   // the reply to status
-	Df       *df             `json:"df,omitempty"`       // the reply to df
-	Kill     *killed         `json:"kill,omitempty"`     // the reply to kill
-	Expose   *exposeResult   `json:"expose,omitempty"`   // the reply to expose
-	Unexpose *unexposeResult `json:"unexpose,omitempty"` // the reply to unexpose
+	Started          *started                `json:"started,omitempty"`
+	Exit             *ended                  `json:"exit,omitempty"`
+	Error            string                  `json:"error,omitempty"`
+	Resize           *size                   `json:"resize,omitempty"`
+	Status           *status                 `json:"status,omitempty"`           // the reply to status
+	Df               *df                     `json:"df,omitempty"`               // the reply to df
+	Kill             *killed                 `json:"kill,omitempty"`             // the reply to kill
+	Expose           *exposeResult           `json:"expose,omitempty"`           // the reply to expose
+	Unexpose         *unexposeResult         `json:"unexpose,omitempty"`         // the reply to unexpose
+	ConfigureService *configureServiceResult `json:"configureService,omitempty"` // the reply to configure-service
+	ServiceLogs      *serviceLogsResult      `json:"serviceLogs,omitempty"`      // the reply to service-logs
 }
 
 type started struct {
