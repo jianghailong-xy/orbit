@@ -266,7 +266,6 @@ var catalogCLIExemptions = map[string]string{
 	"model_tier_list":                 "reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers",
 	"model_tier_add":                  "adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers",
 	"open_item_resolve":               "closes an item as the project's coordinator session: a terminal outside one is refused by the server",
-	"open_item_hand_over":             "hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server",
 	"project_ruling_record":           "records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server",
 	"integration_retry":               "reruns a landing as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_abandon":             "abandons a running job as the project's coordinator session: a terminal outside one is refused by the server",
@@ -297,7 +296,6 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"policy_gate_record_verdict":      true,
 	"policy_gate_amend_plan":          true,
 	"verifier_report_step_result":     true,
-	"open_item_hand_over":             true,
 	"project_ruling_record":           true,
 	"open_item_resolve":               true,
 	"permission_prompt":               false,
@@ -2191,32 +2189,6 @@ func buildOperationCatalog() []*operation {
 			}, "projectId", "itemId", "note"),
 		},
 		{
-			"name": "open_item_hand_over",
-			"description": "Hand one of this project's open coordinator items to the account owner, and " +
-				"say why. This is a deliberate decision, not the escalation clock: the item becomes OWNER " +
-				"/ HANDED_OVER, the explanation and this coordinator session stay on the row, and the owner " +
-				"is notified after the compare-and-set commits. Only the conversation coordinating this " +
-				"project may call it; an item that is already closed, already the owner's, or has no hand-over " +
-				"door in the open-item matrix is refused. Use integration_retry for a retryable task landing or promotion " +
-				"check, and ask_owner when the owner must choose; use this door when the coordinator cannot " +
-				"settle the item and needs to hand it over. It does not rerun or close the item. The note is " +
-				"required and is limited to 2000 characters.",
-			"inputSchema": obj(map[string]interface{}{
-				"projectId": map[string]interface{}{
-					"type":        "string",
-					"description": "The project you coordinate, as shown in its web UI URL (/projects/<id>).",
-				},
-				"itemId": map[string]interface{}{
-					"type":        "string",
-					"description": "The open item to hand to the owner, as project_get or the open-items list spells it.",
-				},
-				"note": map[string]interface{}{
-					"type":        "string",
-					"description": "Why the coordinator cannot settle it. Required, up to 2000 characters, and kept on the item.",
-				},
-			}, "projectId", "itemId", "note"),
-		},
-		{
 			"name": "project_ruling_record",
 			"description": "Record an owner ruling given in this conversation as a project record, so it outlives " +
 				"this conversation and every handoff. A ruling is what the owner told the coordinator, in one " +
@@ -2281,16 +2253,13 @@ func buildOperationCatalog() []*operation {
 				"about the failure stay open and " +
 				"read as being handled until that job reports — if it lands or passes they are marked " +
 				"handled in your name with your reason, and if it fails again they are marked superseded " +
-				"by the new item its failure opens. If the coordinator cannot settle the item, use " +
-				"open_item_hand_over with an explanation; if changing a merge-check command, time limit or " +
-				"another owner-only choice is required, use ask_owner with options. This tool never hands " +
-				"an item to the owner and never answers that choice. Refused with the reason when the task's landing or the " +
+				"by the new item its failure opens. The item stays yours: if changing a merge-check command, time limit or " +
+				"another owner-only choice is required, use ask_owner with options, and for something only the " +
+				"owner can do, request_owner_action. This tool never answers that choice. Refused with the reason when the task's landing or the " +
 				"candidate is already queued or running (a task's landing whose runner stopped reporting " +
 				"past its limit is the exception: it is ended as ERROR first — RUNNER_LOST, or " +
 				"PUSH_OUTCOME_UNKNOWN for a landing whose legacy claim cannot prove nothing was pushed — " +
-				"and run again), when " +
-				"the failure's item is the account owner's " +
-				"(escalated to them), when the owner has an open blocker on " +
+				"and run again), when the owner has an open blocker on " +
 				"the task, or when the task or candidate is not this project's. Only the conversation the " +
 				"project is coordinated from may call it.",
 			"inputSchema": obj(map[string]interface{}{
@@ -5298,11 +5267,6 @@ var catalogMetadata = map[string]operationMeta{
 	"open_item_resolve": {
 		Object: objectProject,
 		Intent: "Close an open integration or task-failure item.",
-	},
-	"open_item_hand_over": {
-		Object:   objectOwner,
-		Intent:   "Hand an open item to the account owner.",
-		Approval: approvalKindOwner,
 	},
 	"integration_retry": {
 		Object:    objectProject,
