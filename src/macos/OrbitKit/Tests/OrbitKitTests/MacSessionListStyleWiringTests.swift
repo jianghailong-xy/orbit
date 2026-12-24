@@ -224,10 +224,10 @@ final class MacSessionListStyleWiringTests: XCTestCase {
 
         let highlight = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertFalse(highlight.contains(".frame(height: 1)"), "stacked folder rows read as one block: no line between them")
-        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))"),
-                      "the triangle's target is web's 32px")
-        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(20), height: OrbitTextScale.points(20))"),
-                      "and what hover lights is web's 20px box")
+        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(32), height: OrbitTokens.ListRow.folderHeight)"),
+                      "the triangle's target is web's: 32px wide, the row's height")
+        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(28), height: OrbitTextScale.points(28))"),
+                      "and what hover lights is web's 28px box")
         XCTAssertTrue(highlight.contains("private var lit: Bool { (hovering && !hoveringToggle) || menuOpen }"),
                       "the row does not light while the pointer is on its triangle")
         XCTAssertTrue(macRow.contains(".padding(.leading, OrbitTokens.ListRow.folderIndent)"),

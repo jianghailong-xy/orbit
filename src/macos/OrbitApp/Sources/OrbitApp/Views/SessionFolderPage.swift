@@ -418,8 +418,8 @@ private struct MacFolderRowHighlight: ViewModifier {
             .environment(\.orbitListRowHorizontalInset, 0)
     }
 
-    /// The web's `.session-folder-toggle`: a 32pt target from the row's edge, its triangle centred where a
-    /// session row's icon is, with hover lighting a 20pt box around the 9pt triangle.
+    /// The web's `.session-folder-toggle`: a target 32pt wide from the row's edge and as tall as the row, its triangle
+    /// centred where a session row's icon is, with hover lighting a 28pt box around the 9pt triangle.
     private func toggle(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "arrowtriangle.right.fill")
@@ -428,10 +428,10 @@ private struct MacFolderRowHighlight: ViewModifier {
                 .foregroundStyle(hoveringToggle ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text4)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
                 .animation(.easeInOut(duration: 0.15), value: expanded)
-                .frame(width: OrbitTextScale.points(20), height: OrbitTextScale.points(20))
+                .frame(width: OrbitTextScale.points(28), height: OrbitTextScale.points(28))
                 .background(RoundedRectangle(cornerRadius: OrbitTextScale.points(5), style: .continuous)
                     .fill(hoveringToggle ? OrbitTokens.Palette.bgHoverStrong : Color.clear))
-                .frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))
+                .frame(width: OrbitTextScale.points(32), height: OrbitTokens.ListRow.folderHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
