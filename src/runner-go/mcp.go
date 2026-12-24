@@ -49,6 +49,7 @@ func mcpServerFromEnv(t *Transport) *mcpServer {
 		documentsOff:          !documentsEnabledFromEnv(),
 		browserOn:             browserToolsEnabledFromEnv(),
 		sandboxOn:             sandboxToolsEnabledFromEnv(),
+		previewOn:             previewToolsEnabledFromEnv(),
 		workflowsOff:          !workflowsEnabledFromEnv(),
 		scheduleRun:           scheduleRunFromEnv(),
 		sessionRole:           sessionRoleFromEnv(),
@@ -73,6 +74,7 @@ type mcpServer struct {
 	documentsOff          bool   // spawned with ORBIT_DOCUMENTS=off: no drive tools (drive_switch.go)
 	browserOn             bool   // spawned with ORBIT_BROWSER=on: the browser tools (browser_tools.go)
 	sandboxOn             bool   // spawned with ORBIT_SANDBOX=on: the sandbox tools (sandbox_tools.go)
+	previewOn             bool   // spawned with ORBIT_PREVIEW=on: sandbox_expose and sandbox_unexpose (sandbox_tools.go)
 	workflowsOff          bool   // spawned with ORBIT_WORKFLOWS=off: no workflow tool (subagent_workflow.go)
 	scheduleRun           bool   // spawned with ORBIT_SCHEDULE_RUN=1: a scheduled run's session (schedule_tools.go)
 	sessionRole           string // spawned with ORBIT_SESSION_ROLE=POLICY_GATE|LANDING_VERIFIER (landing_tools.go)

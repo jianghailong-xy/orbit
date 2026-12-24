@@ -67,6 +67,15 @@ public enum RunnerPageCopy {
         "The \(active) running now carry on; new ones wait until fewer than \(max) are running."
     }
     public static let RUNNER_EDIT = "Edit"
+    public static let RUNNER_LANDING_JOBS = "Landing Jobs"
+    public static func runnerQueuedCount(queued: Int) -> String { "\(queued) queued" }
+    public static let RUNNER_HOLD_MEMORY_LOW = "Waiting for memory — low free RAM on this runner."
+    public static let RUNNER_HOLD_DISK_LOW = "Waiting for disk space — below Keep Free."
+    public static let RUNNER_HOLD_UPDATING = "Waiting — runner is draining for an update."
+    public static let RUNNER_HOLD_STOPPING = "Waiting — runner is stopping."
+    public static let RUNNER_HOLD_CHECKOUT_BUSY = "Waiting — a checkout operation is in progress."
+    public static let RUNNER_HOLD_LIMIT_HELD = "Waiting — run or batch concurrency limit reached."
+    public static let RUNNER_HOLD_AT_CAPACITY = "Waiting for a free slot."
     public static let RUNNER_DISK = "Disk"
     public static let RUNNER_KEEP_FREE = "Keep Free"
     public static let RUNNER_KEEP_FREE_OFF = "Off"

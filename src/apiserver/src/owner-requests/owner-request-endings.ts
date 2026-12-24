@@ -2,6 +2,7 @@ import { CONDITION_STILL_WAITING_KIND, CONDITION_WAITING_KIND } from '@orbit/sha
 import { Prisma } from '@prisma/client';
 
 import { SCHEDULE_ITEM_KINDS } from '../schedules/schedule-attention';
+import { PUBLIC_PREVIEW } from './owner-request';
 
 /**
  * What every ending of an owner request writes in its own transaction, beside the ending itself.
@@ -68,9 +69,19 @@ export async function expirePendingAskedBy(
       resolvedAt: now,
       resolutionNote: 'The owner moved the session to Completed without answering.',
     },
-    select: { id: true },
+    select: { id: true, kind: true, payload: true },
   });
   const ids = rows.map((row) => row.id);
+  const previewRouteIds = rows.flatMap((row) => {
+    const routeId = row.kind === PUBLIC_PREVIEW ? (row.payload as { routeId?: unknown } | null)?.routeId : null;
+    return typeof routeId === 'string' ? [routeId] : [];
+  });
+  if (previewRouteIds.length > 0) {
+    await tx.managedSandboxRoute.updateMany({
+      where: { id: { in: previewRouteIds }, sandbox: { accountId: ownerId } },
+      data: { pendingPublicApproval: false },
+    });
+  }
   await enqueueResolutions(tx, ids);
   await endUndeliveredGrants(tx, ids, 'EXPIRED');
   return ids;

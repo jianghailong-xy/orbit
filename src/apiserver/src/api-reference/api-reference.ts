@@ -7,6 +7,7 @@ import {
   ROUTE_ARGS_METADATA,
 } from '@nestjs/common/constants';
 import { AppModule } from '../app.module';
+import { PREVIEW_PREFIX_EXCLUSIONS } from '../preview/preview.controller';
 
 /**
  * The external HTTP API reference (docs/api-reference.md), generated from the controllers this
@@ -214,6 +215,9 @@ export async function collectApiRoutes(): Promise<ApiRoute[]> {
         }
         for (const basePath of basePaths) {
           for (const methodPath of methodPaths) {
+            // This reference is for the control plane's /api surface; the preview host's own callbacks are excluded in main.ts.
+            const routePath = joinPath(basePath, methodPath);
+            if (PREVIEW_PREFIX_EXCLUSIONS.some((route) => route.method === requestMethod && joinPath(route.path) === routePath)) continue;
             routes.push({
               method: REQUEST_METHODS[requestMethod] ?? `METHOD_${requestMethod}`,
               path: joinPath('api', basePath, methodPath),

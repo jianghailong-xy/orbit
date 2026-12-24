@@ -280,6 +280,7 @@ func prepareCursorLaunch(job *ClaimedSession, execDir, exe, dir string) (CursorL
 		envDocuments:                     documentsEnv(job.DocumentsDisabled),
 		envBrowser:                       browserEnv(job.BrowserEnabled),
 		envSandbox:                       sandboxEnv(job.SandboxEnabled),
+		envPreview:                       previewEnv(job.PreviewEnabled),
 		envWorkflows:                     workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:                   scheduleRunEnv(job.ScheduleRun),
 		envSpawnDepth:                    strconv.Itoa(job.SpawnDepth),

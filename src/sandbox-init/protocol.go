@@ -39,28 +39,32 @@ const (
 
 // ctlRequest is the first packet of every call.
 type ctlRequest struct {
-	Op     string   `json:"op"` // run, attach, kill, status, tar-in, tar-out, df
-	Argv   []string `json:"argv,omitempty"`
-	Cwd    string   `json:"cwd,omitempty"`
-	Env    []string `json:"env,omitempty"`
-	Tty    bool     `json:"tty,omitempty"`
-	Rows   uint16   `json:"rows,omitempty"`
-	Cols   uint16   `json:"cols,omitempty"`
-	ID     string   `json:"id,omitempty"`     // attach, kill
-	Offset int64    `json:"offset,omitempty"` // attach
-	Path   string   `json:"path,omitempty"`   // tar-in, tar-out
+	Op      string   `json:"op"` // run, attach, kill, status, tar-in, tar-out, df, expose, unexpose
+	Argv    []string `json:"argv,omitempty"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Env     []string `json:"env,omitempty"`
+	Tty     bool     `json:"tty,omitempty"`
+	Rows    uint16   `json:"rows,omitempty"`
+	Cols    uint16   `json:"cols,omitempty"`
+	ID      string   `json:"id,omitempty"`      // attach, kill
+	Offset  int64    `json:"offset,omitempty"`  // attach
+	Path    string   `json:"path,omitempty"`    // tar-in, tar-out
+	Port    int      `json:"port,omitempty"`    // expose, unexpose
+	EdgeKey string   `json:"edgeKey,omitempty"` // expose
 }
 
 // control is a kindControl message. PID 1 sends started once, then the output, then exit (or error); a client sends
 // resize.
 type control struct {
-	Started *started `json:"started,omitempty"`
-	Exit    *ended   `json:"exit,omitempty"`
-	Error   string   `json:"error,omitempty"`
-	Resize  *size    `json:"resize,omitempty"`
-	Status  *status  `json:"status,omitempty"` // the reply to status
-	Df      *df      `json:"df,omitempty"`     // the reply to df
-	Kill    *killed  `json:"kill,omitempty"`   // the reply to kill
+	Started  *started        `json:"started,omitempty"`
+	Exit     *ended          `json:"exit,omitempty"`
+	Error    string          `json:"error,omitempty"`
+	Resize   *size           `json:"resize,omitempty"`
+	Status   *status         `json:"status,omitempty"`   // the reply to status
+	Df       *df             `json:"df,omitempty"`       // the reply to df
+	Kill     *killed         `json:"kill,omitempty"`     // the reply to kill
+	Expose   *exposeResult   `json:"expose,omitempty"`   // the reply to expose
+	Unexpose *unexposeResult `json:"unexpose,omitempty"` // the reply to unexpose
 }
 
 type started struct {
