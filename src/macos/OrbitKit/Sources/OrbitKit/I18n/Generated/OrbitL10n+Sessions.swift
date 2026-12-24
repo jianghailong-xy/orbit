@@ -3123,10 +3123,43 @@ extension OrbitL10n {
         public static let failureAlertPrefix = "sessions.failureAlertPrefix"
         public static let failureCouldNotStartAgain = "sessions.failureCouldNotStartAgain"
         public static let projectStateQueuedPosition = "sessions.projectStateQueuedPosition"
+        public static let timelineMarkerKindQuestion = "sessions.timelineMarkerKindQuestion"
+        public static let timelineMarkerKindRuling = "sessions.timelineMarkerKindRuling"
+        public static let timelineMarkerKindModeChange = "sessions.timelineMarkerKindModeChange"
+        public static let timelineMarkerKindCriteriaDecision = "sessions.timelineMarkerKindCriteriaDecision"
+        public static let timelineMarkerKindEvidenceDecision = "sessions.timelineMarkerKindEvidenceDecision"
+        public static let timelineMarkerKindAcceptance = "sessions.timelineMarkerKindAcceptance"
+        public static let timelineMarkerKindOwnerDecision = "sessions.timelineMarkerKindOwnerDecision"
+        public static let timelineMarkerKindReviewerReturn = "sessions.timelineMarkerKindReviewerReturn"
+        public static let timelineMarkerKindMergeReceipt = "sessions.timelineMarkerKindMergeReceipt"
+        public static let timelineMarkerKindMergeBlocked = "sessions.timelineMarkerKindMergeBlocked"
+        public static let timelineMarkerKindProjectDone = "sessions.timelineMarkerKindProjectDone"
+        public static let timelineMarkerKindException = "sessions.timelineMarkerKindException"
+        public static let timelineMarkerKindOwnerRequest = "sessions.timelineMarkerKindOwnerRequest"
+        public static let timelineMarkerKindCrossing = "sessions.timelineMarkerKindCrossing"
+        public static let timelineMarkerKindSchedule = "sessions.timelineMarkerKindSchedule"
+        public static let timelineMarkerKindScheduledRun = "sessions.timelineMarkerKindScheduledRun"
+        public static let timelineMarkerKindDefault = "sessions.timelineMarkerKindDefault"
+        public static let timelineOutcomeApproved = "sessions.timelineOutcomeApproved"
+        public static let timelineOutcomeRejected = "sessions.timelineOutcomeRejected"
+        public static let timelineOutcomeConfirmed = "sessions.timelineOutcomeConfirmed"
+        public static let timelineOutcomeSentBack = "sessions.timelineOutcomeSentBack"
+        public static let timelineOutcomeMerged = "sessions.timelineOutcomeMerged"
+        public static let timelineOutcomeBlocked = "sessions.timelineOutcomeBlocked"
+        public static let timelineOutcomeAnswered = "sessions.timelineOutcomeAnswered"
+        public static let timelineOutcomeWithdrawn = "sessions.timelineOutcomeWithdrawn"
+        public static let timelineOutcomeStarted = "sessions.timelineOutcomeStarted"
+        public static let timelineOutcomeDone = "sessions.timelineOutcomeDone"
+        public static let timelineOutcomeRecorded = "sessions.timelineOutcomeRecorded"
+        public static let timelineOutcomeSuperseded = "sessions.timelineOutcomeSuperseded"
+        public static let timelineOutcomeRefused = "sessions.timelineOutcomeRefused"
+        public static let timelineOutcomeUpdated = "sessions.timelineOutcomeUpdated"
+        public static let transcriptEarlierRecords = "sessions.transcriptEarlierRecords"
+        public static let transcriptEarlierWaiting = "sessions.transcriptEarlierWaiting"
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3122)
+        var m = [String: [Node]](minimumCapacity: 3155)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6378,10 +6411,43 @@ extension OrbitL10n {
         m["sessions.failureAlertPrefix"] = [.text("Failed · "), .arg("title")]
         m["sessions.failureCouldNotStartAgain"] = [.text("Couldn't start it again — "), .arg("reason"), .text(".")]
         m["sessions.projectStateQueuedPosition"] = [.text("queued (#"), .arg("position"), .text(")")]
+        m["sessions.timelineMarkerKindQuestion"] = [.text("Question")]
+        m["sessions.timelineMarkerKindRuling"] = [.text("Ruling")]
+        m["sessions.timelineMarkerKindModeChange"] = [.text("Mode change")]
+        m["sessions.timelineMarkerKindCriteriaDecision"] = [.text("Criteria decision")]
+        m["sessions.timelineMarkerKindEvidenceDecision"] = [.text("Evidence decision")]
+        m["sessions.timelineMarkerKindAcceptance"] = [.text("Acceptance")]
+        m["sessions.timelineMarkerKindOwnerDecision"] = [.text("Owner decision")]
+        m["sessions.timelineMarkerKindReviewerReturn"] = [.text("Reviewer return")]
+        m["sessions.timelineMarkerKindMergeReceipt"] = [.text("Merge receipt")]
+        m["sessions.timelineMarkerKindMergeBlocked"] = [.text("Merge blocked")]
+        m["sessions.timelineMarkerKindProjectDone"] = [.text("Project done")]
+        m["sessions.timelineMarkerKindException"] = [.text("Exception")]
+        m["sessions.timelineMarkerKindOwnerRequest"] = [.text("Owner request")]
+        m["sessions.timelineMarkerKindCrossing"] = [.text("Cross-project handoff")]
+        m["sessions.timelineMarkerKindSchedule"] = [.text("Schedule")]
+        m["sessions.timelineMarkerKindScheduledRun"] = [.text("Scheduled run")]
+        m["sessions.timelineMarkerKindDefault"] = [.text("Timeline")]
+        m["sessions.timelineOutcomeApproved"] = [.text("Approved")]
+        m["sessions.timelineOutcomeRejected"] = [.text("Rejected")]
+        m["sessions.timelineOutcomeConfirmed"] = [.text("Confirmed")]
+        m["sessions.timelineOutcomeSentBack"] = [.text("Sent back")]
+        m["sessions.timelineOutcomeMerged"] = [.text("Merged")]
+        m["sessions.timelineOutcomeBlocked"] = [.text("Blocked")]
+        m["sessions.timelineOutcomeAnswered"] = [.text("Answered")]
+        m["sessions.timelineOutcomeWithdrawn"] = [.text("Withdrawn")]
+        m["sessions.timelineOutcomeStarted"] = [.text("Started")]
+        m["sessions.timelineOutcomeDone"] = [.text("Done")]
+        m["sessions.timelineOutcomeRecorded"] = [.text("Recorded")]
+        m["sessions.timelineOutcomeSuperseded"] = [.text("Superseded")]
+        m["sessions.timelineOutcomeRefused"] = [.text("Refused")]
+        m["sessions.timelineOutcomeUpdated"] = [.text("Updated")]
+        m["sessions.transcriptEarlierRecords"] = [.plural("count", ["one": [.text("1 earlier record")], "other": [.arg("count"), .text(" earlier records")]])]
+        m["sessions.transcriptEarlierWaiting"] = [.plural("count", ["one": [.text("Earlier · still waiting on you")], "other": [.text("Earlier · "), .arg("count"), .text(" still waiting on you")]])]
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3122)
+        var m = [String: [Node]](minimumCapacity: 3155)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9633,5 +9699,38 @@ extension OrbitL10n {
         m["sessions.failureAlertPrefix"] = [.text("失败 · "), .arg("title")]
         m["sessions.failureCouldNotStartAgain"] = [.text("无法重新启动——"), .arg("reason"), .text("。")]
         m["sessions.projectStateQueuedPosition"] = [.text("排队中（#"), .arg("position"), .text("）")]
+        m["sessions.timelineMarkerKindQuestion"] = [.text("提问")]
+        m["sessions.timelineMarkerKindRuling"] = [.text("裁定")]
+        m["sessions.timelineMarkerKindModeChange"] = [.text("模式变更")]
+        m["sessions.timelineMarkerKindCriteriaDecision"] = [.text("验收标准决策")]
+        m["sessions.timelineMarkerKindEvidenceDecision"] = [.text("证据决策")]
+        m["sessions.timelineMarkerKindAcceptance"] = [.text("验收确认")]
+        m["sessions.timelineMarkerKindOwnerDecision"] = [.text("所有者决策")]
+        m["sessions.timelineMarkerKindReviewerReturn"] = [.text("审核退回")]
+        m["sessions.timelineMarkerKindMergeReceipt"] = [.text("合并回执")]
+        m["sessions.timelineMarkerKindMergeBlocked"] = [.text("合并受阻")]
+        m["sessions.timelineMarkerKindProjectDone"] = [.text("项目完成")]
+        m["sessions.timelineMarkerKindException"] = [.text("异常")]
+        m["sessions.timelineMarkerKindOwnerRequest"] = [.text("所有者请求")]
+        m["sessions.timelineMarkerKindCrossing"] = [.text("跨项目交接")]
+        m["sessions.timelineMarkerKindSchedule"] = [.text("定时任务")]
+        m["sessions.timelineMarkerKindScheduledRun"] = [.text("定时运行")]
+        m["sessions.timelineMarkerKindDefault"] = [.text("时间线")]
+        m["sessions.timelineOutcomeApproved"] = [.text("已批准")]
+        m["sessions.timelineOutcomeRejected"] = [.text("已拒绝")]
+        m["sessions.timelineOutcomeConfirmed"] = [.text("已确认")]
+        m["sessions.timelineOutcomeSentBack"] = [.text("已退回")]
+        m["sessions.timelineOutcomeMerged"] = [.text("已合并")]
+        m["sessions.timelineOutcomeBlocked"] = [.text("已阻塞")]
+        m["sessions.timelineOutcomeAnswered"] = [.text("已回答")]
+        m["sessions.timelineOutcomeWithdrawn"] = [.text("已撤回")]
+        m["sessions.timelineOutcomeStarted"] = [.text("已启动")]
+        m["sessions.timelineOutcomeDone"] = [.text("已完成")]
+        m["sessions.timelineOutcomeRecorded"] = [.text("已记录")]
+        m["sessions.timelineOutcomeSuperseded"] = [.text("已替代")]
+        m["sessions.timelineOutcomeRefused"] = [.text("已拒绝")]
+        m["sessions.timelineOutcomeUpdated"] = [.text("已更新")]
+        m["sessions.transcriptEarlierRecords"] = [.plural("count", ["one": [.text("1 条较早记录")], "other": [.arg("count"), .text(" 条较早记录")]])]
+        m["sessions.transcriptEarlierWaiting"] = [.plural("count", ["one": [.text("较早 · 仍在等你处理")], "other": [.text("较早 · "), .arg("count"), .text(" 项仍在等你处理")]])]
     }
 }

@@ -210,7 +210,7 @@ final class RunnerUpdateNowTests: XCTestCase {
         r.apply(RunEvent(seq: 3, type: .interrupt, payload: .object(["reason": .string("runner_update")])))
         r.apply(RunEvent(seq: 4, type: .interrupt, payload: .object(["reason": .string("runner_restart")])))
         let rows = r.state.items.compactMap { item -> String? in
-            guard case .interrupt(_, let seq, let restart, let update) = item else { return nil }
+            guard case .interrupt(_, let seq, let restart, let update, _) = item else { return nil }
             if let update { return "\(seq):\(RunnerPageCopy.runnerUpdateInterruptedLine(version: update.targetVersion))" }
             return "\(seq):\(restart ? "runner restart" : "stop")"
         }

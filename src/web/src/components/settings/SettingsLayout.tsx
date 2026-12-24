@@ -116,6 +116,7 @@ const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode>
 /** Integrations' rows' icons, one per connected service. */
 const INTEGRATION_ICONS: Record<(typeof INTEGRATION_PAGES)[number]['path'], ReactNode> = {
   '/settings/integrations/feishu': <ApiOutlined />,
+  '/settings/integrations/dingtalk': <ApiOutlined />,
   '/settings/integrations/github': <GithubOutlined />,
 };
 

@@ -3126,6 +3126,39 @@ object Sessions {
     const val failureAlertPrefix = "sessions.failureAlertPrefix"
     const val failureCouldNotStartAgain = "sessions.failureCouldNotStartAgain"
     const val projectStateQueuedPosition = "sessions.projectStateQueuedPosition"
+    const val timelineMarkerKindQuestion = "sessions.timelineMarkerKindQuestion"
+    const val timelineMarkerKindRuling = "sessions.timelineMarkerKindRuling"
+    const val timelineMarkerKindModeChange = "sessions.timelineMarkerKindModeChange"
+    const val timelineMarkerKindCriteriaDecision = "sessions.timelineMarkerKindCriteriaDecision"
+    const val timelineMarkerKindEvidenceDecision = "sessions.timelineMarkerKindEvidenceDecision"
+    const val timelineMarkerKindAcceptance = "sessions.timelineMarkerKindAcceptance"
+    const val timelineMarkerKindOwnerDecision = "sessions.timelineMarkerKindOwnerDecision"
+    const val timelineMarkerKindReviewerReturn = "sessions.timelineMarkerKindReviewerReturn"
+    const val timelineMarkerKindMergeReceipt = "sessions.timelineMarkerKindMergeReceipt"
+    const val timelineMarkerKindMergeBlocked = "sessions.timelineMarkerKindMergeBlocked"
+    const val timelineMarkerKindProjectDone = "sessions.timelineMarkerKindProjectDone"
+    const val timelineMarkerKindException = "sessions.timelineMarkerKindException"
+    const val timelineMarkerKindOwnerRequest = "sessions.timelineMarkerKindOwnerRequest"
+    const val timelineMarkerKindCrossing = "sessions.timelineMarkerKindCrossing"
+    const val timelineMarkerKindSchedule = "sessions.timelineMarkerKindSchedule"
+    const val timelineMarkerKindScheduledRun = "sessions.timelineMarkerKindScheduledRun"
+    const val timelineMarkerKindDefault = "sessions.timelineMarkerKindDefault"
+    const val timelineOutcomeApproved = "sessions.timelineOutcomeApproved"
+    const val timelineOutcomeRejected = "sessions.timelineOutcomeRejected"
+    const val timelineOutcomeConfirmed = "sessions.timelineOutcomeConfirmed"
+    const val timelineOutcomeSentBack = "sessions.timelineOutcomeSentBack"
+    const val timelineOutcomeMerged = "sessions.timelineOutcomeMerged"
+    const val timelineOutcomeBlocked = "sessions.timelineOutcomeBlocked"
+    const val timelineOutcomeAnswered = "sessions.timelineOutcomeAnswered"
+    const val timelineOutcomeWithdrawn = "sessions.timelineOutcomeWithdrawn"
+    const val timelineOutcomeStarted = "sessions.timelineOutcomeStarted"
+    const val timelineOutcomeDone = "sessions.timelineOutcomeDone"
+    const val timelineOutcomeRecorded = "sessions.timelineOutcomeRecorded"
+    const val timelineOutcomeSuperseded = "sessions.timelineOutcomeSuperseded"
+    const val timelineOutcomeRefused = "sessions.timelineOutcomeRefused"
+    const val timelineOutcomeUpdated = "sessions.timelineOutcomeUpdated"
+    const val transcriptEarlierRecords = "sessions.transcriptEarlierRecords"
+    const val transcriptEarlierWaiting = "sessions.transcriptEarlierWaiting"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
@@ -6344,9 +6377,42 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureAlertPrefix"] = listOf(Node.Text("Failed · "), Node.Arg("title"))
     m["sessions.failureCouldNotStartAgain"] = listOf(Node.Text("Couldn't start it again — "), Node.Arg("reason"), Node.Text("."))
     m["sessions.projectStateQueuedPosition"] = listOf(Node.Text("queued (#"), Node.Arg("position"), Node.Text(")"))
+    m["sessions.timelineMarkerKindQuestion"] = listOf(Node.Text("Question"))
+    m["sessions.timelineMarkerKindRuling"] = listOf(Node.Text("Ruling"))
+    m["sessions.timelineMarkerKindModeChange"] = listOf(Node.Text("Mode change"))
+    m["sessions.timelineMarkerKindCriteriaDecision"] = listOf(Node.Text("Criteria decision"))
+    m["sessions.timelineMarkerKindEvidenceDecision"] = listOf(Node.Text("Evidence decision"))
+    m["sessions.timelineMarkerKindAcceptance"] = listOf(Node.Text("Acceptance"))
+    m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("Owner decision"))
+    m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("Reviewer return"))
+    m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("Merge receipt"))
+    m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("Merge blocked"))
+    m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("Project done"))
+    m["sessions.timelineMarkerKindException"] = listOf(Node.Text("Exception"))
+    m["sessions.timelineMarkerKindOwnerRequest"] = listOf(Node.Text("Owner request"))
+    m["sessions.timelineMarkerKindCrossing"] = listOf(Node.Text("Cross-project handoff"))
+    m["sessions.timelineMarkerKindSchedule"] = listOf(Node.Text("Schedule"))
+    m["sessions.timelineMarkerKindScheduledRun"] = listOf(Node.Text("Scheduled run"))
+    m["sessions.timelineMarkerKindDefault"] = listOf(Node.Text("Timeline"))
+    m["sessions.timelineOutcomeApproved"] = listOf(Node.Text("Approved"))
+    m["sessions.timelineOutcomeRejected"] = listOf(Node.Text("Rejected"))
+    m["sessions.timelineOutcomeConfirmed"] = listOf(Node.Text("Confirmed"))
+    m["sessions.timelineOutcomeSentBack"] = listOf(Node.Text("Sent back"))
+    m["sessions.timelineOutcomeMerged"] = listOf(Node.Text("Merged"))
+    m["sessions.timelineOutcomeBlocked"] = listOf(Node.Text("Blocked"))
+    m["sessions.timelineOutcomeAnswered"] = listOf(Node.Text("Answered"))
+    m["sessions.timelineOutcomeWithdrawn"] = listOf(Node.Text("Withdrawn"))
+    m["sessions.timelineOutcomeStarted"] = listOf(Node.Text("Started"))
+    m["sessions.timelineOutcomeDone"] = listOf(Node.Text("Done"))
+    m["sessions.timelineOutcomeRecorded"] = listOf(Node.Text("Recorded"))
+    m["sessions.timelineOutcomeSuperseded"] = listOf(Node.Text("Superseded"))
+    m["sessions.timelineOutcomeRefused"] = listOf(Node.Text("Refused"))
+    m["sessions.timelineOutcomeUpdated"] = listOf(Node.Text("Updated"))
+    m["sessions.transcriptEarlierRecords"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 earlier record")), "other" to listOf(Node.Arg("count"), Node.Text(" earlier records")))))
+    m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Earlier · still waiting on you")), "other" to listOf(Node.Text("Earlier · "), Node.Arg("count"), Node.Text(" still waiting on you")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3122) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3155) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9597,9 +9663,42 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureAlertPrefix"] = listOf(Node.Text("失败 · "), Node.Arg("title"))
     m["sessions.failureCouldNotStartAgain"] = listOf(Node.Text("无法重新启动——"), Node.Arg("reason"), Node.Text("。"))
     m["sessions.projectStateQueuedPosition"] = listOf(Node.Text("排队中（#"), Node.Arg("position"), Node.Text("）"))
+    m["sessions.timelineMarkerKindQuestion"] = listOf(Node.Text("提问"))
+    m["sessions.timelineMarkerKindRuling"] = listOf(Node.Text("裁定"))
+    m["sessions.timelineMarkerKindModeChange"] = listOf(Node.Text("模式变更"))
+    m["sessions.timelineMarkerKindCriteriaDecision"] = listOf(Node.Text("验收标准决策"))
+    m["sessions.timelineMarkerKindEvidenceDecision"] = listOf(Node.Text("证据决策"))
+    m["sessions.timelineMarkerKindAcceptance"] = listOf(Node.Text("验收确认"))
+    m["sessions.timelineMarkerKindOwnerDecision"] = listOf(Node.Text("所有者决策"))
+    m["sessions.timelineMarkerKindReviewerReturn"] = listOf(Node.Text("审核退回"))
+    m["sessions.timelineMarkerKindMergeReceipt"] = listOf(Node.Text("合并回执"))
+    m["sessions.timelineMarkerKindMergeBlocked"] = listOf(Node.Text("合并受阻"))
+    m["sessions.timelineMarkerKindProjectDone"] = listOf(Node.Text("项目完成"))
+    m["sessions.timelineMarkerKindException"] = listOf(Node.Text("异常"))
+    m["sessions.timelineMarkerKindOwnerRequest"] = listOf(Node.Text("所有者请求"))
+    m["sessions.timelineMarkerKindCrossing"] = listOf(Node.Text("跨项目交接"))
+    m["sessions.timelineMarkerKindSchedule"] = listOf(Node.Text("定时任务"))
+    m["sessions.timelineMarkerKindScheduledRun"] = listOf(Node.Text("定时运行"))
+    m["sessions.timelineMarkerKindDefault"] = listOf(Node.Text("时间线"))
+    m["sessions.timelineOutcomeApproved"] = listOf(Node.Text("已批准"))
+    m["sessions.timelineOutcomeRejected"] = listOf(Node.Text("已拒绝"))
+    m["sessions.timelineOutcomeConfirmed"] = listOf(Node.Text("已确认"))
+    m["sessions.timelineOutcomeSentBack"] = listOf(Node.Text("已退回"))
+    m["sessions.timelineOutcomeMerged"] = listOf(Node.Text("已合并"))
+    m["sessions.timelineOutcomeBlocked"] = listOf(Node.Text("已阻塞"))
+    m["sessions.timelineOutcomeAnswered"] = listOf(Node.Text("已回答"))
+    m["sessions.timelineOutcomeWithdrawn"] = listOf(Node.Text("已撤回"))
+    m["sessions.timelineOutcomeStarted"] = listOf(Node.Text("已启动"))
+    m["sessions.timelineOutcomeDone"] = listOf(Node.Text("已完成"))
+    m["sessions.timelineOutcomeRecorded"] = listOf(Node.Text("已记录"))
+    m["sessions.timelineOutcomeSuperseded"] = listOf(Node.Text("已替代"))
+    m["sessions.timelineOutcomeRefused"] = listOf(Node.Text("已拒绝"))
+    m["sessions.timelineOutcomeUpdated"] = listOf(Node.Text("已更新"))
+    m["sessions.transcriptEarlierRecords"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 条较早记录")), "other" to listOf(Node.Arg("count"), Node.Text(" 条较早记录")))))
+    m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("较早 · 仍在等你处理")), "other" to listOf(Node.Text("较早 · "), Node.Arg("count"), Node.Text(" 项仍在等你处理")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3122) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3155) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

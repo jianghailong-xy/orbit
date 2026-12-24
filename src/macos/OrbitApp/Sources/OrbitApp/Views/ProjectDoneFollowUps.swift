@@ -60,6 +60,10 @@ struct DoneFindingsView: View {
                     ForEach(Array(grouped.summarizedWarningLines(main: subject.main, l10n: l10n).enumerated()), id: \.offset) { _, line in
                         Text(line).fixedSize(horizontal: false, vertical: true)
                     }
+                    if grouped.hasOnProjectBranchWarnings {
+                        Text(ProjectDone.Words(l10n).checkOnProjectBranchNoMerge)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if grouped.hasOnProjectBranchWarnings, let onAskCoordinatorToLand {
                         Button(action: onAskCoordinatorToLand) {
                             HStack(spacing: 8) {

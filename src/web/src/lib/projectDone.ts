@@ -10,7 +10,6 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
 export function updateProjectStatus(projectId: string, status: 'DONE' | 'CANCELLED' | 'OPEN'): Promise<{ id: string }> {
   return api<{ id: string }>(`/projects/${encodeURIComponent(projectId)}`, { method: 'PATCH', body: { status } });
 }
-
 /**
  * The owner-facing project-settlement copy, in the reader's language. The native word sets read the same keys, so
  * the copy-parity checks compare keys rather than sentences.
@@ -53,6 +52,7 @@ export function projectDoneCopy(t: TranslateFn = englishT) {
     noRequestMeta: t('projects.doneCardNoRequestMeta'),
     escalatedMeta: t('projects.doneCardEscalatedMeta'),
     ownerCheckMeta: t('projects.doneCardOwnerCheckMeta'),
+    onProjectBranchNoMerge: t('projects.doneCheckOnProjectBranchNoMerge'),
     recordHeading: t('projects.doneCardRecordHeading'),
     notYetOptionalLabel: t('projects.doneCardNotYetOptionalLabel'),
     notYetOptionalPlaceholder: t('projects.doneCardNotYetOptionalPlaceholder'),

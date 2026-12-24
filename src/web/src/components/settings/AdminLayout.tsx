@@ -7,6 +7,7 @@ import { settingsReturnPath } from '../../lib/settingsReturn';
 import { meQuery } from '../../lib/queries';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { sidebarWidthStyle } from '../../lib/sidebarWidth';
+import { dingtalkAdminQuery } from '../../pages/AdminDingTalkPage';
 import { feishuAdminQuery } from '../../pages/AdminIntegrationsPage';
 import { githubAppOn, githubAppQuery } from '../../pages/AdminGithubPage';
 import { googleSignInSettingsQuery } from '../../pages/AdminSignInPage';
@@ -96,6 +97,7 @@ function AdminNav() {
   const google = useQuery(googleSignInSettingsQuery());
   const email = useQuery(emailSettingsQuery());
   const feishu = useQuery(feishuAdminQuery());
+  const dingtalk = useQuery(dingtalkAdminQuery());
   const github = useQuery(githubAppQuery());
   const modelTiers = useQuery(modelTiersQuery());
   // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
@@ -137,9 +139,15 @@ function AdminNav() {
             to="/admin/integrations"
             icon={<ApiOutlined />}
             label={t('admin.navFeishuBots')}
-            // Its own address only: the GitHub App's page sits under it.
+            // Its own address only: the other integrations' pages sit under it.
             active={/^\/admin\/integrations\/?$/.test(pathname)}
             trailing={<OnDot on={feishu.data?.allowed} />}
+          />
+          <NavRow
+            to="/admin/integrations/dingtalk"
+            icon={<ApiOutlined />}
+            label={t('admin.navDingTalkBots')}
+            trailing={<OnDot on={dingtalk.data?.allowed} />}
           />
           <NavRow
             to="/admin/integrations/github"

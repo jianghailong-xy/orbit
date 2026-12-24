@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 641 |
-| `admin` | 53 |
+| `user` | 647 |
+| `admin` | 56 |
 | `runner` | 295 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1042** |
+| **Total** | **1051** |
 
 ## Public routes
 
@@ -305,6 +305,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/help/ask/:id/stuck` | body `Object`; path `id` | `HelpAskController.recordStuck` |
 | `GET` | `/api/help/ask/conversations` | — | `HelpAskController.list` |
 | `POST` | `/api/help/feedback` | body `HelpFeedbackDto` | `HelpFeedbackController.record` |
+| `DELETE` | `/api/integrations/dingtalk` | — | `DingTalkController.remove` |
+| `GET` | `/api/integrations/dingtalk` | — | `DingTalkController.read` |
+| `PATCH` | `/api/integrations/dingtalk` | body `ChangeDingTalkAppDto` | `DingTalkController.change` |
+| `PUT` | `/api/integrations/dingtalk` | body `ConnectDingTalkAppDto` | `DingTalkController.connect` |
+| `POST` | `/api/integrations/dingtalk/connect-codes` | — | `DingTalkController.createConnectCode` |
+| `POST` | `/api/integrations/dingtalk/test` | — | `DingTalkController.sendTest` |
 | `DELETE` | `/api/integrations/feishu` | — | `FeishuController.remove` |
 | `GET` | `/api/integrations/feishu` | — | `FeishuController.read` |
 | `PATCH` | `/api/integrations/feishu` | body `ChangeFeishuAppDto` | `FeishuController.change` |
@@ -804,6 +810,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/admin/email` | body `UpdateEmailSettingsDto` | `AdminEmailController.update` |
 | `POST` | `/api/admin/email/test` | — | `AdminEmailController.test` |
 | `GET` | `/api/admin/help-feedback` | — | `AdminHelpFeedbackController.summary` |
+| `GET` | `/api/admin/integrations/dingtalk` | — | `DingTalkAdminController.settings` |
+| `PUT` | `/api/admin/integrations/dingtalk` | body `SetDingTalkAdminDto` | `DingTalkAdminController.setAllowed` |
 | `GET` | `/api/admin/integrations/feishu` | — | `FeishuAdminController.settings` |
 | `PUT` | `/api/admin/integrations/feishu` | body `SetFeishuAdminDto` | `FeishuAdminController.setAllowed` |
 | `GET` | `/api/admin/integrations/github` | — | `GithubAdminController.settings` |
@@ -842,6 +850,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/users/:id/cloud-runner-size` | path `id` | `ManagedRunnerSizeAdminController.clear` |
 | `GET` | `/api/admin/users/:id/cloud-runner-size` | path `id` | `ManagedRunnerSizeAdminController.read` |
 | `PUT` | `/api/admin/users/:id/cloud-runner-size` | body `ManagedRunnerSizeDto`; path `id` | `ManagedRunnerSizeAdminController.set` |
+| `DELETE` | `/api/admin/users/:id/dingtalk` | path `id` | `DingTalkAdminController.removeApp` |
 | `PATCH` | `/api/admin/users/:id/disabled` | body `SetDisabledDto`; path `id` | `AdminController.setDisabled` |
 | `PATCH` | `/api/admin/users/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setDriveQuota` |
 | `DELETE` | `/api/admin/users/:id/feishu` | path `id` | `FeishuAdminController.removeApp` |

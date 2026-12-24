@@ -1080,7 +1080,8 @@ final class LandingPolicyTests: XCTestCase {
     func testConsoleModelWiresAwaitingLandingCandidateForNavCapsuleReminder() throws {
         let console = try appSource("ConsoleModel.swift")
         XCTAssertTrue(console.contains("items.awaitingLandingCandidate"))
-        XCTAssertTrue(console.contains("waitingLandingRowIDs.contains(rowID)"))
+        XCTAssertTrue(console.contains("let ids = waitingLandingRowIDs"))
+        XCTAssertTrue(console.contains("NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,"))
         XCTAssertTrue(console.contains("LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)"))
     }
 

@@ -559,5 +559,17 @@
   "mobileRole": "角色",
   "mobileDeleteUser": "删除用户",
   "mobileDeleteUserDesc": "若服务器允许，此操作将永久移除该账号。",
-  "mobileStrongPasswordHint": "创建后将生成并仅显示一次高强度密码。"
+  "mobileStrongPasswordHint": "创建后将生成并仅显示一次高强度密码。",
+
+  "navDingTalkBots": "钉钉机器人",
+  "dingtalkDesc": "允许每个账号连接各自的钉钉应用。",
+  "dingtalkAllowLabel": "允许账号连接钉钉机器人",
+  "dingtalkAllowHint": "默认关闭。每个账号可连接各自的钉钉应用，每个 API 服务器会为每个已启用的应用保持一条到钉钉的连接。关闭此开关将断开所有连接，已保存的应用配置会保留。",
+  "dingtalkAllowedToast": "已允许钉钉机器人",
+  "dingtalkOffToast": "已关闭钉钉机器人",
+  "usersRemoveDingTalk": "移除钉钉应用",
+  "usersDingTalkRemoved": "钉钉应用已移除。",
+  "usersNoDingTalkApp": "此账号未连接钉钉应用。",
+  "usersRemoveDingTalkTitle": "要移除 {email} 的钉钉应用吗？",
+  "usersRemoveDingTalkDesc": "Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。"
 }

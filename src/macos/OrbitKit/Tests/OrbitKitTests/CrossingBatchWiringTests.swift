@@ -37,7 +37,7 @@ final class CrossingBatchWiringTests: XCTestCase {
         XCTAssertTrue(refresh.contains("if let rows = try? await api.projectCrossings(projectID: projectID) {\n            adoptCrossings(rows)\n        }"))
         let adopt = try slice(model, from: "private func adoptCrossings(_ rows: [ProjectCrossing]) {", to: "\n    }\n")
         XCTAssertTrue(adopt.contains("if batch.isLive { crossingBatchesSeenLive.insert(batch.id) }"))
-        XCTAssertTrue(adopt.contains("deliver(.crossingBatch(batchID: batch.id), placement: .at(batch.moment))"))
+        XCTAssertTrue(adopt.contains("deliverTimeline(.crossingBatch(batchID: batch.id), at: batch.moment"))
         XCTAssertTrue(model.contains("CrossingBatches.batches(crossings, projectID: projectID)"))
     }
 

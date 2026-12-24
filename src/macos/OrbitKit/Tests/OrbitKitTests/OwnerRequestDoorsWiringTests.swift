@@ -44,7 +44,8 @@ final class OwnerRequestDoorsWiringTests: XCTestCase, WiringTestCase {
         let console = try appSource("ConsoleModel.swift")
         XCTAssertTrue(console.contains("private(set) var ownerRequestRequest: ScrollRequest?"))
         let focus = try slice(console, from: "func focus(ownerRequestID: String) {", to: "\n    }")
-        XCTAssertTrue(focus.contains("DeliveredDecisionCard(kind: .ownerRequest(requestID: PublicID.toPublic(ownerRequestID))).id"))
+        XCTAssertTrue(focus.contains("let publicID = PublicID.toPublic(ownerRequestID)")
+                      && focus.contains("DeliveredDecisionCard(kind: .ownerRequest(requestID: publicID)).id"))
         let adopt = try slice(console, from: "func adoptOwnerRequests(_ requests: [OwnerRequest]) {", to: "\n    }")
         XCTAssertTrue(adopt.contains("ownerRequestRequest = ScrollRequest(rowID: request.rowID, tick: scrollTick)"),
                       "the press is re-issued once the request read has drawn its row")

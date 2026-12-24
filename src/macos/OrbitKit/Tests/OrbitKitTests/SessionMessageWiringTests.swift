@@ -120,7 +120,7 @@ final class SessionMessageWiringTests: XCTestCase {
         let anchor = try section(console, from: "private func namesAQuestion", to: "private var stuckBubble")
         XCTAssertTrue(anchor.contains("sessionMessage: b.sessionMessage"),
                       "the bar's anchor test no longer knows a turn came from another session")
-        XCTAssertTrue(console.contains("StickyQuestions($0.state.items, isQuestion: namesAQuestion)"),
+        XCTAssertTrue(console.contains("StickyQuestions(rows: currentRows, isQuestion: namesAQuestion)"),
                       "the bar no longer reads which turns Orbit opened (`StickySummary.isOrbits`)")
     }
 

@@ -60,9 +60,14 @@ final class TranscriptLandingWiringTests: XCTestCase {
         XCTAssertTrue(record.contains("landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .center, at: Date())"),
                       "a record jump is held where it lands, in the middle of the view")
 
+        let scroll = try code(view, from: ".onChange(of: console.scrollRequest) { _, request in",
+                              to: ".onChange(of: console.ownerRequestRequest")
+        XCTAssertTrue(scroll.contains("landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .center, at: Date())"),
+                      "tapping waitingCapsule holds inline waiting cards against self-sizing List estimates")
+
         // Made in the hop that carries the scroll, after a session switch's own clearing of the hold
         // in the same update, for the session the request was made in.
-        for handler in [card, record] {
+        for handler in [card, record, scroll] {
             let hop = try XCTUnwrap(handler.range(of: "let sessionID = console.sessionID DispatchQueue.main.async {"))
             let made = try XCTUnwrap(handler.range(of: "landing = TranscriptLanding("))
             XCTAssertLessThan(hop.upperBound, made.lowerBound)

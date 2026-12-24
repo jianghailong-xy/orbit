@@ -929,4 +929,8 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // SQL (managed-runner-instance.ts, drive-mount-credential.ts), and in activity payloads. No route takes it, and it was
   // never translated; this keeps it so.
   'mappingId',
+  // `dingtalk_link.app_id` and `dingtalk_inbound_event.app_id` (migration 2412): the dingtalk_app row a link or a message
+  // belongs to. No row is handed to a caller with it and no request carries it, so the generic codec never meets it; the
+  // name is shared with Feishu's and GitHub's app ids, which this keeps untranslated as they were.
+  'appId',
 ]);

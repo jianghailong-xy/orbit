@@ -1,18 +1,28 @@
 import type { SessionPermissionModeChange } from '@orbit/shared';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
+import { placeTimelineMarker, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import { modeChangeLines, type ModeChangeLine } from '../lib/sessionPermissionMode';
 import type { TranscriptInsert } from './Transcript';
 
-/** The mode-change lines as a conversation's inserts, each drawn where it happened among the events loaded. */
+/** The mode-change lines as a conversation's inserts, each placed from `page.markers` (`afterSeq`). */
 export function modeChangeInserts(
   changes: readonly SessionPermissionModeChange[],
   facts: Parameters<typeof modeChangeLines>[1],
-  events: Parameters<typeof decisionReceiptAnchor>[0],
+  placement: TimelinePlacementInput,
   translator?: Parameters<typeof modeChangeLines>[2],
 ): TranscriptInsert[] {
   return modeChangeLines(changes, facts, translator).flatMap((line) => {
-    // A refused correction is an event of the conversation: its line goes where that event is.
-    const anchor = line.seq ?? decisionReceiptAnchor(events, line.at);
+    const anchor = line.seq !== undefined
+      ? placeTimelineMarker(placement, 'permission_mode_refusal', String(line.seq), {
+          at: line.at,
+          historical: false,
+          exactSeq: line.seq,
+        })
+      : placeTimelineMarker(
+          placement,
+          'permission_mode_change',
+          line.key.startsWith('seq-') ? line.key.slice('seq-'.length) : line.key,
+          { at: line.at, historical: false, trackMissing: line.key.startsWith('seq-') },
+        );
     return anchor === null
       ? []
       : [{ anchor, moment: line.at, key: `mode-change:${line.key}`, element: <PermissionModeLine line={line} /> }];

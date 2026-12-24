@@ -3100,7 +3100,7 @@ struct DeliveredDecisionCardView: View {
                                  onChat: { console.startOwnerRequestReply($0) })
             case .crossingBatch(let batchID):
                 CrossingDecisionCard(console: console, batchID: batchID)
-            case .scheduleCard, .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport:
+            case .scheduleCard, .scheduleRecord, .scheduleRunReport:
                 ScheduleConsoleCard(console: console, kind: card.kind)
             case .permissionModeLine(let line):
                 PermissionModeLineView(line: line)
@@ -3654,7 +3654,7 @@ private struct EvidenceDecisionReceiptCard: View {
                     .background(Color.blue.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
                 Text(decided.recordedByAgent ? EvidenceDecisions.Words(l10n).agentRecordedHeading
                                              : EvidenceDecisions.Words(l10n).recordedHeading)
-                    .font(.orbitLabel.weight(.semibold))
+                    .font(.orbitProse.bold())
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }

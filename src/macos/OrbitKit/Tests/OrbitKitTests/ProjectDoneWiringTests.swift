@@ -80,7 +80,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                       "the closing cards are drawn from the project document the console reads")
         XCTAssertTrue(refresh.contains("adoptDoneSlot()"), "the slot is adopted from the reads")
         let adopt = code(try section(console, from: "private func adoptDoneSlot() {",
-                                     to: "private func donePlacement("))
+                                     to: "private var doneCardAsking: Bool {"))
         XCTAssertTrue(adopt.contains("ProjectDone.live(openItems: openItems, status: projectDone?.status)"))
         XCTAssertTrue(adopt.contains("ProjectDone.slot(subject: projectDone, request: live, waitingKind: sessionWaitingKind,"))
         // A read that has not answered changes nothing on screen; one that answered and asks
@@ -90,7 +90,9 @@ final class ProjectDoneWiringTests: XCTestCase {
                       "a read that answered with nothing to ask leaves no closing card behind")
         XCTAssertFalse(adopt.contains("deliver(.projectNotDone)"),
                        "why it is not done is delivered to a conversation again — Orbit's own DONE included (2026-10-25)")
-        XCTAssertTrue(adopt.contains("decisionCards.removeAll { $0.kind == .projectNotDone } deliver(.projectDone, placement: donePlacement(live))"),
+        XCTAssertTrue(adopt.contains("decisionCards.removeAll { $0.kind == .projectNotDone }")
+                      && adopt.contains("deliverTimeline(.projectDone, at: at,")
+                      && adopt.contains("deliver(.projectDone)"),
                       "the done card replaces why it is not done")
         // A read asked for after a press here that still says the project is not DONE retires the
         // press's record: the project was reopened, and the card asks again (`ProjectDone.recorded`).
@@ -190,7 +192,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "MoveCriterionSheet(subject: moving, move: move, openProjects: followUps.openProjects)",
                      "ConfirmCriterionSheet(subject: confirming, confirm: confirm, upload: followUps.upload)",
                      "MovedOutLines(movedOut: subject.criteriaMovedOut)",
-                     "ProjectDoneGapList(subject: subject, gaps: gaps)",
+                     "ProjectDoneGapList(subject: subject, gaps: gaps, showNoMergeNotice: true)",
                      "ProjectDone.orbitCheckedLine(counts: counts, confirmedAt: confirmedAt,",
                      "Text(done.recordingExplanation)", "Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck, l10n: l10n))",
                      "Text(done.notYet)", "done.missingBeforeDone",

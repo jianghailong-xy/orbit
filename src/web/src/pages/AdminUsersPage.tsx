@@ -104,6 +104,10 @@ export const EMAIL_NOT_CONFIGURED = englishTranslator.t('admin.usersEmailNotConf
 export const REMOVE_FEISHU_APP = englishTranslator.t('admin.usersRemoveFeishu');
 export const FEISHU_APP_REMOVED = englishTranslator.t('admin.usersFeishuRemoved');
 export const NO_FEISHU_APP = englishTranslator.t('admin.usersNoFeishuApp');
+/** The same for its DingTalk app. */
+export const REMOVE_DINGTALK_APP = englishTranslator.t('admin.usersRemoveDingTalk');
+export const DINGTALK_APP_REMOVED = englishTranslator.t('admin.usersDingTalkRemoved');
+export const NO_DINGTALK_APP = englishTranslator.t('admin.usersNoDingTalkApp');
 export const START_VIEWING = englishTranslator.t('admin.usersStartViewing');
 /** An account's Drive quota set by an administrator (docs/mocks/drive-account-quota): the menu's entry, and what saving says. */
 export const DRIVE_QUOTA = englishTranslator.t('admin.usersDriveQuotaMenu');
@@ -507,6 +511,20 @@ export function AdminUsersPage() {
       },
     });
 
+  /** Remove the account's DingTalk app, once confirmed (DELETE /admin/users/:id/dingtalk), as its Feishu app is. */
+  const askRemoveDingTalk = (u: AdminUser) =>
+    void confirm({
+      title: t('admin.usersRemoveDingTalkTitle', { email: u.email }),
+      description: t('admin.usersRemoveDingTalkDesc'),
+      confirmText: t('admin.usersRemoveDingTalk'),
+      danger: true,
+      onConfirm: async () => {
+        const { removed } = await api<{ removed: boolean }>(`/admin/users/${u.id}/dingtalk`, { method: 'DELETE' });
+        if (removed) message.success(t('admin.usersDingTalkRemoved'), u.email);
+        else message.info(t('admin.usersNoDingTalkApp'), u.email);
+      },
+    });
+
   /** Send a FAILED or SKIPPED welcome email again (docs/welcome-email-design.md §3.5): the row goes back to waiting. */
   const welcomeMut = useMutation({
     mutationFn: (u: AdminUser) => api(`/admin/users/${u.id}/welcome-email`, { method: 'POST' }),
@@ -559,6 +577,7 @@ export function AdminUsersPage() {
       ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: t('admin.usersCloudRunnerSizeMenu'), onSelect: () => setRunnerSizeOf(u) }] : []),
       { key: 'wiki', label: t('admin.usersUpdateWikiDocsMenu'), onSelect: () => setWikiOf(u) },
       { key: 'feishu', label: t('admin.usersRemoveFeishu'), onSelect: () => askRemoveFeishu(u) },
+      { key: 'dingtalk', label: t('admin.usersRemoveDingTalk'), onSelect: () => askRemoveDingTalk(u) },
       ...(u.signInMethods?.google ? [{ key: 'unlink', label: t('admin.usersUnlinkGoogle'), onSelect: () => askUnlink(u) }] : []),
       ...(u.welcomeEmail?.status === 'FAILED' || u.welcomeEmail?.status === 'SKIPPED'
         ? [

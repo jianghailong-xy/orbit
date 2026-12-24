@@ -6,9 +6,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectOpenItemRow, ProjectPromotionView } from '@orbit/shared';
+import { timelineMarkerId, type ProjectOpenItemRow, type ProjectPromotionView } from '@orbit/shared';
 import type { Runner } from './TasksSidePanel';
 import { MERGED_HEADING, RESOLVING } from './ProjectPromotionCard';
+import { createTimelinePlacementSource, placeTimelineMarker } from '../lib/decisionReceipt';
 
 /**
  * WHERE A PROMOTION'S CARD IS DRAWN IN THE CONVERSATION, WHICH IS A QUESTION ABOUT A MOMENT.
@@ -556,6 +557,42 @@ describe('the record a merge leaves, in the conversation it happened in', { time
 });
 
 describe('the card a blocked candidate leaves, in the conversation it happened in', { timeout: 60_000 }, () => {
+  it('withholds a blocked record before an older page and beyond a detached window', async () => {
+    currentPromotion = blocked({ decidedAt: '2026-09-11T03:09:00Z' });
+    vi.mocked(getSessionEventPage).mockImplementation(async (id: string, opts?: { before?: number }) => {
+      if (opts?.before !== undefined) return new Promise(() => {});
+      return { events: [{ seq: 1, type: 'assistant', payload: { text: `${NOTE[id]}, opening` }, turnId: 'turn-1', ts: OPENING_AT }], hasMore: true };
+    });
+    await mount(`/sessions/${COORDINATOR_PUBLIC}`);
+    await waitForUi(() => {
+      expect(mounted().textContent).toContain(`${NOTE[COORDINATOR_PUBLIC]}, opening`);
+      expect(currentReads).toBeGreaterThan(0);
+    });
+    expect(promotionPreview()).toBeNull();
+    const headMarker = {
+      id: timelineMarkerId('promotion_blocked', 'promo-blocked-1'),
+      kind: 'promotion_blocked' as const,
+      refId: 'promo-blocked-1',
+      at: BLOCKED_AT,
+      afterSeq: 'head' as const,
+      summary: { title: 'Blocked' },
+    };
+    expect(
+      placeTimelineMarker(
+        createTimelinePlacementSource({ markers: [headMarker], markersSupported: true, hasMoreOlder: true }),
+        'promotion_blocked',
+        'promo-blocked-1',
+      ),
+    ).toBeNull();
+    expect(
+      placeTimelineMarker(
+        createTimelinePlacementSource({ markers: [headMarker], markersSupported: true, hasMoreOlder: false }),
+        'promotion_blocked',
+        'promo-blocked-1',
+      ),
+    ).toBe('head');
+  });
+
   it('is drawn among the events, at the moment it was blocked, and not in the pane’s card strip', async () => {
     currentPromotion = blocked();
     await mount(`/sessions/${COORDINATOR_PUBLIC}`);
@@ -702,8 +739,8 @@ describe('where the record comes from', () => {
     expect(view, 'the pane never reads the merges this project has made').toContain(
       'projectMergedPromotionsQuery',
     );
-    expect(view, 'the record is not anchored to the moment it happened').toContain(
-      'decisionReceiptAnchor(transcriptEvents,',
+    expect(view, 'the record is not placed from server timeline markers').toContain(
+      'placeTimelineMarker(',
     );
     expect(view, 'the strip was not told that the record is drawn in the transcript').toContain(
       'drawRecords={false}',

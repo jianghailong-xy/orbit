@@ -9900,6 +9900,70 @@ button.composer-usage:focus-visible {
 .chat-mode-line.is-gap b {
   color: var(--warning);
 }
+/* Sanitized read-only timeline marker summaries on public share pages, guest views, and HTML exports. */
+.timeline-marker-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.timeline-marker-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.timeline-marker-summary.is-positive .timeline-marker-kind {
+  color: var(--success, var(--text-2));
+}
+.timeline-marker-summary.is-warning .timeline-marker-kind {
+  color: var(--warning);
+}
+.timeline-marker-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  flex: 1;
+}
+.timeline-marker-title {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.timeline-marker-outcome {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  color: var(--text-2);
+}
+.timeline-marker-summary.is-warning .timeline-marker-outcome {
+  color: var(--warning);
+}
+.timeline-marker-detail {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.timeline-marker-time {
+  margin-left: auto;
+  padding-left: 8px;
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
+}
 /* What is above the loaded window: a page in flight, or the way back to the first message. Sticky
    inside the scroller — it has to stay reachable wherever the reader is, and the top of the content
    is not a place they can stop: arriving there pulls in the next page, which lands anchored and
@@ -33576,6 +33640,7 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-no-merge { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
 .project-done-land-action {
   margin-top: 8px;
   width: 100%;

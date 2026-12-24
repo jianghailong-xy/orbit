@@ -56,7 +56,10 @@ class DoneCopyParityTest {
         assertEquals(zh.t(Projects.doneLandingNoCodeToLand), ProjectDoneWords(zh).landingReasonLabel("CODELESS"))
         assertEquals("Criterion 3 is not on main", ProjectDone.checkUnlanded("3", "main"))
         assertEquals("验收标准 3 不在 main 上", ProjectDoneWords(zh).checkUnlanded("3", "main"))
+        assertEquals(en.t(Projects.doneCheckOnProjectBranchNoMerge), ProjectDone.checkOnProjectBranchNoMerge)
+        assertEquals(zh.t(Projects.doneCheckOnProjectBranchNoMerge), ProjectDoneWords(zh).checkOnProjectBranchNoMerge)
         assertTrue(web.contains("'projects.doneCheckUnlanded'"))
+        assertTrue(web.contains("'projects.doneCheckOnProjectBranchNoMerge'"))
         assertTrue(web.contains("'projects.doneCardFindingsHeading'"))
     }
 }

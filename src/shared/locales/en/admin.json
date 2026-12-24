@@ -559,5 +559,17 @@
   "mobileRole": "Role",
   "mobileDeleteUser": "Delete user",
   "mobileDeleteUserDesc": "This permanently removes the account if the server permits it.",
-  "mobileStrongPasswordHint": "A strong password is generated and shown once after creating."
+  "mobileStrongPasswordHint": "A strong password is generated and shown once after creating.",
+
+  "navDingTalkBots": "DingTalk bots",
+  "dingtalkDesc": "Lets each account connect a DingTalk app of its own.",
+  "dingtalkAllowLabel": "Allow accounts to connect DingTalk bots",
+  "dingtalkAllowHint": "Off by default. Each account connects a DingTalk app of its own, and one apiserver holds one connection to DingTalk for every app that is switched on. Turning this off disconnects them all; the apps stay saved.",
+  "dingtalkAllowedToast": "DingTalk bots allowed",
+  "dingtalkOffToast": "DingTalk bots turned off",
+  "usersRemoveDingTalk": "Remove DingTalk app",
+  "usersDingTalkRemoved": "DingTalk app removed.",
+  "usersNoDingTalkApp": "This account has no DingTalk app.",
+  "usersRemoveDingTalkTitle": "Remove the DingTalk app of {email}?",
+  "usersRemoveDingTalkDesc": "Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again."
 }

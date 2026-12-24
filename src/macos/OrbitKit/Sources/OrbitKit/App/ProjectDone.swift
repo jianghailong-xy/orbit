@@ -208,14 +208,18 @@ public struct AcceptedGap: Codable, Equatable, Sendable {
         guard case .array(let refs)? = fields["evidenceRefs"] else { return [] }
         return refs.compactMap(\.stringValue)
     }
+    /// Optional landing-gap reason code (e.g. `ON_PROJECT_BRANCH`).
+    public var reason: String? { fields["reason"]?.stringValue }
 
     public init(criterionKey: String, title: String? = nil, whyNotProven: String? = nil,
-                coordinatorChecked: String? = nil, evidenceRefs: [String]? = nil) {
+                coordinatorChecked: String? = nil, evidenceRefs: [String]? = nil,
+                reason: String? = nil) {
         var fields: [String: JSONValue] = ["criterionKey": .string(criterionKey)]
         if let title { fields["title"] = .string(title) }
         if let whyNotProven { fields["whyNotProven"] = .string(whyNotProven) }
         if let coordinatorChecked { fields["coordinatorChecked"] = .string(coordinatorChecked) }
         if let evidenceRefs { fields["evidenceRefs"] = .array(evidenceRefs.map(JSONValue.string)) }
+        if let reason { fields["reason"] = .string(reason) }
         self.fields = fields
     }
 
@@ -624,6 +628,7 @@ public enum ProjectDone {
         public func checkOnProjectBranchGroup(_ criteria: String, main: String) -> String {
             t(OrbitL10n.Projects.doneCheckOnProjectBranchGroup, ["criteria": .text(criteria), "main": .text(main)])
         }
+        public var checkOnProjectBranchNoMerge: String { t(OrbitL10n.Projects.doneCheckOnProjectBranchNoMerge) }
         public var receipt: String { t(OrbitL10n.Projects.doneCardReceipt) }
         public var gapsAccepted: String { t(OrbitL10n.Projects.doneCardGapsAccepted) }
         public var seeWhatAccepted: String { t(OrbitL10n.Projects.doneCardSeeAccepted) }
@@ -720,6 +725,19 @@ public enum ProjectDone {
     public static var reviewAndAct: String { en.reviewAndAct }
     public static var escalatedMeta: String { en.escalatedMeta }
     public static var ownerCheckMeta: String { en.ownerCheckMeta }
+    public static var checkOnProjectBranchNoMerge: String { en.checkOnProjectBranchNoMerge }
+
+    public static func hasOnProjectBranchGap(_ gaps: [AcceptedGap]) -> Bool {
+        gaps.contains { gap in
+            if gap.reason == CriterionLandingReason.onProjectBranch.rawValue { return true }
+            if case .object(let finding)? = gap.fields["finding"],
+               finding["reason"]?.stringValue == CriterionLandingReason.onProjectBranch.rawValue {
+                return true
+            }
+            return false
+        }
+    }
+
     public static var receipt: String { en.receipt }
     public static var gapsAccepted: String { en.gapsAccepted }
     public static var seeWhatAccepted: String { en.seeWhatAccepted }

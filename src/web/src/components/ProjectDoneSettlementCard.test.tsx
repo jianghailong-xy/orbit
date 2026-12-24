@@ -270,8 +270,40 @@ describe('the done cards, by the project’s main branch', () => {
     expect(html).toContain('5 on the project branch');
     expect(html).toContain('is-met is-warn">met · On the project branch');
     expect(html).toContain('Criteria 1–5 are on the project branch, not on main yet');
+    expect(html).toContain('Recording it done does not merge this work into main.');
     expect(html).toContain('Land project branch on main');
     expect(html).toContain(`card-action--primary">${PROJECT_DONE_COPY.notYet}<`);
     expect(html).toContain(`card-action--override">${PROJECT_DONE_COPY.recordAsDoneAnyway}<`);
+  });
+
+  it('omits the project-branch merge disclaimer when no finding is ON_PROJECT_BRANCH', () => {
+    const html = renderToStaticMarkup(
+      <ProjectDoneCard
+        project={on('main')}
+        escalated
+        doneCheck={{
+          criteriaDigest: '0'.repeat(64),
+          stateDigest: '1'.repeat(64),
+          ready: true,
+          findings: [
+            {
+              severity: 'WARN' as const,
+              code: 'DONE_CRITERION_UNLANDED' as const,
+              message: 'criterion 3 not on main',
+              requiredAction: 'Check main.',
+              criterion: { key: 'c3', ordinal: 3, text: 'Criterion 3' },
+              reason: 'NO_RECEIPT' as const,
+              tasks: [],
+              items: [],
+              jobs: [],
+            },
+          ],
+        }}
+        onRecordDone={() => {}}
+        onNotYet={() => {}}
+      />,
+    );
+    expect(html).toContain('Criterion 3 is not on main');
+    expect(html).not.toContain('Recording it done does not merge this work into main.');
   });
 });

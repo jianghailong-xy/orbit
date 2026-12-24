@@ -6,7 +6,6 @@ import { Alert } from './ui/Alert';
 import { AppLink } from './AppLink';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { api } from '../api';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
 import { citesFiles } from '../lib/evidenceFiles';
 import { routeId } from '../lib/idCodec';
 import { useLocale } from '../lib/locale';

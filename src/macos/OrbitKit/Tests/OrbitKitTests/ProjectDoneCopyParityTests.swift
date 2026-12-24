@@ -797,4 +797,14 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         let end = opening.hasSuffix("{") ? rest.range(of: "\n}") : rest.range(of: ";\n")
         return String(rest[..<(end?.upperBound ?? rest.endIndex)])
     }
+
+    func testOnProjectBranchGapNotice() {
+        XCTAssertEqual(ProjectDone.checkOnProjectBranchNoMerge,
+                       "Recording it done does not merge this work into main.")
+        let withBranch = [AcceptedGap(criterionKey: "c1", reason: "ON_PROJECT_BRANCH")]
+        let withoutBranch = [AcceptedGap(criterionKey: "c1", reason: "NO_RECEIPT")]
+        XCTAssertTrue(ProjectDone.hasOnProjectBranchGap(withBranch))
+        XCTAssertFalse(ProjectDone.hasOnProjectBranchGap(withoutBranch))
+        XCTAssertFalse(ProjectDone.hasOnProjectBranchGap([]))
+    }
 }

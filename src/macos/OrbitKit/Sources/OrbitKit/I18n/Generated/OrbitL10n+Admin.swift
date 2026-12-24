@@ -548,10 +548,21 @@ extension OrbitL10n {
         public static let mobileDeleteUser = "admin.mobileDeleteUser"
         public static let mobileDeleteUserDesc = "admin.mobileDeleteUserDesc"
         public static let mobileStrongPasswordHint = "admin.mobileStrongPasswordHint"
+        public static let navDingTalkBots = "admin.navDingTalkBots"
+        public static let dingtalkDesc = "admin.dingtalkDesc"
+        public static let dingtalkAllowLabel = "admin.dingtalkAllowLabel"
+        public static let dingtalkAllowHint = "admin.dingtalkAllowHint"
+        public static let dingtalkAllowedToast = "admin.dingtalkAllowedToast"
+        public static let dingtalkOffToast = "admin.dingtalkOffToast"
+        public static let usersRemoveDingTalk = "admin.usersRemoveDingTalk"
+        public static let usersDingTalkRemoved = "admin.usersDingTalkRemoved"
+        public static let usersNoDingTalkApp = "admin.usersNoDingTalkApp"
+        public static let usersRemoveDingTalkTitle = "admin.usersRemoveDingTalkTitle"
+        public static let usersRemoveDingTalkDesc = "admin.usersRemoveDingTalkDesc"
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 547)
+        var m = [String: [Node]](minimumCapacity: 558)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -1124,10 +1135,21 @@ extension OrbitL10n {
         m["admin.mobileDeleteUser"] = [.text("Delete user")]
         m["admin.mobileDeleteUserDesc"] = [.text("This permanently removes the account if the server permits it.")]
         m["admin.mobileStrongPasswordHint"] = [.text("A strong password is generated and shown once after creating.")]
+        m["admin.navDingTalkBots"] = [.text("DingTalk bots")]
+        m["admin.dingtalkDesc"] = [.text("Lets each account connect a DingTalk app of its own.")]
+        m["admin.dingtalkAllowLabel"] = [.text("Allow accounts to connect DingTalk bots")]
+        m["admin.dingtalkAllowHint"] = [.text("Off by default. Each account connects a DingTalk app of its own, and one apiserver holds one connection to DingTalk for every app that is switched on. Turning this off disconnects them all; the apps stay saved.")]
+        m["admin.dingtalkAllowedToast"] = [.text("DingTalk bots allowed")]
+        m["admin.dingtalkOffToast"] = [.text("DingTalk bots turned off")]
+        m["admin.usersRemoveDingTalk"] = [.text("Remove DingTalk app")]
+        m["admin.usersDingTalkRemoved"] = [.text("DingTalk app removed.")]
+        m["admin.usersNoDingTalkApp"] = [.text("This account has no DingTalk app.")]
+        m["admin.usersRemoveDingTalkTitle"] = [.text("Remove the DingTalk app of "), .arg("email"), .text("?")]
+        m["admin.usersRemoveDingTalkDesc"] = [.text("Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again.")]
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 547)
+        var m = [String: [Node]](minimumCapacity: 558)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1700,5 +1722,16 @@ extension OrbitL10n {
         m["admin.mobileDeleteUser"] = [.text("删除用户")]
         m["admin.mobileDeleteUserDesc"] = [.text("若服务器允许，此操作将永久移除该账号。")]
         m["admin.mobileStrongPasswordHint"] = [.text("创建后将生成并仅显示一次高强度密码。")]
+        m["admin.navDingTalkBots"] = [.text("钉钉机器人")]
+        m["admin.dingtalkDesc"] = [.text("允许每个账号连接各自的钉钉应用。")]
+        m["admin.dingtalkAllowLabel"] = [.text("允许账号连接钉钉机器人")]
+        m["admin.dingtalkAllowHint"] = [.text("默认关闭。每个账号可连接各自的钉钉应用，每个 API 服务器会为每个已启用的应用保持一条到钉钉的连接。关闭此开关将断开所有连接，已保存的应用配置会保留。")]
+        m["admin.dingtalkAllowedToast"] = [.text("已允许钉钉机器人")]
+        m["admin.dingtalkOffToast"] = [.text("已关闭钉钉机器人")]
+        m["admin.usersRemoveDingTalk"] = [.text("移除钉钉应用")]
+        m["admin.usersDingTalkRemoved"] = [.text("钉钉应用已移除。")]
+        m["admin.usersNoDingTalkApp"] = [.text("此账号未连接钉钉应用。")]
+        m["admin.usersRemoveDingTalkTitle"] = [.text("要移除 "), .arg("email"), .text(" 的钉钉应用吗？")]
+        m["admin.usersRemoveDingTalkDesc"] = [.text("Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。")]
     }
 }

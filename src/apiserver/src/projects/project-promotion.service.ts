@@ -157,6 +157,17 @@ export class ProjectPromotionService {
         throw new ForbiddenException({ code: 'INTEGRATION_REQUEST_PROMOTION_COORDINATOR_ONLY',
           message: 'only this project’s current coordinator conversation may request a promotion.' });
       }
+      const sealedPolicy = await tx.projectLandingPolicy.findFirst({
+        where: { projectId, confirmedAt: { not: null } },
+        select: { id: true },
+      });
+      if (sealedPolicy) {
+        throw new ConflictException({
+          code: 'INTEGRATION_REQUEST_PROMOTION_SEALED_POLICY',
+          message:
+            'This project has a sealed Landing Policy and lands into upstream through landing_submit_candidate ({ projectId, taskIds }), not integration_request_promotion.',
+        });
+      }
       const trimmed = typeof reason === 'string' ? reason.trim() : '';
       if (!trimmed || [...trimmed].length > 2000) {
         throw new BadRequestException({ code: 'INTEGRATION_REQUEST_PROMOTION_REASON_REQUIRED',

@@ -188,12 +188,31 @@ class OwnerRequestsTest {
         assertFalse(OwnerRequests.removalToTell(OwnerRequestSecretGrant("REMOVED", endReason = "REVOKED")))
     }
 
-    @Test fun eachRequestGoesAfterTheLastRowStampedBeforeIt() {
-        val rows = listOf("2026-11-10T07:00:00Z", null, "2026-11-10T07:59:00Z", "2026-11-10T08:01:00Z")
+    @Test fun eachRequestIsPlacedStrictlyByServerMarkerAfterSeq() {
+        val rowSeqs = listOf(10L, 20L, 30L)
         val early = secret.copy(id = "a", createdAt = "2026-11-10T06:00:00Z")
-        val placed = OwnerRequests.place(rows, listOf(early, secret))
+        val markers = listOf(
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "owner_request:a",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.OWNER_REQUEST,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head,
+                at = early.createdAt,
+                refId = "a",
+            ),
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "owner_request:${secret.id}",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.OWNER_REQUEST,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L),
+                at = secret.createdAt,
+                refId = secret.id,
+            ),
+        )
+        val placed = OwnerRequests.place(rowSeqs, markers, listOf(early, secret), hasOlder = false)
         assertEquals(listOf(early), placed[-1])
-        assertEquals("filed at 07:58, after the 07:00 row and before the 07:59 one", listOf(secret), placed[0])
+        assertEquals("placed strictly by server afterSeq=10", listOf(secret), placed[0])
+        val paged = OwnerRequests.place(rowSeqs, markers, listOf(early, secret), hasOlder = true)
+        assertNull("head marker suppressed when older pages remain", paged[-1])
+        assertEquals(listOf(secret), paged[0])
         // A deadline in two hours leaves only the hour.
         assertEquals(listOf("In 1 hour"), OwnerRequests.snoozeChoices(secret.copy(expiresAt = "2026-11-10T10:00:00Z"), now).map { it.label })
         assertEquals(3, OwnerRequests.snoozeChoices(secret, now).size)

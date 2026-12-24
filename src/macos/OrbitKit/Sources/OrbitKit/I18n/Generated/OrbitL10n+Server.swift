@@ -98,6 +98,7 @@ extension OrbitL10n {
         public static let pushOwnerCardStandardSet = "server.pushOwnerCardStandardSet"
         public static let pushOwnerCardDoneRequest = "server.pushOwnerCardDoneRequest"
         public static let pushOwnerCardRecordAsDone = "server.pushOwnerCardRecordAsDone"
+        public static let pushOwnerCardRecordAsDoneUnlanded = "server.pushOwnerCardRecordAsDoneUnlanded"
         public static let pushOwnerCardScheduleDefaultTitle = "server.pushOwnerCardScheduleDefaultTitle"
         public static let pushOwnerCardScheduleCreate = "server.pushOwnerCardScheduleCreate"
         public static let pushOwnerCardScheduleUpdate = "server.pushOwnerCardScheduleUpdate"
@@ -454,7 +455,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 450)
+        var m = [String: [Node]](minimumCapacity: 451)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -561,12 +562,13 @@ extension OrbitL10n {
         m["server.pushOwnerCardStandardSet"] = [.text("Confirm the new criteria?")]
         m["server.pushOwnerCardDoneRequest"] = [.text("Is this project done?")]
         m["server.pushOwnerCardRecordAsDone"] = [.text("This project looks finished · Record it as done?")]
+        m["server.pushOwnerCardRecordAsDoneUnlanded"] = [.text("This project looks finished, but work is not on main · Recording it done does not merge it.")]
         m["server.pushOwnerCardScheduleDefaultTitle"] = [.text("Scheduled task")]
         m["server.pushOwnerCardScheduleCreate"] = [.text("Create scheduled task?")]
-        m["server.pushOwnerCardScheduleUpdate"] = [.text("A change to this scheduled task is waiting for you")]
     }
 
     private static func fillServerEn1(_ m: inout [String: [Node]]) {
+        m["server.pushOwnerCardScheduleUpdate"] = [.text("A change to this scheduled task is waiting for you")]
         m["server.pushOwnerRequestDecision"] = [.text("Decision needed")]
         m["server.pushOwnerRequestSecret"] = [.text("Secret needed")]
         m["server.pushOwnerRequestManualStep"] = [.text("Action needed")]
@@ -666,10 +668,10 @@ extension OrbitL10n {
         m["server.pushConditionAgeDays"] = [.plural("count", ["one": [.arg("count"), .text(" day")], "other": [.arg("count"), .text(" days")]])]
         m["server.pushConditionReasonTimeout"] = [.text("The check timed out "), .arg("count"), .text(" times in a row.")]
         m["server.pushConditionReasonError"] = [.text("The check failed "), .arg("count"), .text(" times in a row.")]
-        m["server.pushConditionReasonRunnerOffline"] = [.text("No reading has arrived for "), .arg("age"), .text(": its runner may be offline.")]
     }
 
     private static func fillServerEn2(_ m: inout [String: [Node]]) {
+        m["server.pushConditionReasonRunnerOffline"] = [.text("No reading has arrived for "), .arg("age"), .text(": its runner may be offline.")]
         m["server.pushConditionReasonRunnerAsleep"] = [.text("Its runner is asleep, so nothing is checking it.")]
         m["server.pushConditionLastReading"] = [.text("The last reading was "), .arg("reading"), .text(", "), .arg("age"), .text(" ago.")]
         m["server.pushConditionNeverRead"] = [.text("It has not been read yet.")]
@@ -769,10 +771,10 @@ extension OrbitL10n {
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])]
         m["server.feishuStatusFinished"] = [.text("Finished")]
         m["server.feishuStatusFailed"] = [.text("Failed")]
-        m["server.feishuAgentSentMessage"] = [.text("The agent sent you a message")]
     }
 
     private static func fillServerEn3(_ m: inout [String: [Node]]) {
+        m["server.feishuAgentSentMessage"] = [.text("The agent sent you a message")]
         m["server.feishuNeedsYourReplyTool"] = [.text("Needs your reply · "), .arg("tool")]
         m["server.feishuAgentAskedQuestion"] = [.text("The agent asked you a question")]
         m["server.feishuConfirmPrefix"] = [.text("Confirm: "), .arg("kind")]
@@ -872,10 +874,10 @@ extension OrbitL10n {
         m["server.feishuOpenNotAvailable"] = [.text("You can't use this bot. Ask its owner to make the app available to you in Feishu.")]
         m["server.feishuOpenPersonRunning"] = [.plural("count", ["one": [.text("You already have a session running. Wait for it to finish, then send this again.")], "other": [.text("You already have "), .arg("count"), .text(" sessions running. Wait for one to finish, then send this again.")]])]
         m["server.feishuOpenPersonDaily"] = [.plural("count", ["one": [.text("You've started "), .arg("count"), .text(" session today, the most this bot allows one person. Try again after midnight UTC.")], "other": [.text("You've started "), .arg("count"), .text(" sessions today, the most this bot allows one person. Try again after midnight UTC.")]])]
-        m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("This bot is already running "), .arg("count"), .text(" session, the most it allows at a time. Try again when one finishes.")], "other": [.text("This bot is already running "), .arg("count"), .text(" sessions, the most it allows at a time. Try again when one finishes.")]])]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("This bot is already running "), .arg("count"), .text(" session, the most it allows at a time. Try again when one finishes.")], "other": [.text("This bot is already running "), .arg("count"), .text(" sessions, the most it allows at a time. Try again when one finishes.")]])]
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("The owner has switched this bot off in this group, so nothing was started.")]
         m["server.feishuGroupConnectSent"] = [.text("I've sent you a link in our direct chat to finish connecting this group.")]
@@ -929,7 +931,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 450)
+        var m = [String: [Node]](minimumCapacity: 451)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1036,12 +1038,13 @@ extension OrbitL10n {
         m["server.pushOwnerCardStandardSet"] = [.text("确认新的验收标准？")]
         m["server.pushOwnerCardDoneRequest"] = [.text("这个项目完成了吗？")]
         m["server.pushOwnerCardRecordAsDone"] = [.text("此项目看起来已完成 · 标记为已完成？")]
+        m["server.pushOwnerCardRecordAsDoneUnlanded"] = [.text("此项目看起来已完成，但工作尚未合入主分支 · 标记为已完成不会将其合并。")]
         m["server.pushOwnerCardScheduleDefaultTitle"] = [.text("定时任务")]
         m["server.pushOwnerCardScheduleCreate"] = [.text("创建定时任务？")]
-        m["server.pushOwnerCardScheduleUpdate"] = [.text("此定时任务有一项变更等待你确认")]
     }
 
     private static func fillServerZhHans1(_ m: inout [String: [Node]]) {
+        m["server.pushOwnerCardScheduleUpdate"] = [.text("此定时任务有一项变更等待你确认")]
         m["server.pushOwnerRequestDecision"] = [.text("需要决定")]
         m["server.pushOwnerRequestSecret"] = [.text("需要密钥")]
         m["server.pushOwnerRequestManualStep"] = [.text("需要操作")]
@@ -1141,10 +1144,10 @@ extension OrbitL10n {
         m["server.pushConditionAgeDays"] = [.plural("count", ["one": [.arg("count"), .text(" 天")], "other": [.arg("count"), .text(" 天")]])]
         m["server.pushConditionReasonTimeout"] = [.text("检查已连续超时 "), .arg("count"), .text(" 次。")]
         m["server.pushConditionReasonError"] = [.text("检查已连续失败 "), .arg("count"), .text(" 次。")]
-        m["server.pushConditionReasonRunnerOffline"] = [.text("已 "), .arg("age"), .text(" 未收到读数：其运行器可能已离线。")]
     }
 
     private static func fillServerZhHans2(_ m: inout [String: [Node]]) {
+        m["server.pushConditionReasonRunnerOffline"] = [.text("已 "), .arg("age"), .text(" 未收到读数：其运行器可能已离线。")]
         m["server.pushConditionReasonRunnerAsleep"] = [.text("其运行器正在休眠，当前未执行检查。")]
         m["server.pushConditionLastReading"] = [.text("上次读数为 "), .arg("reading"), .text("（"), .arg("age"), .text("前）。")]
         m["server.pushConditionNeverRead"] = [.text("尚未读取到任何数值。")]
@@ -1244,10 +1247,10 @@ extension OrbitL10n {
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])]
         m["server.feishuStatusFinished"] = [.text("已完成")]
         m["server.feishuStatusFailed"] = [.text("已失败")]
-        m["server.feishuAgentSentMessage"] = [.text("智能体给你发来一条消息")]
     }
 
     private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
+        m["server.feishuAgentSentMessage"] = [.text("智能体给你发来一条消息")]
         m["server.feishuNeedsYourReplyTool"] = [.text("等待你的回复 · "), .arg("tool")]
         m["server.feishuAgentAskedQuestion"] = [.text("智能体向你提出了一个问题")]
         m["server.feishuConfirmPrefix"] = [.text("待确认："), .arg("kind")]
@@ -1347,10 +1350,10 @@ extension OrbitL10n {
         m["server.feishuOpenNotAvailable"] = [.text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。")]
         m["server.feishuOpenPersonRunning"] = [.plural("count", ["one": [.text("你已有 1 个会话正在运行，请等待其完成后再试。")], "other": [.text("你已有 "), .arg("count"), .text(" 个会话正在运行，请等待其中一个完成后再试。")]])]
         m["server.feishuOpenPersonDaily"] = [.plural("count", ["one": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")], "other": [.text("你今天已发起 "), .arg("count"), .text(" 个会话，达到单人每日上限。请在 UTC 午夜后再试。")]])]
-        m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其完成后再试。")], "other": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其中一个完成后再试。")]])]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuOpenTotalRunning"] = [.plural("count", ["one": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其完成后再试。")], "other": [.text("此机器人正在运行 "), .arg("count"), .text(" 个会话，已达并发上限，请等待其中一个完成后再试。")]])]
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")]
         m["server.feishuGroupConnectSent"] = [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")]

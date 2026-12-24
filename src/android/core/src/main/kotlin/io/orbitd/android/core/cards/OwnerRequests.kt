@@ -601,15 +601,41 @@ object OwnerRequests {
         forSession(sessionId, *lists).firstOrNull { it.pending }
 
     /**
-     * Where each request goes in a conversation (web `decisionReceiptAnchor`): after the last row stamped at or before it was filed,
-     * by the row's index, or -1 ahead of every row. Requests with no readable moment are left out.
+     * Place owner requests strictly by server-projected `owner_request` markers (`afterSeq`),
+     * hydrating live standing & action buttons from [requests] by `refId`.
      */
-    fun place(rowTimes: List<String?>, requests: List<OwnerRequest>): Map<Int, List<OwnerRequest>> {
-        val times = rowTimes.map(::parse)
-        return requests.mapNotNull { request ->
-            val at = parse(request.createdAt) ?: return@mapNotNull null
-            times.indexOfLast { it != null && !it.isAfter(at) } to request
-        }.groupBy({ it.first }, { it.second })
+    fun place(
+        rowFirstSeqs: List<Long>,
+        markers: List<io.orbitd.android.core.realtime.TimelineMarker>,
+        requests: List<OwnerRequest>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+        liveTailSeq: Long? = null,
+        liveTailIds: Set<String> = emptySet(),
+    ): Map<Int, List<OwnerRequest>> {
+        val index = io.orbitd.android.core.realtime.TimelineMarkerIndex(markers)
+        val grouped = linkedMapOf<Int, MutableList<Pair<io.orbitd.android.core.realtime.TimelineMarker?, OwnerRequest>>>()
+        requests.forEach { request ->
+            val marker = index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.OWNER_REQUEST, request.id)
+            val placement = marker?.afterSeq ?: if (request.id in liveTailIds && liveTailSeq != null) {
+                if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
+                else io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head
+            } else null
+            val slot = placement?.let { SessionCardPlacement.resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
+                ?: return@forEach
+            grouped.getOrPut(slot) { mutableListOf() } += marker to request
+        }
+        return grouped.mapValues { (_, list) ->
+            list.sortedWith { a, b ->
+                val ma = a.first; val mb = b.first
+                when {
+                    ma != null && mb != null -> io.orbitd.android.core.realtime.TimelineMarker.compare(ma, mb)
+                    ma != null -> -1
+                    mb != null -> 1
+                    else -> 0
+                }
+            }.map { it.second }
+        }
     }
 
     /** The CHANGE card's note under the number: what [n] would do to a runner now at [current], or null when it changes nothing. */

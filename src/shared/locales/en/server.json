@@ -96,6 +96,7 @@
   "pushOwnerCardStandardSet": "Confirm the new criteria?",
   "pushOwnerCardDoneRequest": "Is this project done?",
   "pushOwnerCardRecordAsDone": "This project looks finished · Record it as done?",
+  "pushOwnerCardRecordAsDoneUnlanded": "This project looks finished, but work is not on main · Recording it done does not merge it.",
   "pushOwnerCardScheduleDefaultTitle": "Scheduled task",
   "pushOwnerCardScheduleCreate": "Create scheduled task?",
   "pushOwnerCardScheduleUpdate": "A change to this scheduled task is waiting for you",

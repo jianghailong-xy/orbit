@@ -373,6 +373,24 @@ public enum OrbitExchangeFold {
         }
     }
 
+    /// Inert transcript-line / receipt decision cards (mode-change lines and settled receipts)
+    /// do not require reader action and must not abort exchange folding.
+    private static func isInertDecisionCard(_ card: DeliveredDecisionCard) -> Bool {
+        switch card.kind {
+        case .permissionModeLine,
+             .criteriaDecisionReceipt,
+             .evidenceDecisionReceipt,
+             .acceptanceConfirmationReceipt,
+             .ownerDecisionReceipt,
+             .promotionReceipt,
+             .coordinatorQuestionRecord,
+             .scheduleRecord:
+            return true
+        default:
+            return false
+        }
+    }
+
     // MARK: Folding the rows
 
     private enum Segment {
@@ -462,7 +480,9 @@ public enum OrbitExchangeFold {
                 }
             case .steps(let items):
                 if items.contains(where: needsReader) { return nil }
-            case .statusCard, .decisionCard, .chatCard:
+            case .decisionCard(let card):
+                if !isInertDecisionCard(card) { return nil }
+            case .statusCard, .chatCard:
                 return nil
             default:
                 break

@@ -379,16 +379,73 @@ sealed class ScheduleInsert {
             return all.sortedBy { ScheduleDisplay.parse(it.at) ?: Instant.MIN }
         }
 
-        /** Where each goes in a conversation (as owner requests are placed): after the last row stamped at or before it, by the row's
-         * index, or -1 ahead of every row. One with no readable moment is left out; one with no moment at all (a change conversation's
-         * opening) leads. */
-        fun place(rowTimes: List<String?>, inserts: List<ScheduleInsert>): Map<Int, List<ScheduleInsert>> {
-            val times = rowTimes.map { it?.let(ScheduleDisplay::parse) }
-            return inserts.mapNotNull { insert ->
-                val at = if (insert.at.isEmpty()) null else ScheduleDisplay.parse(insert.at) ?: return@mapNotNull null
-                val anchor = at?.let { moment -> times.indexOfLast { it != null && !it.isAfter(moment) } } ?: -1
-                anchor to insert
-            }.groupBy({ it.first }, { it.second })
+        /**
+         * Place schedule inserts strictly by server-projected timeline markers (`schedule_card`,
+         * `schedule_record`, `schedule_run_report` `afterSeq`), while explicit conversation prologues
+         * ([ChangeOpening], [RunStrip]) lead at `-1` only on page 1 (`!hasOlder`).
+         */
+        fun place(
+            rowFirstSeqs: List<Long>,
+            markers: List<io.orbitd.android.core.realtime.TimelineMarker>,
+            inserts: List<ScheduleInsert>,
+            hasOlder: Boolean = false,
+            rowContains: ((Int, Long) -> Boolean)? = null,
+            liveTailSeq: Long? = null,
+            liveTailKeys: Set<String> = emptySet(),
+        ): Map<Int, List<ScheduleInsert>> {
+            val index = io.orbitd.android.core.realtime.TimelineMarkerIndex(markers)
+            val grouped = linkedMapOf<Int, MutableList<Pair<io.orbitd.android.core.realtime.TimelineMarker?, ScheduleInsert>>>()
+            inserts.forEach { insert ->
+                when (insert) {
+                    is ChangeOpening, is RunStrip -> {
+                        if (!hasOlder) grouped.getOrPut(-1) { mutableListOf() } += null to insert
+                    }
+                    is Card -> {
+                        val marker = index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_CARD, insert.card.id)
+                        val placement = marker?.afterSeq ?: if (insert.key in liveTailKeys && liveTailSeq != null) {
+                            if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
+                            else io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head
+                        } else null
+                        val slot = placement?.let { io.orbitd.android.core.cards.SessionCardPlacement.resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
+                            ?: return@forEach
+                        grouped.getOrPut(slot) { mutableListOf() } += marker to insert
+                    }
+                    is Record -> {
+                        val marker = index.find(
+                            io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_RECORD,
+                            "${insert.record.scheduleId}:${insert.record.revision}",
+                        )
+                        val placement = marker?.afterSeq ?: if (insert.key in liveTailKeys && liveTailSeq != null) {
+                            if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
+                            else io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head
+                        } else null
+                        val slot = placement?.let { io.orbitd.android.core.cards.SessionCardPlacement.resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
+                            ?: return@forEach
+                        grouped.getOrPut(slot) { mutableListOf() } += marker to insert
+                    }
+                    is RunReport -> {
+                        val marker = index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.SCHEDULE_RUN_REPORT, insert.context.run.id)
+                        val placement = marker?.afterSeq ?: if (insert.key in liveTailKeys && liveTailSeq != null) {
+                            if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
+                            else io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head
+                        } else null
+                        val slot = placement?.let { io.orbitd.android.core.cards.SessionCardPlacement.resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
+                            ?: return@forEach
+                        grouped.getOrPut(slot) { mutableListOf() } += marker to insert
+                    }
+                }
+            }
+            return grouped.mapValues { (_, list) ->
+                list.sortedWith { a, b ->
+                    val ma = a.first; val mb = b.first
+                    when {
+                        ma != null && mb != null -> io.orbitd.android.core.realtime.TimelineMarker.compare(ma, mb)
+                        ma != null -> -1
+                        mb != null -> 1
+                        else -> 0
+                    }
+                }.map { it.second }
+            }
         }
     }
 }

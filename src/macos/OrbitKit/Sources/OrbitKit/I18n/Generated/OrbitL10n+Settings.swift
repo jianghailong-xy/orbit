@@ -2344,10 +2344,73 @@ extension OrbitL10n {
         public static let runnerResourcesIoPressureFull = "settings.runnerResourcesIoPressureFull"
         public static let runnerResourcesIoPressureSome = "settings.runnerResourcesIoPressureSome"
         public static let runnerResourcesDiskIoHeavy = "settings.runnerResourcesDiskIoHeavy"
+        public static let pageDingTalk = "settings.pageDingTalk"
+        public static let dingtalkPageDescription = "settings.dingtalkPageDescription"
+        public static let dingtalkLoadFailed = "settings.dingtalkLoadFailed"
+        public static let dingtalkNotAllowedNotice = "settings.dingtalkNotAllowedNotice"
+        public static let dingtalkNotAllowedNoApp = "settings.dingtalkNotAllowedNoApp"
+        public static let dingtalkSecretUnreadableNotice = "settings.dingtalkSecretUnreadableNotice"
+        public static let dingtalkQuotaNotice = "settings.dingtalkQuotaNotice"
+        public static let dingtalkQuotaTitle = "settings.dingtalkQuotaTitle"
+        public static let dingtalkQuotaDesc = "settings.dingtalkQuotaDesc"
+        public static let dingtalkPausedTitle = "settings.dingtalkPausedTitle"
+        public static let dingtalkPausedNotice = "settings.dingtalkPausedNotice"
+        public static let dingtalkPausedDesc = "settings.dingtalkPausedDesc"
+        public static let dingtalkOneConsumerNote = "settings.dingtalkOneConsumerNote"
+        public static let dingtalkNoOwnerHint = "settings.dingtalkNoOwnerHint"
+        public static let dingtalkConnectAccount = "settings.dingtalkConnectAccount"
+        public static let dingtalkOwnerHint = "settings.dingtalkOwnerHint"
+        public static let dingtalkDefaultWorkspaceHint = "settings.dingtalkDefaultWorkspaceHint"
+        public static let dingtalkBadgeNeedsSecret = "settings.dingtalkBadgeNeedsSecret"
+        public static let dingtalkBadgeConnecting = "settings.dingtalkBadgeConnecting"
+        public static let dingtalkAppRemoved = "settings.dingtalkAppRemoved"
+        public static let dingtalkAppProblemTitle = "settings.dingtalkAppProblemTitle"
+        public static let dingtalkRetryingAt = "settings.dingtalkRetryingAt"
+        public static let dingtalkClientIdLabel = "settings.dingtalkClientIdLabel"
+        public static let dingtalkClientSecretLabel = "settings.dingtalkClientSecretLabel"
+        public static let dingtalkLastConnectedLabel = "settings.dingtalkLastConnectedLabel"
+        public static let dingtalkLastMessageLabel = "settings.dingtalkLastMessageLabel"
+        public static let dingtalkTestMessageLabel = "settings.dingtalkTestMessageLabel"
+        public static let dingtalkTestSentDetail = "settings.dingtalkTestSentDetail"
+        public static let dingtalkTestGoesTo = "settings.dingtalkTestGoesTo"
+        public static let dingtalkDefaultOwnerName = "settings.dingtalkDefaultOwnerName"
+        public static let dingtalkRemoveAppTitle = "settings.dingtalkRemoveAppTitle"
+        public static let dingtalkRemoveAppDesc = "settings.dingtalkRemoveAppDesc"
+        public static let dingtalkYourAccount = "settings.dingtalkYourAccount"
+        public static let dingtalkNoOwnerYet = "settings.dingtalkNoOwnerYet"
+        public static let dingtalkSendCodeHint = "settings.dingtalkSendCodeHint"
+        public static let dingtalkUndeliveredTitle = "settings.dingtalkUndeliveredTitle"
+        public static let dingtalkUndeliveredHint = "settings.dingtalkUndeliveredHint"
+        public static let dingtalkDeletedSession = "settings.dingtalkDeletedSession"
+        public static let dingtalkDeliveryUnknown = "settings.dingtalkDeliveryUnknown"
+        public static let dingtalkNotDelivered = "settings.dingtalkNotDelivered"
+        public static let dingtalkAppSaved = "settings.dingtalkAppSaved"
+        public static let dingtalkAppSavedDetail = "settings.dingtalkAppSavedDetail"
+        public static let dingtalkConnectYourApp = "settings.dingtalkConnectYourApp"
+        public static let dingtalkSecretPlaceholderReplace = "settings.dingtalkSecretPlaceholderReplace"
+        public static let dingtalkSecretPlaceholderNew = "settings.dingtalkSecretPlaceholderNew"
+        public static let dingtalkSecretHint = "settings.dingtalkSecretHint"
+        public static let dingtalkSaveAppFailed = "settings.dingtalkSaveAppFailed"
+        public static let dingtalkConnectButton = "settings.dingtalkConnectButton"
+        public static let dingtalkCopiedItem = "settings.dingtalkCopiedItem"
+        public static let dingtalkCopyItemFailed = "settings.dingtalkCopyItemFailed"
+        public static let dingtalkSetupTitle = "settings.dingtalkSetupTitle"
+        public static let dingtalkSetupStep1Title = "settings.dingtalkSetupStep1Title"
+        public static let dingtalkSetupStep1Body = "settings.dingtalkSetupStep1Body"
+        public static let dingtalkSetupStep2Title = "settings.dingtalkSetupStep2Title"
+        public static let dingtalkSetupStep2Body = "settings.dingtalkSetupStep2Body"
+        public static let dingtalkSetupStep3Title = "settings.dingtalkSetupStep3Title"
+        public static let dingtalkSetupStep3PermDesc = "settings.dingtalkSetupStep3PermDesc"
+        public static let dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
+        public static let dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
+        public static let dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
+        public static let dingtalkSetupStep5Body = "settings.dingtalkSetupStep5Body"
+        public static let dingtalkSetupStep6Title = "settings.dingtalkSetupStep6Title"
+        public static let dingtalkSetupStep6Body = "settings.dingtalkSetupStep6Body"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2343)
+        var m = [String: [Node]](minimumCapacity: 2406)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -2372,6 +2435,7 @@ extension OrbitL10n {
         fillSettingsEn21(&m)
         fillSettingsEn22(&m)
         fillSettingsEn23(&m)
+        fillSettingsEn24(&m)
         return m
     }()
 
@@ -4788,10 +4852,76 @@ extension OrbitL10n {
         m["settings.runnerResourcesIoPressureFull"] = [.text("I/O pressure "), .arg("full"), .text("% full")]
         m["settings.runnerResourcesIoPressureSome"] = [.text("I/O pressure "), .arg("some"), .text("% some")]
         m["settings.runnerResourcesDiskIoHeavy"] = [.text("Disk I/O is heavily loaded — starts may be slow.")]
+        m["settings.pageDingTalk"] = [.text("DingTalk")]
+        m["settings.dingtalkPageDescription"] = [.text("Connect a DingTalk app of your own to Orbit as its bot. Orbit reaches DingTalk over a connection it opens itself, so this server needs no public address.")]
+        m["settings.dingtalkLoadFailed"] = [.text("Couldn't load your DingTalk settings")]
+        m["settings.dingtalkNotAllowedNotice"] = [.text("DingTalk bots are not turned on for this Orbit server")]
+        m["settings.dingtalkNotAllowedNoApp"] = [.text("You can connect an app once an administrator turns them on.")]
+        m["settings.dingtalkSecretUnreadableNotice"] = [.text("The saved Client Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. Orbit cannot reach DingTalk as this app until you enter the Client Secret again.")]
+        m["settings.dingtalkQuotaNotice"] = [.text("Your organization is over DingTalk's monthly quota of API calls. Until the quota resets or your organization buys more, messages reach Orbit without their text and Orbit cannot reply.")]
+        m["settings.dingtalkQuotaTitle"] = [.text("Over DingTalk's monthly quota")]
+        m["settings.dingtalkQuotaDesc"] = [.arg("notice"), .text(" Last seen "), .arg("time"), .text(".")]
+        m["settings.dingtalkPausedTitle"] = [.text("DingTalk is paused on this server")]
+        m["settings.dingtalkPausedNotice"] = [.text("DingTalk is refusing calls from this server because it received too many. Orbit stops calling it for a while, for every account.")]
+        m["settings.dingtalkPausedDesc"] = [.arg("notice"), .text(" It tries again at "), .arg("time"), .text(".")]
+        m["settings.dingtalkOneConsumerNote"] = [.text("Use this app for Orbit alone. DingTalk serves one Stream connection service per Client ID, so another tool or another Orbit server connected with the same app would take some of its messages.")]
+        m["settings.dingtalkNoOwnerHint"] = [.text("Nobody is connected as the owner of this app yet, so there is no one to send a test message to.")]
+        m["settings.dingtalkConnectAccount"] = [.text("Connect your DingTalk account")]
+        m["settings.dingtalkOwnerHint"] = [.text("Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.")]
+        m["settings.dingtalkDefaultWorkspaceHint"] = [.text("A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several.")]
+        m["settings.dingtalkBadgeNeedsSecret"] = [.text("Needs its Client Secret")]
+        m["settings.dingtalkBadgeConnecting"] = [.text("Connecting")]
+        m["settings.dingtalkAppRemoved"] = [.text("DingTalk app removed")]
+        m["settings.dingtalkAppProblemTitle"] = [.text("The last problem with this app")]
+        m["settings.dingtalkRetryingAt"] = [.arg("error"), .text(". Orbit tries again at "), .arg("time"), .text(".")]
+        m["settings.dingtalkClientIdLabel"] = [.text("Client ID")]
+        m["settings.dingtalkClientSecretLabel"] = [.text("Client Secret")]
+        m["settings.dingtalkLastConnectedLabel"] = [.text("Last connected")]
+        m["settings.dingtalkLastMessageLabel"] = [.text("Last message")]
+        m["settings.dingtalkTestMessageLabel"] = [.text("Test message")]
+        m["settings.dingtalkTestSentDetail"] = [.text("Look for it in your chat with the bot.")]
+        m["settings.dingtalkTestGoesTo"] = [.text("Goes to "), .arg("owner"), .text(" in their chat with the bot.")]
+        m["settings.dingtalkDefaultOwnerName"] = [.text("the app's owner")]
+        m["settings.dingtalkRemoveAppTitle"] = [.text("Remove this DingTalk app from Orbit?")]
+        m["settings.dingtalkRemoveAppDesc"] = [.text("Orbit forgets its Client ID and Client Secret. The app itself stays in DingTalk's developer console.")]
+        m["settings.dingtalkYourAccount"] = [.text("Your DingTalk account")]
+        m["settings.dingtalkNoOwnerYet"] = [.text("No DingTalk account is connected yet, so the bot takes messages from nobody.")]
+        m["settings.dingtalkSendCodeHint"] = [.text("Publish the app first, then send this code to the bot in a direct message, not in a group. It works once, until "), .arg("time"), .text(".")]
+        m["settings.dingtalkUndeliveredTitle"] = [.text("Replies that may not have arrived")]
+        m["settings.dingtalkUndeliveredHint"] = [.text("Orbit does not send these again. Read them in their sessions.")]
+        m["settings.dingtalkDeletedSession"] = [.text("A deleted session")]
+        m["settings.dingtalkDeliveryUnknown"] = [.text("Delivery unknown")]
+        m["settings.dingtalkNotDelivered"] = [.text("Not delivered")]
+        m["settings.dingtalkAppSaved"] = [.text("DingTalk app saved")]
+        m["settings.dingtalkAppSavedDetail"] = [.text("DingTalk accepted the Client ID and Client Secret.")]
+        m["settings.dingtalkConnectYourApp"] = [.text("Connect your app")]
+        m["settings.dingtalkSecretPlaceholderReplace"] = [.text("Enter the Client Secret again")]
+        m["settings.dingtalkSecretPlaceholderNew"] = [.text("Paste the Client Secret")]
+        m["settings.dingtalkSecretHint"] = [.text("Orbit asks DingTalk whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")]
+        m["settings.dingtalkSaveAppFailed"] = [.text("Couldn't save the app")]
+        m["settings.dingtalkConnectButton"] = [.text("Connect")]
+        m["settings.dingtalkCopiedItem"] = [.text("Copied "), .arg("name")]
+        m["settings.dingtalkCopyItemFailed"] = [.text("Couldn't copy "), .arg("name")]
+        m["settings.dingtalkSetupTitle"] = [.text("Set up the app in DingTalk")]
+        m["settings.dingtalkSetupStep1Title"] = [.text("Create an internal app")]
+        m["settings.dingtalkSetupStep1Body"] = [.text("In "), .tag(0, [.text("DingTalk's developer console")]), .text(", create an internal app for your organization. Your organization has to let you develop apps; an administrator can grant that.")]
+        m["settings.dingtalkSetupStep2Title"] = [.text("Add a robot that receives messages in Stream mode")]
+        m["settings.dingtalkSetupStep2Body"] = [.text("Under App capabilities, add the Robot capability and turn it on, fill in its name and description, choose Stream mode for receiving messages, and publish the robot.")]
+        m["settings.dingtalkSetupStep3Title"] = [.text("Grant it this permission")]
+        m["settings.dingtalkSetupStep3PermDesc"] = [.text("Send messages as the robot")]
+    }
+
+    private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkSetupStep4Title"] = [.text("Enter its Client ID and Client Secret in Orbit")]
+        m["settings.dingtalkSetupStep4Body"] = [.text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected.")]
+        m["settings.dingtalkSetupStep5Title"] = [.text("Publish the app")]
+        m["settings.dingtalkSetupStep5Body"] = [.text("Create a version, set who can use the app (at least you), and publish it.")]
+        m["settings.dingtalkSetupStep6Title"] = [.text("Connect your DingTalk account")]
+        m["settings.dingtalkSetupStep6Body"] = [.text("Generate a code on this page and send it to the bot in a direct message. After that, any message you send it starts or continues a session.")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2343)
+        var m = [String: [Node]](minimumCapacity: 2406)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -4816,6 +4946,7 @@ extension OrbitL10n {
         fillSettingsZhHans21(&m)
         fillSettingsZhHans22(&m)
         fillSettingsZhHans23(&m)
+        fillSettingsZhHans24(&m)
         return m
     }()
 
@@ -7232,5 +7363,71 @@ extension OrbitL10n {
         m["settings.runnerResourcesIoPressureFull"] = [.text("I/O 压力 "), .arg("full"), .text("% 满载")]
         m["settings.runnerResourcesIoPressureSome"] = [.text("I/O 压力 "), .arg("some"), .text("% 部分")]
         m["settings.runnerResourcesDiskIoHeavy"] = [.text("磁盘 I/O 负载过高——启动可能会变慢。")]
+        m["settings.pageDingTalk"] = [.text("钉钉")]
+        m["settings.dingtalkPageDescription"] = [.text("将你自己的钉钉应用作为机器人连接到 Orbit。Orbit 会主动向钉钉发起连接，因此此服务器无需公网地址。")]
+        m["settings.dingtalkLoadFailed"] = [.text("无法加载你的钉钉设置")]
+        m["settings.dingtalkNotAllowedNotice"] = [.text("此 Orbit 服务器未开启钉钉机器人")]
+        m["settings.dingtalkNotAllowedNoApp"] = [.text("管理员开启此功能后，即可连接应用。")]
+        m["settings.dingtalkSecretUnreadableNotice"] = [.text("已保存的 Client Secret 无法解密，通常是因为此服务器上的 PROVIDER_SECRET_KEY 已变更。重新输入 Client Secret 前，Orbit 无法以此应用身份连接钉钉。")]
+        m["settings.dingtalkQuotaNotice"] = [.text("你的组织已超出钉钉每月 API 调用额度。在额度重置或扩容前，消息到达 Orbit 时将不含正文且 Orbit 无法回复。")]
+        m["settings.dingtalkQuotaTitle"] = [.text("已超出钉钉每月额度")]
+        m["settings.dingtalkQuotaDesc"] = [.arg("notice"), .text(" 最近一次发现于 "), .arg("time"), .text("。")]
+        m["settings.dingtalkPausedTitle"] = [.text("此服务器已暂停连接钉钉")]
+        m["settings.dingtalkPausedNotice"] = [.text("由于请求过多，钉钉暂时拒绝来自此服务器的调用。Orbit 将为所有账号暂停调用一段时间。")]
+        m["settings.dingtalkPausedDesc"] = [.arg("notice"), .text(" 将在 "), .arg("time"), .text(" 重试。")]
+        m["settings.dingtalkOneConsumerNote"] = [.text("请仅将此应用用于 Orbit。钉钉对每个 Client ID 仅提供单一 Stream 连接服务，如果其他工具或另一台 Orbit 服务器也连接同一应用，将会分走部分消息。")]
+        m["settings.dingtalkNoOwnerHint"] = [.text("此应用尚未绑定所有者，暂时无法发送测试消息。")]
+        m["settings.dingtalkConnectAccount"] = [.text("连接你的钉钉账号")]
+        m["settings.dingtalkOwnerHint"] = [.text("Orbit 仅接收此钉钉账号发送的私聊消息，并将对应会话的回复发回此处。向机器人发送此处生成的绑定码的人将成为所有者，请妥善保管绑定码。")]
+        m["settings.dingtalkDefaultWorkspaceHint"] = [.text("通过私聊发起的新会话将在此工作区启动。未选择时，Orbit 会使用你唯一的工作区；若有多个工作区，则会请你在对话中选择。")]
+        m["settings.dingtalkBadgeNeedsSecret"] = [.text("需要重新输入 Client Secret")]
+        m["settings.dingtalkBadgeConnecting"] = [.text("连接中")]
+        m["settings.dingtalkAppRemoved"] = [.text("钉钉应用已移除")]
+        m["settings.dingtalkAppProblemTitle"] = [.text("此应用最近一次出现的问题")]
+        m["settings.dingtalkRetryingAt"] = [.arg("error"), .text("。Orbit 将在 "), .arg("time"), .text(" 重试。")]
+        m["settings.dingtalkClientIdLabel"] = [.text("Client ID")]
+        m["settings.dingtalkClientSecretLabel"] = [.text("Client Secret")]
+        m["settings.dingtalkLastConnectedLabel"] = [.text("上次连接")]
+        m["settings.dingtalkLastMessageLabel"] = [.text("最近消息")]
+        m["settings.dingtalkTestMessageLabel"] = [.text("测试消息")]
+        m["settings.dingtalkTestSentDetail"] = [.text("请在与机器人的聊天中查看。")]
+        m["settings.dingtalkTestGoesTo"] = [.text("将发送给 "), .arg("owner"), .text(" 与机器人的私聊窗口。")]
+        m["settings.dingtalkDefaultOwnerName"] = [.text("应用所有者")]
+        m["settings.dingtalkRemoveAppTitle"] = [.text("要从 Orbit 中移除此钉钉应用吗？")]
+        m["settings.dingtalkRemoveAppDesc"] = [.text("Orbit 将清除其 Client ID 和 Client Secret。应用本身仍保留在钉钉开发者后台。")]
+        m["settings.dingtalkYourAccount"] = [.text("你的钉钉账号")]
+        m["settings.dingtalkNoOwnerYet"] = [.text("尚未连接钉钉账号，机器人当前不会接收任何人的消息。")]
+        m["settings.dingtalkSendCodeHint"] = [.text("请先发布应用，然后通过私聊（不要在群聊中）将此绑定码发送给机器人。该绑定码仅限使用一次，有效期至 "), .arg("time"), .text("。")]
+        m["settings.dingtalkUndeliveredTitle"] = [.text("可能未送达的回复")]
+        m["settings.dingtalkUndeliveredHint"] = [.text("Orbit 不会重复发送这些回复，请在对应会话中查看。")]
+        m["settings.dingtalkDeletedSession"] = [.text("已删除的会话")]
+        m["settings.dingtalkDeliveryUnknown"] = [.text("送达状态未知")]
+        m["settings.dingtalkNotDelivered"] = [.text("未送达")]
+        m["settings.dingtalkAppSaved"] = [.text("钉钉应用已保存")]
+        m["settings.dingtalkAppSavedDetail"] = [.text("钉钉已验证通过该 Client ID 和 Client Secret。")]
+        m["settings.dingtalkConnectYourApp"] = [.text("连接你的应用")]
+        m["settings.dingtalkSecretPlaceholderReplace"] = [.text("重新输入 Client Secret")]
+        m["settings.dingtalkSecretPlaceholderNew"] = [.text("粘贴 Client Secret")]
+        m["settings.dingtalkSecretHint"] = [.text("Orbit 会在保存前向钉钉验证凭据是否有效，加密存储密钥，且不再显示。")]
+        m["settings.dingtalkSaveAppFailed"] = [.text("无法保存应用")]
+        m["settings.dingtalkConnectButton"] = [.text("连接")]
+        m["settings.dingtalkCopiedItem"] = [.text("已复制 "), .arg("name")]
+        m["settings.dingtalkCopyItemFailed"] = [.text("无法复制 "), .arg("name")]
+        m["settings.dingtalkSetupTitle"] = [.text("在钉钉中配置应用")]
+        m["settings.dingtalkSetupStep1Title"] = [.text("创建企业内部应用")]
+        m["settings.dingtalkSetupStep1Body"] = [.text("在"), .tag(0, [.text("钉钉开发者后台")]), .text("为你的组织创建一个企业内部应用。需要你的组织开放应用开发权限，可联系管理员开通。")]
+        m["settings.dingtalkSetupStep2Title"] = [.text("添加机器人并选择 Stream 模式接收消息")]
+        m["settings.dingtalkSetupStep2Body"] = [.text("在“应用能力”中添加并开启“机器人”能力，填写名称与简介，消息接收模式选择 Stream 模式，并发布机器人配置。")]
+        m["settings.dingtalkSetupStep3Title"] = [.text("授予以下权限")]
+        m["settings.dingtalkSetupStep3PermDesc"] = [.text("以机器人身份发送消息")]
+    }
+
+    private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkSetupStep4Title"] = [.text("在 Orbit 中填写 Client ID 和 Client Secret")]
+        m["settings.dingtalkSetupStep4Body"] = [.text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。")]
+        m["settings.dingtalkSetupStep5Title"] = [.text("发布应用")]
+        m["settings.dingtalkSetupStep5Body"] = [.text("创建一个版本，设置可见范围（至少包含你自己），然后发布应用。")]
+        m["settings.dingtalkSetupStep6Title"] = [.text("连接你的钉钉账号")]
+        m["settings.dingtalkSetupStep6Body"] = [.text("在本页生成绑定码并私聊发送给机器人。完成后，向机器人发送消息即可开启或继续会话。")]
     }
 }

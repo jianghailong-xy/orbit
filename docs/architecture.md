@@ -183,7 +183,7 @@ Read [SECURITY.md](../SECURITY.md) before exposing Orbit or a runner to untruste
   per-session token, so the key never reaches the runner. When the operator switches it on, Claude Code on an
   OpenAI-compatible key goes through `/api/gw/anthropic` the same way.
 - **Secrets the server keeps** are encrypted with AES-256-GCM under `PROVIDER_SECRET_KEY`: model keys and pool keys,
-  Codex pool sign-ins, sign-in provider secrets (Google, Apple), the outgoing-email key, Feishu app secrets, GitHub
+  Codex pool sign-ins, sign-in provider secrets (Google, Apple), the outgoing-email key, Feishu and DingTalk app secrets, GitHub
   App credentials and members' GitHub connections, and secrets an owner enters for an agent. Changing the key makes
   them unreadable until they are entered again.
 - **Tokens the server signs** from `JWT_SECRET`: sign-in sessions, and in signing domains of their own, orchestration
@@ -221,7 +221,7 @@ Read [SECURITY.md](../SECURITY.md) before exposing Orbit or a runner to untruste
 - The Compose gateway serves plain HTTP. On a plain-HTTP deployment the runner link is plain too, so session
   content, runner tokens and connection tokens cross the network in the clear; install and upgrade warn about it.
   [Put HTTPS in front](self-hosting.md#3-put-https-in-front).
-- The server calls out to the integrations an operator configures: model providers, Resend for email, Feishu, GitHub,
+- The server calls out to the integrations an operator configures: model providers, Resend for email, Feishu, DingTalk, GitHub,
   Apple, Google and web push. GitHub calls back with webhooks signed with the App's secret.
 
 ### What is not a boundary

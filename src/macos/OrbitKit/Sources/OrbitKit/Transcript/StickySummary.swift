@@ -121,6 +121,37 @@ public struct StickyQuestions {
         self.above = above
     }
 
+    /// Build the lookup over assembled `[TranscriptRow]` so scrolling across non-`.item` content
+    /// rows (`.steps`, `.decisionCard`, `.exchanges`, `.approval`, `.recap`, …) resolves the sticky
+    /// question cleanly instead of missing `state.items` and falling back to `last`.
+    public init(rows: [TranscriptRow], isQuestion: (UserBubble) -> Bool) {
+        var position: [String: Int] = [:]
+        var above: [String?] = []
+        above.reserveCapacity(rows.count + 1)
+        var last: String?
+        for (index, row) in rows.enumerated() {
+            if position[row.id] == nil { position[row.id] = index }
+            above.append(last)
+            switch row {
+            case .item(.user(let b)):
+                if isQuestion(b) { last = StickySummary.isOrbits(b) ? nil : b.id }
+            case .exchanges(let turns):
+                for turn in turns {
+                    for inner in turn.rows {
+                        if case .item(.user(let b)) = inner, isQuestion(b) {
+                            last = StickySummary.isOrbits(b) ? nil : b.id
+                        }
+                    }
+                }
+            default:
+                break
+            }
+        }
+        above.append(last)
+        self.position = position
+        self.above = above
+    }
+
     /// The last question above the item `anchor` names — every question, when no item has that id.
     public func above(_ anchor: String) -> String? {
         above[position[anchor] ?? above.count - 1]

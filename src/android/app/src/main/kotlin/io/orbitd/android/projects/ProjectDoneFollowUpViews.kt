@@ -192,6 +192,9 @@ internal fun DoneFindings(doc: JsonObject, findings: List<JsonObject>, tag: Stri
         .border(1.dp, amber.copy(alpha = 0.35f), RoundedCornerShape(10.dp)).padding(10.dp).testTag("$tag-findings"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(followUps.cantProve(groups.warnings.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         groups.summarizedWarningLines(main, l10n).forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
+        if (groups.hasOnProjectBranchWarnings) {
+            Text(done.checkOnProjectBranchNoMerge, Modifier.testTag("$tag-no-merge"), style = MaterialTheme.typography.labelMedium)
+        }
         if (groups.hasOnProjectBranchWarnings && onAskCoordinatorToLand != null) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
                 .border(1.dp, amber.copy(alpha = 0.35f), RoundedCornerShape(8.dp))

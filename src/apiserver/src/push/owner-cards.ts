@@ -5,6 +5,7 @@ import { serverTranslator } from '../common/server-locale';
 import { CRITERIA_WEAKENING_EFFECT_CLASS } from '../projects/criteria-weakening-intent';
 import { stillUnanswered } from '../projects/criteria-pending-decisions';
 import { DONE_REQUEST_KIND } from '../projects/project-done-request';
+import { readDerivedProjectDoneReading } from '../projects/project-done-derived';
 import { LOOKS_FINISHED_DELIVERY, projectsToRecordAsDone } from '../projects/project-looks-finished';
 import { standardSetsAwaitingConfirmation } from '../projects/standard-set-awaiting-confirmation';
 import { readWaitingOwnerConfirmations } from '../tasks/owner-confirmation-read';
@@ -237,7 +238,15 @@ export async function readOwnerCards(
       for (const projectId of due.keys()) {
         const delivery = deliveries.find((row) => row.projectId === projectId);
         if (!delivery) continue;
-        const renderBody = (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardRecordAsDone');
+        const reading = await readDerivedProjectDoneReading(tx, ownerId, projectId);
+        const hasUnlanded = reading.derived.criteria.some(
+          (criterion) =>
+            criterion.landing !== 'LANDED'
+            && criterion.landingReason !== 'CODELESS'
+            && criterion.landingReason !== 'NOTHING_TO_LAND',
+        );
+        const key = hasUnlanded ? 'server.pushOwnerCardRecordAsDoneUnlanded' : 'server.pushOwnerCardRecordAsDone';
+        const renderBody = (locale: UiLanguage) => serverTranslator(locale).t(key);
         cards.push({
           key: `record-as-done:${projectId}:${delivery.id}`,
           kind: 'RECORD_AS_DONE',

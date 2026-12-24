@@ -37,5 +37,6 @@ export const MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: 
 /** The Integrations group of Settings: each connected service's page, its nav label and address. */
 export const INTEGRATION_PAGES = [
   { path: '/settings/integrations/feishu', label: 'Feishu', labelKey: 'settings.pageFeishu' },
+  { path: '/settings/integrations/dingtalk', label: 'DingTalk', labelKey: 'settings.pageDingTalk' },
   { path: '/settings/integrations/github', label: 'GitHub', labelKey: 'settings.pageGithub' },
 ] as const;

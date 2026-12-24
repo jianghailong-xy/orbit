@@ -69,6 +69,7 @@ open class ProjectDoneWords(val l10n: OrbitL10n) {
     val escalatedMeta get() = t(Projects.doneCardEscalatedMeta)
     val ownerCheckMeta get() = t(Projects.doneCardOwnerCheckMeta)
     fun checkOnProjectBranchGroup(criteria: String, main: String) = t(Projects.doneCheckOnProjectBranchGroup, "criteria" to criteria, "main" to main)
+    val checkOnProjectBranchNoMerge get() = t(Projects.doneCheckOnProjectBranchNoMerge)
     val receipt get() = t(Projects.doneCardReceipt)
     val gapsAccepted get() = t(Projects.doneCardGapsAccepted)
     val seeWhatAccepted get() = t(Projects.doneCardSeeAccepted)

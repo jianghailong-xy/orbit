@@ -385,4 +385,41 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
                        "the delivery receipt")
         XCTAssertEqual(EvidenceDecisions.sentToCoordinator, "Sent to the coordinator")
     }
+
+    func testEvidenceDecisionReceiptCardUsesAsciiColonAndApprovalHeaderTypography() throws {
+        let root = try repoRoot()
+        let approvals = try String(
+            contentsOf: root.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift"),
+            encoding: .utf8)
+        let receiptCard = try XCTUnwrap(
+            approvals.components(separatedBy: "private struct EvidenceDecisionReceiptCard: View {").dropFirst().first?
+                .components(separatedBy: "\n/// The fourth receipt").first
+        )
+        XCTAssertTrue(receiptCard.contains(".font(.orbitProse.bold())"),
+                      "EvidenceDecisionReceiptCard heading must match ApprovalHeader (.orbitProse.bold())")
+        XCTAssertTrue(receiptCard.contains("Text(EvidenceDecisions.noteLine(decided, note: note, l10n: l10n))"),
+                      "EvidenceDecisionReceiptCard must format the note through EvidenceDecisions.noteLine")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.evidenceReceiptNote, ["note": .text("x")]), "Note: x",
+                       "English evidenceReceiptNote must use ASCII ': ' separator")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.evidenceReceiptReason, ["note": .text("x")]), "Reason: x",
+                       "English evidenceReceiptReason must use ASCII ': ' separator")
+        XCTAssertFalse(receiptCard.contains("："),
+                       "EvidenceDecisionReceiptCard must not contain fullwidth Chinese colon")
+    }
+
+    func testSettledFoldSignatureInvalidatesTranscriptRowsMemoKey() throws {
+        let root = try repoRoot()
+        let consoleModel = try String(
+            contentsOf: root.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"),
+            encoding: .utf8)
+        let consoleView = try String(
+            contentsOf: root.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(consoleModel.contains("var settledFoldSignature: [String: SettledExceptionFold.Standing]"),
+                      "ConsoleModel must expose settledFoldSignature derived from settledFoldStanding")
+        XCTAssertTrue(consoleView.contains("let settledFoldSignature: [String: SettledExceptionFold.Standing]"),
+                      "TranscriptRowsMemo.Key must include settledFoldSignature")
+        XCTAssertTrue(consoleView.contains("settledFoldSignature: console.settledFoldSignature"),
+                      "foldedRows must pass console.settledFoldSignature into TranscriptRowsMemo.Key")
+    }
 }

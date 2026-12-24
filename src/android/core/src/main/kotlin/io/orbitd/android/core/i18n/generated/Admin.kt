@@ -551,6 +551,17 @@ object Admin {
     const val mobileDeleteUser = "admin.mobileDeleteUser"
     const val mobileDeleteUserDesc = "admin.mobileDeleteUserDesc"
     const val mobileStrongPasswordHint = "admin.mobileStrongPasswordHint"
+    const val navDingTalkBots = "admin.navDingTalkBots"
+    const val dingtalkDesc = "admin.dingtalkDesc"
+    const val dingtalkAllowLabel = "admin.dingtalkAllowLabel"
+    const val dingtalkAllowHint = "admin.dingtalkAllowHint"
+    const val dingtalkAllowedToast = "admin.dingtalkAllowedToast"
+    const val dingtalkOffToast = "admin.dingtalkOffToast"
+    const val usersRemoveDingTalk = "admin.usersRemoveDingTalk"
+    const val usersDingTalkRemoved = "admin.usersDingTalkRemoved"
+    const val usersNoDingTalkApp = "admin.usersNoDingTalkApp"
+    const val usersRemoveDingTalkTitle = "admin.usersRemoveDingTalkTitle"
+    const val usersRemoveDingTalkDesc = "admin.usersRemoveDingTalkDesc"
 }
 
 private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
@@ -1116,9 +1127,20 @@ private fun putAdminEn5(m: MutableMap<String, List<Node>>) {
     m["admin.mobileDeleteUser"] = listOf(Node.Text("Delete user"))
     m["admin.mobileDeleteUserDesc"] = listOf(Node.Text("This permanently removes the account if the server permits it."))
     m["admin.mobileStrongPasswordHint"] = listOf(Node.Text("A strong password is generated and shown once after creating."))
+    m["admin.navDingTalkBots"] = listOf(Node.Text("DingTalk bots"))
+    m["admin.dingtalkDesc"] = listOf(Node.Text("Lets each account connect a DingTalk app of its own."))
+    m["admin.dingtalkAllowLabel"] = listOf(Node.Text("Allow accounts to connect DingTalk bots"))
+    m["admin.dingtalkAllowHint"] = listOf(Node.Text("Off by default. Each account connects a DingTalk app of its own, and one apiserver holds one connection to DingTalk for every app that is switched on. Turning this off disconnects them all; the apps stay saved."))
+    m["admin.dingtalkAllowedToast"] = listOf(Node.Text("DingTalk bots allowed"))
+    m["admin.dingtalkOffToast"] = listOf(Node.Text("DingTalk bots turned off"))
+    m["admin.usersRemoveDingTalk"] = listOf(Node.Text("Remove DingTalk app"))
+    m["admin.usersDingTalkRemoved"] = listOf(Node.Text("DingTalk app removed."))
+    m["admin.usersNoDingTalkApp"] = listOf(Node.Text("This account has no DingTalk app."))
+    m["admin.usersRemoveDingTalkTitle"] = listOf(Node.Text("Remove the DingTalk app of "), Node.Arg("email"), Node.Text("?"))
+    m["admin.usersRemoveDingTalkDesc"] = listOf(Node.Text("Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again."))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(547) {
+internal val adminEn: Map<String, List<Node>> = buildMap(558) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
@@ -1690,9 +1712,20 @@ private fun putAdminZhHans5(m: MutableMap<String, List<Node>>) {
     m["admin.mobileDeleteUser"] = listOf(Node.Text("删除用户"))
     m["admin.mobileDeleteUserDesc"] = listOf(Node.Text("若服务器允许，此操作将永久移除该账号。"))
     m["admin.mobileStrongPasswordHint"] = listOf(Node.Text("创建后将生成并仅显示一次高强度密码。"))
+    m["admin.navDingTalkBots"] = listOf(Node.Text("钉钉机器人"))
+    m["admin.dingtalkDesc"] = listOf(Node.Text("允许每个账号连接各自的钉钉应用。"))
+    m["admin.dingtalkAllowLabel"] = listOf(Node.Text("允许账号连接钉钉机器人"))
+    m["admin.dingtalkAllowHint"] = listOf(Node.Text("默认关闭。每个账号可连接各自的钉钉应用，每个 API 服务器会为每个已启用的应用保持一条到钉钉的连接。关闭此开关将断开所有连接，已保存的应用配置会保留。"))
+    m["admin.dingtalkAllowedToast"] = listOf(Node.Text("已允许钉钉机器人"))
+    m["admin.dingtalkOffToast"] = listOf(Node.Text("已关闭钉钉机器人"))
+    m["admin.usersRemoveDingTalk"] = listOf(Node.Text("移除钉钉应用"))
+    m["admin.usersDingTalkRemoved"] = listOf(Node.Text("钉钉应用已移除。"))
+    m["admin.usersNoDingTalkApp"] = listOf(Node.Text("此账号未连接钉钉应用。"))
+    m["admin.usersRemoveDingTalkTitle"] = listOf(Node.Text("要移除 "), Node.Arg("email"), Node.Text(" 的钉钉应用吗？"))
+    m["admin.usersRemoveDingTalkDesc"] = listOf(Node.Text("Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(547) {
+internal val adminZhHans: Map<String, List<Node>> = buildMap(558) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)

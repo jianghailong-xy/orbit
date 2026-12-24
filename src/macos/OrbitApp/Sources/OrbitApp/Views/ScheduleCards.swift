@@ -605,6 +605,58 @@ extension EnvironmentValues {
     }
 }
 
+/// Explicit `!canPageOlder` prologue row for a scheduled task's change conversation (§8.2).
+struct ScheduleChangeOpeningRowView: View {
+    @Environment(\.scheduleHeadCard) private var scheduleHeadCard
+    let console: ConsoleModel
+
+    var body: some View {
+        // A change conversation opens with Orbit's message, before the person's first words (§8.2). In the Mac's
+        // Scheduled column the schedule as it is now takes its place (docs/mocks/schedule-run-session/02 ③).
+        if let headCard = scheduleHeadCard {
+            headCard
+        } else if let opening = console.scheduleChangeOpening {
+            ScheduleChangeOpeningView(opening: opening)
+        }
+    }
+}
+
+/// Explicit `!canPageOlder` prologue row for a scheduled task's run session (§7.4).
+struct ScheduleRunStripRowView: View {
+    @Environment(AppModel.self) private var appModel
+    let console: ConsoleModel
+
+    var body: some View {
+        if let found = console.scheduleRun {
+            let card = console.scheduleRunCard
+            VStack(alignment: .leading, spacing: 8) {
+                ScheduleRunStripView(schedule: found.schedule, run: found.run, notStarted: card != nil)
+                if let card, let status = console.scheduleCards?.runStatus {
+                    ScheduleRunStatusCardView(
+                        run: found.run, status: status, kind: card, runner: console.runnerName,
+                        engine: ProviderEngines.names.first { $0.engine == console.engine }?.name ?? console.engine,
+                        perform: { door in
+                            let said: String?
+                            switch door {
+                            case .runNow:
+                                let started = await appModel.scheduled?.runNowSession(found.run.scheduleId)
+                                said = started?.said
+                                if let session = started?.sessionID { appModel.openScheduleRun(sessionID: session) }
+                            case .cancelRun: said = await appModel.scheduled?.stop(runID: found.run.id, scheduleID: found.run.scheduleId)
+                            case .openSchedule: appModel.openSchedule(found.run.scheduleId); said = nil
+                            case .openRun:
+                                if let session = found.run.sessionId { appModel.openScheduleRun(sessionID: session) }
+                                said = nil
+                            }
+                            await console.refreshScheduleCards(force: true)
+                            return said
+                        })
+                }
+            }
+        }
+    }
+}
+
 /// A scheduled task's row in a conversation (`DeliveredDecisionCard`): drawn from the console's read on every
 /// render; every press goes through `ScheduledModel` and reads the conversation's cards back.
 struct ScheduleConsoleCard: View {
@@ -612,7 +664,6 @@ struct ScheduleConsoleCard: View {
     @Environment(AppModel.self) private var appModel
     /// Set in the Scheduled page's chat: the schedule opens on the page (beside the column, or in place of the sheet).
     @Environment(\.scheduledChatOpenSchedule) private var chatOpenSchedule
-    @Environment(\.scheduleHeadCard) private var scheduleHeadCard
     let console: ConsoleModel
     let kind: DeliveredDecisionCard.Kind
 
@@ -643,40 +694,6 @@ struct ScheduleConsoleCard: View {
                         if let chatOpenSchedule { chatOpenSchedule(record.scheduleId) } else { appModel.openSchedule(record.scheduleId) }
                     },
                     titleLink: chatOpenSchedule != nil)
-            }
-        case .scheduleChangeOpening:
-            // A change conversation opens with Orbit's message, before the person's first words (§8.2). In the Mac's
-            // Scheduled column the schedule as it is now takes its place (docs/mocks/schedule-run-session/02 ③).
-            if let headCard = scheduleHeadCard {
-                headCard
-            } else if let opening = console.scheduleChangeOpening {
-                ScheduleChangeOpeningView(opening: opening)
-            }
-        case .scheduleRunStrip:
-            if let found = console.scheduleRun {
-                let card = console.scheduleRunCard
-                ScheduleRunStripView(schedule: found.schedule, run: found.run, notStarted: card != nil)
-                if let card, let status = console.scheduleCards?.runStatus {
-                    ScheduleRunStatusCardView(
-                        run: found.run, status: status, kind: card, runner: console.runnerName,
-                        engine: ProviderEngines.names.first { $0.engine == console.engine }?.name ?? console.engine,
-                        perform: { door in
-                            let said: String?
-                            switch door {
-                            case .runNow:
-                                let started = await appModel.scheduled?.runNowSession(found.run.scheduleId)
-                                said = started?.said
-                                if let session = started?.sessionID { appModel.openScheduleRun(sessionID: session) }
-                            case .cancelRun: said = await appModel.scheduled?.stop(runID: found.run.id, scheduleID: found.run.scheduleId)
-                            case .openSchedule: appModel.openSchedule(found.run.scheduleId); said = nil
-                            case .openRun:
-                                if let session = found.run.sessionId { appModel.openScheduleRun(sessionID: session) }
-                                said = nil
-                            }
-                            await console.refreshScheduleCards(force: true)
-                            return said
-                        })
-                }
             }
         case .scheduleRunReport:
             // A run that did not get under way here has no report of its own: its card says what happened.

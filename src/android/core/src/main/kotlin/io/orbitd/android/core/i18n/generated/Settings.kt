@@ -2347,6 +2347,69 @@ object Settings {
     const val runnerResourcesIoPressureFull = "settings.runnerResourcesIoPressureFull"
     const val runnerResourcesIoPressureSome = "settings.runnerResourcesIoPressureSome"
     const val runnerResourcesDiskIoHeavy = "settings.runnerResourcesDiskIoHeavy"
+    const val pageDingTalk = "settings.pageDingTalk"
+    const val dingtalkPageDescription = "settings.dingtalkPageDescription"
+    const val dingtalkLoadFailed = "settings.dingtalkLoadFailed"
+    const val dingtalkNotAllowedNotice = "settings.dingtalkNotAllowedNotice"
+    const val dingtalkNotAllowedNoApp = "settings.dingtalkNotAllowedNoApp"
+    const val dingtalkSecretUnreadableNotice = "settings.dingtalkSecretUnreadableNotice"
+    const val dingtalkQuotaNotice = "settings.dingtalkQuotaNotice"
+    const val dingtalkQuotaTitle = "settings.dingtalkQuotaTitle"
+    const val dingtalkQuotaDesc = "settings.dingtalkQuotaDesc"
+    const val dingtalkPausedTitle = "settings.dingtalkPausedTitle"
+    const val dingtalkPausedNotice = "settings.dingtalkPausedNotice"
+    const val dingtalkPausedDesc = "settings.dingtalkPausedDesc"
+    const val dingtalkOneConsumerNote = "settings.dingtalkOneConsumerNote"
+    const val dingtalkNoOwnerHint = "settings.dingtalkNoOwnerHint"
+    const val dingtalkConnectAccount = "settings.dingtalkConnectAccount"
+    const val dingtalkOwnerHint = "settings.dingtalkOwnerHint"
+    const val dingtalkDefaultWorkspaceHint = "settings.dingtalkDefaultWorkspaceHint"
+    const val dingtalkBadgeNeedsSecret = "settings.dingtalkBadgeNeedsSecret"
+    const val dingtalkBadgeConnecting = "settings.dingtalkBadgeConnecting"
+    const val dingtalkAppRemoved = "settings.dingtalkAppRemoved"
+    const val dingtalkAppProblemTitle = "settings.dingtalkAppProblemTitle"
+    const val dingtalkRetryingAt = "settings.dingtalkRetryingAt"
+    const val dingtalkClientIdLabel = "settings.dingtalkClientIdLabel"
+    const val dingtalkClientSecretLabel = "settings.dingtalkClientSecretLabel"
+    const val dingtalkLastConnectedLabel = "settings.dingtalkLastConnectedLabel"
+    const val dingtalkLastMessageLabel = "settings.dingtalkLastMessageLabel"
+    const val dingtalkTestMessageLabel = "settings.dingtalkTestMessageLabel"
+    const val dingtalkTestSentDetail = "settings.dingtalkTestSentDetail"
+    const val dingtalkTestGoesTo = "settings.dingtalkTestGoesTo"
+    const val dingtalkDefaultOwnerName = "settings.dingtalkDefaultOwnerName"
+    const val dingtalkRemoveAppTitle = "settings.dingtalkRemoveAppTitle"
+    const val dingtalkRemoveAppDesc = "settings.dingtalkRemoveAppDesc"
+    const val dingtalkYourAccount = "settings.dingtalkYourAccount"
+    const val dingtalkNoOwnerYet = "settings.dingtalkNoOwnerYet"
+    const val dingtalkSendCodeHint = "settings.dingtalkSendCodeHint"
+    const val dingtalkUndeliveredTitle = "settings.dingtalkUndeliveredTitle"
+    const val dingtalkUndeliveredHint = "settings.dingtalkUndeliveredHint"
+    const val dingtalkDeletedSession = "settings.dingtalkDeletedSession"
+    const val dingtalkDeliveryUnknown = "settings.dingtalkDeliveryUnknown"
+    const val dingtalkNotDelivered = "settings.dingtalkNotDelivered"
+    const val dingtalkAppSaved = "settings.dingtalkAppSaved"
+    const val dingtalkAppSavedDetail = "settings.dingtalkAppSavedDetail"
+    const val dingtalkConnectYourApp = "settings.dingtalkConnectYourApp"
+    const val dingtalkSecretPlaceholderReplace = "settings.dingtalkSecretPlaceholderReplace"
+    const val dingtalkSecretPlaceholderNew = "settings.dingtalkSecretPlaceholderNew"
+    const val dingtalkSecretHint = "settings.dingtalkSecretHint"
+    const val dingtalkSaveAppFailed = "settings.dingtalkSaveAppFailed"
+    const val dingtalkConnectButton = "settings.dingtalkConnectButton"
+    const val dingtalkCopiedItem = "settings.dingtalkCopiedItem"
+    const val dingtalkCopyItemFailed = "settings.dingtalkCopyItemFailed"
+    const val dingtalkSetupTitle = "settings.dingtalkSetupTitle"
+    const val dingtalkSetupStep1Title = "settings.dingtalkSetupStep1Title"
+    const val dingtalkSetupStep1Body = "settings.dingtalkSetupStep1Body"
+    const val dingtalkSetupStep2Title = "settings.dingtalkSetupStep2Title"
+    const val dingtalkSetupStep2Body = "settings.dingtalkSetupStep2Body"
+    const val dingtalkSetupStep3Title = "settings.dingtalkSetupStep3Title"
+    const val dingtalkSetupStep3PermDesc = "settings.dingtalkSetupStep3PermDesc"
+    const val dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
+    const val dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
+    const val dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
+    const val dingtalkSetupStep5Body = "settings.dingtalkSetupStep5Body"
+    const val dingtalkSetupStep6Title = "settings.dingtalkSetupStep6Title"
+    const val dingtalkSetupStep6Body = "settings.dingtalkSetupStep6Body"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -4762,9 +4825,75 @@ private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
     m["settings.runnerResourcesIoPressureFull"] = listOf(Node.Text("I/O pressure "), Node.Arg("full"), Node.Text("% full"))
     m["settings.runnerResourcesIoPressureSome"] = listOf(Node.Text("I/O pressure "), Node.Arg("some"), Node.Text("% some"))
     m["settings.runnerResourcesDiskIoHeavy"] = listOf(Node.Text("Disk I/O is heavily loaded — starts may be slow."))
+    m["settings.pageDingTalk"] = listOf(Node.Text("DingTalk"))
+    m["settings.dingtalkPageDescription"] = listOf(Node.Text("Connect a DingTalk app of your own to Orbit as its bot. Orbit reaches DingTalk over a connection it opens itself, so this server needs no public address."))
+    m["settings.dingtalkLoadFailed"] = listOf(Node.Text("Couldn't load your DingTalk settings"))
+    m["settings.dingtalkNotAllowedNotice"] = listOf(Node.Text("DingTalk bots are not turned on for this Orbit server"))
+    m["settings.dingtalkNotAllowedNoApp"] = listOf(Node.Text("You can connect an app once an administrator turns them on."))
+    m["settings.dingtalkSecretUnreadableNotice"] = listOf(Node.Text("The saved Client Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. Orbit cannot reach DingTalk as this app until you enter the Client Secret again."))
+    m["settings.dingtalkQuotaNotice"] = listOf(Node.Text("Your organization is over DingTalk's monthly quota of API calls. Until the quota resets or your organization buys more, messages reach Orbit without their text and Orbit cannot reply."))
+    m["settings.dingtalkQuotaTitle"] = listOf(Node.Text("Over DingTalk's monthly quota"))
+    m["settings.dingtalkQuotaDesc"] = listOf(Node.Arg("notice"), Node.Text(" Last seen "), Node.Arg("time"), Node.Text("."))
+    m["settings.dingtalkPausedTitle"] = listOf(Node.Text("DingTalk is paused on this server"))
+    m["settings.dingtalkPausedNotice"] = listOf(Node.Text("DingTalk is refusing calls from this server because it received too many. Orbit stops calling it for a while, for every account."))
+    m["settings.dingtalkPausedDesc"] = listOf(Node.Arg("notice"), Node.Text(" It tries again at "), Node.Arg("time"), Node.Text("."))
+    m["settings.dingtalkOneConsumerNote"] = listOf(Node.Text("Use this app for Orbit alone. DingTalk serves one Stream connection service per Client ID, so another tool or another Orbit server connected with the same app would take some of its messages."))
+    m["settings.dingtalkNoOwnerHint"] = listOf(Node.Text("Nobody is connected as the owner of this app yet, so there is no one to send a test message to."))
+    m["settings.dingtalkConnectAccount"] = listOf(Node.Text("Connect your DingTalk account"))
+    m["settings.dingtalkOwnerHint"] = listOf(Node.Text("Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself."))
+    m["settings.dingtalkDefaultWorkspaceHint"] = listOf(Node.Text("A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several."))
+    m["settings.dingtalkBadgeNeedsSecret"] = listOf(Node.Text("Needs its Client Secret"))
+    m["settings.dingtalkBadgeConnecting"] = listOf(Node.Text("Connecting"))
+    m["settings.dingtalkAppRemoved"] = listOf(Node.Text("DingTalk app removed"))
+    m["settings.dingtalkAppProblemTitle"] = listOf(Node.Text("The last problem with this app"))
+    m["settings.dingtalkRetryingAt"] = listOf(Node.Arg("error"), Node.Text(". Orbit tries again at "), Node.Arg("time"), Node.Text("."))
+    m["settings.dingtalkClientIdLabel"] = listOf(Node.Text("Client ID"))
+    m["settings.dingtalkClientSecretLabel"] = listOf(Node.Text("Client Secret"))
+    m["settings.dingtalkLastConnectedLabel"] = listOf(Node.Text("Last connected"))
+    m["settings.dingtalkLastMessageLabel"] = listOf(Node.Text("Last message"))
+    m["settings.dingtalkTestMessageLabel"] = listOf(Node.Text("Test message"))
+    m["settings.dingtalkTestSentDetail"] = listOf(Node.Text("Look for it in your chat with the bot."))
+    m["settings.dingtalkTestGoesTo"] = listOf(Node.Text("Goes to "), Node.Arg("owner"), Node.Text(" in their chat with the bot."))
+    m["settings.dingtalkDefaultOwnerName"] = listOf(Node.Text("the app's owner"))
+    m["settings.dingtalkRemoveAppTitle"] = listOf(Node.Text("Remove this DingTalk app from Orbit?"))
+    m["settings.dingtalkRemoveAppDesc"] = listOf(Node.Text("Orbit forgets its Client ID and Client Secret. The app itself stays in DingTalk's developer console."))
+    m["settings.dingtalkYourAccount"] = listOf(Node.Text("Your DingTalk account"))
+    m["settings.dingtalkNoOwnerYet"] = listOf(Node.Text("No DingTalk account is connected yet, so the bot takes messages from nobody."))
+    m["settings.dingtalkSendCodeHint"] = listOf(Node.Text("Publish the app first, then send this code to the bot in a direct message, not in a group. It works once, until "), Node.Arg("time"), Node.Text("."))
+    m["settings.dingtalkUndeliveredTitle"] = listOf(Node.Text("Replies that may not have arrived"))
+    m["settings.dingtalkUndeliveredHint"] = listOf(Node.Text("Orbit does not send these again. Read them in their sessions."))
+    m["settings.dingtalkDeletedSession"] = listOf(Node.Text("A deleted session"))
+    m["settings.dingtalkDeliveryUnknown"] = listOf(Node.Text("Delivery unknown"))
+    m["settings.dingtalkNotDelivered"] = listOf(Node.Text("Not delivered"))
+    m["settings.dingtalkAppSaved"] = listOf(Node.Text("DingTalk app saved"))
+    m["settings.dingtalkAppSavedDetail"] = listOf(Node.Text("DingTalk accepted the Client ID and Client Secret."))
+    m["settings.dingtalkConnectYourApp"] = listOf(Node.Text("Connect your app"))
+    m["settings.dingtalkSecretPlaceholderReplace"] = listOf(Node.Text("Enter the Client Secret again"))
+    m["settings.dingtalkSecretPlaceholderNew"] = listOf(Node.Text("Paste the Client Secret"))
+    m["settings.dingtalkSecretHint"] = listOf(Node.Text("Orbit asks DingTalk whether these credentials work before saving them, keeps the secret encrypted, and never shows it again."))
+    m["settings.dingtalkSaveAppFailed"] = listOf(Node.Text("Couldn't save the app"))
+    m["settings.dingtalkConnectButton"] = listOf(Node.Text("Connect"))
+    m["settings.dingtalkCopiedItem"] = listOf(Node.Text("Copied "), Node.Arg("name"))
+    m["settings.dingtalkCopyItemFailed"] = listOf(Node.Text("Couldn't copy "), Node.Arg("name"))
+    m["settings.dingtalkSetupTitle"] = listOf(Node.Text("Set up the app in DingTalk"))
+    m["settings.dingtalkSetupStep1Title"] = listOf(Node.Text("Create an internal app"))
+    m["settings.dingtalkSetupStep1Body"] = listOf(Node.Text("In "), Node.Tag(0, listOf(Node.Text("DingTalk's developer console"))), Node.Text(", create an internal app for your organization. Your organization has to let you develop apps; an administrator can grant that."))
+    m["settings.dingtalkSetupStep2Title"] = listOf(Node.Text("Add a robot that receives messages in Stream mode"))
+    m["settings.dingtalkSetupStep2Body"] = listOf(Node.Text("Under App capabilities, add the Robot capability and turn it on, fill in its name and description, choose Stream mode for receiving messages, and publish the robot."))
+    m["settings.dingtalkSetupStep3Title"] = listOf(Node.Text("Grant it this permission"))
+    m["settings.dingtalkSetupStep3PermDesc"] = listOf(Node.Text("Send messages as the robot"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2343) {
+private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkSetupStep4Title"] = listOf(Node.Text("Enter its Client ID and Client Secret in Orbit"))
+    m["settings.dingtalkSetupStep4Body"] = listOf(Node.Text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected."))
+    m["settings.dingtalkSetupStep5Title"] = listOf(Node.Text("Publish the app"))
+    m["settings.dingtalkSetupStep5Body"] = listOf(Node.Text("Create a version, set who can use the app (at least you), and publish it."))
+    m["settings.dingtalkSetupStep6Title"] = listOf(Node.Text("Connect your DingTalk account"))
+    m["settings.dingtalkSetupStep6Body"] = listOf(Node.Text("Generate a code on this page and send it to the bot in a direct message. After that, any message you send it starts or continues a session."))
+}
+
+internal val settingsEn: Map<String, List<Node>> = buildMap(2406) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -4789,6 +4918,7 @@ internal val settingsEn: Map<String, List<Node>> = buildMap(2343) {
     putSettingsEn21(this)
     putSettingsEn22(this)
     putSettingsEn23(this)
+    putSettingsEn24(this)
 }
 
 private fun putSettingsZhHans0(m: MutableMap<String, List<Node>>) {
@@ -7204,9 +7334,75 @@ private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
     m["settings.runnerResourcesIoPressureFull"] = listOf(Node.Text("I/O 压力 "), Node.Arg("full"), Node.Text("% 满载"))
     m["settings.runnerResourcesIoPressureSome"] = listOf(Node.Text("I/O 压力 "), Node.Arg("some"), Node.Text("% 部分"))
     m["settings.runnerResourcesDiskIoHeavy"] = listOf(Node.Text("磁盘 I/O 负载过高——启动可能会变慢。"))
+    m["settings.pageDingTalk"] = listOf(Node.Text("钉钉"))
+    m["settings.dingtalkPageDescription"] = listOf(Node.Text("将你自己的钉钉应用作为机器人连接到 Orbit。Orbit 会主动向钉钉发起连接，因此此服务器无需公网地址。"))
+    m["settings.dingtalkLoadFailed"] = listOf(Node.Text("无法加载你的钉钉设置"))
+    m["settings.dingtalkNotAllowedNotice"] = listOf(Node.Text("此 Orbit 服务器未开启钉钉机器人"))
+    m["settings.dingtalkNotAllowedNoApp"] = listOf(Node.Text("管理员开启此功能后，即可连接应用。"))
+    m["settings.dingtalkSecretUnreadableNotice"] = listOf(Node.Text("已保存的 Client Secret 无法解密，通常是因为此服务器上的 PROVIDER_SECRET_KEY 已变更。重新输入 Client Secret 前，Orbit 无法以此应用身份连接钉钉。"))
+    m["settings.dingtalkQuotaNotice"] = listOf(Node.Text("你的组织已超出钉钉每月 API 调用额度。在额度重置或扩容前，消息到达 Orbit 时将不含正文且 Orbit 无法回复。"))
+    m["settings.dingtalkQuotaTitle"] = listOf(Node.Text("已超出钉钉每月额度"))
+    m["settings.dingtalkQuotaDesc"] = listOf(Node.Arg("notice"), Node.Text(" 最近一次发现于 "), Node.Arg("time"), Node.Text("。"))
+    m["settings.dingtalkPausedTitle"] = listOf(Node.Text("此服务器已暂停连接钉钉"))
+    m["settings.dingtalkPausedNotice"] = listOf(Node.Text("由于请求过多，钉钉暂时拒绝来自此服务器的调用。Orbit 将为所有账号暂停调用一段时间。"))
+    m["settings.dingtalkPausedDesc"] = listOf(Node.Arg("notice"), Node.Text(" 将在 "), Node.Arg("time"), Node.Text(" 重试。"))
+    m["settings.dingtalkOneConsumerNote"] = listOf(Node.Text("请仅将此应用用于 Orbit。钉钉对每个 Client ID 仅提供单一 Stream 连接服务，如果其他工具或另一台 Orbit 服务器也连接同一应用，将会分走部分消息。"))
+    m["settings.dingtalkNoOwnerHint"] = listOf(Node.Text("此应用尚未绑定所有者，暂时无法发送测试消息。"))
+    m["settings.dingtalkConnectAccount"] = listOf(Node.Text("连接你的钉钉账号"))
+    m["settings.dingtalkOwnerHint"] = listOf(Node.Text("Orbit 仅接收此钉钉账号发送的私聊消息，并将对应会话的回复发回此处。向机器人发送此处生成的绑定码的人将成为所有者，请妥善保管绑定码。"))
+    m["settings.dingtalkDefaultWorkspaceHint"] = listOf(Node.Text("通过私聊发起的新会话将在此工作区启动。未选择时，Orbit 会使用你唯一的工作区；若有多个工作区，则会请你在对话中选择。"))
+    m["settings.dingtalkBadgeNeedsSecret"] = listOf(Node.Text("需要重新输入 Client Secret"))
+    m["settings.dingtalkBadgeConnecting"] = listOf(Node.Text("连接中"))
+    m["settings.dingtalkAppRemoved"] = listOf(Node.Text("钉钉应用已移除"))
+    m["settings.dingtalkAppProblemTitle"] = listOf(Node.Text("此应用最近一次出现的问题"))
+    m["settings.dingtalkRetryingAt"] = listOf(Node.Arg("error"), Node.Text("。Orbit 将在 "), Node.Arg("time"), Node.Text(" 重试。"))
+    m["settings.dingtalkClientIdLabel"] = listOf(Node.Text("Client ID"))
+    m["settings.dingtalkClientSecretLabel"] = listOf(Node.Text("Client Secret"))
+    m["settings.dingtalkLastConnectedLabel"] = listOf(Node.Text("上次连接"))
+    m["settings.dingtalkLastMessageLabel"] = listOf(Node.Text("最近消息"))
+    m["settings.dingtalkTestMessageLabel"] = listOf(Node.Text("测试消息"))
+    m["settings.dingtalkTestSentDetail"] = listOf(Node.Text("请在与机器人的聊天中查看。"))
+    m["settings.dingtalkTestGoesTo"] = listOf(Node.Text("将发送给 "), Node.Arg("owner"), Node.Text(" 与机器人的私聊窗口。"))
+    m["settings.dingtalkDefaultOwnerName"] = listOf(Node.Text("应用所有者"))
+    m["settings.dingtalkRemoveAppTitle"] = listOf(Node.Text("要从 Orbit 中移除此钉钉应用吗？"))
+    m["settings.dingtalkRemoveAppDesc"] = listOf(Node.Text("Orbit 将清除其 Client ID 和 Client Secret。应用本身仍保留在钉钉开发者后台。"))
+    m["settings.dingtalkYourAccount"] = listOf(Node.Text("你的钉钉账号"))
+    m["settings.dingtalkNoOwnerYet"] = listOf(Node.Text("尚未连接钉钉账号，机器人当前不会接收任何人的消息。"))
+    m["settings.dingtalkSendCodeHint"] = listOf(Node.Text("请先发布应用，然后通过私聊（不要在群聊中）将此绑定码发送给机器人。该绑定码仅限使用一次，有效期至 "), Node.Arg("time"), Node.Text("。"))
+    m["settings.dingtalkUndeliveredTitle"] = listOf(Node.Text("可能未送达的回复"))
+    m["settings.dingtalkUndeliveredHint"] = listOf(Node.Text("Orbit 不会重复发送这些回复，请在对应会话中查看。"))
+    m["settings.dingtalkDeletedSession"] = listOf(Node.Text("已删除的会话"))
+    m["settings.dingtalkDeliveryUnknown"] = listOf(Node.Text("送达状态未知"))
+    m["settings.dingtalkNotDelivered"] = listOf(Node.Text("未送达"))
+    m["settings.dingtalkAppSaved"] = listOf(Node.Text("钉钉应用已保存"))
+    m["settings.dingtalkAppSavedDetail"] = listOf(Node.Text("钉钉已验证通过该 Client ID 和 Client Secret。"))
+    m["settings.dingtalkConnectYourApp"] = listOf(Node.Text("连接你的应用"))
+    m["settings.dingtalkSecretPlaceholderReplace"] = listOf(Node.Text("重新输入 Client Secret"))
+    m["settings.dingtalkSecretPlaceholderNew"] = listOf(Node.Text("粘贴 Client Secret"))
+    m["settings.dingtalkSecretHint"] = listOf(Node.Text("Orbit 会在保存前向钉钉验证凭据是否有效，加密存储密钥，且不再显示。"))
+    m["settings.dingtalkSaveAppFailed"] = listOf(Node.Text("无法保存应用"))
+    m["settings.dingtalkConnectButton"] = listOf(Node.Text("连接"))
+    m["settings.dingtalkCopiedItem"] = listOf(Node.Text("已复制 "), Node.Arg("name"))
+    m["settings.dingtalkCopyItemFailed"] = listOf(Node.Text("无法复制 "), Node.Arg("name"))
+    m["settings.dingtalkSetupTitle"] = listOf(Node.Text("在钉钉中配置应用"))
+    m["settings.dingtalkSetupStep1Title"] = listOf(Node.Text("创建企业内部应用"))
+    m["settings.dingtalkSetupStep1Body"] = listOf(Node.Text("在"), Node.Tag(0, listOf(Node.Text("钉钉开发者后台"))), Node.Text("为你的组织创建一个企业内部应用。需要你的组织开放应用开发权限，可联系管理员开通。"))
+    m["settings.dingtalkSetupStep2Title"] = listOf(Node.Text("添加机器人并选择 Stream 模式接收消息"))
+    m["settings.dingtalkSetupStep2Body"] = listOf(Node.Text("在“应用能力”中添加并开启“机器人”能力，填写名称与简介，消息接收模式选择 Stream 模式，并发布机器人配置。"))
+    m["settings.dingtalkSetupStep3Title"] = listOf(Node.Text("授予以下权限"))
+    m["settings.dingtalkSetupStep3PermDesc"] = listOf(Node.Text("以机器人身份发送消息"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2343) {
+private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkSetupStep4Title"] = listOf(Node.Text("在 Orbit 中填写 Client ID 和 Client Secret"))
+    m["settings.dingtalkSetupStep4Body"] = listOf(Node.Text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。"))
+    m["settings.dingtalkSetupStep5Title"] = listOf(Node.Text("发布应用"))
+    m["settings.dingtalkSetupStep5Body"] = listOf(Node.Text("创建一个版本，设置可见范围（至少包含你自己），然后发布应用。"))
+    m["settings.dingtalkSetupStep6Title"] = listOf(Node.Text("连接你的钉钉账号"))
+    m["settings.dingtalkSetupStep6Body"] = listOf(Node.Text("在本页生成绑定码并私聊发送给机器人。完成后，向机器人发送消息即可开启或继续会话。"))
+}
+
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2406) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
@@ -7231,4 +7427,5 @@ internal val settingsZhHans: Map<String, List<Node>> = buildMap(2343) {
     putSettingsZhHans21(this)
     putSettingsZhHans22(this)
     putSettingsZhHans23(this)
+    putSettingsZhHans24(this)
 }

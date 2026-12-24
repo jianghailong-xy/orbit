@@ -96,6 +96,7 @@
   "pushOwnerCardStandardSet": "确认新的验收标准？",
   "pushOwnerCardDoneRequest": "这个项目完成了吗？",
   "pushOwnerCardRecordAsDone": "此项目看起来已完成 · 标记为已完成？",
+  "pushOwnerCardRecordAsDoneUnlanded": "此项目看起来已完成，但工作尚未合入主分支 · 标记为已完成不会将其合并。",
   "pushOwnerCardScheduleDefaultTitle": "定时任务",
   "pushOwnerCardScheduleCreate": "创建定时任务？",
   "pushOwnerCardScheduleUpdate": "此定时任务有一项变更等待你确认",

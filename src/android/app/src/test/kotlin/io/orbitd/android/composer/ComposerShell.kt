@@ -36,6 +36,8 @@ internal object ComposerShell {
     @Volatile var sharedPools = "[]"
     /** The transcript's durable events, as GET …/events/page answers them. */
     @Volatile var events: List<JsonObject> = emptyList()
+    /** Server-projected timeline markers returned on GET …/events/page. */
+    @Volatile var markers: List<JsonObject> = emptyList()
     /** The page GET …/events/page?around= answers — the window a record link opens — when a test sets one. */
     @Volatile var around: JsonObject? = null
     /** Holds every GET …/events/page until it completes, suspended rather than blocking a thread: a transcript still on its way. */
@@ -56,7 +58,7 @@ internal object ComposerShell {
         while (controlFrames.tryReceive().isSuccess) Unit
         calls.clear(); bodies.clear(); answers.clear(); gates.clear(); diskGates.clear()
         session = emptyMap(); workspace = emptyMap(); providers = "[]"; pools = "[]"; sharedPools = "[]"
-        events = emptyList(); around = null; pageGate = null; retryMessage = """{"text":""}"""; attachments = emptyMap()
+        events = emptyList(); markers = emptyList(); around = null; pageGate = null; retryMessage = """{"text":""}"""; attachments = emptyMap()
         modeChangePages = emptyMap()
         runner = obj("""{"id":"$RUNNER","name":"Fixture runner","online":true,"status":"ONLINE","version":"0.1.230",
             "engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"codex","installed":true,"auth":"yes"}],
@@ -104,6 +106,7 @@ internal object ComposerShell {
             path == "sessions/$SESSION" || path == "sessions/$SESSION/config" || path == "sessions/$SESSION/account" -> ok(detail().toString())
             path == "sessions/$SESSION/events/page" -> ok((around?.takeIf { api.query.any { it.first == "around" } } ?: buildJsonObject {
                 put("events", JsonArray(events)); put("hasMore", false)
+                if (markers.isNotEmpty()) put("markers", JsonArray(markers))
             }).toString())
             path == "sessions/$SESSION/permission-mode-changes" && method == "GET" ->
                 ok(modeChangePages[api.query.firstOrNull { it.first == "before" }?.second] ?: """{"changes":[],"hasMore":false}""")

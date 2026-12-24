@@ -205,6 +205,7 @@
   "doneCardEscalatedMeta": "所有验收标准均已满足 · 协调者尚未关闭项目",
   "doneCardOwnerCheckMeta": "所有者收尾检查",
   "doneCheckOnProjectBranchGroup": "{criteria}在项目分支上，尚未进入 {main}",
+  "doneCheckOnProjectBranchNoMerge": "将其记录为已完成不会把这些工作合并到 main。",
   "doneCardReceipt": "你已将此项目记录为完成",
   "doneCardGapsAccepted": "个已接受的缺口",
   "doneCardSeeAccepted": "查看你接受的内容",

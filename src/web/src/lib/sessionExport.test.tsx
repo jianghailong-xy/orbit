@@ -4,6 +4,7 @@ import type {
   ConfirmationReviewRequestCard as ReviewCard,
   OpenItemDeliveryCard as Delivery,
   TaskStartCard as StartCard,
+  TimelineMarker,
 } from '@orbit/shared';
 import type { PublicLinkResolver, RunEvent } from '../components/Transcript';
 import { OPEN_TASK_SESSION } from '../components/ConfirmationReviewTurnCards';
@@ -173,10 +174,14 @@ afterEach(() => {
 
 /** Export these events, and read the file back. The shared page's Download HTML button passes its
  *  link resolver too (SharedSessionPage). */
-async function exported(events: RunEvent[], linkResolver: PublicLinkResolver | null = null): Promise<string> {
+async function exported(
+  events: RunEvent[],
+  linkResolver: PublicLinkResolver | null = null,
+  markers: readonly TimelineMarker[] = [],
+): Promise<string> {
   // The shared page passes the token-scoped attachment fetcher here; these transcripts carry no
   // images, so nothing is ever asked of it.
-  await exportSessionHtml(SESSION, events, async () => 'data:image/png;base64,', linkResolver);
+  await exportSessionHtml(SESSION, events, async () => 'data:image/png;base64,', linkResolver, markers);
   expect(blobs, 'the export produced no file').toHaveLength(1);
   return blobs[0].text();
 }
@@ -239,5 +244,92 @@ describe('exporting a session that names Orbit objects', () => {
     expect(html).toContain(TASK_START.project!.title);
     expect(html).toContain(TASK_START_OPEN_TASK);
     expect(html).toContain('Open the failed session ↗');
+  });
+
+  it('renders sanitized read-only timeline markers in HTML export without commitTokens or owner-only action cards', async () => {
+    const DIRTY_TOKEN = 'commit_tok_secret_export_777';
+    const markers = [
+      {
+        id: 'closed_question:eq1',
+        kind: 'closed_question',
+        refId: 'eq1',
+        at: '2026-09-21T12:26:50.000Z',
+        afterSeq: 1,
+        commitToken: DIRTY_TOKEN,
+        summary: {
+          title: 'Archive legacy redirects?',
+          outcome: 'ANSWERED',
+          detail: 'Archive after beta.',
+          live: true,
+        },
+      },
+      {
+        id: 'project_ruling:er1',
+        kind: 'project_ruling',
+        refId: 'er1',
+        at: '2026-09-21T12:26:55.000Z',
+        afterSeq: 1,
+        summary: {
+          title: 'Never emit live capability tokens in offline exports',
+          outcome: 'LIVE',
+          detail: 'Exports are static files.',
+        },
+      },
+      {
+        id: 'permission_mode_change:3',
+        kind: 'permission_mode_change',
+        refId: '3',
+        at: '2026-09-21T12:27:05.000Z',
+        afterSeq: 2,
+        summary: {
+          title: 'Permission mode changed to plan',
+          outcome: 'plan',
+          meta: { seq: 3, fromMode: 'default', toMode: 'plan', cause: 'OWNER_PICK' },
+        },
+      },
+      {
+        id: 'promotion_receipt:ep1',
+        kind: 'promotion_receipt',
+        refId: 'ep1',
+        at: '2026-09-21T12:27:10.000Z',
+        afterSeq: 2,
+        summary: {
+          title: 'Merged into main',
+          outcome: 'MERGED',
+          detail: '998877a',
+        },
+      },
+      {
+        id: 'owner_request:eor1',
+        kind: 'owner_request',
+        refId: 'eor1',
+        at: '2026-09-21T12:27:15.000Z',
+        afterSeq: 2,
+        summary: {
+          title: 'Rotate secret deploy token',
+          outcome: 'PENDING',
+          live: true,
+        },
+      },
+    ] as unknown as TimelineMarker[];
+
+    const html = await exported([REFERENCE, STARTED], () => null, markers);
+
+    expect(html).toContain('data-timeline-marker="closed_question:eq1"');
+    expect(html).toContain('Archive legacy redirects?');
+    expect(html).toContain('data-timeline-marker="project_ruling:er1"');
+    expect(html).toContain('Never emit live capability tokens in offline exports');
+    expect(html).toContain('data-timeline-marker="permission_mode_change:3"');
+    expect(html).toContain('Permission mode changed to plan');
+    expect(html).toContain('data-timeline-marker="promotion_receipt:ep1"');
+    expect(html).toContain('Merged into main');
+    expect(html).not.toContain('Rotate secret deploy token');
+    expect(html).not.toContain('owner_request:eor1');
+    expect(html).not.toContain(DIRTY_TOKEN);
+    expect(html).not.toContain('commitToken');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    for (const el of doc.querySelectorAll('[data-timeline-marker]')) {
+      expect(el.querySelectorAll('button, a')).toHaveLength(0);
+    }
   });
 });

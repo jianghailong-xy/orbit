@@ -136,14 +136,19 @@ public struct WaitingBelow: Equatable, Sendable {
     public let side: ReaderSide?
     /// The mark for the row a press goes to: a question's, or an exception's.
     public let glyph: NeedsYouGlyph
+    /// When the waiting card lies outside the currently loaded page window (e.g. a pre-window
+    /// open exception or owner request), the canonical `?around=<markerId>` target to jump to
+    /// via `GET /sessions/:id/events/page?around=`. Nil when the row is rendered in this window.
+    public let aroundTarget: String?
 
     public init(count: Int, rowID: String, text: String, side: ReaderSide? = nil,
-                glyph: NeedsYouGlyph = .question) {
+                glyph: NeedsYouGlyph = .question, aroundTarget: String? = nil) {
         self.count = count
         self.rowID = rowID
         self.text = text
         self.side = side
         self.glyph = glyph
+        self.aroundTarget = aroundTarget
     }
 }
 
@@ -161,11 +166,15 @@ public struct BelowRow: Equatable, Sendable {
     /// The capsule's mark when this row is the one a press goes to, where it is neither a question's
     /// nor an exception's: a landing waiting for Merge into main carries the merge's.
     public let glyph: NeedsYouGlyph?
+    /// Optional `?around=<markerId>` target when this card lies outside the loaded transcript window.
+    public let aroundTarget: String?
 
-    public init(rowID: String, isQuestion: Bool, glyph: NeedsYouGlyph? = nil) {
+    public init(rowID: String, isQuestion: Bool, glyph: NeedsYouGlyph? = nil,
+                aroundTarget: String? = nil) {
         self.rowID = rowID
         self.isQuestion = isQuestion
         self.glyph = glyph
+        self.aroundTarget = aroundTarget
     }
 }
 
@@ -181,6 +190,21 @@ public struct BelowRow: Equatable, Sendable {
 public enum ReaderSide: Equatable, Sendable {
     case above
     case below
+    /// The target card is currently visible on screen (at least `NeedsYouLogic.onScreenMinPoints`
+    /// or half its height inside the transcript viewport, matching web `DecisionRail.tsx`).
+    case here
+}
+
+/// One candidate open card paired with its optional timeline moment for ordering against assembled
+/// `[TranscriptRow]` indices (`NeedsYouLogic.orderBelowRows`).
+public struct BelowRowCandidate: Equatable, Sendable {
+    public let row: BelowRow
+    public let moment: Date?
+
+    public init(row: BelowRow, moment: Date? = nil) {
+        self.row = row
+        self.moment = moment
+    }
 }
 
 /// Pure logic behind the "needs you" surfaces, derived from the cross-agent Open snapshot the
@@ -220,7 +244,8 @@ public enum NeedsYouLogic {
                                             allQuestions: rows.allSatisfy(\.isQuestion),
                                             side: side, l10n: l10n),
                             side: side,
-                            glyph: first.glyph ?? (first.isQuestion ? .question : .warning))
+                            glyph: first.glyph ?? (first.isQuestion ? .question : .warning),
+                            aroundTarget: first.aroundTarget)
     }
 
     /// What the conversation's own capsule says (the owner, 2026-11-15,
@@ -229,9 +254,93 @@ public enum NeedsYouLogic {
     /// below wherever the reader is. Only this conversation: what waits elsewhere is the lists' to say.
     public static func here(rows: [BelowRow], approvalIDs: [String], side: ReaderSide?, l10n: OrbitL10n = OrbitL10n(.en)) -> WaitingBelow? {
         let approvals = approvalIDs.map { BelowRow(rowID: "approval-\($0)", isQuestion: false) }
-        guard let said = below(rows: rows + approvals, side: rows.isEmpty ? .below : side, l10n: l10n) else { return nil }
+        guard let said = below(rows: rows + approvals, side: rows.isEmpty ? (side ?? .below) : side, l10n: l10n) else { return nil }
         return WaitingBelow(count: said.count, rowID: said.rowID, text: said.text, side: said.side,
-                            glyph: rows.isEmpty ? .hand : said.glyph)
+                            glyph: rows.isEmpty ? .hand : said.glyph,
+                            aroundTarget: said.aroundTarget)
+    }
+
+    /// How much of a row (in points) has to show in the viewport for it to count as on screen
+    /// (web `DecisionRail.tsx`: `ON_SCREEN_MIN_PX = 48`).
+    public static let onScreenMinPoints: Double = 48
+
+    /// Whether a row spanning `[minY, maxY]` in global coordinates is visible inside
+    /// `[viewportMinY, viewportMaxY]`, matching Web's `DecisionRail.tsx` threshold
+    /// (`shown >= min(48, height / 2)`).
+    public static func isRowOnScreen(minY: Double, maxY: Double,
+                                     viewportMinY: Double, viewportMaxY: Double) -> Bool {
+        let viewportHeight = viewportMaxY - viewportMinY
+        let rowHeight = maxY - minY
+        guard viewportHeight > 0, rowHeight > 0 else { return false }
+        let shown = min(maxY, viewportMaxY) - max(minY, viewportMinY)
+        return shown > 0 && shown >= min(onScreenMinPoints, rowHeight / 2)
+    }
+
+    /// Order open waiting cards against assembled `[TranscriptRow]` indices. Cards rendered in the
+    /// current window order by row index (breaking ties by chronological `moment` then delivery
+    /// offset). Off-window live cards carrying `aroundTarget` while older/newer pages exist
+    /// (`canPageOlder || detached`) are preserved so the waiting capsule can jump to them via
+    /// `GET /sessions/:id/events/page?around=<markerId>` — pre-window cards (`canPageOlder && !detached`)
+    /// precede in-window rows in chronological conversation order.
+    public static func orderBelowRows(_ candidates: [BelowRowCandidate],
+                                      rowIndices: [String: Int],
+                                      canPageOlder: Bool = false,
+                                      detached: Bool = false) -> [BelowRow] {
+        var preWindow: [(row: BelowRow, moment: Date, offset: Int)] = []
+        var placed: [(row: BelowRow, index: Int, moment: Date, offset: Int)] = []
+        var offWindowDetached: [(row: BelowRow, moment: Date, offset: Int)] = []
+        placed.reserveCapacity(candidates.count)
+        for (offset, candidate) in candidates.enumerated() {
+            if let index = rowIndices[candidate.row.rowID] {
+                // Rendered in this window: drop aroundTarget so a tap scrolls directly to the row.
+                let inWindowRow = BelowRow(rowID: candidate.row.rowID,
+                                           isQuestion: candidate.row.isQuestion,
+                                           glyph: candidate.row.glyph,
+                                           aroundTarget: nil)
+                placed.append((inWindowRow, index, candidate.moment ?? Date.distantFuture, offset))
+            } else if candidate.row.aroundTarget != nil {
+                if canPageOlder && !detached {
+                    preWindow.append((candidate.row, candidate.moment ?? Date.distantFuture, offset))
+                } else if detached {
+                    offWindowDetached.append((candidate.row, candidate.moment ?? Date.distantFuture, offset))
+                }
+            }
+        }
+        let sortedPre = preWindow
+            .sorted { ($0.moment, $0.offset) < ($1.moment, $1.offset) }
+            .map(\.row)
+        let sortedIn = placed
+            .sorted { ($0.index, $0.moment, $0.offset) < ($1.index, $1.moment, $1.offset) }
+            .map(\.row)
+        let sortedDetached = offWindowDetached
+            .sorted { ($0.moment, $0.offset) < ($1.moment, $1.offset) }
+            .map(\.row)
+        return sortedPre + sortedIn + sortedDetached
+    }
+
+    /// Where `rowID` lies relative to the reader's current viewport in assembled `[TranscriptRow]`
+    /// order: `.here` when the row is on screen, `.above` when before the first on-screen row (or
+    /// top-straddling row), `.below` when after it, or `nil` when either `rowID` is unrendered or
+    /// the viewport has not reported any visible row yet. When `aroundTarget` is non-nil and the
+    /// row is not rendered in `rowIDs`, a pre-window card (`canPageOlder && !detached`) reports
+    /// `.above` so the capsule points upward toward `?around=`.
+    public static func side(ofRow rowID: String,
+                            rowIDs: [String],
+                            topVisibleRowID: String?,
+                            onScreenRowIDs: Set<String>,
+                            aroundTarget: String? = nil,
+                            canPageOlder: Bool = false,
+                            detached: Bool = false) -> ReaderSide? {
+        guard let targetIndex = rowIDs.firstIndex(of: rowID) else {
+            if aroundTarget != nil && canPageOlder && !detached { return .above }
+            return nil
+        }
+        if onScreenRowIDs.contains(rowID) { return .here }
+        if let firstVisibleIndex = rowIDs.firstIndex(where: { onScreenRowIDs.contains($0) }) {
+            return targetIndex < firstVisibleIndex ? .above : .below
+        }
+        guard let topVisibleRowID, let topIndex = rowIDs.firstIndex(of: topVisibleRowID) else { return nil }
+        return targetIndex < topIndex ? .above : .below
     }
 
     /// "1 open question below" while every card below is a question — the words this bar has always
@@ -240,7 +349,7 @@ public enum NeedsYouLogic {
     /// you nothing and the workspace name told you everything), and never a noun that is wrong about
     /// what the press will scroll to — a card reading "Escalated to you" under a line calling it a
     /// question is the same lie as "Waiting for approval" over an escalation.
-    /// The direction word is dropped rather than guessed when `side` is nil (see `below`).
+    /// The direction word is dropped rather than guessed when `side` is nil or `.here` (see `below`).
     static func belowText(count: Int, allQuestions: Bool, side: ReaderSide?,
                           l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         typealias K = OrbitL10n.Sessions
@@ -248,7 +357,7 @@ public enum NeedsYouLogic {
         switch side {
         case .above: key = allQuestions ? K.lineOpenQuestionsAbove : K.lineWaitingAbove
         case .below: key = allQuestions ? K.lineOpenQuestionsBelow : K.lineWaitingBelow
-        case nil:    key = allQuestions ? K.lineOpenQuestions : K.lineWaitingCount
+        case .here, nil: key = allQuestions ? K.lineOpenQuestions : K.lineWaitingCount
         }
         return l10n.t(key, ["count": .number(count)])
     }
