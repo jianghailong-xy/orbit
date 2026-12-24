@@ -21,8 +21,8 @@ export const RUNNER_TEAM_CARD: RunnerTeamsAnswer['card'] = {
   files: "The team's agents will run on this machine with the files and logins of the account its runner uses.",
   own: 'The runner takes only the work you ask for.',
   open: 'Open it to the rest of the team',
-  openHint: "It then takes every member's work. Their agents get the same files and logins, and can read and act on your own team "
-    + 'sessions that run here.',
+  openHint: "It then takes every member's work, on the team's keys and never on your own engine sign-ins. Their agents get the same "
+    + 'files and logins, and can read and act on your own team sessions that run here.',
   takeBack: 'You can take the runner back at any time. No new team work starts here then, and what is already running finishes.',
 };
 

@@ -97,7 +97,7 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
       [['Team harbor', 'Not added. None of its work runs here.', false, null]], 'the team they work in, not the one they view');
     assert.match(asked.card.files, /agents will run on this machine with the files and logins of the account its runner uses/);
     assert.match(asked.card.own, /only the work you ask for/);
-    assert.match(asked.card.openHint, /every member's work.*same files and logins.*read and act on your own team sessions/s);
+    assert.match(asked.card.openHint, /every member's work.*never on your own engine sign-ins.*same files and logins.*read and act on your own team sessions/s);
     assert.match(asked.card.takeBack, /at any time/);
 
     // Whichever account they act in, the team's own included, and whatever they are there.
