@@ -22,13 +22,25 @@ import (
 // tool list. An explicit on turns them on, so a runner or server that predates the switch offers none. A call that
 // reaches a process with them off anyway is refused with sandboxesOffMessage.
 const envSandbox = "ORBIT_SANDBOX"
+const envPreview = "ORBIT_PREVIEW"
 
 // sandboxesOffMessage is what a sandbox call says on a server without sandboxes, from the switch or from the
 // server's own 404 (it answers the routes as a path it does not have while the switch is off).
 const sandboxesOffMessage = "This Orbit server has no sandboxes."
 
+// previewsOffMessage is what a preview call says on a server or runner without sandbox previews.
+const previewsOffMessage = "This Orbit server has no sandbox previews."
+
 // sandboxEnv renders the ORBIT_SANDBOX value the runner injects at spawn.
 func sandboxEnv(enabled bool) string {
+	if enabled {
+		return "on"
+	}
+	return "off"
+}
+
+// previewEnv renders the ORBIT_PREVIEW value the runner injects at spawn.
+func previewEnv(enabled bool) string {
 	if enabled {
 		return "on"
 	}
@@ -45,6 +57,16 @@ func sandboxToolsEnabledFromEnv() bool {
 	}
 }
 
+// previewToolsEnabledFromEnv reads ORBIT_PREVIEW: whether sandbox_expose / sandbox_unexpose are offered.
+func previewToolsEnabledFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(envPreview))) {
+	case "on", "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
 // sandboxCLIOffered says whether this process lists the sandbox operations: in a session, as the switch it was
 // spawned with says; outside one, always, since that is the owner's own shell (S17) and a server without sandboxes
 // answers so itself.
@@ -52,11 +74,21 @@ func sandboxCLIOffered() bool {
 	return strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")) == "" || sandboxToolsEnabledFromEnv()
 }
 
+// previewCLIOffered says whether this process lists `orbit sandbox expose` and `orbit sandbox unexpose`.
+func previewCLIOffered() bool {
+	return strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")) == "" || (sandboxToolsEnabledFromEnv() && previewToolsEnabledFromEnv())
+}
+
 // sandboxToolNames is the set callSandboxTool answers for, and what `orbit mcp` leaves out while the switch is off.
 var sandboxToolNames = map[string]bool{
 	"sandbox_create": true, "sandbox_wake": true, "sandbox_list": true,
 	"sandbox_mount": true, "sandbox_unmount": true,
+	"sandbox_expose": true, "sandbox_unexpose": true,
 	"sandbox_extend": true, "sandbox_stop": true, "sandbox_delete": true,
+}
+
+var sandboxPreviewToolNames = map[string]bool{
+	"sandbox_expose": true, "sandbox_unexpose": true,
 }
 
 // withoutSandboxTools is tools without the sandbox tools: what `orbit mcp` lists while sandboxes are off.
@@ -64,6 +96,18 @@ func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{
 	kept := make([]map[string]interface{}, 0, len(tools))
 	for _, tool := range tools {
 		if name, _ := tool["name"].(string); sandboxToolNames[name] {
+			continue
+		}
+		kept = append(kept, tool)
+	}
+	return kept
+}
+
+// withoutPreviewTools is tools without sandbox_expose and sandbox_unexpose: what `orbit mcp` lists while previews are off.
+func withoutPreviewTools(tools []map[string]interface{}) []map[string]interface{} {
+	kept := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		if name, _ := tool["name"].(string); sandboxPreviewToolNames[name] {
 			continue
 		}
 		kept = append(kept, tool)
@@ -248,9 +292,20 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
 		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
 	}
+	previewObj := obj(map[string]interface{}{
+		"id":                    str,
+		"sandboxId":             str,
+		"url":                   str,
+		"port":                  integer("The exposed port in the sandbox (1024-65535)."),
+		"visibility":            map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
+		"state":                 map[string]interface{}{"type": "string", "enum": []string{"LIVE", "STARTING", "STOPPED", "REVOKED"}},
+		"publicUntil":           map[string]interface{}{"type": []string{"string", "null"}},
+		"pendingPublicApproval": map[string]interface{}{"type": "boolean", "description": "True when public access was requested and the owner must confirm a card before public access is turned on."},
+	}, "id", "sandboxId", "url", "port", "visibility", "state")
 	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID", "WINDOWS", "MACOS"}}
 	view["profile"] = map[string]any{"type": []string{"string", "null"}}
 	view["mount"] = map[string]any{"type": "object", "description": "The current mount or the last mount that ended unexpectedly: mountId, sessionId, mode, since, state, attached, unwatched, memory (budgetBytes and heldBytes), endedAt and endReason."}
+	view["previews"] = map[string]any{"type": "array", "description": "Exposed HTTPS preview routes for this sandbox (present when previews are enabled).", "items": previewObj}
 	sandboxOut := obj(view, "id", "state")
 	excludes := mountListProperty(mountfs.MaxExcludes, "Gitignore patterns to hide, without negation. Ignored files are otherwise visible.")
 	locals := mountListProperty(mountfs.MaxLocals, "Worktree-relative directories backed by the sandbox volume and kept per worktree. Their contents stay in the sandbox.")
@@ -348,6 +403,62 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"inputSchema": obj(map[string]any{"id": idProp}, "id"),
 		},
 		{
+			"name": "sandbox_expose",
+			"description": "Expose a port (1024-65535) of a Linux sandbox on a live HTTPS preview URL. " +
+				"Bind any address including 127.0.0.1, use a port 1024-65535 (7420 and 7421 are reserved by the sandbox supervisor), " +
+				"and verify the app is listening with `orbit sandbox exec <id> -- curl localhost:<port>` before or after exposing. " +
+				"Treat the returned URL as owner-only unless the owner approves public access: visibility defaults to \"owner\" (no card); " +
+				"requesting visibility \"public\" keeps the URL owner-only with pendingPublicApproval=true until the owner confirms a card. " +
+				"Refused in Plan and Don't Ask modes.",
+			"inputSchema": obj(map[string]interface{}{
+				"id": idProp,
+				"port": map[string]interface{}{
+					"type":        "integer",
+					"minimum":     1024,
+					"maximum":     65535,
+					"description": "Port in the sandbox to expose (1024-65535; 7420 and 7421 are reserved).",
+				},
+				"name": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional short label for this preview.",
+				},
+				"visibility": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"owner", "public"},
+					"default":     "owner",
+					"description": "\"owner\" (default): only the account owner can open it. \"public\": asks the owner to confirm a card; until confirmed, pendingPublicApproval is true and the URL stays owner-only.",
+				},
+				"publicMinutes": map[string]interface{}{
+					"type":        "integer",
+					"minimum":     1,
+					"maximum":     10080,
+					"default":     1440,
+					"description": "How many minutes a public preview stays public once approved (default 1440, max 10080).",
+				},
+			}, "id", "port"),
+			"outputSchema": obj(map[string]interface{}{"preview": previewObj}, "preview"),
+			"annotations":  map[string]interface{}{"readOnlyHint": false},
+		},
+		{
+			"name":        "sandbox_unexpose",
+			"description": "Close an exposed preview port on a sandbox and tear down its active connections. Refused in Plan and Don't Ask modes.",
+			"inputSchema": obj(map[string]interface{}{
+				"id": idProp,
+				"port": map[string]interface{}{
+					"type":        "integer",
+					"minimum":     1024,
+					"maximum":     65535,
+					"description": "Exposed port in the sandbox to unexpose (1024-65535).",
+				},
+			}, "id", "port"),
+			"outputSchema": obj(map[string]interface{}{
+				"sandboxId": str,
+				"port":      integer("The port that was unexposed."),
+				"unexposed": map[string]interface{}{"type": "boolean"},
+			}, "sandboxId", "port", "unexposed"),
+			"annotations": map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
+		},
+		{
 			"name":        "sandbox_extend",
 			"description": "Add minutes to a running sandbox's TTL. Returns the new stop time, or a refusal when the run would pass 8 hours.",
 			"inputSchema": obj(map[string]interface{}{
@@ -382,6 +493,9 @@ func (s *mcpServer) callSandboxTool(name string, args map[string]interface{}) (m
 	if !s.sandboxOn {
 		return toolResult(sandboxesOffMessage, true), true
 	}
+	if sandboxPreviewToolNames[name] && !s.previewOn {
+		return toolResult(previewsOffMessage, true), true
+	}
 	if name == "sandbox_list" && summaryRequested(args) {
 		text, data, err := boundedSandboxList(s.t, s.sessionID, args)
 		if err != nil {
@@ -393,8 +507,53 @@ func (s *mcpServer) callSandboxTool(name string, args map[string]interface{}) (m
 	if err != nil {
 		return toolResult(err.Error(), true), true
 	}
-	text, _ := json.MarshalIndent(data, "", "  ")
-	return toolResultWithData(string(text), data, false), true
+	rawText, _ := json.MarshalIndent(data, "", "  ")
+	text := string(rawText)
+	if name == "sandbox_expose" && previewPendingPublicApproval(data) {
+		text += "\n\nThe owner must confirm a card in Orbit before public access is turned on; until then, the URL is owner-only."
+	}
+	return toolResultWithData(text, data, false), true
+}
+
+func previewPendingPublicApproval(data interface{}) bool {
+	top, _ := data.(map[string]interface{})
+	preview, _ := top["preview"].(map[string]interface{})
+	if preview == nil {
+		return false
+	}
+	pending, _ := preview["pendingPublicApproval"].(bool)
+	return pending
+}
+
+func parseSandboxIntArg(tool, key string, args map[string]interface{}, min, max int) (int, bool, error) {
+	raw, present := args[key]
+	if !present || raw == nil {
+		return 0, false, nil
+	}
+	var n int
+	switch v := raw.(type) {
+	case int:
+		n = v
+	case int64:
+		n = int(v)
+	case float64:
+		if v != float64(int(v)) {
+			return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d", tool, key, min, max)
+		}
+		n = int(v)
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d", tool, key, min, max)
+		}
+		n = parsed
+	default:
+		return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d", tool, key, min, max)
+	}
+	if n < min || n > max {
+		return 0, true, fmt.Errorf("%s: %s must be an integer from %d to %d (got %d)", tool, key, min, max, n)
+	}
+	return n, true, nil
 }
 
 // sandboxRequest is the route one tool calls: its method, path and JSON body.
@@ -504,6 +663,40 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 			return "", "", nil, errors.New("sandbox_extend needs minutes")
 		}
 		return "POST", base + "/" + url.PathEscape(id) + "/extend", pick("minutes"), nil
+	case "sandbox_expose":
+		port, present, err := parseSandboxIntArg(name, "port", args, 1024, 65535)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if !present {
+			return "", "", nil, errors.New("sandbox_expose needs port (1024-65535)")
+		}
+		body := map[string]interface{}{"port": port}
+		if previewName := strings.TrimSpace(getString(args, "name")); previewName != "" {
+			body["name"] = previewName
+		}
+		if visRaw, hasVis := args["visibility"]; hasVis && visRaw != nil {
+			vis := strings.TrimSpace(getString(args, "visibility"))
+			if vis != "owner" && vis != "public" {
+				return "", "", nil, fmt.Errorf("sandbox_expose: visibility must be owner or public (got %q)", vis)
+			}
+			body["visibility"] = vis
+		}
+		if mins, hasMins, err := parseSandboxIntArg(name, "publicMinutes", args, 1, 10080); err != nil {
+			return "", "", nil, err
+		} else if hasMins {
+			body["publicMinutes"] = mins
+		}
+		return "POST", base + "/" + url.PathEscape(id) + "/expose", body, nil
+	case "sandbox_unexpose":
+		port, present, err := parseSandboxIntArg(name, "port", args, 1024, 65535)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if !present {
+			return "", "", nil, errors.New("sandbox_unexpose needs port (1024-65535)")
+		}
+		return "POST", base + "/" + url.PathEscape(id) + "/unexpose", map[string]interface{}{"port": port}, nil
 	case "sandbox_stop":
 		return "POST", base + "/" + url.PathEscape(id) + "/stop", map[string]interface{}{}, nil
 	default:
@@ -914,13 +1107,16 @@ func sandboxSummaryRow(row map[string]any) map[string]any {
 		"id", "state", "purpose", "imageRef", "cpuMillis", "memoryMiB", "diskGiB",
 		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "purgedAt", "diskUsedBytes",
 		"failure", "seedFailure", "queuePosition", "queuedAt", "message",
-		"mount", "mountNote", "createdAt",
+		"mount", "mountNote", "previews", "createdAt",
 	} {
 		v, ok := row[key]
 		if !ok || v == nil {
 			continue
 		}
 		if s, isStr := v.(string); isStr && s == "" {
+			continue
+		}
+		if arr, isArr := v.([]any); isArr && len(arr) == 0 {
 			continue
 		}
 		out[key] = v
