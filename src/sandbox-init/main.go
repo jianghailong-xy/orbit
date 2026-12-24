@@ -5,7 +5,7 @@
 //	init unpack --to DIR                       copy this container's / onto the PVC (the unpack Pod)
 //	init serve --probe HOST:PORT [--probe ...]  PID 1 of the run Pod: mounts, egress proof, commands, stop
 //	init canary                                the readiness canary (canary.go): its targets and resolvers from the env
-//	init ctl run|attach|kill|status|tar-in|tar-out|df ...
+//	init ctl run|attach|kill|status|tar-in|tar-out|df|expose|unexpose ...
 //	                                           act through PID 1 (what pods/exec runs); see ctl.go
 //	init ctl mount|mount-attach|unmount ...     manage the worktree mount in the pods/exec process itself
 package main

@@ -40,6 +40,8 @@ Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
+  orbit sandbox expose <id> <port> [--name TEXT] [--public] [--minutes N] [--json]
+  orbit sandbox unexpose <id> <port> [--json]
   orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--summary] [--json]
   orbit sandbox extend <id> --minutes N [--json]
   orbit sandbox stop <id> [--json]
@@ -112,6 +114,33 @@ Refused in Plan and Don't Ask modes.
 ` + mountControlHelp + mountDescription + "\n",
 	"mount":   "orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]... [--json]\n\nMount this session's worktree at /mnt/worktree. Plan and approval modes refuse writes.\n\n" + mountDescription + "\n",
 	"unmount": "orbit sandbox unmount <id> [--json]\n\nEnd the sandbox's worktree mount. Any session of the account or its owner may unmount.\n",
+	"expose": `orbit sandbox expose — expose a sandbox port on a live HTTPS preview URL
+
+Usage:
+  orbit sandbox expose <id> <port> [--name TEXT] [--public] [--minutes N] [--json]
+
+Bind any address including 127.0.0.1, use a port 1024-65535 (7420 and 7421 are reserved), and verify the app is
+listening with ` + "`orbit sandbox exec <id> -- curl localhost:<port>`" + `. Treat the URL as owner-only unless the owner
+approves public access.
+
+Flags:
+  --name TEXT    Optional short label for this preview.
+  --public       Ask the owner to confirm a card for public access (reports pendingPublicApproval until confirmed).
+  --minutes N    Minutes a public preview stays public once approved (default 1440, max 10080).
+  --json         Compact JSON.
+
+Refused in Plan and Don't Ask modes.
+`,
+	"unexpose": `orbit sandbox unexpose — close an exposed preview port and its active connections
+
+Usage:
+  orbit sandbox unexpose <id> <port> [--json]
+
+Flags:
+  --json   Compact JSON.
+
+Refused in Plan and Don't Ask modes.
+`,
 	"list": `orbit sandbox list — this account's sandboxes, running and stopped, each with its purpose
 
 Usage:
@@ -218,6 +247,20 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	},
 	{Tool: "sandbox_mount", Argv: []string{"orbit", "sandbox", "mount"}, Usage: "orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]... [--json]", Arguments: []string{"[id] (required)", "--read-only", "--exclude <pattern>", "--local <dir>", "--json"}, Mutates: true},
 	{Tool: "sandbox_unmount", Argv: []string{"orbit", "sandbox", "unmount"}, Usage: "orbit sandbox unmount <id> [--json]", Arguments: []string{"[id] (required)", "--json"}, Mutates: true},
+	{
+		Tool:      "sandbox_expose",
+		Argv:      []string{"orbit", "sandbox", "expose"},
+		Usage:     "orbit sandbox expose <id> <port> [--name TEXT] [--public] [--minutes N] [--json]",
+		Arguments: []string{"[id] (required)", "[port] (required, 1024-65535)", "--name <text>", "--public (sets visibility=public)", "--minutes <n> (sets publicMinutes)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "sandbox_unexpose",
+		Argv:      []string{"orbit", "sandbox", "unexpose"},
+		Usage:     "orbit sandbox unexpose <id> <port> [--json]",
+		Arguments: []string{"[id] (required)", "[port] (required, 1024-65535)", "--json"},
+		Mutates:   true,
+	},
 	{
 		Tool:      "sandbox_list",
 		Argv:      []string{"orbit", "sandbox", "list"},
@@ -383,27 +426,40 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	summary := fs.Bool("summary", false, "")
 	mount := fs.String("mount", "", "")
 	ro := fs.Bool("read-only", false, "")
+	previewName := fs.String("name", "", "")
+	public := fs.Bool("public", false, "")
 	var excludes, locals stringList
 	fs.Var(&excludes, "exclude", "")
 	fs.Var(&locals, "local", "")
 	fs.Var(&excludes, "mount-exclude", "")
 	fs.Var(&locals, "mount-local", "")
 	allowed := map[string][]string{
-		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
-		"create": {"json", "purpose", "kind", "profile", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
-		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
-		"list":   {"json", "query", "state", "mine", "limit", "cursor", "summary"},
-		"extend": {"json", "minutes"},
-		"stop":   {"json"},
-		"delete": {"json"},
+		"mount":    {"json", "read-only", "exclude", "local"},
+		"unmount":  {"json"},
+		"expose":   {"json", "name", "public", "minutes"},
+		"unexpose": {"json"},
+		"create":   {"json", "purpose", "kind", "profile", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
+		"wake":     {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
+		"list":     {"json", "query", "state", "mine", "limit", "cursor", "summary"},
+		"extend":   {"json", "minutes"},
+		"stop":     {"json"},
+		"delete":   {"json"},
 	}[action]
 	id, rest := peelLeadingID(args)
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
 	needsID := action != "create" && action != "list"
+	needsPort := action == "expose" || action == "unexpose"
 	if id == "" && needsID && fs.NArg() > 0 {
 		id = fs.Arg(0)
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			return err
+		}
+	}
+	var portStr string
+	if needsPort && fs.NArg() > 0 {
+		portStr = fs.Arg(0)
 		if err := fs.Parse(fs.Args()[1:]); err != nil {
 			return err
 		}
@@ -420,6 +476,16 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	toolArgs := map[string]interface{}{}
 	if id != "" {
 		toolArgs["id"] = id
+	}
+	if needsPort {
+		if portStr == "" {
+			return fmt.Errorf("orbit sandbox %s needs a port (1024-65535)", action)
+		}
+		port, err := strconv.Atoi(strings.TrimSpace(portStr))
+		if err != nil || port < 1024 || port > 65535 {
+			return fmt.Errorf("orbit sandbox %s: port must be an integer from 1024 to 65535 (got %q)", action, portStr)
+		}
+		toolArgs["port"] = port
 	}
 	var refused error
 	fs.Visit(func(f *flag.Flag) {
@@ -481,7 +547,22 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 		toolArgs["ttlMinutes"] = *ttl
 	}
 	if flagWasSet(fs, "minutes") {
-		toolArgs["minutes"] = *minutes
+		if action == "expose" {
+			toolArgs["publicMinutes"] = *minutes
+		} else {
+			toolArgs["minutes"] = *minutes
+		}
+	}
+	if action == "expose" {
+		if strings.TrimSpace(*previewName) != "" {
+			toolArgs["name"] = strings.TrimSpace(*previewName)
+		}
+		if *public {
+			toolArgs["visibility"] = "public"
+		}
+	}
+	if (action == "expose" || action == "unexpose") && !previewCLIOffered() {
+		return errors.New(previewsOffMessage)
 	}
 	if flagWasSet(fs, "query") {
 		toolArgs["query"] = *query
@@ -517,6 +598,10 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	}
 	if !*jsonOut {
 		if line := sandboxQueuedLine(action, data); line != "" {
+			_, err := fmt.Fprintln(out, line)
+			return err
+		}
+		if line := sandboxExposePendingLine(action, data); line != "" {
 			_, err := fmt.Fprintln(out, line)
 			return err
 		}
@@ -564,6 +649,16 @@ func sandboxQueuedLine(action string, data interface{}) string {
 	id, _ := view["id"].(string)
 	return fmt.Sprintf("Sandbox %s is queued (position %d): Orbit Cloud has no room for it right now. It starts when room frees; "+
 		"`orbit sandbox list` shows when it is RUNNING, and `orbit sandbox stop %s` stops waiting.", id, position, id)
+}
+
+func sandboxExposePendingLine(action string, data interface{}) string {
+	if action != "expose" || !previewPendingPublicApproval(data) {
+		return ""
+	}
+	top, _ := data.(map[string]interface{})
+	preview, _ := top["preview"].(map[string]interface{})
+	urlStr, _ := preview["url"].(string)
+	return fmt.Sprintf("Preview %s is owner-only for now (pendingPublicApproval: true): the owner must confirm a card before public access is turned on.", urlStr)
 }
 
 // sandboxListQueuedForReading rewrites a list for a person: a queued sandbox's state says its position, and where a

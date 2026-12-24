@@ -209,6 +209,9 @@ export interface UserPreferences {
   /** Whether agents may create and wake Orbit Cloud sandboxes for this account (Settings › Sandboxes,
    *  docs/sandbox-design.md §3). Absent means on; turning it off stops every running sandbox. */
   sandboxesEnabled?: boolean;
+  /** Whether agents may expose preview URLs for this account's running Linux sandboxes
+   *  (Settings › Sandboxes, docs/cloud-services-design.md §6). Absent means on. */
+  previewsEnabled?: boolean;
   /** How many tasks a session creates before each create is carded; absent = 8, 0 = every one. */
   cardFreeTaskCreates?: number | null;
   /** Smart model selection for the whole account — the Suggested tiers and the Agent switch that
@@ -274,6 +277,8 @@ export interface Me {
   /** The server has Orbit Cloud sandboxes (its own switch), so Settings has a Sandboxes page. Absent from a server
    *  that predates the page, which reads as none. */
   sandboxesAvailable?: boolean;
+  /** The server has sandbox preview URLs enabled (`ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED`). */
+  previewsAvailable?: boolean;
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;

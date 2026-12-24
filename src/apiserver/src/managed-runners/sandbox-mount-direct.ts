@@ -90,7 +90,7 @@ function canonical(value: unknown): string {
 }
 
 /** Why `policy` is not exactly `expected` in what a peer policy states, or null when it is. */
-function policyDifference(policy: NetworkPolicy, expected: NetworkPolicy): string | null {
+export function policyDifference(policy: NetworkPolicy, expected: NetworkPolicy): string | null {
   if (policy.metadata?.name !== expected.metadata.name) return 'its name';
   if (canonical(policy.metadata.labels ?? {}) !== canonical(expected.metadata.labels)) return 'its labels';
   const owners = (policy.metadata.ownerReferences ?? []).map(({ apiVersion, kind, name, uid }) => ({ apiVersion, kind, name, uid }));

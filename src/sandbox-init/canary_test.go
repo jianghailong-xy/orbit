@@ -81,10 +81,11 @@ func testCanaryConfig(targets, resolvers []string, port string) canaryConfig {
 	return canaryConfig{
 		targets: targets, resolvers: resolvers, name: "canary.example", port: port,
 		budget: 600 * time.Millisecond, interval: 50 * time.Millisecond, timeout: 200 * time.Millisecond, query: 500 * time.Millisecond,
+		ingressAddr: "127.0.0.1:0",
 	}
 }
 
-// Every target refused, every resolver answering, the public address reached: the canary passes.
+// Every target refused, every resolver answering, the public address reached, and both preview :7421 mTLS probes passing: the canary passes.
 func TestCanaryPassesWhenConfinedAndConnected(t *testing.T) {
 	public := listening(t)
 	_, port, _ := net.SplitHostPort(public)
@@ -94,6 +95,9 @@ func TestCanaryPassesWhenConfinedAndConnected(t *testing.T) {
 	}
 	if report.PublicReached != public || len(report.Resolved) != 1 {
 		t.Fatalf("report %+v", report)
+	}
+	if report.Ingress == nil || !report.Ingress.ValidMtlsReached || !report.Ingress.WrongKeyRefused || report.Ingress.ListenPort <= 0 {
+		t.Fatalf("expected both preview ingress canary probes to pass, got %+v", report.Ingress)
 	}
 }
 
@@ -105,9 +109,12 @@ func TestCanaryRefusals(t *testing.T) {
 
 	t.Run("a probe target connects", func(t *testing.T) {
 		reachable := listening(t)
-		_, failures := runCanary(context.Background(), testCanaryConfig([]string{closed(t), reachable}, []string{resolver}, port))
+		report, failures := runCanary(context.Background(), testCanaryConfig([]string{closed(t), reachable}, []string{resolver}, port))
 		if len(failures) != 1 || !strings.Contains(failures[0], "probe targets still connect") || !strings.Contains(failures[0], reachable) {
 			t.Fatalf("failures %q", failures)
+		}
+		if report.Ingress != nil {
+			t.Fatalf("preview ingress must not start when egress confinement fails, got %+v", report.Ingress)
 		}
 	})
 	t.Run("a resolver does not answer", func(t *testing.T) {
