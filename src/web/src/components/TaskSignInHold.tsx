@@ -11,7 +11,7 @@ import { Badge } from './ui/Badge';
 
 /** "Held: Claude Code is signed out on mac". */
 export function heldReason(hold: TaskSignInHold): string {
-  return `Held: ${hold.engineLabel} is signed out on ${hold.runnerName}`;
+  return `Held: ${hold.reason ?? `${hold.engineLabel} is signed out on ${hold.runnerName}`}`;
 }
 
 /** The machine's Settings page with that engine's sign-in open: the app's one sign-in flow. */

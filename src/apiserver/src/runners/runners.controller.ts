@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -21,6 +22,7 @@ import { visitorAddress } from '../shared/public-surface.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import {
+  AssignMachineDto,
   CreateEnrollmentTokenDto,
   RenameAccountDto,
   ReorderRunnersDto,
@@ -45,7 +47,7 @@ export class RunnersController {
   @Get()
   @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser) {
-    return this.runners.listRunners(viewerOf(user));
+    return this.runners.listRunners(viewerOf(user), { actorId: user.actorId, role: user.role });
   }
 
   // Keep this static route before every `:id` route so Nest never interprets
@@ -54,7 +56,7 @@ export class RunnersController {
   @Post('reorder')
   @Reads('actorId', 'ownerId')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderRunnersDto) {
-    return this.runners.reorderRunners(viewerOf(user), dto.ids);
+    return this.runners.reorderRunners(viewerOf(user), dto.ids, { actorId: user.actorId, role: user.role });
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
@@ -98,7 +100,7 @@ export class RunnersController {
   @Get(':id')
   @Reads('actorId', 'ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.getRunner(viewerOf(user), id);
+    return this.runners.getRunner(viewerOf(user), id, { actorId: user.actorId, role: user.role });
   }
 
   /** The machine's CPU, memory and disk: its latest reading and its last hour (runner-resources.ts). Polled by the
@@ -117,17 +119,29 @@ export class RunnersController {
     return this.runners.updateRunner(user.ownerId, id, dto, user.actorId);
   }
 
+  /** Whose a team's Cloud Machine is: an admin's to say (managed-runners/team-machines.ts). */
+  @PatForbidden('RUNNER_CONTROL')
+  @Put(':id/assignee')
+  @Reads('actorId', 'ownerId')
+  assignMachine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: AssignMachineDto) {
+    return this.runners.assignMachine(user.ownerId, user.actorId, id, dto.userId);
+  }
+
   // Browser-less sign-in relay for one runner. Owner-scoped in the service (a non-owner gets a
   // 404, same as every other :id route here), because these drive credential writes on that
   // machine. The pasted code is single-use and never read back.
+  // On a team's runner each member signs in for themselves, so these take a member and not an admin: the
+  // service gives the sign-in under way to the one who started it, and an account to the one whose it is
+  // (runners/team-logins.ts).
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/login')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   loginState(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.getLoginState(user.ownerId, id);
+    return this.runners.getLoginState(user.ownerId, id, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('MEMBER')
   @Post(':id/login')
   @Reads('actorId', 'ownerId')
   startLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: StartLoginDto) {
@@ -135,21 +149,23 @@ export class RunnersController {
   }
 
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('MEMBER')
   @Post(':id/login/code')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   submitLoginCode(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SubmitLoginCodeDto,
   ) {
-    return this.runners.submitLoginCode(user.ownerId, id, dto.code);
+    return this.runners.submitLoginCode(user.ownerId, id, dto.code, user.actorId);
   }
 
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('MEMBER')
   @Delete(':id/login')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   cancelLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.cancelLogin(user.ownerId, id);
+    return this.runners.cancelLogin(user.ownerId, id, user.actorId);
   }
 
   // Removing one account of `engine` from a runner: the slot's own directory and the record beside
@@ -157,8 +173,10 @@ export class RunnersController {
   // machine. The account is a slot id or 'default'; the service refuses anything else. Default is
   // the login the CLI in a terminal shares, so it is removed from Orbit only: nothing on the machine
   // changes and the runner is not asked, and it is refused while no other account of `engine` is
-  // reported there.
+  // reported there. On a team's runner it is open to whoever signed the account in, a member who is a
+  // viewer by now included.
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('VIEWER')
   @Delete(':id/accounts/:engine/:account')
   @Reads('actorId', 'ownerId')
   removeAccount(
@@ -176,7 +194,7 @@ export class RunnersController {
   // the removal, because it changes which login the machine uses; refused on a runner too old to swap logins.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/:account/set-default')
-  @Reads('actorId', 'ownerId')
+  @Reads('ownerId')
   setDefaultAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -184,7 +202,7 @@ export class RunnersController {
     @Param('account') account: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.setDefaultAccount(user.ownerId, id, engine, account, user.actorId);
+    return this.runners.setDefaultAccount(user.ownerId, id, engine, account);
   }
 
   // Dismissing a Set as default that failed, so its reason stops showing under the account. Orbit's own
@@ -221,6 +239,7 @@ export class RunnersController {
   // machine, so it is relayed to the runner like an added account's removal and owner-scoped in the
   // service the same way; refused on a runner that cannot sign out, or one that is offline.
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('VIEWER')
   @Post(':id/accounts/:engine/default/sign-out')
   @Reads('actorId', 'ownerId')
   signOutDefault(
@@ -237,6 +256,7 @@ export class RunnersController {
   // the service keeps it beside the runner's report rather than on the machine, so nothing there
   // changes and the runner need not be online. Owner-scoped like the removal above.
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('MEMBER')
   @Patch(':id/accounts/:engine/:account')
   @Reads('actorId', 'ownerId')
   renameAccount(
@@ -251,6 +271,7 @@ export class RunnersController {
   }
 
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('MEMBER')
   @Post(':id/accounts/:engine/:account/pause')
   @Reads('actorId', 'ownerId')
   pauseAccount(
@@ -267,6 +288,7 @@ export class RunnersController {
   // The same removal on Codex's own route, which is what a client older than accounts-per-engine
   // calls. Kept for as long as such a client can reach this build.
   @PatForbidden('RUNNER_CONTROL')
+  @TeamRole('VIEWER')
   @Delete(':id/codex-accounts/:account')
   @Reads('actorId', 'ownerId')
   removeCodexAccount(

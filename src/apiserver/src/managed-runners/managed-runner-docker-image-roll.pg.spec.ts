@@ -94,7 +94,7 @@ test('a managed runner on a previous image rolls onto the current one when idle,
       start();
     };
     const advance = (ms: number) => void (clock.ms += ms);
-    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
     const onTheVolume = (volume: string) => [...channel.containers.values()].filter((c) => c.volume === volume);
     const instanceOf = (m: ManagedRunner) => ({ mappingId: m.id, generation: m.generation, podUid: m.podUid! });
 

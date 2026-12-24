@@ -26,6 +26,7 @@ import { runnerSubjectAccount, subjectKey } from '../providers/account-health';
 import { runnerWithHealth } from '../providers/account-health-blocked';
 import { isLoginEngine, sanitizeRunnerEngines, usedRunnerEngines } from '../common/runner-engines';
 import { modelRoutingEnabled, optimizeForOf } from '../common/model-routing-switch';
+import { personOf } from '../auth/work-people';
 import { firstRuntimeCatalogModel, sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import { normalizeEffortForProvider } from '../common/runtime-provider';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -38,6 +39,7 @@ import {
 } from '../providers/engine-provider';
 import { sessionEngine, sessionEnginesOf } from '../providers/session-engine';
 import { ACCOUNT_CHOICE, DEFAULT_ACCOUNT } from '../providers/account';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { automaticAccount, runAccount, workspaceLeavesAccountToOrbit, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
 import { followsRuntimeCatalog } from '../providers/preset-overlay';
 import { engineLogin, type EngineLogin } from '../sessions/engine-signin-preflight';
@@ -105,16 +107,20 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
       `seed:${workspaceId}:${taskId ?? ''}:${machine?.runnerId ?? ''}`,
       () => taskRunSeed(prisma, taskId, workspaceId, machine),
     ),
-    runner: (id: string) => once(`runner:${id}`, () => prisma.runner.findFirst({
-      where: { id, ...runnersIn(ownerId) },
-      select: {
-        id: true, modelCatalog: true, runtimeDefaultModels: true, planUsage: true,
-        name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,
-        accountPauses: true, defaultRemoved: true,
-        // The Claude region check's verdict, which rules Claude's own sign-in out as a sign-out does (engineState).
-        capabilities: true, region: true,
-      },
-    })),
+    /** The runner as the work of the one who asks for it may use it: with their logins alone (providers/runner-logins.ts). */
+    runner: async (id: string, requestedById: string | null) => {
+      const runner = await once(`runner:${id}`, () => prisma.runner.findFirst({
+        where: { id, ...runnersIn(ownerId) },
+        select: {
+          id: true, modelCatalog: true, runtimeDefaultModels: true, planUsage: true,
+          name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,
+          accountPauses: true, defaultRemoved: true, ...RUNNER_LOGINS,
+          // The Claude region check's verdict, which rules Claude's own sign-in out as a sign-out does (engineState).
+          capabilities: true, region: true,
+        },
+      }));
+      return runner && loginsFor(runner, { ownerId, requestedById });
+    },
     engine: (provider: string, providerBuiltin: boolean | null) => once(
       `engine:${provider}:${providerBuiltin}`,
       () => routeEngine(prisma, ownerId, provider, providerBuiltin),
@@ -321,13 +327,13 @@ async function routeBaseline(
  */
 async function routeEnvironment(
   reads: TaskRouteReads,
-  task: { id?: string; engine?: string | null; provider?: string | null; responsibleId: string | null },
+  task: { id?: string; engine?: string | null; provider?: string | null; requestedById: string | null; responsibleId: string | null },
   workspaceId: string,
   runnerId: string | null,
   machine?: SeedMachine,
 ) {
   const { credential, ...baseline } = await routeBaseline(reads, task, workspaceId, machine);
-  const runner = runnerId ? await reads.runner(runnerId) : null;
+  const runner = runnerId ? await reads.runner(runnerId, runRequester(task)) : null;
   const owner = await reads.owner(task.responsibleId);
   return {
     ...baseline,
@@ -701,9 +707,13 @@ export async function readRunHistory(
   }).reverse();
 }
 
+/** Who the session of a task's run is requested by, as it is created: the one the task answers to. */
+export const runRequester = (task: { requestedById: string | null; responsibleId: string | null }): string | null => personOf(task) ?? null;
+
 /** What a dispatch already holds of the task it routes. */
 export interface TaskRouteSubject {
   id: string;
+  requestedById: string | null;
   responsibleId: string | null;
   engine?: string | null;
   provider?: string | null;
@@ -774,6 +784,7 @@ export async function planTaskRunRoute(
   // The pool the SubAgent router picks from, read for this Agent's runner the way a SubAgent there reads it.
   const pool = await subagentRouteInput(prisma as unknown as Prisma.TransactionClient, {
     ownerId,
+    requestedById: runRequester(task),
     responsibleId: task.responsibleId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
@@ -961,6 +972,7 @@ async function baselineHealthPlan(
   const baselineModel = task.model ?? env.seedModel ?? null;
   const pool = await subagentRouteInput(reads.prisma as unknown as Prisma.TransactionClient, {
     ownerId: reads.ownerId,
+    requestedById: runRequester(task),
     responsibleId: task.responsibleId,
     workspaceId: workspace.id,
     runnerId: workspace.runnerId,
@@ -1114,7 +1126,9 @@ export interface ModelHintOption {
  */
 export async function readModelHintOptions(
   reads: TaskRouteReads,
-  task: { id?: string; engine?: string | null; provider?: string | null; assigneeId?: string | null; responsibleId: string | null },
+  task: {
+    id?: string; engine?: string | null; provider?: string | null; assigneeId?: string | null; requestedById: string | null; responsibleId: string | null;
+  },
   machine?: SeedMachine,
 ): Promise<ModelHintOption[]> {
   const agent = task.assigneeId ? await reads.workspace(task.assigneeId) : null;
@@ -1122,6 +1136,7 @@ export async function readModelHintOptions(
   const env = agent ? await routeEnvironment(reads, task, task.assigneeId!, runnerId, machine) : null;
   const read = agent && env ? await subagentRouteInput(reads.prisma as unknown as Prisma.TransactionClient, {
     ownerId: reads.ownerId,
+    requestedById: runRequester(task),
     responsibleId: task.responsibleId,
     workspaceId: task.assigneeId!,
     runnerId, workspaceEnv: machine?.env,

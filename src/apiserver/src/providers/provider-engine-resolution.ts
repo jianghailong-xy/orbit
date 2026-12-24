@@ -24,6 +24,7 @@ import {
 } from './custom-provider';
 import { dispatchKeyRow, keyRowForSlug } from './engine-provider';
 import { decryptSecret } from './provider-crypto';
+import { everyLogin } from './runner-logins';
 import { legacySessionEngine, recordedEngine } from './session-engine';
 
 /** The session fields, and the workspace and runner facts, that a run is built from. */
@@ -203,7 +204,8 @@ export async function resolutionOf(db: Prisma.TransactionClient, session: Resolu
       workspaceModel: session.workspace?.model,
       modelCatalog: session.assignedRunner?.modelCatalog,
       workspaceEnv,
-      runner: session.assignedRunner,
+      // The key alone is compared here, and nothing is started.
+      runner: session.assignedRunner && everyLogin(session.assignedRunner),
     });
     const { key, endpoint } = handedOver(exec.provider, exec.env, exec.runnerModel ?? exec.model);
     return {

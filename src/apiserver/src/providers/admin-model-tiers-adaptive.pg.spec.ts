@@ -308,7 +308,7 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
   };
   /** How a SubAgent of the admin's Antigravity session asking tier `size` is routed now, decided in this process. */
   const routed = async (size: 'S' | 'M' | 'L' | 'XL') => planSubagentRoute(prisma as never, {
-    ownerId: admin.id, responsibleId: null, workspaceId, runnerId,
+    ownerId: admin.id, requestedById: admin.id, responsibleId: null, workspaceId, runnerId,
     parent: { engine: 'antigravity', provider: 'antigravity', model: 'fixture-s', effort: 'high' },
     dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size },
   });
@@ -416,7 +416,7 @@ test('admins undo, lock, unlock and put back rows, read their history and set th
       [['antigravity', 'Benched: below the other tier S models (6 of 21 first runs passed)']]);
     // It can still be chosen by name.
     const named = await planSubagentRoute(prisma as never, {
-      ownerId: admin.id, responsibleId: null, workspaceId, runnerId,
+      ownerId: admin.id, requestedById: admin.id, responsibleId: null, workspaceId, runnerId,
       parent: { engine: 'antigravity', provider: 'antigravity', model: 'fixture-s', effort: 'high' },
       dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', model: 'fixture-s' },
     });

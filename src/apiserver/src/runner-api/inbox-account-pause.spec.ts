@@ -37,8 +37,9 @@ function harness(generation: string | null = GENERATION, liveTurn = false) {
     },
     session: {
       findUniqueOrThrow: async () => ({
-        ...state, workspace: {},
+        ...state, requestedById: OWNER, workspace: {},
         assignedRunner: {
+          ownerId: OWNER,
           engines: [{ engine: 'codex', auth: 'yes', accounts: [{ id: 'default', auth: 'yes' }] }],
           accountPauses: { codex: { default: until } },
         },

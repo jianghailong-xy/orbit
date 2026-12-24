@@ -34,6 +34,11 @@ func TestCommitsInTheTestBinaryRunNoCommitMessageEngine(t *testing.T) {
 	const id, branch = "sCommitMsg", "orbit/sCommitMsg"
 	checkout := filepath.Join(worktreesDir(), id)
 	mustGit(t, repo, "worktree", "add", "-b", branch, checkout)
+	// The record of its run, without which no session's message is asked for (sessionCommitMessage).
+	if err := os.MkdirAll(runDir(id), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSessionMeta(runDir(id), &ClaimedSession{SessionID: id}, checkout)
 	work := func(name string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(checkout, name), []byte(name+"\n"), 0o644); err != nil {

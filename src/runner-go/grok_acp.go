@@ -129,9 +129,11 @@ func prepareGrokLaunch(job *ClaimedSession, execDir, exe string) (GrokLaunchSpec
 	// session in `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) takes precedence over
 	// `XAI_API_KEY`. Isolate API-key sessions to a session-scoped `GROK_HOME` (persisted under the
 	// session run dir so `session/resume` still finds the conversation across runner restarts)
-	// without changing `HOME` for child tools.
-	if hasKey && strings.TrimSpace(envValue(cleanEnv, "GROK_HOME")) == "" && strings.TrimSpace(job.SessionID) != "" {
-		cleanEnv = append(cleanEnv, "GROK_HOME="+filepath.Join(runDir(job.SessionID), "grok", "home"))
+	// without changing `HOME` for child tools. A GROK_HOME the runner itself was started with holds
+	// such a session as well, which not every session's requester may use (besideOthersLogin).
+	ownHome := strings.TrimSpace(envValue(cleanEnv, "GROK_HOME")) == "" || job.besideOthersLogin("GROK_HOME")
+	if hasKey && ownHome && strings.TrimSpace(job.SessionID) != "" {
+		cleanEnv = envWithValue(cleanEnv, "GROK_HOME", filepath.Join(runDir(job.SessionID), "grok", "home"))
 	}
 	if isLandingReadOnlySession(job) {
 		cleanEnv = append(withoutOrbitGitCredential(cleanEnv), envSessionRole+"="+job.OpenedBy)

@@ -65,6 +65,7 @@ import {
 import { withActiveSessions } from '../providers/active-sessions';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import { ACCOUNT_RESET_WAIT_MS, accountAfterUsageLimitAt, runAccount } from '../providers/plan-usage-accounts';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { openingSenderOf, spenderOf, WORK_PEOPLE } from '../auth/work-people';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED } from '../providers/account';
 import { ACCOUNT_MOVE_CAPABILITY } from '../providers/account-move-capability';
@@ -403,6 +404,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true,
         ownerId: true,
+        requestedById: true,
         engine: true,
         provider: true,
         providerBuiltin: true,
@@ -415,7 +417,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         startsTaskWork: true,
         assignedRunnerId: true,
         assignedRunner: {
-          select: { planUsage: true, engines: true, capabilities: true, accountPauses: true, defaultRemoved: true },
+          select: { planUsage: true, engines: true, capabilities: true, accountPauses: true, defaultRemoved: true, ...RUNNER_LOGINS },
         },
         codexAccount: true,
         claudeAccount: true,
@@ -439,7 +441,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     const released = new Set<string>();
     for (const session of held) {
       const engine = session.provider;
-      const runner = session.assignedRunner;
+      const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
       const runnerId = session.assignedRunnerId;
       if (!isAccountEngine(engine) || !isBuiltinProvider(engine, session.providerBuiltin) || !runner || !runnerId) continue;
       if ((recordedEngine(session.engine) ?? engine) !== engine) continue;
@@ -550,7 +552,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         assignedRunner: {
           select: {
             planUsage: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true, accountPauses: true,
-            defaultRemoved: true, managedRunner: { select: { id: true } },
+            defaultRemoved: true, managedRunner: { select: { id: true } }, ...RUNNER_LOGINS,
           },
         },
         // Which of the runner's Codex, Claude, Antigravity, Kimi or Cursor CLI accounts the run spends:
@@ -769,13 +771,11 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         const onRunnerLogin = isAccountEngine(session.provider)
           && isBuiltinProvider(session.provider, session.providerBuiltin)
           && (recordedEngine(session.engine) ?? session.provider) === session.provider;
+        const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
         const ownBlockedUntil = poolResumesAt
           ? (poolResumesAt > now ? poolResumesAt : null)
           : !onRunnerLogin ? null : planUsageBlockedUntil(
-              withEnginePlanUsage(
-                session.assignedRunner?.planUsage as PlanUsage | null,
-                sanitizeRunnerEngines(session.assignedRunner?.engines),
-              ),
+              withEnginePlanUsage(runner?.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner?.engines)),
               session.provider,
               now,
               runAccount(
@@ -788,7 +788,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                   kimiAccount: session.kimiAccount ?? session.workspace?.kimiAccount,
                   cursorAccount: session.cursorAccount ?? session.workspace?.cursorAccount,
                 },
-                session.assignedRunner,
+                runner,
                 now,
               ),
               session.model,
@@ -801,7 +801,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         const engine = ownBlockedUntil
           && isAccountEngine(session.provider)
           && isBuiltinProvider(session.provider, session.providerBuiltin)
-          && (session.assignedRunner?.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[session.provider])
+          && (runner?.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[session.provider])
           ? session.provider
           : null;
         const elsewhere = engine
@@ -810,14 +810,14 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
               { account: session[ACCOUNT_CHOICE[engine]], pinned: session[ACCOUNT_PINNED[engine]] },
               session.workspace,
               // An account that account health takes out has no room for it (§7.6), as above.
-              session.assignedRunnerId && session.assignedRunner
+              session.assignedRunnerId && runner
                 ? await withActiveSessions(
                     this.prisma,
                     session.assignedRunnerId,
-                    await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, session.assignedRunner, now),
+                    await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now),
                     now,
                   )
-                : session.assignedRunner,
+                : runner,
               now,
               session.model,
             )

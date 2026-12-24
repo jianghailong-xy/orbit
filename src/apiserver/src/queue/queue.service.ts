@@ -83,6 +83,7 @@ import {
   type WorkspaceAccountChoices,
 } from '../providers/plan-usage-accounts';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED, type AccountRunner } from '../providers/account';
+import { loginsFor, machineLoginClaimFields, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
 import { runnerAccountPausedUntil } from '../common/account-pause';
 import {
   choosePoolMember,
@@ -134,6 +135,7 @@ import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { WHOSE_MACHINE } from '../managed-runners/team-machines';
 import { agyHookTrustClaimFields } from '../sessions/agy-hook-trust';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { DISPATCH_PAUSED } from './dispatch-pause';
@@ -303,21 +305,25 @@ export class QueueService {
           { provider: AgentProvider.CLAUDE, providerBuiltin: true, error: { startsWith: CLAUDE_REGION_ERROR_PREFIX } },
           // Claude Code on its own sign-in, on a runner where a Set as default swap is pending (claude-account-swap.ts).
           { provider: AgentProvider.CLAUDE, providerBuiltin: true, assignedRunner: { claudeAccountSwapStatus: 'pending' } },
+          // A team's on an engine's own sign-in, which has to be its requester's (runner-logins.ts).
+          { providerBuiltin: true, owner: { kind: 'TEAM' } },
         ],
       },
       select: {
         id: true, ownerId: true, ...WORK_PEOPLE, provider: true, providerBuiltin: true, engine: true, error: true, model: true,
         // The claim the runner last refused, if it refused one (claudeRegionHold).
         runClaimedAt: true,
+        env: true,
         codexAccount: true, codexAccountPinned: true, claudeAccount: true, claudeAccountPinned: true,
         antigravityAccount: true, antigravityAccountPinned: true, kimiAccount: true, kimiAccountPinned: true,
         cursorAccount: true, cursorAccountPinned: true,
         workspace: {
           select: { env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true },
         },
+        workspaceMachine: { select: { env: true } },
         assignedRunner: {
           select: {
-            engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
+            engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
             // What the region check holds a session on, and the name its sentence gives the machine.
             name: true, displayName: true, region: true,
             // The Set as default swap pending there, if one is, and the account it makes the Default.
@@ -342,7 +348,7 @@ export class QueueService {
     const health = new Map<string, Awaited<ReturnType<typeof healthIndexFor>>>();
     for (const session of pending) {
       if (blocked.includes(session.id)) continue;
-      const runner = session.assignedRunner;
+      const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
       // A pending Set as default for Claude Code holds back the sessions on either of its accounts: a claim now would
       // start one in the folder that is about to change. It writes no notice; the swap ends within minutes, and a
       // session it held is woken then.
@@ -412,6 +418,8 @@ export class QueueService {
         // Claude Code's own sign-in talks to Anthropic; every other built-in credential runs another engine.
         if (builtin === AgentProvider.CLAUDE) credential = { kind: 'login', engine: AgentProvider.CLAUDE };
       }
+      // Why it has no sign-in to run on there: its requester is not signed in (runner-logins.ts).
+      const noLogin = await this.loginHold(session, engine, runner, now);
       // Only Claude Code (⑥), only on a credential that talks to Anthropic (①), only on a runner that checks (⑤).
       const regionHeld = runner && engine === AgentProvider.CLAUDE && credential && credentialIsAnthropicBound(credential)
         ? claudeRegionHold(runner, session, now)
@@ -431,15 +439,10 @@ export class QueueService {
           unavailableError = ADMIN_ONLY_PROVIDER_ERROR;
         }
       }
-      if (!until && !unavailable && !incompatible && !regionHeld && !dshHeld) continue;
+      if (!until && !unavailable && !incompatible && !noLogin && !regionHeld && !dshHeld) continue;
       // A credential that cannot run says so first; the region before a pause, which only waits out a time.
-      await hold(session, unavailable
-        ? unavailableError
-        : incompatible
-          ? incompatible
-          : regionHeld
-            ? regionHeld
-            : until ? `Account paused until ${until.toISOString()}` : dshUnavailable!);
+      await hold(session, (unavailable ? unavailableError : incompatible ?? noLogin ?? regionHeld)
+        ?? (until ? `Account paused until ${until.toISOString()}` : dshUnavailable!));
     }
     return blocked;
   }
@@ -1062,10 +1065,8 @@ export class QueueService {
     });
     if (count === 0) return accounts;
     // Owed only when no other line is: one already owed (a pool's) is said first, as PoolNotices.owe keeps it.
-    await this.prisma.session.updateMany({
-      where: { id: session.id, poolSwitchNotice: null },
-      data: { poolSwitchNotice: accountSwitchNotice(engine, move, runner) },
-    });
+    const notice = accountSwitchNotice(engine, move, runner);
+    if (notice) await this.prisma.session.updateMany({ where: { id: session.id, poolSwitchNotice: null }, data: { poolSwitchNotice: notice } });
     // A resident engine still holds the previous account's environment. Reload before
     // the next message so a pause cannot be bypassed by reusing that warm process, nor a removed Default,
     // nor an account health took out, which would only refuse it again.
@@ -1117,6 +1118,9 @@ export class QueueService {
             // What moving it off a spent account before this start reads (accountsForClaim).
             planUsage: true,
             capabilities: true,
+            ...RUNNER_LOGINS,
+            // Whose Cloud Machine it is, whose browser is theirs alone (browserClaimFields).
+            managedRunner: { select: WHOSE_MACHINE },
           },
         },
         // The account-level permission default and orchestration switch, which replaced the
@@ -1223,9 +1227,11 @@ export class QueueService {
     const taskIntegrationRef = session.task && !session.task.codeless
       ? session.task.project?.codebases[0]?.integrationRef
       : null;
+    // Its runner, with the logins its requester may use there (runner-logins.ts).
+    const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
     // The account this start builds the engine on — moved first off one the runner's own snapshot
     // already reports spent, on Automatic, rather than after the engine's first turn fails there.
-    const accounts = await this.accountsForClaim(session, workspaceEnv);
+    const accounts = await this.accountsForClaim({ ...session, assignedRunner: runner }, workspaceEnv);
     const declared = session.provider ?? null;
     // The engine it runs on is its own (the claim recorded one for a row that had none), never one
     // read off its credential: the credential is resolved below only for where that engine sends its
@@ -1292,7 +1298,7 @@ export class QueueService {
         antigravityAccount: accounts.antigravityAccount,
         kimiAccount: accounts.kimiAccount,
         cursorAccount: accounts.cursorAccount,
-        runner: session.assignedRunner,
+        runner,
       });
     let exec = resolveExec(session.model);
     // The value the resolution ran on, for the claim-model line below: moved to the PATCH winner's
@@ -1503,7 +1509,7 @@ export class QueueService {
       ...documentsClaimFields(),
       // The browser switch (managed-runner-browser-gate.ts): `browserEnabled` while it is on, so the runner spawns the
       // session with the browser tools; absent, they are not there.
-      ...browserClaimFields(this.browserGate),
+      ...browserClaimFields(this.browserGate, session),
       // The sandbox switch (managed-runner-sandbox-gate.ts): `sandboxEnabled` while it is on, so the runner offers the
       // sandbox tools; absent, they are not there.
       ...sandboxClaimFields(this.sandboxGate),
@@ -1513,6 +1519,8 @@ export class QueueService {
       // The Agent's Workflows switch (runner-api/workflow-run.ts): `workflowsDisabled` when its sessions may not start
       // a workflow, so the runner spawns the session without the `workflow` tool. Absent otherwise.
       ...workflowClaimFields(workspace),
+      // Whose login the machine's own is (providers/runner-logins.ts): `noMachineLogin` where it is not the requester's.
+      ...machineLoginClaimFields(runner),
       // A scheduled task's run (docs/scheduled-tasks-design.md §7.1): the runner spawns it with ORBIT_SCHEDULE_RUN=1,
       // which is what lists schedule_run_report in its `orbit mcp`. Absent for every other session.
       ...(session.scheduleRunId ? { scheduleRun: true } : {}),
@@ -1612,6 +1620,29 @@ export class QueueService {
     const pauses = [...pool.logins, ...keys].flatMap((row) => row.pausedUntil && row.pausedUntil > now ? [row.pausedUntil.getTime()] : []);
     if (!pauses.length || pool.logins.some((login) => loginCanRun(login, now)) || keys.some((key) => keyCanRun(key, personId, now))) return null;
     return earliest(loginPoolResumesAt(pool.logins, now), poolKeysResumeAt(keys, personId, now)) ?? new Date(Math.min(...pauses));
+  }
+
+  /**
+   * Why `session` has no sign-in of its requester's to run on there, or null (runner-logins.ts noLoginHere). A session on a
+   * built-in credential runs on its engine's own sign-in, and so does one on a Claude pool none of whose accounts can run
+   * (buildSession's poolFallback).
+   */
+  async loginHold(
+    session: {
+      ownerId: string; provider: string | null; providerBuiltin: boolean; model: string | null; env: Prisma.JsonValue;
+      workspace: { env: Prisma.JsonValue } | null; workspaceMachine: { env: Prisma.JsonValue } | null;
+    },
+    engine: string | null,
+    runner: Pick<AccountRunner, 'noLoginFor'> | null,
+    now: Date,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<string | null> {
+    const env = engineBaseEnv(workspaceMachineEnv(session.workspace?.env, session.workspaceMachine?.env), session.env);
+    const refusal = noLoginHere(engine, runner, { env, model: session.model });
+    if (!refusal || !session.provider || isBuiltinProvider(session.provider, session.providerBuiltin)) return refusal;
+    const pool = engine === AgentProvider.CLAUDE ? await this.accountPool(session.ownerId, session.provider, db) : null;
+    if (!pool || pool.engine === AgentProvider.CODEX || choosePoolMember(pool.candidates, null, now)) return null;
+    return pool.candidates.some(({ pausedUntil }) => pausedUntil && pausedUntil > now) ? null : refusal;
   }
 
   /** The selected member may have been paused after the claim; inbox requeues before the next turn. */

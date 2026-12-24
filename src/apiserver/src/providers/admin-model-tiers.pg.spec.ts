@@ -156,7 +156,7 @@ test('admins list, add, edit, delete and reorder the model tier table; others ar
   const stored = async () => (await sql.query('SELECT * FROM model_tier ORDER BY position')).rows;
   /** The model a size-S SubAgent of the admin's Antigravity session runs on now, decided in this process. */
   const routedS = async () => (await planSubagentRoute(prisma as never, {
-    ownerId: admin.id, responsibleId: null, workspaceId, runnerId,
+    ownerId: admin.id, requestedById: admin.id, responsibleId: null, workspaceId, runnerId,
     parent: { engine: 'antigravity', provider: 'antigravity', model: 'gemini-4-argon', effort: 'high' },
     dto: { toolUseId: `toolu_${randomUUID()}`, type: 'general', definitionSource: 'builtin', size: 'S' },
   })).model;

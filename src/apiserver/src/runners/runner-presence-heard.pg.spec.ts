@@ -525,7 +525,7 @@ test('a link Welcome counts as presence, capped five minutes past the last heart
     }
     const listed = await new OwnerSecretsService(prisma).listGrants(ownerId, false);
     const fixRows = await db.runner.findMany({ where: { id: { in: machines.map((m) => m.id) } }, select: AGENT_FIX_RUNNER_SELECT });
-    const fixes = await agentFixesOf(db, ownerId, fixRows);
+    const fixes = await agentFixesOf(db, ownerId, ownerId, fixRows);
 
     let expectedOnline = 0;
     for (const [i, m] of machines.entries()) {
@@ -545,7 +545,7 @@ test('a link Welcome counts as presence, capped five minutes past the last heart
       // The agent-fix rule (attention-fix.ts, AGENT_FIX_RUNNER_SELECT).
       assert.equal(fixes.get(m.id)?.blocked?.code === 'offline', !online, `agent fix: ${label}`);
       // The SubAgent workspace choice (subagent-remote.ts, CANDIDATE_SELECT).
-      const choice = await chooseSubagentWorkspace(db, { ownerId, parentWorkspaceId: null, workspace: m.name })
+      const choice = await chooseSubagentWorkspace(db, { ownerId, requestedById: ownerId, parentWorkspaceId: null, workspace: m.name })
         .then((pick) => pick.kind, (error: { response?: { code?: string } }) => error.response?.code ?? String(error));
       assert.equal(choice, online ? 'remote' : 'SUBAGENT_WORKSPACE_OFFLINE', `SubAgent choice: ${label}`);
       // The wiki repository's readiness (wiki-repo-ops.ts), which has never read the runner's status: by presence alone.

@@ -340,10 +340,6 @@ model User {
   avatar           UserAvatar? // the profile photo, when one is set (0335)
   emailOutbox      EmailOutbox[] // the welcome email of this account (after 0517), and its session invitations (0618)
 
-
-  /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
-  managedSandboxes ManagedSandbox[]
-
   sessionGuestPlaces SessionGuest[] // the sessions this user was invited into as a guest (0560)
   /// Agent-First Feishu setup handoffs decided by this owner (migration 2265).
   feishuSetupSessions FeishuSetupSession[]
@@ -726,7 +722,9 @@ model Account {
   driveUsage            DriveUsage?
 
   /// The account's one managed runner mapping, when it has one (migration 0399).
-  managedRunner    ManagedRunner?
+  managedRunners   ManagedRunner[] // a person's own account has one, a team one for each seat (2432)
+  /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; on `user` until 2430; docs/sandbox-design.md §10).
+  managedSandboxes ManagedSandbox[]
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
@@ -781,6 +779,10 @@ model AccountMember {
   pushAsMeAnsweredAt DateTime?       @map("push_as_me_answered_at") @db.Timestamptz(3)
   /// Their own runners they added to this team (2410).
   addedRunners AddedRunner[]
+  /// What they signed in on this team's runners (2431).
+  runnerLogins RunnerLogin[]
+  /// The Cloud Machine of this team that is assigned to them (2432).
+  cloudMachine ManagedRunner?
 
   @@id([accountId, userId])
   @@index([userId])
@@ -1320,6 +1322,9 @@ model Runner {
   // The owner's Use the runner's browser on the sign-in waiting on its link (migration 1462): 'requested'
   // until the runner answers, then 'opened', 'failed' or 'code-taken'. NULL when nobody asked.
   loginBrowser  String?   @map("login_browser")
+  // On a team's runner, the member who started this sign-in (2431): the link and the code are theirs alone, and so is the
+  // login it ends in (RunnerLogin). NULL on a person's own runner.
+  loginById     String?   @map("login_by_id") @db.Uuid
 
   // Removing a Codex account slot from this machine — the one relay that takes an account away
   // rather than adding one. The same shape as the sign-in relay above and for the same reason: the
@@ -1421,6 +1426,8 @@ model Runner {
   workspaceMachines WorkspaceMachine[]
   /// The teams its person added it to (2410). Always empty for a team's runner.
   addedTo AddedRunner[]
+  /// Who signed in which login here (2431). Always empty for a person's own runner, where every login is theirs.
+  logins RunnerLogin[]
   // Narrow, revocable credentials minted for headless processes on this machine.
   serviceTokens ServiceToken[]
   /// Code lines whose ref resolution is authoritative only on THIS machine (`refAuthority =
@@ -1874,9 +1881,9 @@ model Workspace {
   /// owner's one Drive-chat workspace on their Orbit Cloud runner, workDir /home/orbit/Drive
   /// (docs/drive-chat-runs-on-cloud.md): hidden from every owner-facing workspace read (workspaces/visible-workspace.ts)
   /// and taking no session but a Drive chat. The CHECK (`workspace_system_purpose_chk`: DRIVE_CHAT, with a runner) and
-  /// the partial unique index (`workspace_owner_system_purpose_key` on (owner_id, system_purpose) WHERE system_purpose
-  /// IS NOT NULL AND deleted_at IS NULL: one per owner) live in the migration because schema.prisma cannot express a
-  /// partial index, as `Agent.name`'s does.
+  /// the partial unique index (`workspace_owner_system_purpose_key` on (owner_id, system_purpose, runner_id) WHERE
+  /// system_purpose IS NOT NULL AND deleted_at IS NULL: one on each of its Cloud runners, of which a team has several,
+  /// 2432) live in the migration because schema.prisma cannot express a partial index, as `Agent.name`'s does.
   systemPurpose       String?   @map("system_purpose")
 
   sessions      Session[]
@@ -1942,6 +1949,29 @@ model AddedRunner {
   @@unique([runnerId, accountId, personId])
   @@index([accountId, personId])
   @@map("added_runner")
+}
+
+/// An engine login on a team's runner, and whose it is (2431, docs/team-design.md §6.2): only a session that person asked
+/// for runs on it (providers/runner-logins.ts). A login with no row, one typed in a terminal say, is nobody's and runs
+/// nothing.
+model RunnerLogin {
+  runnerId   String   @map("runner_id") @db.Uuid
+  engine     String
+  /// The account's id in `Runner.engines`. 'default' for Grok alone, whose CLI keeps one login per machine.
+  slot       String
+  /// The team, whose runner it is.
+  accountId  String   @map("account_id") @db.Uuid
+  /// Null once they are no longer in the team: the runner has yet to sign it out, and the row goes when it has.
+  userId     String?  @map("user_id") @db.Uuid
+  signedInAt DateTime @default(now()) @map("signed_in_at") @db.Timestamptz(3)
+
+  runner Runner         @relation(fields: [runnerId, accountId], references: [id, ownerId], onDelete: Cascade, map: "runner_login_runner_fkey")
+  /// ON DELETE SET NULL (user_id) in the database, which Prisma cannot say of one column of a key.
+  member AccountMember? @relation(fields: [accountId, userId], references: [accountId, userId], onDelete: NoAction, map: "runner_login_member_fkey")
+
+  @@id([runnerId, engine, slot])
+  @@index([accountId, userId])
+  @@map("runner_login")
 }
 
 /// One compute resource (Runner + local checkout directory) attached to a Workspace (migration 2276,
@@ -2027,9 +2057,10 @@ enum ManagedRunnerManagementState {
   @@map("managed_runner_management_state")
 }
 
-/// One user's managed runner: the durable mapping from the owner to a stable runner row and one
+/// One managed runner of an account: the durable mapping from the owner to a stable runner row and one
 /// data PVC in one configured cluster namespace (migration 0399, docs/managed-runner-design.md
-/// "Identity and durable mapping"). Created with the runner in one transaction. Since 0930 it has
+/// "Identity and durable mapping"). A person's own account has one, and a team one for each of its seats
+/// (2432, docs/team-design.md §6.1). Created with the runner in one transaction. Since 0930 it has
 /// no default workspace (docs/managed-runner-no-default-workspace.md): `defaultWorkspaceId` is
 /// set only on an older mapping whose default workspace was used, and nothing writes it; the manager reconciles Kubernetes towards `desiredState` and
 /// records what it observed. Absence of a row is the read state NOT_PROVISIONED.
@@ -2041,8 +2072,15 @@ enum ManagedRunnerManagementState {
 /// either about whose it is.
 model ManagedRunner {
   id                 String                       @id @default(uuid(7)) @db.Uuid
-  ownerId            String                       @unique @map("owner_id") @db.Uuid
+  ownerId            String                       @map("owner_id") @db.Uuid
   owner              Account                      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  /// Which of its account's machines it is, from 1. A person's own account has the first alone.
+  seat               Int                          @default(1)
+  /// The member a team's machine is assigned to, whose sessions start on it. Null: nobody's, as one is once its member
+  /// has left, and always on a person's own.
+  assignedToId       String?                      @map("assigned_to_id") @db.Uuid
+  /// ON DELETE SET NULL (assigned_to_id) in the database, which Prisma cannot say of one column of a key.
+  assignedTo         AccountMember?               @relation(fields: [ownerId, assignedToId], references: [accountId, userId], onDelete: NoAction, map: "managed_runner_assigned_to_fkey")
   runnerId           String                       @unique @map("runner_id") @db.Uuid
   runner             Runner                       @relation(fields: [runnerId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "managed_runner_runner_fkey")
   defaultWorkspaceId String?                      @unique @map("default_workspace_id") @db.Uuid
@@ -2182,6 +2220,8 @@ model ManagedRunner {
   createdAt          DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  @@unique([ownerId, seat], map: "managed_runner_owner_id_seat_key")
+  @@unique([ownerId, assignedToId], map: "managed_runner_owner_id_assigned_to_id_key")
   @@unique([clusterKey, namespace, pvcName], map: "managed_runner_pvc_location_key")
   /// The defining side of the two owner-composite relations above, which Prisma requires unique.
   @@unique([runnerId, ownerId], map: "managed_runner_runner_id_owner_id_key")
@@ -12550,7 +12590,7 @@ enum ManagedSandboxExecState {
 model ManagedSandbox {
   id                    String                     @id @default(uuid(7)) @db.Uuid
   accountId             String                     @map("account_id") @db.Uuid
-  account               User                       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  account               Account                    @relation(fields: [accountId], references: [id], onDelete: Restrict)
   createdBySessionId    String?                    @map("created_by_session_id") @db.Uuid
   createdBySession      Session?                   @relation("ManagedSandboxCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
   /// Null: it runs for the owner's own terminal (S17).

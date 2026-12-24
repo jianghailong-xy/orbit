@@ -1767,6 +1767,8 @@ export interface SubagentAccount extends SubagentPoolMember {
 /** The parent's runner's word on one engine. An engine absent from `SubagentRoutingInput.engines` was not reported. */
 export interface SubagentEngineReport extends ModelRoutingEngineState {
   installed: boolean;
+  /** Signed out because no login of it there is the requester's (AccountRunner.noLoginFor). */
+  noneOfTheirs?: boolean;
 }
 
 export interface SubagentRoutingInput {
@@ -2630,7 +2632,9 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       const pin = report.pinnedSignedOut;
       return pin
         ? { reason: `This workspace is pinned to ${pin.account}, which is signed out on ${where}. ${pin.alternative} is signed in there; choose it for the workspace.` }
-        : { reason: `${engine} is signed out on ${where}` };
+        : { reason: report.noneOfTheirs
+          ? `whoever asked for this work is not signed in to ${engine} on ${where}`
+          : `${engine} is signed out on ${where}` };
     }
     if (quota && quota.utilization >= ENGINE_QUOTA_LIMIT) {
       return { reason: `The account is at ${quota.utilization}% of its ${quota.window} quota` };

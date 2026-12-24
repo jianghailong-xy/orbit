@@ -87,7 +87,7 @@ test('an invalid docker profile leaves the enabled feature unavailable, and noth
   assert.ok(logged.length > 0 && logged.every((line) => line.startsWith('managed runners are enabled but unavailable: ')));
 
   // What an owner is told: unavailable, never a Kubernetes runner instead.
-  const reads = { managedRunner: { findUnique: async () => null }, user: { findUnique: async () => ({ disabledAt: null }) } };
+  const reads = { managedRunner: { findFirst: async () => null }, user: { findUnique: async () => ({ disabledAt: null }) } };
   const service = new ManagedRunnerService(reads as unknown as PrismaService, { enabled: true, problem: null }, runtime);
   const status = await service.status(OWNER);
   assert.equal(status.reason?.code, 'MANAGED_RUNNER_UNAVAILABLE');

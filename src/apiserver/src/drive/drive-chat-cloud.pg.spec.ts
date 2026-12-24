@@ -304,7 +304,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
          VALUES ($1, 'earlier', 'p', $2, $2, $3, 'PERSON', 1, clock_timestamp(), clock_timestamp())`, [randomUUID(), c.id, c.runnerId]);
     }
     for (const [label, c] of [['asleep', sleeping], ['waiting for capacity', waiting], ['failed, retry scheduled', retrying]] as const) {
-      const before = await db.managedRunner.findUniqueOrThrow({ where: { ownerId: c.id } });
+      const before = await db.managedRunner.findFirstOrThrow({ where: { ownerId: c.id } });
       const read = await list(c);
       assert.equal(read.json.cloud.state, 'ASLEEP', `${label}: comes back by itself`);
       assert.equal(read.json.cloud.reason, undefined, label);
@@ -312,7 +312,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
       assert.equal(made.status, 201, `${label}: ${made.text}`);
       const row = await sessionRow(toUuid(made.json.sessionId));
       assert.deepEqual([row.turn_state, row.assigned_runner_id], ['QUEUED', c.runnerId], `${label}: its first message waits for the runner`);
-      const after = await db.managedRunner.findUniqueOrThrow({ where: { ownerId: c.id } });
+      const after = await db.managedRunner.findFirstOrThrow({ where: { ownerId: c.id } });
       assert.ok(after.demandRevision > before.demandRevision && after.lastDemandAt, `${label}: the create recorded demand, which wakes it`);
       assert.equal(after.desiredState, 'RUNNING', label);
       if (c === sleeping) asleepChat = toUuid(made.json.sessionId);
@@ -322,7 +322,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
   await t.test('4. S7e: on an older image the runner reads UPDATING and never claims the chat; declaring drive-chat-cwd/v1 it does', async () => {
     const c = asleep!;
     // It wakes on an image from before Drive chats worked in the drive.
-    await db.managedRunner.update({ where: { ownerId: c.id }, data: { managementState: 'READY' } });
+    await db.managedRunner.updateMany({ where: { ownerId: c.id }, data: { managementState: 'READY' } });
     await beat(c, []);
     assert.equal((await list(c)).json.cloud.state, 'UPDATING', 'up, reported, and without the capability');
     assert.equal((await claim(c, []))?.sessionId ?? null, null, 'an online runner without drive-chat-cwd/v1 never claims a Drive chat');

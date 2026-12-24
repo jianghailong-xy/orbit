@@ -1471,7 +1471,7 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 		} else {
 			// Permanent commit that stays on the branch and may merge to main — summarize the
 			// diff into a real message, never the raw session title/prompt.
-			msg = withOrbitSaved(generateCommitMessage(wt.Path, diffstatFallbackMessage(wt.Path, wt.Branch)), orbitSavedSessionEnd)
+			msg = withOrbitSaved(sessionCommitMessage(wt.Session, wt.Path, wt.Branch), orbitSavedSessionEnd)
 		}
 		// Use the user's git identity, never an invented one; --no-verify keeps hooks from blocking finalization.
 		if err := requireGitIdentity(wt.Path); err != nil {
@@ -3289,7 +3289,7 @@ func commitWorktree(req CommitCommand) commitOutcome {
 	if err := requireGitIdentity(wtPath); err != nil {
 		return identityCommitOutcome(asGitIdentityError(err))
 	}
-	msg := withOrbitSaved(generateCommitMessage(wtPath, diffstatFallbackMessage(wtPath, req.Branch)), orbitSavedCommitButton)
+	msg := withOrbitSaved(sessionCommitMessage(req.SessionID, wtPath, req.Branch), orbitSavedCommitButton)
 	if err := gitIndex("commit", "--no-verify", "-m", msg); err != nil {
 		if ie := asGitIdentityError(classifyGitIdentity(wtPath, err)); ie != nil {
 			return identityCommitOutcome(ie)
@@ -3648,6 +3648,17 @@ func (r *failedCommitRegistry) forget(reported []CommitErrorExpiry) {
 			delete(r.bySession, e.SessionID)
 		}
 	}
+}
+
+// sessionCommitMessage is the message of a commit Orbit makes of a session's work. A model writes it on the login of this
+// machine itself, so the diffstat does for a session whose requester may not use that
+// (ClaimedSession.NoMachineLogin), and for one this machine has no record of.
+func sessionCommitMessage(sessionID, wtPath, branch string) string {
+	fallback := diffstatFallbackMessage(wtPath, branch)
+	if meta := readSessionMeta(filepath.Join(runDir(sessionID), "meta.json")); meta == nil || meta.NoMachineLogin {
+		return fallback
+	}
+	return generateCommitMessage(wtPath, fallback)
 }
 
 // commitMsgModel is the Claude alias used to summarize a commit's diff — a fast, cheap tier is

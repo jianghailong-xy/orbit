@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { classifyFailure, FailureCause, toUuid, uuidToBase62 } from '@orbit/shared';
+import { classifyFailure, FailureCause, type RunnerEngineHealth, toUuid, uuidToBase62 } from '@orbit/shared';
 import { AgentViewers } from '../auth/agent-viewer';
 import { hiddenWork, viewerFrom, visibleSql, visibleWhere, type WorkViewer } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
@@ -10,6 +10,7 @@ import { countTaskWorkCarriers } from '../sessions/task-work-carrier';
 import { readProjectPanorama } from '../projects/project-panorama';
 import { runnerOs } from '../common/runner-platform';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
+import { isTeams } from '../runners/team-logins';
 import { engineSignIn, usedRunnerEngines } from '../common/runner-engines';
 import { multiMachineReads } from '../workspaces/workspace-machine';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -441,6 +442,7 @@ export class ReferenceExpansionService {
         // usedRunnerEngines' inputs: an engine is signed out only once every account Orbit uses is (engineSignIn).
         accountNames: true,
         defaultRemoved: true,
+        owner: { select: { kind: true } },
         // The names the owner sees: not the Drive-chat workspace's (visible-workspace.ts).
         ...(!pool && { workspaces: { where: VISIBLE_WORKSPACE, select: { name: true }, orderBy: { name: 'asc' as const } } }),
       },
@@ -458,8 +460,10 @@ export class ReferenceExpansionService {
       select: { name: true }, orderBy: { name: 'asc' },
     }) : r.workspaces;
     const names = workspaces.map(w => w.name);
+    // On a team's runner a sign-in is one member's: runner_list says it for the one its session works for.
+    const signedOut = (e: RunnerEngineHealth) => !isTeams(r) && engineSignIn(e) === 'no';
     const engines = (usedRunnerEngines(r) ?? [])
-      .map((e) => `${e.engine}${e.version ? ` ${e.version}` : ''}${engineSignIn(e) === 'no' ? ' (signed out)' : ''}`)
+      .map((e) => `${e.engine}${e.version ? ` ${e.version}` : ''}${signedOut(e) ? ' (signed out)' : ''}`)
       .join(', ');
     return [
       `<referenced-machine id="${uuidToBase62(r.id)}">`,

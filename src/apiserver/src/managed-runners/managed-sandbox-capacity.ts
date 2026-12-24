@@ -108,15 +108,18 @@ export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
 /** A create or a wake while the account's owner has sandboxes turned off in Settings (§3). */
 export const SANDBOXES_TURNED_OFF = 'SANDBOXES_TURNED_OFF';
 
+/** Where the account's own switch is: a person keeps it in their settings, a team in its own (owner-requests/settings-apply.ts). */
+export const SANDBOX_SWITCH = { preferences: true, user: { select: { preferences: true } } } as const satisfies Prisma.AccountSelect;
+
 /** The account's own switch: on unless its owner turned it off (`sandboxesEnabled: false`), as the other switches read. */
-export function accountSandboxesEnabled(account: { preferences: unknown } | null): boolean {
-  const prefs = (account?.preferences ?? {}) as { sandboxesEnabled?: unknown };
+export function accountSandboxesEnabled(account: Prisma.AccountGetPayload<{ select: typeof SANDBOX_SWITCH }> | null): boolean {
+  const prefs = ((account?.user ?? account)?.preferences ?? {}) as { sandboxesEnabled?: unknown };
   return prefs.sandboxesEnabled !== false;
 }
 
 /** Refuses a create or a wake while the account's switch is off, with the Settings row its owner turns it on at. */
 async function refuseWhileTurnedOff(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
-  const account = await tx.user.findUnique({ where: { id: accountId }, select: { preferences: true } });
+  const account = await tx.account.findUnique({ where: { id: accountId }, select: SANDBOX_SWITCH });
   if (accountSandboxesEnabled(account)) return;
   const row = PERSONAL_SETTINGS.sandboxesEnabled;
   throw new ForbiddenException({

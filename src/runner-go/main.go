@@ -1284,6 +1284,9 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 			return nil, fmt.Errorf("this OpenCode session has not been initialized yet")
 		}
 		cmd = engineCommand(providerOpenCode, "--session", meta.RuntimeSessionID)
+		if meta.NoMachineSetup {
+			cmd.Env = envWithValue(os.Environ(), "XDG_DATA_HOME", openCodeOrbitDataHome())
+		}
 	case providerAntigravity:
 		if meta.RuntimeSessionID == "" {
 			return nil, fmt.Errorf("this Antigravity session has no conversation yet")

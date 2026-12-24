@@ -3,6 +3,7 @@ import { GIT_IDENTITY_KIND, SETTING_ROWS } from '@orbit/shared';
 import { assertDecides, decidersFor, type assertAdmin, type DecidedBy } from '../auth/work-decisions';
 import { seenAmong } from '../auth/work-places';
 import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { ANOTHERS_BROWSER, machinesPeople } from '../managed-runners/team-machines';
 import { answerersOf } from '../push/work-recipient';
 import { ASKED_SCHEDULE_CARD, scheduleCardDeciders } from '../schedules/schedule-card-deciders';
 import { ASKED_CARD, cardDeciders } from '../sessions/card-deciders';
@@ -12,22 +13,20 @@ import { recordForTeam } from '../accounts/team-audit';
 
 /**
  * Who answers an owner request in a team (docs/team-design.md §5). One about what the whole team shares is its admins',
- * one about a member's own settings is that member's, and every other one is the member's that what it asks about answers
- * to. The guide's own cards are decided at their Ask (help/help-ask-actions.ts).
+ * one about a member's own settings or the browser of their Cloud Machine is that member's, and every other one is the
+ * member's that what it asks about answers to. The guide's own cards are decided at their Ask (help/help-ask-actions.ts).
  */
 
 /** A request, as far as who answers it goes. */
 export const ASKED_REQUEST = {
   id: true, kind: true, projectId: true, scheduleId: true, conditionId: true, approvalId: true,
-  scheduleChangeRequestId: true, askedBySessionId: true, payload: true,
+  scheduleChangeRequestId: true, askedBySessionId: true, payload: true, browserRunnerId: true,
 } as const satisfies Prisma.OwnerRequestSelect;
 
 export type AskedRequest = Prisma.OwnerRequestGetPayload<{ select: typeof ASKED_REQUEST }>;
 
-/** A key for a runner, a runner's own setting or git identity, the account's Settings, and a sign-in in its browser. */
-export const RESOURCE_REQUESTS: ReadonlySet<string> = new Set([
-  'SECRET', 'CHANGE', GIT_IDENTITY_KIND, SETTINGS_CHANGE, BROWSER_SIGN_IN_KIND,
-]);
+/** A key for a runner, a runner's own setting or git identity, and the account's Settings. */
+export const RESOURCE_REQUESTS: ReadonlySet<string> = new Set(['SECRET', 'CHANGE', GIT_IDENTITY_KIND, SETTINGS_CHANGE]);
 
 /** The member whose own settings a request would change; undefined for every other request. */
 function whoseSettings({ kind, payload }: AskedRequest): DecidedBy | undefined {
@@ -41,13 +40,14 @@ type Db = Parameters<typeof cardDeciders>[0] & Pick<Prisma.TransactionClient, 'a
 /** Who answers each of these requests, all of them in one team. */
 export async function requestDeciders(db: Db, ownerId: string, requests: readonly AskedRequest[]): Promise<Map<string, DecidedBy>> {
   const ids = (key: 'conditionId' | 'approvalId' | 'scheduleChangeRequestId') => requests.flatMap((request) => request[key] ?? []);
-  const [conditions, cards, people] = await Promise.all([
+  const [conditions, cards, people, browsers] = await Promise.all([
     ids('conditionId').length === 0 ? [] : db.condition.findMany({
       where: { ownerId, id: { in: ids('conditionId') } }, select: { id: true, taskId: true, scheduleId: true },
     }),
     // A card a schedule's run stopped at has an item of its own, which is answered on the card.
     decidersOf(db, ownerId, [...ids('approvalId'), ...ids('scheduleChangeRequestId')]),
     answerersOf(db, ownerId, requests.map(({ askedBySessionId }) => ({ sessionId: askedBySessionId }))),
+    machinesPeople(db, requests.flatMap(({ browserRunnerId }) => browserRunnerId ?? [])),
   ]);
   // An item about a condition is about what the condition starts.
   const starts = new Map(conditions.map(({ id, ...work }) => [id, work]));
@@ -56,6 +56,7 @@ export async function requestDeciders(db: Db, ownerId: string, requests: readonl
   })));
   return new Map(requests.map((request, i) => [
     request.id, whoseSettings(request) ?? (RESOURCE_REQUESTS.has(request.kind) ? 'ADMINS'
+      : request.kind === BROWSER_SIGN_IN_KIND ? { personId: browsers.get(request.browserRunnerId ?? '') }
       : cards.get(request.approvalId ?? request.scheduleChangeRequestId ?? '') ?? { personId: about[i] ?? people[i] }),
   ]));
 }
@@ -107,7 +108,8 @@ export async function assertAnswersRequest(
   await assertDecides(
     db, ownerId, actorId, (await requestDeciders(db, ownerId, [request])).get(request.id)!,
     'This is about what the whole team shares, so an admin answers it.',
-    whoseSettings(request) ? "These are another member's own settings, so only they answer." : undefined,
+    whoseSettings(request) ? "These are another member's own settings, so only they answer."
+      : request.kind === BROWSER_SIGN_IN_KIND ? ANOTHERS_BROWSER : undefined,
   );
 }
 
@@ -115,11 +117,8 @@ export async function assertAnswersRequest(
 export async function recordSharedAnswer(
   tx: Prisma.TransactionClient, ownerId: string, id: string, actorId: string, { kind, payload }: { kind: string; payload: unknown },
 ): Promise<void> {
-  if (kind === SETTINGS_CHANGE) {
-    const { scope, changes } = payload as SettingsChangePayload;
-    if (scope !== 'account') return;
-    await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: kind, cardId: id, keys: changes.map((change) => SETTING_ROWS[change.key].title) });
-  } else if (kind === BROWSER_SIGN_IN_KIND) {
-    await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: kind, cardId: id });
-  }
+  if (kind !== SETTINGS_CHANGE) return;
+  const { scope, changes } = payload as SettingsChangePayload;
+  if (scope !== 'account') return;
+  await recordForTeam(tx, ownerId, actorId, 'team.card_allowed', { card: kind, cardId: id, keys: changes.map((change) => SETTING_ROWS[change.key].title) });
 }

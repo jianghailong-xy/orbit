@@ -1824,7 +1824,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 			return stFailed, true, false
 		}
 	}
-	kimiHome, err := prepareKimiHomeOverlay(scratchDir, realHome)
+	kimiHome, err := prepareKimiHomeOverlay(scratchDir, realHome, kimiHomeWithout(job)...)
 	if err != nil {
 		emit(evError, map[string]interface{}{"message": "failed to prepare the private Kimi home: " + err.Error()})
 		return stFailed, true, false

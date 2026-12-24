@@ -12,6 +12,7 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import type { RoutingHealthEntry } from '../tasks/model-routing';
 import { ACCOUNT_CHOICE } from './account';
 import { runAccount } from './plan-usage-accounts';
+import { loginsFor, RUNNER_LOGINS, type LoginWork } from './runner-logins';
 import { sessionEngine } from './session-engine';
 import {
   type AccountHealthEffect,
@@ -327,6 +328,8 @@ export class AccountHealthService {
    */
   async afterSubagentAttempt(args: {
     ownerId: string;
+    /** Of the parent session. */
+    requestedById: string | null;
     runId: string;
     runnerId: string | null;
     workspaceId: string | null;
@@ -346,7 +349,7 @@ export class AccountHealthService {
         const pool = await this.prisma.providerPool.findFirst({ where: { slug: attempt.provider, ownerId: args.ownerId }, select: { id: true } });
         subject = pool ? { type: 'pool-login', poolId: pool.id, accountId: attempt.poolMember.accountId } : null;
       } else {
-        subject = await routeSubject(this.prisma, args.ownerId, {
+        subject = await routeSubject(this.prisma, args, {
           runnerId: args.runnerId, workspaceId: args.workspaceId, engine: attempt.engine, provider: attempt.provider,
           builtin: isEngine(attempt.provider),
         }, attempt.account ? { [ACCOUNT_CHOICE.claude]: attempt.account } : null, now);
@@ -551,7 +554,7 @@ export function failureScopeOf(kind: string | null, scope: string | null | undef
 }
 
 const HEALTH_SESSION_SELECT = {
-  id: true, ownerId: true, error: true, failureKind: true, failureScope: true, failureSaid: true, admissionFailure: true,
+  id: true, ownerId: true, requestedById: true, error: true, failureKind: true, failureScope: true, failureSaid: true, admissionFailure: true,
   engine: true, provider: true, providerBuiltin: true, model: true, assignedRunnerId: true, workspaceId: true,
   poolMemberProviderId: true, poolCodexAccountId: true, poolKeyId: true,
   codexAccount: true, claudeAccount: true, kimiAccount: true, antigravityAccount: true, cursorAccount: true,
@@ -590,7 +593,7 @@ export async function sessionHealthSubject(
   if (session.poolKeyId) return null;
   const engine = await sessionEngine(db as Prisma.TransactionClient, session);
   if (!engine) return null;
-  const subject = await routeSubject(db, session.ownerId, {
+  const subject = await routeSubject(db, session, {
     runnerId: session.assignedRunnerId, workspaceId: session.workspaceId, engine, provider: session.provider,
     builtin: session.providerBuiltin ?? isEngine(session.provider),
   }, session, now);
@@ -607,18 +610,19 @@ export async function sessionHealthSubject(
 /**
  * The account a run on `provider` × `engine` spends when it is no pool's (§6.1): a key by its provider row, an
  * engine's own sign-in by its runner, engine and the account runAccount resolves, as dispatch ran it (`chosen`: the
- * session's own account picks, which the workspace's fill in). Null for what health keeps no record of.
+ * session's own account picks, which the workspace's fill in; `work`: whose run it was). Null for what health keeps no
+ * record of.
  */
 async function routeSubject(
   db: HealthDb,
-  ownerId: string,
+  work: LoginWork,
   run: { runnerId: string | null; workspaceId: string | null; engine: string; provider: string; builtin: boolean },
   chosen: Partial<Record<(typeof ACCOUNT_CHOICE)[keyof typeof ACCOUNT_CHOICE], string | null>> | null,
   now: Date,
 ): Promise<AccountHealthSubject | null> {
   if (!run.builtin) {
     const row = await db.modelProvider.findFirst({
-      where: { slug: run.provider, OR: [{ ownerId }, { ownerId: null }] },
+      where: { slug: run.provider, OR: [{ ownerId: work.ownerId }, { ownerId: null }] },
       orderBy: { ownerId: { sort: 'asc', nulls: 'last' } },
       select: { id: true },
     });
@@ -628,7 +632,7 @@ async function routeSubject(
   if (!engineKeepsAccounts(engine) || !run.runnerId) return null;
   const runner = await db.runner.findUnique({
     where: { id: run.runnerId },
-    select: { id: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true },
+    select: { id: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, ...RUNNER_LOGINS },
   });
   if (!runner) return null;
   const workspace = run.workspaceId
@@ -639,7 +643,7 @@ async function routeSubject(
     : null;
   const choice = ACCOUNT_CHOICE[engine];
   const choices = { ...(workspace ?? {}), [choice]: chosen?.[choice] ?? workspace?.[choice] ?? null };
-  const account = runnerSubjectAccount(runAccount(engine, workspace?.env, choices, runner, now));
+  const account = runnerSubjectAccount(runAccount(engine, workspace?.env, choices, loginsFor(runner, work), now));
   return account === null ? null : { type: 'runner', runnerId: runner.id, engine, account };
 }
 

@@ -9,7 +9,8 @@
  * request acts in, as that person sees it. A team of O, who asks, A, an ADMIN, and N, a MEMBER, with one machine; O and
  * A each have a private session there that stopped on a failure:
  *
- *   1. what the answer is made from, and a card it proposes, name O's private work and not A's;
+ *   1. what the answer is made from, and a card it proposes, name O's private work and not A's, nor A's sign-in on the
+ *      team's machine;
  *   2. A and N are answered 404 at every door of O's Ask, its checks and its cards, and nothing is written;
  *   3. O collects from the team's machine and sends it, and a collection a member left unanswered stands in nobody's way;
  *   4. a card about the team's session is approved in the team only, and one about O's settings in O's own account only;
@@ -33,6 +34,7 @@ import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fix
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { startDeepSeekStub, type DeepSeekStubCall } from '../test-support/deepseek-stub';
+import { signedIn, signedInReport, slotOf } from '../test-support/runner-logins';
 import '../test-support/daemon-routes-over-http';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -158,6 +160,20 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
     assert.deepEqual([other.card, other.conversation.actions], [undefined, []], "a private session of A's makes no card");
     const row = await db.ownerRequest.findUniqueOrThrow({ where: { id: toUuid(asked.card!.actionId) } });
     assert.deepEqual([row.ownerId, row.askedByHelpAskId], [ownO.userId, asked.id], "kept under O, as the Ask is");
+
+    // A signs in to Codex on the team's machine: that they are, and what is left of their plan, is told to A alone (§6.2).
+    const resetsAt = '2099-08-03T04:05:06.000Z';
+    await signedIn(db, runnerId, teamId, 'codex', [a.userId]);
+    await db.runner.update({ where: { id: runnerId }, data: {
+      engines: [signedInReport('codex', [a.userId])] as never,
+      planUsage: { codex: { provider: 'codex', accounts: { [slotOf(a.userId)]: { provider: 'codex', primary: { utilization: 61, resetsAt } } } } },
+    } });
+    const told = async (who: CensusAccount) => {
+      await db.helpAskConversation.delete({ where: { id: (await ask(who)).id } });
+      const read = promptOf(deepSeek.calls.at(-1)!);
+      return [/"signedIn":\s*"yes"/.test(read), read.includes(resetsAt)];
+    };
+    assert.deepEqual([await told(a), await told(o)], [[true, true], [false, false]]);
   });
 
   let checkId = '';

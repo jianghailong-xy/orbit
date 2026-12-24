@@ -1046,6 +1046,9 @@ func probeAuthNow(engine string, env []string) authState {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if kind, ok := accountSlotKindFor(engine); ok && env != nil && kind.standIns != nil {
+		env = kind.loginEnv(envValue(env, kind.varName))
+	}
 	return probeAuthIn(ctx, engine, path, env)
 }
 

@@ -109,7 +109,7 @@ before(async () => {
   // sessions and projects the owner names in their own words (tasks/reference-expansion.ts), false on every case here.
   // `sent_by_id` is the member who sent the turn, `requested_by_id` and `responsible_id` the session's people (migration
   // 2360): a message joins a starting turn only when it is of the one that turn answers (sessions/join-starting-turn.ts).
-  // NULL on every case here.
+  // The requester is the owner, as the database has it on a personal account's row, and the rest NULL on every case here.
   // The runner's `owner_id` is compared with the session's: a runner takes its own account's work, and a team's only once
   // it is added there (`added_runner`, runners/added-runner.ts). One account on every case here but the last, so no row in it.
   // `turn_state` is where the session's turn stands for the runner (migration 1611): the lock and the inbox predicate
@@ -240,8 +240,8 @@ beforeEach(async () => {
 async function session(provider: string) {
   await client.query(`DELETE FROM "session"`);
   await client.query(
-    `INSERT INTO "session"(id, owner_id, assigned_runner_id, provider, turn_state)
-     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, (CASE ($5)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END))`,
+    `INSERT INTO "session"(id, owner_id, requested_by_id, assigned_runner_id, provider, turn_state)
+     VALUES ($1::uuid, $2::uuid, $2::uuid, $3::uuid, $4, (CASE ($5)::text WHEN 'PENDING' THEN 'QUEUED' WHEN 'RUNNING' THEN 'IN_FLIGHT' WHEN 'INTERRUPTED' THEN 'ABANDONED' END))`,
     [SESSION_ID, OWNER_ID, RUNNER_ID, provider, RunStatus.RUNNING],
   );
 }
@@ -273,7 +273,8 @@ function pgTx() {
     // Everything past the predicate is stubbed: this file is about which row is chosen.
     runEvent: { findFirst: async () => null },
     attachment: { findMany: async () => [] },
-    session: { findUnique: async () => null, update: async () => ({}) },
+    // No machine to read for the login the next message would run on: nothing on these cases waits for one.
+    session: { findUnique: async () => null, findUniqueOrThrow: async () => ({ assignedRunner: null }), update: async () => ({}) },
     conversationTurn: {
       findMany: async () => [],
       updateMany: async () => ({ count: 1 }),

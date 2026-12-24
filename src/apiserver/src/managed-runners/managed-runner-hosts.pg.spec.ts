@@ -116,7 +116,7 @@ test('several Docker channel hosts: one manager per host, separate pools, placem
     return p;
   }
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
   async function owner(label: string): Promise<string> {
     return (await db.user.create({ data: { email: `${label}-${randomUUID()}@example.invalid`, name: label } })).id;
   }

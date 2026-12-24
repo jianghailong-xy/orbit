@@ -21,7 +21,7 @@ import {
   managedRunnerNotEligibleReason,
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
-import { accountSandboxesEnabled, inSandboxAccount, SANDBOXES_TURNED_OFF } from './managed-sandbox-capacity';
+import { accountSandboxesEnabled, inSandboxAccount, SANDBOX_SWITCH, SANDBOXES_TURNED_OFF } from './managed-sandbox-capacity';
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
@@ -449,7 +449,7 @@ export class SandboxControl {
       const reason = managedRunnerNotEligibleReason();
       return { code: reason.code, message: reason.message };
     }
-    const account = await this.prisma.user.findUnique({ where: { id: accountId }, select: { preferences: true } });
+    const account = await this.prisma.account.findUnique({ where: { id: accountId }, select: SANDBOX_SWITCH });
     if (!accountSandboxesEnabled(account)) {
       return { code: SANDBOXES_TURNED_OFF, message: 'The owner turned sandboxes off in Settings.' };
     }

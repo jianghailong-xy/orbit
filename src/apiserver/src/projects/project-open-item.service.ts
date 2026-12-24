@@ -604,13 +604,14 @@ export interface SignInHoldReader {
 }
 
 /**
- * The project's sign-in holds as its Needs you rows: one per runner and engine, its tasks in the order
- * the sweep offers them, "N tasks wait for a sign-in" over "Claude Code is signed out on mac".
+ * The project's sign-in holds as its Needs you rows: one per runner and engine (in a team, and member), its tasks in the
+ * order the sweep offers them, "N tasks wait for a sign-in" over "Claude Code is signed out on mac".
  */
 export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): ProjectSignInWait[] {
   const byPair = new Map<string, ProjectSignInWait>();
   for (const [taskId, hold] of holds) {
-    const key = `${hold.runnerId}\u0000${hold.engine}`;
+    const detailLine = hold.reason ?? `${hold.engineLabel} is signed out on ${hold.runnerName}`;
+    const key = [hold.runnerId, hold.engine, detailLine].join('\u0000');
     let wait = byPair.get(key);
     if (!wait) {
       wait = {
@@ -620,7 +621,7 @@ export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): 
         runnerName: hold.runnerName,
         taskIds: [],
         title: '',
-        detailLine: `${hold.engineLabel} is signed out on ${hold.runnerName}`,
+        detailLine,
       };
       byPair.set(key, wait);
     }

@@ -4,6 +4,7 @@ import { Runner } from '@prisma/client';
 import { LOGIN_BROWSER_OUTCOMES, toUuid, type LoginBrowserOutcome, type RunnerBrowserClearLoginsResponse, type RunnerBrowserOpenRequest, type RunnerBrowserOpenResponse, type RunnerBrowserStatus } from '@orbit/shared';
 
 import { ManagedRunnerBrowserEnabledGuard, ManagedRunnerBrowserService } from '../managed-runners/browser-state';
+import { signInsOf, theirMachine, WHOSE_MACHINE } from '../managed-runners/team-machines';
 import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -48,7 +49,8 @@ export class CloudBrowserSignInResultDto {
  *   - Behind the browser switch: off, 404 before anything else, as for a path the apiserver does not have.
  *   - The asking session is X-Orbit-Session-Id, and must be one of the runner's owner that this runner hosts: another
  *     account's session is refused 403 (P4 = A). What is read is the runner owner's own managed runner, found by the
- *     account, so no request can name another account's.
+ *     account, so no request can name another account's. In a team it is that of the member who asked for the session
+ *     (managed-runners/team-machines.ts), so none can name another member's either.
  *   - Reads through ManagedRunnerBrowserService, the service behind GET /runners/:id/browser.
  *
  * browser_clear_logins and `orbit browser clear-logins` (②), for any session of the account, only after the owner's yes:
@@ -69,10 +71,10 @@ export class CloudBrowserSignInResultDto {
  *   POST /runner/browser/sign-in-result   the Orbit Cloud runner's answer on another runner's sign-in it was handed
  *                         (cloudBrowserSignIns, docs/runner-browser-engine-sign-in-design.md §9), by its own credential
  *                         and no session's: only the account's managed runner (403 otherwise), only about another runner
- *                         of its owner (404 otherwise), only on the attempt still waiting with the browser asked for
- *                         (`applied: false` otherwise). A code taken from the callback goes to that runner as the owner's
- *                         paste does (RunnersService.submitLoginCode): Claude Code's on the row, Antigravity's held in
- *                         memory (login-code-relay.ts). Never logged.
+ *                         of its owner (404 otherwise; in a team, only one its own member is signing in to), only on the
+ *                         attempt still waiting with the browser asked for (`applied: false` otherwise). A code taken from
+ *                         the callback goes to that runner as the owner's paste does (RunnersService.submitLoginCode):
+ *                         Claude Code's on the row, Antigravity's held in memory (login-code-relay.ts). Never logged.
  */
 @UseGuards(ManagedRunnerBrowserEnabledGuard, RunnerAuthGuard)
 @Controller('runner/browser')
@@ -88,7 +90,7 @@ export class RunnerBrowserController {
   @Post('sign-in-result')
   @HttpCode(200)
   async signInResult(@CurrentRunner() runner: Runner, @Body() dto: CloudBrowserSignInResultDto): Promise<{ ok: true; applied: boolean }> {
-    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId: runner.id, ownerId: runner.ownerId }, select: { runnerId: true } });
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId: runner.id, ownerId: runner.ownerId }, select: WHOSE_MACHINE });
     if (!managed) throw new ForbiddenException('Only the account\'s Orbit Cloud runner signs another runner in from its browser');
     let id: string;
     try {
@@ -99,7 +101,7 @@ export class RunnerBrowserController {
     const target = id === runner.id
       ? null
       : await this.prisma.runner.findFirst({
-        where: { id, ownerId: runner.ownerId },
+        where: { id, ownerId: runner.ownerId, ...signInsOf(managed) },
         select: { id: true, loginStatus: true, loginEngine: true, loginAt: true, loginBrowser: true },
       });
     if (!target) throw new NotFoundException('No other runner of this account has this id');
@@ -126,8 +128,8 @@ export class RunnerBrowserController {
     @CurrentRunner() runner: Runner,
     @Headers('x-orbit-session-id') sessionHeader: string | undefined,
   ): Promise<RunnerBrowserStatus> {
-    await this.callingSession(runner, sessionHeader);
-    return this.browser.accountStatus(runner.ownerId);
+    const { requestedById } = await this.callingSession(runner, sessionHeader);
+    return this.browser.accountStatus(runner.ownerId, requestedById);
   }
 
   @Post('clear')
@@ -137,10 +139,10 @@ export class RunnerBrowserController {
     @Headers('x-orbit-session-id') sessionHeader: string | undefined,
     @Body(PublicIdPipe.forFields('approvalId')) body: { approvalId?: string } | undefined,
   ): Promise<RunnerBrowserClearLoginsResponse> {
-    const session = await this.callingSessionRow(runner, sessionHeader);
-    const target = await accountBrowserRunner(this.prisma, runner.ownerId);
+    const session = await this.callingSession(runner, sessionHeader);
+    const target = await accountBrowserRunner(this.prisma, runner.ownerId, session.requestedById);
     let approvalId = '';
-    const { requestedAt } = await this.browser.clear(runner.ownerId, target.id, async () => {
+    const { requestedAt } = await this.browser.clear(runner.ownerId, session.requestedById, target.id, async () => {
       // Agent-First Landing §6.4: BROWSER_VISUAL LANDING_VERIFIER sessions clear host browser
       // logins to isolate untrusted candidate dev servers without blocking on an owner card.
       if (session.openedBy === 'LANDING_VERIFIER') {
@@ -159,8 +161,8 @@ export class RunnerBrowserController {
     @Headers('x-orbit-session-id') sessionHeader: string | undefined,
     @Body() body: RunnerBrowserOpenRequest | undefined,
   ): Promise<RunnerBrowserOpenResponse> {
-    const sessionId = await this.callingSession(runner, sessionHeader);
-    return this.browser.open(runner.ownerId, sessionId, body?.url);
+    const session = await this.callingSession(runner, sessionHeader);
+    return this.browser.open(runner.ownerId, session.requestedById, session.id, body?.url);
   }
 
   @Post('sign-in-requests')
@@ -169,9 +171,9 @@ export class RunnerBrowserController {
     @Headers('x-orbit-session-id') sessionHeader: string | undefined,
     @Body() dto: BrowserSignInRequestDto,
   ) {
-    const sessionId = await this.callingSession(runner, sessionHeader);
+    const session = await this.callingSession(runner, sessionHeader);
     const managed = await this.prisma.managedRunner.findFirst({
-      where: { runnerId: runner.id, ownerId: runner.ownerId },
+      where: { runnerId: runner.id, ...theirMachine(runner.ownerId, session.requestedById) },
       select: { runnerId: true },
     });
     if (!managed) {
@@ -181,17 +183,13 @@ export class RunnerBrowserController {
           + 'that runner\'s browser, which this runner\'s agents cannot use',
       });
     }
-    return this.requests.fileBrowserSignIn(runner.ownerId, sessionId, managed.runnerId, dto);
+    return this.requests.fileBrowserSignIn(runner.ownerId, session.id, managed.runnerId, dto);
   }
 
-  private async callingSession(runner: Pick<Runner, 'id' | 'ownerId'>, header: string | undefined): Promise<string> {
-    return (await this.callingSessionRow(runner, header)).id;
-  }
-
-  private async callingSessionRow(
+  private async callingSession(
     runner: Pick<Runner, 'id' | 'ownerId'>,
     header: string | undefined,
-  ): Promise<{ id: string; openedBy: string }> {
+  ): Promise<{ id: string; openedBy: string; requestedById: string | null }> {
     const named = header?.trim();
     if (!named) {
       throw new BadRequestException('missing session context: the browser tools are a session\'s, so this door needs X-Orbit-Session-Id');
@@ -204,7 +202,7 @@ export class RunnerBrowserController {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: runner.ownerId, assignedRunnerId: runner.id, deletedAt: null },
-      select: { id: true, openedBy: true },
+      select: { id: true, openedBy: true, requestedById: true },
     });
     if (!session) throw new ForbiddenException('X-Orbit-Session-Id names no session this runner hosts');
     return session;

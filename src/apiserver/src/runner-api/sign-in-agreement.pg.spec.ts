@@ -103,7 +103,9 @@ test('every reader of an engine sign-in agrees on a runner with several accounts
   const sessions = new SessionsService(prisma, { notifySessionQueued: () => undefined } as unknown as QueueService, publishes);
   const tasks = new TasksService(prisma, sessions, publishes);
   const signedOutGate = (tasks as unknown as {
-    signedOutGate(rows: Array<{ id: string; assignee: { provider: string; login: boolean; runnerId: string; workspaceId: string } }>):
+    signedOutGate(rows: Array<{
+      id: string; ownerId: string; personId: string; assignee: { provider: string; login: boolean; runnerId: string; workspaceId: string };
+    }>):
       Promise<Map<string, unknown>>;
   }).signedOutGate.bind(tasks);
 
@@ -152,20 +154,20 @@ test('every reader of an engine sign-in agrees on a runner with several accounts
   /** Each consumer's answer to "can a run start on the engine's own sign-in here?". */
   async function answers(f: Fixture): Promise<Record<Consumer, boolean>> {
     const { ownerId, runnerId, workspaceId } = await seed(f);
-    const view = await workspaceProviderView(db, { ownerId, workspace: workspaceId });
+    const view = await workspaceProviderView(db, { ownerId, requestedById: ownerId, workspace: workspaceId });
     const pair = view.pairs.find((p) => p.provider === f.engine && p.engine === f.engine);
     assert.ok(pair, `${f.engine} is listed`);
     // planRemoteSubagent's input for the workspace, and its check of a named candidate.
     const input = await subagentRouteInput(db, {
-      ownerId, responsibleId: null, workspaceId, runnerId,
+      ownerId, requestedById: ownerId, responsibleId: null, workspaceId, runnerId,
       dto: { toolUseId: 'toolu_01Agreement', type: 'general', definitionSource: 'builtin' },
       parent: { engine: f.engine, provider: f.engine, model: '', effort: null },
       runnerLabel: `agreement-${n}'s runner`, strictNamedModel: true,
     });
     const delegateRefusal = subagentCandidateRefusal(input, f.engine, f.engine);
-    const held = await signedOutGate([{ id: 'probe', assignee: { provider: f.engine, login: true, runnerId, workspaceId } }]);
+    const held = await signedOutGate([{ id: 'probe', ownerId, personId: ownerId, assignee: { provider: f.engine, login: true, runnerId, workspaceId } }]);
     const fixRunner = await db.runner.findFirstOrThrow({ where: { id: runnerId }, select: AGENT_FIX_RUNNER_SELECT });
-    const fix = (await agentFixesOf(db, ownerId, [fixRunner])).get(runnerId);
+    const fix = (await agentFixesOf(db, ownerId, ownerId, [fixRunner])).get(runnerId);
     let created = true;
     try {
       await sessions.create(ownerId, { workspaceId, prompt: 'Explain this repository', provider: f.engine } as never);

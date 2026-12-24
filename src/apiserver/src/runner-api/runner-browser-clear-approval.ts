@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { toUuid } from '@orbit/shared';
 
 import type { ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { theirMachine } from '../managed-runners/team-machines';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -11,7 +12,8 @@ import type { PrismaService } from '../prisma/prisma.service';
  *
  *   - WHAT IT SAYS IS THE SERVER'S. The asker sends nothing; the card is filed with the account's Orbit Cloud runner
  *     and this copy, read here ({@link browserClearCardInput}). With the browser switch off, or an account without an
- *     Orbit Cloud runner, no card is filed: a yes to it could not be acted on.
+ *     Orbit Cloud runner, no card is filed: a yes to it could not be acted on. In a team the runner is that of the member
+ *     who asked for the session, and they answer the card (sessions/card-deciders.ts).
  *   - THE CLEAR NEEDS IT. POST /runner/browser/clear goes through only against this card, filed by the asking session,
  *     ALLOWED by a person (a standing rule's allow has no decider and is never given: standingGrantCovers), and not
  *     used before ({@link claimBrowserClearApproval}). A declined card (DENIED) or an expired one (ABANDONED: the call
@@ -35,15 +37,17 @@ export const BROWSER_CLEAR_APPROVAL_REQUIRED = 'BROWSER_CLEAR_APPROVAL_REQUIRED'
 /** The key the clear writes into the card's input when it spends the card. */
 const SPENT_KEY = 'clearRequestedAt';
 
-type Db = Pick<PrismaService, 'managedRunner' | 'runner' | '$queryRaw'>;
+type Db = Pick<PrismaService, 'managedRunner' | 'runner' | 'session' | '$queryRaw'>;
 
-/** The account's Orbit Cloud runner, or 404 when it has none. */
-export async function accountBrowserRunner(prisma: Db, ownerId: string): Promise<{ id: string; name: string; displayName: string | null }> {
-  const managed = await prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } });
+/** The Orbit Cloud runner this person has in the account, or 404 when they have none. */
+export async function accountBrowserRunner(
+  prisma: Db, ownerId: string, personId: string | null | undefined,
+): Promise<{ id: string; name: string; displayName: string | null }> {
+  const managed = await prisma.managedRunner.findFirst({ where: theirMachine(ownerId, personId), select: { runnerId: true } });
   const runner = managed
     ? await prisma.runner.findFirst({ where: { id: managed.runnerId, ownerId }, select: { id: true, name: true, displayName: true } })
     : null;
-  if (!runner) throw new NotFoundException('This account has no Orbit Cloud runner, so there is no browser and no saved logins to clear');
+  if (!runner) throw new NotFoundException('Whoever asks has no Orbit Cloud runner in this account, so there is no browser and no saved logins to clear');
   return runner;
 }
 
@@ -54,12 +58,13 @@ export async function accountBrowserRunner(prisma: Db, ownerId: string): Promise
 export async function browserClearCardInput(
   prisma: Db,
   gate: Pick<ManagedRunnerBrowserGate, 'enabled'> | undefined,
-  ownerId: string,
+  { ownerId, sessionId }: { ownerId: string; sessionId: string },
   toolName: string,
 ): Promise<{ description: string; runnerId: string; runnerName: string } | null> {
   if (toolName !== BROWSER_CLEAR_APPROVAL_TOOL_NAME) return null;
   if (!gate?.enabled) throw new NotFoundException('The Orbit Cloud browser is switched off on this Orbit server');
-  const runner = await accountBrowserRunner(prisma, ownerId);
+  const session = await prisma.session.findFirst({ where: { id: sessionId, ownerId }, select: { requestedById: true } });
+  const runner = await accountBrowserRunner(prisma, ownerId, session?.requestedById);
   return { description: BROWSER_CLEAR_CARD_TEXT, runnerId: runner.id, runnerName: runner.displayName || runner.name };
 }
 

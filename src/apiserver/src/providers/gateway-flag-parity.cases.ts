@@ -48,6 +48,7 @@ const RUNNER = {
   defaultRemoved: null,
   accountPauses: null,
   planUsage: null,
+  noLoginFor: null,
 };
 
 /** Fake keys, named for what they are; none is a real credential. */

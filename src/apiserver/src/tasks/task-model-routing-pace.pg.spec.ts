@@ -95,7 +95,7 @@ test('quota timing reaches routeTaskRun through the real input builder, and the 
             status: 'OPEN', completionCriterion: 'EVIDENCE_JUDGMENT', modelHint: 'M', model,
           } as never,
         });
-        return { id, responsibleId: null, modelHint: 'M', completionCriterion: 'EVIDENCE_JUDGMENT', model };
+        return { id, requestedById: ownerId, responsibleId: null, modelHint: 'M', completionCriterion: 'EVIDENCE_JUDGMENT', model };
       };
       const eligibleOf = (p: { features: unknown }) => (p.features as { quotaPaceEligible?: true }).quotaPaceEligible;
       const record = (subject: { id: string }, p: PlannedTaskRunRoute) => recordTaskRouteDecision(prisma, {
@@ -110,7 +110,7 @@ test('quota timing reaches routeTaskRun through the real input builder, and the 
 
       // The builder: each sign-in's weekly quotas of the very account a run spends, not its fullest window's mix.
       const input = await subagentRouteInput(db as unknown as Prisma.TransactionClient, {
-        ownerId, responsibleId: null, workspaceId, runnerId, dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
+        ownerId, requestedById: ownerId, responsibleId: null, workspaceId, runnerId, dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
         parent: { engine: AgentProvider.CLAUDE, provider: AgentProvider.CLAUDE, model: '', effort: null }, now,
       });
       const account = (slug: string) => input.providers.find((p) => p.slug === slug)!.account!;

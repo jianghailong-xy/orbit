@@ -25,7 +25,7 @@ import {
   type DriveChatSeed,
   type DriveChatWorkspace,
 } from '@orbit/shared';
-import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
+import { readerOf, seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { isSessionGenerating } from '../common/session-generating';
 import { isHeld } from '../common/session-release';
@@ -40,7 +40,9 @@ import {
 import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { assertManagedFirstSessionRuntime } from '../managed-runners/managed-runner-supply';
+import { noMachineReason, theirMachine } from '../managed-runners/team-machines';
 import { PrismaService } from '../prisma/prisma.service';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import type { CreateSessionDto } from '../sessions/dto';
 import { legacySessionStatus, LEGACY_STATUS_SELECT } from '../sessions/session-legacy-words';
@@ -66,8 +68,9 @@ const logger = new Logger('DriveChat');
  * permission mode, the session page — is a session's.
  *
  * Where it runs (docs/drive-chat-runs-on-cloud.md, owner rulings O1 and O2): every new chat runs on the owner's Orbit
- * Cloud runner, in the owner's one Drive-chat workspace (Workspace.systemPurpose DRIVE_CHAT, workDir /home/orbit/Drive,
- * the mounted drive), which the first chat makes (`cloudWorkspace`). A `workspaceId` in the body is accepted and ignored:
+ * Cloud runner, in that runner's one Drive-chat workspace (Workspace.systemPurpose DRIVE_CHAT, workDir /home/orbit/Drive,
+ * the mounted drive), which the first chat makes (`cloudWorkspace`). In a team that is the runner of the member whose chat
+ * it is (managed-runners/team-machines.ts). A `workspaceId` in the body is accepted and ignored:
  * every shipped client sends its picker's choice. When the Cloud runner cannot take the chat, the create is a 409 that
  * says why (Rule 3, `readCloud`), never a fallback to another machine; asleep or on its way up, the chat is made and its
  * first message waits for the runner and wakes it (Rule 4). Chats made before keep their workspaces (Rule 5).
@@ -114,6 +117,7 @@ const CLOUD_RUNNER_SELECT = {
   capabilitiesReportedAt: true,
   engines: true,
   defaultRemoved: true,
+  ...RUNNER_LOGINS,
 } satisfies Prisma.RunnerSelect;
 
 type CloudRunner = Prisma.RunnerGetPayload<{ select: typeof CLOUD_RUNNER_SELECT }>;
@@ -223,9 +227,9 @@ export class DriveChat {
       // does, outside every rule of the Drive-chat workspace.
       workspace = await this.ownedWorkspace(ownerId, options.onWorkspace);
     } else {
-      const cloud = await this.readCloud(ownerId);
+      const cloud = await this.readCloud(ownerId, options.requestedById ?? ownerId);
       if (!TAKES_A_CHAT.has(cloud.state) || !cloud.mapping) throw cloudRefusal(cloud);
-      const seed = await this.seedOf(ownerId, cloud.mapping);
+      const seed = await this.seedOf(cloud.mapping);
       // An engine left out starts as the composer shows it: the seed's, which is always one Drive chats run on.
       if (!named) engine = { engine: seed.engine ?? undefined, provider: seed.provider };
       if (!driveChatEngineSupported(engine.engine)) throw engineUnsupported(engine.engine ?? null);
@@ -264,7 +268,8 @@ export class DriveChat {
    */
   async list(reader: WorkReader, actingSessionId: string | null, page: DriveChatListPage = {}): Promise<DriveChatList> {
     refuseActingSession(actingSessionId, 'Reading the Drive chats');
-    const { ownerId } = viewerFrom(reader);
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
     const chats = await this.prisma.session.findMany({
       where: { ...seenWhere(reader, 'session'), openedBy: 'DRIVE_CHAT', deletedAt: null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -276,8 +281,8 @@ export class DriveChat {
     const approvals = new Map(listed.map((row) => [row.id, row.pendingApprovals ?? 0]));
     const rows = chats.map((chat) => chatRow(chat, isHeld(chat) ? (approvals.get(chat.id) ?? 0) : 0, chatTurnActive(chat)));
     const counted = rows.filter((row) => row.open);
-    const cloud = await this.cloudView(ownerId);
-    const workspace = TAKES_A_CHAT.has(cloud.state) ? await this.driveChatWorkspace(ownerId) : null;
+    const cloud = await this.cloudView(ownerId, readerOf(viewer));
+    const workspace = cloud.runnerId && TAKES_A_CHAT.has(cloud.state) ? await this.driveChatWorkspace(ownerId, cloud.runnerId) : null;
     return {
       workspace: workspace ? workspaceView(workspace) : null,
       workspaceFrom: workspace ? 'ORBIT_CLOUD' : null,
@@ -293,17 +298,17 @@ export class DriveChat {
    *
    *   - OFF: managed runners are switched off on this server (managed-runner-gate.ts);
    *   - UNAVAILABLE: the account disabled, the server's managed environment unusable (the demand hook would answer
-   *     `managed: false`), no mapping for an account the eligibility rule does not give one, or the mapping deleted,
-   *     which ensure does not recreate;
+   *     `managed: false`), no mapping for an account the eligibility rule does not give one or for a member of a team no
+   *     seat is left for (noMachineReason), or the mapping deleted, which ensure does not recreate;
    *   - NOT_PROVISIONED: no mapping yet for an account that can have one (the mapping is made at sign-in);
    *   - FAILED: exactly `managed && !comingBack` of the demand hook (FAILED with no next try, fencing, being deleted);
    *   - UPDATING: the runner is online, has reported its capabilities, and does not declare DRIVE_CHAT_CWD_V1;
    *   - READY when it is online, else ASLEEP: asleep, waking, waiting for capacity, or FAILED with a retry scheduled,
    *     which come back by themselves.
    */
-  private async readCloud(ownerId: string): Promise<CloudReading> {
+  private async readCloud(ownerId: string, personId: string): Promise<CloudReading> {
     if (!this.gate.enabled) return { state: 'OFF', reason: { code: DRIVE_CHAT_CLOUD_OFF, message: DRIVE_CHAT_CLOUD_COPY.off }, mapping: null, runner: null };
-    const mapping = await this.prisma.managedRunner.findUnique({ where: { ownerId } });
+    const mapping = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, personId) });
     const runner = mapping
       ? await this.prisma.runner.findFirst({ where: { id: mapping.runnerId, ownerId }, select: CLOUD_RUNNER_SELECT })
       : null;
@@ -316,6 +321,8 @@ export class DriveChat {
     if (!this.runtime?.available || (await ownerAccountDisabled(this.prisma, ownerId))) return unavailable;
     if (!mapping) {
       if (!(await this.eligibility.eligible(ownerId))) return unavailable;
+      const none = await noMachineReason(this.prisma, ownerId, personId);
+      if (none) return { ...unavailable, reason: { code: DRIVE_CHAT_CLOUD_UNAVAILABLE, message: none.message } };
       return {
         state: 'NOT_PROVISIONED',
         reason: { code: DRIVE_CHAT_CLOUD_NOT_PROVISIONED, message: DRIVE_CHAT_CLOUD_COPY.notProvisioned },
@@ -347,9 +354,9 @@ export class DriveChat {
    * The list's `cloud`: the Rule 3 state, and for a runner that takes a chat, NO_MODEL when a chat on the seed would be
    * refused MODEL_UNAVAILABLE by the managed runner's first-session check (managed-runner-supply.ts), read the same way.
    */
-  private async cloudView(ownerId: string): Promise<DriveChatCloud> {
-    const cloud = await this.readCloud(ownerId);
-    const seed = cloud.mapping && cloud.state !== 'UNAVAILABLE' ? await this.seedOf(ownerId, cloud.mapping) : null;
+  private async cloudView(ownerId: string, personId: string): Promise<DriveChatCloud> {
+    const cloud = await this.readCloud(ownerId, personId);
+    const seed = cloud.mapping && cloud.state !== 'UNAVAILABLE' ? await this.seedOf(cloud.mapping) : null;
     let { state, reason } = cloud;
     if (TAKES_A_CHAT.has(state) && seed && cloud.runner) {
       try {
@@ -357,7 +364,7 @@ export class DriveChat {
           runnerId: cloud.runner.id,
           runtime: seed.engine ?? 'claude',
           bringsOwnCredentials: !seed.providerBuiltin,
-          runner: cloud.runner,
+          runner: loginsFor(cloud.runner, { ownerId, requestedById: personId }),
         });
       } catch (error) {
         const refusal = error instanceof ConflictException ? (error.getResponse() as { code?: unknown; message?: unknown }) : null;
@@ -382,31 +389,30 @@ export class DriveChat {
    * takes only Drive chats, and no seed counts those — so the first chat has it too. An engine Drive chats do not run on
    * is never offered: the floor (Claude Code) stands in for it.
    */
-  private async seedOf(ownerId: string, mapping: Pick<ManagedRunner, 'initialProvider'>): Promise<DriveChatSeed> {
-    const seed = await managedRunnerSeed(this.prisma, ownerId, mapping.initialProvider);
+  private async seedOf(mapping: ManagedRunner): Promise<DriveChatSeed> {
+    const seed = await managedRunnerSeed(this.prisma, mapping);
     const usable = driveChatEngineSupported(seed.engine)
       ? seed
       : { engine: DRIVE_CHAT_ENGINES[0], provider: DRIVE_CHAT_ENGINES[0], providerBuiltin: true, model: null };
     return { engine: usable.engine, provider: usable.provider, providerBuiltin: usable.providerBuiltin, model: usable.model ?? null, effort: null };
   }
 
-  /** The owner's live Drive-chat workspace, or null before the first chat made it. */
-  private driveChatWorkspace(ownerId: string): Promise<WorkspaceRow | null> {
+  /** The live Drive-chat workspace of a Cloud runner, or null before the first chat made it. */
+  private driveChatWorkspace(ownerId: string, runnerId: string): Promise<WorkspaceRow | null> {
     return this.prisma.workspace.findFirst({
-      where: { ownerId, systemPurpose: DRIVE_CHAT_PURPOSE, deletedAt: null },
+      where: { ownerId, systemPurpose: DRIVE_CHAT_PURPOSE, runnerId, deletedAt: null },
       select: WORKSPACE_SELECT,
     });
   }
 
   /**
-   * The owner's Drive-chat workspace, made on the first chat (docs/drive-chat-runs-on-cloud.md S2): on the managed
+   * The runner's Drive-chat workspace, made on the first chat (docs/drive-chat-runs-on-cloud.md S2): on the managed
    * runner's runner, workDir the mounted drive, made by nothing on the machine (no autoCreateWorkDir, no git init, no
    * worktree). Made outside any transaction: a second create at the same moment meets the partial unique index (P2002)
-   * and reads the row the first made, and a row left by a create that then failed is the one the next chat uses. The
-   * managed runner's runner row is unique to the account and never replaced, so a row found is never on another runner.
+   * and reads the row the first made, and a row left by a create that then failed is the one the next chat uses.
    */
   private async cloudWorkspace(ownerId: string, runnerId: string): Promise<WorkspaceRow> {
-    const found = await this.driveChatWorkspace(ownerId);
+    const found = await this.driveChatWorkspace(ownerId, runnerId);
     if (found) return found;
     try {
       // With its machine row, which the legacy runner and workDir columns mirror (docs/workspace-machines-design.md
@@ -430,7 +436,7 @@ export class DriveChat {
       }, loggedRetry(logger, 'driveChat.cloudWorkspace'));
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
-      const raced = await this.driveChatWorkspace(ownerId);
+      const raced = await this.driveChatWorkspace(ownerId, runnerId);
       if (!raced) throw error;
       return raced;
     }

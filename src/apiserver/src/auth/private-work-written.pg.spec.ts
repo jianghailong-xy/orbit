@@ -140,12 +140,9 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
 
   await t.test('a sandbox that is mounted already is refused to a second session, without the title of the first', async () => {
     const sandboxId = randomUUID();
-    // Past the foreign key: managed_sandbox.account_id still names a person.
-    await sql.query('SET session_replication_role = replica');
     await sql.query(
       `INSERT INTO "managed_sandbox"("id","account_id","deployment_id","image_ref","pvc_name","cpu","memory_mib","disk_gib","state")
        VALUES ($1,$2,'written','ubuntu:24.04',$3,1000,1024,10,'RUNNING')`, [sandboxId, ownerId, `sandbox-${sandboxId}`]);
-    await sql.query('SET session_replication_role = origin');
     const mounting = await session(m, 'mounting');
     const mount = (sessionId: string) =>
       takeMount(db, { accountId: ownerId, sandboxId, sessionId, mountId: randomUUID(), mode: 'READ_WRITE' }, new Date());

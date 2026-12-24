@@ -68,6 +68,8 @@ import {
   type VolumeSwitchCheck,
 } from './managed-runner-volume-switch';
 import { managedRunnerWaitingWork, managedRunnerWork, OWNER_NOT_DISABLED, recordManagedDemand, sleepingRunnersWithDemand } from './managed-runner-work';
+import { machinePerson } from './team-machines';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { RUNNER_BEATS, RUNNER_SILENT_AFTER_MS, runnerLastBeatAt } from '../runners/runner-presence';
 
 const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice while this turn was running. Send a message to continue.';
@@ -2708,16 +2710,18 @@ export class ManagedRunnerManager {
 
   /**
    * What the runner's heartbeats report, once it heartbeated after `since` and is fresh now; null
-   * until then. Never manufactured here.
+   * until then. Never manufactured here. A team's is read for the member it is assigned to: only a login
+   * of theirs, or a key of the team's, makes it ready for their sessions.
    */
   private async reportSince(mapping: ManagedRunner, since: Date): Promise<ManagedSupplyRunner | null> {
     const runner = await this.prisma.runner.findUnique({
       where: { id: mapping.runnerId },
-      select: { status: true, ...RUNNER_BEATS, engines: true, defaultRemoved: true, capabilities: true },
+      select: { status: true, ...RUNNER_BEATS, engines: true, defaultRemoved: true, capabilities: true, ...RUNNER_LOGINS, owner: { select: { kind: true } } },
     });
     const beat = runnerLastBeatAt(runner);
     if (!runner || !beat || runner.status === 'OFFLINE' || beat < since) return null;
-    return this.now().getTime() - beat.getTime() <= this.profile.lifecycle.heartbeatFreshSeconds * 1000 ? runner : null;
+    if (this.now().getTime() - beat.getTime() > this.profile.lifecycle.heartbeatFreshSeconds * 1000) return null;
+    return loginsFor(runner, { ownerId: mapping.ownerId, requestedById: machinePerson({ ...mapping, owner: runner.owner }) });
   }
 
   // ── row writes ─────────────────────────────────────────────────────────────────────────────

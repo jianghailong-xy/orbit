@@ -220,7 +220,7 @@ test('a new account queues its first session while its managed runner waits for 
       await sleep(100);
     }
   }
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner | null> => db.managedRunner.findUnique({ where: { ownerId } });
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner | null> => db.managedRunner.findFirst({ where: { ownerId } });
 
   /** The case, on one backend's application and host. */
   async function firstSessionWaits(server: Apiserver & { jwt: JwtService }, host: Host, backend: string): Promise<void> {

@@ -250,14 +250,11 @@ test('both forms of the rule show each reader the same work, whatever it follows
   });
 
   await t.test('a sandbox goes with the session it works for, and one that runs a landing step with that project', async () => {
-    // Written past the foreign key: managed_sandbox.account_id still names a person.
     const sandbox = async (columns: Record<string, string>) => {
       const id = randomUUID();
       const names = Object.keys(columns);
-      await sql.query('SET session_replication_role = replica');
       await sql.query(`INSERT INTO managed_sandbox (id, account_id, deployment_id, image_ref, pvc_name, cpu, memory_mib, disk_gib${names.map((name) => `, ${name}`).join('')})
         VALUES ($1::uuid, $2, 'spec', 'x', $1::text, 1000, 1024, 10${names.map((_, index) => `, $${index + 3}`).join('')})`, [id, ownerId, ...Object.values(columns)]);
-      await sql.query('RESET session_replication_role');
       return id;
     };
     const step = async (project: Row) => (await db.$queryRaw<Array<{ id: string }>>`

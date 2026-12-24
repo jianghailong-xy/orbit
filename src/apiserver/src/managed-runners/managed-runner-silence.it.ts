@@ -380,7 +380,7 @@ test('a managed runner paused 35 minutes mid-turn: the run is held, and the same
     const ensured = await api('POST', '/api/managed-runner/ensure', alice.token, { idempotencyKey: `ensure-${randomUUID()}` });
     assert.equal(ensured.status, 202, ensured.text);
     const mapping = await until('the runner heartbeating', async () => {
-      const m = await db.managedRunner.findUnique({ where: { ownerId: alice.userId } });
+      const m = await db.managedRunner.findFirst({ where: { ownerId: alice.userId } });
       const beat = m && (await db.runner.findUnique({ where: { id: m.runnerId } }))?.lastHeartbeatAt;
       return m?.podUid && beat ? m : null;
     }, 600_000, 500);
@@ -388,7 +388,7 @@ test('a managed runner paused 35 minutes mid-turn: the run is held, and the same
     // Codex in (a placeholder key — the network reaches no model), as the operator would.
     await shell(`mr-${mapping.runnerId}`, 'codex login --with-api-key >/dev/null 2>&1; codex login status >/dev/null 2>&1', 'sk-orbit-d2-placeholder-not-a-key');
     const ready = await until('the runner READY', async () => {
-      const m = await db.managedRunner.findUnique({ where: { ownerId: alice.userId } });
+      const m = await db.managedRunner.findFirst({ where: { ownerId: alice.userId } });
       return m?.managementState === 'READY' ? m : null;
     }, 600_000, 500);
     const container = `mr-${ready.runnerId}`;
@@ -476,7 +476,7 @@ test('a managed runner paused 35 minutes mid-turn: the run is held, and the same
       assert.equal(await sessionCount(), 1, 'no replacement');
       note('still held', { seconds: Math.round((Date.now() - pausedAt) / 1000), retryArmed: s.retryAt != null });
     }
-    const mappingDuring = await db.managedRunner.findUniqueOrThrow({ where: { ownerId: alice.userId } });
+    const mappingDuring = await db.managedRunner.findFirstOrThrow({ where: { ownerId: alice.userId } });
     assert.deepEqual(
       { state: mappingDuring.managementState, generation: mappingDuring.generation },
       { state: 'READY', generation: ready.generation },
@@ -492,7 +492,7 @@ test('a managed runner paused 35 minutes mid-turn: the run is held, and the same
     }, (TURN_HELD_SECONDS + 15 * 60) * 1000, 10_000);
     assert.equal(finished.error, null, 'and it carries no failure');
     assert.equal(await sessionCount(), 1, 'the task\'s only session, from claim to finish');
-    const mappingAfter = await db.managedRunner.findUniqueOrThrow({ where: { ownerId: alice.userId } });
+    const mappingAfter = await db.managedRunner.findFirstOrThrow({ where: { ownerId: alice.userId } });
     assert.equal(mappingAfter.generation, ready.generation, 'no new generation: the same instance came back');
     assert.equal(sampledMax, 1, 'never two containers on the volume');
     note('finished', {

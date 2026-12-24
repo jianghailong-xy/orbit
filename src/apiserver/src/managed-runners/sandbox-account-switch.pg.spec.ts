@@ -18,9 +18,12 @@
  *       proposal to turn it on is refused 403 SETTING_OWNER_ONLY and files nothing;
  *   (6) the sweep stops what the write did not: a sandbox still running under a switch that is off stops within a
  *       sweep, TURNED_OFF_IN_SETTINGS, its volume kept;
- *   (7) a create admitted while the switch was being turned off is either refused or stopped, never left running.
+ *   (7) a create admitted while the switch was being turned off is either refused or stopped, never left running;
+ *   (8) a team, which has no user behind it, owns sandboxes: they run, stop, wake and are purged as a person's, and the
+ *       switch in the team's own settings refuses and stops them.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { plainToInstance } from 'class-transformer';
@@ -264,5 +267,33 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
         assert.equal(rows[0].failure, null);
       }
     }
+  });
+
+  await t.test('(8) a team, with no user behind it, owns sandboxes, and the switch in its own settings refuses and stops them', async () => {
+    const { w, control } = await world();
+    const teamId = randomUUID();
+    await db.account.create({ data: { id: teamId, kind: 'TEAM', name: 'Team', slug: `team-${teamId.slice(0, 8)}`, plan: 'TEAM' } });
+    assert.equal(await db.user.count({ where: { id: teamId } }), 0);
+
+    const live = await w.running(teamId, null);
+    assert.equal(live.accountId, teamId);
+    const kept = await w.running(teamId, null);
+    assert.equal((await control.stop(owner(teamId), kept.id)).state, 'STOPPING');
+    await w.drive(kept.id, 'STOPPED');
+    assert.equal((await control.wake(owner(teamId), kept.id, {})).state, 'WAKING');
+    await w.drive(kept.id, 'RUNNING');
+    assert.deepEqual((await w.sweepNow()).stopped, [], 'the sweep leaves a team that has its switch on alone');
+
+    await db.account.update({ where: { id: teamId }, data: { preferences: { sandboxesEnabled: false } } });
+    await refused(control.create(owner(teamId), purposeful), 403, SANDBOXES_TURNED_OFF);
+    assert.deepEqual((await w.sweepNow()).stopped.sort((a, b) => a.id.localeCompare(b.id)),
+      [live.id, kept.id].sort().map((id) => ({ id, reason: REASON })));
+    await stoppedKeepingStorage(w, live.id);
+    await stoppedKeepingStorage(w, kept.id);
+    await refused(control.wake(owner(teamId), live.id, {}), 403, SANDBOXES_TURNED_OFF);
+
+    w.later(SANDBOX_KEEP_DAYS * DAY);
+    assert.deepEqual((await w.lifecycle.purgeExpired()).sort(), [live.id, kept.id].sort());
+    await assert.rejects(db.account.delete({ where: { id: teamId } }), /managed_sandbox_account_id_fkey/, 'and no team goes while a row of one is left');
   });
 });

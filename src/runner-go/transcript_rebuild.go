@@ -135,7 +135,7 @@ func ensureClaudeTranscript(ctx context.Context, t *Transport, job *ClaimedSessi
 		return false
 	}
 	cut, summary := planReplay(msgs, storedSummary, storedCut, func(head []replayMessage) string {
-		return summarizeReplayHead(ctx, head)
+		return summarizeSessionHead(ctx, job, head)
 	})
 	data, err := renderTranscriptJSONL(msgs, cut, summary, job, execDir)
 	if err != nil {
@@ -589,6 +589,15 @@ Be specific — keep file paths, identifiers, commands and error text. No preamb
 
 Conversation:
 `
+
+// summarizeSessionHead is summarizeReplayHead for a session whose requester may use the login of this machine itself, which
+// is the one it asks a model on, and the mechanical digest for any other (ClaimedSession.NoMachineLogin).
+func summarizeSessionHead(ctx context.Context, job *ClaimedSession, head []replayMessage) string {
+	if job.NoMachineLogin {
+		return replayDigest(head, transcriptSummaryInputTokenBudget)
+	}
+	return summarizeReplayHead(ctx, head)
+}
 
 // summarizeReplayHead condenses the history that did not fit into the prose that goes after the
 // compact boundary. Best-effort and one-shot: on any failure (claude missing, not signed in,

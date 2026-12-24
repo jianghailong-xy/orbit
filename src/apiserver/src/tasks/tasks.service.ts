@@ -351,6 +351,7 @@ import {
   readTaskRouteSummaries,
   recordTaskRouteDecision,
   routeOfPlan,
+  runRequester,
   taskRouteReads,
   withTrialHeld,
   type PlannedTaskRunRoute,
@@ -400,6 +401,7 @@ import { manualRunnableTaskSql } from './manual-runnable-task-sql';
 import { automaticAccount, runAccount } from '../providers/plan-usage-accounts';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import { ACCOUNT_CHOICE, accountEnvVar } from '../providers/account';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { readOwnerConfirmationRows } from './owner-confirmation-read';
 import {
@@ -732,8 +734,6 @@ function dispatchCredentialOf(
 }
 
 type TaskMachineStart = Awaited<ReturnType<typeof resolveWorkspaceMachineStart>>;
-/** What placing a task's run reads of it: its route, and whose it is. */
-type TaskPlacementSubject = TaskRouteSubject & { requestedById: string | null };
 
 /** What task-run-auto.ts reads of the runner a task run would be claimed by. */
 const AUTO_RUNNER_SELECT = { name: true, displayName: true, modelCatalog: true, runtimeDefaultModels: true } as const;
@@ -1634,8 +1634,8 @@ interface EndedAutoRunMoment {
   taskEngine: string | null;
   taskProvider: string | null;
   modelRouting: boolean;
-  /** Whose spend a pool's share caps count (spenderOf). */
-  personId: string;
+  /** Who its run is for (personOf): whose spend a pool's share caps count, and on whose logins it runs. */
+  personId: string | null;
 }
 
 /**
@@ -10218,7 +10218,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async modelHintOptions(
     reads: TaskRouteReads,
-    task: { id: string; provider: string | null; assigneeId: string | null; responsibleId: string | null },
+    task: { id: string; provider: string | null; assigneeId: string | null; requestedById: string | null; responsibleId: string | null },
     machine?: SeedMachine,
   ) {
     try {
@@ -13496,8 +13496,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     tasks: Array<{
       id: string;
       ownerId: string;
-      /** Whose spend a pool's share caps count (spenderOf). */
-      personId?: string;
+      /** Who its run is for (personOf): whose spend a pool's share caps count, and on whose logins it runs. */
+      personId: string | null;
       model?: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string; machine?: SeedMachine } | null;
     }>,
@@ -13512,7 +13512,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (runnerIds.length === 0) return { blocked, blind };
     const runners = await this.prisma.runner.findMany({
       where: { id: { in: runnerIds } },
-      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true, runtimeDefaultModels: true },
+      select: {
+        id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true, runtimeDefaultModels: true, ...RUNNER_LOGINS,
+      },
     });
     const runnerById = new Map(runners.map((r) => [r.id, r]));
     // Which Codex or Claude account a run spends is its workspace's to say, so only those tasks' are
@@ -13573,7 +13575,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
       // Automatic's pick skips an account health set aside, as sessions.create's does (§7.6 of
       // docs/routing-account-health-design.md), so that is the quota the run would spend.
-      const reported = runnerById.get(assignee.runnerId);
+      const row = runnerById.get(assignee.runnerId);
+      const reported = row && loginsFor(row, { ownerId: t.ownerId, requestedById: t.personId });
       const runner = reported ? await withAccountHealth(this.prisma, t.ownerId, assignee.runnerId, reported, now) : reported;
       // Antigravity's quota travels with its engine health, and is weighed with the rest here.
       const usage = withEnginePlanUsage(
@@ -13628,7 +13631,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         taskEngine: string | null;
         taskProvider: string | null;
         modelRouting: boolean | null;
-        personId: string;
+        personId: string | null;
       }[]
     >`
       SELECT t.id, t.owner_id AS "ownerId", t.assignee_id AS "workspaceId", m.runner_id AS "runnerId",
@@ -13637,7 +13640,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              t.list_id AS "listId", e.epoch AS "dispatchEpoch", t.priority AS "priority",
              t.project_id AS "projectId", t.engine AS "taskEngine", t.provider AS "taskProvider",
              ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting",
-             COALESCE(t.responsible_id, t.owner_id) AS "personId"
+             ${Prisma.raw(personSql('t'))} AS "personId"
       FROM task t
       ${taskMachineJoinSql(Prisma.sql`t.assignee_id`, Prisma.raw(personSql('t')))}
       LEFT JOIN runner r ON r.id = m.runner_id
@@ -13708,7 +13711,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              c.list_id AS "listId", e.epoch AS "dispatchEpoch", c.priority AS "priority",
              c.project_id AS "projectId", c.engine AS "taskEngine", c.provider AS "taskProvider",
              ${modelRoutingEnabledSql('COALESCE(c.responsible_id, c.owner_id)')} AS "modelRouting",
-             COALESCE(c.responsible_id, c.owner_id) AS "personId"
+             ${Prisma.raw(personSql('c'))} AS "personId"
       FROM (
         SELECT t.id, t.owner_id, t.requested_by_id, t.responsible_id, t.assignee_id, t.list_id, t.created_at, t.priority, t.project_id,
                t.engine, t.provider,
@@ -13790,11 +13793,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * is let through here: an offline runner, an `unknown` probe, an engine not installed, a credential the
    * workspace's env brings. A run on a key or a pool (`login` false) brings its own credential and is
    * never held.
+   *
+   * In a team a run needs a login of the member it is for (providers/runner-logins.ts). Such a session would be created
+   * and wait, but holding its task here keeps the project's places and the runner's for the work that can start.
    */
   private async signedOutGate(
     tasks: Array<{
       id: string;
       ownerId: string;
+      personId: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string; machine?: SeedMachine } | null;
     }>,
   ): Promise<Map<string, SignInHold>> {
@@ -13804,8 +13811,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const runners = await this.prisma.runner.findMany({
       where: { id: { in: [...new Set(judged.map((t) => t.assignee!.runnerId!))] } },
       select: {
-        id: true, ownerId: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,
-        accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
+        id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,
+        accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
       },
     });
     const runnerById = new Map(runners.map((r) => [r.id, r]));
@@ -13821,9 +13828,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       ).map((w) => [w.id, w]),
     );
     const now = this.now();
+    // The held tasks that wait for one member's login, each with the member.
+    const waitsFor = new Map<string, string | null>();
     for (const t of judged) {
       const { provider, runnerId, workspaceId } = t.assignee!;
-      const reported = runnerById.get(runnerId!);
+      const row = runnerById.get(runnerId!);
+      const reported = row && loginsFor(row, { ownerId: t.ownerId, requestedById: t.personId });
       const base = workspaceById.get(workspaceId);
       const workspace = base && t.assignee!.machine ? { ...base, env: t.assignee!.machine.env } : base;
       if (!reported || !workspace || !isAccountEngine(provider)) continue;
@@ -13846,6 +13856,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           runnerId: runner.id,
           runnerName: runner.displayName || runner.name,
         });
+        if (runner.noLoginFor?.[provider]) waitsFor.set(t.id, t.personId);
+      }
+    }
+    if (waitsFor.size > 0) {
+      const people = await this.prisma.user.findMany({
+        where: { id: { in: [...new Set(waitsFor.values())].filter((id) => id !== null) } }, select: { id: true, name: true },
+      });
+      const names = new Map<string | null, string>(people.map((person) => [person.id, person.name]));
+      for (const [taskId, person] of waitsFor) {
+        const hold = held.get(taskId)!;
+        hold.reason = `${names.get(person) ?? 'The member who asked for it'} is not signed in to ${hold.engineLabel} on ${hold.runnerName}`;
       }
     }
     return held;
@@ -14088,7 +14109,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              run.retry_at AS "retryAt", run.retry_claimed_at AS "retryClaimedAt",
              t.engine AS "taskEngine", t.provider AS "taskProvider",
              ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting",
-             COALESCE(t.responsible_id, t.owner_id) AS "personId"
+             ${Prisma.raw(personSql('t'))} AS "personId"
         FROM task t
         ${taskMachineJoinSql(Prisma.sql`t.assignee_id`, Prisma.raw(personSql('t')))}
         JOIN task_dispatch_epoch current_moment ON current_moment.task_id = t.id
@@ -17325,7 +17346,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async accountHold(
     ownerId: string,
-    task: TaskPlacementSubject & { title: string; description?: string | null; assigneeId?: string | null },
+    task: TaskRouteSubject & { title: string; description?: string | null; assigneeId?: string | null },
     reads: TaskRouteReads = taskRouteReads(this.prisma, ownerId, this.now()),
     placement?: TaskMachineStart,
   ): Promise<ModelRoutingHold | null> {
@@ -17435,7 +17456,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** Preview only. A hard refusal still reaches the dispatch door for its normal recovery and fork-refusal record. */
   private async previewTaskMachine(
-    reads: TaskRouteReads, task: TaskPlacementSubject & { forkRunnerId?: string | null; assigneeId?: string | null },
+    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId?: string | null; assigneeId?: string | null },
     prompt: string,
   ) {
     if (!multiMachineReads() || !task.assigneeId) return undefined;
@@ -17471,7 +17492,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** Existing sessions keep their runner. Only a fresh CREATE is placed by priority. */
   private async runPlacement(
-    reads: TaskRouteReads, task: TaskPlacementSubject & { forkRunnerId: string | null },
+    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId: string | null },
     workspace: NonNullable<BatchRunTask['assignee']>, plan: TaskRunPlan, prompt: string,
   ) {
     const silentRunnerId = plan.kind === 'CREATE' && plan.releasesLostRunId
@@ -17482,7 +17503,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // Nor is the held run given up for a machine that could not start it now: it waits, and the next pass asks again.
         if (silentRunnerId && start.pass === 3) throw lostRunnerStillSilent();
         return { id: workspace.id, runnerId: start.runnerId, machineId: start.machineId, machine: start.seedMachine,
-          skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
+          skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId, runRequester(task))) };
       }
       const session = await this.prisma.session.findUniqueOrThrow({
         where: { id: plan.sessionId }, select: { ...WORK_PEOPLE, assignedRunnerId: true, workspaceMachineId: true },
@@ -17492,7 +17513,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const refusal = await runnerRefusal(this.prisma, session.assignedRunnerId, reads.ownerId, onlyPersonOf(session));
         if (refusal) throw refusal;
         return { id: workspace.id, runnerId: session.assignedRunnerId, machineId: session.workspaceMachineId ?? undefined,
-          runner: autoRunnerFrom(await reads.runner(session.assignedRunnerId)) };
+          runner: autoRunnerFrom(await reads.runner(session.assignedRunnerId, session.requestedById)) };
       }
     }
     const runnerId = taskBindingRunner(workspace);
@@ -17519,7 +17540,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** Choose placement before freezing a route. Only the winning machine can spend a trial claim or a batch allowance. */
   private async machineForFreshRun(
-    reads: TaskRouteReads, task: TaskPlacementSubject & { forkRunnerId?: string | null }, workspaceId: string, prompt: string,
+    reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId?: string | null }, workspaceId: string, prompt: string,
     silentRunnerId?: string,
   ) {
     const workspace = await reads.workspace(workspaceId);
@@ -17529,7 +17550,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
     });
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
-      ownerId: reads.ownerId, requestedById: personOf(task) ?? null, workspace, freeTrial: null,
+      ownerId: reads.ownerId, requestedById: runRequester(task), workspace, freeTrial: null,
       worktree: task.forkRunnerId ? 'fork' : undefined,
       sourceRepoUrl: codebase?.canonicalRepoUrl,
       sourceRemote: codebase?.refAuthority === 'REMOTE' ? codebase.remoteName ?? 'origin' : undefined,

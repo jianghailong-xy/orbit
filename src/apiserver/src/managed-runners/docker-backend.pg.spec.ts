@@ -119,7 +119,7 @@ test('the manager drives a mapping on DockerBackend, through the restricted chan
       start();
     };
     const advance = (ms: number) => void (clock.ms += ms);
-    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
 
     async function heartbeat(runnerId: string, workload: Partial<typeof IDLE> = {}) {
       const mapping = (await db.managedRunner.findUnique({ where: { runnerId } }))!;

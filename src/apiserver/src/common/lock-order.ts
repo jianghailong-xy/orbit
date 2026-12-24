@@ -79,14 +79,19 @@ export const LOCK_ORDER = [
   {
     rank: 12,
     relation: 'account, account_member',
-    modes: 'FOR UPDATE (owner graph mutex, account closure, account purge) · FOR KEY SHARE (every owner FK: task, session) · FOR NO KEY UPDATE (a Drive quota; a user\'s name carried to their PERSONAL account) · INSERT/DELETE (with the user)',
+    modes: 'FOR UPDATE (owner graph mutex, account closure, account purge) · FOR KEY SHARE (every owner FK: task, session) · FOR NO KEY UPDATE (a Drive quota; a user\'s name carried to their PERSONAL account) · FOR SHARE (one member\'s row, as a report of their sign-in on a team\'s runner is applied) · INSERT/DELETE (with the user)',
     why:
       'The row every `owner_id` key checks (2344 to 2353; the user row before), so this is where an insert of an owned '
       + 'row waits for the graph mutex. Right after `user`, because the triggers 2342 put on `user` write a person\'s '
       + 'PERSONAL account from the statement that has just written the user row (10): made with the user, renamed with it, '
       + 'deleted with it. The one other writer, an administrator\'s Drive quota (AdminController.setDriveQuota), locks one '
       + 'account row and then only appends an `activity` row, which waits on nothing. Before everything an account owns, so '
-      + 'the purge takes the row here and not when its user delete reaches it.',
+      + 'the purge takes the row here and not when its user delete reaches it. A sign-in on a team\'s runner '
+      + '(runners/team-logins.ts#reportTeamSignIn) takes its member\'s row FOR SHARE first, then the runner, then writes the '
+      + '`runner_login` row, and a member who leaves writes that row after their own (#signOutLeaver), so one waits for the '
+      + 'other here. `runner_login` is a leaf: neither takes anything after it. Under a team\'s row its Cloud Machines are made, '
+      + 'assigned and given back too (managed-runners/team-machines.ts): `managed_runner` and then `runner`, as the manager '
+      + 'takes them.',
   },
   {
     rank: 13,

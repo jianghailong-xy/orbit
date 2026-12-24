@@ -135,7 +135,18 @@ test('the welcome route offers the browser only with the gate on and an authoriz
 });
 
 test('a claim says browserEnabled only with the gate on, so the browser tools are absent otherwise', () => {
-  assert.deepEqual(browserClaimFields({ enabled: true }), { browserEnabled: true });
-  assert.deepEqual(browserClaimFields({ enabled: false }), {}, 'off: nothing said, so the runner spawns without the tools');
-  assert.deepEqual(browserClaimFields(undefined), {}, 'no gate provided: off');
+  const session = { requestedById: 'ada', assignedRunner: { managedRunner: null } };
+  assert.deepEqual(browserClaimFields({ enabled: true }, session), { browserEnabled: true });
+  assert.deepEqual(browserClaimFields({ enabled: false }, session), {}, 'off: nothing said, so the runner spawns without the tools');
+  assert.deepEqual(browserClaimFields(undefined, session), {}, 'no gate provided: off');
+});
+
+test("on a team's Cloud Machine the browser tools are its member's alone", () => {
+  const claimed = (requestedById: string | null, assignedToId: string | null, kind: 'PERSONAL' | 'TEAM' = 'TEAM') =>
+    browserClaimFields({ enabled: true }, { requestedById, assignedRunner: { managedRunner: { ownerId: 'account', assignedToId, owner: { kind } } } });
+  assert.deepEqual(claimed('ada', 'ada'), { browserEnabled: true });
+  assert.deepEqual(claimed('ben', 'ada'), {}, "another member's session there");
+  assert.deepEqual(claimed(null, 'ada'), {}, 'a session nobody asked for');
+  assert.deepEqual(claimed(null, null), {}, "nobody's machine");
+  assert.deepEqual(claimed('ada', null, 'PERSONAL'), { browserEnabled: true }, "in a person's own account it is theirs, whoever asked");
 });

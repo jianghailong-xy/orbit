@@ -44,7 +44,7 @@ export class FeishuController {
   async read(@CurrentUser() user: AuthUser) {
     const [integration, ready] = await Promise.all([
       this.apps.integration(user.ownerId, user.actorId),
-      this.agentSetup.isReady(user.ownerId),
+      this.agentSetup.isReady(user.ownerId, user.actorId),
     ]);
     return ready ? { ...integration, agentSetupReady: true } : integration;
   }
@@ -52,7 +52,7 @@ export class FeishuController {
   /** One-click "Set up with Orbit agent" (docs/design/feishu-agent-setup.md D1): owner channel only. */
   @Post('agent-setup')
   @PatForbidden('OWNER_INTERACTIVE')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   agentSetupStart(@CurrentUser() user: AuthUser, @Req() req: Request) {
     if (actingSession(req.headers as Record<string, string | string[] | undefined>) !== null) {
       throw new ForbiddenException({
@@ -60,7 +60,7 @@ export class FeishuController {
         message: 'Only the signed-in account owner can start an Orbit Feishu setup session.',
       });
     }
-    return this.agentSetup.start(user.ownerId);
+    return this.agentSetup.start(user.ownerId, user.actorId);
   }
 
   /** Connect an app, or replace the one connected: saved only once Feishu traded the credentials for a token. */

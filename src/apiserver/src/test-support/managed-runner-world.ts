@@ -66,7 +66,7 @@ export function managedRunnerWorld(db: PrismaClient, options: WorldOptions = {})
   const service = new ManagedRunnerService(prisma, ON, runtime);
   const advance = (ms: number) => void (clock.ms += ms);
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
 
   /**
    * The runner's heartbeat as the route records it for its authorized instance: fresh, its runtimes

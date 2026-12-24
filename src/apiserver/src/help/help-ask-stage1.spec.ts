@@ -30,7 +30,7 @@ test('the first explanation uses the stored session kind; only the follow-up rea
       return session;
     }, findMany: async () => [session] },
     task: { findMany: async () => [] },
-    runner: { findMany: async () => [{ name: 'box', engines: [], planUsage: { antigravity: {
+    runner: { findMany: async () => [{ name: 'box', ownerId: 'owner', logins: [], engines: [], planUsage: { antigravity: {
       accounts: { default: { readError: { message: upstream }, primary: { utilization: 77 } } },
     } } }] },
     user: { findUnique: async () => ({ role: 'MEMBER' }) },

@@ -27,6 +27,7 @@ import {
   accountsOn,
   automaticPick,
   defaultRemovedOn,
+  onNoLoginOfTheirs,
   remainingAccount,
   weighedPlanUsage,
   type AccountBlockReason,
@@ -151,6 +152,8 @@ export function runAccount(
   const env = isObject(workspaceEnv) ? workspaceEnv : null;
   const chosen = choices?.[ACCOUNT_CHOICE[provider]];
   const picked = accountOnRunner(provider, chosen, runner, env, now);
+  // One of the requester's own, or no account at all: Default is not theirs either.
+  if (runner?.noLoginFor) return picked?.id ?? null;
   const accounts = sanitizeRunnerEngines(runner?.engines)?.find((engine) => engine.engine === provider)?.accounts;
   const withChoice = picked ? { ...(env ?? {}), [dirVar]: accountDir(picked) } : env;
   return accountOfEnv(provider, withChoice, accounts);
@@ -169,7 +172,7 @@ export function reportedRunAccount(
   runnerEngines: unknown,
 ): string | null | undefined {
   return runAccount(provider, workspaceEnv, choices, {
-    engines: runnerEngines, defaultRemoved: null, accountPauses: null, planUsage: null,
+    engines: runnerEngines, defaultRemoved: null, accountPauses: null, planUsage: null, noLoginFor: null,
   });
 }
 
@@ -180,7 +183,7 @@ export function reportedRunAccount(
  * Otherwise its choice or its env decides, and Orbit neither picks nor moves.
  *
  * A workspace set to a Default its owner removed from Orbit runs on Automatic too: there is no other
- * account that choice could mean.
+ * account that choice could mean. Nor is there one for a requester whose workspace names somebody else's.
  */
 export function workspaceLeavesAccountToOrbit(
   engine: AccountEngine,
@@ -188,6 +191,7 @@ export function workspaceLeavesAccountToOrbit(
   runner: AccountRunner | null | undefined,
 ): boolean {
   const choice = workspace?.[ACCOUNT_CHOICE[engine]];
+  if (runner?.noLoginFor) return onNoLoginOfTheirs(engine, choice, workspace?.env, runner);
   if (choice && !(choice === DEFAULT_ACCOUNT && defaultRemovedOn(engine, runner))) return false;
   return reportedRunAccount(engine, workspace?.env, null, runner?.engines) === DEFAULT_ACCOUNT;
 }
@@ -232,6 +236,8 @@ export interface AccountMove {
   paused?: boolean;
   /** Left because it was on a Default the owner removed from Orbit (removedDefaultMove). */
   defaultRemoved?: boolean;
+  /** It was on no login of its requester's before, so there is no account to say it left (AccountRunner.noLoginFor). */
+  first?: boolean;
   /** Left because the account it was on is signed out: its runner reports it so, or it refused the
    *  session's sign-in (accountAfterSignOut). */
   signedOut?: boolean;
@@ -248,6 +254,8 @@ export interface AccountMove {
  * session to an account Orbit no longer uses. It goes even when that pick is spent or paused, which is
  * then the first to free up, and waits there. A workspace whose env names a directory keeps it. Null for
  * a session that is on anything else, or while Default is in use.
+ *
+ * Where not every login is the requester's, a session on none of theirs moves the same way, and says nothing of it.
  */
 function removedDefaultMove(
   engine: AccountEngine,
@@ -260,10 +268,13 @@ function removedDefaultMove(
   // The session's own column, else its workspace's choice: a session that follows its workspace is on
   // the account the workspace picked.
   const column = ACCOUNT_CHOICE[engine];
-  const from = reportedRunAccount(engine, workspace?.env, { [column]: account ?? workspace?.[column] }, runner?.engines);
-  if (from !== DEFAULT_ACCOUNT) return null;
-  const to = remainingAccount(engine, runner, now);
-  return to ? { from, to: to.id, defaultRemoved: true } : null;
+  const choice = account ?? workspace?.[column];
+  const first = onNoLoginOfTheirs(engine, choice, workspace?.env, runner);
+  const onDefault = runner?.noLoginFor
+    ? first
+    : reportedRunAccount(engine, workspace?.env, { [column]: choice }, runner?.engines) === DEFAULT_ACCOUNT;
+  const to = onDefault ? remainingAccount(engine, runner, now) : null;
+  return to && { from: DEFAULT_ACCOUNT, to: to.id, defaultRemoved: true, ...(first ? { first } : {}) };
 }
 
 /**
@@ -423,13 +434,15 @@ export function accountLabel(engine: AccountEngine, id: string, runner: NamedRun
  * it the quota gauge jumping between two turns reads as a broken gauge. A session moved off a Default the
  * owner removed from Orbit is told so, by the name Default goes by, and one moved off a signed-out
  * account is told that. One moved off an account that account health took out is told why in health's terms,
- * never as "paused": the pause is the owner's own setting, and they set none.
+ * never as "paused": the pause is the owner's own setting, and they set none. Null for a session that was on no
+ * account of its requester's before.
  */
 export function accountSwitchNotice(
   engine: AccountEngine,
   move: AccountMove,
   runner: NamedRunner,
-): string {
+): string | null {
+  if (move.first) return null;
   if (move.defaultRemoved) {
     return `Switched to ${accountLabel(engine, move.to, runner)} — ${accountLabel(engine, move.from, runner)} is no longer used by Orbit`;
   }
@@ -478,6 +491,7 @@ export function sessionAccountPausedUntil(
  * on Default (reportedRunAccount) — a choice of Default, none, or one the runner does not report, with a
  * workspace env that selects Default too — while Orbit leaves that Default out. Such a session is moved
  * before its next turn (accountBeforeDispatch), and an engine still resident on Default is not handed one.
+ * So is one on no login of its requester's, where not every login is.
  */
 export function onRemovedDefault(
   session: { provider: string | null; providerBuiltin: boolean } & WorkspaceAccountChoices,
@@ -485,10 +499,12 @@ export function onRemovedDefault(
   runner: AccountRunner,
 ): boolean {
   const engine = session.provider;
-  if (!session.providerBuiltin || !isAccountEngine(engine) || !defaultRemovedOn(engine, runner)) return false;
+  if (!session.providerBuiltin || !isAccountEngine(engine)) return false;
   const column = ACCOUNT_CHOICE[engine];
-  const choice = { [column]: session[column] ?? workspace?.[column] };
-  return reportedRunAccount(engine, workspace?.env, choice, runner.engines) === DEFAULT_ACCOUNT;
+  const choice = session[column] ?? workspace?.[column];
+  if (runner.noLoginFor) return onNoLoginOfTheirs(engine, choice, workspace?.env, runner);
+  if (!defaultRemovedOn(engine, runner)) return false;
+  return reportedRunAccount(engine, workspace?.env, { [column]: choice }, runner.engines) === DEFAULT_ACCOUNT;
 }
 
 /** The accounts a workspace pins its sessions to, one per engine that keeps accounts. */

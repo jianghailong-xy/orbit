@@ -184,7 +184,7 @@ for (const said of [undefined, 'false', ' FALSE ', 'on']) {
       assert.equal(status.json.managementState, 'NOT_PROVISIONED');
       assert.equal(status.json.reason.code, 'MANAGED_RUNNER_DISABLED');
       assert.deepEqual(status.json.actions, { canEnsure: false, canWake: false, canSleep: false, canRetry: false, canDelete: false });
-      assert.deepEqual(callsSince(), ['managedRunner.findUnique'], 'one read of the caller’s own mapping');
+      assert.deepEqual(callsSince(), ['managedRunner.findFirst'], 'one read of the caller’s own mapping');
       seen = dbCalls.length;
 
       for (const action of WRITES) {
@@ -224,6 +224,6 @@ for (const said of [undefined, 'false', ' FALSE ', 'on']) {
     }
     assert.deepEqual(kubeConstructed, [], 'neither the Kubernetes client constructor nor any client method was reached');
     assert.deepEqual(timers, [], 'no timer or watch was started by managed runner code');
-    assert.deepEqual(dbCalls, ['managedRunner.findUnique'], 'over the whole run: one read, and nothing written');
+    assert.deepEqual(dbCalls, ['managedRunner.findFirst'], 'over the whole run: one read, and nothing written');
   });
 }

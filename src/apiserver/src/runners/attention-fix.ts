@@ -19,6 +19,7 @@ import { signedOutEngineRefusal, type EnginePreflightRunner } from '../sessions/
 import { ACCOUNT_CHOICE } from '../providers/account';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import { automaticAccount } from '../providers/plan-usage-accounts';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { lastProviderByWorkspace, DEFAULT_AGENT_PROVIDER } from '../workspaces/workspace-provider';
 import { RUNNER_PRESENCE, runnerIsOnline } from './runner-presence';
 import { visibleWorkspaceSql } from '../workspaces/visible-workspace';
@@ -132,6 +133,7 @@ export const AGENT_FIX_RUNNER_SELECT = {
   installMessage: true,
   installMode: true,
   attentionFixes: true,
+  ...RUNNER_LOGINS,
 } as const satisfies Prisma.RunnerSelect;
 
 export type AgentFixRunner = Prisma.RunnerGetPayload<{ select: typeof AGENT_FIX_RUNNER_SELECT }>;
@@ -203,11 +205,13 @@ function blocked(code: RunnerAgentFixBlockedCode, message: string): RunnerAgentF
 
 /**
  * Where a press on each runner would start its session, or why it can't, and the agents already at
- * work there. `nowMs` is the moment both online and the pending hold are judged at.
+ * work there. `nowMs` is the moment both online and the pending hold are judged at, and `requestedById` who
+ * would press it: the session is theirs, and runs on their logins alone (providers/runner-logins.ts).
  */
 export async function agentFixesOf(
   prisma: Prisma.TransactionClient,
   ownerId: string,
+  requestedById: string | null,
   runners: AgentFixRunner[],
   nowMs: number = Date.now(),
 ): Promise<Map<string, RunnerAgentFix>> {
@@ -229,7 +233,8 @@ export async function agentFixesOf(
       // pick where the workspace leaves the account to Orbit (it skips a signed-out account, and one account health set
       // aside), so a signed-out Default with another account signed in does not block the press.
       const now = new Date(nowMs);
-      const healthy = isAccountEngine(engine) ? await withAccountHealth(prisma, ownerId, runner.id, runner, now) : runner;
+      const theirs = loginsFor(runner, { ownerId, requestedById });
+      const healthy = isAccountEngine(engine) ? await withAccountHealth(prisma, ownerId, runner.id, theirs, now) : theirs;
       const automatic = isAccountEngine(engine) ? automaticAccount(engine, workspace, healthy, now) : null;
       const refusal = signedOutEngineRefusal({
         runtime: engine,

@@ -524,7 +524,7 @@ test('Update Now of a busy Orbit Cloud runner, on real Docker', { skip: !CONFIG 
 
   const user = await db.user.create({ data: { email: `alice-${randomUUID().slice(0, 8)}@example.invalid`, name: 'alice' } });
   const alice = { userId: user.id, token: await jwt.signAsync({ sub: user.id, email: user.email }) };
-  const mappingOf = async (): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId: alice.userId } }))!;
+  const mappingOf = async (): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId: alice.userId } }))!;
   const containerOf = (m: ManagedRunner) => `mr-${m.runnerId}`;
   const statusOf = async () => (await api('GET', '/api/managed-runner', alice.token)).json;
 

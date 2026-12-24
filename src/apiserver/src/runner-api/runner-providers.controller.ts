@@ -7,9 +7,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { workspaceProviderView } from './workspace-providers';
+import { AgentViewer, CALLER_SESSION_HEADER, sessionHosted } from '../auth/agent-viewer';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { seesAll, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { type By, personBehindAgent } from '../accounts/team-audit';
-import { CALLER_SESSION_HEADER } from '../auth/agent-viewer';
 
 /**
  * The provider slugs an agent may pass as `provider`, read by `orbit provider list` and the
@@ -28,7 +29,8 @@ import { CALLER_SESSION_HEADER } from '../auth/agent-viewer';
  *
  * `?workspace=` (a workspace of the runner owner's, by name or id) answers instead which provider × engine
  * that workspace's runner can run, judged as SubAgent routing judges it (workspaceProviderView): what an
- * agent reads before delegating to that workspace or opening a session on it.
+ * agent reads before delegating to that workspace or opening a session on it. In a team that is judged on the logins of
+ * whoever asked for the calling session, and on nobody's when the call names none.
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
@@ -41,9 +43,20 @@ export class RunnerProvidersController {
   ) {}
 
   @Get('providers')
-  list(@CurrentRunner() runner: Runner, @Query('workspace') workspace?: string) {
-    if (workspace === undefined) return this.providers.listUsable(runner.ownerId);
-    return workspaceProviderView(this.prisma!, { ownerId: runner.ownerId, workspace, planUsage: this.planUsage ?? null });
+  async list(
+    @CurrentRunner() runner: Runner,
+    @Query('workspace') workspace?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
+    @Headers(CALLER_SESSION_HEADER) caller?: string,
+  ) {
+    const { ownerId } = runner;
+    if (workspace === undefined) return this.providers.listUsable(ownerId);
+    const personal = seesAll(viewerFrom(viewer));
+    const hosted = personal ? null : sessionHosted(runner.id, caller);
+    const asking = hosted && await this.prisma!.session.findFirst({ where: { ...hosted, ownerId }, select: { requestedById: true } });
+    return workspaceProviderView(this.prisma!, {
+      ownerId, requestedById: personal ? ownerId : asking?.requestedById ?? null, workspace, planUsage: this.planUsage ?? null,
+    });
   }
 
   @Post('providers')

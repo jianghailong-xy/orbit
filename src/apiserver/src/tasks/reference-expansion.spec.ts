@@ -634,6 +634,16 @@ test('an @machine chip appends whether it can take work', async () => {
   assert.match(out, /Engines {5}claude 2.4.1, codex 0.98 \(signed out\)/);
 });
 
+test('a team\'s machine says of no engine that it is signed out: each sign-in there is one member\'s', async () => {
+  const { service } = makeInfraService();
+  const r = await (service as any).prisma.runner.findFirst({ where: { ownerId: OWNER, id: HPC_RUNNER } });
+  (service as any).prisma.runner.findFirst = async () => ({ ...r, owner: { kind: 'TEAM' } });
+
+  const out = (await service.expand(OWNER, `[@hpc](orbit-machine:${HPC_PUBLIC_ID})`, OWNER_OPTS))!;
+
+  assert.match(out, /Engines {5}claude 2.4.1, codex 0.98$/m);
+});
+
 test('a machine whose heartbeat went quiet reads offline, as every client draws it', async () => {
   const { service } = makeInfraService();
   const r = await (service as any).prisma.runner.findFirst({ where: { ownerId: OWNER, id: HPC_RUNNER } });

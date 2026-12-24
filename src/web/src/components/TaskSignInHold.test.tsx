@@ -36,6 +36,13 @@ describe('TaskSignInHoldNote', () => {
     expect(html).toContain('>Sign in</a>');
   });
 
+  it('says whose sign-in is missing where the others there are not theirs to use', () => {
+    const reason = 'Blair Finch is not signed in to Claude Code on office-lab';
+    const html = renderToStaticMarkup(inRouter(<TaskSignInHoldNote hold={{ ...HOLD, reason }} />));
+    expect(html).toContain('Held: Blair Finch is not signed in to Claude Code on office-lab');
+    expect(html).not.toContain('signed out');
+  });
+
   it('keeps a press on Sign in from opening the row it sits in', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

@@ -10,6 +10,8 @@ import { passedOn, recordForTeam } from '../accounts/team-audit';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 import { takeRunnersBack } from '../runners/added-runners.service';
+import { giveBackMachine } from '../managed-runners/team-machines';
+import { signOutLeaver } from '../runners/team-logins';
 
 /** How long after closing an account its content is erased by the purge (what the apps tell the person). */
 export const ACCOUNT_PURGE_DAYS = 30;
@@ -122,6 +124,8 @@ export class AccountClosure {
         await recordForTeam(tx, accountId, userId, 'team.left', { closed: true, passedOn: passedOn(received) });
       }
       await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt, ...PUSH_AS_ME_UNANSWERED } });
+      await giveBackMachine(tx, userId);
+      await signOutLeaver(tx, userId);
       // The handover above keeps the tokens a team's running sessions spend on, as another member's.
       await tx.keyGatewayToken.deleteMany({ where: { userId } });
       // Their address, on the invitations they accepted and the ones still waiting for them.

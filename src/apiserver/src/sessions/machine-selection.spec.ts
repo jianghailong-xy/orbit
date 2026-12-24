@@ -8,7 +8,7 @@ import {
 
 const ready: MachineReadiness = {
   online: true, wakeable: false, cloneState: 'READY', workDirFreeBytes: null, minFreeDiskMb: 1,
-  accountDeferred: false, modelMissing: false,
+  noLogin: null, accountDeferred: false, modelMissing: false,
 };
 function machine(id: string, position: number, facts: Partial<MachineReadiness> = {}, refusal?: ConflictException) {
   return {

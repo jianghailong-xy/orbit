@@ -344,7 +344,7 @@ test('managed runners at sign-in: off changes nothing; on, sign-in records inten
   });
   if (!app) return;
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner | null> => db.managedRunner.findUnique({ where: { ownerId } });
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner | null> => db.managedRunner.findFirst({ where: { ownerId } });
   async function until<T>(what: string, probe: () => Promise<T | null | undefined | false>, ms = 30_000): Promise<T> {
     const deadline = Date.now() + ms;
     for (;;) {

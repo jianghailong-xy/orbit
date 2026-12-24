@@ -265,7 +265,7 @@ async function routed(db: PrismaClient, sessionId: string) {
  */
 async function refusal(db: PrismaClient, target: Fixture, engine: 'claude' | 'codex') {
   const input = await subagentRouteInput(db as unknown as Prisma.TransactionClient, {
-    ownerId: target.ownerId, responsibleId: null, workspaceId: target.agentId, runnerId: target.runnerId,
+    ownerId: target.ownerId, requestedById: target.ownerId, responsibleId: null, workspaceId: target.agentId, runnerId: target.runnerId,
     dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
     parent: { engine: 'claude', provider: 'claude', model: '', effort: null },
   });

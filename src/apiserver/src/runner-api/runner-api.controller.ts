@@ -86,8 +86,9 @@ import {
   ACCOUNT_MOVE_CAPABILITY,
   CLAUDE_ACCOUNT_MOVE_V1,
 } from '../providers/account-move-capability';
-import { ACCOUNT_CHOICE, ACCOUNT_PINNED, accountEnvVar } from '../providers/account';
+import { ACCOUNT_CHOICE, ACCOUNT_PINNED, accountEnvVar, DEFAULT_ACCOUNT } from '../providers/account';
 import { onRemovedDefault, sessionAccountPausedUntil, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
+import { loginsFor, machineLoginClaimFields, RUNNER_LOGINS, type LoginWork } from '../providers/runner-logins';
 import { dispatchCodexResetCommand, receiveCodexResetResult } from './codex-reset-relay';
 import {
   INTEGRATION_RESULT_REFUSAL_STATUS,
@@ -602,6 +603,7 @@ import {
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
+import { ACCOUNT_SIGN_OUT_V1, nextOwedSignOut, reportTeamSignIn } from '../runners/team-logins';
 import { readDirProbeResult } from '../runners/dir-probe';
 import { HelpAskProbes } from '../help/help-ask-probes';
 import { readRunnerRepoHealth, sanitizeRunnerRepoHealth, workspacesWithChangedRepoHealth } from '../common/runner-repo-health';
@@ -680,6 +682,7 @@ import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/
 import { clampManagedConcurrency, managedConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { signInsOf, WHOSE_MACHINE } from '../managed-runners/team-machines';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import {
   managedRunnerHeartbeat,
@@ -1699,6 +1702,17 @@ function isTaskCriterionShapeAdvice(error: unknown): boolean {
 
 /** `runner.findUnique` is the whole of the quota snapshot read, and was itself a drift point. */
 export type QuotaRetryTransaction = TransactionSurface<{ runner: ['findUnique'] }>;
+
+/** A runner as the accounts `session` may move among are read off it: with its requester's logins alone (runner-logins.ts). */
+async function accountRunnerFor(tx: QuotaRetryTransaction, runnerId: string, session: LoginWork) {
+  const runner = await tx.runner.findUnique({
+    where: { id: runnerId },
+    select: {
+      planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true, ...RUNNER_LOGINS,
+    },
+  });
+  return runner && loginsFor(runner, session);
+}
 
 /** The retry plan reads the session, then hands the same transaction to the quota snapshot read. */
 export type RetryPlanTransaction = TransactionSurface<{ session: ['findUnique', 'findMany']; runEvent: ['findFirst'] }> & QuotaRetryTransaction;
@@ -3154,11 +3168,11 @@ export class RunnerApiController {
       }
       artifactRequests = await this.realtime.drainArtifactRequests(runner.id);
       loginRequest = await this.drainLoginRequest(runner.id, capabilities, osHeader, !!link, providerHeader);
-      const removeRequest = await this.drainAccountRemoveRequest(runner.id);
+      const removeRequest = await this.drainAccountRemoveRequest(runner.id, capabilities);
       // Codex rides the field a control plane older than accounts-per-engine reads; every other
       // engine names itself. An old runner handed the generic field would remove a path under its
-      // own codex-accounts that never existed and report done. A sign-out of Default always names its
-      // engine: only a runner that reads the engine-named field declares it.
+      // own codex-accounts that never existed and report done. A sign-out always names its engine:
+      // only a runner that reads the engine-named field declares one.
       if ((removeRequest?.engine === 'codex' && removeRequest.action !== 'sign-out') || removeRequest === undefined) {
         // The codex-named field keeps the shape it always had: an older runner reads only account and
         // attempt, and the engine it is about is the field's own name. `moves` rides along for a runner
@@ -3783,15 +3797,16 @@ export class RunnerApiController {
    * The sign-ins of the account's other runners that the owner chose to finish in this runner's browser (§9 of
    * docs/runner-browser-engine-sign-in-design.md): each runner whose `login_browser` is set, with its link while it
    * waits, or `done` once it is signed in, within its relay's timeout. Only for the account's own managed runner; any
-   * other is told nothing.
+   * other is told nothing. A team's is told of its member's own sign-ins alone.
    */
   private async cloudBrowserSignIns(runnerId: string, ownerId: string): Promise<CloudBrowserSignIn[] | undefined> {
-    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: { runnerId: true } });
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: WHOSE_MACHINE });
     if (!managed) return undefined;
     const now = Date.now();
     const rows = await this.prisma.runner.findMany({
       where: {
         ownerId,
+        ...signInsOf(managed),
         id: { not: runnerId },
         loginBrowser: { not: null },
         loginStatus: { in: ['awaiting_code', 'awaiting_approval', 'done'] },
@@ -4270,6 +4285,9 @@ export class RunnerApiController {
         loginCode: true,
         loginAt: true,
         loginBrowser: true,
+        // Whose sign-in it is, and whose browser this runner has, on a team's.
+        loginById: true,
+        managedRunner: { select: { assignedToId: true } },
         // Whether a Claude sign-in may go out at all (the region check, below), and the machine its refusal names.
         name: true,
         displayName: true,
@@ -4374,9 +4392,11 @@ export class RunnerApiController {
       };
     }
     // The owner's Use the runner's browser (docs/runner-browser-engine-sign-in-design.md): redelivered until the
-    // runner's report on the attempt says what became of it (loginResult), and only to a process that declares it.
+    // runner's report on the attempt says what became of it (loginResult), and only to a process that declares it. On a
+    // team's, another member's sign-in is finished in the browser of their own machine (cloudBrowserSignIns).
     if (
       r.loginBrowser === 'requested'
+      && (r.loginById === null || r.loginById === r.managedRunner?.assignedToId)
       && (r.loginStatus === 'awaiting_code' || r.loginStatus === 'awaiting_approval')
       && (parseRunnerCapabilities(capabilities) ?? []).includes(LOGIN_RUNNER_BROWSER_V1)
     ) {
@@ -4397,8 +4417,15 @@ export class RunnerApiController {
    *
    * An abandoned request is swept here rather than by a timer: a runner offline past the window has
    * not removed anything, and the row would otherwise stay `pending` forever.
+   *
+   * With none in flight, a process that can (`account-sign-out/v1`) is handed the next login a member
+   * who left the team still has on the machine, to sign out.
    */
-  private async drainAccountRemoveRequest(runnerId: string): Promise<AccountRemoveCommand | undefined> {
+  private async drainAccountRemoveRequest(
+    runnerId: string,
+    /** The capabilities header as it arrived. */
+    capabilities: string | string[] | undefined,
+  ): Promise<AccountRemoveCommand | undefined> {
     const r = await this.prisma.runner.findUnique({
       where: { id: runnerId },
       select: {
@@ -4411,7 +4438,9 @@ export class RunnerApiController {
         accountRemoveForce: true,
       },
     });
-    if (r?.codexAccountRemoveStatus !== 'pending') return undefined;
+    if (r?.codexAccountRemoveStatus !== 'pending') {
+      return r && runnerSupportsCapability(capabilities, ACCOUNT_SIGN_OUT_V1) ? nextOwedSignOut(this.prisma, runnerId, r) : undefined;
+    }
     const started = r.codexAccountRemoveAt?.getTime() ?? 0;
     // A removal waiting on its sessions to move to another account waits out their turns, too.
     const moving = (r.codexAccountRemoveSessions?.length ?? 0) > 0;
@@ -4433,8 +4462,8 @@ export class RunnerApiController {
     // A row written before accounts-per-engine meant Codex.
     const engine = (r.accountRemoveEngine as LoginCommand['engine']) ?? 'codex';
     const attempt = r.codexAccountRemoveAt?.toISOString() ?? '';
-    // A sign-out of Default (RunnersService.signOutDefault) moves no session: the runner refuses while
-    // any runs on Default, or signs out under them when the person forced it.
+    // A sign-out (RunnersService.signOutDefault, nextOwedSignOut) moves no session: the runner refuses
+    // while any runs on the account, or signs out under them when it is forced.
     if (r.accountRemoveAction === 'sign-out') {
       return { engine, account, action: 'sign-out', attempt, ...(r.accountRemoveForce ? { force: true } : {}) };
     }
@@ -4484,14 +4513,15 @@ export class RunnerApiController {
    * Runner → control plane: what one account removal came to, naming its engine.
    *
    * The same report the codex-named route takes, for every engine whose store a removal can be in —
-   * including Codex, whose requests a current control plane hands over on the engine-tagged field.
+   * including Codex, whose requests a current control plane hands over on the engine-tagged field —
+   * and for a sign-out of Grok, which keeps one login and no store.
    */
   @UseGuards(RunnerAuthGuard)
   @Post('account-remove-result')
   @HttpCode(200)
   async accountRemoveResult(@CurrentRunner() runner: { id: string }, @Body() body: AccountRemoveResult) {
     const engine = body?.engine;
-    if (!isAccountEngine(engine)) {
+    if (!isLoginEngine(engine)) {
       throw new BadRequestException('Unknown engine');
     }
     return this.applyAccountRemoveResult(runner.id, body, engine);
@@ -4538,8 +4568,8 @@ export class RunnerApiController {
       ...(body.account ? { codexAccountRemoveAccount: body.account } : {}),
       ...(attempt ? { codexAccountRemoveAt: attempt } : {}),
     };
-    // A sign-out of Default (RunnersService.signOutDefault) leaves the account where it is: its sessions
-    // are not moved off it — the refusal lists them, and the person decides — and its Orbit name stays.
+    // A sign-out leaves the account where it is: its sessions are not moved off it — the refusal lists
+    // them, and the person decides — and its Orbit name stays.
     const row = await this.prisma.runner.findFirst({
       where: asked,
       select: { codexAccountRemoveAccount: true, accountRemoveAction: true },
@@ -4583,6 +4613,13 @@ export class RunnerApiController {
          WHERE "id" = ${runnerId}::uuid
            AND ("account_names" #> ARRAY[${engine}::text, ${body.account}::text] IS NOT NULL
                 OR "account_names" #> ARRAY[${FORMER_DEFAULT_KEY}::text, ${engine}::text, ${body.account}::text] IS NOT NULL)`;
+    }
+    // On a team's runner the account is no longer anybody's. One its member signed out is still theirs, to sign in again.
+    if (count > 0 && status === 'done' && row?.codexAccountRemoveAccount) {
+      const slot = row.codexAccountRemoveAccount;
+      await this.prisma.runnerLogin.deleteMany({
+        where: { runnerId, engine, slot, ...(signOut && slot !== DEFAULT_ACCOUNT ? { userId: null } : {}) },
+      });
     }
     return { ok: true, applied: count > 0 };
   }
@@ -4717,12 +4754,16 @@ export class RunnerApiController {
 
   /**
    * Runner → control plane: one step of the sign-in relay. Authenticated as the runner, and
-   * scoped to it, so a runner can only ever move its own row.
+   * scoped to it, so a runner can only ever move its own row. On a team's runner it records whose
+   * the account signing in is, too (reportTeamSignIn).
    */
   @UseGuards(RunnerAuthGuard)
   @Post('login-result')
   @HttpCode(200)
-  async loginResult(@CurrentRunner() runner: { id: string }, @Body() body: LoginResult) {
+  async loginResult(
+    @CurrentRunner() runner: { id: string; ownerId?: string; loginById?: string | null; loginEngine?: string | null },
+    @Body() body: LoginResult,
+  ) {
     const status = body?.status;
     if (status !== 'awaiting_code' && status !== 'awaiting_approval' && status !== 'done' && status !== 'failed') {
       throw new BadRequestException('Unknown login status');
@@ -4752,7 +4793,7 @@ export class RunnerApiController {
     // What the runner did with the owner's Use the runner's browser: kept while the link waits, and a waiting report
     // that says nothing of it (a rejected code's) leaves it as it was. Gone with the link.
     const browser = LOGIN_BROWSER_OUTCOMES.find((known) => known === body.browser) ?? null;
-    const { count } = await this.prisma.runner.updateMany({
+    const report: Prisma.RunnerUpdateManyArgs = {
       where: { id: runner.id, ...(attempt ? { loginAt: attempt, loginStatus: { not: 'cancelling' } } : {}) },
       data: {
         loginStatus: refused ? 'failed' : status,
@@ -4773,7 +4814,15 @@ export class RunnerApiController {
         // the slot the runner added for it.
         ...(body.account ? { loginAccount: body.account } : {}),
       },
-    });
+    };
+    const { loginById, ownerId } = runner;
+    const engine = runner.loginEngine ?? 'claude';
+    // Grok keeps one login, its Default. Any other engine's Default is nobody's on a team's runner.
+    const slot = !isAccountEngine(engine) ? DEFAULT_ACCOUNT : body.account === DEFAULT_ACCOUNT ? undefined : body.account;
+    const count = loginById && ownerId
+      ? await reportTeamSignIn(this.prisma, this.logger, { id: runner.id, ownerId, loginById }, report,
+        attempt && slot && (waiting || status === 'done') ? { engine, slot, done: status === 'done' } : null)
+      : (await this.prisma.runner.updateMany(report)).count;
     // Whatever the runner says about the sign-in settles any code still held for it, as it clears
     // `login_code` above: an Antigravity code waits in memory, never in the row (login-code-relay.ts).
     if (count > 0) loginCodeRelay.drop(runner.id);
@@ -5070,7 +5119,7 @@ export class RunnerApiController {
         assignedRunner: {
           select: {
             runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-            planUsage: true,
+            planUsage: true, ...RUNNER_LOGINS, managedRunner: { select: WHOSE_MACHINE },
           },
         },
         // The account-level permission default and orchestration switch, which replaced the
@@ -5250,6 +5299,7 @@ export class RunnerApiController {
       // Rebuilt on the engine it runs on (above), with its credential injected the way that engine
       // reads it — never on the engine the credential would pick.
       const engine = engines.get(s.id) ?? undefined;
+      const theirRunner = s.assignedRunner && loginsFor(s.assignedRunner, s);
       const resolveExec = (sessionModel: string | null) =>
         resolveProviderExec({
           engine,
@@ -5269,14 +5319,15 @@ export class RunnerApiController {
           antigravityAccount: s.antigravityAccount ?? workspace?.antigravityAccount,
           kimiAccount: s.kimiAccount ?? workspace?.kimiAccount,
           cursorAccount: s.cursorAccount ?? workspace?.cursorAccount,
-          runner: s.assignedRunner,
+          runner: theirRunner,
         });
       let exec: ReturnType<typeof resolveExec>;
       try {
         exec = resolveExec(s.model);
       } catch (error) {
         // A credential it cannot run on — a key whose protocol was changed under it, or whose model list was
-        // emptied — is left out with the reason the claim holds it with (QueueService.pausedPendingSessions).
+        // emptied, a login that is not its requester's — is left out with the reason the claim holds it with
+        // (QueueService.pausedPendingSessions).
         const refusal = (error as { getResponse?: () => { code?: string; message?: string } }).getResponse?.();
         const held = credentialHoldMessage(refusal);
         if (!held) throw error;
@@ -5450,11 +5501,13 @@ export class RunnerApiController {
         // And Drive (drive/drive-switch.ts), which may have been switched since the session was first claimed.
         ...documentsClaimFields(),
         // And the browser switch (managed-runner-browser-gate.ts), read as the claim path reads it.
-        ...browserClaimFields(this.browserGate),
+        ...browserClaimFields(this.browserGate, s),
         // And the sandbox switch, on the same rule (managed-runner-sandbox-gate.ts).
         ...sandboxClaimFields(this.sandboxGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
         ...workflowClaimFields(workspace),
+        // cf. the claim path: whether the machine's own login is the requester's.
+        ...machineLoginClaimFields(theirRunner),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
         ...(s.scheduleRunId ? { scheduleRun: true } : {}),
         // cf. the claim path: isolated Agent-First Landing sessions enforce strict role isolation on reclaim too.
@@ -6727,7 +6780,8 @@ export class RunnerApiController {
       // executable work that has not started is held; control messages and the active turn stay.
       // So may the Default a resident engine runs on have been removed from Orbit by its owner: its
       // next message waits for the claim that moves the session off it (QueueService.accountsForClaim),
-      // and the turn it is running finishes there.
+      // and the turn it is running finishes there. And so may the login it runs on be no longer its
+      // requester's, who left the team or signed it out there: it waits until they have one (runner-logins.ts).
       if (resent.length === 0 && turnStateOf(owned[0]) === 'IN_FLIGHT') {
         if (owned[0].providerBuiltin && isAccountEngine(owned[0].provider)) {
           // Pause writes this same row. Hold the read until the lease commits, so a pause
@@ -6737,7 +6791,8 @@ export class RunnerApiController {
         const candidates = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT s.id FROM "session" s JOIN "runner" r ON r.id = s."assigned_runner_id"
           WHERE s.id = ${sessionId}::uuid
-            AND (r."account_pauses" IS NOT NULL OR cardinality(r."default_removed") > 0 OR NOT s."provider_builtin")
+            AND (r."account_pauses" IS NOT NULL OR cardinality(r."default_removed") > 0 OR NOT s."provider_builtin"
+              OR s."requested_by_id" IS DISTINCT FROM s."owner_id")
             AND EXISTS (SELECT 1 FROM "conversation_turn" t WHERE t."session_id" = s.id
               AND t.kind = 'message' AND (t.status = 'PENDING'
                 OR (t.status = 'IN_FLIGHT' AND t."lease_deadline_at" < now())))
@@ -6755,18 +6810,20 @@ export class RunnerApiController {
                   env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
                 },
               },
-              assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true } },
+              workspaceMachine: { select: { env: true } },
+              assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, ...RUNNER_LOGINS } },
             },
           });
           const now = new Date();
-          const until = session.assignedRunner
-            ? sessionAccountPausedUntil(session, session.workspace, session.assignedRunner, now)
-            : null;
+          const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
+          const until = runner ? sessionAccountPausedUntil(session, session.workspace, runner, now) : null;
           const pooledUntil = !isBuiltinProvider(session.provider, session.providerBuiltin) && session.provider
             ? await this.queue.pausedPoolMemberUntil(session.ownerId, session.provider, session, now, tx)
             : null;
-          const offDefault = !!session.assignedRunner && onRemovedDefault(session, session.workspace, session.assignedRunner);
-          if (until || pooledUntil || offDefault) {
+          const offDefault = !!runner && onRemovedDefault(session, session.workspace, runner);
+          const noLogin = runner?.noLoginFor ? await this.queue.loginHold(session, engine, runner, now, tx) : null;
+          const hold = noLogin ?? (until || pooledUntil ? `Account paused until ${(until ?? pooledUntil)!.toISOString()}` : null);
+          if (hold || offDefault) {
             // Requeueing alone leaves a warm runner holding its local active-turn permit forever.
             // Retire this process under the same lock, then return a committed ownership-loss 409
             // below. The runner detaches without finalizing; a later claim takes a fresh generation.
@@ -6792,14 +6849,15 @@ export class RunnerApiController {
               where: { id: sessionId },
               data: {
                 turnState: 'QUEUED',
-                ...(until || pooledUntil ? { error: `Account paused until ${(until ?? pooledUntil)!.toISOString()}` } : {}),
+                ...(hold ? { error: hold } : {}),
                 inboxLeaseGeneration: fence,
                 inboxLeaseOwner: null,
                 engineTurnActive: false,
               },
             });
             pauseRequeued = true;
-            defaultRequeued = !until && !pooledUntil;
+            defaultRequeued = !hold;
+            notTaken = !!noLogin;
             return null;
           }
         }
@@ -7795,7 +7853,7 @@ export class RunnerApiController {
     const deleting = await deleteCardInput(this.prisma, { ownerId, ...asker }, toolName, input);
     if (deleting) return deleting as unknown as Prisma.InputJsonValue;
     // So does browser_clear_logins' card, and the clear goes through only against it (runner-browser-clear-approval.ts).
-    const clearing = await browserClearCardInput(this.prisma, this.browserGate, ownerId, toolName);
+    const clearing = await browserClearCardInput(this.prisma, this.browserGate, { ownerId, ...asker }, toolName);
     if (clearing) return clearing as unknown as Prisma.InputJsonValue;
     // So does a workspace write's, and the write goes through only against it (runner-workspace-approval.ts).
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(toolName)) {
@@ -9602,7 +9660,7 @@ export class RunnerApiController {
             ? {
                 ...(usageLimitEngine ? { [ACCOUNT_CHOICE[usageLimitEngine]]: usageLimit.move.to } : {}),
                 ...(usageLimitEngine && usageLimit.move.unpin ? { [ACCOUNT_PINNED[usageLimitEngine]]: false } : {}),
-                poolSwitchNotice: usageLimit.move.notice,
+                poolSwitchNotice: usageLimit.move.notice ?? undefined,
               }
             : {}),
           ...(acknowledgedCoordinatorContextKey
@@ -11755,12 +11813,7 @@ export class RunnerApiController {
       // account. The sweep finds that message by the claim's stamp (lostDelivery), and the claim that
       // picks it up carries the conversation across. Pinned, decided by its workspace, or with no other
       // account signed in, nothing moves and nothing is armed: signing in again is the remedy, as it was.
-      const signInRunner = signInEngine
-        ? await tx.runner.findUnique({
-            where: { id: runner.id },
-            select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-          })
-        : null;
+      const signInRunner = signInEngine ? await accountRunnerFor(tx, runner.id, current) : null;
       const signInMove = signInEngine && (signInRunner?.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[signInEngine])
         ? accountAfterSignOut(
             signInEngine,
@@ -11776,7 +11829,7 @@ export class RunnerApiController {
             [ACCOUNT_CHOICE[signInEngine]]: signInMove.to,
             ...(signInMove.defaultRemoved ? { [ACCOUNT_PINNED[signInEngine]]: false } : {}),
             // Owed only when no other line is, as at the claim (QueueService.accountsForClaim).
-            ...(current.poolSwitchNotice ? {} : { poolSwitchNotice: accountSwitchNotice(signInEngine, signInMove, signInRunner) }),
+            ...(current.poolSwitchNotice ? {} : { poolSwitchNotice: accountSwitchNotice(signInEngine, signInMove, signInRunner) ?? undefined }),
             retryAt: signInRetryAt,
           }
         : {};
@@ -13361,12 +13414,7 @@ export class RunnerApiController {
     // replacing, so its refusal moves nothing again.
     if (signInRefused) {
       if (!delivered && session.poolSwitchNotice) return {};
-      const runner = session.provider === AgentProvider.CLAUDE
-        ? await tx.runner.findUnique({
-            where: { id: runnerId },
-            select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-          })
-        : null;
+      const runner = session.provider === AgentProvider.CLAUDE ? await accountRunnerFor(tx, runnerId, session) : null;
       const move = runner?.capabilities.includes(CLAUDE_ACCOUNT_MOVE_V1)
         ? accountAfterSignOut(
             'claude',
@@ -13381,7 +13429,7 @@ export class RunnerApiController {
         ...(delivered ? { retryAt: new Date() } : {}),
         claudeAccount: move.to,
         ...(move.defaultRemoved ? { claudeAccountPinned: false } : {}),
-        poolSwitchNotice: accountSwitchNotice('claude', move, runner),
+        poolSwitchNotice: accountSwitchNotice('claude', move, runner) ?? undefined,
       };
     }
     if (!quotaSpent) {
@@ -13432,10 +13480,7 @@ export class RunnerApiController {
     // (accountBeforeDispatch).
     let elsewhere: Date | null = null;
     if (session.provider === AgentProvider.CLAUDE) {
-      const row = await tx.runner.findUnique({
-        where: { id: runnerId },
-        select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-      });
+      const row = await accountRunnerFor(tx, runnerId, session);
       const now = new Date();
       const carries = !!row?.capabilities.includes(CLAUDE_ACCOUNT_MOVE_V1);
       const runner = row && carries ? await withActiveSessions(tx, runnerId, row, now) : row;
@@ -13449,7 +13494,7 @@ export class RunnerApiController {
           claudeAccount: move.to,
           // Off a Default its owner removed from Orbit, a session pinned there is pinned nowhere.
           ...(move.defaultRemoved ? { claudeAccountPinned: false } : {}),
-          poolSwitchNotice: accountSwitchNotice('claude', move, runner),
+          poolSwitchNotice: accountSwitchNotice('claude', move, runner) ?? undefined,
         };
       }
       elsewhere = carries && !waits ? accountAfterUsageLimitAt('claude', own, session.workspace, runner, now) : null;
@@ -13519,12 +13564,9 @@ export class RunnerApiController {
     },
     text: string,
     failureUntil?: string | null,
-  ): Promise<{ retryAt: Date; move?: { to: string; notice: string; unpin?: boolean } } | null> {
+  ): Promise<{ retryAt: Date; move?: { to: string; notice: string | null; unpin?: boolean } } | null> {
     const now = new Date();
-    const row = await tx.runner.findUnique({
-      where: { id: runnerId },
-      select: { planUsage: true, engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, capabilities: true },
-    });
+    const row = await accountRunnerFor(tx, runnerId, session);
     const workspace = session.workspaceId
       ? await tx.workspace.findUnique({
           where: { id: session.workspaceId },
@@ -13606,10 +13648,7 @@ export class RunnerApiController {
     failureUntil: string | null = null,
   ): Promise<Date | null> {
     const now = new Date();
-    const runner = await tx.runner.findUnique({
-      where: { id: runnerId },
-      select: { planUsage: true, engines: true, defaultRemoved: true, accountPauses: true },
-    });
+    const runner = await accountRunnerFor(tx, runnerId, session);
     // Only a configured provider's slug can name a pool.
     const builtin = isBuiltinProvider(
       session.provider, session.providerBuiltin ?? (session.provider !== AgentProvider.DSH),

@@ -77,6 +77,8 @@ function harness(
   const prisma = {
     runnerPresence: { upsert: async () => ({}) },
     runner: runnerModel,
+    // A person's own runner has none (runners/team-logins.ts).
+    runnerLogin: { deleteMany: async () => ({ count: 0 }) },
     // The sessions a removal report's ids are looked up among: only those assigned to the reporting runner are kept.
     session: {
       findMany: async ({ where, select }: { where: { id: { in: string[] }; assignedRunnerId: string }; select?: Row }) =>

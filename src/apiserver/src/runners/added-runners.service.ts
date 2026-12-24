@@ -16,13 +16,19 @@ type Tx = Prisma.TransactionClient;
 /** A Cloud Machine works for the account it was made for: a team has its own, one a seat (docs/team-design.md §6.1). */
 export const RUNNER_IS_CLOUD_MACHINE = 'RUNNER_IS_CLOUD_MACHINE';
 
+/** The runner honours `ClaimedSession.noMachineLogin` and `noMachineSetup`: for somebody else's session it uses nothing of the
+ *  machine's own logins, neither in what it writes itself nor in an engine it starts. */
+export const NO_MACHINE_LOGIN_V1 = 'no-machine-login/v1';
+/** Opening a runner from before that, which its person's own login would then serve others on (docs/team-design.md §6.2). */
+export const RUNNER_TOO_OLD = 'RUNNER_TOO_OLD';
+
 /** What the card says before a runner is added, the same on every client. */
 export const RUNNER_TEAM_CARD: RunnerTeamsAnswer['card'] = {
   files: "The team's agents will run on this machine with the files and logins of the account its runner uses.",
   own: 'The runner takes only the work you ask for.',
   open: 'Open it to the rest of the team',
-  openHint: "It then takes every member's work. Their agents get the same files and logins, and can read and act on your own team "
-    + 'sessions that run here.',
+  openHint: "It then takes every member's work, on the team's keys and never on your own engine sign-ins. Their agents get the same "
+    + 'files and logins, and can read and act on your own team sessions that run here.',
   takeBack: 'You can take the runner back at any time. No new team work starts here then, and what is already running finishes.',
 };
 
@@ -92,6 +98,12 @@ export class AddedRunnersService {
           message: 'A Cloud Machine works only for the account it was made for. A team has its own.',
         });
       }
+      if (opened && !runner.capabilities.includes(NO_MACHINE_LOGIN_V1)) {
+        throw new ConflictException({
+          code: RUNNER_TOO_OLD,
+          message: "Update this runner before you open it to the team. This version can write other members' commit messages on your own Claude sign-in.",
+        });
+      }
       const row = before
         ? await tx.addedRunner.update({ where: { runnerId_accountId: { runnerId, accountId } }, data: { opened }, select: ADDED })
         : await tx.addedRunner.create({ data: { runnerId, accountId, personId, opened }, select: ADDED });
@@ -124,7 +136,8 @@ export class AddedRunnersService {
   /** The runner, which has to be the person's own: anyone else's, a team's included, is one they are told nothing of. */
   private async theirs(db: Pick<Tx, 'runner'>, personId: string, runnerId: string) {
     const runner = await db.runner.findFirst({
-      where: { id: runnerId, ownerId: personId }, select: { name: true, displayName: true, managedRunner: { select: { id: true } } },
+      where: { id: runnerId, ownerId: personId },
+      select: { name: true, displayName: true, capabilities: true, managedRunner: { select: { id: true } } },
     });
     if (!runner) throw new NotFoundException('runner not found');
     return runner;

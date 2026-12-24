@@ -69,7 +69,7 @@ const runner = (
   health: Array<[string, RoutingHealthEntry[]]> = [],
   extra: Partial<AccountRunner> = {},
 ): AccountRunner =>
-  runnerWithHealth({ engines: ENGINES, defaultRemoved: [], accountPauses: null, planUsage: null, ...extra }, RUNNER_ID, new Map(health), NOW);
+  runnerWithHealth({ engines: ENGINES, defaultRemoved: [], accountPauses: null, planUsage: null, noLoginFor: null, ...extra }, RUNNER_ID, new Map(health), NOW);
 
 test('Automatic starts a new session on the second account while health blocks the first, as it would were the first paused', () => {
   assert.equal(automaticAccount('cursor', AUTOMATIC, runner(), NOW), 'default', 'with nothing blocked, Default');
@@ -85,7 +85,7 @@ test('Automatic starts a new session on the second account while health blocks t
   assert.equal(automaticAccount('cursor', AUTOMATIC, runner([entry('cursor', 'default', 'blocked', { model: 'gpt-5' })]), NOW), 'default');
   assert.equal(automaticAccount('cursor', AUTOMATIC, runner([entry('codex', 'default')]), NOW), 'default');
   const elsewhere = runnerWithHealth(
-    { engines: ENGINES, defaultRemoved: [], accountPauses: null, planUsage: null },
+    { engines: ENGINES, defaultRemoved: [], accountPauses: null, planUsage: null, noLoginFor: null },
     '22222222-2222-4222-8222-222222222222',
     new Map([entry('cursor', 'default')]),
     NOW,
@@ -147,7 +147,7 @@ test("a usage limit's move never lands on a blocked account, and its retry waits
 
 test('the line a session moved off a blocked account carries says why in health’s words, never "paused"', () => {
   const said = (blocked: 'needs-action' | 'failing' | 'usage-limit' | 'trial') =>
-    accountSwitchNotice('cursor', { from: 'default', to: SECOND, blocked }, NAMED);
+    accountSwitchNotice('cursor', { from: 'default', to: SECOND, blocked }, NAMED) ?? '';
   assert.equal(said('needs-action'), 'Switched to Second — Default needs action');
   assert.equal(said('failing'), 'Switched to Second — Default failed to start its last runs');
   assert.equal(said('trial'), 'Switched to Second — Default is being tried by another run');

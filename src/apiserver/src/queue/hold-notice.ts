@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 
 import { ENGINE_INCOMPATIBLE_ERROR_LIKE } from '../providers/custom-provider';
 import { NO_MODELS_ERROR_LIKE } from '../providers/preset-overlay';
+import { NO_LOGIN_HERE_ERROR_LIKE } from '../providers/runner-logins';
 import {
   ADMIN_ONLY_PROVIDER_ERROR,
   ANTIGRAVITY_RUNNER_UPGRADE_ERROR,
@@ -29,10 +30,11 @@ import { CLAUDE_REGION_ERROR_PREFIX } from '../runners/runner-region';
  *
  * Writers, each on a PENDING row or putting a claimed one back to PENDING:
  *   - `QueueService.pausedPendingSessions`: a paused account, an unavailable or admin-only provider, an
- *     engine-incompatible credential, a key with no models, the Claude region check, dsh not ready, a member's own runner
- *     that does not take it;
- *   - `QueueService.trySessionClaim`: its own POOL_ACCOUNT_PAUSED / PROVIDER_ENGINE_INCOMPATIBLE / PROVIDER_NO_MODELS refusal;
- *   - `RunnerApiController.dequeueTurn`: the account-pause put-back, and a member's own runner's;
+ *     engine-incompatible credential, a key with no models, no login of its requester's there, the Claude region check, dsh
+ *     not ready, a member's own runner that does not take it;
+ *   - `QueueService.trySessionClaim`: its own POOL_ACCOUNT_PAUSED / PROVIDER_ENGINE_INCOMPATIBLE / PROVIDER_NO_MODELS /
+ *     NO_LOGIN_HERE refusal;
+ *   - `RunnerApiController.dequeueTurn`: the account-pause put-back, a member's own runner's, and no login of its requester's;
  *   - `RunnerApiController.markProviderUpgradeRequired`: the runner-upgrade and provider notices;
  *   - `RunnerApiController.completeTurn` and the region-stop finalize: a turn the region check stopped, its sentence.
  */
@@ -71,7 +73,9 @@ function likeToRegExp(pattern: string): RegExp {
 }
 
 const ACCOUNT_PAUSED_PATTERN = likeToRegExp(ACCOUNT_PAUSED_ERROR_LIKE);
-const HOLD_NOTICE_PATTERNS = [ACCOUNT_PAUSED_PATTERN, likeToRegExp(ENGINE_INCOMPATIBLE_ERROR_LIKE), likeToRegExp(NO_MODELS_ERROR_LIKE)];
+const HOLD_NOTICE_PATTERNS = [
+  ACCOUNT_PAUSED_PATTERN, ...[ENGINE_INCOMPATIBLE_ERROR_LIKE, NO_MODELS_ERROR_LIKE, NO_LOGIN_HERE_ERROR_LIKE].map(likeToRegExp),
+];
 
 /** Whether `error` is a hold notice. */
 export function isHoldNotice(error: string | null | undefined): boolean {
@@ -85,7 +89,7 @@ export function isHoldNotice(error: string | null | undefined): boolean {
 export function holdNoticeSql(error: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`(${error} IN (${Prisma.join(HOLD_NOTICE_ERRORS)})
     OR ${error} LIKE ${ACCOUNT_PAUSED_ERROR_LIKE} OR ${error} LIKE ${ENGINE_INCOMPATIBLE_ERROR_LIKE}
-    OR ${error} LIKE ${NO_MODELS_ERROR_LIKE}
+    OR ${error} LIKE ${NO_MODELS_ERROR_LIKE} OR ${error} LIKE ${NO_LOGIN_HERE_ERROR_LIKE}
     -- The region check's hold, released (docs/claude-region-check-contract.md §11), and the sentence a turn it
     -- stopped ended with: both begin with the code.
     OR starts_with(${error}, ${CLAUDE_REGION_ERROR_PREFIX}))`;
