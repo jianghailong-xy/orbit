@@ -48,7 +48,7 @@ interface FixtureSession {
 interface FolderPreview { title: string; timestamp: string | null; needsYou: boolean }
 interface ExpectedFolder {
   folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean;
-  waitingCount: number; preview: FolderPreview | null;
+  waitingCount: number; projectIds: string[]; preview: FolderPreview | null;
 }
 interface Read {
   view: 'open' | 'completed';
@@ -282,7 +282,7 @@ function named(s: Seeded, page: Page) {
     // The fields the contract names; the response also carries `folderPublicId`, the twin every id gets.
     folders: page.folders?.map((f) => ({
       folderId: name(f.folderId), rowCount: f.rowCount, needsYou: f.needsYou, running: f.running, jobs: f.jobs, waiting: f.waiting, queued: f.queued,
-      waitingCount: f.waitingCount, preview: f.preview,
+      waitingCount: f.waitingCount, projectIds: f.projectIds.map(name), preview: f.preview,
     })),
     entries: page.entries.map((entry) => entry.kind === 'session'
       ? { kind: 'session', id: name(entry.session.id) }
@@ -431,7 +431,7 @@ test('a cursor from before the Completed order switched starts again from the fi
   assert.deepEqual(named(s, second).entries, whole.slice(0, 2), 'the new order from the top');
   assert.deepEqual(named(s, second).folders, [{
     folderId: 'F10', rowCount: 1, needsYou: 0, running: false, jobs: false, waiting: false, queued: false,
-    waitingCount: 0, preview: { title: 'kg', timestamp: '2026-11-20T13:00:00.000Z', needsYou: false },
+    waitingCount: 0, projectIds: [], preview: { title: 'kg', timestamp: '2026-11-20T13:00:00.000Z', needsYou: false },
   }],
     'a restart carries the folder rows a first page does');
   assert.deepEqual(named(s, second).folders, named(s, fresh).folders);

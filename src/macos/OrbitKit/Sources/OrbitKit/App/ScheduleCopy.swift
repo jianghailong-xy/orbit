@@ -25,6 +25,17 @@ public enum ScheduleCopy {
     public enum Page {
         public static let title = "Scheduled"
         public static let allWorkspaces = "All workspaces"
+        public static let earlierDays = "Earlier days"
+        public static let loadingEarlier = "Loading the day before…"
+        public static let noEarlier = "No earlier runs"
+        public static let earlierFailed = "The day before could not be loaded. Try again"
+        public static let dayRunsOne = "{count} run"
+        public static let dayRunsOther = "{count} runs"
+        public static let dayFailed = "{count} failed"
+        public static let noRunsOn = "No runs on {day}"
+        public static let noRunsBetween = "No runs {from} to {to}"
+        public static let showingDay = "Showing {day}: {runs}"
+        public static let backToToday = "Back to Today"
     }
     public static let groups: [String: String] = [
         "TODAY": "Today",
@@ -437,6 +448,17 @@ public enum ScheduleCopy {
         "nav.scheduled": ScheduleCopy.Nav.scheduled,
         "page.title": ScheduleCopy.Page.title,
         "page.allWorkspaces": ScheduleCopy.Page.allWorkspaces,
+        "page.earlierDays": ScheduleCopy.Page.earlierDays,
+        "page.loadingEarlier": ScheduleCopy.Page.loadingEarlier,
+        "page.noEarlier": ScheduleCopy.Page.noEarlier,
+        "page.earlierFailed": ScheduleCopy.Page.earlierFailed,
+        "page.dayRuns.one": ScheduleCopy.Page.dayRunsOne,
+        "page.dayRuns.other": ScheduleCopy.Page.dayRunsOther,
+        "page.dayFailed": ScheduleCopy.Page.dayFailed,
+        "page.noRunsOn": ScheduleCopy.Page.noRunsOn,
+        "page.noRunsBetween": ScheduleCopy.Page.noRunsBetween,
+        "page.showingDay": ScheduleCopy.Page.showingDay,
+        "page.backToToday": ScheduleCopy.Page.backToToday,
         "groups.TODAY": ScheduleCopy.groups["TODAY"]!,
         "groups.TOMORROW": ScheduleCopy.groups["TOMORROW"]!,
         "groups.LATER": ScheduleCopy.groups["LATER"]!,

@@ -99,7 +99,13 @@ struct SettingsChangeCardView: View {
     private var actions: some View {
         ApprovalActions {
             Button { save() } label: {
-                Text(SettingsChangeCopy.save).bold().approvalActionLabel()
+                HStack(spacing: 6) {
+                    Text(SettingsChangeCopy.save).bold().approvalActionLabel()
+                    #if os(macOS)
+                    // The key that presses it, as web's button says.
+                    if !busy { Text(StartProject.enterHint).font(.orbitCardFoot).opacity(0.8) }
+                    #endif
+                }
             }
             .cardAction(.primary)
             .keyboardShortcut(.defaultAction)
@@ -141,8 +147,12 @@ struct SettingsChangeCardView: View {
     }
 
     private func folded(_ text: String, symbol: String, tint: Color) -> some View {
+        #if os(macOS)
+        Text(text).foldedRequestRow()
+        #else
         Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
             .foldedRequestRow()
+        #endif
     }
 
     private func save() {

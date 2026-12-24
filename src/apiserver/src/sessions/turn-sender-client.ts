@@ -12,19 +12,19 @@ import type { AuthCredential } from '../common/current-user.decorator';
  *    (`iphone` / `ipad`). A personal access token, an administrator's view or a header naming no app records
  *    nothing.
  *  - the runner's `sessions/:id/turns` without a calling session: `runner` (the `orbit` CLI, a script).
- *  - the Feishu doors: `feishu`.
+ *  - the Feishu doors: `feishu`; the DingTalk one: `dingtalk`.
  * A session's message (`sender_session_id`) and a Feishu group member's (`external_sender_*`) already have their
  * own columns; their `sentFrom` is read off those, so the sender is said one way.
  */
 export interface TurnSenderClient {
-  client: 'web' | 'ios' | 'macos' | 'android' | 'feishu' | 'runner';
+  client: 'web' | 'ios' | 'macos' | 'android' | 'feishu' | 'dingtalk' | 'runner';
   /** An `ios` client's device. */
   detail?: string | null;
 }
 
 const APP_CLIENTS = new Set(['web', 'ios', 'macos', 'android']);
 
-/** Whether `client` is one of Orbit's apps (not Feishu or the runner): a person in the app sent it. */
+/** Whether `client` is one of Orbit's apps (not Feishu, DingTalk or the runner): a person in the app sent it. */
 export function isAppClient(client: string | null | undefined): boolean {
   return client != null && APP_CLIENTS.has(client);
 }
@@ -74,6 +74,7 @@ export function sentFromOf(
     case 'macos':
     case 'android':
     case 'feishu':
+    case 'dingtalk':
     case 'runner':
       return { client: turn.senderClient };
     default:

@@ -80,6 +80,18 @@ final class SessionProjectLandingLineTests: XCTestCase {
         XCTAssertNil(SessionProjectCopy.landingLine(nil, now: now))
     }
 
+    /// Web: "says a queued job held by a merge conflict is blocked, in amber, and any other wait is queued".
+    func testAJobHeldByAMergeConflictIsBlockedNotQueued() {
+        func held(_ code: String) -> SessionLine? {
+            SessionProjectCopy.landingLine(ProjectListIntegration(line: .main, ref: "main", activeJobCount: 1, inFlight:
+                ProjectIntegrationInFlight(taskTitle: "P5", state: "QUEUED", startedAt: ago(13), kind: "LAND_TASK",
+                                           blockingReason: LandTaskBlockingReason(code: code, summary: "Waiting"))), now: now)
+        }
+        XCTAssertEqual(held("WAITING_MAIN_SYNC"),
+                       SessionLine(text: "Landing · blocked by merge conflict · 13m · P5", tone: .warning))
+        XCTAssertEqual(held("WAITING_RUNNER"), SessionLine(text: "Landing · queued · 13m · P5", tone: .queued))
+    }
+
     func testALandingReplacesAnIdleCoordinatorsLineAndKeepsItsTarget() {
         let out = row([session("coordinator", role: .coordinator)], project(queued()))
         XCTAssertEqual(out?.line, SessionLine(text: "Merge to main · queued · 13m", tone: .queued))

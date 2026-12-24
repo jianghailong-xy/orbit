@@ -392,6 +392,7 @@ export async function deliverRunFailureToCreator(
       startsTaskWork: true,
       runSource: true,
       failureKind: true,
+      failureCode: true,
       error: true,
       accountHealthEffect: true,
       admissionFailure: true,

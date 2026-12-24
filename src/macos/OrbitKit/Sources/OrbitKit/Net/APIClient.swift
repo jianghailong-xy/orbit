@@ -409,20 +409,11 @@ public final class APIClient: @unchecked Sendable {
         return try await get("sessions/\(sessionID)/events/page", query: q, timeout: timeout)
     }
 
-    /// The session's permission-mode changes recorded just before the one numbered `before` (its `seq`), oldest first:
-    /// the page older than the newest ones its detail carries, read as the transcript pages back (web parity:
-    /// `getSessionPermissionModeChanges`).
-    public func permissionModeChanges(sessionID: String, before: Int,
-                                      limit: Int? = nil) async throws -> SessionPermissionModeChangePage {
-        var q = [URLQueryItem(name: "before", value: String(before))]
-        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
-        return try await get("sessions/\(sessionID)/permission-mode-changes", query: q)
-    }
-
-    /// The page of a session's history around one record — a turn, an event or a tool call, by its
-    /// id in either spelling — for a link that opens the session at that record (`SessionRecordLink`).
-    /// The page names the `anchor` the record resolved to and carries a cursor each way. A record that
-    /// is not this session's is a 404. Web parity: `getSessionEventPageAround`.
+    /// The page of a session's history around one target — a turn, event, tool call, server
+    /// `TimelineMarker` id (`<kind>:<refId>`), or ISO 8601 timestamp — for a link or pre-window
+    /// waiting-capsule jump (`SessionRecordLink`, `TimelineMarker`). The page carries `markers`
+    /// projected for its time slice, names the `anchor` the target resolved to, and carries cursors
+    /// each way. A target not in this session is a 404. Web parity: `getSessionEventPageAround`.
     public func eventPageAround(sessionID: String, record: String, limit: Int? = nil,
                                 timeout: TimeInterval? = nil) async throws -> EventPage {
         var q = [URLQueryItem(name: "around", value: record)]
@@ -773,7 +764,7 @@ public final class APIClient: @unchecked Sendable {
     /// links, of every kind this build draws: a server lists only the kinds a client names, so a
     /// build that predates a kind is never handed one it cannot decode. Web parity: `listShareLinks`.
     public func shareLinks() async throws -> [ShareLink] {
-        let kinds = ShareRootKind.allCases.map(\.rawValue).joined(separator: ",")
+        let kinds = ShareLinkKind.allCases.map(\.rawValue).joined(separator: ",")
         let list: ShareLinkList = try await get("share-links", query: [URLQueryItem(name: "kind", value: kinds)])
         return list.links
     }
@@ -1384,19 +1375,9 @@ public final class APIClient: @unchecked Sendable {
         try await post("projects/\(projectID)/open-items/\(itemID)/answer", body: req)
     }
 
-    /// Send an escalated item back to the conversation that should have had it (§4.7, mock 5).
+    /// Mark a silent landing as handled by hand, with the reason that ending needs (§4.7, mock 7 方案 B).
     ///
-    /// The owner's own credential and no acting session, like the answer door beside it: the item
-    /// came to the owner because nobody acted on it, and handing it back is the owner's press — the
-    /// door refuses a session, and nothing is retried by it.
-    public func returnOpenItemToCoordinator(projectID: String,
-                                            itemID: String) async throws -> OpenItemReturned {
-        try await postEmpty("projects/\(projectID)/open-items/\(itemID)/return-to-coordinator")
-    }
-
-    /// Mark an exception as handled by hand, with the reason that ending needs (§4.7, mock 7 方案 B).
-    ///
-    /// The owner's own credential and no acting session, like the two doors beside it. The reason is
+    /// The owner's own credential and no acting session, like the answer door beside it. The reason is
     /// required by the door and is the whole of what the record gains: nothing on the line could
     /// verify the ending for itself — work that landed by hand leaves no receipt behind — so the row
     /// keeps who closed it and why.
@@ -2491,6 +2472,77 @@ public final class APIClient: @unchecked Sendable {
     /// `DELETE /integrations/github`: forget the connection; answers the view as it now stands.
     public func disconnectGithub() async throws -> GithubIntegration {
         try await delete("integrations/github")
+    }
+
+    // MARK: Feishu (docs/feishu-bot-design.md §4.1, §5, §8.1, §14)
+
+    /// `GET /integrations/feishu`: the administrators' switch and the account's app, never its App Secret.
+    public func feishuIntegration() async throws -> FeishuIntegration {
+        try await get("integrations/feishu")
+    }
+
+    /// `PUT /integrations/feishu`: connect an app, or replace the one connected. Saved only once Feishu takes the pair.
+    public func connectFeishu(platform: FeishuPlatform, appID: String, appSecret: String) async throws -> FeishuIntegration {
+        try await put("integrations/feishu",
+                      body: ["platform": platform.rawValue, "appId": appID, "appSecret": appSecret])
+    }
+
+    /// `PATCH /integrations/feishu`: the app's switches and its default workspace (null clears it).
+    public func changeFeishu(_ change: [String: JSONValue]) async throws -> FeishuIntegration {
+        try await patch("integrations/feishu", body: change)
+    }
+
+    /// `PUT /integrations/feishu/access`: who can use the bot.
+    public func saveFeishuAccess(_ access: FeishuAccessSettings) async throws -> FeishuIntegration {
+        try await put("integrations/feishu/access", body: access.change)
+    }
+
+    public func removeFeishu() async throws -> FeishuIntegration {
+        try await delete("integrations/feishu")
+    }
+
+    public func feishuConnectCode() async throws -> FeishuConnectCode {
+        try await postEmpty("integrations/feishu/connect-codes")
+    }
+
+    public func disconnectFeishuOwner() async throws -> FeishuIntegration {
+        try await delete("integrations/feishu/owner")
+    }
+
+    public func sendFeishuTest() async throws {
+        try await postRaw("integrations/feishu/test", body: Optional<Empty>.none)
+    }
+
+    public func feishuChats() async throws -> FeishuChatRoutes {
+        try await get("integrations/feishu/chats")
+    }
+
+    public func setFeishuChat(_ id: String, enabled: Bool) async throws -> FeishuChatRoute {
+        try await patch("integrations/feishu/chats/\(id)", body: ["enabled": enabled])
+    }
+
+    public func removeFeishuChat(_ id: String) async throws {
+        try await deleteRaw("integrations/feishu/chats/\(id)")
+    }
+
+    /// `POST /integrations/feishu/agent-setup`: a session with Orbit Cloud Browser that sets the app up.
+    public func startFeishuAgentSetup() async throws -> FeishuAgentSetup {
+        try await postEmpty("integrations/feishu/agent-setup")
+    }
+
+    /// `GET /integrations/feishu/setup-sessions/:userCode`: what an agent staged under a setup code.
+    public func feishuSetupRequest(code: String) async throws -> FeishuSetupRequest {
+        try await get("integrations/feishu/setup-sessions/\(code)")
+    }
+
+    public func approveFeishuSetup(code: String, appSecret: String, confirmReplace: Bool) async throws -> FeishuIntegration {
+        var body: [String: JSONValue] = ["appSecret": .string(appSecret)]
+        if confirmReplace { body["confirmReplace"] = .bool(true) }
+        return try await post("integrations/feishu/setup-sessions/\(code)/approve", body: body)
+    }
+
+    public func denyFeishuSetup(code: String) async throws {
+        try await postRaw("integrations/feishu/setup-sessions/\(code)/deny", body: Optional<Empty>.none)
     }
 
     /// `POST /workspaces/:id/clone/retry`: a FAILED clone goes back to PENDING, and the runner is told.

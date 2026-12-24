@@ -2,8 +2,9 @@ import { usePanelWidth } from '../lib/usePanelWidth';
 import { SidePanel } from '../components/ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { usePastPull } from '../lib/usePastPull';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CONDITION_KEEPS_AWAKE_LINE,
@@ -26,12 +27,14 @@ import {
   scheduleHeldClause,
   scheduleLeftText,
   scheduleMissedText,
+  schedulePastDays,
   scheduleRunCircle,
   scheduleRunLine,
   scheduleRunRowLine,
   scheduleRefusedText,
   scheduleRunOfText,
   scheduleTimeline,
+  scheduleTodayStart,
   scheduleUsageText,
   scheduleWhenText,
   type ConditionEventView,
@@ -60,6 +63,7 @@ import {
   putRenameAnswer,
   renameSchedule,
   scheduleDraftsQuery,
+  schedulePastRunsQuery,
   scheduleRecordUndoable,
   scheduleRunSessionPath,
   schedulesQuery,
@@ -306,7 +310,49 @@ export function ScheduledPage(): JSX.Element {
 
   const now = new Date();
   const runs = list.data?.runs ?? [];
-  const placed = new Map(runs.map((run) => [run.id, run]));
+  // The days above Today (the inspector's history is one schedule's; this is every schedule's). The page reads ahead of
+  // what it shows, so the next day is normally here before it is asked for, and the hint can name it.
+  const todayStart = scheduleTodayStart(now, timezone).toISOString();
+  const past = useInfiniteQuery(schedulePastRunsQuery(workspaceFilter, todayStart));
+  const pastPages = past.data?.pages ?? [];
+  const pastRuns = pastPages.flatMap((page) => page.runs);
+  // A schedule that is listed is drawn as it is now; an ended one only its runs name.
+  const pastSchedules = new Map<string, ScheduleListRow>(
+    [...pastPages.flatMap((page) => page.schedules.map((s) => ({ ...s, lastRun: null }))), ...schedules].map((s) => [s.id, s]),
+  );
+  // How many days are shown, and whether one more was asked for and is on its way. Another filter's days are other days.
+  const pastKey = `${workspaceFilter ?? ''}:${todayStart}`;
+  const [pastState, setPastState] = useState({ key: pastKey, shown: 0, wanted: false });
+  const { shown: pastShown, wanted: pastWanted } = pastState.key === pastKey ? pastState : { shown: 0, wanted: false };
+  const readDays = schedulePastDays({ schedules: [...pastSchedules.values()], runs: pastRuns, now, timezone });
+  // The oldest day read may go on in the next page: it is not a day to show until that is known.
+  const wholeDays = past.hasNextPage ? readDays.slice(1) : readDays;
+  const pastDays = wholeDays.slice(Math.max(0, wholeDays.length - pastShown));
+  const nextDay = wholeDays[wholeDays.length - 1 - pastShown] ?? null;
+  const pastNext = nextDay ? 'ready' : past.isError ? 'failed' : past.isPending || past.hasNextPage ? 'loading' : 'end';
+  const readAhead = !nextDay && past.hasNextPage && !past.isFetching && !past.isError;
+  const { fetchNextPage } = past;
+  useEffect(() => { if (readAhead) void fetchNextPage(); }, [readAhead, fetchNextPage]);
+  const showDay = () => setPastState({ key: pastKey, shown: pastShown + 1, wanted: false });
+  useEffect(() => {
+    if (pastWanted && nextDay) showDay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pastWanted, nextDay === null]);
+  const askDay = (): boolean => {
+    if (nextDay) {
+      showDay();
+      return true;
+    }
+    setPastState({ key: pastKey, shown: pastShown, wanted: true });
+    if (pastNext === 'failed') void (past.data ? past.fetchNextPage() : past.refetch());
+    return pastNext !== 'end';
+  };
+  const pull = usePastPull({
+    shown: pastDays.length,
+    ask: askDay,
+    onFold: () => setPastState({ key: pastKey, shown: 0, wanted: false }),
+  });
+  const placed = new Map([...pastRuns, ...runs].map((run) => [run.id, run]));
   const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, now, timezone });
 
   // The page's chat, read by `select` (the chat is set up further down, with the list it needs).
@@ -461,12 +507,14 @@ export function ScheduledPage(): JSX.Element {
     ...waitingWhen.filter((s) => !conditionCantRead(s.condition)).map((s) => conditionScheduleRow(s, false)),
     ...waitingTasks.filter((t) => !conditionCantRead(t.condition)).map((t) => conditionTaskRow(t, false)),
   ];
-  const sections: Section[] = groups.map((group) => ({
+  const sectionOf = (group: ScheduleTimelineGroup): Section => ({
     key: group.key,
     title: group.title,
     subtitle: group.subtitle,
     rows: scheduleCollapseMissed(group.items).map((item) => rowOf(group, item)),
-  }));
+  });
+  const sections = groups.map(sectionOf);
+  const pastSections = pastDays.map((day) => ({ ...sectionOf(day), gap: day.gap }));
   if (waitingRows.length) {
     sections.unshift({
       key: 'CONDITION', title: K.group, subtitle: String(waitingRows.length), rows: waitingRows,
@@ -487,7 +535,8 @@ export function ScheduledPage(): JSX.Element {
     onSelect: () => select({ kind: 'pending', sessionId: p.sessionId }),
   }));
   // The rows Up/Down step through, top to bottom as drawn.
-  const cursorRows = [...sections.flatMap((section) => section.rows), ...pendingRowViews].filter((row) => !row.noCursor);
+  const pastRows = pastSections.flatMap((section) => section.rows);
+  const cursorRows = [...pastRows, ...sections.flatMap((section) => section.rows), ...pendingRowViews].filter((row) => !row.noCursor);
 
   // Up/Down move the selection to the row above or below, as a click on it would, and stop at the ends. Skipped
   // while typing, while a menu or dialog is open, and when something else already took the key.
@@ -495,21 +544,38 @@ export function ScheduledPage(): JSX.Element {
   cursorRef.current = cursorRows;
   // A selected run whose row is no longer drawn: Up/Down step on from its schedule's row.
   const cursorAtRef = useRef(-1);
+  // With nothing selected Down starts at today's first row, below the earlier days.
+  const cursorStartRef = useRef(0);
+  cursorStartRef.current = pastRows.length < cursorRows.length ? pastRows.length : 0;
   const selectedAt = cursorRows.findIndex((row) => row.selected);
   cursorAtRef.current = selectedAt === -1 && selection?.kind === 'schedule' && selection.run
-    ? cursorRows.findIndex((row) => !!row.schedule && sameResourceId(row.schedule.id, selection.id))
+    ? cursorRows.findIndex((row, i) => i >= pastRows.length && !!row.schedule && sameResourceId(row.schedule.id, selection.id))
     : selectedAt;
+  // Up on the first row, and Page Up with the list at its top, bring the day before; a held key is one press.
+  const dayKeysRef = useRef({ ask: askDay, atTop: pull.atTop });
+  dayKeysRef.current = { ask: askDay, atTop: pull.atTop };
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'PageUp') return;
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || isTypingTarget(e.target)) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (e.key === 'PageUp') {
+        if (e.repeat || !dayKeysRef.current.atTop() || !(e.target === document.body || (e.target as Element).closest?.('.sched-list'))) return;
+        e.preventDefault();
+        dayKeysRef.current.ask();
+        return;
+      }
       const rows = cursorRef.current;
       if (rows.length === 0) return;
       const down = e.key === 'ArrowDown';
       const cur = cursorAtRef.current;
-      const next = cur === -1 ? (down ? 0 : rows.length - 1) : cur + (down ? 1 : -1);
-      if (next < 0 || next >= rows.length) return;
+      const next = cur === -1 ? (down ? cursorStartRef.current : rows.length - 1) : cur + (down ? 1 : -1);
+      if (next < 0) {
+        e.preventDefault();
+        if (!e.repeat) dayKeysRef.current.ask();
+        return;
+      }
+      if (next >= rows.length) return;
       e.preventDefault();
       const row = rows[next]!;
       row.onSelect();
@@ -525,14 +591,15 @@ export function ScheduledPage(): JSX.Element {
     && pendingRows.length === 0;
 
   const selectedSchedule = selection?.kind === 'schedule'
-    ? schedules.find((s) => sameResourceId(s.id, selection.id)) ?? null
+    ? [...pastSchedules.values()].find((s) => sameResourceId(s.id, selection.id)) ?? null
     : null;
-  // The run whose session the column shows: one of the timeline's, or a schedule's last run opened from its inspector.
+  // The run whose session the column shows: one of the timeline's or of an earlier day's, or a schedule's last run opened from its inspector.
   // A run that never had a session (slots missed with no try) opens its schedule, whose history says what happened.
   const pickedRun = selection?.kind === 'schedule' && selection.run && !selection.schedule && selectedSchedule
-    ? runs.find((r) => r.id === selection.run) ?? (selectedSchedule.lastRun?.id === selection.run ? selectedSchedule.lastRun : null)
+    ? placed.get(selection.run) ?? (selectedSchedule.lastRun?.id === selection.run ? selectedSchedule.lastRun : null)
     : null;
-  const selectedRun = pickedRun?.sessionId ? pickedRun : null;
+  // An ended schedule has nothing left to change: any run of it opens as the run.
+  const selectedRun = pickedRun?.sessionId || selectedSchedule?.state === 'ENDED' ? pickedRun : null;
   const selectedDraft = selection?.kind === 'draft'
     ? (drafts.data?.drafts ?? []).find((card) => card.id === selection.id) ?? null
     : null;
@@ -643,7 +710,14 @@ export function ScheduledPage(): JSX.Element {
       className={`sched-page panel-row${inspectorPanel.resizing ? ' is-resizing' : ''}`}
       style={inspectorPanel.customized ? ({ '--sched-inspector-width': `${inspectorPanel.width}px` } as CSSProperties) : undefined}
     >
-      <div className="sched-list panel">
+      <div
+        className="sched-list panel"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || pastShown === 0 || isTypingTarget(event.target)) return;
+          event.preventDefault();
+          pull.fold();
+        }}
+      >
         <div className="sched-list-top">
           <header className="sched-head">
             <div className="sched-head-title">
@@ -669,7 +743,7 @@ export function ScheduledPage(): JSX.Element {
             </div>
           )}
         </div>
-        <div className="sched-list-body">
+        <div className="sched-list-body" ref={pull.pane}>
           {empty && !workspaceFilter ? (
             <>
               <p className="sched-lead">{C.empty.lead}</p>
@@ -685,7 +759,39 @@ export function ScheduledPage(): JSX.Element {
               </ul>
             </>
           ) : (
-            <>
+            <div className="sched-slide" ref={pull.slide}>
+              <button
+                type="button"
+                className="sched-past-edge"
+                data-past-next={pastNext}
+                data-asked={pastWanted || (pastNext === 'end' && pastShown > 0) ? '' : undefined}
+                onClick={askDay}
+              >
+                {nextDay ? (
+                  <>
+                    <span aria-hidden="true">↑ </span><b>{nextDay.name}</b>{`${C.separator}${nextDay.runs}`}
+                    {nextDay.failed ? <>{C.separator}<span className="sched-past-failed">{nextDay.failed}</span></> : null}
+                  </>
+                ) : pastNext === 'failed' ? C.page.earlierFailed : pastNext === 'end' ? C.page.noEarlier
+                  : pastWanted ? C.page.loadingEarlier : <><span aria-hidden="true">↑ </span>{C.page.earlierDays}</>}
+              </button>
+              <span className="sr-only" role="status">
+                {pastDays[0] ? scheduleFill(C.page.showingDay, { day: pastDays[0].name, runs: pastDays[0].runs }) : ''}
+              </span>
+              <div ref={pull.past} data-schedule-past="">
+                {pastSections.map((section) => (
+                  <div key={`${section.title}:${section.subtitle}`} className="sched-past-day">
+                    <section className="sched-group" data-group={section.key}>
+                      <h2>{section.title}{section.subtitle ? <small>{section.subtitle}</small> : null}</h2>
+                      {section.rows.map((row) => (
+                        <Row key={row.key} row={row} onMenu={row.schedule?.state === 'ENDED' ? undefined : openRowMenu} />
+                      ))}
+                    </section>
+                    {section.gap ? <p className="sched-past-gap">{section.gap}</p> : null}
+                  </div>
+                ))}
+              </div>
+              <div ref={pull.now}>
               {scheduleItems.length > 0 ? (
                 <div className="sched-waiting-list" data-schedule-waiting="">
                   {scheduleItems.map((request) => <OwnerRequestCard key={request.id} request={request} now={now.getTime()} />)}
@@ -705,9 +811,13 @@ export function ScheduledPage(): JSX.Element {
               ))}
               {pendingRowViews.map((row) => <Row key={row.key} row={row} />)}
               {quickAdd}
-            </>
+              </div>
+            </div>
           )}
         </div>
+        {pull.away ? (
+          <Button size="small" className="sched-back-today" onClick={pull.fold}>{C.page.backToToday}</Button>
+        ) : null}
       </div>
       {/* One right-hand column: while the chat holds it the selected row rides in its composer as a chip instead. */}
       {inspectorKind && !chat.open && <SidePanel
@@ -723,7 +833,8 @@ export function ScheduledPage(): JSX.Element {
             key={selectedRun.id}
             schedule={selectedSchedule}
             run={selectedRun}
-            onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
+            onSchedule={selectedSchedule.state === 'ENDED' ? undefined
+              : () => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
           />
         ) : selectedSchedule && selection?.kind === 'schedule' && !selection.schedule ? (
           <NotStartedPane
@@ -967,7 +1078,8 @@ const NARROW = `(max-width: ${PANEL_BREAKPOINT.scheduledColumn - 1}px)`;
 function RunPane({ schedule, run, onSchedule }: {
   schedule: ScheduleListRow;
   run: ScheduleRunView;
-  onSchedule: () => void;
+  /** Absent for an ended schedule, whose inspector is all doors it no longer has. */
+  onSchedule?: () => void;
 }): JSX.Element {
   const navigate = useNavigate();
   const timezone = viewerTimezone();
@@ -994,7 +1106,7 @@ function RunPane({ schedule, run, onSchedule }: {
       <div className="sched-run-pane-head">
         <div className="sched-run-pane-top">
           <h2 className="sched-inspector-title">{schedule.title}</h2>
-          <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button>
+          {onSchedule ? <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button> : null}
           {path && !gone ? (
             <button type="button" className="sched-link" onClick={() => navigate(path)}>{C.runPane.openSession}</button>
           ) : null}
@@ -1006,11 +1118,11 @@ function RunPane({ schedule, run, onSchedule }: {
           {[took, schedule.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
         </div>
       </div>
-      {!gone ? (
-        <SessionChat sessionId={sessionId!} placeholder={C.runPane.placeholder} scheduleRun endedText={C.runPane.ended} />
+      {sessionId && !gone ? (
+        <SessionChat sessionId={sessionId} placeholder={C.runPane.placeholder} scheduleRun endedText={C.runPane.ended} />
       ) : (
         <div className="sched-run-pane-empty" data-run-pane-empty="">
-          <div className="sched-label">{C.runPane.sessionGone}</div>
+          {gone ? <div className="sched-label">{C.runPane.sessionGone}</div> : null}
           <div>{scheduleRunLine(run)}</div>
         </div>
       )}

@@ -391,6 +391,20 @@ final class MacMarkdownSelectionTests: XCTestCase {
         XCTAssertEqual(cellFont, NSFont.orbitTableCellStrong)
     }
 
+    /// An upload and a drive file in a table cell are both a paperclip and a live link over the whole label.
+    func testTableCellFileLinksCarryAPaperclipAndStayLive() throws {
+        for href in ["orbit-attachment:att-1", "orbit-drive:35K1Gjai2F4NkWN41uxfr"] {
+            let built = SelectableText.buildAttributedString(
+                segments: [ProseSegment(text: "[talk.pdf](\(href))", role: .tableCell, markdown: true)],
+                defaultInk: .transcript
+            )
+            XCTAssertEqual(built.string, "\u{FFFC}\u{202F}talk.pdf", href)
+            for index in 0..<built.length {
+                XCTAssertEqual(built.attribute(.link, at: index, effectiveRange: nil) as? URL, URL(string: href), href)
+            }
+        }
+    }
+
     func testCrossMessageDragSelectionAcrossMultipleMessagesAndStepsRows() throws {
         let tailShown = MarkdownTail(
             lead: "Translated",

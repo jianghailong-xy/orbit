@@ -54,7 +54,6 @@ import { CoordinatorWakeService } from './coordinator-wake.service';
 import { CriterionReadyProducer } from './criterion-ready.producer';
 import { CriterionUnlandedProducer } from './criterion-unlanded.producer';
 import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND, shortBranchName } from './project-integration-job';
-import { escalatesAt, ProjectOpenItemEscalationService } from './open-item-escalation.service';
 import { configureProjectIntegration } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectIntegrationRetryController } from './project-integration-retry.controller';
@@ -1240,20 +1239,6 @@ test('with no coordinator the failure stays COORDINATOR waiting, and a coordinat
       assert.equal(retried.generation, 2);
       assert.deepEqual(retried.handlingItemIds, [item!.id]);
 
-      // And once the owner closes an explicitly handed-over item nothing of theirs stands on the
-      // failure, so the coordinator may run it again with a reason.
-      const quiet = await world(stack, 'retry-uncoordinated-closed', true);
-      const other = await failedLanding(stack, quiet, 'retry-uncoordinated-closed');
-      const [otherItem] = await itemsOf(stack.db, other.task.taskId);
-      await stack.openItems.handOver(quiet.ownerId, quiet.projectId, otherItem!.id, {
-        note: 'Need owner sign-off',
-      }, { kind: 'SESSION', sessionId: quiet.coordinatorSessionId });
-      await stack.openItems.resolveOpenItem(quiet.ownerId, quiet.projectId, otherItem!.id, {
-        note: 'looked at it; leaving it for later',
-      }, { kind: 'OWNER' });
-      const again = await retry(stack, quiet, other.task.taskId, REASON);
-      assert.equal(again.generation, 2);
-      assert.equal((await landings(stack.db, other.task.taskId)).length, 2);
     } finally {
       await stack.db.$disconnect();
     }
@@ -1282,44 +1267,12 @@ test('a taken unanswered exception survives an owner-card wait beyond the window
       await stack.db.$executeRaw(Prisma.sql`
         UPDATE conversation_turn SET delivered_at = delivered_at - interval '3 hours'
         WHERE id = ${turn.id}::uuid`);
-      const [clock] = await stack.db.$queryRaw<Array<{ at: Date | null }>>(Prisma.sql`
-        SELECT ${escalatesAt('item')} AS at FROM project_open_item item WHERE id = ${item!.id}::uuid`);
-      assert.equal(clock!.at, null);
-      assert.deepEqual(await new ProjectOpenItemEscalationService(stack.db as unknown as PrismaService).sweep(), []);
       const retried = await retry(stack, w, task.taskId, REASON);
       assert.equal(retried.generation, 2);
       assert.deepEqual(retried.handlingItemIds, [item!.id]);
       const stillRunning = await stack.db.conversationTurn.findUniqueOrThrow({ where: { id: turn.id } });
       assert.equal(stillRunning.status, 'IN_FLIGHT');
       assert.equal(stillRunning.answeredAt, null);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('handed over: a failure explicitly handed to the owner is theirs, and the coordinator is refused',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'retry-escalated');
-      const { task } = await failedLanding(stack, w, 'retry-escalated');
-      const [item] = await itemsOf(stack.db, task.taskId);
-      await receiveOpenItem(stack.db, item!.id);
-      // Sweep never escalates; explicit coordinator hand-over hands the item to the owner.
-      const swept = await new ProjectOpenItemEscalationService(stack.db as unknown as PrismaService).sweep();
-      assert.deepEqual(swept, []);
-      await stack.openItems.handOver(w.ownerId, w.projectId, item!.id, {
-        note: 'Needs owner credentials to unblock the build',
-      }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
-
-      const refused = await denied(() => retry(stack, w, task.taskId, REASON));
-      assert.equal(refused.status, 409);
-      assert.equal(refused.code, 'INTEGRATION_RETRY_OWNER_ITEM');
-      assert.match(refused.message, /HANDED_OVER/);
-      assert.equal((await landings(stack.db, task.taskId)).length, 1, 'nothing queued');
-      const [after] = await itemsOf(stack.db, task.taskId);
-      assert.equal(after?.state, 'OPEN', 'the owner\'s item is left exactly as it was');
-      assert.equal(after?.assignee, 'OWNER');
     } finally {
       await stack.db.$disconnect();
     }
@@ -1401,108 +1354,12 @@ test('a reason is required: empty, blank and over-long reasons write nothing',
     }
   });
 
-test('owner task retry records a USER requester, creates one generation, and deduplicates concurrent presses',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'owner-task-dedupe', true);
-      const { task } = await failedLanding(stack, w, 'owner-task-dedupe');
-      const [opened] = await itemsOf(stack.db, task.taskId);
-      await stack.openItems.handOver(w.ownerId, w.projectId, opened!.id, {
-        note: 'Handed to owner for retry',
-      }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
-      const [item] = await itemsOf(stack.db, task.taskId);
-      assert.equal(item?.assignee, 'OWNER');
-
-      const raced = await Promise.allSettled([
-        ownerRetry(stack, w, task.taskId, 'the owner repaired the integration baseline'),
-        ownerRetry(stack, w, task.taskId, 'the owner pressed twice'),
-      ]);
-      assert.equal(raced.filter((result) => result.status === 'fulfilled').length, 1);
-      const loser = raced.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-      assert.ok(loser?.reason instanceof HttpException);
-      assert.equal((loser!.reason as HttpException).getStatus(), 409);
-      assert.equal(((loser!.reason as HttpException).getResponse() as { code: string }).code,
-        'INTEGRATION_RETRY_IN_FLIGHT');
-
-      const rows = await landings(stack.db, task.taskId);
-      assert.deepEqual(rows.map((row) => [row.generation, row.state]),
-        [[1, 'CHECK_FAILED'], [2, 'QUEUED']], 'the two presses made one new generation');
-      const second = rows[1]!;
-      assert.equal(second.retryRequestedByUserId, w.ownerId);
-      assert.equal(second.retryRequestedBySessionId, null);
-      const [handling] = await itemsOf(stack.db, task.taskId);
-      assert.equal(handling?.handlingJobId, second.id);
-      assert.equal(handling?.handlingSessionId, null);
-      assert.equal(handling?.handlingUserId, w.ownerId);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('owner task retry resolves as USER, or supersedes as USER with the next item still owned by the owner',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const successWorld = await world(stack, 'owner-task-handled', true);
-      const success = await failedLanding(stack, successWorld, 'owner-task-handled');
-      const [successItem] = await itemsOf(stack.db, success.task.taskId);
-      await stack.openItems.handOver(successWorld.ownerId, successWorld.projectId, successItem!.id, {
-        note: 'Handed to owner',
-      }, { kind: 'SESSION', sessionId: successWorld.coordinatorSessionId });
-      const retried = await ownerRetry(stack, successWorld, success.task.taskId, REASON);
-      const [rerun] = await claim(stack, successWorld, 'owner-task-handled-rerun');
-      assert.equal(rerun?.jobId, retried.jobId);
-      await report(stack, successWorld, rerun!, LANDED);
-      const [handled] = await itemsOf(stack.db, success.task.taskId);
-      assert.equal(handled?.state, 'RESOLVED');
-      assert.equal(handled?.resolution, 'HANDLED');
-      assert.equal(handled?.resolvedBy, 'USER');
-      assert.equal(handled?.resolvedByUserId, successWorld.ownerId);
-      assert.equal(handled?.resolvedBySessionId, null);
-
-      const retryWorld = await world(stack, 'owner-task-retried', true);
-      const failed = await failedLanding(stack, retryWorld, 'owner-task-retried');
-      const [failedItem] = await itemsOf(stack.db, failed.task.taskId);
-      await stack.openItems.handOver(retryWorld.ownerId, retryWorld.projectId, failedItem!.id, {
-        note: 'Handed to owner',
-      }, { kind: 'SESSION', sessionId: retryWorld.coordinatorSessionId });
-      const ownerRun = await ownerRetry(stack, retryWorld, failed.task.taskId, REASON);
-      const [ownerJob] = await claim(stack, retryWorld, 'owner-task-retried-rerun');
-      assert.equal(ownerJob?.jobId, ownerRun.jobId);
-      const answer = await report(stack, retryWorld, ownerJob!, TIMED_OUT_CHECK);
-      assert.equal(answer.accepted, true);
-      const all = await itemsOf(stack.db, failed.task.taskId);
-      const old = all.find((item) => item.handlingJobId === ownerJob!.jobId)!;
-      const next = all.find((item) => item.id === answer.openItemId)!;
-      assert.equal(old.state, 'SUPERSEDED');
-      assert.equal(old.resolution, 'RETRIED');
-      assert.equal(old.resolvedBy, 'USER');
-      assert.equal(old.resolvedByUserId, retryWorld.ownerId);
-      assert.equal(old.resolvedBySessionId, null);
-      assert.equal(old.supersededByItemId, next.id);
-      assert.equal(next.assignee, 'OWNER');
-      assert.equal(next.payload.retry?.requestedByUserId, retryWorld.ownerId);
-      assert.equal(next.payload.retry?.requestedBySessionId, null);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
 test('owner task retry uses the shared refusal codes',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const handOverTaskItem = async (w: World, taskId: string) => {
-        const [item] = await itemsOf(stack.db, taskId);
-        await stack.openItems.handOver(w.ownerId, w.projectId, item!.id, {
-          note: 'Handed to owner for refusal test',
-        }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
-      };
-
       const reasonWorld = await world(stack, 'owner-refuse-reason', true);
       const reasonFailure = await failedLanding(stack, reasonWorld, 'owner-refuse-reason');
-      await handOverTaskItem(reasonWorld, reasonFailure.task.taskId);
       const blank = await denied(() => ownerRetry(stack, reasonWorld, reasonFailure.task.taskId, '  '));
       assert.equal(blank.status, 400);
       assert.equal(blank.code, 'INTEGRATION_RETRY_REASON_REQUIRED');
@@ -1527,125 +1384,22 @@ test('owner task retry uses the shared refusal codes',
       assert.equal(ownerOnly.status, 403);
       assert.equal(ownerOnly.code, 'INTEGRATION_RETRY_OWNER_ONLY');
       assert.equal(ownerItem.assignee, 'COORDINATOR');
-
-      const blockerWorld = await world(stack, 'owner-refuse-blocker', true);
-      const blockerFailure = await failedLanding(stack, blockerWorld, 'owner-refuse-blocker');
-      await handOverTaskItem(blockerWorld, blockerFailure.task.taskId);
-      const now = new Date();
-      await stack.db.projectBlocker.create({
-        data: {
-          projectId: blockerWorld.projectId,
-          kind: 'AWAITING_USER_APPROVAL',
-          owner: 'USER',
-          recovery: 'HUMAN',
-          severity: 'CRITICAL',
-          requiredAction: 'decide',
-          nextCheckAt: now,
-          subjectType: 'TASK',
-          subjectId: blockerFailure.task.taskId,
-          detail: { reason: 'OWNER_RETRY_TEST' },
-          dedupeKey: `OWNER_RETRY_TEST:${blockerFailure.task.taskId}`,
-          lifecycleGeneration: 1n,
-          conditionVersion: 'c'.repeat(64),
-          firstSeenAt: now,
-          lastSeenAt: now,
-        },
-      });
-      const blocker = await denied(() => ownerRetry(stack, blockerWorld, blockerFailure.task.taskId, REASON));
-      assert.equal(blocker.status, 409);
-      assert.equal(blocker.code, 'INTEGRATION_RETRY_OWNER_BLOCKER');
-
-      const conflictWorld = await world(stack, 'owner-refuse-conflict', true);
-      const conflict = await failedLanding(stack, conflictWorld, 'owner-refuse-conflict', CONFLICTED);
-      await handOverTaskItem(conflictWorld, conflict.task.taskId);
-      const conflictRefusal = await denied(() => ownerRetry(stack, conflictWorld, conflict.task.taskId, REASON));
-      assert.equal(conflictRefusal.status, 409);
-      assert.equal(conflictRefusal.code, 'INTEGRATION_RETRY_NOT_APPLICABLE');
-
-      const flightWorld = await world(stack, 'owner-refuse-flight', true);
-      const flight = await failedLanding(stack, flightWorld, 'owner-refuse-flight');
-      await handOverTaskItem(flightWorld, flight.task.taskId);
-      await ownerRetry(stack, flightWorld, flight.task.taskId, REASON);
-      const inFlight = await denied(() => ownerRetry(stack, flightWorld, flight.task.taskId, REASON));
-      assert.equal(inFlight.status, 409);
-      assert.equal(inFlight.code, 'INTEGRATION_RETRY_IN_FLIGHT');
+      assert.equal((await landings(stack.db, ownerOnlyFailure.task.taskId)).length, 1, 'nothing queued');
     } finally {
       await stack.db.$disconnect();
     }
   });
 
-test('owner promotion recheck records USER and a READY result is automatically merged',
+test('the owner\'s promotion recheck of a blocked merge is refused: it is the coordinator\'s to check again',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'owner-promotion-ready', true);
-      await stack.db.runner.update({ where: { id: w.runnerId }, data: { capabilities: [INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND] } });
-      const { promotionId } = await failedPromotion(stack, w, 'owner-promotion-ready');
-      const [item] = await stack.db.projectOpenItem.findMany({
-        where: { promotionId, state: 'OPEN' },
-        orderBy: { createdAt: 'asc' },
-      });
-      assert.equal(item?.assignee, 'COORDINATOR');
-      // Model the escalation clock handing the card to its owner while the check is blocked.
-      await stack.db.projectOpenItem.update({
-        where: { id: item!.id },
-        data: { assignee: 'OWNER', assigneeReason: 'ESCALATED', assignedAt: new Date(), escalatedAt: new Date() },
-      });
-      const retried = await ownerPromotionRetry(stack, w, promotionId, REASON);
-      // §2.9 LS6: a promotion check's answer addresses the round it belongs to.
-      const round = await stack.db.projectLanding.findFirstOrThrow({
-        where: { promotionId, subject: 'PROMOTION' },
-        select: { sessionId: true },
-      });
-      assert.equal(retried.landingSessionId, round.sessionId);
-      const job = await stack.db.projectIntegrationJob.findUniqueOrThrow({ where: { id: retried.jobId } });
-      assert.equal(job.generation, 2);
-      assert.equal(job.retryRequestedByUserId, w.ownerId);
-      assert.equal(job.retryRequestedBySessionId, null);
-      const handling = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: item!.id } });
-      assert.equal(handling.handlingJobId, retried.jobId);
-      assert.equal(handling.handlingUserId, w.ownerId);
-      assert.equal(handling.handlingSessionId, null);
-
-      const [check] = await claim(stack, w, 'owner-promotion-ready-rerun');
-      assert.equal(check?.jobId, retried.jobId);
-      await report(stack, w, check!, {
-        state: 'READY',
-        phase: 'CHECK',
-        sourceSha: 'd'.repeat(40),
-        targetShaBefore: 'f'.repeat(40),
-        upstreamSha: 'f'.repeat(40),
-        testedSha: '2'.repeat(40),
-        testedTreeSha: '3'.repeat(40),
-        checks: [GREEN_MERGE_CHECK],
-        conflicts: [],
-      });
-      const promotionAfterCheck = await stack.db.projectPromotion.findUniqueOrThrow({ where: { id: promotionId } });
-      assert.equal(promotionAfterCheck.state, 'CONFIRMED');
-      assert.equal(promotionAfterCheck.confirmedAutomatically, true);
-      const closed = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: item!.id } });
-      assert.equal(closed.state, 'RESOLVED');
-      assert.equal(closed.resolution, 'HANDLED');
-      assert.equal(closed.resolvedBy, 'USER');
-      assert.equal(closed.resolvedByUserId, w.ownerId);
-
-      const [land] = await claim(stack, w, 'owner-promotion-ready-land', [PROMOTION_AUTOMATIC_LAND]);
-      assert.equal(land?.kind, 'LAND_PROMOTION');
-      await report(stack, w, land!, {
-        state: 'LANDED',
-        phase: 'PUSH',
-        sourceSha: 'd'.repeat(40),
-        targetShaBefore: 'f'.repeat(40),
-        upstreamSha: 'f'.repeat(40),
-        testedSha: '2'.repeat(40),
-        testedTreeSha: '3'.repeat(40),
-        landedSha: '4'.repeat(40),
-        landedTreeSha: '3'.repeat(40),
-        aheadOfUpstream: 1,
-        checks: [GREEN_MERGE_CHECK],
-        conflicts: [],
-      });
-      assert.equal((await stack.db.projectPromotion.findUniqueOrThrow({ where: { id: promotionId } })).state, 'MERGED');
+      const w = await world(stack, 'owner-promotion-refused', true);
+      const { promotionId } = await failedPromotion(stack, w, 'owner-promotion-refused');
+      const refused = await denied(() => ownerPromotionRetry(stack, w, promotionId, REASON));
+      assert.equal(refused.status, 403);
+      assert.equal(refused.code, 'INTEGRATION_RETRY_OWNER_ONLY');
+      assert.equal(await stack.db.projectIntegrationJob.count({ where: { promotionId } }), 1, 'nothing queued');
     } finally {
       await stack.db.$disconnect();
     }
@@ -2247,14 +2001,7 @@ for (const ending of ['fix landed', 'retry', 'resolve'] as const) {
         // All J-T1b gates still apply even though the newest generation is already QUEUED.
         assert.equal((await denied(() => retry(stack, w, first.task.taskId, ''))).status, 400);
         assert.equal((await denied(() => retry(stack, w, first.task.taskId, 'fixed', second.sessionId))).status, 403);
-        await stack.db.projectOpenItem.update({ where: { id: item.id }, data: { assignee: 'OWNER', escalateAt: null } });
-        const ownedRefusal = await denied(() => retry(stack, w, first.task.taskId, 'fixed'));
-        assert.equal(ownedRefusal.status, 409);
-        assert.equal(ownedRefusal.code, 'INTEGRATION_RETRY_OWNER_ITEM');
-        await stack.db.projectOpenItem.update({ where: { id: item.id }, data: { assignee: 'COORDINATOR', escalateAt: item.escalateAt } });
-
         if (ending === 'fix landed') {
-          await stack.db.projectOpenItem.update({ where: { id: item.id }, data: { assignee: 'OWNER', escalateAt: null } });
           const fix = await doneTask(stack, w, 'baseline-fix');
           await stack.db.task.update({ where: { id: fix.taskId }, data: { fixesOpenItemId: item.id } });
           const fixViews = await readTaskIntegrationViews(stack.db as PrismaService, w.ownerId, w.projectId, [fix.taskId]);
@@ -2296,72 +2043,63 @@ for (const ending of ['fix landed', 'retry', 'resolve'] as const) {
  * (P2025: the baseline branch looked for a QUEUED generation nobody had queued). The retry queues exactly one next
  * generation itself and closes that item RETRIED; the original baseline item stays OPEN and holds the others.
  */
-for (const door of ['coordinator', 'owner'] as const) {
-  test(`K5: the ${door}'s retry of a baseline fix whose own landing is baseline-red queues its next generation`,
-    { skip, timeout: 180_000 }, async () => {
-      const stack = await connect();
-      try {
-        const w = await world(stack, `baseline-fix-retry-${door}`);
-        const held = await failedLanding(stack, w, 'held', BASELINE_RED);
-        const original = (await itemsOf(stack.db, held.task.taskId))[0]!;
-        const fix = await doneTask(stack, w, 'baseline-fix');
-        await stack.db.task.update({ where: { id: fix.taskId }, data: { fixesOpenItemId: original.id } });
-        const [claimed] = await claim(stack, w, 'fix-exempt');
-        const failedFix = (await landings(stack.db, fix.taskId))[0]!;
-        assert.equal(claimed?.jobId, failedFix.id, 'the fix is exempt from the hold it was filed against');
-        const movedUpstream = '7'.repeat(40);
-        assert.equal((await report(stack, w, claimed!, { ...BASELINE_RED, upstreamSha: movedUpstream })).accepted, true);
+test('K5: the coordinator\'s retry of a baseline fix whose own landing is baseline-red queues its next generation',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await world(stack, 'baseline-fix-retry');
+      const held = await failedLanding(stack, w, 'held', BASELINE_RED);
+      const original = (await itemsOf(stack.db, held.task.taskId))[0]!;
+      const fix = await doneTask(stack, w, 'baseline-fix');
+      await stack.db.task.update({ where: { id: fix.taskId }, data: { fixesOpenItemId: original.id } });
+      const [claimed] = await claim(stack, w, 'fix-exempt');
+      const failedFix = (await landings(stack.db, fix.taskId))[0]!;
+      assert.equal(claimed?.jobId, failedFix.id, 'the fix is exempt from the hold it was filed against');
+      const movedUpstream = '7'.repeat(40);
+      assert.equal((await report(stack, w, claimed!, { ...BASELINE_RED, upstreamSha: movedUpstream })).accepted, true);
 
-        // The state production was in: generation 1 CHECK_FAILED, nothing queued, the fix's own baseline item OPEN.
-        assert.deepEqual((await landings(stack.db, fix.taskId)).map((job) => [job.generation, job.state]),
-          [[1, 'CHECK_FAILED']], 'K5 queues a baseline fix no held generation');
-        const [own] = await itemsOf(stack.db, fix.taskId);
-        assert.equal(own?.state, 'OPEN');
-        assert.equal(own?.integrationJobId, failedFix.id);
-        assert.equal(own?.payload.failureClass, 'BASELINE_RED');
-        assert.notEqual(own?.id, original.id, 'a new (U, T0) opens its own baseline item');
-        if (door === 'owner') {
-          await stack.db.projectOpenItem.update({ where: { id: own!.id }, data: { assignee: 'OWNER', escalateAt: null } });
-        }
+      // The state production was in: generation 1 CHECK_FAILED, nothing queued, the fix's own baseline item OPEN.
+      assert.deepEqual((await landings(stack.db, fix.taskId)).map((job) => [job.generation, job.state]),
+        [[1, 'CHECK_FAILED']], 'K5 queues a baseline fix no held generation');
+      const [own] = await itemsOf(stack.db, fix.taskId);
+      assert.equal(own?.state, 'OPEN');
+      assert.equal(own?.integrationJobId, failedFix.id);
+      assert.equal(own?.payload.failureClass, 'BASELINE_RED');
+      assert.notEqual(own?.id, original.id, 'a new (U, T0) opens its own baseline item');
 
-        const reason = 'the merge check now runs go test with -timeout 30m; the red was its 10-minute default';
-        const rerun = door === 'owner'
-          ? await ownerRetry(stack, w, fix.taskId, reason)
-          : await retry(stack, w, fix.taskId, reason);
-        const after = await landings(stack.db, fix.taskId);
-        assert.equal(after.length, 2, 'exactly one next generation');
-        const next = after[1]!;
-        assert.equal(rerun.jobId, next.id);
-        assert.equal(rerun.generation, 2);
-        assert.equal(rerun.failureClass, 'BASELINE_RED');
-        assert.equal(rerun.retryOfJobId, failedFix.id);
-        assert.equal(next.state, 'QUEUED');
-        assert.equal(next.retryOfJobId, failedFix.id);
-        assert.equal(next.retryFailureClass, 'BASELINE_RED');
-        assert.equal(next.retryReason, reason);
-        assert.equal(next.retryRequestedBySessionId, door === 'owner' ? null : w.coordinatorSessionId);
-        assert.equal(next.retryRequestedByUserId, door === 'owner' ? w.ownerId : null);
-        const closed = (await itemsOf(stack.db, fix.taskId)).find((item) => item.id === own!.id)!;
-        assert.equal(closed.state, 'RESOLVED');
-        assert.equal(closed.resolution, 'RETRIED');
-        assert.equal(closed.resolvedBy, door === 'owner' ? 'USER' : 'COORDINATOR');
-        assert.equal(closed.resolutionNote, reason);
-        assert.equal((await itemsOf(stack.db, held.task.taskId))[0]?.state, 'OPEN', 'the original baseline item still holds');
+      const reason = 'the merge check now runs go test with -timeout 30m; the red was its 10-minute default';
+      const rerun = await retry(stack, w, fix.taskId, reason);
+      const after = await landings(stack.db, fix.taskId);
+      assert.equal(after.length, 2, 'exactly one next generation');
+      const next = after[1]!;
+      assert.equal(rerun.jobId, next.id);
+      assert.equal(rerun.generation, 2);
+      assert.equal(rerun.failureClass, 'BASELINE_RED');
+      assert.equal(rerun.retryOfJobId, failedFix.id);
+      assert.equal(next.state, 'QUEUED');
+      assert.equal(next.retryOfJobId, failedFix.id);
+      assert.equal(next.retryFailureClass, 'BASELINE_RED');
+      assert.equal(next.retryReason, reason);
+      assert.equal(next.retryRequestedBySessionId, w.coordinatorSessionId);
+      assert.equal(next.retryRequestedByUserId, null);
+      const closed = (await itemsOf(stack.db, fix.taskId)).find((item) => item.id === own!.id)!;
+      assert.equal(closed.state, 'RESOLVED');
+      assert.equal(closed.resolution, 'RETRIED');
+      assert.equal(closed.resolvedBy, 'COORDINATOR');
+      assert.equal(closed.resolutionNote, reason);
+      assert.equal((await itemsOf(stack.db, held.task.taskId))[0]?.state, 'OPEN', 'the original baseline item still holds');
 
-        const again = await denied(() => (door === 'owner'
-          ? ownerRetry(stack, w, fix.taskId, reason)
-          : retry(stack, w, fix.taskId, reason)));
-        assert.equal(again.status, 409, 'a second press queues nothing beside it');
-        assert.equal(again.code, 'INTEGRATION_RETRY_IN_FLIGHT');
-        assert.equal((await landings(stack.db, fix.taskId)).length, 2);
+      const again = await denied(() => retry(stack, w, fix.taskId, reason));
+      assert.equal(again.status, 409, 'a second press queues nothing beside it');
+      assert.equal(again.code, 'INTEGRATION_RETRY_IN_FLIGHT');
+      assert.equal((await landings(stack.db, fix.taskId)).length, 2);
 
-        const [resumed] = await claim(stack, w, 'fix-rerun');
-        assert.equal(resumed?.jobId, next.id, 'the rerun is claimed; the held landing still waits');
-        await report(stack, w, resumed!, LANDED);
-        const landed = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: original.id } });
-        assert.equal(landed.resolution, 'LANDED', 'the fix landing closes the item it was filed against');
-      } finally {
-        await stack.db.$disconnect();
-      }
-    });
-}
+      const [resumed] = await claim(stack, w, 'fix-rerun');
+      assert.equal(resumed?.jobId, next.id, 'the rerun is claimed; the held landing still waits');
+      await report(stack, w, resumed!, LANDED);
+      const landed = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: original.id } });
+      assert.equal(landed.resolution, 'LANDED', 'the fix landing closes the item it was filed against');
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });

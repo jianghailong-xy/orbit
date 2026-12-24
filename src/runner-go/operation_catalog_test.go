@@ -38,6 +38,7 @@ func catalogFullestCLIContext(t *testing.T) {
 	t.Setenv(envWiki, "on")
 	t.Setenv(envBrowser, "on")
 	t.Setenv(envSandbox, "on")
+	t.Setenv(envPreview, "on")
 	// On the Orbit Cloud runner: browser_request_sign_in is offered only there (browser_tools.go).
 	t.Setenv(envManagedRunnerGeneration, "3")
 	t.Setenv("ORBIT_USER_TOKEN", "")
@@ -584,7 +585,6 @@ func TestCatalogCoversTheContractBaselineGap(t *testing.T) {
 		"criterion_check_start", "criterion_confirm", "criterion_confirmation_withdraw",
 		"integration_abandon", "integration_observe", "integration_retry",
 		"model_tier_add", "model_tier_list",
-		"open_item_hand_over",
 		"open_item_resolve", "permission_prompt", "policy_gate_amend_plan", "policy_gate_record_verdict", "policy_gate_submit_plan",
 		"project_ruling_record", "schedule_create",
 		"schedule_delete", "schedule_end", "schedule_get", "schedule_list", "schedule_pause",

@@ -73,17 +73,9 @@ final class InteractionCardsFixtureTests: XCTestCase {
         }
     }
 
-    func testRepairCasesUsePublicAssignmentVersionsAndPerQuestionEvidence() throws {
+    func testRepairCasesUsePerQuestionEvidence() throws {
         let repair = try corpus("interaction-cards-review.fixture.json")
         let snapshot = try XCTUnwrap(corpus()["snapshot"] as? [String: Any])
-        let standing = try XCTUnwrap(snapshot["standing"] as? [String: Any])
-        let openItems = try XCTUnwrap(standing["openItems"] as? [String: Any])
-        let items = try XCTUnwrap(openItems["needsYou"] as? [[String: Any]])
-        let original = try XCTUnwrap(items.first { $0["itemId"] as? String == "x1" })
-        let changes = try XCTUnwrap(repair["exceptionAssignmentChanges"] as? [[String: Any]])
-        let assignments = try changes.map { try decode(ProjectOpenItemRow.self, original.merging($0) { _, new in new }) }
-        XCTAssertEqual(Set(assignments.map(\.itemId)).count, 1)
-        XCTAssertEqual(Set([assignments[0], assignments[2], assignments[4]].map(\.waitingSince)).count, 3)
         let questions = try decode([ConfirmationNeedsYouItem].self, XCTUnwrap(repair["reviewQuestions"]))
         XCTAssertEqual(questions.count, 2)
         XCTAssertEqual(questions.map(\.recommendedOption), [0, 0])

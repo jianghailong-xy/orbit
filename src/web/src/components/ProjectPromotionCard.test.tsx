@@ -654,7 +654,7 @@ describe('state D — it cannot merge yet, and somebody is on it', () => {
     // The `Who` row that used to repeat the press is gone — and the rows that were not it stay.
     expect(html).not.toContain('The coordinator is resolving it on the project branch');
     expect(html).toContain('2 files conflict');
-    expect(html).toContain('goes to you');
+    expect(html).not.toContain('goes to you');
     expect(html).toContain('Merge project/bg-jobs into main?');
   });
 
@@ -669,9 +669,9 @@ describe('state D — it cannot merge yet, and somebody is on it', () => {
     expect(html).toContain(OPEN_COORDINATOR);
   });
 
-  it('says it is yours, and turns no mark over work nobody is doing, once the clock hands it over', () => {
+  it('says it is yours, and turns no mark over work nobody is doing, once its runner went quiet', () => {
     const html = card(blocked, {
-      item: blockedItem({ assignee: 'OWNER', escalatedAt: at(2 * MINUTE) }),
+      item: blockedItem({ kind: 'LANDING_LEASE_EXPIRED', assignee: 'OWNER', escalatedAt: at(2 * MINUTE) }),
     });
     expect(html).toContain(`${IT_IS_YOURS} · waiting 12m`);
     expect(html).not.toContain('promotion-spin');

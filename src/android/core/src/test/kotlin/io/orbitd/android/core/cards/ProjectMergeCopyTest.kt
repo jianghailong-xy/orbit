@@ -19,7 +19,7 @@ class ProjectMergeCopyTest {
     /** OwnerItemCardsTests' candidate (mock 4): project/bg-jobs, four tasks and the Go suite that passed in 6m 12s. */
     private fun mock4(state: String, conflicts: List<String> = emptyList(), merged: String? = null, execution: String? = null) = Json.parseToJsonElement("""{
         "promotionId":"pr-1","state":"$state","sourceRef":"refs/heads/project/bg-jobs","sourceSha":"58f3a4711d0c","upstreamRef":"refs/heads/main",
-        "commitsAhead":7,"filesChanged":18,"taskIds":["t1","t2","t3","t4"],"conflicts":${conflicts.json()},"landsAs":"MERGE_COMMIT",
+        "commitsAhead":7,"filesChanged":18,"taskIds":["t1","t2","t3","t4"],"conflicts":${conflicts.json()},"landsAs":"MERGE_COMMIT","landsTreeSha":"5e5bfca23aa1",
         "checks":[{"name":"MERGE_CHECK","command":"cd src/runner-go && go test -count=1 ./...","expectedExitCode":0,"exitCode":0,"timedOut":false,"durationMs":372000}],
         "askedAt":"2026-09-13T10:00:00Z","merged":${merged ?: "null"}${execution?.let { ",\"execution\":$it" }.orEmpty()}}""").jsonObject
     private fun List<String>.json() = joinToString(",", "[", "]") { "\"$it\"" }
@@ -150,7 +150,8 @@ class ProjectMergeCopyTest {
         assertEquals("no conflicts", PromotionCards.upstreamLine(ready))
         assertEquals("3 of 6 met on this branch — merging does not close the project", PromotionCards.criteriaLine(3, 6))
         assertNull("criteria nobody has read are not reported as none met", PromotionCards.criteriaLine(0, 0))
-        assertEquals("exactly the tested tree 58f3a47 · as a merge commit", PromotionCards.landsLine(ready))
+        assertEquals("exactly the tested tree 5e5bfca · as a merge commit", PromotionCards.landsLine(ready))
+        assertEquals("as a merge commit", PromotionCards.landsLine(JsonObject(ready - "landsTreeSha")))
         assertEquals("asked 2h 10m ago", PromotionCards.askedLine(ready, at("2026-09-13T12:10:00Z")))
         assertEquals("✓ Checks passed", PromotionCards.previewChecks(ready))
         assertTrue(PromotionCards.checksClean(ready))

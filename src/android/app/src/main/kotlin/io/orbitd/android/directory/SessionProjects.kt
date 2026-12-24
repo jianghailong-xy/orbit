@@ -160,10 +160,10 @@ sealed interface SessionProjectEntry {
 /** [assigned]: the sessions as their folders count them — a member in its coordinator's folder, wherever it is filed itself.
  * [marks]: the members among [sessions] that are rows of their own here, by session id — their project's row is in the workspace its
  * coordinator runs in, not this one. [held]: the project key of each session a project row holds, by session id — a folder counts
- * such a project as one row, as its page lists it. */
+ * such a project as one row, as its page lists it. [landingFolders]: the folders a project whose landing is at work is filed in. */
 data class SessionProjectListing(val assigned: List<DirectorySession>, val projects: List<SessionProjectRow>,
     val sessions: List<DirectorySession>, val entries: List<SessionProjectEntry>, val marks: Map<String, SessionProjectMark>,
-    val held: Map<String, String> = emptyMap())
+    val held: Map<String, String> = emptyMap(), val landingFolders: Set<String> = emptySet())
 
 /** OrbitKit `SessionProjectGrouping`, a port of the web's `sessionProjects.ts` (design §4, §6, §7), after folder grouping. */
 object SessionProjectGrouping {
@@ -218,11 +218,15 @@ object SessionProjectGrouping {
         // Each project's share of the content list, split once.
         val contentByProject = contentSessions?.filter { it.projectMembership != null && !it.isLanding }?.groupBy { key(it.projectMembership!!.projectId) }
         val rows = mutableListOf<SessionProjectRow>()
+        // A landing is no session: the folder its project is filed in runs with it while the landing line says it is at work.
+        val landingFolders = mutableSetOf<String>()
         for ((project, members) in groups) {
             val coordinator = coordinatorByProject[project]
             val rowFolder = coordinator?.folderId
-            if (!inScope(rowFolder)) continue
             val summary = projects.firstOrNull { it.text("id")?.let(::key) == project }
+            if (rowFolder != null && SessionProjectCopy.landingLine(summary?.obj("integration"), now)?.tone == SessionLine.Tone.RUNNING)
+                landingFolders += rowFolder
+            if (!inScope(rowFolder)) continue
             val membership = members[0].projectMembership!!
             // A later copy of a session replaces an earlier one in its place: this workspace's rows over the content list's.
             val content = if (contentByProject == null) members else LinkedHashMap<String, DirectorySession>().apply {
@@ -322,7 +326,7 @@ object SessionProjectGrouping {
                     ?: instant(b.first.createdAt).compareTo(instant(a.first.createdAt)).takeIf { it != 0 }
                     ?: a.first.id.compareTo(b.first.id)
             }.map { it.first }
-        return SessionProjectListing(assigned, rows, loose, entries, marks, held)
+        return SessionProjectListing(assigned, rows, loose, entries, marks, held, landingFolders)
     }
 
     /** A project's progress as its `GET /projects/sidebar` row stores it; null for a project the sidebar does not list. */
@@ -387,6 +391,8 @@ object SessionProjectCopy {
     const val landingTimedOut = "timed out"
     /** The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the lease, so not a timeout. */
     const val landingNoWordFromRunner = "no word from runner"
+    /** A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner will take it, so it is not "queued". */
+    const val landingBlockedByConflict = "blocked by merge conflict"
 
     /** The project page's landing line, shortened for a row: "Merge to main · queued · 13m", "Landing · checking · 4m · <task>";
      * null when nothing is in flight, and "Landing · N jobs" from a server that sends only the count. A silent runner is said in
@@ -420,11 +426,12 @@ object SessionProjectCopy {
         }
         // An older server: the runner has gone quiet — the same claim lease the project page's landing row reads the same fact with.
         val silent = running && (heartbeat?.let { ProjectTime.between(it, now) > 600 } ?: true)
-        val state = if (!running) "queued" else if (silent) landingSilentWord(heartbeat?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt() })
+        val blocked = job.text("state") == "QUEUED" && job.obj("blockingReason")?.text("code") == "WAITING_MAIN_SYNC"
+        val state = if (blocked) landingBlockedByConflict else if (!running) "queued" else if (silent) landingSilentWord(heartbeat?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt() })
             else ProjectPage.phaseWords(main)[job.text("phase").orEmpty()] ?: "running"
         val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now),
             if (count > 1) null else job.text("taskTitle")).filter { it.isNotEmpty() }.joinToString(" · ")
-        return SessionLine(text, if (running && !silent) SessionLine.Tone.RUNNING else SessionLine.Tone.QUEUED)
+        return SessionLine(text, if (blocked) SessionLine.Tone.WARNING else if (running && !silent) SessionLine.Tone.RUNNING else SessionLine.Tone.QUEUED)
     }
 
     /** The project page's coordinator chip without its prefix, capitalised for the row; null for a kind this build does not know. */
@@ -562,6 +569,14 @@ internal object ActiveCandidateLineCopy {
             LandingCandidateStates.JUDGING -> SessionLine(
                 listOfNotNull(mergeCheck, reviewingResults, elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,
+            )
+            LandingCandidateStates.QUEUED_TO_LAND -> SessionLine(
+                listOfNotNull(
+                    mergeTo(branch),
+                    candidate.queuePosition?.takeIf { it > 0 }?.let { "queued (#$it)" } ?: "queued",
+                    elapsed,
+                ).joinToString(" · "),
+                SessionLine.Tone.QUEUED,
             )
             LandingCandidateStates.LANDING -> SessionLine(
                 listOfNotNull(mergeTo(branch), landing, elapsed).joinToString(" · "),

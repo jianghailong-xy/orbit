@@ -308,6 +308,7 @@ func antigravityEnv(job *ClaimedSession, execDir string) []string {
 		envDocuments:                documentsEnv(job.DocumentsDisabled),
 		envBrowser:                  browserEnv(job.BrowserEnabled),
 		envSandbox:                  sandboxEnv(job.SandboxEnabled),
+		envPreview:                  previewEnv(job.PreviewEnabled),
 		envWorkflows:                workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:              scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt:      "0",
@@ -888,6 +889,8 @@ type agyDriver struct {
 	// gateBroken is why the approval gate stopped holding (breakGate): the session ends once the
 	// process it broke in is gone.
 	gateBroken string
+	// failureCode is the code the next failed turn is decided with (agyRefusalCode), "" when none names it.
+	failureCode string
 	// signedOut is set once agy refused the runner's Google sign-in (signOut): the session ends.
 	signedOut bool
 	// lastFrame is the user frame the turn in flight sent, so a process that ended before reading it
@@ -1092,7 +1095,7 @@ func (d *agyDriver) handleInit(event map[string]interface{}) {
 func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
 	d.setTurn(resp.TurnID)
 	d.turn = newAgyTurn(resp.TurnID)
-	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx)
+	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx, d.emit)
 	userEvent := map[string]interface{}{"text": resp.Content}
 	if len(refs) > 0 {
 		userEvent["attachments"] = refs
@@ -1106,6 +1109,7 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 			d.failTurn(antigravityGoogleUnreachableMessage)
 			return
 		} else if err != nil {
+			d.failureCode = agyRefusalCode(err)
 			d.failTurn(agySpawnFailure(err))
 			return
 		}
@@ -1126,18 +1130,20 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 // prepareTextOnlyPrompt is a turn's text for an engine whose input takes text only — agy's stream-json
 // (§1.1), dsh's ACP composition — so every attachment, images included, is saved beside the session
 // and named in the prompt for the engine's own tools to open.
-func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, pendingShellCtx []string) (string, []map[string]interface{}) {
+func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, pendingShellCtx []string, emit emitFn) (string, []map[string]interface{}) {
 	var refs []map[string]interface{}
-	var paths []string
+	var paths, failed []string
 	for _, att := range resp.Attachments {
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		path, err := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if err != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		paths = append(paths, path)
@@ -1151,11 +1157,11 @@ func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSessio
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))
-		if strings.TrimSpace(text) != "" {
-			text = note + "\n\n" + text
-		} else {
-			text = note
-		}
+		text = prependPromptNote(note, text)
+	}
+	if note := attachmentFailurePromptNote(failed); note != "" {
+		text = prependPromptNote(note, text)
+		emitAttachmentFailureNotice(emit, failed)
 	}
 	return text, refs
 }
@@ -1222,9 +1228,10 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		BranchSha:        effectiveBranchSha(d.job.WT), BranchCommits: branchCommits(d.job.WT),
 		BranchMerged:   branchMergedInto(d.job.WT),
 		WorktreeBranch: currentBranch(d.job.WT),
-	}.withFailure(turn.failure, turn.admission())); err != nil {
+	}.withFailure(turn.failure, turn.admission()).withFailureCode(d.failureCode)); err != nil {
 		logln("turn-complete failed for", d.job.SessionID+":", err)
 	}
+	d.failureCode = ""
 	d.turn = nil
 	d.setTurn("")
 }
@@ -1262,7 +1269,7 @@ func (d *agyDriver) settleTurn(turn *agyTurn, result map[string]interface{}, fai
 	// Whatever agy says about a step after this goes nowhere: the turn is over.
 	closeUnansweredAgyTools(d.emit, turn, agyUnansweredToolText(status))
 	if errText != "" {
-		d.emit(evError, map[string]interface{}{"message": errText})
+		d.emit(evError, errorEvent(errText, d.failureCode))
 	}
 	resultText = strings.TrimSpace(firstString(result, "response"))
 	if resultText == "" {
@@ -1323,6 +1330,7 @@ func (d *agyDriver) restartWithoutConversation(requested string) {
 	}
 	if err := d.spawn(); err != nil {
 		if d.turn != nil {
+			d.failureCode = agyRefusalCode(err)
 			d.failTurn(agySpawnFailure(err))
 		}
 		return
@@ -1373,7 +1381,7 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 		emit(evError, map[string]interface{}{"message": antigravityGoogleUnreachableMessage})
 		return stFailed, true, false
 	} else if err != nil {
-		emit(evError, map[string]interface{}{"message": agySpawnFailure(err)})
+		emit(evError, errorEvent(agySpawnFailure(err), agyRefusalCode(err)))
 		return stFailed, true, false
 	}
 

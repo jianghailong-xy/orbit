@@ -412,10 +412,34 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// The newer beta the account's Beta updates holds this self-managed runner back from
     /// (docs/runner-beta-updates-design.md, "What the owner sees"). Nil when nothing is held back, and from an older server.
     public var betaHeld: RunnerBetaHeld? = nil
+    /// Number of queued session turns (including LANDING_VERIFIER and online queued subagent runs).
+    /// Nil from an older server.
+    public var queuedSessions: Int? = nil
+    /// Why queued work on this runner is currently held (e.g. `runner_memory_low`, `disk_below_floor`),
+    /// or nil when nothing is queued or from an older server.
+    public var queuedHoldReason: String? = nil
+    /// Integration / Landing Job pool usage on this runner. Nil from an older server.
+    public var integrationJobs: RunnerIntegrationJobs? = nil
+    /// Whether this runner currently has active or queued work (active sessions, queued turns, or landing jobs).
+    /// Nil from an older server.
+    public var hasActiveWork: Bool? = nil
 
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
+    }
+}
+
+/// Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+public struct RunnerIntegrationJobs: Codable, Equatable, Sendable {
+    public let running: Int
+    public let queued: Int
+    public let maxConcurrent: Int
+
+    public init(running: Int, queued: Int, maxConcurrent: Int) {
+        self.running = running
+        self.queued = queued
+        self.maxConcurrent = maxConcurrent
     }
 }
 
@@ -1012,6 +1036,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// session never re-resolves, and its recovery is a new run (SR34). Absent from older servers,
     /// which reads as "nothing to say", never as a refusal.
     public var sourceState: String? { storage.fields.sourceState }
+    /// Why the last turn failed, as a class (`SessionFailureReason`, contracts/session-state
+    /// failureFields): the card's and the mark's fact. Nil when the row carries no failure, and
+    /// absent from an older control plane — both read as unclassified, never as a class.
+    public var failureReason: SessionFailureReason? { storage.fields.failureReason }
     /// §10.1's code. Present exactly when `sourceState` is `REFUSED`, which is the DB's own rule
     /// (`session_source_refusal_chk`).
     public var sourceRefusalCode: String? { storage.fields.sourceRefusalCode }
@@ -1176,6 +1204,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 engineTurnActive: Bool? = nil,
                 activity: String? = nil,
                 error: String? = nil, endReason: String? = nil, agent: SessionAgentRef? = nil,
+                failureReason: SessionFailureReason? = nil,
                 sourceState: String? = nil, sourceRefusalCode: String? = nil,
                 sourceRefusalDetail: SourceRefusalDetail? = nil, forkSource: String? = nil,
                 pinnedAt: String? = nil, createdAt: String? = nil, lastTurnAt: String? = nil,
@@ -1272,6 +1301,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         f.error = error
         f.endReason = endReason
         f.sourceState = sourceState
+        f.failureReason = failureReason
         f.sourceRefusalCode = sourceRefusalCode
         f.sourceRefusalDetail = sourceRefusalDetail
         f.forkSource = forkSource
@@ -1395,6 +1425,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var error: String? = nil
         var endReason: String? = nil
         var sourceState: String? = nil
+        var failureReason: SessionFailureReason? = nil
         var sourceRefusalCode: String? = nil
         var sourceRefusalDetail: SourceRefusalDetail? = nil
         var sourceRef: String? = nil
@@ -1531,6 +1562,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             error = try values.decodeIfPresent(String.self, forKey: .error)
             endReason = try? values.decodeIfPresent(String.self, forKey: .endReason)
             sourceState = try values.decodeIfPresent(String.self, forKey: .sourceState)
+            // A shape this build cannot read (a newer server's extra field of another kind) is
+            // treated as absent, the contract's own rule for unknown values.
+            failureReason = try? values.decodeIfPresent(SessionFailureReason.self, forKey: .failureReason)
             sourceRefusalCode = try values.decodeIfPresent(String.self, forKey: .sourceRefusalCode)
             sourceRefusalDetail = try? values.decodeIfPresent(SourceRefusalDetail.self,
                                                               forKey: .sourceRefusalDetail)

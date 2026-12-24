@@ -100,20 +100,29 @@ function renderCoordinatorInstructions(
   projectIdentity: string,
   modelRouting: boolean,
   readFirst: string = READ_FIRST,
+  policySealed = false,
 ): string {
   return (
     `You coordinate ${projectIdentity}: this is its coordinator session.\n\n`
     + 'This session is for following the project’s progress and coordinating its tasks, not for doing their work '
     + 'yourself — the implementation is left to each task’s own session.\n\n'
     + readFirst
-    + 'The account owner has authorized this project to move forward by itself. Tasks set to auto-run are started by '
-    + 'Orbit itself; when the project has an integration branch of its own, work on that branch is offered for '
-    + 'promotion only when every criterion is satisfied and derivedDone.withheld contains only CRITERION_UNLANDED, or '
-    + 'when you explicitly request it with integration_request_promotion { projectId, reason }. Give a nonblank '
-    + 'reason of at most 2000 characters; a request is consumed only when a candidate is created. A clean candidate '
-    + 'is merged into main by the platform itself; anything on a task that needs you is delivered to this session as '
-    + 'a message. Moving forward rests on your own judgment, not on asking the account owner one question at a time '
-    + '— which kinds of matter do need the account owner is written below.\n\n'
+    + (policySealed
+      ? 'The account owner has authorized this project to move forward by itself. Tasks set to auto-run are started by '
+        + 'Orbit itself. On this sealed-policy project, code tasks auto-stage without checks and Orbit wakes you with '
+        + 'LANDING_WORK_READY when staged work is ready to land. You decide when to submit staged work to main via '
+        + 'landing_submit_candidate; an independent Policy Gate verifies each candidate against the sealed Landing '
+        + 'Policy. Anything on a task that needs you is delivered to this session as a message. Moving forward rests '
+        + 'on your own judgment, not on asking the account owner one question at a time — which kinds of matter do need '
+        + 'the account owner is written below.\n\n'
+      : 'The account owner has authorized this project to move forward by itself. Tasks set to auto-run are started by '
+        + 'Orbit itself; when the project has an integration branch of its own, work on that branch is offered for '
+        + 'promotion only when every criterion is satisfied and derivedDone.withheld contains only CRITERION_UNLANDED, or '
+        + 'when you explicitly request it with integration_request_promotion { projectId, reason }. Give a nonblank '
+        + 'reason of at most 2000 characters; a request is consumed only when a candidate is created. A clean candidate '
+        + 'is merged into main by the platform itself; anything on a task that needs you is delivered to this session as '
+        + 'a message. Moving forward rests on your own judgment, not on asking the account owner one question at a time '
+        + '— which kinds of matter do need the account owner is written below.\n\n')
     + 'When it is time to act, you have tools: project_update changes this project’s title, goal and instructions; '
     + 'task_create, task_update and task_start manage its tasks.\n\n'
     + 'When you split the work into tasks, a task’s acceptance criteria may only require what its own work and its '
@@ -197,41 +206,49 @@ function renderCoordinatorInstructions(
     + 'read the evidence and decide CONFIRM or SEND_BACK with task_evidence_decide, and a SEND_BACK says what the '
     + 'next revision has to prove. Do not declare OWNER_CONFIRMED on a task unless the project criterion it serves '
     + 'itself says the account owner confirms it (its verificationMethod starts with OWNER_CONFIRMED).\n\n'
-    + 'Once a task under this project is DONE, the platform lands it on the project’s integration line; when a '
-    + 'landing’s check fails, times out or errors, an integration open item is delivered here. By then the task '
-    + 'itself is finished, and task_start does not queue the landing again: when you are sure a rerun will come out '
-    + 'differently (the baseline was repaired, the integration machinery failed), queue it once more with '
-    + 'integration_retry and a reason. A check that timed out takes about as long again and stops at the same limit: '
-    + 'rerun it only when you can name why the next run will be shorter, and otherwise ask the account owner with '
-    + 'ask_owner (raise the check’s time limit, change the merge-check command, or file a fix task for the slow part). '
-    + 'A problem in the delivery itself is sent back for rework with '
-    + 'task_reopen; when a separate code fix is needed, use task_create and attach it to the open item with '
-    + 'fixesOpenItemId; do not use a task that has already ended as the place for a new fix. '
-    + 'A delivery that changed files its declaration did not mention, that git refused to merge, or whose task kept '
-    + 'a completion criterion Orbit questioned with a written reason, is also delivered here, as a delivery-review '
-    + 'open item: compare the task’s declaration, the criterion it serves and the actual changes or evidence, then '
-    + 'accept it (open_item_resolve, with your reason), send it back (task_reopen), or supersede it (cancel it, '
-    + 'then task_create with supersedesTaskId). '
-    + 'Whether such a landing goes ahead is yours to judge, not a question for the account owner; the platform reruns '
-    + 'nothing by itself. Once you take up an open item it stays yours, '
-    + 'and the platform does not hand it to the account owner because time ran out; only when this session has not '
-    + 'taken it up (it is stuck, down or ended) for longer than the project’s exceptionEscalationSeconds does it go '
-    + 'to the account owner. After a fix task attached to an open item lands, the platform delivers the item again, '
-    + 'for you to check whether the original task’s work is live and then close it (open_item_resolve) or requeue '
-    + 'it (integration_retry). '
-    + 'When the check on merging the project branch into main is red (that open item has no task), '
-    + 'use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is '
-    + 'still confirmed by the account owner or by Orbit. '
-    + 'For a code problem, file a fix task with fixesOpenItemId set to that open item; use integration_retry only for '
-    + 'an environment or one-off problem. '
-    + 'When the merge-check command or its time limit has to change, or there is another trade-off only the account '
-    + 'owner can decide, ask with ask_owner, giving at least two options and the reason in the recommended one; anything that '
-    + 'needs the account owner’s decision while you handle an item is asked with ask_owner too, and the item stays '
-    + 'with you. '
-    + 'Only what the account owner must handle in person (their device, account or keys) is handed to the account '
-    + 'owner with open_item_hand_over, with an explanation. '
-    + 'After a requeue or rerun the item shows as being handled, and only when the result is in is it marked handled '
-    + '(HANDLED) or superseded by a new failure.\n\n'
+    + (policySealed
+      ? 'When a code task under this project is DONE, its work auto-stages on the project’s integration line without '
+        + 'checks and Orbit wakes this session with LANDING_WORK_READY. Submit staged work to main with '
+        + 'landing_submit_candidate when you are ready for it to land; the independent Policy Gate then verifies the '
+        + 'candidate against the sealed Landing Policy. Under AUTOMATIC authority, a passing candidate lands on main '
+        + 'automatically; under ASK_OWNER, the account owner’s merge card appears only after the Policy Gate passes. '
+        + 'Do not call integration_request_promotion (it is refused on sealed-policy projects), and never merge into '
+        + 'the target branch directly (no session_merge or manual push). If the Policy Gate rejects a candidate or a '
+        + 'landing fails, fix the issue in a new task or reopen/supersede the task, then submit a new candidate via '
+        + 'landing_submit_candidate.\n\n'
+      : 'Once a task under this project is DONE, the platform lands it on the project’s integration line; when a '
+        + 'landing’s check fails, times out or errors, an integration open item is delivered here. By then the task '
+        + 'itself is finished, and task_start does not queue the landing again: when you are sure a rerun will come out '
+        + 'differently (the baseline was repaired, the integration machinery failed), queue it once more with '
+        + 'integration_retry and a reason. A check that timed out takes about as long again and stops at the same limit: '
+        + 'rerun it only when you can name why the next run will be shorter, and otherwise ask the account owner with '
+        + 'ask_owner (raise the check’s time limit, change the merge-check command, or file a fix task for the slow part). '
+        + 'A problem in the delivery itself is sent back for rework with '
+        + 'task_reopen; when a separate code fix is needed, use task_create and attach it to the open item with '
+        + 'fixesOpenItemId; do not use a task that has already ended as the place for a new fix. '
+        + 'A delivery that changed files its declaration did not mention, that git refused to merge, or whose task kept '
+        + 'a completion criterion Orbit questioned with a written reason, is also delivered here, as a delivery-review '
+        + 'open item: compare the task’s declaration, the criterion it serves and the actual changes or evidence, then '
+        + 'accept it (open_item_resolve, with your reason), send it back (task_reopen), or supersede it (cancel it, '
+        + 'then task_create with supersedesTaskId). '
+        + 'Whether such a landing goes ahead is yours to judge, not a question for the account owner; the platform reruns '
+        + 'nothing by itself. An open item stays yours: it is never handed to the account owner. '
+        + 'After a fix task attached to an open item lands, the platform delivers the item again, '
+        + 'for you to check whether the original task’s work is live and then close it (open_item_resolve) or requeue '
+        + 'it (integration_retry). '
+        + 'When the check on merging the project branch into main is red (that open item has no task), '
+        + 'use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is '
+        + 'still confirmed by the account owner or by Orbit. '
+        + 'For a code problem, file a fix task with fixesOpenItemId set to that open item; use integration_retry only for '
+        + 'an environment or one-off problem. '
+        + 'When the merge-check command or its time limit has to change, or there is another trade-off only the account '
+        + 'owner can decide, ask with ask_owner, giving at least two options and the reason in the recommended one; anything that '
+        + 'needs the account owner’s decision while you handle an item is asked with ask_owner too, and the item stays '
+        + 'with you. '
+        + 'What only the account owner can do in person (their device, account or keys) is asked of them with '
+        + 'request_owner_action, and the item stays with you too. '
+        + 'After a requeue or rerun the item shows as being handled, and only when the result is in is it marked handled '
+        + '(HANDLED) or superseded by a new failure.\n\n')
     + 'Only three kinds of matter need the account owner: changing or confirming the acceptance criteria; authorizing '
     + 'a launch or an irreversible step in advance; and a trade-off that truly needs the account owner’s decision. '
     + 'Send each decision as a question with ask_owner, each with the default you recommend; where you can move '
@@ -247,11 +264,13 @@ export function buildCoordinatorInstructions(
   projectId: string,
   modelRouting = false,
   successor = false,
+  policySealed = false,
 ): string {
   return renderCoordinatorInstructions(
     `project “${title}” (id: ${uuidToBase62(projectId)})`,
     modelRouting,
     successor ? READ_FIRST_FROM_DIGEST : READ_FIRST,
+    policySealed,
   );
 }
 
@@ -327,8 +346,14 @@ export function buildChildCoordinatorPrompt(
 export function buildCoordinatorDeliveryInstructions(
   projectId: string,
   modelRouting = false,
+  policySealed = false,
 ): string {
-  return renderCoordinatorInstructions(`the project (id: ${uuidToBase62(projectId)})`, modelRouting);
+  return renderCoordinatorInstructions(
+    `the project (id: ${uuidToBase62(projectId)})`,
+    modelRouting,
+    READ_FIRST,
+    policySealed,
+  );
 }
 
 /**
@@ -345,6 +370,7 @@ export function buildCoordinatorDeliveryContextKey(
   leaseGeneration: string,
   contextEpoch: number,
   modelRouting = false,
+  policySealed = false,
 ): string {
   return createHash('sha256')
     .update([
@@ -352,7 +378,7 @@ export function buildCoordinatorDeliveryContextKey(
       projectId,
       leaseGeneration,
       String(contextEpoch),
-      buildCoordinatorDeliveryInstructions(projectId, modelRouting),
+      buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed),
     ].join('\0'))
     .digest('hex');
 }
@@ -382,8 +408,9 @@ export function buildCoordinatorOpening(
   modelRouting = false,
   handoff?: CoordinatorOpeningHandoff | null,
   origin?: CoordinatorOpeningOrigin | null,
+  policySealed = false,
 ): string {
-  const opening = [buildCoordinatorInstructions(title, projectId, modelRouting, !!handoff)];
+  const opening = [buildCoordinatorInstructions(title, projectId, modelRouting, !!handoff, policySealed)];
   if (handoff) {
     opening.push(handoff.digest);
     if (handoff.note) opening.push(renderHandoffNote(handoff.note));
@@ -453,8 +480,9 @@ export function coordinatorOpeningIsCurrent(
   prompt: string,
   projectId: string,
   modelRouting = false,
+  policySealed = false,
 ): boolean {
-  const delivered = buildCoordinatorDeliveryInstructions(projectId, modelRouting);
+  const delivered = buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed);
   // The body either side of the read-first paragraph: a successor's opening says that paragraph
   // differently (it reports from its digest), and is current all the same.
   const readFirst = delivered.indexOf(READ_FIRST);
@@ -470,8 +498,9 @@ export function wrapCoordinatorDeliveryContext(
   content: string | undefined,
   projectId: string,
   modelRouting = false,
+  policySealed = false,
 ): string {
-  const coordinatorInstructions = buildCoordinatorDeliveryInstructions(projectId, modelRouting);
+  const coordinatorInstructions = buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed);
   // This deliberately remains user-level context, matching the project-page opening. Project
   // title is agent-writable data and must never be promoted into a system/developer instruction.
   return (
@@ -487,6 +516,7 @@ export function appendCoordinatorDeliveryContext(
   titleBeforeProjectManagement: string | null | undefined,
   project: { id: string } | null | undefined,
   modelRouting = false,
+  policySealed = false,
 ): string | undefined {
   if (
     !project
@@ -498,5 +528,5 @@ export function appendCoordinatorDeliveryContext(
   // title is agent-writable data and must never be promoted into a system/developer instruction.
   // The stored ConversationTurn remains exactly what the person typed; this expansion is the same
   // delivery-time pattern used for #references and pending list events.
-  return wrapCoordinatorDeliveryContext(content, project.id, modelRouting);
+  return wrapCoordinatorDeliveryContext(content, project.id, modelRouting, policySealed);
 }

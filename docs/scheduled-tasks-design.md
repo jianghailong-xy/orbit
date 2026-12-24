@@ -917,7 +917,7 @@ cards. A schedule with no planned end shows nothing.
 - MCP: `schedule_create`, `schedule_update`, `schedule_list`, `schedule_get`, `schedule_pause`, `schedule_resume`,
   `schedule_run_now`, `schedule_run_stop`, `schedule_end`, `schedule_delete`, and `schedule_run_report` (run
   sessions only). The descriptions of `schedule_create` and `schedule_wakeup` carry the table of §1.
-- REST: `GET /api/schedules`, `GET /api/schedules/:id`, `GET /api/schedules/:id/runs`,
+- REST: `GET /api/schedules`, `GET /api/schedules/runs`, `GET /api/schedules/:id`, `GET /api/schedules/:id/runs`,
   `POST /api/schedules/:id/{pause,resume,run,undo}`, `DELETE /api/schedules/:id`, `POST /api/schedule-runs/:id/stop`.
   `POST /api/schedules/:id/rename {title}` (§8.4 *Rename*, owner 2026-11-26) is the one REST door that changes a
   schedule, and it changes the title alone; it answers as Undo does (the schedule and the change's record). There is
@@ -958,6 +958,16 @@ As decided in revision 3, modelled on Reminders' *Scheduled* list:
   and a failing one is tagged on its own row, on the day of its next run. While a run of it is under way (Run now,
   or its next slot) the tag is off: a failure puts it back, a run that did not fail clears it. A held schedule has no
   next run and is listed under **Paused**, before the paused ones, with its Held tag. A workspace filter sits in the header.
+- **Earlier days** (owner 2026-12-24, redesigned 2026-12-25, web first): the days before today sit above **Today**, and
+  at rest nothing shows it. One upward gesture that starts with the list at its top brings one day, which slides in from
+  above: a wheel click or roll, a trackpad swipe with its momentum, a drag down by touch, Up on the first row or Page Up.
+  A flick that arrives at the top brings none (`usePastPull`). A hint in the air above the first heading names the day
+  ("↑ Yesterday, Thu, Nov 13 · 6 runs"): during a pull, with the pointer near the list's top, and on keyboard focus, where
+  it is a button. The page reads ahead (`GET /api/schedules/runs`), so a day is normally there at once. A day without
+  runs costs no gesture and is named in a note. A past day lists every run that ended, not one per schedule: it is a
+  record. Skipped and cancelled runs have no row, an ended schedule's runs are listed, a deleted one's are not (§8.4).
+  Clicking a row opens that run. **Back to Today**, shown once Today is in the lower half, folds the days away, as
+  Escape and another workspace filter do.
 - **Today's ended runs and the last-run line** (owner 2026-12-03, board `docs/mocks/schedule-last-run`, replacing the
   *Show past runs* switch): runs that ended today are always listed under **Today**, ticked off. A run that passed (no
   change) reads **Passed** with a green tick. Every schedule's row carries a line for its last ended run: "Last run

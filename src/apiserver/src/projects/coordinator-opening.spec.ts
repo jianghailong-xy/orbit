@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { uuidToBase62 } from '@orbit/shared';
 import { refuseHumanOnlyAction } from './coordinator-authority';
 import { classifyCriteriaEdit } from './criteria-edit-classification';
 import {
+  buildCoordinatorDeliveryContextKey,
   buildCoordinatorDeliveryInstructions,
   buildCoordinatorInstructions,
   buildCoordinatorOpening,
@@ -204,10 +206,11 @@ test('the coordinator is told it judges task completion, and when the owner is n
     // open, being handled, until its result is in.
     assert.match(form, /use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is still confirmed by the account owner or by Orbit/);
     assert.match(form, /ask with ask_owner, giving at least two options/);
-    assert.match(form, /handed to the account owner with open_item_hand_over, with an explanation/);
-    // Revision 13 (§4.6, §4.4 X-D4 5): an item the coordinator took up stays its own, what needs the
+    assert.match(form, /What only the account owner can do in person \(their device, account or keys\) is asked of them with request_owner_action/);
+    assert.doesNotMatch(form, /open_item_hand_over/);
+    // Revision 48 (§4.6, §4.4 X-D4 5): an open item stays the coordinator's own, what needs the
     // owner is asked, and a landed fix brings the item back to be closed or rerun.
-    assert.match(form, /Once you take up an open item it stays yours,\s*and the platform does not hand it to the account owner because time ran out/);
+    assert.match(form, /An open item stays yours: it is never handed to the account owner/);
     assert.match(form, /anything that needs the account owner’s decision while you handle an item is asked with ask_owner too, and the item stays with you/);
     assert.match(form, /After a fix task attached to an open item lands, the platform delivers the item again/);
     assert.doesNotMatch(form, /leaves it unhandled for longer than the project’s/);
@@ -290,5 +293,95 @@ test('an opening is recognized by the project id in its identity sentence, in En
   // of such a coordinator once.
   assert.equal(coordinatorOpeningIsCurrent(older, PROJECT_ID), false);
   assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID), true);
+});
 
+test('unsealed coordinator instructions remain byte-identical to origin/main', () => {
+  const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+  assert.equal(
+    sha256(buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false)),
+    '4fc24bd9e0dfa3669ab2fbb6b107ebef00bf3c0a4581d8bafcd06442bfe7ad44',
+  );
+  assert.equal(
+    sha256(buildCoordinatorDeliveryInstructions(PROJECT_ID, false)),
+    '07bf0f69d5e02875859560ff96795fc59ab819815d96a0be0e74aa18646d8727',
+  );
+  assert.equal(
+    sha256(buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, true)),
+    '4fa99987208482896910e3be0ffbae407c7b6214609a9f58386d7d057a499bd1',
+  );
+  assert.equal(
+    sha256(buildCoordinatorDeliveryInstructions(PROJECT_ID, true)),
+    'e2848b37351d446b16d36b76e764669146bfac46145553baa60d29fc7c1fef0c',
+  );
+  assert.equal(
+    buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false, false, false),
+    buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false),
+  );
+  assert.equal(
+    buildCoordinatorDeliveryInstructions(PROJECT_ID, false, false),
+    buildCoordinatorDeliveryInstructions(PROJECT_ID, false),
+  );
+});
+
+test('sealed-policy coordinator instructions teach Agent-First Landing and omit v1 promotion copy', () => {
+  const sealedForms = [
+    buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false, false, true),
+    buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, true, true, true),
+    buildCoordinatorDeliveryInstructions(PROJECT_ID, false, true),
+    buildCoordinatorDeliveryInstructions(PROJECT_ID, true, true),
+  ];
+
+  for (const form of sealedForms) {
+    assert.match(form, /code tasks auto-stage without checks/i);
+    assert.match(form, /LANDING_WORK_READY/);
+    assert.match(form, /landing_submit_candidate/);
+    assert.match(form, /Policy Gate/);
+    assert.match(form, /under ASK_OWNER, the account owner’s merge card appears only after the Policy Gate passes/);
+    assert.match(form, /integration_request_promotion.*refused on sealed-policy projects/);
+    assert.match(form, /never merge into the target branch directly \(no session_merge or manual push\)/);
+
+    // Omits v1 automatic-promotion, integration_retry, and manual merge-receipt copy.
+    assert.doesNotMatch(form, /derivedDone\.withheld/);
+    assert.doesNotMatch(form, /A clean candidate is merged into main by the platform itself/);
+    assert.doesNotMatch(form, /integration_retry/);
+    assert.doesNotMatch(form, /promotionId/);
+    assert.doesNotMatch(form, /merge_receipt/);
+    assert.doesNotMatch(form, /project_merge_evidence/);
+    assert.doesNotMatch(form, /HUMAN_ONLY/);
+    assert.doesNotMatch(form, /Automatic/);
+
+    const sentences = form.split(/\.\s|\n/).filter((sentence) => sentence.includes('DONE'));
+    assert.ok(sentences.length > 0);
+    for (const sentence of sentences) {
+      assert.match(sentence, /project/, `a DONE sentence that does not name the project: ${sentence}`);
+    }
+  }
+});
+
+test('coordinatorOpeningIsCurrent and delivery context key distinguish sealed and unsealed policies', () => {
+  const unsealedOpening = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID, false, null, null, false);
+  const sealedOpening = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID, false, null, null, true);
+  const sealedSuccessor = buildCoordinatorOpening(
+    'Crawl the corpus',
+    PROJECT_ID,
+    true,
+    { note: 'Handing over.', digest: 'Digest.' },
+    null,
+    true,
+  );
+
+  assert.equal(coordinatorOpeningIsCurrent(unsealedOpening, PROJECT_ID, false, false), true);
+  assert.equal(coordinatorOpeningIsCurrent(unsealedOpening, PROJECT_ID, false, true), false);
+
+  assert.equal(coordinatorOpeningIsCurrent(sealedOpening, PROJECT_ID, false, true), true);
+  assert.equal(coordinatorOpeningIsCurrent(sealedOpening, PROJECT_ID, false, false), false);
+
+  assert.equal(coordinatorOpeningIsCurrent(sealedSuccessor, PROJECT_ID, true, true), true);
+  assert.equal(coordinatorOpeningIsCurrent(sealedSuccessor, PROJECT_ID, true, false), false);
+
+  assert.notEqual(
+    buildCoordinatorDeliveryContextKey(PROJECT_ID, 'lease-1', 0, false, false),
+    buildCoordinatorDeliveryContextKey(PROJECT_ID, 'lease-1', 0, false, true),
+  );
 });

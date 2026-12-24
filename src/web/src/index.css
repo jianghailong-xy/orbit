@@ -3295,7 +3295,8 @@ button.toast--pill:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 24px var(--session-col-gutter);
+  /* 12 over the 40px head: its centre is the conversation title's (.workspace-view's 16 over a 32px row). */
+  padding: 12px var(--session-col-gutter) 24px;
 }
 /* At phone width the project's sessions page comes up as a bottom sheet over the conversation
    (owner 2026-11-11, board 5): the shared bottom drawer, rounded on top, its title kept for the
@@ -5338,6 +5339,8 @@ button.toast--pill:focus-visible {
    keeps its ruled header (the mobile block further down). */
 @media (min-width: 961px) {
   .workspace-header {
+    /* A 32px row with or without the 32px Project sessions button, so the title stays on the side columns' line. */
+    min-height: 36px;
     padding-bottom: 4px;
     border-bottom: 0;
   }
@@ -6712,19 +6715,15 @@ button.toast--pill:focus-visible {
 .status-pill.queued .session-state-glyph .anticon {
   color: inherit !important;
 }
-/* A list row's marks sit after its line while that line keeps a readable width; otherwise they take the lines below,
-   wrapping among themselves, and the row grows: every mark is drawn whole. */
-.session-sub:has(> .session-marks) {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.session-sub:has(> .session-marks) > .session-preview {
-  flex-basis: 10em;
-}
+/* A list row's marks stay on its second line, at the end under the time, and never wrap (the owner, 2026-12-18,
+   docs/mocks/session-failure-cards): the line of text gives way first, and only a row too narrow for the marks alone
+   shortens a mark's word. */
 .session-sub > .session-marks {
   flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: 100%;
+  min-width: 0;
+}
+.session-sub > .session-marks > .session-mark {
+  min-width: 0;
 }
 .session-marks {
   display: inline-flex;
@@ -6749,6 +6748,11 @@ button.toast--pill:focus-visible {
 }
 .session-mark-svg {
   flex: none;
+}
+.session-mark-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .session-mark.tone-amber {
   border-color: var(--warning-border);
@@ -6835,6 +6839,13 @@ button.toast--pill:focus-visible {
   bottom: -18px;
   left: -10px;
   right: -10px;
+}
+/* A folder row's target ends at the row's edges. Past them it took the clicks of the row below, and grew an open
+   folder's pinned layer by 8px, which Chrome could show as a black bar over the first session. */
+.session-folder-more::before {
+  top: -9px;
+  bottom: -9px;
+  right: -4px;
 }
 .session-kebab:hover {
   background: var(--bg-hover-strong);
@@ -7066,8 +7077,8 @@ body.dragging-session-global {
   line-height: 18px;
 }
 /* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
-   opens it, the rest of the row still opens its page. Its box is 32px, reaching left toward the row's edge
-   (owner 2026-12-21: 24px was easy to miss); the triangle, the icon and the name stay where they were. Its rows
+   opens it, the rest of the row still opens its page. Its box is 32px, reaching left to the row's edge
+   (owner 2026-12-21: 24px was easy to miss), with the triangle centred where a session row's icon is. Its rows
    are the list's own session and project rows, moved in so their icon sits under the folder's and their title
    under its name. */
 .session-folder-toggle {
@@ -7077,8 +7088,8 @@ body.dragging-session-global {
   justify-content: center;
   width: 32px;
   height: 32px;
-  margin-left: -4px;
-  margin-right: -12px;
+  margin-left: -8px;
+  margin-right: -8px;
   padding: 0;
   border: 0;
   background: none;
@@ -7226,6 +7237,22 @@ button.session-folder-toggle::before {
   justify-content: center;
   width: 16px;
 }
+/* A folder with a triangle has no chevron: its slot takes no room until the ⋯ shows, so the needs-you count ends
+   where a session row's time does. */
+button.session-folder-toggle ~ .session-folder-end {
+  display: none;
+}
+.session-folder-row.menu-open .session-folder-toggle ~ .session-folder-end {
+  display: flex;
+}
+/* Beside a needs-you count the ⋯ takes the count's place, as on a Workspace row, so nothing in the row shifts. */
+button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
+  position: absolute;
+  right: 8px;
+}
+.session-folder-row.menu-open button.session-folder-toggle ~ .session-folder-needs {
+  visibility: hidden;
+}
 .session-folder-chev {
   color: var(--text-4);
   font-size: 10px;
@@ -7251,6 +7278,12 @@ button.session-folder-toggle::before {
   .session-folder-row:hover:where(:not(:has(button.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
+  }
+  .session-folder-row:hover .session-folder-toggle ~ .session-folder-end {
+    display: flex;
+  }
+  .session-folder-row:hover button.session-folder-toggle ~ .session-folder-needs {
+    visibility: hidden;
   }
   .session-folder-row:hover .session-folder-chev {
     display: none;
@@ -9884,6 +9917,70 @@ button.composer-usage:focus-visible {
 .chat-mode-line.is-gap,
 .chat-mode-line.is-gap b {
   color: var(--warning);
+}
+/* Sanitized read-only timeline marker summaries on public share pages, guest views, and HTML exports. */
+.timeline-marker-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.timeline-marker-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.timeline-marker-summary.is-positive .timeline-marker-kind {
+  color: var(--success, var(--text-2));
+}
+.timeline-marker-summary.is-warning .timeline-marker-kind {
+  color: var(--warning);
+}
+.timeline-marker-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  flex: 1;
+}
+.timeline-marker-title {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.timeline-marker-outcome {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  color: var(--text-2);
+}
+.timeline-marker-summary.is-warning .timeline-marker-outcome {
+  color: var(--warning);
+}
+.timeline-marker-detail {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.timeline-marker-time {
+  margin-left: auto;
+  padding-left: 8px;
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
 }
 /* What is above the loaded window: a page in flight, or the way back to the first message. Sticky
    inside the scroller — it has to stay reachable wherever the reader is, and the top of the content
@@ -13565,6 +13662,74 @@ a.md-reference:hover .md-reference-name {
 }
 .run-never-started-foot {
   margin-top: 9px;
+}
+
+/* A failed session's card, by its failure's class (FailureCardFrame, docs/mocks/session-failure-cards). The two cards it
+   borrows its box from keep their own colours; here the class picks it: red is a failure, amber asks the reader to act,
+   grey is only a wait. */
+.failure-card[data-tone='red'] {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+.failure-card[data-tone='amber'] {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+.failure-card[data-tone='grey'] {
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+.failure-icon {
+  flex: none;
+  color: var(--text-3);
+}
+[data-tone='red'] > .chat-quota-head > .failure-icon {
+  color: var(--error);
+}
+[data-tone='amber'] > .chat-quota-head > .failure-icon {
+  color: var(--warning);
+}
+.failure-card[data-signed-in='true'] > .chat-quota-head > .failure-icon {
+  color: var(--success);
+}
+.failure-details {
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.failure-details summary {
+  width: max-content;
+  cursor: pointer;
+}
+.failure-raw {
+  max-height: 20em;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--fill-inset);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.failure-details button {
+  margin-top: 8px;
+}
+/* A refused message has nothing to press again, so its details take the second press's place. */
+.chat-quota-actions > .failure-details {
+  margin: 0;
+}
+.chat-quota-actions > .failure-details summary {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: normal;
+}
+.failure-card .sw[data-on='false'] {
+  background: var(--scrollbar-hover);
 }
 
 /* Provider quota exhausted. Not an error — a pause — and the card's weight follows one
@@ -25032,6 +25197,28 @@ a.evidence-decision-receipt-title:hover {
 .project-land-task-title:hover {
   color: var(--brand);
 }
+.project-land-task-stop {
+  margin-top: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--error);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-land-task-stop:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.project-land-task-error {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--error);
+}
 /* A task's newest landing attempt: the task's status and the landing's apart, the reason, the facts. */
 .land-task-status {
   font-size: 12.5px;
@@ -30102,11 +30289,6 @@ button.project-open-item-action:disabled {
   line-height: 1.6;
   color: var(--text-2);
 }
-/* What a §10.7 card is about, under a heading that tells how it became the owner's. */
-.project-open-item-detail.project-open-item-subject {
-  color: var(--text-1);
-  font-weight: 500;
-}
 .project-open-item-next {
   margin: 0 0 12px;
   padding: 10px 12px 8px;
@@ -30399,153 +30581,6 @@ button.project-open-item-action:disabled {
   }
   .landed-card-actions .project-open-item-chat > .orbit-button {
     flex: 1 1 auto;
-  }
-}
-
-/* ── The owner exception card, organised around "Who fixes it?" (board
-   docs/mocks/owner-exception-who-fixes ②): the same amber card, ordered heading → what it is → who
-   fixes it → how it ends → Details (folded) → divider → the two ways to end it unfixed. */
-.project-open-item-clock {
-  margin-left: auto;
-  flex: none;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-3);
-}
-.project-open-item-subline {
-  margin: 0 0 10px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-.project-open-item-whofixes {
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  background: var(--warning-bg);
-  border: 1px solid var(--warning-border);
-  border-radius: 8px;
-}
-.project-open-item-who-label,
-.project-open-item-settled-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--warning);
-}
-.project-open-item-settled-label {
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-3);
-}
-.project-open-item-who-row {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 4px 12px;
-  padding: 10px 0 4px;
-}
-.project-open-item-who-row + .project-open-item-who-row {
-  border-top: 1px dashed var(--warning-border);
-}
-.project-open-item-who-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-1);
-}
-.project-open-item-who-status {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-.project-open-item-who-status b {
-  color: var(--text-1);
-}
-/* The coordinator's hand-over note, under its caption, in the coordinator row. */
-.project-open-item-handover {
-  margin: 6px 0 0;
-}
-.project-open-item-handover-caption {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-}
-.project-open-item-handover-note {
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-1);
-  white-space: pre-wrap;
-}
-.project-open-item-actions.project-open-item-who-presses {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 7px 0 5px;
-}
-.project-open-item-who-presses .project-open-item-error {
-  flex-basis: 100%;
-}
-.project-open-item-chat-first {
-  height: auto;
-  padding: 0 2px;
-}
-.project-open-item-closes {
-  margin: 0 0 10px;
-  padding: 8px 12px;
-  background: var(--success-bg);
-  border: 1px solid var(--success-border);
-  border-radius: 8px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-1);
-}
-.project-open-item-closes > span {
-  color: var(--success);
-  font-weight: 700;
-}
-.project-open-item-details-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.project-open-item-details-toggle:hover {
-  color: var(--text-1);
-}
-.project-open-item-details-caret {
-  font-size: 10px;
-  color: var(--text-3);
-}
-.project-open-item-details-body {
-  margin: 6px 0 2px;
-  padding: 8px 10px;
-  background: var(--fill-inset);
-  border-radius: 6px;
-}
-.project-open-item-settled {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-subtle);
-}
-.project-open-item-settled .project-open-item-actions {
-  margin-top: 6px;
-}
-.project-open-item-settled .project-open-item-door > .project-open-item-quiet {
-  justify-self: start;
-}
-@media (max-width: 600px) {
-  .project-open-item-who-row {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -33622,6 +33657,7 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-no-merge { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
 .project-done-land-action {
   margin-top: 8px;
   width: 100%;
@@ -35220,6 +35256,69 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-purged .bg-shell-head:hover {
   background: transparent;
+}
+
+.sandbox-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 10px;
+}
+.sandbox-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--fill-subtle);
+  font-size: 12px;
+}
+.sandbox-preview-port {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.sandbox-preview-chip.is-public {
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.sandbox-preview-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.admin-previews-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-previews-table th,
+.admin-previews-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.admin-previews-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.admin-previews-table tr:last-child td {
+  border-bottom: none;
 }
 
 /* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider

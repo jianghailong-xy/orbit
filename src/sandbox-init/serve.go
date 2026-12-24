@@ -57,10 +57,11 @@ type supervisor struct {
 	breaches    []breach
 	running     map[int]chan unix.WaitStatus // child pid -> its exit status
 	commands    map[string]*command          // by id, running and ended
+	ingress     *ingressForwarder            // TCP 7421 mTLS preview forwarder
 }
 
 func newSupervisor(vol, exe string, targets []string) *supervisor {
-	return &supervisor{
+	s := &supervisor{
 		mountInfo:       "/proc/self/mountinfo",
 		vol:             vol,
 		rootfs:          filepath.Join(vol, "rootfs"),
@@ -75,6 +76,8 @@ func newSupervisor(vol, exe string, targets []string) *supervisor {
 		running:         map[int]chan unix.WaitStatus{},
 		commands:        map[string]*command{},
 	}
+	s.ingress = newIngressForwarder(s.acceptingCommands)
+	return s
 }
 
 func serveMain(args []string) int {
@@ -245,6 +248,9 @@ func (s *supervisor) stop() {
 	s.mu.Lock()
 	s.state = "stopping"
 	s.mu.Unlock()
+	if s.ingress != nil {
+		s.ingress.close()
+	}
 	n := s.signalAll(unix.SIGTERM)
 	logf("stopping: SIGTERM sent to %d processes", n)
 	if left := s.waitForOthers(stopGrace); left > 0 {
@@ -333,6 +339,11 @@ type status struct {
 	Commands        []commandStatus `json:"commands"`
 	// Disk is the sandbox volume's used and total bytes (statfs), left out when statfs fails.
 	Disk *diskUse `json:"disk,omitempty"`
+	// LastIngressAt records the latest forwarded connection or stream activity on TCP 7421, split
+	// by owner-authenticated versus public traffic.
+	LastIngressAt *ingressActivity `json:"lastIngressAt,omitempty"`
+	// Ingress reports the TCP 7421 preview forwarder's state once exposed.
+	Ingress *ingressStatus `json:"ingress,omitempty"`
 }
 
 type diskUse struct {
@@ -407,6 +418,20 @@ func (s *supervisor) handle(c *net.UnixConn) {
 		send(c, control{Kill: &k})
 	case "tar-in", "tar-out":
 		s.spawnWithFds(c, req, fds) // closes fds
+	case "expose":
+		res, err := s.expose(req)
+		if err != nil {
+			send(c, control{Error: err.Error()})
+			return
+		}
+		send(c, control{Expose: res})
+	case "unexpose":
+		res, err := s.unexpose(req)
+		if err != nil {
+			send(c, control{Error: err.Error()})
+			return
+		}
+		send(c, control{Unexpose: res})
 	default:
 		send(c, control{Error: "unknown operation " + req.Op})
 	}
@@ -453,7 +478,24 @@ func (s *supervisor) status() *status {
 	if !s.lastReprobe.IsZero() {
 		st.LastReprobeAt = s.lastReprobe.Format(time.RFC3339)
 	}
+	if s.ingress != nil {
+		st.Ingress, st.LastIngressAt = s.ingress.snapshot()
+	}
 	return st
+}
+
+func (s *supervisor) expose(req ctlRequest) (*exposeResult, error) {
+	if s.ingress == nil {
+		return nil, errors.New("ingress forwarder is not initialized")
+	}
+	return s.ingress.expose(req.Port, req.EdgeKey)
+}
+
+func (s *supervisor) unexpose(req ctlRequest) (*unexposeResult, error) {
+	if s.ingress == nil {
+		return nil, errors.New("ingress forwarder is not initialized")
+	}
+	return s.ingress.unexpose(req.Port)
 }
 
 // spawnWithFds runs tar-in or tar-out in the sandbox with the caller's own stdin, stdout and stderr, and answers

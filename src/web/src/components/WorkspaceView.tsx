@@ -12,6 +12,7 @@ import {
   ownerRequestRowWord,
   managedSetupState,
   firstSessionProvider,
+  parseTimelineMarkerId,
   TRASH_RETENTION_DAYS,
   type CoordinatorHandoffSuccessor,
   type LinkPreview,
@@ -126,6 +127,11 @@ import {
   recordAtOf,
   recordScrollDelta,
 } from '../lib/transcriptDeepLink';
+import {
+  capturePrependAnchor,
+  restorePrependAnchor,
+  type PrependAnchor,
+} from '../lib/prependAnchor';
 import { plainPreview } from '../lib/plainPreview';
 import { navigateWithPaneSlide, showsConversation } from '../lib/paneTransition';
 import { conversationProjectPage, setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
@@ -442,6 +448,7 @@ import {
   sendTurn,
   type OptimizedSend,
   type TaskRunRoute,
+  type TranscriptAroundAnchor,
   unpinSession,
   updateSessionConfig,
   switchSessionAccount,
@@ -476,6 +483,9 @@ import { loginKey, PROBE_WAIT_MS, probeReportsSignedIn } from './RunnerSignIn';
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
 import { DriveFilePicker } from './drive/DriveFilePicker';
+import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame';
+import { SessionFailureCard } from './SessionFailureCard';
+import { checkOutputTurnId, failureEventTs, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
 import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
@@ -487,10 +497,13 @@ import {
   SessionDecisionStrip,
   type StripPart,
   decisionRowKey,
+  exceptionAroundTarget,
+  findOwnerItemCard,
   revealCriteriaCard,
   revealCard,
   REVIEW_CARD_REVEALED,
   revealOpenItemCard,
+  revealQuestionCard,
   revealSettlementCard,
   revealOwnerItemCard,
   type PendingDecisionRow,
@@ -522,6 +535,7 @@ import {
   ItemAsCard,
   exceptionCardRows,
   isOwnerExceptionCard,
+  ownerExceptionRowsOf,
   resumeFuse,
   openItemChatBanner,
   openItemChatContext,
@@ -560,7 +574,16 @@ import {
   type ChatAbout,
   type CoordinatorChatSubject,
 } from '../lib/coordinatorChat';
-import { criteriaDecisionReceiptRows, decisionReceiptAnchor, recordsBeforeConversation } from '../lib/decisionReceipt';
+import {
+  canonicalTimelineMarkerId,
+  createTimelinePlacementSource,
+  criteriaDecisionReceiptRows,
+  isPreWindowMoment,
+  missingLiveTailMarkersSignature,
+  placeAcceptanceConfirmationMarker,
+  placeTimelineMarker,
+  recordsBeforeConversation,
+} from '../lib/decisionReceipt';
 import { acceptanceConfirmationQuery } from '../lib/acceptanceConfirmation';
 import {
   DECISION_SEND_BACK_LABEL,
@@ -681,6 +704,8 @@ import {
   AgentProvider,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
+  isEngine,
+  quotaLimitModel,
   derivePermissionSemantics,
   encodeCursorModel,
   fastModeAvailable,
@@ -730,6 +755,7 @@ import {
   sessionHoldReasonOf,
   sessionWaitingOnOf,
   sessionEndedBanner,
+  sessionFailedOffline,
   sessionIsStarting,
   sessionLifecycleLabel,
   sessionLifecycleStateOf,
@@ -839,7 +865,7 @@ import {
   queuedTitle,
   DISK_LOW_START_ANYWAY,
   DISK_LOW_START_ANYWAY_FAILED,
-  isDiskLowHeld,
+  isStartAnywayHeld,
   runnerSlotUsage,
   startingDescription,
   startingLabel,
@@ -2666,8 +2692,7 @@ export function statusLabel(
   }
   if (state === 'FAILED') {
     if (sessionRetryPending(session)) return 'Retrying';
-    const err: string = typeof session.error === 'string' ? session.error : '';
-    return err.toLowerCase().includes('offline') ? 'Disconnected' : 'Failed';
+    return sessionFailedOffline(session) ? 'Disconnected' : 'Failed';
   }
   if (state === 'INTERRUPTED') return 'Interrupted';
   if (state === 'ENDED') return 'Ended';
@@ -2679,7 +2704,7 @@ export function statusLabel(
 function failedTitle(session: any): string {
   if (sessionRetryPending(session)) return 'Retrying — the run resumes on its own';
   const err: string = typeof session.error === 'string' ? session.error : '';
-  if (err.toLowerCase().includes('offline')) return 'Disconnected — runner went offline';
+  if (sessionFailedOffline(session)) return 'Disconnected — runner went offline';
   return err || 'Failed';
 }
 
@@ -2914,7 +2939,7 @@ export function StatusIcon({
         </Tooltip>
       );
     const err: string = typeof session.error === 'string' ? session.error : '';
-    if (err.toLowerCase().includes('offline'))
+    if (sessionFailedOffline(session))
       return (
         <Tooltip content="Disconnected — runner went offline">
           <DisconnectOutlined style={{ color: 'var(--text-3)', fontSize }} />
@@ -4006,15 +4031,27 @@ export function WorkspaceView({
   const jumpingToStartRef = useRef(false);
   // The record to bring into view and mark once its page has rendered; the tick re-asks when the page
   // is already on screen, where nothing else would re-render.
-  const pendingRecordRef = useRef<{ sessionId: string; seq: number } | null>(null);
+  const pendingRecordRef = useRef<{
+    sessionId: string;
+    seq: number | null;
+    anchor?: TranscriptAroundAnchor;
+  } | null>(null);
+  const pendingAroundRevealRef = useRef<{ sessionId: string; reveal: () => boolean } | null>(null);
   const [recordTick, setRecordTick] = useState(0);
   const followedItemRef = useRef<string | null>(null);
+  const aroundItemRequestedRef = useRef<string | null>(null);
+  const aroundChatRequestedRef = useRef<string | null>(null);
+  const liveMarkerBaselineRef = useRef<{
+    sessionId: string | null;
+    seededAtMs: number;
+    baselineIds: Set<string> | null;
+  }>({ sessionId: null, seededAtMs: 0, baselineIds: null });
   // Set by loadOlder just before it prepends a page; a layout effect reads it to compensate
   // scrollTop so the viewport stays put instead of jumping when older content grows above. `toTop`
   // marks a page fetched by the walk to the beginning, which wants the top rather than the
   // position it was at — carried on the anchor, not read off the walk's flag when the page lands,
   // because the last page commits after the walk has already finished.
-  const prependAnchorRef = useRef<{ prevHeight: number; prevTop: number; toTop: boolean } | null>(null);
+  const prependAnchorRef = useRef<PrependAnchor | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null); // the left session-list column, for arrow-key scrolling
 
@@ -5506,6 +5543,19 @@ export function WorkspaceView({
     });
   }, [selectedId, selected?.workspace?.id, columnProjectId, selectedProjectId]);
 
+  // The remembered session when the list does not hold it as a row of its own: one filed in a folder, or past
+  // the pages read. Its own read says whether it is still Open here. Not while the list is narrowed to a tag, and
+  // not in the frame before the scope catches up with a switch, when it is the last workspace's.
+  const remembered = scopeWorkspaceId && scopeWorkspaceId === resolvedWorkspaceId
+    ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
+  const rememberedUnlisted = !!remembered && !tagFilter && !listedSessions.some((s) => s.id === remembered.sessionId);
+  const rememberedQ = useQuery({
+    ...sessionQuery(remembered?.sessionId),
+    enabled: rememberedUnlisted && !openProjectId && !isMobile && !selectedId && !composingRoute && drawnAsOpen(view),
+  });
+  const rememberedDetail = rememberedUnlisted && rememberedQ.data?.workspace?.id === scopeWorkspaceId
+    && sessionLifecycleStateOf(rememberedQ.data) === 'OPEN' ? rememberedQ.data : null;
+
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open
   // for this workspace (remembered above) — reopening where they left off — and fall back to the
@@ -5536,9 +5586,12 @@ export function WorkspaceView({
       navigate(sessionItemPath(arrived.session), { replace: true });
       return;
     }
-    const remembered = scopeWorkspaceId ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
-    const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? listedSessions[0];
+    if (rememberedUnlisted && rememberedQ.isFetching) return;
+    const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? rememberedDetail ?? listedSessions[0];
     if (!target) return;
+    // The address brought the list back on the page it was left on, so a session that page does not list
+    // leaves it there (the placing effect after `listedSessions`).
+    if (target === rememberedDetail) placedSessionId.current = target.id;
     // The column it had beside it comes back with it; a project row's coordinator opens its column, as the
     // row's click and the arrow keys onto it do (owner 2026-11-14).
     const columnProject = (target.id === remembered?.sessionId ? remembered.projectId : null)
@@ -5560,6 +5613,10 @@ export function WorkspaceView({
     listedCoordinatorProjects,
     folderListing,
     scopeWorkspaceId,
+    remembered,
+    rememberedUnlisted,
+    rememberedQ.isFetching,
+    rememberedDetail,
     navigate,
     sessionItemPath,
   ]);
@@ -6386,30 +6443,29 @@ export function WorkspaceView({
     live,
     runStatus,
     runTerminal,
-    revealRecord: (sessionId, seq) => {
+    revealRecord: (sessionId, seq, anchor) => {
       // The reader came for this record, not the latest message: nothing may pin to the bottom.
       atBottomRef.current = false;
       setAtBottom(false);
-      pendingRecordRef.current = { sessionId, seq };
+      pendingRecordRef.current = { sessionId, seq, anchor };
       setRecordTick((n) => n + 1);
     },
     forgetRecord: () => {
       pendingRecordRef.current = null;
+      pendingAroundRevealRef.current = null;
     },
     beforePrepend: () => {
       const el = scrollRef.current;
       if (el) {
-        prependAnchorRef.current = {
-          prevHeight: el.scrollHeight,
-          prevTop: el.scrollTop,
-          toTop: jumpingToStartRef.current,
-        };
+        prependAnchorRef.current = capturePrependAnchor(el, jumpingToStartRef.current);
       }
     },
     readerAtTail: () => atBottomRef.current,
   });
   const {
     events,
+    markers: streamMarkers = [],
+    markersSupported = false,
     eventsSessionId,
     transcriptEvents,
     visibleQueuedTurns,
@@ -6437,7 +6493,20 @@ export function WorkspaceView({
     oldestSeqNow,
     detachedNow,
     backToLatest: streamBackToLatest,
+    openAround: streamOpenAround,
+    refreshTailMarkers,
   } = stream;
+  const jumpToTimelineTarget = useCallback(
+    (aroundTarget: string, reveal: () => boolean) => {
+      if (!selectedId) return;
+      atBottomRef.current = false;
+      setAtBottom(false);
+      pendingAroundRevealRef.current = { sessionId: selectedId, reveal };
+      streamOpenAround(aroundTarget);
+      setRecordTick((n) => n + 1);
+    },
+    [selectedId, streamOpenAround],
+  );
   // The top pill: what is loading above, or the way back up once the reader has left the tail. It is
   // drawn in the header row — centred in it on a wide window, on a line of its own on a phone.
   // A page that lands within LOADING_OLDER_SHOW_AFTER_MS says nothing: only a slow one is announced.
@@ -6592,9 +6661,16 @@ export function WorkspaceView({
       [
         ...Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]')),
         ...Array.from(el.querySelectorAll<HTMLElement>('[data-owner-item-id]')),
+        ...Array.from(el.querySelectorAll<HTMLElement>('[data-crossing-batch]')),
       ]
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
-        .map((card) => card.getAttribute('data-open-item') ?? card.getAttribute('data-owner-item-id') ?? card.id)
+        .map(
+          (card) =>
+            card.getAttribute('data-open-item')
+            ?? card.getAttribute('data-owner-item-id')
+            ?? card.getAttribute('data-crossing-batch')
+            ?? card.id,
+        )
         .join(' '),
     );
     // A turn the control plane queued is scanned too — it is where the answer under it starts — but
@@ -6640,6 +6716,7 @@ export function WorkspaceView({
   const backToLatest = useCallback(() => {
     releaseLanding();
     reviewPositionHeldRef.current = false;
+    pendingAroundRevealRef.current = null;
     atBottomRef.current = true;
     setAtBottom(true);
     streamBackToLatest();
@@ -6676,8 +6753,8 @@ export function WorkspaceView({
   // The tag says it on each turn of the queued tail the update holds — what is actually waiting
   // (board queued-card-runner-updating ②⑤) — and falls back to that last message only where the
   // tail holds none.
-  // Keep Free's hold, with the press that starts the session on the full disk regardless.
-  const startAnywayAction = selectedId && !selectedTrashed && isDiskLowHeld(selectedSession ?? selected) ? (
+  // Keep Free / disk pressure holds, with the press that starts the session regardless.
+  const startAnywayAction = selectedId && !selectedTrashed && isStartAnywayHeld(selectedSession ?? selected) ? (
     <div className="queued-start-anyway">
       <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
         onClick={() => startAnywayMut.mutate(selectedId)}>
@@ -6859,6 +6936,14 @@ export function WorkspaceView({
     jumpingToStartRef.current = false; // a walk to the start belongs to the session it was run on
     setHasMoreOlder(false); // measure() re-reads it once this session's window is established
     pendingRecordRef.current = null;
+    pendingAroundRevealRef.current = null;
+    aroundItemRequestedRef.current = null;
+    aroundChatRequestedRef.current = null;
+    liveMarkerBaselineRef.current = {
+      sessionId: selectedId,
+      seededAtMs: Date.now(),
+      baselineIds: null,
+    };
     setWaitingReveal((pending) => (pending === selectedId ? pending : null));
   }, [selectedId, landingSession, releaseLanding]);
 
@@ -6872,9 +6957,10 @@ export function WorkspaceView({
     prependAnchorRef.current = null;
     const el = scrollRef.current;
     if (!el) return;
-    // A page the walk to the beginning asked for has no position to hold: keep the top of what has
-    // loaded in view, so the last page leaves the reader looking at the start of the conversation.
-    el.scrollTop = anchor.toTop ? 0 : el.scrollHeight - anchor.prevHeight + anchor.prevTop;
+    // A page the walk to the beginning asked for has no position to hold; otherwise anchor to the
+    // first visible message node's `getBoundingClientRect().top` so head/tail height changes never
+    // yank the reader downward.
+    restorePrependAnchor(el, anchor);
   }, [events]);
 
   useEffect(() => {
@@ -6896,28 +6982,6 @@ export function WorkspaceView({
     localStatusCards,
     measure,
   ]);
-
-  // The record a link named (`?at=`): once its row has rendered, bring it into view and mark it for a
-  // moment. A row not rendered yet leaves the request standing for the next render of the transcript.
-  useEffect(() => {
-    const pending = pendingRecordRef.current;
-    const root = scrollRef.current;
-    if (!pending || !root || pending.sessionId !== selectedId) return;
-    const row = elementForSeq(root, pending.seq);
-    if (!row) return;
-    pendingRecordRef.current = null;
-    // Held where it lands (landingRef): the rows still arriving around it must not carry it off.
-    holdLanding(row, (view, box, scroller) => recordScrollDelta(
-      { top: view.top, height: scroller.clientHeight },
-      { top: box.top, height: box.height },
-    ));
-    keepLanding();
-    // Restarted, not just added, so a second link to the same row marks it again.
-    row.classList.remove('record-flash');
-    void row.offsetWidth;
-    row.classList.add('record-flash');
-    window.setTimeout(() => row.classList.remove('record-flash'), RECORD_FLASH_MS);
-  }, [transcriptEvents, recordTick, selectedId, holdLanding, keepLanding]);
 
   // Track at-bottom + which prompt to surface as the user scrolls.
   useEffect(() => {
@@ -7309,15 +7373,28 @@ export function WorkspaceView({
       : null;
   }, [coordinatedProjectId, acceptanceConfirmation.data]);
 
-  // The decisions this conversation has recorded, drawn into the transcript at the moment each was
-  // made (`EvidenceDecisionReceipt`, `CriteriaDecisionReceipt`, `OwnerDecisionReceipt`,
-  // `AcceptanceConfirmationReceipt`). Memoized because `Transcript` is: a fresh array on every
-  // render would rebuild the whole conversation with it. Each row carries the moment it is placed
-  // by, because a record whose moment is older than every loaded event leads at the head of the
-  // window and the ones that do are ordered by it (`TranscriptInsert`).
+  const windowHasMoreOlder = typeof hasOlderNow === 'function' ? hasOlderNow() : false;
+  const timelinePlacement = useMemo(
+    () =>
+      createTimelinePlacementSource({
+        markers: streamMarkers,
+        markersSupported,
+        hasMoreOlder: windowHasMoreOlder,
+        detached,
+        conversationCreatedAt,
+        fallbackEvents: transcriptEvents,
+      }),
+    [streamMarkers, markersSupported, hasMoreOlder, windowHasMoreOlder, detached, conversationCreatedAt, transcriptEvents],
+  );
+
+  // The decisions this conversation has recorded, drawn into the transcript at the server-projected
+  // `page.markers` `afterSeq` for each (`EvidenceDecisionReceipt`, `CriteriaDecisionReceipt`,
+  // `OwnerDecisionReceipt`, `AcceptanceConfirmationReceipt`), while hydrating mutable state from
+  // the control-plane doors. Memoized because `Transcript` is: a fresh array on every render would
+  // rebuild the whole conversation with it.
   const decisionReceipts = useMemo(
     () => [
-      ...criteriaDecisionReceiptRows(criteriaDecisions.data, transcriptEvents, criteriaReplies, conversationCreatedAt)
+      ...criteriaDecisionReceiptRows(criteriaDecisions.data, timelinePlacement, criteriaReplies, conversationCreatedAt)
         .map((row) => ({
           anchor: row.placement,
           moment: row.settled.decidedAt,
@@ -7325,7 +7402,12 @@ export function WorkspaceView({
           element: <CriteriaDecisionReceipt settled={row.settled} reply={row.reply} />,
         })),
       ...(pendingDecisions.data?.decided ?? []).flatMap((decided) => {
-        const anchor = decisionReceiptAnchor(transcriptEvents, decided.decidedAt, conversationCreatedAt);
+        const anchor = placeTimelineMarker(
+          timelinePlacement,
+          'evidence_decision_receipt',
+          `${decided.taskId}@${decided.evidenceRevision}`,
+          { at: decided.decidedAt, historical: true },
+        );
         return anchor === null
           ? []
           : [{
@@ -7336,7 +7418,12 @@ export function WorkspaceView({
             }];
       }),
       ...ownerDecisionReceiptsIn(ownerConfirmation.data, selectedId).flatMap((decided) => {
-        const anchor = decisionReceiptAnchor(transcriptEvents, decided.decidedAt, conversationCreatedAt);
+        const anchor = placeTimelineMarker(
+          timelinePlacement,
+          'owner_decision_receipt',
+          decided.id,
+          { at: decided.decidedAt, historical: true },
+        );
         const view = ownerConfirmation.data;
         return anchor === null || !view
           ? []
@@ -7359,7 +7446,9 @@ export function WorkspaceView({
       // became, at the moment it was sent back (contract §8 B6).
       ...reviewerReturnsIn(ownerConfirmation.data, selectedId).flatMap((returned) => {
         const at = returned.review.returned?.recordedAt;
-        const anchor = at ? decisionReceiptAnchor(transcriptEvents, at, conversationCreatedAt) : null;
+        const anchor = at
+          ? placeTimelineMarker(timelinePlacement, 'reviewer_return', returned.requestId, { at, historical: true })
+          : null;
         return anchor === null || !at || !ownerConfirmation.data
           ? []
           : [{
@@ -7369,17 +7458,19 @@ export function WorkspaceView({
               element: <ReviewerReturnRecord view={ownerConfirmation.data} returned={returned} />,
             }];
       }),
-      // The set somebody signed for this project, at the moment they signed it. This one is the
-      // settlement card's record and not its question: held by the card, it sat at the BOTTOM of
+      // The set somebody signed for this project, placed by its server-projected marker. This one is
+      // the settlement card's record and not its question: held by the card, it sat at the BOTTOM of
       // the pane for the life of the project — under every later message, in conversations started
       // long after, and after the project was done — which is where the questions that are open NOW
-      // belong. The native clients place it the same way (`AcceptanceConfirmations.receipt` +
-      // `ReceiptAnchor.place`), and a moment older than every loaded event puts it at the HEAD of
-      // the window rather than at the bottom of it.
+      // belong.
       ...[acceptanceConfirmation.data?.confirmation].flatMap((confirmation) => {
         if (!confirmation) return [];
         if (confirmation.startedWith && startHandedOver) return [];
-        const anchor = decisionReceiptAnchor(transcriptEvents, confirmation.confirmedAt, conversationCreatedAt);
+        const anchor = placeAcceptanceConfirmationMarker(
+          timelinePlacement,
+          confirmation.confirmedAt,
+          conversationCreatedAt,
+        );
         return anchor === null
           ? []
           : [{
@@ -7391,13 +7482,15 @@ export function WorkspaceView({
               ),
             }];
       }),
-      // The owner's DONE, at the moment it was recorded. Held by the settlement card at the bottom
-      // of the pane, it sat under every message sent after it for as long as the project stayed
-      // done (owner, 2026-12-14); the native clients place it at `doneAt` too. The card at the
-      // tail still asks "Is this project done?" while that question is open.
+      // The owner's DONE, placed by its server-projected `project_done_receipt` marker.
       ...[coordinatedDocument.data as { status?: string; doneBy?: string | null; doneAt?: string | null } | undefined].flatMap((doc) => {
         if (!coordinatedProjectId || doc?.status !== 'DONE' || doc.doneBy !== 'OWNER' || !doc.doneAt) return [];
-        const anchor = decisionReceiptAnchor(transcriptEvents, doc.doneAt, conversationCreatedAt);
+        const anchor = placeTimelineMarker(
+          timelinePlacement,
+          'project_done_receipt',
+          coordinatedProjectId,
+          { at: doc.doneAt, historical: true },
+        );
         return anchor === null
           ? []
           : [{
@@ -7407,18 +7500,18 @@ export function WorkspaceView({
               element: <SessionProjectSettlementCard placement="record" projectId={coordinatedProjectId} />,
             }];
       }),
-      // And the merges this project has made, each at the moment it made it. The strip draws only
-      // the candidate that is asking NOW (`drawRecords={false}` below): held there as well,
-      // this record sat under every later message for the life of the project — in conversations
-      // started long afterwards, and after the project was done — which is where the questions that
-      // are open NOW belong. Anchored by `mergedAt`, which is the terminal edge's own clock on a row
-      // that never moves again; a merge older than every loaded event leads at the head, like every
-      // other record here (`decisionReceiptAnchor`).
+      // And the merges this project has made, each placed by its server-projected `promotion_receipt`
+      // marker. The strip draws only the candidate that is asking NOW (`drawRecords={false}` below).
       ...(mergedPromotions.data ?? []).flatMap((promotion) => {
         // A candidate with no `merged` is not a record: no moment, so nothing to place.
         const mergedAt = promotionRecordMoment(promotion);
         if (mergedAt === null) return [];
-        const anchor = decisionReceiptAnchor(transcriptEvents, mergedAt, conversationCreatedAt);
+        const anchor = placeTimelineMarker(
+          timelinePlacement,
+          'promotion_receipt',
+          promotion.promotionId,
+          { at: mergedAt, historical: true },
+        );
         return anchor === null
           ? []
           : [{
@@ -7441,7 +7534,7 @@ export function WorkspaceView({
       ownerConfirmation.data,
       selectedId,
       startHandedOver,
-      transcriptEvents,
+      timelinePlacement,
     ],
   );
 
@@ -7521,12 +7614,14 @@ export function WorkspaceView({
   // moves `dataUpdatedAt`, which is exactly the tick these labels need.
   const exceptionCards = useMemo(
     () =>
-      exceptionCardRows(openItems.data, transcriptEvents).flatMap(({ row, anchor }) => {
+      exceptionCardRows(openItems.data, timelinePlacement, conversationCreatedAt).flatMap(({ row, anchor }) => {
         if (anchor === null || !coordinatedProjectId) return [];
         return [{
           anchor,
           moment: row.escalatedAt ?? row.waitingSince,
+          live: isOwnerExceptionCard(row),
           key: `open-item:${row.itemId}`,
+          needsReader: true,
           element: (
             <ItemAsCard
               projectId={coordinatedProjectId}
@@ -7540,27 +7635,25 @@ export function WorkspaceView({
       }),
     [
       chatAboutThis,
+      conversationCreatedAt,
       coordinatedMain,
       coordinatedProjectId,
       currentPromotion.data?.promotionId,
       openItems.data,
       openItems.dataUpdatedAt,
-      transcriptEvents,
+      timelinePlacement,
     ],
   );
 
   // Which of those cards the owner answers by pressing — an exception that became theirs, the pause
   // only they can lift — for the pinned line to point at: drawn among the messages rather than at the
-  // foot, one of these that scrolled away had nothing pointing at it, while the phone's bar did (the
-  // account owner's report, 2026-10-02). The rows the inserts above draw and no others, so a press
-  // always has a card to arrive at.
+  // foot, one of these that scrolled away (or lies in an earlier unloaded page) still has `DecisionRail`
+  // pointing at it, opening via `?around=open_item:<itemId>` when pressed outside the loaded window.
   const ownerExceptionRows = useMemo(
     () =>
       coordinatedProjectId
         ? [
-            ...exceptionCardRows(openItems.data, transcriptEvents)
-              .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
-              .map(({ row }) => row),
+            ...ownerExceptionRowsOf(openItems.data).filter((row) => isOwnerExceptionCard(row)),
             // Synthesized Agent-First `AWAITING_OWNER` landing candidate rows from `openItems.needsYou`,
             // wired to DecisionRail so pressing Review/Approve scrolls straight to `[data-owner-item-id]`.
             ...(openItems.data?.needsYou ?? []).filter(
@@ -7568,7 +7661,7 @@ export function WorkspaceView({
             ),
           ]
         : [],
-    [coordinatedProjectId, openItems.data, transcriptEvents],
+    [coordinatedProjectId, openItems.data],
   );
   // Which side of the reader each sits on is measured on scroll, and a card can arrive or go on its
   // read's own clock without the conversation moving — so a change in which cards there are is a
@@ -7594,12 +7687,18 @@ export function WorkspaceView({
     // fallback are both `promotionRecordMoment`'s).
     const blockedAt = promotionRecordMoment(current);
     if (blockedAt === null) return [];
-    const anchor = decisionReceiptAnchor(transcriptEvents, blockedAt, conversationCreatedAt);
+    const anchor = placeTimelineMarker(
+      timelinePlacement,
+      'promotion_blocked',
+      current.promotionId,
+      { at: blockedAt, historical: true },
+    );
     if (anchor === null) return [];
     return [{
       anchor,
       moment: blockedAt,
       key: `promotion-blocked:${current.promotionId}`,
+      needsReader: true,
       element: (
         <ProjectPromotionCard
           projectId={coordinatedProjectId}
@@ -7614,12 +7713,11 @@ export function WorkspaceView({
     }];
   }, [
     chatAboutThis,
-    conversationCreatedAt,
     coordinatedProjectId,
     currentPromotion.data,
     currentPromotion.dataUpdatedAt,
     openItems.data,
-    transcriptEvents,
+    timelinePlacement,
   ]);
 
   // The coordinator's questions that have ended — answered, here or at another end, or withdrawn —
@@ -7642,7 +7740,7 @@ export function WorkspaceView({
   const questionRecords = useMemo(
     () =>
       coordinatedProjectId
-        ? closedQuestionRows(openItems.data, transcriptEvents, conversationCreatedAt)
+        ? closedQuestionRows(openItems.data, timelinePlacement, conversationCreatedAt)
             .filter(({ record }) => !handedOver.has(answeredItemKey(record.itemId)))
             .map(({ record, placement }) => ({
               anchor: placement,
@@ -7651,7 +7749,7 @@ export function WorkspaceView({
               element: <AnsweredQuestionCard record={record} />,
             }))
         : [],
-    [conversationCreatedAt, coordinatedProjectId, openItems.data, transcriptEvents, handedOver],
+    [conversationCreatedAt, coordinatedProjectId, openItems.data, timelinePlacement, handedOver],
   );
 
   // What this session has asked the owner to do, where it asked. Its Chat about this arms the
@@ -7679,7 +7777,7 @@ export function WorkspaceView({
   }, []);
   const ownerRequestCards = useSessionOwnerRequestInserts(
     selectedTrashed ? null : selectedId,
-    transcriptEvents,
+    timelinePlacement,
     startOwnerRequestChat,
   );
   // The same requests still waiting on their cards, for the pinned strip to point at.
@@ -7694,7 +7792,7 @@ export function WorkspaceView({
   const scheduleInserts = useSessionScheduleInserts(
     selectedTrashed ? null : selectedId,
     scheduleCards,
-    transcriptEvents,
+    timelinePlacement,
     scheduleRun,
     { runner: runnerShownName, engine: ENGINE_CLI_NAMES[selectedEngine] },
   );
@@ -7708,8 +7806,9 @@ export function WorkspaceView({
   const crossingCards = useCrossingDecisionCards(
     selectedTrashed ? null : selectedId,
     selectedTrashed ? null : coordinatedProjectId,
-    transcriptEvents,
+    timelinePlacement,
     taskMoveSignal(selectedSession as { taskMoves?: Array<{ handoffIds?: string[] }> } | null),
+    conversationCreatedAt,
   );
 
   // The mode this session's engine is actually running in, as the server recorded it, and how it came to be:
@@ -7724,10 +7823,13 @@ export function WorkspaceView({
   // A pick of this tab on its way to the engine: none of its lines is drawn as the claim behind a gap. The capsule
   // draws again when its window ends (useModeCapsule), and these lines with it.
   const modePickPending = ownerPickPending(modePickedAt?.sessionId === selectedId ? modePickedAt.at : null, Date.now());
-  // The detail's newest changes, and the older ones as far back as the transcript is loaded (permissionModeChangeHistory).
+  // The detail's newest changes, and the older ones projected directly from `page.markers` (with
+  // `/permission-mode-changes` retained only as a fallback when talking to an older server).
   const permissionModeChanges = usePermissionModeChangeHistory(selectedTrashed ? null : selectedId, detailForSelected, {
     oldestEventTs: transcriptEvents[0]?.ts,
     reachesStart: transcriptEvents.length > 0 && !hasOlderNow(),
+    markers: streamMarkers,
+    markersSupported,
   });
   // A correction Claude refused is a system event of the conversation, not a mode change: read off the events loaded.
   const permissionModeRefusals = useMemo(() => modeCorrectionRefusals(transcriptEvents), [transcriptEvents]);
@@ -7766,7 +7868,7 @@ export function WorkspaceView({
               refusals: permissionModeRefusals,
               pickPending: modePickPending,
             },
-            transcriptEvents,
+            timelinePlacement,
           ),
     [
       effectivePermissionMode,
@@ -7781,7 +7883,7 @@ export function WorkspaceView({
       selectedId,
       selectedTrashed,
       shownEngine,
-      transcriptEvents,
+      timelinePlacement,
     ],
   );
 
@@ -7807,22 +7909,80 @@ export function WorkspaceView({
     [movedInserts, decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
   );
 
-  // Follow `/sessions/<id>?item=<itemId>` only after the open-item insert has been rendered. The
-  // same helper handles pause cards (`fuse-` ids), so list rows and the pinned strip share one jump.
+  // Follow `/sessions/<id>?item=<itemId>` once the open-item insert has been rendered, or open the
+  // detached window around `open_item:<itemId>` when the item sits in an unloaded earlier page.
   useEffect(() => {
     if (!selectedId || !itemAt) {
       followedItemRef.current = null;
+      aroundItemRequestedRef.current = null;
       return;
     }
     const key = `${selectedId} ${itemAt}`;
     if (followedItemRef.current === key) return;
+    const revealLocal = () =>
+      revealOwnerItemCard(itemAt, scrollRef.current ?? document) || revealQuestionCard(itemAt);
     const frame = requestAnimationFrame(() => {
-      if (revealOwnerItemCard(itemAt, scrollRef.current ?? document)) {
+      if (revealLocal()) {
         followedItemRef.current = key;
+        return;
       }
+      if (
+        seeding
+        || eventsSessionId !== selectedId
+        || !(windowHasMoreOlder || detached)
+        || aroundItemRequestedRef.current === key
+      ) {
+        return;
+      }
+      const isOpenQuestion = (openItems.data?.needsYou ?? []).some(
+        (row) => row.itemId === itemAt && row.kind === 'COORDINATOR_QUESTION',
+      );
+      if (isOpenQuestion) return;
+      const matchingException = ownerExceptionRows.find((row) => row.itemId === itemAt);
+      const matchingOwnerReq = ownerRequestPointers.find((req) => req.id === itemAt);
+      const matchingScheduleCard = scheduleCards?.cards.find((card) => card.id === itemAt);
+      const knownInDoors = Boolean(
+        matchingException
+        || matchingOwnerReq
+        || matchingScheduleCard
+        || (openItems.data?.settled ?? []).some((row) => row.itemId === itemAt)
+        || (openItems.data?.needsYou ?? []).some((row) => row.itemId === itemAt),
+      );
+      if (!knownInDoors && (Boolean(coordinatedProjectId) && openItems.isLoading)) {
+        return;
+      }
+      aroundItemRequestedRef.current = key;
+      const aroundTarget = matchingException
+        ? exceptionAroundTarget(matchingException)
+        : matchingOwnerReq
+          ? canonicalTimelineMarkerId('owner_request', matchingOwnerReq.id)
+          : matchingScheduleCard
+            ? canonicalTimelineMarkerId('schedule_card', matchingScheduleCard.id)
+            : canonicalTimelineMarkerId('open_item', itemAt);
+      jumpToTimelineTarget(aroundTarget, () => {
+        const ok = revealLocal();
+        if (ok) followedItemRef.current = key;
+        return ok;
+      });
     });
     return () => cancelAnimationFrame(frame);
-  }, [selectedId, itemAt, transcriptInserts, ownerExceptionIds]);
+  }, [
+    selectedId,
+    itemAt,
+    transcriptInserts,
+    ownerExceptionIds,
+    seeding,
+    eventsSessionId,
+    windowHasMoreOlder,
+    detached,
+    openItems.data,
+    openItems.isLoading,
+    coordinatedProjectId,
+    ownerExceptionRows,
+    ownerRequestPointers,
+    scheduleCards,
+    jumpToTimelineTarget,
+  ]);
 
   // Whether the settlement card below is on screen and still a question, as the card reports it:
   // delivered and put down are the card's own state, so the strip is told rather than left to work
@@ -7926,7 +8086,26 @@ export function WorkspaceView({
     const card = 'itemId' in about
       ? document.querySelector<HTMLElement>(`[data-open-item="${about.itemId}"]`)
       : document.getElementById(`promotion-${about.promotionId}`);
-    if (!card) return;
+    if (!card) {
+      const aroundKey = `${selectedId} ${'itemId' in about ? `item:${about.itemId}` : `promotion:${about.promotionId}`}`;
+      const doorsReady = 'itemId' in about
+        ? Boolean(openItems.data)
+        : currentPromotion.data !== undefined;
+      if (
+        doorsReady
+        && eventsSessionId === selectedId
+        && (windowHasMoreOlder || detached)
+        && aroundChatRequestedRef.current !== aroundKey
+      ) {
+        aroundChatRequestedRef.current = aroundKey;
+        streamOpenAround(
+          'itemId' in about
+            ? canonicalTimelineMarkerId('open_item', about.itemId)
+            : canonicalTimelineMarkerId('promotion_blocked', about.promotionId),
+        );
+      }
+      return;
+    }
     atBottomRef.current = false;
     setAtBottom(false);
     if ('itemId' in about) revealOpenItemCard(about.itemId, document, 'auto');
@@ -7934,7 +8113,20 @@ export function WorkspaceView({
     // Centred, as it was revealed, and held there while the rest of the conversation lands.
     holdLanding(card, (view, box, scroller) => box.top - view.top - (scroller.clientHeight - box.height) / 2);
     setChatReveal(null);
-  }, [chatReveal, currentPromotion.data, openItems.data, seeding, selectedId, transcriptEvents, holdLanding]);
+  }, [
+    chatReveal,
+    currentPromotion.data,
+    detached,
+    eventsSessionId,
+    openItems.data,
+    seeding,
+    selectedId,
+    streamOpenAround,
+    transcriptEvents,
+    transcriptInserts,
+    windowHasMoreOlder,
+    holdLanding,
+  ]);
   // The waiting card a project row opened this session for: its header and title brought to the top
   // of the transcript, below the pinned bar, with the tail pin let go first as above. A card not drawn
   // yet (its read still on the way) leaves the request standing for the next render.
@@ -7986,6 +8178,120 @@ export function WorkspaceView({
   // landing and decision cards), the strips above the composer, and the pictures in its rows.
   const firstReadsInFlight = useFirstReadsInFlight();
   const loadsInFlight = useLoadsInFlight();
+
+  // Complete a `DecisionRail` or `?item=` `?around=` jump as soon as the target card mounts, or
+  // bring a linked record/marker (`?at=`) into view and flash it once its row has rendered.
+  useEffect(() => {
+    if (pendingAroundRevealRef.current && pendingAroundRevealRef.current.sessionId === selectedId) {
+      if (pendingAroundRevealRef.current.reveal()) {
+        pendingAroundRevealRef.current = null;
+        pendingRecordRef.current = null;
+        return;
+      }
+      if (firstReadsInFlight) return;
+    }
+    const pending = pendingRecordRef.current;
+    const root = scrollRef.current;
+    if (!pending || !root || pending.sessionId !== selectedId) return;
+    let row: HTMLElement | null = null;
+    if (pending.anchor?.kind === 'marker' && pending.anchor.id) {
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(pending.anchor.id)
+        : pending.anchor.id;
+      row = root.querySelector<HTMLElement>(`[data-timeline-marker="${escaped}"]`);
+      const parsed = row ? null : parseTimelineMarkerId(pending.anchor.id);
+      if (parsed) {
+        switch (parsed.kind) {
+          case 'open_item':
+            row = findOwnerItemCard(parsed.refId, root);
+            break;
+          case 'owner_request':
+            row = document.getElementById(`owner-request-${parsed.refId}`);
+            break;
+          case 'schedule_card':
+            row = document.getElementById(`schedule-card-${parsed.refId}`);
+            break;
+          case 'crossing_batch':
+            row = document.getElementById(parsed.refId)
+              ?? root.querySelector<HTMLElement>(`[data-crossing-batch="${parsed.refId}"]`);
+            break;
+          case 'promotion_blocked':
+            row = document.getElementById(`promotion-${parsed.refId}`);
+            break;
+          case 'promotion_receipt':
+            row = document.getElementById(`promotion-receipt-${parsed.refId}`);
+            break;
+          case 'closed_question':
+            row = document.getElementById(`question-record-${parsed.refId}`);
+            break;
+          case 'permission_mode_change':
+            row = root.querySelector<HTMLElement>(`[data-mode-change="seq-${parsed.refId}"]`);
+            break;
+          case 'permission_mode_refusal':
+            row = root.querySelector<HTMLElement>(`[data-mode-change="refused|${parsed.refId}"]`);
+            break;
+          default:
+            row = null;
+            break;
+        }
+        if (!row && firstReadsInFlight) return;
+      }
+    }
+    if (!row && pending.seq !== null) {
+      row = elementForSeq(root, pending.seq);
+    }
+    if (!row && pending.anchor?.afterSeq === 'head') {
+      row = root.firstElementChild as HTMLElement | null;
+    }
+    if (!row) return;
+    pendingRecordRef.current = null;
+    pendingAroundRevealRef.current = null;
+    // Held where it lands (landingRef): the rows still arriving around it must not carry it off.
+    holdLanding(row, (view, box, scroller) => recordScrollDelta(
+      { top: view.top, height: scroller.clientHeight },
+      { top: box.top, height: box.height },
+    ));
+    keepLanding();
+    // Restarted, not just added, so a second link to the same row marks it again.
+    row.classList.remove('record-flash');
+    void row.offsetWidth;
+    row.classList.add('record-flash');
+    window.setTimeout(() => row.classList.remove('record-flash'), RECORD_FLASH_MS);
+  }, [transcriptEvents, transcriptInserts, recordTick, selectedId, firstReadsInFlight, holdLanding, keepLanding]);
+
+  // When a live control-plane door update introduces a timeline marker inside the currently loaded
+  // tail window that is not yet in `streamMarkers`, refresh tail `page.markers` once per signature
+  // so post-open mutations receive their server `afterSeq` without client-side timestamp joins.
+  useEffect(() => {
+    if (
+      !selectedId
+      || selectedTrashed
+      || seeding
+      || eventsSessionId !== selectedId
+      || !markersSupported
+      || detached
+    ) {
+      return;
+    }
+    if (liveMarkerBaselineRef.current.sessionId !== selectedId) {
+      liveMarkerBaselineRef.current = {
+        sessionId: selectedId,
+        seededAtMs: Date.now(),
+        baselineIds: null,
+      };
+    }
+    if (liveMarkerBaselineRef.current.baselineIds === null) {
+      if (firstReadsInFlight) return;
+      liveMarkerBaselineRef.current.baselineIds = new Set(timelinePlacement.missingTailMarkers.keys());
+      liveMarkerBaselineRef.current.seededAtMs = Date.now();
+    }
+    const sig = missingLiveTailMarkersSignature(
+      timelinePlacement,
+      liveMarkerBaselineRef.current.baselineIds,
+      liveMarkerBaselineRef.current.seededAtMs,
+    );
+    if (sig) refreshTailMarkers(sig);
+  });
   const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
   // The strips docked above the composer appear together, and in the same frame as the conversation
   // however it was opened: drawn after it, they took their height from a conversation already read.
@@ -8943,6 +9249,8 @@ export function WorkspaceView({
   // shows its empty/compose state. A non-open row leaves the conversation untouched.
   const leaveIfOpen = (id: string): void => {
     if (id !== selectedId) return;
+    // Left for good: the landing must not reopen it from a read made before it went.
+    if (scopeWorkspaceId) lastSessionByWorkspace.delete(scopeWorkspaceId);
     const inFolder = openFolderSessionsOf(id);
     if (inFolder) {
       const fIdx = inFolder.findIndex((s) => s.id === id);
@@ -9300,6 +9608,7 @@ export function WorkspaceView({
     }
     // The open conversation among them: on to the nearest row that stays, as leaveIfOpen does for one.
     if (selectedId && ids.includes(selectedId)) {
+      if (scopeWorkspaceId) lastSessionByWorkspace.delete(scopeWorkspaceId);
       const idx = orderedSessions.findIndex((s: any) => s.id === selectedId);
       const stays = (s: any) => !ids.includes(s.id);
       const next = orderedSessions.slice(idx + 1).find(stays) ?? orderedSessions.slice(0, Math.max(idx, 0)).reverse().find(stays);
@@ -12411,7 +12720,7 @@ export function WorkspaceView({
   const failedProvider = selectedPick.provider;
   const hasOpenSignInFailure =
     !!selected && !selectedTrashed && !selectedMissing && !live
-    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT');
+    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT' || selectedSession?.failureReason?.class === 'AUTH');
   const cachedRunners = useQuery({ ...runnersQuery(), enabled: false }).data as Runner[] | undefined;
   const liveRunner = useMemo(
     () => cachedRunners?.find((r) => r.id === runner.id) ?? runner,
@@ -12695,6 +13004,94 @@ export function WorkspaceView({
     retryClone: detailForSelected?.workspace?.cloneState === 'FAILED' ? () => retryCloneNow.mutate(detailForSelected.workspace!.id) : undefined,
     busy: retryCloneNow.isPending || retryInFlight || startRunAgain.isPending || installCursor.isPending || regionCheck.asking,
   };
+  // The card of a session its last turn failed (docs/mocks/session-failure-cards): one card per failure, so the
+  // never-started card and the transcript's own line or card for the same failure give way to it.
+  const failed =
+    selected && selectedSession && !selectedTrashed && !selectedMissing && !scheduleRunCard
+    && showsFailureCard(selectedSession, neverStarted !== null)
+      ? selectedSession
+      : null;
+  const failedClass = failed?.failureReason?.class;
+  // The prerequisite whose work the line lacks: the one the refusal named, else the task's own.
+  const gatedTask = useQuery({
+    queryKey: ['task', failed?.taskId, 'prerequisite'],
+    queryFn: () => api(`/tasks/${failed!.taskId}`),
+    enabled: failedClass === 'POLICY_GATE' && !!failed?.taskId,
+    meta: { entities: ['task'] },
+  }).data as any;
+  const prerequisiteId: string | undefined =
+    gatedTask?.dispatchRefusal?.missing?.find((m: any) => m.taskId)?.taskId ?? gatedTask?.dependsOn?.[0]?.dependsOnTaskId;
+  const checkTurnId = failedClass === 'TASK_CHECK' ? checkOutputTurnId(shownTranscriptEvents) : null;
+  const failureApiKey = !isEngine(outageProvider);
+  const failedKeyRow = ownKeys.data?.find((p) => p.slug === outageProvider);
+  // A refused sign-in done again since it failed, by the same reading as the transcript's own sign-in card.
+  const failureSignedIn =
+    failedClass === 'AUTH' && failed?.failureReason?.code === 'CREDENTIAL_REFUSED' && !failureApiKey
+    && checkSignedIn(failureEventTs(shownTranscriptEvents, failed.error) ?? undefined, failed.error ?? undefined);
+  const failureRunAgain = neverStartedActions.startAgain ?? autoRetryHelp.onRetry;
+  const failurePresses: FailureCardPresses = {
+    TRY_NOW: autoRetryHelp.onRetry,
+    TURN_OFF_AUTO_RETRY: autoRetryHelp.onCancelAuto,
+    TRY_AGAIN: autoRetryHelp.onRetry,
+    CONTINUE: () => {
+      if (retryInFlight) return;
+      sendMutate({ content: CONTINUE_MESSAGE, images: [], attachmentIds: [], source: 'autoRetry' });
+    },
+    CHAT_ABOUT_THIS: neverStartedActions.chatAbout,
+    // Another Cursor CLI account is a new session's (cursorQuotaHelp); a model's own limit leaves the other models.
+    SWITCH_ACCOUNT_OR_MODEL:
+      cursorQuotaHelp?.elsewhere?.start
+      ?? (providerSwitchChoices.length > 1 && !quotaLimitModel(failed?.error) && configEditableForCard
+        ? openProviderMenu
+        : autoRetryHelp.onOtherModel),
+    RETRY_ON_MODEL: autoRetryHelp.retryOnNextModel?.run,
+    modelLabel: autoRetryHelp.retryOnNextModel?.label,
+    OPEN_MACHINES_AND_MODELS: () =>
+      navigate(
+        failureApiKey
+          ? failedKeyRow ? `/settings/providers/keys/${encodeId(failedKeyRow.id)}` : '/settings/providers'
+          : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
+      ),
+    OPEN_THE_RUNNER: neverStartedActions.openRunner,
+    START_IT_AGAIN: failureRunAgain,
+    EDIT_MESSAGE:
+      restoreUndelivered && autoRetryText
+        ? () => restoreUndelivered(autoRetryText, retryIsTheReaders ? retry.attachmentIds.map((id) => ({ id })) : undefined)
+        : undefined,
+    VIEW_CHECK_OUTPUT: checkTurnId
+      ? () =>
+          document
+            .querySelector(`[data-turn-id="${CSS.escape(checkTurnId)}"]`)
+            ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      : undefined,
+    OPEN_THE_PREREQUISITE: prerequisiteId ? () => openTaskOverPage(encodeId(prerequisiteId)) : undefined,
+    busy: retryInFlight || startRunAgain.isPending,
+  };
+  const failureCard = failed && selectedId && (
+    <SessionFailureCard
+      key={`failure:${selectedId}`}
+      session={failed}
+      sessionId={encodeId(selectedId)}
+      names={{
+        provider: outageProvider,
+        providerLabel: outageProviderName,
+        engine: ENGINE_CLI_NAMES[selectedRuntime],
+        machine: runnerShownName,
+        // Default is the machine's own sign-in, so the machine is its name.
+        account: failureApiKey ? null : shownAccountRow && shownAccountRow.id !== 'default' ? shownAccountLabel : runnerShownName,
+        apiKey: failureApiKey,
+      }}
+      workRan={failureWorkRan(shownTranscriptEvents, failed)}
+      failedAt={failed.lastTurnAt ?? null}
+      signedIn={failureSignedIn ? { account: readyAccountLabel } : null}
+      help={autoRetryHelp}
+      presses={failurePresses}
+    />
+  );
+  const failureShown = useMemo(
+    () => (failed?.error ? { error: failed.error as string, after: lastMessageSeq(shownTranscriptEvents) } : null),
+    [failed?.error, shownTranscriptEvents],
+  );
   const authSignedInForNeverStarted =
     neverStarted?.cause === 'ENGINE_SIGNED_OUT'
       ? checkSignedIn(
@@ -13927,13 +14324,20 @@ export function WorkspaceView({
             ? Math.max(0, Math.floor((Date.now() - at) / 1000))
             : null;
         })(),
-        above: openItemsAbove.split(' ').includes(row.itemId),
+        above: openItemsAbove.split(' ').includes(row.itemId)
+          || (!findOwnerItemCard(row.itemId, scrollRef.current ?? document)
+            && isPreWindowMoment(row.escalatedAt ?? row.waitingSince, transcriptEvents, windowHasMoreOlder)),
       }))}
       // The strip states the fact and this takes the reader to the one place it can be
       // answered: the card the server delivered into this conversation. A second set of
       // buttons up here would be two faces racing for one answer.
       onOpenCriteria={(row) => revealCriteriaCard(row.intentId)}
-      crossings={crossingCards.pointers}
+      crossings={crossingCards.pointers.map((pointer) => ({
+        ...pointer,
+        above: openItemsAbove.split(' ').includes(pointer.id)
+          || (!document.getElementById(pointer.id)
+            && isPreWindowMoment(pointer.moment, transcriptEvents, windowHasMoreOlder)),
+      }))}
       // The coordinator's open questions, from the read `CoordinatorQuestions` draws their
       // cards from at this conversation's foot, so the line and the cards cannot disagree.
       questions={coordinatedProjectId ? coordinatorQuestions(openItems.data).map((row) => ({
@@ -13946,13 +14350,22 @@ export function WorkspaceView({
       })) : []}
       ownerRequests={ownerRequestPointers.map((request) => ({
         ...request,
-        above: openItemsAbove.split(' ').includes(`owner-request-${request.id}`),
+        above: openItemsAbove.split(' ').includes(`owner-request-${request.id}`)
+          || (!document.getElementById(`owner-request-${request.id}`)
+            && isPreWindowMoment(request.createdAt, transcriptEvents, windowHasMoreOlder)),
       }))}
       // The schedule cards this conversation put up and nobody has pressed: what puts its row in Needs you.
       scheduleCards={scheduleCardPointers(scheduleCards).map((card) => ({
         ...card,
-        above: openItemsAbove.split(' ').includes(`schedule-card-${card.id}`),
+        above: openItemsAbove.split(' ').includes(`schedule-card-${card.id}`)
+          || (!document.getElementById(`schedule-card-${card.id}`)
+            && isPreWindowMoment(
+              scheduleCards?.cards.find((c) => c.id === card.id)?.createdAt,
+              transcriptEvents,
+              windowHasMoreOlder,
+            )),
       }))}
+      onJumpAround={jumpToTimelineTarget}
     />
   ) : null;
 
@@ -14733,7 +15146,8 @@ export function WorkspaceView({
                   take, and suppresses them: the same empty transcript cannot be both a start that
                   is on its way and a start that was refused. Under a transcript that already has
                   content it stands where their one-line forms do, below the last turn. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStartedForView && shownTranscriptEvents.length === 0 && (
+              {shownTranscriptEvents.length === 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && shownTranscriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
@@ -14796,6 +15210,7 @@ export function WorkspaceView({
               <TurnStatusFootCtx.Provider value={turnFoot}>
               <AcceptedTurnCancelCtx.Provider value={acceptedTurnCancels}>
               <ResolutionTurnsCtx.Provider value={resolutionTurns}>
+              <FailureCardShownCtx.Provider value={failureShown}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={shownTranscriptEvents === transcriptEvents ? stream : { ...stream, transcriptEvents: shownTranscriptEvents }}
@@ -14826,6 +15241,7 @@ export function WorkspaceView({
                 projectId={coordinatedProjectId ?? selectedSession?.projectMembership?.projectId ?? null}
                 onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
+              </FailureCardShownCtx.Provider>
               </ResolutionTurnsCtx.Provider>
               </AcceptedTurnCancelCtx.Provider>
               </TurnStatusFootCtx.Provider>
@@ -14981,7 +15397,8 @@ export function WorkspaceView({
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStartedForView && !transcriptCoversNeverStarted && shownTranscriptEvents.length > 0 && (
+              {shownTranscriptEvents.length > 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && !transcriptCoversNeverStarted && shownTranscriptEvents.length > 0 && (
                 <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {selected &&
@@ -15258,6 +15675,7 @@ export function WorkspaceView({
               loadOlder={loadOlder}
               hasOlder={hasOlderNow}
               oldestSeq={oldestSeqNow}
+              openAround={streamOpenAround}
             />
           )}
           {selectedId && detached && loadingNewer && (

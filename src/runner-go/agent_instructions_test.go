@@ -337,6 +337,7 @@ func TestEveryAdvertisedCapabilityIsPreApproved(t *testing.T) {
 	// With the browser switch on, as advertisedCapabilityFamilies lists its family; off, no browser rule at all. On the
 	// Orbit Cloud runner, where browser_request_sign_in is offered too.
 	t.Setenv(envManagedRunnerGeneration, "3")
+	t.Setenv(envPreview, "on")
 	// The sandbox switch likewise: on, as the family is listed; off, no sandbox rule at all.
 	ungated := stringSet(orbitCLIAllowedTools(exe, false, true, true))
 	orchestrated := stringSet(orbitCLIAllowedTools(exe, true, true, true))

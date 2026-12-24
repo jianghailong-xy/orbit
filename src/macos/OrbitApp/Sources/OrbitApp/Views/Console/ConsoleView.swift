@@ -201,7 +201,7 @@ struct ConsoleView: View {
                     }
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: false)
-                        .padding(.top, MacChromeLayout.panelHeaderHeight)
+                        .padding(.top, MacChromeLayout.panelHeaderTop + MacChromeLayout.panelHeaderHeight)
                 }
             }
             composerBand(console)
@@ -262,7 +262,7 @@ struct ConsoleView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
-        // The band at the panel's top edge that the session list's and the right-hand column's heads share.
+        // The band that the session list's and the right-hand column's heads share.
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
         // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
@@ -276,6 +276,9 @@ struct ConsoleView: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: pillShown)
+        .padding(.top, MacChromeLayout.panelHeaderTop)
+        // The web's conversation starts 53 into the card; the transcript's rows bring 6 of that themselves.
+        .padding(.bottom, -8)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
         .background {
@@ -568,6 +571,12 @@ struct ConsoleView: View {
             // transcript (board scheduled-run-not-started): none of these notes about this session, no composer.
             if console.scheduleRunCard != nil {
                 EmptyView()
+            } else if console.failureCardStands {
+                // The failed run's one card (docs/mocks/session-failure-cards), drawn first
+                // because it is about the run itself: the run-start card and the transcript's own
+                // line or retry card for the same failure give way to it (oneCard).
+                SessionFailureCardView(console: console)
+                    .padding(.bottom, .composerBandGap)
             } else if let runStart = console.runStart {
                 SessionRunStartCardView(console: console, card: runStart, onMove: moveFromCard)
                     .padding(.bottom, .composerBandGap)
@@ -1335,6 +1344,8 @@ private final class TranscriptRowsMemo {
         let consoleID: ObjectIdentifier
         let stateRevision: Int
         let canPageOlder: Bool
+        let detached: Bool
+        let liveBlockerIDs: Set<String>
         let showWorkingIndicator: Bool
         let running: Bool
         let statusCards: [LocalStatusCard]
@@ -1344,8 +1355,11 @@ private final class TranscriptRowsMemo {
         let recap: RecapCard?
         let handoffReceived: SessionCoordinatorHandoffReceived?
         let createdWorkspace: CreatedWorkspaceLine?
+        let scheduleChangeOpening: ScheduleChangeOpening?
+        let scheduleRunStripID: String?
         let chatCards: [TranscriptChatCard]
         let watches: [String: WatchSessionSummary]
+        let settledFoldSignature: [String: SettledExceptionFold.Standing]
         let settledFoldsOpen: Set<String>
         let undeliveredRetry: UserBubble?
         let replacedAcceptedID: String?
@@ -1353,10 +1367,12 @@ private final class TranscriptRowsMemo {
 
     typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run])
     private var last: (key: Key, value: Value)?
+    private(set) var revision = 0
 
     func value(for key: Key, build: () -> Value) -> Value {
         if let last, last.key == key { return last.value }
         let built = build()
+        revision &+= 1
         last = (key, built)
         return built
     }
@@ -1364,6 +1380,7 @@ private final class TranscriptRowsMemo {
 
 struct TranscriptView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openApprovalReview) private var openApprovalReview
     @Environment(\.transcriptChatCards) private var chatCards
@@ -1470,16 +1487,25 @@ struct TranscriptView: View {
     /// parse there (`expected ')' in expression list`), which is what the first version of this
     /// landed as — two red compile gates.
     private func tracker(ruler: QuestionRuler) -> some ViewModifier {
+        let triggerLoadOlder: () -> Void = {
+            if canPageOlder && !console.loadingOlder {
+                Task { await console.loadOlder() }
+            }
+        }
         #if os(iOS)
         return ScrollTracker(atBottom: $atBottom, tailOutOfView: $tailOutOfView, ruler: ruler,
-                             recompute: recomputeStuck, follow: repinAfterResize, scroll: transcriptScroll,
+                             canPageOlder: canPageOlder,
+                             recompute: recomputeStuck, follow: repinAfterResize,
+                             loadOlder: triggerLoadOlder, scroll: transcriptScroll,
                              readingBack: readingBack,
                              dragged: { if bandOpened.wrappedValue { bandOpened.wrappedValue = false } },
                              readerScrolled: { landing = nil; console.readerTookOver() },
                              landingHolds: { landingHolds(offset: $0, resizedTo: $1) })
         #else
         return ScrollTracker(atBottom: $atBottom, tailOutOfView: $tailOutOfView, ruler: ruler,
+                             canPageOlder: canPageOlder,
                              recompute: recomputeStuck, follow: repinAfterResize,
+                             loadOlder: triggerLoadOlder,
                              readerScrolled: { landing = nil; console.readerTookOver() },
                              landingHolds: { landingHolds(offset: $0, resizedTo: $1) })
         #endif
@@ -1548,7 +1574,7 @@ struct TranscriptView: View {
 
     /// What `stranded` is re-decided on: the tail leaving or entering the view, the pin, and every
     /// publish or non-state insert — whose follow may yet close the gap.
-    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.decisionCards.count)" }
+    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.placedDecisionCards.count)" }
 
     /// The conversation's creation stamp, preferring the console's own detail read so sessions
     /// opened outside `app.sessions` still filter `.beforeConversation` records.
@@ -1561,7 +1587,7 @@ struct TranscriptView: View {
     /// late receipts, cards, or a recap land without bumping `stateRevision` (web fd1fbec4e4).
     private var insertsKey: TranscriptInsertsKey {
         TranscriptInsertsKey(
-            decisionIDs: console.decisionCards.map(\.id),
+            decisionIDs: console.placedDecisionCards.map(\.id),
             permissionIDs: console.permissionModeCards.map(\.id),
             chatIDs: chatCards?.cards.map(\.id) ?? [],
             hasRecap: recapCard != nil,
@@ -1680,6 +1706,8 @@ struct TranscriptView: View {
                 ZStack(alignment: .leading) {
                     transcriptRow(row, folds: folded.folds)
                 }
+                    .modifier(AnchorRow(rowID: row.id, enabled: row.tracksViewport,
+                                        ruler: ruler, recompute: recomputeStuck))
                     .environment(\.sessionFindHighlight, findQuery.map {
                         SessionFindHighlightContext(query: $0, isCurrentRow: row.id == findCurrentRowID)
                     })
@@ -1739,12 +1767,15 @@ struct TranscriptView: View {
         .defaultScrollAnchor(.bottom)
         .modifier(tracker(ruler: ruler))
         .modifier(ViewportResize(atBottom: atBottom, onResize: repinAfterResize))
-        // The transcript viewport's top edge in global space — the line `AnchorRow` tests each row
-        // against to find the one under the top. Stable during a scroll (only shifts on layout, e.g.
-        // the keyboard), so reading it here doesn't churn.
+        // The transcript viewport's top and bottom edges in global space — the bounds `AnchorRow`
+        // tests each content row against for top-edge anchoring and on-screen visibility. Stable
+        // during a scroll (only shifts on layout, e.g. the keyboard), so reading it here doesn't churn.
         .background {
             GeometryReader { g in
-                Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, y in ruler.viewportTop = y }
+                Color.clear.onChange(of: g.frame(in: .global), initial: true) { _, rect in
+                    ruler.viewportTop = rect.minY
+                    ruler.viewportBottom = rect.maxY
+                }
             }
         }
         // On the list alone, under `chrome`, so the jump-to-latest disc floating over it stays solid.
@@ -1785,7 +1816,11 @@ struct TranscriptView: View {
             } else if atBottom && !console.detached && !reviewingCard {
                 proxy.scrollTo(bottomID, anchor: .bottom)
             } else if let prependAnchor {
-                proxy.scrollTo(ruler.topAnchorID ?? prependAnchor, anchor: .top)
+                let currentRows = rows
+                let target = ruler.topAnchorID.flatMap { TranscriptRows.resolveAnchor($0, in: currentRows) }
+                    ?? TranscriptRows.resolveAnchor(prependAnchor, in: currentRows)
+                    ?? prependAnchor
+                proxy.scrollTo(target, anchor: .top)
             }
             recomputeStuck()   // a new turn — or one measured for the first time — can change the answer
         }
@@ -1829,7 +1864,7 @@ struct TranscriptView: View {
             // The reader's place went with the transcript that was on screen: the new one has
             // not been laid out yet, and the bar's direction word must not answer for the
             // session that just left.
-            console.noteTopVisible(nil)
+            console.noteViewport(topRowID: nil, onScreenRowIDs: [])
             proxy.scrollTo(bottomID, anchor: .bottom)
         }
         // A message the user just sent forces the transcript back to the live tail — even if
@@ -1853,13 +1888,15 @@ struct TranscriptView: View {
         .onChange(of: console.scrollRequest) { _, request in
             guard let request else { return }
             atBottom = false
-            landing = nil   // the reader chose another card to read
+            landing = nil   // release any prior held row before locking onto the requested card
             #if os(iOS)
             // Same coast fix as the jump-to-latest disc: cancel the momentum first, or the
             // deceleration swallows the scroll.
             transcriptScroll.halt()
             #endif
+            let sessionID = console.sessionID
             DispatchQueue.main.async {
+                landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .center, at: Date())
                 holdScroll(to: request.rowID, anchor: .center, opensReview: true)
             }
         }
@@ -2008,7 +2045,7 @@ struct TranscriptView: View {
                     && CoordinatorContextActions.locksComposer(app.session(id: console.sessionID)?.coordinatorHandoff)
                 let here = hidesStickyQuestion ? nil : console.waitingBelow
                 let saysWaiting = !handingOver
-                    && (here.map { $0.side == .above || !atBottom || console.detached } ?? false)
+                    && (here.map { $0.side != .here && ($0.side == .above || !atBottom || console.detached) } ?? false)
                 Group {
                     if handingOver {
                         handingOverCapsule
@@ -2069,18 +2106,26 @@ struct TranscriptView: View {
     // Which turns are questions is read once per published state (`StickyQuestions`, kept on the
     // ruler), so a scroll is a lookup rather than a walk re-reading every turn's text.
     private func recomputeStuck() {
+        let currentRows = rows
+        if let top = ruler.topAnchorID, !currentRows.contains(where: { $0.id == top }) {
+            ruler.topAnchorID = nil
+        }
+        let effectiveTop = ruler.effectiveTopRowID(in: currentRows)
         #if os(iOS)
         // Where the reader is, for the console: the needs-you bar's direction word points at a card
-        // and has to say which way it is. Reported here rather than read off the ruler by the bar,
-        // which is an inset of the whole console and has no ruler of its own.
-        console.noteTopVisible(ruler.topAnchorID)
+        // and has to say which way it is (`.above`, `.below`, or `.here` when on screen).
+        console.noteViewport(topRowID: effectiveTop,
+                             onScreenRowIDs: ruler.onScreenRowIDs,
+                             renderedRowIDs: currentRows.map(\.id))
         #endif
-        let questions = ruler.questions(console) { StickyQuestions($0.state.items, isQuestion: namesAQuestion) }
+        let questions = ruler.questions(console, revision: rowsMemo.revision) {
+            StickyQuestions(rows: currentRows, isQuestion: namesAQuestion)
+        }
         var found: String? = nil
         // Both answers are held (`StickyQuestionHold`): the header moves the list by its own height,
         // so a reading taken with it shown and one taken with it hidden can disagree, and a single
         // threshold between them flips the header on every frame.
-        if let anchor = ruler.topAnchorID {
+        if let anchor = effectiveTop {
             found = StickyQuestionHold.named(found: questions.above(anchor), anchor: anchor, showing: stuckID)
         } else if StickyQuestionHold.fallbackNames(contentOffset: Double(ruler.contentOffset),
                                                    showing: stuckID != nil) {
@@ -2120,17 +2165,22 @@ struct TranscriptView: View {
             consoleID: ObjectIdentifier(console),
             stateRevision: console.stateRevision,
             canPageOlder: canPageOlder,
+            detached: console.detached,
+            liveBlockerIDs: console.liveBlockerCardIDs,
             showWorkingIndicator: console.showWorkingIndicator,
             running: console.turnRunning,
             statusCards: console.localStatusCards,
-            decisionCards: console.decisionCards,
+            decisionCards: console.placedDecisionCards,
             permissionModeCards: console.permissionModeCards,
             conversationCreatedAt: conversationCreatedAt,
             recap: recapCard,
             handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
             createdWorkspace: console.createdWorkspaceLine,
+            scheduleChangeOpening: console.scheduleChangeOpening,
+            scheduleRunStripID: console.scheduleRun?.run.id,
             chatCards: chatCards?.cards ?? [],
             watches: app.watches?.summaries ?? [:],
+            settledFoldSignature: console.settledFoldSignature,
             settledFoldsOpen: settledFoldsOpen,
             undeliveredRetry: console.undeliveredRetryBubble,
             replacedAcceptedID: console.undeliveredPlaceholderID)
@@ -2153,13 +2203,16 @@ struct TranscriptView: View {
                              canPageOlder: canPageOlder,
                              showWorkingIndicator: console.showWorkingIndicator,
                              running: console.turnRunning,
-                             decisionCards: console.decisionCards + console.permissionModeCards,
-                             clocks: console.receiptClocks,
+                             decisionCards: console.placedDecisionCards + console.permissionModeCards,
+                             detached: console.detached,
+                             liveBlockerIDs: console.liveBlockerCardIDs,
                              conversationCreatedAt: conversationCreatedAt,
                              recap: recapCard,
                              watchName: watchWakeName,
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
                              createdWorkspace: console.createdWorkspaceLine,
+                             scheduleChangeOpening: console.scheduleChangeOpening != nil,
+                             scheduleRunStripID: console.scheduleRun?.run.id,
                              undeliveredRetry: console.undeliveredRetryBubble,
                              replacedAcceptedID: console.undeliveredPlaceholderID,
                              chatCards: chatCards?.cards ?? [])
@@ -2227,6 +2280,7 @@ struct TranscriptView: View {
         let trailing = panelGutters ? Self.panelGutter : Self.rowTrailing
         switch row {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
+        case .earlierBlockersHeader: return EdgeInsets(top: 12, leading: leading, bottom: 2, trailing: trailing)
         case .bottom:    return EdgeInsets()
         case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
         #if os(macOS)
@@ -2251,14 +2305,24 @@ struct TranscriptView: View {
     private static let panelGutter: CGFloat = 16
     #endif
 
-    /// Where a transfer card's "Show in Drive" goes: the file in its folder on the Mac's Drive page. The phone
-    /// has no Drive page, so its card has no such press.
+    /// Where a press on a transfer card's file goes: the file in its folder on the Mac's Drive page, the file's own
+    /// page on iOS (over a phone's conversation).
     private var showInDrive: ((String) -> Void)? {
-        #if os(macOS)
         guard app.drive?.shown == true else { return nil }
+        #if os(macOS)
         return { app.revealDocument($0) }
         #else
+        return { app.openDriveEntry(id: $0, overConsole: opensPagesOverConsole) }
+        #endif
+    }
+
+    /// Where a press on a transfer card's folder path goes on iOS; the Mac's card has "Show in Drive" instead.
+    private var openTransferFolder: ((_ entryID: String, _ name: String) -> Void)? {
+        #if os(macOS)
         return nil
+        #else
+        guard app.drive?.shown == true else { return nil }
+        return { app.openDriveFolder(ofFile: $0, name: $1, overConsole: opensPagesOverConsole) }
         #endif
     }
 
@@ -2283,19 +2347,39 @@ struct TranscriptView: View {
                     createdAt: conversationCreatedAt)) {
                 app.route(to: .session(received.handoffFromSessionId))
             }
-        case .loadOlder:
+        case .scheduleChangeOpening:
+            ScheduleChangeOpeningRowView(console: console).orbitCardWidth()
+        case .scheduleRunStrip:
+            ScheduleRunStripRowView(console: console).orbitCardWidth()
+        case .loadOlder(_, let hiddenRecords):
             // List laziness keeps this un-materialized — and the fetch un-fired — while the user
             // stays at the tail.
-            HStack {
-                Spacer()
+            VStack(spacing: 4) {
                 ProgressView().controlSize(.small)
-                Spacer()
+                if let label = TranscriptRows.hiddenRecordsLabel(hiddenRecords) {
+                    Text(label)
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("load-older-hidden-records")
+                }
             }
+            .frame(maxWidth: .infinity)
             .onAppear { Task { await console.loadOlder() } }
+        case .earlierBlockersHeader(let count):
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.orbitMicro.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(TranscriptRows.earlierBlockersLabel(count))
+                    .font(.orbitMeta.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .orbitCardWidth()
+            .accessibilityIdentifier("earlier-blockers-header")
         case .item(let item):
             TranscriptItemView(item: item, fullPayload: console.fullPayload, console: console,
                                openSession: { app.route(to: .session($0)) })
-                .modifier(AnchorRow(itemID: item.id, ruler: ruler, recompute: recomputeStuck))
         case .turnHead(let line):
             // No `AnchorRow`: the head belongs to the message above it, which is the anchor.
             TurnHeadRowView(line: line)
@@ -2320,7 +2404,8 @@ struct TranscriptView: View {
             DriveTransferCardView(
                 kind: kind, cards: cards,
                 live: app.session(id: console.sessionID)?.isGenerating ?? (console.state.status == .running),
-                showInDrive: showInDrive)
+                showInDrive: showInDrive,
+                openFolder: openTransferFolder)
         case .exchanges(let turns):
             // No `AnchorRow`, for the steps line's reason: a fold over turns Orbit opened is no
             // "Your question". Opened, it draws each turn's rows through this same function.
@@ -2392,7 +2477,7 @@ struct TranscriptView: View {
     }
 
     #if os(iOS)
-    /// "✓ 2 sent back to the coordinator · Show": the settled exception cards above an open one, in
+    /// "✓ 2 marked as handled · Show": the settled exception cards above an open one, in
     /// one row that opens in place (board owner-card-ios-text, D1 = A). Opened, the first card is
     /// drawn under it here and the others in their own rows.
     @ViewBuilder private func settledFoldRow(_ run: SettledExceptionFold.Run,
@@ -2530,7 +2615,11 @@ struct TranscriptView: View {
             PlatformHaptics.tap()
             atBottom = false
             transcriptScroll.halt()
-            console.requestScroll(to: here.rowID)
+            if let target = here.aroundTarget {
+                console.openRecord(target)
+            } else {
+                console.requestScroll(to: here.rowID)
+            }
         } label: { _ in
             HStack(spacing: 8) {
                 Image(systemName: here.glyph.symbol)
@@ -2539,8 +2628,10 @@ struct TranscriptView: View {
                 Text(here.text)
                     .font(.orbitSubtext.weight(.semibold)).foregroundStyle(.primary)
                     .lineLimit(1).truncationMode(.tail)
-                Image(systemName: here.side == .above ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                if here.side == .above || here.side == .below {
+                    Image(systemName: here.side == .above ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                }
             }
             .padding(.leading, 10)
             .padding(.trailing, 16)
@@ -3144,11 +3235,15 @@ private struct ScrollTracker: ViewModifier {
     /// is `atBottom`'s question. See `TranscriptView.tailOutOfView`.
     @Binding var tailOutOfView: Bool
     let ruler: QuestionRuler
+    let canPageOlder: Bool
     let recompute: () -> Void
     /// Asks the transcript for its tail (`TranscriptView.repinAfterResize`): the geometry moved it
     /// out of view under a pinned reader — the sticky header pushing the rows down as it arrives,
     /// rows measured taller than they were estimated. See `TailPinning.followsGeometry`.
     let follow: () -> Void
+    /// Pulls the next older history page when scrolled within `TailPinning.loadOlderOffset` (400pt)
+    /// of the top (web parity: `LOAD_OLDER_AT`), in addition to `.loadOlder.onAppear`.
+    var loadOlder: () -> Void = {}
     #if os(iOS)
     /// The List's own `UIScrollView`, for the one fact UIKit knows better than any geometry: whether
     /// a finger is on it. See `readerIsMoving`.
@@ -3248,6 +3343,12 @@ private struct ScrollTracker: ViewModifier {
                     if readingBack.wrappedValue != back { readingBack.wrappedValue = back }
                     #endif
                     ruler.contentOffset = CGFloat(now.offset)
+                    if TailPinning.shouldLoadOlder(canPageOlder: canPageOlder,
+                                                   offset: now.offset,
+                                                   pinned: pinned,
+                                                   bottomGap: now.bottomGap) {
+                        loadOlder()
+                    }
                     recompute()
                     if TailPinning.followsGeometry(pinned: pinned, from: was, to: now,
                                                    moving: scrolling || readerIsMoving) {
@@ -3267,53 +3368,124 @@ private struct ScrollTracker: ViewModifier {
     }
 }
 
-/// Publishes the id of the item currently under the transcript's top edge (`ruler.topAnchorID`). Every
-/// row carries this — the anchor can be any kind of turn — and the one whose frame straddles the viewport
-/// top claims it. Because that row is by definition on screen, the anchor is always read from live
-/// geometry and never has to survive recycling; the header then derives the last question above it purely
-/// from the message list (see `recomputeStuck`). `.global` (not the List-ambiguous `.scrollView`) gives
-/// an unambiguous screen frame, compared against the viewport top the parent captures. Passive
-/// `onGeometryChange` observers, not the per-row scroll-target tracking that froze the List — and the
-/// action fires only on the rare frame a row crosses the top line, not every frame. iOS 18+/macOS 15+.
+/// Publishes the id of the item currently under the transcript's top edge (`ruler.topAnchorID`) and
+/// tracks whether each content row is currently visible on screen (`ruler.onScreenRowIDs`, matching
+/// Web's 48pt / half-height threshold in `DecisionRail.tsx`). Attached to every content
+/// `TranscriptRow` — not just `.item` — so scrolling across `.steps`, `.decisionCard`, `.exchanges`,
+/// `.approval`, or `.recap` rows updates both `waitingCapsule` and `stuckID` cleanly without going
+/// stale. `.global` (not the List-ambiguous `.scrollView`) gives an unambiguous screen frame,
+/// compared against the viewport bounds the parent captures. Passive `onGeometryChange` observers,
+/// not the per-row scroll-target tracking that froze the List — and the action fires only on the
+/// rare frame a row crosses the top line or enters/leaves the viewport, not every frame. iOS 18+/macOS 15+.
 private struct AnchorRow: ViewModifier {
-    let itemID: String
+    private struct Visibility: Equatable {
+        let straddlesTop: Bool
+        let onScreen: Bool
+    }
+
+    let rowID: String
+    let enabled: Bool
     let ruler: QuestionRuler
     let recompute: () -> Void
 
     func body(content: Content) -> some View {
-        if #available(iOS 18, macOS 15, *) {
-            content.onGeometryChange(for: Bool.self) { proxy in
-                let f = proxy.frame(in: .global)
-                return f.minY <= ruler.viewportTop && ruler.viewportTop < f.maxY
-            } action: { straddlesTop in
-                if straddlesTop, ruler.topAnchorID != itemID { ruler.topAnchorID = itemID; recompute() }
-            }
+        if #available(iOS 18, macOS 15, *), enabled {
+            content
+                .onGeometryChange(for: Visibility.self) { proxy in
+                    let f = proxy.frame(in: .global)
+                    let top = ruler.viewportTop
+                    let bottom = ruler.viewportBottom
+                    let straddlesTop = f.minY <= top && top < f.maxY
+                    let onScreen = NeedsYouLogic.isRowOnScreen(
+                        minY: Double(f.minY), maxY: Double(f.maxY),
+                        viewportMinY: Double(top), viewportMaxY: Double(bottom))
+                    return Visibility(straddlesTop: straddlesTop, onScreen: onScreen)
+                } action: { vis in
+                    if ruler.updateRow(rowID, straddlesTop: vis.straddlesTop, onScreen: vis.onScreen) {
+                        recompute()
+                    }
+                }
+                .onDisappear {
+                    if ruler.rowDisappeared(rowID) {
+                        recompute()
+                    }
+                }
         } else {
             content
         }
     }
 }
 
-/// Backing store for the sticky header (see `TranscriptView.recomputeStuck`). A plain reference type,
-/// held in `@State`: the rows and the scroll tracker mutate it every frame without invalidating the
-/// view; only the recomputed `stuckID` drives redraws.
+/// Backing store for the sticky header and viewport visibility (see `TranscriptView.recomputeStuck`).
+/// A plain reference type, held in `@State`: the rows and the scroll tracker mutate it every frame
+/// without invalidating the view; only the recomputed `stuckID` and changed viewport reports drive redraws.
 final class QuestionRuler {
-    var viewportTop: CGFloat = 0      // transcript viewport's top edge, in global space
-    var contentOffset: CGFloat = 0    // scroll offset (from onScrollGeometryChange) — only for the initial fallback
-    var topAnchorID: String?          // id of the item straddling the viewport top — the header's sole scroll input
-    // The questions of one console's published state, rebuilt only when that state moves.
+    var viewportTop: CGFloat = 0         // transcript viewport's top edge, in global space
+    var viewportBottom: CGFloat = 0      // transcript viewport's bottom edge, in global space
+    var contentOffset: CGFloat = 0       // scroll offset (from onScrollGeometryChange) — only for the initial fallback
+    var topAnchorID: String?             // id of the content row straddling the viewport top
+    var onScreenRowIDs: Set<String> = [] // content rows currently visible (48pt / half-height threshold)
+    // The questions of one console's assembled rows, rebuilt only when those rows move.
     private var questionsCache: (console: ObjectIdentifier, revision: Int, questions: StickyQuestions)?
 
-    func reset() { topAnchorID = nil; contentOffset = 0 }
+    func reset() {
+        topAnchorID = nil
+        onScreenRowIDs.removeAll()
+        contentOffset = 0
+    }
+
+    /// Update one content row's top-straddling and on-screen visibility state. Returns true when
+    /// either `topAnchorID` or `onScreenRowIDs` changed.
+    func updateRow(_ rowID: String, straddlesTop: Bool, onScreen: Bool) -> Bool {
+        var changed = false
+        if straddlesTop {
+            if topAnchorID != rowID {
+                topAnchorID = rowID
+                changed = true
+            }
+        } else if topAnchorID == rowID {
+            topAnchorID = nil
+            changed = true
+        }
+        if onScreen {
+            if onScreenRowIDs.insert(rowID).inserted { changed = true }
+        } else {
+            if onScreenRowIDs.remove(rowID) != nil { changed = true }
+        }
+        return changed
+    }
+
+    /// Clear a row when it disappears from the recycling List so neither `topAnchorID` nor
+    /// `onScreenRowIDs` goes stale.
+    func rowDisappeared(_ rowID: String) -> Bool {
+        var changed = false
+        if topAnchorID == rowID {
+            topAnchorID = nil
+            changed = true
+        }
+        if onScreenRowIDs.remove(rowID) != nil {
+            changed = true
+        }
+        return changed
+    }
+
+    /// The effective top visible content row in `rows`: prefers `topAnchorID` when it is still in
+    /// `rows`, otherwise the first on-screen content row in `rows`.
+    func effectiveTopRowID(in rows: [TranscriptRow]) -> String? {
+        if let top = topAnchorID, rows.contains(where: { $0.id == top }) {
+            return top
+        }
+        return rows.first(where: { onScreenRowIDs.contains($0.id) })?.id
+    }
 
     @MainActor
-    func questions(_ console: ConsoleModel, read: (ConsoleModel) -> StickyQuestions) -> StickyQuestions {
+    func questions(_ console: ConsoleModel, revision: Int, read: () -> StickyQuestions) -> StickyQuestions {
         let key = ObjectIdentifier(console)
-        if let cached = questionsCache, cached.console == key, cached.revision == console.stateRevision {
+        if let cached = questionsCache, cached.console == key, cached.revision == revision {
             return cached.questions
         }
-        let questions = read(console)
-        questionsCache = (key, console.stateRevision, questions)
+        let questions = read()
+        questionsCache = (key, revision, questions)
         return questions
     }
 }
@@ -3363,7 +3535,7 @@ struct TranscriptItemView: View {
             } else {
                 ToolCardView(card: c, fullPayload: fullPayload)
             }
-        case .interrupt(_, _, let runnerRestart, let runnerUpdate):
+        case .interrupt(_, _, let runnerRestart, let runnerUpdate, _):
             if let runnerUpdate {
                 // The owner's Update Now cut it: the web's line, its ⊘ included (D4).
                 Text(RunnerPageCopy.runnerUpdateInterruptedLine(version: runnerUpdate.targetVersion))
@@ -3373,8 +3545,14 @@ struct TranscriptItemView: View {
                 Label(runnerRestart ? "Interrupted — the runner restarted" : "Interrupted", systemImage: "stop.circle")
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
-        case .error(_, let message):
-            if let console, console.executesDsh, let repair = DshRuntime.repair(message) {
+        case .error(_, let message, _):
+            if let console, console.failureCardStands,
+               message.trimmingCharacters(in: .whitespacesAndNewlines)
+                   == console.sessionError?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                // One card per failure: the failure card under the conversation says this failure;
+                // the transcript's own line for it is not drawn a second time (web `oneCard`).
+                EmptyView()
+            } else if let console, console.executesDsh, let repair = DshRuntime.repair(message) {
                 DshRepairCardView(console: console, repair: repair).orbitCardWidth()
             } else if let repair = EngineAuth.antigravityRepair(message), let console, console.executesAntigravity {
                 AntigravityRepairCardView(console: console, repair: repair).orbitCardWidth()
@@ -3384,8 +3562,12 @@ struct TranscriptItemView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red).textSelection(.enabled)
             }
-        case .authError(let id, let message):
-            if let console {
+        case .authError(let id, let message, _):
+            if let console, console.failureCardStands,
+               message.trimmingCharacters(in: .whitespacesAndNewlines)
+                   == console.sessionError?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                EmptyView()
+            } else if let console {
                 AuthErrorCardView(console: console, message: message,
                                   ts: console.state.authErrorMeta[id]?.ts,
                                   settled: console.settlement.auth[id]).orbitCardWidth()
@@ -3396,7 +3578,11 @@ struct TranscriptItemView: View {
                     .foregroundStyle(.orange).textSelection(.enabled)
             }
         case .autoRetry(let notice):
-            if let console {
+            if let console, console.failureCardStands, !notice.stale {
+                // The failure card draws the provider classes with its own switch, in place of
+                // this card (the golden table's autoRetrySwitch rule).
+                EmptyView()
+            } else if let console {
                 AutoRetryCardView(console: console, notice: notice).orbitCardWidth()
             } else {
                 // Same as above: with no session to read the armed retry off, or to retry through,
@@ -3404,7 +3590,7 @@ struct TranscriptItemView: View {
                 Label(notice.shownMessage, systemImage: "clock.fill")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
-        case .notice(let id, let message, _):
+        case .notice(let id, let message, _, _):
             // A heads-up, not a failure — web's `.chat-notice`: the warning tone at label size,
             // behind the triangle. An account switch the conversation has moved past is history,
             // muted with the sign-in card it came with.

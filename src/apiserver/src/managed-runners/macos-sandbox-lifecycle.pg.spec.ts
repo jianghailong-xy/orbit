@@ -610,7 +610,7 @@ test('macOS sandboxes: owner only, through the Mac channel, queued for a slot, a
     await exec.write(Buffer.concat([head, record]));
     const machineStatus = async () => await w.lifecycle.supervisorStatus(`ms-${busy.id}`, 'MACOS', 'mac-1');
     for (let i = 0; i < 100 && w.mac.runs.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.deepEqual(await machineStatus(), { state: 'confined', breaches: [], commandsRunning: 1, attached: 0, mounts: [] });
+    assert.deepEqual(await machineStatus(), { state: 'confined', breaches: [], commandsRunning: 1, attached: 0, mounts: [], ingressPorts: [], ownerIngressAt: null });
     w.later(11 * MINUTE);
     await w.sweepNow();
     assert.match(w.told.at(-1)!.text, new RegExp(`^Sandbox ${uuidToBase62(idle.id)} has been idle since .* The machine is discarded on stop\\.$`));

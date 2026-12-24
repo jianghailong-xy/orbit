@@ -258,6 +258,8 @@ object ProjectPage {
             LandingCandidateStates.VERIFYING -> candidate.stepProgress?.takeIf { it.total > 0 }
                 ?.let { "Verifying (${it.completed}/${it.total})" } ?: "Verifying"
             LandingCandidateStates.JUDGING -> "Reviewing results"
+            LandingCandidateStates.QUEUED_TO_LAND -> candidate.queuePosition?.takeIf { it > 0 }
+                ?.let { "Queued to land (#$it)" } ?: "Queued to land"
             LandingCandidateStates.LANDING -> "Landing"
             LandingCandidateStates.PULL_REQUEST -> "Awaiting PR"
             else -> return null
@@ -651,11 +653,6 @@ object ProjectPage {
     fun waitingLabel(row: JsonObject, now: Instant): String {
         val since = row.text("waitingSince")?.let(ProjectTime::parse) ?: now
         val waited = SharePanelCopy.span(seconds(since, now))
-        if (row.text("assignee") == "COORDINATOR") {
-            val escalateAt = row.text("escalateAt")?.let(ProjectTime::parse) ?: return "waiting $waited"
-            val left = seconds(now, escalateAt)
-            return if (left > 0) "$waited · goes to you in ${SharePanelCopy.span(left)}" else "$waited · due to come to you"
-        }
         row.text("escalatedAt")?.let { at -> SharePanelCopy.ago(at, now)?.let { return "escalated $it" } }
         return "waiting $waited"
     }
@@ -1035,8 +1032,6 @@ object StartProjectCopy {
     const val unreadSeal = "This card could not be re-read just now, so the version it would confirm cannot be named — and a confirmation " +
         "that names no version is not one. The criteria themselves are untouched by this."
     const val maxConcurrentTasks = 100
-    /** The escalation window a project has when the read does not say. */
-    const val defaultEscalationSeconds = 7_200
     /** `CriteriaDecisions.shortSeal`: enough to tell two seals apart. */
     fun shortSeal(seal: String) = if (seal.isEmpty()) "(unreadable)" else seal.take(12)
     /** The project branch as the first option names it, without `refs/heads/`: the one the request names, else the server's default
@@ -1092,19 +1087,16 @@ object StartProjectCopy {
     fun eachMergeInto(main: String) = "Each merge into $main"
     const val criteriaChanges = "Any change to the criteria"
     fun tasksYouConfirm(count: Int) = "$count tasks you confirm"
-    fun problemsUnresolved(within: String) = "Problems it can’t resolve within $within"
-    /** An escalation window as the list says it: "30 min", "2 h". */
-    fun within(seconds: Int) = if (seconds < 3600) "${max(1, (seconds / 60.0).roundToInt())} min" else "${(seconds / 3600.0).roundToInt()} h"
     data class ComesToYouItem(val text: String, val detail: String? = null)
     /** What still comes to the owner, listed (`StartProject.comesToYou`, web `startComesToYou`); the merges name the project's main
      * branch. Only a main line's merges ask the owner: an agent that pushes its own work to main ([deliveryMode] AGENT_PUSH) asks nobody
      * to merge it (§10.5 O-L2), and a request with no line decides nothing about merging. */
-    fun comesToYou(line: String?, ownerConfirmed: List<NamedTask>, escalationSeconds: Int,
+    fun comesToYou(line: String?, ownerConfirmed: List<NamedTask>,
         main: String = RunSettings.defaultMainBranch, deliveryMode: String? = null): List<ComesToYouItem> {
         val confirms = if (ownerConfirmed.size > 3) listOf(ComesToYouItem(tasksYouConfirm(ownerConfirmed.size)))
             else ownerConfirmed.map { ComesToYouItem("${it.label} · ${it.title}", youConfirm) }
         val merges = if (line == "MAIN" && deliveryMode != "AGENT_PUSH") listOf(ComesToYouItem(eachMergeInto(main))) else emptyList()
-        return confirms + merges + ComesToYouItem(criteriaChanges) + ComesToYouItem(problemsUnresolved(within(escalationSeconds)))
+        return confirms + merges + ComesToYouItem(criteriaChanges)
     }
 
     // The plan, by level.

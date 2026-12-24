@@ -743,6 +743,8 @@ from their own terminal (S17) runs for no session.
   - a sandbox is active while the supervisor runs any command or a client is attached;
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - the session it runs for, if any, also counts while it has a turn running or a job;
+  - a preview's owner reaching it, signed in, counts at their last byte; a public visitor does not
+    ([cloud-services-design.md](cloud-services-design.md) §4.1);
   - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
     15 minutes rather than holding the cluster's room for 8 hours;
   - each run's idle time is counted from that run's start, so a woken sandbox gets its own 15 minutes.
@@ -1479,7 +1481,9 @@ amendment says so.
 - **`seed: checkout`** needs nothing new: the runner watches for `SEEDING` for up to 2 hours (§7.1).
 - **Commands.** `orbit sandbox exec`, `cp` and `bg_run {sandbox}` refuse a queued sandbox as they refuse any that is
   not running (409 `SANDBOX_NOT_RUNNING`), in words that say why: "The sandbox is queued for room on Orbit Cloud:
-  only a running sandbox takes commands."
+  only a running sandbox takes commands." `orbit sandbox exec` and `bg_run {sandbox}` first wait, for up to 2 hours,
+  while the sandbox is queued or on its way up (§6: `QUEUED`, `RESOLVING` to `STARTING`, `SEEDING`, `WAKING`), then
+  run the command.
 
 ### 16.2 Order and fairness
 

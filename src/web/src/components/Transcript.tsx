@@ -108,6 +108,7 @@ import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
 import { FREE_TRIAL_NOT_SENT_YET } from '../lib/freeModelTrial';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
+import { FailureCardFrame, FailureCardShownCtx, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
 import { BatchGraph } from './BatchGraph';
 import { buildBatchGraph, describeShape, validBatchTasks, type BatchTaskInput } from '../lib/batchGraph';
 import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
@@ -2437,11 +2438,18 @@ export const Transcript = memo(function Transcript({
       },
     };
   }, [activity, ended, subagentRuns, delegateStatuses]);
-  // Where each insert goes: after the last top-level card at or before its seq, keyed by that
-  // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
-  // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
-  // is the record whose moment is above this whole window: it leads, above everything.
+  // Where each insert goes: strictly by its server-projected `afterSeq` (`anchor: number | 'head'`),
+  // placed after the last top-level card at or before `anchor`. Whichever half of the streaming split
+  // holds the card draws it, so nothing is drawn twice. An insert at a seq within the loaded `events`
+  // slice that precedes the first rendered top-level `Node` (e.g. a leading non-rendering `system`
+  // event) leads at `head` rather than being dropped.
   const { head, at: placed } = useMemo(() => {
+    let minEventSeq: number | null = null;
+    for (const ev of events) {
+      if (Number.isFinite(ev.seq) && (minEventSeq === null || ev.seq < minEventSeq)) {
+        minEventSeq = ev.seq;
+      }
+    }
     const at = new Map<number, TranscriptInsert[]>();
     const head: TranscriptInsert[] = [];
     for (const insert of inserts ?? []) {
@@ -2453,13 +2461,26 @@ export const Transcript = memo(function Transcript({
       for (const node of nodes) {
         if (Number.isFinite(node.seq) && node.seq <= insert.anchor) seq = node.seq;
       }
-      if (seq !== null) at.set(seq, [...(at.get(seq) ?? []), insert]);
+      if (seq !== null) {
+        at.set(seq, [...(at.get(seq) ?? []), insert]);
+      } else if (minEventSeq !== null && insert.anchor >= minEventSeq) {
+        head.push(insert);
+      }
     }
-    // Oldest first, because the head of a conversation reads top-down in the order things
-    // happened, and these are its oldest rows (native: `ReceiptAnchor.ascending`).
-    head.sort((a, b) => Date.parse(a.moment) - Date.parse(b.moment));
+    // Prologue inserts (`moment === ''`) lead in insertion order, followed by timestamped `'head'`
+    // markers ordered oldest-first so page 1's head reads top-down in chronological order.
+    head.sort((a, b) => {
+      const timeA = Date.parse(a.moment);
+      const timeB = Date.parse(b.moment);
+      const validA = Number.isFinite(timeA);
+      const validB = Number.isFinite(timeB);
+      if (!validA && !validB) return 0;
+      if (!validA) return -1;
+      if (!validB) return 1;
+      return timeA - timeB;
+    });
     return { head, at };
-  }, [nodes, inserts]);
+  }, [events, nodes, inserts]);
   const artifactResolve = useMemo(
     () =>
       artifactSessionId ? (artifactPath: string) => fetchSessionArtifactObjectUrl(artifactSessionId, artifactPath) : null,
@@ -2562,19 +2583,22 @@ function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
 }
 
 /**
- * Something drawn into the conversation that is not an event: it has a moment but no seq of its
- * own, like a decision recorded from this session.
+ * Something drawn into the conversation that is not a `run_event`: a server-projected timeline
+ * marker (`page.markers`) or session prologue row.
  *
- * `anchor` is where it goes — after the row holding that seq, or `'head'` when the moment is older
- * than every loaded row, which `decisionReceiptAnchor` answers for `moment`. The caller works both
- * out from the events' clocks; this component only draws the answer.
+ * `anchor` is the server-computed `afterSeq` (`number | 'head'`) — after the row holding that seq,
+ * or `'head'` on page 1 when the marker precedes the first event.
  */
 export interface TranscriptInsert {
   anchor: number | 'head';
+  /** An actionable card remains available when its original page is not loaded. */
+  live?: boolean;
   /** The door's clock. Read only to order the inserts that all lead at the head — oldest first. */
   moment: string;
   key: string;
   element: ReactNode;
+  /** True when this insert is an open/actionable card that needs the reader and must not fold. */
+  needsReader?: boolean;
 }
 
 type NodeListItem =
@@ -2624,8 +2648,8 @@ function NodeList({
   };
   // A static export has no way to open a fold, so it draws every turn as it always has.
   const blocks = useMemo(
-    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName)),
-    [items, exporting, wakeName],
+    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName, placed)),
+    [items, exporting, wakeName, placed],
   );
   return (
     <>
@@ -2757,8 +2781,11 @@ function orbitTurnOf(
   return null;
 }
 
-/** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
-export function turnNeedsReader(items: NodeListItem[]): boolean {
+/** A turn that asks the reader something, submits a landing candidate, has a live actionable insert, or went wrong, stays in view whatever opened it. */
+export function turnNeedsReader(
+  items: NodeListItem[],
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
+): boolean {
   return items.some((item) =>
     (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
@@ -2767,7 +2794,8 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
         || (node.kind === 'tool' && (
           /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)
           || isLandingSubmitCandidateTool(node.name)
-        )),
+        ))
+        || (placed?.get(node.seq)?.some((insert) => insert.needsReader) ?? false),
     ),
   );
 }
@@ -2780,6 +2808,7 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
 function foldOrbitExchanges(
   items: NodeListItem[],
   wakeName: WakeName,
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
 ): FoldBlock[] {
   const turns: NodeListItem[][] = [];
   for (const item of items) {
@@ -2803,7 +2832,7 @@ function foldOrbitExchanges(
     // single line its card draws, and folding it would only take that line away. An answer long
     // enough to say something stays drawn too (`foldsAtLength`).
     const answered = replies.reduce((n, text) => n + text.length, 0);
-    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn)) {
+    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn, placed)) {
       const seqs = turn.flatMap((item) => (item.kind === 'node' ? [item.node] : item.nodes).map((node) => node.seq));
       run.push({
         summary: {
@@ -2964,7 +2993,14 @@ export function QueuedUserTurn({
 //
 // `queued` is the queue's own line for a turn still waiting to be delivered (QueuedUserTurn): the
 // turn is drawn by this same dispatch, with that line in the slot each card keeps for it.
+/** Whether an error line is the failure the session's card says: the stored error is the line's words, whole or clipped. */
+const sameFailure = (line: string, error: string): boolean => {
+  const said = line.trim();
+  return said !== '' && (error.includes(said) || said.includes(error.trim()));
+};
+
 function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?: ReactNode }) {
+  const carded = useContext(FailureCardShownCtx);
   const authHelp = useContext(AuthErrorCtx);
   const withdrawal = useContext(SteerWithdrawCtx);
   switch (node.kind) {
@@ -3402,6 +3438,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       return row;
     }
     case 'error': {
+      if (carded && node.seq > carded.after && sameFailure(node.message, carded.error)) return null;
       const dsh = authHelp?.runtime === 'dsh' ? dshRepair(node.message) : null;
       if (dsh && authHelp) return <DshRepairCard repair={dsh} help={authHelp} seq={node.seq} />;
       const repair = antigravityRepair(node.message);
@@ -3449,8 +3486,10 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
     case 'freeModel':
       return <FreeModelCard node={node} />;
     case 'authError':
+      if (carded && !node.settled) return null;
       return <AuthErrorCard message={node.message} seq={node.seq} ts={node.ts} settled={node.settled} />;
     case 'autoRetry':
+      if (carded && !node.stale) return null;
       return (
         <AutoRetryCard
           afterUserMsg={node.afterUserMsg}
@@ -3891,7 +3930,7 @@ function formatDay(iso: string): string {
 }
 
 /** "6:20 PM" today, "Wed, Aug 6, 1:00 PM" beyond it — a bare time on another day misleads. */
-function formatClock(at: Date): string {
+export function formatClock(at: Date): string {
   const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const sameDay = at.toDateString() === new Date().toDateString();
   return sameDay ? time : `${at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
@@ -3900,7 +3939,7 @@ function formatClock(at: Date): string {
 /** "in 27 sec" / "in 11 min" / "in 2 hr" / "in 2 days" — the felt distance, next to the absolute
  *  time. Seconds matter: a provider-error retry is 30 seconds out, and rounding that up to
  *  "in 1 min" reads as a countdown that isn't moving. */
-function formatCountdown(ms: number): string {
+export function formatCountdown(ms: number): string {
   if (ms < 60_000) return `in ${Math.max(1, Math.ceil(ms / 1000))} sec`;
   const min = Math.ceil(ms / 60_000);
   if (min < 60) return `in ${min} min`;
@@ -3920,8 +3959,9 @@ function formatCountdown(ms: number): string {
  * need to plan around), while a provider error leads with the error itself, since "which one"
  * is the only thing they can act on if it keeps happening.
  */
-function AutoRetryCard({
+export function AutoRetryCard({
   afterUserMsg,
+  failure,
   message,
   seq,
   stale,
@@ -3930,6 +3970,8 @@ function AutoRetryCard({
   variant,
 }: {
   afterUserMsg?: boolean;
+  /** The session failed for the provider's limit or outage: the class's card, with this card's switch and retry. */
+  failure?: { facts: FailureCardFacts; presses: FailureCardPresses };
   message: string;
   seq?: number;
   stale?: boolean;
@@ -4021,6 +4063,25 @@ function AutoRetryCard({
       <div className="chat-quota-last">{help.retryText}</div>
     </>
   );
+
+  if (failure) {
+    const { facts, presses } = failure;
+    const on = armed || firing;
+    const toggle = armed ? help?.onCancelAuto : () => {
+      const at = rearmAt();
+      if (at) help?.onArmAuto?.(at);
+    };
+    const autoRetry = on || canArm ? { on, onToggle: firing ? undefined : toggle } : null;
+    return (
+      <FailureCardFrame
+        // Nothing to switch on (no moment to retry at, or the attempts are spent): the retry is the reader's.
+        facts={autoRetry ? facts : { ...facts, copy: { ...facts.copy, actions: ['TRY_AGAIN', facts.copy.actions[1]] } }}
+        presses={presses}
+        autoRetry={autoRetry}
+        instead={takenOver ? <TaskRunHandoffNotice className="chat-quota-handoff" conflict={takenOver} /> : null}
+      />
+    );
+  }
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou} data-help-error={quota ? 'account.quota-exhausted' : undefined}>

@@ -69,3 +69,26 @@ func TestIntegrationRequestPromotionSurfacesRefusal(t *testing.T) {
 		t.Fatalf("result = %#v", result)
 	}
 }
+
+func TestIntegrationRequestPromotionNoPendingApprovalReceipt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"promotionRequestId":"request-1","promotionId":null}`))
+	}))
+	defer srv.Close()
+	server := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "session-1"}
+	_, r := rpcCall(t, server, "integration_request_promotion", map[string]interface{}{"projectId": "project-1", "reason": "Ship it"})
+	if !r.OK {
+		t.Fatalf("expected ok receipt, got %#v", r)
+	}
+	if r.Approval.Required {
+		t.Fatalf("expected approval.required=false, got %#v", r.Approval)
+	}
+	if r.Approval.Outcome == approvalOutcomePending {
+		t.Fatalf("expected approval.outcome != pending, got %#v", r.Approval)
+	}
+	for _, note := range r.Notes {
+		if note == ownerAnswersNote {
+			t.Fatalf("unexpected ownerAnswersNote in receipt notes: %#v", r.Notes)
+		}
+	}
+}

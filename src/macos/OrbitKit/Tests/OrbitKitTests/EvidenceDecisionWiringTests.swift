@@ -317,11 +317,8 @@ final class EvidenceDecisionWiringTests: XCTestCase {
         let console = try source(Self.consolePath)
         XCTAssertTrue(console.contains("EvidenceDecisions.receipts(queue: queue)"),
                       "the receipts are derived from the read's own answers")
-        XCTAssertTrue(console.contains("placement: .at(receipt.moment)"),
-                      "each carrying the door's own clock — the transcript resolves the row at "
-                      + "render time")
-        XCTAssertTrue(console.contains("kind: .evidenceDecisionReceipt(decided: receipt.decided)"),
-                      "and delivered as rows of their own, carrying the answer they record")
+        XCTAssertTrue(console.contains("deliverTimeline(.evidenceDecisionReceipt(decided: receipt.decided)"),
+                      "delivered as server-projected timeline markers placed by afterSeq")
         let press = try section(console, from: "func decideEvidence", to: "func confirmStandardSet")
         XCTAssertFalse(press.contains("appendDecisionLine"),
                        "a decision recorded from a card no longer leaves an in-memory line behind it")

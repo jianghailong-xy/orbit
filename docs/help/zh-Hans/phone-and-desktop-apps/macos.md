@@ -11,7 +11,7 @@ Mac 应用是你 Orbit 账户的原生窗口：项目、任务、工作区和会
 
 ## 更新
 
-应用会自己检查新版本。要立即检查，打开 **Orbit** 菜单并选择 **Check for Updates…**。
+应用会自己检查新版本，并在后台下载。下载好后，窗口右上角会出现 **Restart to Update**：点它就会安装更新并重新打开 Orbit。如果新版本需要你先同意，那里会改为显示 **Update Available**。要立即检查，打开 **Orbit** 菜单并选择 **Check for Updates…**。
 
 ## 登录
 

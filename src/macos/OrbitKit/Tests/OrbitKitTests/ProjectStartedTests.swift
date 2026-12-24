@@ -194,7 +194,7 @@ final class ProjectStartedTests: XCTestCase {
 
         let startReceiptCard = DeliveredDecisionCard(
             kind: .acceptanceConfirmationReceipt(confirmed: startConfirmation),
-            placement: .at(startConfirmation.confirmedAt)
+            placement: .afterSeq(.head, at: startConfirmation.confirmedAt)
         )
         let mergedRows = TranscriptRows.build(
             state: reducer.state,
@@ -211,7 +211,7 @@ final class ProjectStartedTests: XCTestCase {
         // A later re-confirmation (`startedWith == nil`) is NOT suppressed.
         let reconfirmReceiptCard = DeliveredDecisionCard(
             kind: .acceptanceConfirmationReceipt(confirmed: reconfirmation),
-            placement: .at(reconfirmation.confirmedAt)
+            placement: .afterSeq(.head, at: reconfirmation.confirmedAt)
         )
         let reconfirmRows = TranscriptRows.build(
             state: reducer.state,
