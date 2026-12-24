@@ -28,6 +28,7 @@ export interface RefusedRun {
   startsTaskWork: boolean;
   runSource: string | null;
   failureKind: string | null;
+  failureCode: string | null;
   error: string | null;
   accountHealthEffect: string | null;
   admissionFailure: boolean | null;

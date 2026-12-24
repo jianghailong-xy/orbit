@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { OVER_CAPACITY_V1 } from '@orbit/shared';
 import { RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
+import { RUNNER_DISK_BUSY } from '../common/runner-disk-pressure-gate';
 import {
   batchActiveTurns,
   overCapacityPassPendingSql,
@@ -122,6 +123,8 @@ export function runNowGateRefusal(reason: string | null, runnerName: string | nu
       return `${name} is updating and starts no new turn until it is done, over its limit or not.`;
     case RUNNER_DISK_BELOW_FLOOR:
       return `${name} is below its Keep Free disk floor, so running over its limit would not start this message.`;
+    case RUNNER_DISK_BUSY:
+      return `${name}'s disk is overloaded, so running over its limit would not start this message.`;
     case WORKSPACE_CLONING:
       return "This workspace is still being cloned, so running over the limit would not start this message.";
     case WORKSPACE_CLONE_FAILED:

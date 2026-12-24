@@ -178,7 +178,7 @@ implies:
 | `ACCESS_DENIED` | **No** | **A trip** on the classified ladder, at its scope (the account, or one model on it) | Same as `ACCOUNT_ACTION_REQUIRED` | Yes |
 | `TRANSPORT` | No | None. Never a strike. | — | No: `AutoRetryService` re-sends in place, as today |
 | `REQUEST_REFUSED` | Yes (unchanged) | None | — | No |
-| *(absent)* | Yes, **unless** the run was a zero-cost admission failure (§6.4) | A breaker strike if it was a zero-cost admission failure: demoted, then **a trip** on the breaker ladder (30 min, doubling to a 24 h cap) | A trial run that succeeds; the owner's Check again | Only when the strike blocks or demotes the account |
+| *(absent)* | Yes, **unless** the run was a zero-cost admission failure (§6.4), or its failure code is classed HARNESS, SETUP or POLICY_GATE (§7.4) | A breaker strike if it was a zero-cost admission failure: demoted, then **a trip** on the breaker ladder (30 min, doubling to a 24 h cap) | A trial run that succeeds; the owner's Check again | Only when the strike blocks or demotes the account |
 
 Two rules keep the table honest:
 
@@ -556,8 +556,8 @@ history shows why a second run exists that nobody pressed for.
 ### 7.4 Run history
 
 `ModelRoutingRun` (`model-routing.ts:217`) replaces `quotaFailure` and `capacityFailure` with one field,
-`notCounted?: 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission'`, set from `runFailureKind` and the
-admission flag. The loop at `:356` skips any run that has it. Wording of the skip lines:
+`notCounted?: 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission' | 'harness' | 'setup' | 'policy-gate'`,
+set from `runFailureKind`, the admission flag and the failure code. The loop at `:356` skips any run that has it. Wording of the skip lines:
 
 | Value | Line |
 |---|---|
@@ -567,9 +567,27 @@ admission flag. The loop at `:356` skips any run that has it. Wording of the ski
 | `account`, a trial | `Run 3 was a trial of <provider>, which refused it — not counted` |
 | `transport` | `Run 3 lost its connection — not counted` |
 | `admission` | `Run 3 failed to start at no cost — not counted` |
+| `harness` | `Run 3 failed on a fault of Orbit's own — not counted` |
+| `setup` | `Run 3 could not run on its machine or workspace — not counted` |
+| `policy-gate` | `Run 3 was refused by a project rule before it started — not counted` |
 
 `autoRunHoldOff` excludes the same set from the failure budget, so the two stay one definition, as
 [`model-routing-design.md`](./model-routing-design.md) §3.3 requires.
+
+The last three are read off the code the failure was recorded with (`session.failure_code`), never off the error's
+words, by the class `sessionFailureReason` gives that code (`NOT_COUNTED_FAILURE_CODES` in
+`src/shared/src/sessionFailureReason.ts`): **HARNESS** (Orbit, its runner or the engine process broke), **SETUP** (the
+machine or workspace cannot run the task: an engine not installed, a runner too old, a source it cannot reach, a
+check tool missing) and **POLICY_GATE** (a project rule refused the start, such as a dependency's base not landed).
+None of them says anything about the task or its model (owner decision, 2026-12-17, for HARNESS; extended to SETUP
+and POLICY_GATE on 2026-12-19). A failed task check (`CHECK_MISMATCH`, class TASK_CHECK) and an unclassified failure
+still count. `common/run-not-counted.ts` states the rule three times, as `runNotCounted` (TypeScript), `countedFilter`
+(Prisma) and `notCountedSql` (SQL), and one Postgres spec proves they agree code by code.
+
+Because such runs spend no budget and no backoff, they have a brake of their own: a task whose newest three runs each
+ended on one of those codes, in any mix, is held (`autoRunSkipped` code `ORBIT_FAULTS_HELD`,
+`tasks/harness-fault-hold.ts`), recorded on its timeline and its owner alerted once. A run started by hand that ends
+any other way lifts the hold.
 
 `admission` (unclassified, zero-cost) is not counted **only while the breaker is acting on it**: a strike, a trip or
 a refused trial on that account. If a task keeps failing at admission on accounts that are otherwise healthy, the
