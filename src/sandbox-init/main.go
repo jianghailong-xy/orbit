@@ -11,11 +11,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
-	"time"
+	"syscall"
 )
 
 // Every capability and prctl change the command helper makes is per thread, and the execve that follows must come
@@ -43,9 +45,9 @@ func main() {
 	case "unpack":
 		os.Exit(unpackMain(args))
 	case "service-copy-wait":
-		for {
-			time.Sleep(time.Hour)
-		}
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+		<-ctx.Done()
+		stop()
 	case "service-export", "service-import", "service-extract":
 		os.Exit(serviceCopyMain(os.Args[1]))
 	case "serve":
