@@ -480,6 +480,14 @@ export function externalSenderColumns(sender: ExternalTurnSender | null | undefi
   return { externalSenderSource: sender.source, externalSenderId: sender.id, externalSenderName: name };
 }
 
+/** A turn's outside sender as its door wrote it, for a turn that carries the same words again, or null. */
+export function externalTurnSenderOf(
+  turn: { externalSenderSource: string | null; externalSenderId: string | null; externalSenderName: string | null } | null | undefined,
+): ExternalTurnSender | null {
+  const source = externalSourceOf(turn?.externalSenderSource);
+  return source && turn?.externalSenderId ? { source, id: turn.externalSenderId, name: turn.externalSenderName } : null;
+}
+
 /** A turn's outside sender as the clients and the runner are told it — never its open_id — or null. */
 export function externalSenderOf(
   turn: { externalSenderSource?: string | null; externalSenderName?: string | null } | null | undefined,
