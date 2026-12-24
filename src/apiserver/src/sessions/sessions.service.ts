@@ -12558,6 +12558,8 @@ export class SessionsService {
        * no less the guest's for that.
        */
       externalSender?: ExternalTurnSender;
+      /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
+      quotedMessage?: string;
       /**
        * What rides on the turn — see `createTurn`'s own. Carried onto both branches for the reason
        * `senderSessionId` is: a request is no less a request for having woken its recipient up.
@@ -12705,6 +12707,7 @@ export class SessionsService {
         senderSessionId: opts?.senderSessionId,
         senderClient: opts?.senderClient,
         externalSender: opts?.externalSender,
+        quotedMessage: opts?.quotedMessage,
         onTurnWritten: opts?.onTurnWritten,
         requestFingerprint,
         translate: opts?.translate,
@@ -13025,6 +13028,7 @@ export class SessionsService {
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
         ...senderClientColumns(opts?.senderClient),
         ...externalSenderColumns(opts?.externalSender),
+        ...(opts?.quotedMessage ? { quotedMessage: opts.quotedMessage } : {}),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
         ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),

@@ -8328,6 +8328,7 @@ export class RunnerApiController {
           kind: true,
           clientTurnId: true,
           content: true,
+          quotedMessage: true,
           sendIntent: true,
           targetTurnId: true,
           leaseGeneration: true,

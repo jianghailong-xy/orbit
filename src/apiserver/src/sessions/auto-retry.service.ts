@@ -164,6 +164,8 @@ interface ResendMessage {
    * row and on the queue. Absent for the owner's words and another session's.
    */
   orbit?: true;
+  /** The message a Feishu reply was made to (`conversation_turn.quoted_message`): the re-send answers it still. */
+  quotedMessage?: string;
   sessionReplies?: true;
   /** The key of a failed confirmation-review or return turn, which is re-sent as itself. */
   confirmationReviewTurn?: string;
@@ -1176,6 +1178,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     attachments?: RetryMessageAttachment[];
     turnId: string | null;
     sessionMessage?: SessionMessageCard;
+    /** The message these words answer, when they are a Feishu reply: a client has the server re-send those. */
+    repliedTo?: string;
     nothingToResend?: true;
   }> {
     const session = await this.prisma.session.findFirst({
@@ -1215,6 +1219,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         displayPrompt,
         turnId,
         ...withAttachments,
+        ...(message.quotedMessage ? { repliedTo: message.quotedMessage } : {}),
         ...(nothingToResend ? { nothingToResend: true as const } : {}),
       };
     }
@@ -1399,7 +1404,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    * re-sent for in the transaction that writes it (`attachHeldReplies`). Another session's message
    * keeps its sender — without it the recipient reads it as the account owner's — and the request it
    * was moves onto the new turn (`moveSessionRequestToTurn`), so the block the engine reads asks for a
-   * reply and the card names the request. Nothing else is passed: this is the platform's re-send,
+   * reply and the card names the request. A Feishu reply keeps the message it was made to
+   * (`quotedMessage`). Nothing else is passed: this is the platform's re-send,
    * charged neither against that pair's hourly limit nor as a steer. (Both callers do hand `resume` a
    * `participateSendTransaction` — the slot those charges ride in for the session-to-session doors — but
    * theirs only reads the session and refuses: the sweep's claim, the card's failure. It writes nothing.)
@@ -1418,7 +1424,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           moveSessionRequestToTurn(tx, sessionId, carriedBy, turn.id),
       };
     }
-    if (!message.senderSessionId) return undefined;
+    if (!message.senderSessionId) return message.quotedMessage ? { quotedMessage: message.quotedMessage } : undefined;
     const carriedBy = message.turnId;
     return {
       senderSessionId: message.senderSessionId,
@@ -1679,6 +1685,12 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     // The turn THAT message came from, never merely the session's latest turn: pairing these words
     // with a later turn's images would re-send a message the user never wrote.
     const attachmentsOf = chosenDurable?.id ?? (chosen ? chosen.turnId : seeded?.id ?? null);
+    const quotedMessage = attachmentsOf
+      ? (await this.prisma.conversationTurn.findFirst({
+          where: { id: attachmentsOf, sessionId },
+          select: { quotedMessage: true },
+        }))?.quotedMessage
+      : null;
     return {
       content,
       displayPrompt,
@@ -1693,6 +1705,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       // ...and so is the request those words were, when they were one: it sits on that turn.
       turnId: chosenDurable?.id ?? null,
       ...(translated ? { translated } : {}),
+      ...(quotedMessage ? { quotedMessage } : {}),
       ...(orbit || updateCut !== undefined ? { orbit: true as const } : {}),
     };
   }

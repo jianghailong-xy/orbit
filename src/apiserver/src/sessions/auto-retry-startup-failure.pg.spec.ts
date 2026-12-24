@@ -44,6 +44,7 @@ import {
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
+import { appendQuotedMessage } from '../feishu/feishu-quoted-message';
 import { AutoRetryService, BACKOFF_MS } from './auto-retry.service';
 import { RUNNER_OFFLINE_AFTER_MS } from '../runners/runner-presence';
 import { SessionsService } from './sessions.service';
@@ -71,6 +72,7 @@ interface Harness {
   db: PrismaClient;
   api: RunnerApiController;
   autoRetry: AutoRetryService;
+  sessions: SessionsService;
   sql: Client;
   /** One owner, one runner, and a session RUNNING with its opening turn out on delivery. */
   fixture(label: string, opts?: { retryAttempts?: number; dispatchHold?: boolean }): Promise<Fixture>;
@@ -118,6 +120,7 @@ function connect(url: string): Harness {
     db,
     api,
     autoRetry: new AutoRetryService(prisma, sessions, realtime),
+    sessions,
     sql,
     async fixture(label, opts) {
       const ownerId = randomUUID();
@@ -328,6 +331,38 @@ async function queuedTurns(h: Harness, sessionId: string): Promise<Array<{
     [sessionId],
   );
   return r.rows;
+}
+
+const QUOTED = 'The build host has 41 GB free.';
+
+/** The fixture's message, as a Feishu reply to one of the session's own messages. */
+async function quoting(h: Harness, f: Fixture): Promise<void> {
+  await h.db.conversationTurn.update({ where: { id: f.turnId }, data: { quotedMessage: QUOTED } });
+}
+
+/** The one message queued again keeps its quote: as a waiting card, in the engine's text, and on the stored echo. */
+async function assertResentWithQuote(h: Harness, f: Fixture): Promise<void> {
+  const resent = (await h.sessions.listQueuedTurns(f.ownerId, f.sessionId)).filter((row) => row.turnId !== f.turnId);
+  assert.equal(resent.length, 1, 'the message is queued again, once');
+  await claimed(h, f.sessionId);
+  const lease = await leaseOf(h, f.sessionId);
+  const offered = await poll(h, f);
+  assert.equal(offered?.turnId, resent[0].turnId, 'the inbox offers the re-sent turn');
+  await h.api.events({ id: f.runnerId }, f.sessionId, {
+    events: [{ seq: 50, type: RunEventType.USER, ts: new Date().toISOString(), turnId: offered!.turnId, payload: { text: offered!.content } }],
+    leaseOwner: lease,
+  } as never);
+  const echo = await h.db.runEvent.findFirstOrThrow({ where: { sessionId: f.sessionId, turnId: offered!.turnId, type: RunEventType.USER } });
+  // Compared together, so a failure says everything the re-sent turn lost.
+  assert.deepEqual({
+    delivered: offered!.content,
+    queuedCard: resent[0].repliedTo,
+    echoCard: (echo.payload as { repliedTo?: string }).repliedTo,
+  }, {
+    delivered: appendQuotedMessage('把这两张图里的报错讲清楚', QUOTED),
+    queuedCard: QUOTED,
+    echoCard: QUOTED,
+  });
 }
 
 /** The instant an arm sits at, as a distance from the moment the failure was reported. */
@@ -792,5 +827,45 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     const delay = armed.retryAt.getTime() - before;
     assert.ok(delay >= BACKOFF_MS[0] - 1_000 && armed.retryAt.getTime() <= after + BACKOFF_MS[0] + 1_000,
       `expected retryAt on BACKOFF_MS[0] (${BACKOFF_MS[0]}ms), got ${delay}ms`);
+  });
+
+  await t.test('(13) a Feishu reply the sweep re-sends still names the message it answers', async () => {
+    const f = await h.fixture('quoted-sweep');
+    await quoting(h, f);
+    await engineReportedItEnded(h, f, f.turnId, 2);
+    await h.api.turnComplete({ id: f.runnerId }, f.sessionId, { turnId: f.turnId, ...ENGINE_NEVER_CAME_UP });
+    await runnerGaveUp(h, f);
+    const at = new Date((await h.armOf(f.sessionId)).retryAt!.getTime() + 1_000);
+    await h.heartbeatAt(f.runnerId, at);
+    await h.autoRetry.sweep(at);
+    await assertResentWithQuote(h, f);
+  });
+
+  await t.test('(14) so does one the failure card\'s Retry re-sends on a run that ended', async () => {
+    const f = await h.fixture('quoted-retry-ended');
+    await quoting(h, f);
+    await engineReportedItEnded(h, f, f.turnId, 2);
+    await h.api.turnComplete({ id: f.runnerId }, f.sessionId, { turnId: f.turnId, ...ENGINE_NEVER_CAME_UP });
+    await runnerGaveUp(h, f);
+    const answer = await h.autoRetry.resendRetryMessage(f.ownerId, f.sessionId);
+    assert.equal(answer.revived, true);
+    await assertResentWithQuote(h, f);
+  });
+
+  await t.test('(15) and on a session still up, parked on a provider\'s error', async () => {
+    const f = await h.fixture('quoted-retry-parked');
+    await quoting(h, f);
+    await h.api.events({ id: f.runnerId }, f.sessionId, {
+      events: [{
+        seq: 2, type: RunEventType.ASSISTANT, ts: new Date().toISOString(), turnId: f.turnId,
+        payload: { text: "You've hit your session limit · resets 6:20pm (Europe/Berlin)" },
+      }],
+    });
+    await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId, status: SharedRunStatus.SUCCEEDED, subtype: 'success', numTurns: 1, costUsd: 0,
+    });
+    const answer = await h.autoRetry.resendRetryMessage(f.ownerId, f.sessionId);
+    assert.equal(answer.revived, false);
+    await assertResentWithQuote(h, f);
   });
 });
