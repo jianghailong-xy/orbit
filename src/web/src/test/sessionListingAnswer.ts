@@ -19,7 +19,7 @@ interface Built {
     running?: boolean;
     jobs?: boolean;
   }>;
-  folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean }>;
+  folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean; projectIds: string[] }>;
 }
 /** What a test hands in of session-listing.ts. */
 export interface ListingRules {
@@ -135,7 +135,7 @@ export function answerListing(
   const withFolders = !folderId && (!cursor || restarted);
   return {
     ...(withFolders ? { folders: built.folders.map((tally) => ({
-      ...tally, folderId: testId(tally.folderId), projectIds: tally.projectIds?.map(testId),
+      ...tally, folderId: testId(tally.folderId), projectIds: tally.projectIds.map(testId),
     })) } : {}),
     entries: page.map((entry) => entry.kind === 'session'
       ? { kind: 'session' as const, session: byId.get(entry.id) as never }
