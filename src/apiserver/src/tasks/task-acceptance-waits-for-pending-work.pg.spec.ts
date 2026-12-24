@@ -17,6 +17,8 @@
  *   * the last watch the run set expires, or is cancelled, and the sweep (AcceptanceAfterWaitSweep) finds it;
  *   * the last wake-up the run scheduled is cancelled, and the sweep finds it — and while either is still live the
  *     sweep queues nothing;
+ *   * the last watch is cancelled more than seven days after the run's last answer, or, once renewed, later than the
+ *     longest TTL after it, and the sweep still finds it — but not a run last answered longer ago with no recent watch;
  *   * more waiting sessions than one sweep looks at do not keep the sweep from the owed ones after them.
  *
  * Driven through the real runner doors — `events`, `turnComplete`, `dequeueTurn` — against PostgreSQL.
@@ -31,7 +33,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
-import { RunEventType, RunStatus } from '@orbit/shared';
+import { RunEventType, RunStatus, WATCH_LIMITS } from '@orbit/shared';
 import { Client } from 'pg';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -40,6 +42,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { AcceptanceAfterWaitSweep } from './acceptance-after-wait';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from './executable-acceptance-round';
 import { TasksService } from './tasks.service';
+import { WatchesService } from '../watches/watches.service';
 import '../test-support/dequeue-under-lease';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -388,6 +391,68 @@ for (const ended of ['EXPIRED', 'CANCELLED'] as const) {
     assert.equal((await rounds(db, f.sessionId)).length, 1, 'a repeat sweep queues nothing more');
   });
 }
+
+const LONGEST_TTL_DAYS = WATCH_LIMITS.maxTtlSeconds / 86_400;
+
+/** The run's last answer, and the watch it set before it, moved `days` into the past. */
+async function answeredDaysAgo(db: PrismaClient, f: Fixture, watchId: string, days: number): Promise<void> {
+  const then = new Date(Date.now() - days * 86_400_000);
+  await db.conversationTurn.update({ where: { id: f.messageTurnId }, data: { answeredAt: then } });
+  await db.watch.update({ where: { id: watchId }, data: { createdAt: then, updatedAt: then } });
+}
+
+suite('(2) a watch cancelled 8 days after the last answer: the sweep queues the round once', async (t) => {
+  const db = await connect(t);
+  const { api, sessions } = door(db);
+  const sweep = new AcceptanceAfterWaitSweep(db as never, sessions);
+  const watches = new WatchesService(db as never);
+  const f = await fixture(db, 'watch-8-days');
+
+  const watchId = await watchOn(db, f);
+  await complete(api, f, f.messageTurnId);
+  await answeredDaysAgo(db, f, watchId, 8);
+  assert.equal(await sweep.sweep(), 0, 'nothing while the watch is live');
+
+  await watches.cancel(f.ownerId, watchId);
+  assert.equal(await sweep.sweep(), 1);
+  assert.deepEqual((await rounds(db, f.sessionId)).map((r) => r.clientTurnId), [
+    `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${f.messageTurnId}:0`,
+  ]);
+  assert.equal(await sweep.sweep(), 0);
+  assert.equal((await rounds(db, f.sessionId)).length, 1, 'a repeat sweep queues nothing more');
+});
+
+suite('(2) a renewed watch cancelled later than the longest TTL after the last answer: the sweep queues the round', async (t) => {
+  const db = await connect(t);
+  const { api, sessions } = door(db);
+  const sweep = new AcceptanceAfterWaitSweep(db as never, sessions);
+  const watches = new WatchesService(db as never);
+  const f = await fixture(db, 'watch-renewed');
+
+  const watchId = await watchOn(db, f);
+  await complete(api, f, f.messageTurnId);
+  await answeredDaysAgo(db, f, watchId, LONGEST_TTL_DAYS + 10);
+  await watches.update(f.ownerId, watchId, { ttlSeconds: WATCH_LIMITS.maxTtlSeconds });
+  assert.equal(await sweep.sweep(), 0, 'nothing while the watch is live');
+
+  await watches.cancel(f.ownerId, watchId);
+  assert.equal(await sweep.sweep(), 1);
+  assert.equal((await rounds(db, f.sessionId)).length, 1);
+});
+
+suite('a run last answered longer ago than the longest wait, with no recent watch, is left alone', async (t) => {
+  const db = await connect(t);
+  const { api, sessions } = door(db);
+  const sweep = new AcceptanceAfterWaitSweep(db as never, sessions);
+  const f = await fixture(db, 'long-idle');
+
+  const watchId = await watchOn(db, f);
+  await complete(api, f, f.messageTurnId);
+  await db.watch.update({ where: { id: watchId }, data: { state: 'CANCELLED' } });
+  await answeredDaysAgo(db, f, watchId, LONGEST_TTL_DAYS + 2);
+  assert.equal(await sweep.sweep(), 0);
+  assert.deepEqual(await rounds(db, f.sessionId), []);
+});
 
 suite('(2) the last wake-up is cancelled with no turn: the sweep queues the round once, and a repeat sweep nothing', async (t) => {
   const db = await connect(t);

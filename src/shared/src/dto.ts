@@ -5238,6 +5238,11 @@ export interface WorktreesRemovableResponse {
    *  branch its next message resumes it from. Not a verdict on the checkout: a runner short of disk
    *  judges that itself. Absent from an older control plane, and a runner reads absence as none. */
   resumable?: { id: string; branch: string }[];
+  /** The queried ids that are kept but whose session is over on this runner: ended, or its run finished,
+   *  with no retry armed. Nobody is waiting on its checkout, so that goes before a waiting session's, but by the
+   *  same rule: a message can still resume it from `branch` (null when it has none), and what only the checkout
+   *  holds would be gone. Absent from an older control plane, and a runner reads absence as none. */
+  ended?: { id: string; branch: string | null }[];
 }
 
 /**
