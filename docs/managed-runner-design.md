@@ -96,7 +96,8 @@ User.ownerId
 The mapping is keyed by the authenticated owner UUID, never email, hostname, display name, or
 user-controlled labels. All owner IDs in runner/workspace/session associations must agree, enforced
 by database ownership constraints and owner-scoped services. Existing users can retain any number of
-self-managed runners/workspaces; only the default **managed** mapping is unique per user.
+self-managed runners/workspaces; only the default **managed** mapping is unique per user. A team has one
+for each of its seats instead: see [a team's machines](#implementation-record-a-teams-machines-one-a-seat).
 
 Proposed `managed_runner` fields are `ownerId`, `runnerId`, `defaultWorkspaceId`, `desiredState`,
 `managementState`, `generation`, `revision`, `clusterKey`, `namespace`, `pvcName`, `pvcUid`, `pvUid`,
@@ -2146,3 +2147,19 @@ Design: docs/runner-beta-updates-design.md §3 and its decisions A1 and B1. Task
 | Measured | The k3s lab on ws03 (report file 35CcgM2SGoOdEBIXbmJwH, records 35CcgO69cibY0Zb3EXDj8) ran two two-stage deploys: B (`v9.0.0-beta.1`), then C (`v9.0.1-beta.1`). The newest stable tag was A (`v9.0.0`), behind C; none was behind B. Deploy 1 pinned no stable image. Deploy 2 wrote `stableImage` A (version 9.0.0, at A's commit) in the same rename as `image` C and `previousImage` B. 0.8 s after the B apiserver stopped and let its advisory lock go, the manager in `orbit-apiserver-next` drained both idle runners. The account with Beta updates on came back on C, reporting 9.0.1-beta.1. The account with Beta updates off came back on A, from `runner.stableImage`, reporting 9.0.0: its beta, 9.0.0-beta.1, is older than 9.0.0, so B1 did not keep it. It was offered no Update Now, and its status names the held beta 9.0.1-beta.1. The k3s journal held 4 webhook rejections, all of them the manager's dry-run probes, and the guard logged the same 4 and refused nothing else. Tests: 16 pg specs, the seven cases of `managed-runner-stable-image.pg.spec.ts` among them, and 43 managed-runner unit specs; `test/upgrade-two-stage.test.mjs` passed 20/20, its hosted-runner cases under both gawk and mawk. |
 | Resolved — prune | The registry's hourly prune reads the three image digests from the live hosted-runner profile on production through a restricted SSH command. The profile is the source of truth, so a pin stays pullable independently of tag age, pull history or which node pulled it. If the profile cannot be read, prune skips `orbit-cloud-runner` and proceeds with other repositories. See [Hosted runner pins](self-hosting.md#hosted-runner-pins) for the reader setup. |
 | Resolved — publication | `10.66.0.3:30500/orbit-cloud-runner:0.2.1` was published from origin’s `v0.2.1` commit `c6491dcfcb802a51bb1765fa205f3c6e26cb4144`. A registry read verified both the release version and source revision. The earlier image from a stale build-host tag remains reachable by digest. No production deployment was run. Under B1, a held runner on a newer beta does not downgrade when the stable pin changes. |
+
+## Implementation record: a team's machines, one a seat
+
+Design: docs/team-design.md §6.1 and §6.2. Task 35IN5Rc5AkRo0goN0qoK9. A person's own account is unchanged: one mapping,
+made by the first of two requests at once, and theirs.
+
+| Area | As implemented |
+| --- | --- |
+| Mapping | Migration `2432_team_cloud_machines`. `managed_runner.seat` counts an account's machines from 1 and `managed_runner.assigned_to_id` names the member a team's is assigned to. `(owner_id, seat)` and `(owner_id, assigned_to_id)` are unique in place of `owner_id`. The key to `account_member` sets only `assigned_to_id` null, so a machine outlives its member. |
+| Whose | No code looks for "the account's machine". It looks for one person's in the account (`theirMachine`, `managed-runners/team-machines.ts`): in a team the one assigned to them, in their own account the only one. The status, `ensure`, `retry`, `wake`, `sleep` and `update-now` are about that one, so in a team they take a MEMBER and no ADMIN. |
+| Making one | `ensure` makes a member's with the team's row locked (`takeSeat`), so two members who ask at once do not both get the last seat. The status refuses first, with `canEnsure` false and the reason: `MANAGED_RUNNER_SEATS_TAKEN`, or `MANAGED_RUNNER_NOT_ELIGIBLE` for a viewer. A sign-in to Orbit makes the person's own only. The runner is called `Cloud Machine <seat>` until somebody names it. |
+| Changing hands | `PUT /runners/:id/assignee` (ADMIN) for a member who has none, or nobody. Leaving, being removed, closing the account and becoming a viewer give it back (`giveBackMachine`). Each asks the runner to clear its browser. The manager is told nothing: the state, the volume and `revision` stay as they are. |
+| READY | A machine is READY once a session of its member's can run on it: on a login of theirs there, or on one of the team's keys (`reportSince`, `managed-runner-manager.ts`). Another member's login does not make it READY, and one that is nobody's is READY on a key alone. |
+| Update Now | The turns it would interrupt are listed, another member's private one as no more than that. |
+| Size and channel | The deployment's size, and stable releases only: Beta updates and the administrator's size are settings of a `user` row, which a team has none of. |
+| Tests | `team-machines.pg.spec.ts` (the routes, through the whole server) and `team-machines-migration.pg.spec.ts`. The machines are played by the test with their Pods' credentials: no lab deployment has run a team's. |

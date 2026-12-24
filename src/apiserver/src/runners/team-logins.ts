@@ -11,8 +11,8 @@ import { DEFAULT_ACCOUNT } from '../providers/account';
  * Who changes a login on a team's runner (docs/team-design.md §6.2). Which one a session runs on is
  * providers/runner-logins.ts.
  *
- * A member signs in for themselves, to an account of their own on the runner. What they signed in is theirs to rename,
- * pause and sign out, whatever their role is by then, and nobody else's, an admin included. It goes when they leave the
+ * A member signs in for themselves, to an account of their own on the runner. What they signed in is theirs to rename and
+ * pause, and to sign out whatever their role is by then, and nobody else's, an admin included. It goes when they leave the
  * team: from then on it is nobody's, and its runner is told to sign it out (`nextOwedSignOut`). A login no member signed
  * in, made in a terminal on the machine, is an admin's to take away.
  *

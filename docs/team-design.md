@@ -245,7 +245,8 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   person can take the runner back at any time, and it leaves the team when they do. An added
   personal runner takes only the work its own person requested (owner's decision, §10 Q12), and a second switch on
   the same card opens it to the rest of the team. Lending a laptop to your own team work is the common case and should not hand it to
-  everyone. The card and the runner's page are board 8 of `docs/mocks/team-accounts/`. In detail (`runners/added-runner.ts`
+  everyone. That switch also says that the others' work never runs on the person's own engine sign-ins (§6.2). The card and
+  the runner's page are board 8 of `docs/mocks/team-accounts/`. In detail (`runners/added-runner.ts`
   is the one place every door that sends work to a machine asks):
   - **What it takes.** Not added: none of the team's work. Added: a session its person asked for, while they also answer
     for it and no message of somebody else's waits in it. Opened: any member's. Work that nobody asked for, such as the
@@ -275,7 +276,30 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   runner, owned by the team account and assigned to one member. That member's sessions start there by default, an
   ADMIN can reassign it, and when the member leaves, the machine and its disk stay with the team and the member's
   own logins on it are signed out (§6.2). A member's personal Cloud Machine is a separate machine in their personal
-  account and is not changed by joining a team.
+  account and is not changed by joining a team. In detail (`managed-runners/team-machines.ts`):
+  - **How many.** As many as the team has seats (§8.1): `Account.seats` or, while nobody has set it, the members who take
+    one. A member asks for theirs (`POST /managed-runner/ensure`), as a person does in their own account. None is made
+    because somebody joined, and a viewer has none. One whose member left still counts, so once every seat has its machine
+    the next member is refused (409 `MANAGED_RUNNER_SEATS_TAKEN`) and told that an ADMIN can assign one to them. Taking
+    seats away removes no machine.
+  - **Whose it is.** One member's or nobody's, and a member has at most one in a team. An ADMIN changes it at
+    `PUT /runners/:id/assignee` with `{ userId }`, null for nobody, which the audit log records (§8). The runner list says
+    whose each is, the reader's own first. `GET /managed-runner` and its writes (wake, sleep, retry, Update Now) are about
+    the caller's own machine, whatever their role is.
+  - **"By default"** means that of the machines an agent has, the requester's own comes first and the rest keep the agent's
+    order, once several machines per agent are switched on (Gate G3, as above), and that a new agent, a Drive chat or a
+    GitHub clone of theirs is made on it. Nothing adds a new machine to the agents the team already has. It is a team
+    runner like any other, so another member's session may run there, on the team's keys or on a login of their own.
+  - **When it changes hands**, the new member's next sessions start on it. What runs there or was asked for stays, and so
+    does the disk. The former member's logins stay as well while they are in the team, for their own sessions only.
+  - **Its browser is its member's alone**, an ADMIN's no more than anybody's, because it keeps that person signed in to web
+    sites. Only the sessions they asked for are offered it, only they open it and answer the cards about it, and only their
+    own engine sign-ins are finished in it. It is cleared when the machine changes hands. The runner does that at its next
+    check-in, which is asked for at once, so the old sign-ins are there for about a second longer.
+  - **When its member leaves**, is removed, closes their account or becomes a viewer, it is nobody's until an ADMIN assigns
+    it to somebody.
+  - A session there that waits for its requester to sign in (§6.2) keeps the machine awake, as one held back for any other
+    reason does. A team's machines take stable releases only: Beta updates are a person's own setting.
 - A team runner is shared capacity, so the queue takes turns between requesters when it is full. One member's batch
   of forty tasks must not hold every slot until it ends. The next free slot goes to whoever has the fewest turns running
   there, and between two with as many, to whoever was served longest ago; each member's own work keeps its order. A
@@ -300,7 +324,27 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   above. Only the member, or their leaving the team, signs the login out; an ADMIN can see that it exists and whose
   it is, and nothing more. The runner already keeps several accounts per engine in slots and dispatch already
   chooses among them, so this is one more rule for that choice. A session whose requester has no login for its
-  engine on that runner waits with that reason, and never borrows another member's.
+  engine on that runner waits with that reason, and never borrows another member's. In detail
+  (`providers/runner-logins.ts` says whose login a session runs on, `runners/team-logins.ts` who changes one):
+  - **The record** is a row of `runner_login`: the runner, the engine, the account's slot and the member. A member signs in
+    on the runner's page and gets an account of their own there, never Default, which is the machine account's own folder. A
+    login with no such row, one made in a terminal on the machine for instance, is nobody's and runs nothing. Grok's CLI
+    keeps one login on a machine, so on each runner one member at a time has it.
+  - **The rule** is asked wherever an account is chosen: where a session starts, before it is claimed, when its run is built
+    and for each later turn. A session with no login of its requester's stays queued and says so, and starts once they sign
+    in or it is given one of the team's keys. The requester is whoever asked for the session: another member's message in
+    it, or putting somebody else in charge of it (§5), does not change whose login it runs on. Work that nobody asked for
+    runs on the team's keys only.
+  - **On a member's own runner open to the team** (§6.1) every login is that person's, what OpenCode and Pi are set up with
+    there included. The other members' sessions run there on the team's keys, and sign in to nothing.
+  - **Who changes one.** Its member renames and pauses it, and signs it out even once they only view the team. An ADMIN
+    reads that it is there and whose it is (`memberLogins` on the runner), not which account it is or what is left of its
+    quota, and takes away only one that is nobody's.
+  - **When its member leaves**, is removed or closes their account, it is nobody's in that same transaction, so nothing
+    starts on it any more, and its runner is told to stop what still runs on it and sign it out, until it has. A runner that
+    is off does so once it is back, and one from before `account-sign-out/v1` once it has updated. That deletes the
+    credential from the machine and does not revoke it at the vendor. What the leaver had asked for goes on only with one of
+    the team's keys.
 - The same limit as §7.3 applies: the login's files sit on a machine account other members' agents also run under.
   Dispatch will not use them for anyone else, but that is Orbit's rule, not a wall on the disk. This is one more
   reason each seat's Cloud Machine is assigned to one member.
@@ -461,9 +505,9 @@ Standalone badge counts use Mine in a team. A personal account keeps its ordinar
   runner does with its own token and nobody asked for (removing itself with `orbit unregister`, a call from no session)
   carries the member who registered it, or whose own runner it is, and says that the runner did it. A runner registered
   before the log is its team's first owner's to answer for. Signing an engine's account in or out on a runner is a change
-  to the runner, because it changes whose login the team's work there runs on, and only an ADMIN may make it. So are
-  removing, renaming or pausing one, choosing the default and installing an engine. The upkeep a runner does by itself
-  (its own updates and its engines', its checks) is not.
+  to the runner, and so is removing, renaming or pausing one, though a member makes these for their own login without an
+  ADMIN (§6.2). So are installing an engine and assigning a Cloud Machine (§6.1), which take one. The upkeep a runner does
+  by itself (its own updates and its engines', its checks, signing out somebody who left) is not.
   An entry never holds a secret's value, and says "a task" or "a project" for work the whole team cannot read.
 
 ### 8.1 Plans, seats and pooled allowances
