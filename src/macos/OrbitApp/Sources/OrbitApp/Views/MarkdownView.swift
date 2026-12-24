@@ -534,7 +534,7 @@ private struct MarkdownBlockView: View {
             CodeBlockView(language: language, code: code)
 
         case .table(let table):
-            MarkdownTableView(table: table)
+            MarkdownTableView(table: table, ink: ink)
 
         case .image(let source, let alt):
             MarkdownImageView(source: source, alt: alt)
@@ -587,6 +587,7 @@ private struct MarkdownBlockView: View {
 /// *and* its sibling paragraphs by forcing the whole transcript row past the screen edge.
 private struct MarkdownTableView: View {
     let table: MarkdownTable
+    let ink: ProseInk
     #if os(iOS)
     private let border = Color.secondary.opacity(0.3)
     private let headerFill = Color.primary.opacity(0.06)
@@ -637,6 +638,9 @@ private struct MarkdownTableView: View {
                 switch blocks[i] {
                 case .image(let source, let alt):
                     MarkdownImageView(source: source, alt: alt, cap: MarkdownImageView.cellCap)
+                case .paragraph(let text) where !header && tableCellLinksFile(text):
+                    SelectableText(segments: [ProseSegment(text: text, role: .tableCell, markdown: true)],
+                                   ink: ink, fillWidth: false)
                 case .paragraph(let text):
                     let rendered = inlineMarkdownRendered(text, style: .tableCell)
                     rendered.text.proseChipped(active: rendered.hasChips)
@@ -1609,7 +1613,7 @@ private struct InlineMarkdownCacheKey: Hashable {
         }
     }
     #endif
-    // A file reference in a block that cannot host a SwiftUI file card (a table cell or heading) is
+    // A file reference in a block that cannot host a SwiftUI file card (a heading, a table's header) is
     // still drawn as muted prose instead of a tinted link whose click could only do nothing. The
     // iOS selectable renderer adds the matching paperclip glyph. The same goes for a reference this
     // app has no screen for (`ReferenceLink.isInert`) and a link that may not leave the app
