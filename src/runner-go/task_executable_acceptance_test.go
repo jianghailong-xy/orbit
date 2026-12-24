@@ -12,7 +12,7 @@ import (
 )
 
 func TestTaskAcceptanceCommandProducesRawOutputAndExitCodeWithoutAModel(t *testing.T) {
-	output, exitCode := runShellTurn(
+	output, exitCode, _ := runShellTurn(
 		context.Background(),
 		t.TempDir(),
 		"printf 'raw output'; exit 7",
@@ -20,7 +20,7 @@ func TestTaskAcceptanceCommandProducesRawOutputAndExitCodeWithoutAModel(t *testi
 		"acceptance-turn",
 		nil,
 		shellTurnTimeout,
-		"",
+		"", true,
 	)
 	if output != "raw output" || exitCode != 7 {
 		t.Fatalf("shell result = (%q, %d), want raw output and exit 7", output, exitCode)
@@ -32,7 +32,7 @@ func TestTaskAcceptanceCommandEnvironmentContract(t *testing.T) {
 	t.Setenv("N1_RUNNER_VALUE", "runner")
 	t.Setenv("N1_OVERRIDE", "runner")
 	t.Setenv("ORBIT_TASK_ID", "stale-task-context")
-	output, exitCode := runShellTurn(
+	output, exitCode, _ := runShellTurn(
 		context.Background(),
 		execDir,
 		`printf '%s\n%s\n%s\n%s\n%s\n%s' "$PWD" "$N1_RUNNER_VALUE" "$N1_AGENT_VALUE" "$N1_OVERRIDE" "${ORBIT_TASK_ID-unset}" "${ORBIT_RUNNER_CHILD-unset}"`,
@@ -45,7 +45,7 @@ func TestTaskAcceptanceCommandEnvironmentContract(t *testing.T) {
 			"ORBIT_RUNNER_CHILD": "",
 		},
 		shellTurnTimeout,
-		"",
+		"", true,
 	)
 	want := strings.Join([]string{execDir, "runner", "agent", "agent", "unset", "1"}, "\n")
 	if exitCode != 0 || output != want {

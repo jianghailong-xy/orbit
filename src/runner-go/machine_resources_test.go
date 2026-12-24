@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestCPUCounterIsADifferenceBetweenReadings(t *testing.T) {
 	var c cpuCounter
@@ -35,5 +39,16 @@ func TestMachineResourcesDiskFallsBackToTheReposRoot(t *testing.T) {
 	r := machineResources(nil, t.TempDir())
 	if _, _, ok := diskUsage(t.TempDir()); ok && (r.DiskFreeBytes == nil || r.DiskTotalBytes == nil) {
 		t.Fatal("no agent directories: the repos root's filesystem should answer")
+	}
+}
+
+func TestMachineResourcesOmitsUnavailableIOPressureInJSON(t *testing.T) {
+	b, err := json.Marshal(MachineResources{CPUCores: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Contains(s, "ioPressureSomeAvg60") || strings.Contains(s, "ioPressureFullAvg60") {
+		t.Fatalf("unavailable I/O pressure should be omitted, got %s", s)
 	}
 }

@@ -100,7 +100,7 @@
 # It takes the roster's own indices `index, index+count, …` and runs nothing else, so CI can put the
 # same work on several runners at once (`.github/workflows/ci.yml` says why it does, and what it
 # measures). The selection is the roster's ORDER and not a list — every index belongs to exactly one
-# shard of a given count, so three shards cover the tree by construction and a spec added tomorrow
+# shard of a given count, so the shards cover the tree by construction and a spec added tomorrow
 # needs no edit here. The two ways a shard could quietly be a subset are fatal instead: an index
 # outside `1..count` is refused, and a shard whose share comes out empty stops the run rather than
 # printing the zeroes of a clean one.

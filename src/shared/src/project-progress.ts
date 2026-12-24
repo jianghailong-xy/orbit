@@ -1044,6 +1044,7 @@ export type OpenItemKind =
   | 'INTEGRATION_CHECK_FAILED'
   | 'INTEGRATION_ERROR'
   | 'TASK_FAILED'
+  | 'CHECK_UNAVAILABLE'
   | 'PROMOTION_APPROVAL'
   | 'COORDINATOR_QUESTION'
   | 'FUSE_PAUSED'
@@ -1079,6 +1080,7 @@ export const COORDINATOR_LEAD_KINDS = [
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'DELIVERY_REVIEW',
   'LANDING_UNOBSERVED',
 ] as const;
@@ -1118,6 +1120,8 @@ export type OpenItemDeliveryState =
  * the card draws what it is given.
  */
 export type OpenItemAction =
+  | 'RERUN_CHECK'
+  | 'EDIT_CHECK'
   | 'REVIEW'
   | 'OPEN_COORDINATOR'
   | 'OPEN_TASK_SESSION'

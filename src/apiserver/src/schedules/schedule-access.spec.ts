@@ -66,6 +66,7 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
     'mcp__orbit__task_get',
     'mcp__orbit__task_list',
     'mcp__orbit__session_get',
+    'mcp__orbit__session_list',
     'mcp__orbit__session_search',
     'mcp__orbit__session_turns',
     'mcp__orbit__project_get',
@@ -105,6 +106,42 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
   }
   // A rule for a file edit is not carried: Edit is denied anyway, and no rule but a shell command's is the run's.
   assert.ok(!allowed.includes('Edit'));
+});
+
+test('a CHECK_ONLY run on Claude Code can list the owner\'s sessions by status, and gained no write with it', () => {
+  // The daily harness-failure check lists FAILED sessions (session_list status FAILED, newest turn first, each row
+  // carrying lastTurnAt and completedAt for the window). session_list was denied by name though it only reads.
+  const allowed = scheduleRunAllowedTools(WORKSPACE_ALLOWED, 'CHECK_ONLY', 'claude', []);
+  const denied = scheduleRunDisallowedTools([], 'CHECK_ONLY', 'claude');
+  assert.ok(allowed.includes('mcp__orbit__session_list'), 'session_list is offered');
+  assert.ok(!denied.includes('mcp__orbit__session_list'), 'session_list is not denied');
+  assert.ok(!CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS.includes('mcp__orbit__session_list'));
+  // The operation catalogue says it writes nothing and Plan runs it unasked, as it says of session_search.
+  const doc = readFileSync(join(__dirname, '..', '..', '..', '..', 'docs', 'operation-catalog.md'), 'utf8');
+  for (const tool of ['session_list', 'session_search']) {
+    const row = doc.split('\n').find((line) => line.startsWith(`| \`${tool}\` |`));
+    const cells = row?.split('|').map((cell) => cell.trim()) ?? [];
+    assert.equal(cells[4], 'no', `${tool} writes nothing`);
+    assert.equal(cells[8], 'runs', `${tool} runs in Plan`);
+  }
+  // Every other Orbit tool the list allows is the one the list allowed before: no write came with it.
+  assert.deepEqual(
+    allowed.filter((t) => t.startsWith('mcp__orbit__')),
+    [
+      'mcp__orbit__schedule_run_report', 'mcp__orbit__schedule_get', 'mcp__orbit__schedule_list',
+      'mcp__orbit__condition_get', 'mcp__orbit__schedule_update', 'mcp__orbit__schedule_end', 'mcp__orbit__notify',
+      'mcp__orbit__model_tier_list', 'mcp__orbit__model_tier_add', 'mcp__orbit__task_get', 'mcp__orbit__task_list',
+      'mcp__orbit__session_get', 'mcp__orbit__session_list', 'mcp__orbit__session_search', 'mcp__orbit__session_turns',
+      'mcp__orbit__project_get', 'mcp__orbit__wiki_search', 'mcp__orbit__wiki_get', 'mcp__orbit__wiki_read',
+      'mcp__orbit__file_fetch', 'mcp__orbit__file_list', 'mcp__orbit__browser_status', 'mcp__orbit__guide',
+    ],
+  );
+  for (const tool of ['session_send', 'session_create', 'session_end', 'session_merge', 'session_move', 'session_delete',
+    'session_complete', 'session_interrupt', 'session_reply', 'session_await', 'task_update', 'task_create', 'bg_run']) {
+    assert.ok(!allowed.includes(`mcp__orbit__${tool}`), `${tool} is not allowed`);
+    assert.ok(denied.includes(`mcp__orbit__${tool}`), `${tool} is still denied`);
+  }
+  for (const rule of ['Edit', 'Write', 'NotebookEdit', 'Bash(*/orbit *)']) assert.ok(denied.includes(rule), rule);
 });
 
 test('a scheduled check never exports stored grants as engine patterns, including old prefixes', () => {

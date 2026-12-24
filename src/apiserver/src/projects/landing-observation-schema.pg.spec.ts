@@ -800,6 +800,12 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
           .replace(/ALTER TABLE "project_integration_job_event"[\s\S]*?;\n/m, ''));
         await sql.query(readFileSync(path.join(MIGRATIONS, '2255_retire_v1_landing_checks', 'migration.sql'), 'utf8'));
         await sql.query(readFileSync(path.join(MIGRATIONS, '2272_integration_job_not_before', 'migration.sql'), 'utf8'));
+        // 2322 restates the open item's kind CHECK (over 1110's). Its other sections alter `task_acceptance_round` and
+        // `session`, so only its `project_open_item` statement is replayed, as it ships.
+        const migration2322 = readFileSync(path.join(MIGRATIONS, '2322_acceptance_end_reason', 'migration.sql'), 'utf8');
+        const itemStatement = /^ALTER TABLE "project_open_item"[\s\S]*?;$/m.exec(migration2322);
+        assert.ok(itemStatement, 'migration 2322 no longer alters project_open_item');
+        await sql.query(itemStatement[0]);
         // 2355 gives the job `claimed_work_dir`. Its other sections alter `project_landing_candidate`, a table newer
         // than 0453, so only its `project_integration_job` statement is replayed, as it ships.
         const migration2355 = readFileSync(path.join(MIGRATIONS, '2355_landing_candidate_queued_to_land', 'migration.sql'), 'utf8');

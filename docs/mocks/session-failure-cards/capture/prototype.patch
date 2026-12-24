@@ -1,0 +1,60 @@
+diff --git a/src/web/src/components/RunNeverStartedCard.tsx b/src/web/src/components/RunNeverStartedCard.tsx
+index aa5ce3f73c..a48c0a4f7f 100644
+--- a/src/web/src/components/RunNeverStartedCard.tsx
++++ b/src/web/src/components/RunNeverStartedCard.tsx
+@@ -1,3 +1,4 @@
++import { FailureCard as BoardFailureCard } from "../../../../docs/mocks/session-failure-cards/capture/Prototype";
+ import { WarningFilled } from '@ant-design/icons';
+ import {
+   dispatchRefusalNextStep,
+@@ -539,12 +540,15 @@ function CardButton({
+  * the filled one — the press this cause actually wants — and the rest are the ways out beside it.
+  */
+ export function RunNeverStartedCard({
++  preview,
+   never,
+   actions,
+ }: {
++  preview?: string[];
+   never: NeverStartedFacts;
+   actions: NeverStartedActions;
+ }) {
++  if (preview) return <BoardFailureCard state={preview} never />;
+   const handlers: Record<NeverStartedActionId, (() => void) | undefined> = {
+     'start-again': actions.startAgain,
+     'send-again': actions.sendAgain,
+diff --git a/src/web/src/components/Transcript.tsx b/src/web/src/components/Transcript.tsx
+index dc5ef85748..0bbcc27cba 100644
+--- a/src/web/src/components/Transcript.tsx
++++ b/src/web/src/components/Transcript.tsx
+@@ -1,3 +1,4 @@
++import { FailureCard as BoardFailureCard } from "../../../../docs/mocks/session-failure-cards/capture/Prototype";
+ import {
+   ApartmentOutlined,
+   ApiOutlined,
+@@ -3748,7 +3749,8 @@ function formatCountdown(ms: number): string {
+  * need to plan around), while a provider error leads with the error itself, since "which one"
+  * is the only thing they can act on if it keeps happening.
+  */
+-function AutoRetryCard({
++export function AutoRetryCard({
++  preview,
+   afterUserMsg,
+   message,
+   seq,
+@@ -3757,6 +3759,7 @@ function AutoRetryCard({
+   ts,
+   variant,
+ }: {
++  preview?: string[];
+   afterUserMsg?: boolean;
+   message: string;
+   seq?: number;
+@@ -3831,6 +3834,7 @@ function AutoRetryCard({
+   // The next model is the same engine's, behind the same network: no model fixes the runner's connection.
+   const onNextModel = !quota && !dropped && !unreachable ? (help?.retryOnNextModel ?? null) : null;
+ 
++  if (preview) return <BoardFailureCard state={preview} provider />;
+   return (
+     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
+       <div className="chat-quota-head">
