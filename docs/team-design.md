@@ -359,8 +359,8 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   - **Whether a member is signed in** is asked of their own folder (`loginEnv` in the runner). With a key in the runner's
     environment, Claude Code, Codex and Kimi Code answer yes for a folder nobody signed in.
   - A team's own runner from before `no-machine-login/v1` may still use a login made in the machine's terminal in some of these
-    ways until it has updated. One a member made from Orbit it does not use, unless it is Grok's and the runner itself was
-    started with a `GROK_HOME`.
+    ways until it has updated. One a member made from Orbit it does not use. Nobody signs in to Grok there until then: started
+    with a `GROK_HOME` of its own, such a runner would run a session on a key on that login.
   - **Who changes one.** Its member renames and pauses it, and signs it out even once they only view the team. An ADMIN
     reads that it is there and whose it is (`memberLogins` on the runner), not which account it is or what is left of its
     quota, and takes away only one that is nobody's.

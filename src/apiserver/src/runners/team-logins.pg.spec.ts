@@ -42,6 +42,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { readLinkReconcilePending } from '../runner-api/link-heartbeat';
 import '../test-support/daemon-routes-over-http';
 import { teamKey } from '../test-support/runner-logins';
+import { NO_MACHINE_LOGIN_V1 } from './added-runners.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -50,7 +51,7 @@ const OLDER = [
   'create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1',
   ...['claude', 'codex'].flatMap((engine) => [`${engine}-account-login/v1`, `${engine}-account-remove/v1`, `${engine}-default-sign-out/v1`]),
 ];
-const DECLARES = [...OLDER, 'account-sign-out/v1'];
+const DECLARES = [...OLDER, 'account-sign-out/v1', NO_MACHINE_LOGIN_V1];
 const LINK = 'https://claude.ai/oauth/authorize?code=true';
 
 const NOT_THEIRS = 'Only the member who signed in can change this login. It is signed out when they leave the team.';
@@ -391,6 +392,11 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
   });
 
   await t.test('(5) Grok, which keeps one login on a machine, is one member’s at a time', async () => {
+    machines.get(lab)!.declares = OLDER;
+    await beat(lab);
+    await refused(start(alice, lab, { engine: 'grok' }), 400, 'Update this runner to sign in to Grok Build');
+    machines.get(lab)!.declares = DECLARES;
+    await beat(lab);
     assert.equal(await member(alice, lab, 'grok'), 'default');
     assert.deepEqual((await rows(lab)).filter(([engine]) => engine === 'grok'), [['grok', 'default', alice.userId]]);
     await refused(start(blair, lab, { engine: 'grok' }), 409, 'Grok Build keeps one login on a machine, and somebody is already signed in to it on this runner.', 'LOGIN_TAKEN');

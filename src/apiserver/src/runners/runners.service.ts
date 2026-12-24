@@ -73,6 +73,7 @@ import { accountPauseUntil } from '../common/account-pause';
 import { refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
 import { deleteRunnerWithWorkspaces } from './runner-deletion';
 import { SHARED_RUNNER, sharedRunnerNotice } from './added-runner';
+import { NO_MACHINE_LOGIN_V1 } from './added-runners.service';
 import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { assignMachine } from '../managed-runners/team-machines';
@@ -767,10 +768,12 @@ export class RunnersService {
     if (runner.status === 'OFFLINE') {
       throw new BadRequestException('Runner is offline — it can only sign in while connected');
     }
-    if (engine === 'grok' && (!runner.capabilitiesReportedAt || !runner.capabilities.includes('provider:grok'))) {
+    const team = isTeams(runner);
+    // Grok keeps one login on a machine. A team's runner from before no-machine-login/v1 may start another member's session on it.
+    if (engine === 'grok' && (!runner.capabilitiesReportedAt || !runner.capabilities.includes('provider:grok')
+      || (team && !runner.capabilities.includes(NO_MACHINE_LOGIN_V1)))) {
       throw new BadRequestException('Update this runner to sign in to Grok Build');
     }
-    const team = isTeams(runner);
     const to = team
       ? await teamSignIn(this.prisma, runner, actorId, engine, { account: dto.account, accountName })
       : { account: dto.account, accountName };
