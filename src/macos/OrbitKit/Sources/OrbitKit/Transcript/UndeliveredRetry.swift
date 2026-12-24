@@ -39,7 +39,7 @@ public enum UndeliveredRetry {
         var failures: [String] = []
         for item in state.items[(at + 1)...] {
             switch item {
-            case .error(_, let message), .authError(_, let message): failures.append(message)
+            case .error(_, let message, _), .authError(_, let message, _): failures.append(message)
             case .autoRetry(let notice): failures += Array(repeating: notice.message, count: notice.times ?? 1)
             default: break
             }

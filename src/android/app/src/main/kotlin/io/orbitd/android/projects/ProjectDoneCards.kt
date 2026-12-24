@@ -135,7 +135,7 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
             }
         }
         MovedOutLines(doc.objects("criteriaMovedOut"), "$tag-moved-out", actions?.openProject)
-        if (asked != null) ProjectDoneGapList(shown, ProjectDone.gaps(shown, asked), tag)
+        if (asked != null) ProjectDoneGapList(shown, ProjectDone.gaps(shown, asked), tag, showNoMergeNotice = true)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("✓", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.success)
             Text(ProjectDone.orbitCheckedLine(counts, confirmedAt, openItems, running), Modifier.testTag("$tag-orbit-checked"),
@@ -208,7 +208,7 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
 /** What Orbit can't prove: each gap under the criterion it names, why Orbit cannot prove it, and what the coordinator checked
  * instead — three at a time, the rest one press away. */
 @Composable
-private fun ProjectDoneGapList(doc: JsonObject, gaps: List<JsonObject>, tag: String) {
+private fun ProjectDoneGapList(doc: JsonObject, gaps: List<JsonObject>, tag: String, showNoMergeNotice: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val success = LocalOrbitColors.current.success
@@ -235,6 +235,9 @@ private fun ProjectDoneGapList(doc: JsonObject, gaps: List<JsonObject>, tag: Str
     }
     if (!expanded && gaps.size > shown.size) Text(ProjectDone.showAll(gaps.size), Modifier.clickable(role = Role.Button) { expanded = true }.testTag("$tag-gaps-all"),
         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    if (showNoMergeNotice && gaps.any { it.obj("finding")?.text("reason") == "ON_PROJECT_BRANCH" || it.text("reason") == "ON_PROJECT_BRANCH" }) {
+        Text(ProjectDone.checkOnProjectBranchNoMerge, Modifier.testTag("$tag-no-merge"), style = MaterialTheme.typography.labelMedium, color = muted)
+    }
 }
 
 /** The record a press leaves — "This project is done", who recorded it and when, what was accepted, and the way back: Reopen project. */

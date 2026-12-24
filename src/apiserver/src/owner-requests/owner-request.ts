@@ -41,6 +41,8 @@ export const SETTINGS_CHANGE = 'SETTINGS_CHANGE';
  * of the OWNER_REQUEST_KINDS either.
  */
 export const PROJECT_REOPEN = PROJECT_REOPEN_KIND;
+/** A session asking to make one sandbox preview public (docs/cloud-services-design.md §3.2, migration 2381). */
+export const PUBLIC_PREVIEW = 'PUBLIC_PREVIEW';
 /**
  * A write a runner paused because git has no name or email for its repository (owner-requests/git-identity.ts, migration
  * 1911). Filed only by the server from the runner's result, answered by `POST /owner-requests/:id/git-identity`.
@@ -59,7 +61,8 @@ export type FiledOwnerRequestKind =
   | typeof SETTINGS_CHANGE
   | typeof PROJECT_REOPEN
   | typeof GIT_IDENTITY
-  | typeof LANDING_POLICY_CHANGE;
+  | typeof LANDING_POLICY_CHANGE
+  | typeof PUBLIC_PREVIEW;
 
 export const OWNER_REQUEST_STATES = ['PENDING', 'DONE', 'DECLINED', 'EXPIRED', 'WITHDRAWN'] as const;
 export type OwnerRequestState = (typeof OWNER_REQUEST_STATES)[number];
@@ -494,6 +497,7 @@ const ALERT_TITLES: Readonly<Record<FiledOwnerRequestKind, string>> = {
   PROJECT_REOPEN: 'Reopen project?',
   GIT_IDENTITY: 'Git name and email needed',
   LANDING_POLICY_CHANGE: 'Landing policy change',
+  PUBLIC_PREVIEW: 'Public preview approval',
 };
 
 /** Longest body a lock screen shows without cutting it. */

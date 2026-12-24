@@ -93,7 +93,8 @@ import { criterionKeyOf } from './project-acceptance';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { readDerivedProjectDone } from './project-done-derived';
 import { doneReadiness, readDoneState } from './project-done-request';
-import { projectsToRecordAsDone } from './project-looks-finished';
+import { projectsToRecordAsDone, readProjectFinish } from './project-looks-finished';
+import { readOwnerCards } from '../push/owner-cards';
 import { branchName } from './project-criterion-landing';
 import { INTEGRATION_JOB_CLAIM } from './project-integration-job';
 import { configureProjectIntegration } from './project-integration-line';
@@ -1344,3 +1345,387 @@ test('a settled-project fact refused during FAILED recovers on the reconcile tic
     await stack.tasks.reconcileTick();
     assert.equal((await turns()).length, 2);
   });
+
+// ═══ (7) sealed-policy LANDING_OWED vs non-landable gaps vs unsealed project-branch ═════════════
+
+test('(7a) sealed-policy project with uncovered staged work reads LANDING_OWED: no looks-finished, no RECORD_AS_DONE after window or right after reopen', {
+  skip, concurrency: 1, timeout: 300_000,
+}, async (t) => {
+  const stack = await connect();
+  t.after(() => stack.db.$disconnect().catch(() => undefined));
+  const prisma = stack.db as unknown as PrismaService;
+  const w = await world(stack, 'sealed-owed', ['the staged feature reaches main']);
+  const [FEATURE] = w.keys;
+
+  // Seal the project landing policy (confirmedAt !== null).
+  await stack.db.projectLandingPolicy.create({
+    data: {
+      projectId: w.projectId,
+      ownerId: w.ownerId,
+      authority: 'ASK_OWNER',
+      policyText: 'Run targeted checks on changed files before landing.',
+      hardGuardrails: [],
+      policyRevision: 1,
+      confirmedAt: new Date(),
+      confirmedByUserId: w.ownerId,
+    },
+  });
+
+  const task = await servingTask(stack, w, FEATURE!, 'staged-feature');
+  const sessionId = await workSession(stack, w, task.id, 'orbit/staged-feature');
+  await settleExecutable(stack, task.id);
+  // Freeze delivered identity with real commits (deliveredSha !== deliveredBaseSha).
+  await stack.db.task.update({
+    where: { id: task.id },
+    data: {
+      deliveredSha: sha('a'),
+      deliveredBaseSha: sha('b'),
+      deliveredBranch: 'orbit/staged-feature',
+      deliveredSessionId: sessionId,
+      deliveredAt: new Date(),
+    },
+  });
+  const codebase = await stack.db.projectCodebase.findFirstOrThrow({
+    where: { projectId: w.projectId, slot: 'primary' },
+    select: { id: true, canonicalRepoUrl: true, integrationRef: true, upstreamRef: true },
+  });
+  // STAGE_TASK landed onto per-task holding ref (no SessionMergeReceipt, no live candidate).
+  await stack.db.projectIntegrationJob.create({
+    data: {
+      id: randomUUID(),
+      projectId: w.projectId,
+      ownerId: w.ownerId,
+      codebaseId: codebase.id,
+      kind: 'STAGE_TASK',
+      taskId: task.id,
+      sessionId,
+      serialKey: `fixture:${codebase.canonicalRepoUrl}:STAGE_TASK:${task.id}`,
+      targetRef: `refs/heads/orbit/task/${task.id}`,
+      upstreamRef: codebase.upstreamRef,
+      sourceRef: 'refs/heads/orbit/staged-feature',
+      sourceSha: sha('a'),
+      testedSha: sha('a'),
+      testedTreeSha: sha('e'),
+      landedSha: sha('a'),
+      landedTreeSha: sha('e'),
+      state: 'LANDED',
+      idempotencyKey: `fixture:stage:${task.id}`,
+    },
+  });
+
+  const convergence = new CoordinatorConvergenceService(prisma);
+  const delivery = new CoordinatorDeliveryService(prisma, new CoordinatorWakeService(prisma), stack.sessions);
+  const producer = new ProjectTasksSettledProducer(
+    prisma,
+    new CoordinatorJudgmentService(prisma, new CoordinatorWakeService(prisma), stack.sessions),
+    convergence,
+    delivery,
+  );
+
+  // readProjectFinish returns LANDING_OWED, and ProjectTasksSettledProducer suppresses both
+  // looks-finished delivery and judgment opening.
+  assert.deepEqual(await readProjectFinish(prisma, w.projectId), { state: 'LANDING_OWED' });
+  assert.deepEqual(await producer.afterCommit([w.projectId]), [{ projectId: w.projectId, outcome: 'LANDING_OWED' }]);
+  assert.deepEqual(await settledWakes(stack, w), [], 'no PROJECT_TASKS_SETTLED wake is recorded');
+  assert.deepEqual(await judgmentSessions(stack, w), [], 'no one-shot judgment session opens');
+  assert.equal(await producer.queuedFactFor(w.projectId), null, 'queuedFactFor returns null for LANDING_OWED');
+  const looksFinishedTurns = await stack.db.conversationTurn.findMany({
+    where: { sessionId: w.coordinatorSessionId, content: { contains: 'looks finished' } },
+  });
+  assert.deepEqual(looksFinishedTurns, [], 'no looks-finished message is queued to the coordinator');
+
+  // Even if a prior DELIVERED PROJECT_TASKS_SETTLED wake existed and its turn was delivered past
+  // exceptionEscalationSeconds, projectsToRecordAsDone, Needs-you signals, owner push cards, and
+  // deliverOwedTo all suppress RECORD_AS_DONE while LANDING_OWED holds.
+  const staleTurnKey = `stale-looks-finished-${randomUUID()}`;
+  const pastWindow = new Date(Date.now() - 10_000_000);
+  await stack.db.conversationTurn.create({
+    data: {
+      sessionId: w.coordinatorSessionId,
+      seq: 2,
+      clientTurnId: staleTurnKey,
+      kind: 'message',
+      content: 'stale looks finished delivery',
+      status: 'ANSWERED',
+      deliveredAt: pastWindow,
+    },
+  });
+  await stack.db.projectCoordinatorWake.create({
+    data: {
+      id: randomUUID(),
+      projectId: w.projectId,
+      event: 'PROJECT_TASKS_SETTLED',
+      subjectType: 'PROJECT',
+      subjectId: w.projectId,
+      subjectVersion: 'stale-v',
+      idempotencyKey: `stale-settled:${w.projectId}`,
+      status: 'DELIVERED',
+      sessionId: w.coordinatorSessionId,
+      delivery: { clientTurnId: staleTurnKey },
+      updatedAt: pastWindow,
+    },
+  });
+  const farFuture = new Date(Date.now() + 86_400_000);
+  assert.equal((await projectsToRecordAsDone(prisma, w.ownerId, [w.projectId], farFuture)).size, 0,
+    'projectsToRecordAsDone must suppress LANDING_OWED past escalation window');
+  assert.equal((await signalsFor(stack, w)).some((s) => s.kind === 'RECORD_AS_DONE'), false,
+    'readOwnerDecisionSignals must emit no RECORD_AS_DONE for LANDING_OWED');
+  assert.equal(
+    (await readOwnerCards(stack.db as never, w.ownerId, farFuture))
+      .some((card) => card.projectId === w.projectId && card.kind === 'RECORD_AS_DONE'),
+    false,
+    'readOwnerCards must emit no RECORD_AS_DONE push card for LANDING_OWED',
+  );
+  await producer.deliverOwedTo(w.coordinatorSessionId);
+  assert.equal(
+    await stack.db.conversationTurn.count({
+      where: { sessionId: w.coordinatorSessionId, content: { contains: 'looks finished, but Orbit' } },
+    }),
+    0,
+    'deliverOwedTo must stay gated on LOOKS_FINISHED',
+  );
+
+  // Owner records the project DONE with accepted gaps and then immediately reopens it: LANDING_OWED
+  // still holds right after reopen — no looks-finished wake, no RECORD_AS_DONE signal or push card.
+  const standing = await stack.acceptance.standardSetConfirmation(w.ownerId, w.projectId);
+  await stack.acceptance.recordProjectDone(w.ownerId, w.projectId, {
+    requestId: null,
+    criteriaDigest: standing.currentVersion.digest,
+    acceptedGaps: [{ criterionKey: FEATURE!, whyNotProven: 'testing reopen suppression' }],
+  });
+  await stack.projects.update(w.ownerId, w.projectId, { status: ProjectStatus.OPEN } as never);
+
+  assert.deepEqual(await readProjectFinish(prisma, w.projectId), { state: 'LANDING_OWED' },
+    'immediately after owner reopen, uncovered staged work still reads LANDING_OWED');
+  assert.deepEqual(await producer.afterCommit([w.projectId]), [{ projectId: w.projectId, outcome: 'LANDING_OWED' }]);
+  assert.equal((await settledWakes(stack, w)).length, 1, 'no new PROJECT_TASKS_SETTLED wake after reopen');
+  assert.deepEqual(await judgmentSessions(stack, w), []);
+  assert.equal((await projectsToRecordAsDone(prisma, w.ownerId, [w.projectId], farFuture)).size, 0,
+    'no RECORD_AS_DONE immediately after owner reopen');
+  assert.equal((await signalsFor(stack, w)).some((s) => s.kind === 'RECORD_AS_DONE'), false,
+    'no RECORD_AS_DONE signal immediately after owner reopen');
+  assert.equal(
+    (await readOwnerCards(stack.db as never, w.ownerId, farFuture))
+      .some((card) => card.projectId === w.projectId && card.kind === 'RECORD_AS_DONE'),
+    false,
+    'no RECORD_AS_DONE push card immediately after owner reopen',
+  );
+
+  // Control 1: landingDeferred (a DONE code task whose work session is still moving) still reads
+  // LANDING_IN_FLIGHT, not LANDING_OWED.
+  await stack.db.session.update({
+    where: { id: sessionId },
+    data: { finishedAt: null, turnState: turnStateOfWord(RunStatus.RUNNING) },
+  });
+  await stack.db.task.update({
+    where: { id: task.id },
+    data: { deliveredAt: null, deliveredSha: null, deliveredBaseSha: null },
+  });
+  assert.deepEqual(await readProjectFinish(prisma, w.projectId), { state: 'LANDING_IN_FLIGHT' },
+    'landingDeferred must stay LANDING_IN_FLIGHT even under a sealed policy');
+
+  // Restore settled work and check Control 2: deliveryMode === 'AGENT_PUSH' does not trigger LANDING_OWED.
+  await stack.db.session.update({
+    where: { id: sessionId },
+    data: { finishedAt: new Date(), turnState: null },
+  });
+  await stack.db.task.update({
+    where: { id: task.id },
+    data: { deliveredAt: new Date(), deliveredSha: sha('a'), deliveredBaseSha: sha('b') },
+  });
+  await stack.db.projectCodebase.update({
+    where: { id: codebase.id },
+    data: { deliveryMode: 'AGENT_PUSH', integrationRef: codebase.upstreamRef },
+  });
+  assert.equal((await readProjectFinish(prisma, w.projectId)).state, 'LOOKS_FINISHED',
+    'AGENT_PUSH deliveryMode is exempt from LANDING_OWED');
+});
+
+test('(7b) sealed-policy project whose only gaps are NOTHING_TO_LAND, NO_BRANCH, NO_RECEIPT, or CODELESS still reads LOOKS_FINISHED and escalates as today', {
+  skip, concurrency: 1, timeout: 300_000,
+}, async (t) => {
+  const stack = await connect();
+  t.after(() => stack.db.$disconnect().catch(() => undefined));
+  const prisma = stack.db as unknown as PrismaService;
+  const w = await world(stack, 'sealed-non-landable', [
+    'walkthrough had nothing to land',
+    'notes edited without a branch',
+    'work merged outside orbit with no receipt',
+    'other-repo codeless task',
+  ]);
+  const [NOTHING, NO_BRANCH, NO_RECEIPT, CODELESS] = w.keys;
+
+  await stack.db.projectLandingPolicy.create({
+    data: {
+      projectId: w.projectId,
+      ownerId: w.ownerId,
+      authority: 'ASK_OWNER',
+      policyText: 'Run targeted checks before landing.',
+      hardGuardrails: [],
+      policyRevision: 1,
+      confirmedAt: new Date(),
+      confirmedByUserId: w.ownerId,
+    },
+  });
+
+  // File all four serving tasks first so the project settles only once, after all four are DONE.
+  const empty = await servingTask(stack, w, NOTHING!, 'nothing-to-land');
+  const noBranch = await servingTask(stack, w, NO_BRANCH!, 'no-branch');
+  const noReceipt = await servingTask(stack, w, NO_RECEIPT!, 'no-receipt');
+  const codelessTask = await servingTask(stack, w, CODELESS!, 'other-repo-codeless');
+
+  // 1. NOTHING_TO_LAND (10-01 shape: line moved past upstream, ALREADY_MERGED on project branch).
+  const emptySession = await workSession(stack, w, empty.id, 'orbit/nothing-to-land');
+  await settleExecutable(stack, empty.id);
+  await queuedJob(stack, w, 'LAND_TASK', empty.id, 'NOTHING_TO_LAND');
+  await stack.receipts.record(w.ownerId, emptySession, {
+    result: 'ALREADY_MERGED',
+    sourceSha: sha('7'),
+    targetBranch: await projectBranch(stack, w),
+    targetShaBefore: sha('7'),
+  }, 'RUNNER');
+
+  // 2. NO_BRANCH: ran without worktree, reported changed files.
+  await workSession(stack, w, noBranch.id, null, RunStatus.SUCCEEDED, ['notes.md']);
+  await settleExecutable(stack, noBranch.id);
+
+  // 3. NO_RECEIPT: ran a branch, no staging job and no merge receipt.
+  await workSession(stack, w, noReceipt.id, 'orbit/no-receipt');
+  await settleExecutable(stack, noReceipt.id);
+
+  // 4. CODELESS: ran in another repository with no branch and no changed files.
+  const otherWorkspaceId = randomUUID();
+  await stack.db.workspace.create({
+    data: {
+      id: otherWorkspaceId,
+      ownerId: w.ownerId,
+      runnerId: w.runnerId,
+      name: 'other-repo-workspace',
+      enabled: true,
+      repoUrl: 'https://git.invalid/orbit/other-repo.git',
+      workDir: '/srv/other-repo',
+    },
+  });
+  await reconcileMachineFromWorkspace(stack.db, otherWorkspaceId);
+  await stack.db.session.create({
+    data: {
+      id: randomUUID(),
+      ownerId: w.ownerId,
+      creatorId: w.ownerId,
+      taskId: codelessTask.id,
+      workspaceId: otherWorkspaceId,
+      assignedRunnerId: w.runnerId,
+      title: 'other repo work',
+      prompt: 'audit other repo',
+      provider: 'claude',
+      turnState: null,
+      dispatchOrigin: SessionDispatchOrigin.USER,
+      startsTaskWork: true,
+      startedAt: new Date(),
+      finishedAt: new Date(),
+    },
+  });
+  await settleExecutable(stack, codelessTask.id);
+
+  // Confirm all four exact landingReason classifications are present.
+  const derived = await readDerivedProjectDone(prisma, w.ownerId, w.projectId);
+  assert.deepEqual(
+    derived.criteria.map((c) => c.landingReason),
+    ['NOTHING_TO_LAND', 'NO_BRANCH', 'NO_RECEIPT', 'CODELESS'],
+  );
+
+  // Must classify as LOOKS_FINISHED (not LANDING_OWED) and deliver + escalate as today.
+  const finish = await readProjectFinish(prisma, w.projectId);
+  assert.equal(finish.state, 'LOOKS_FINISHED');
+
+  const convergence = new CoordinatorConvergenceService(prisma);
+  const delivery = new CoordinatorDeliveryService(prisma, new CoordinatorWakeService(prisma), stack.sessions);
+  const producer = new ProjectTasksSettledProducer(
+    prisma,
+    new CoordinatorJudgmentService(prisma, new CoordinatorWakeService(prisma), stack.sessions),
+    convergence,
+    delivery,
+  );
+  assert.deepEqual(await producer.afterCommit([w.projectId]), [{ projectId: w.projectId, outcome: 'DELIVERED' }]);
+  const [wake] = await settledWakes(stack, w);
+  assert.equal(wake?.status, 'DELIVERED');
+  const turnKey = (wake!.delivery as { clientTurnId: string }).clientTurnId;
+  await stack.db.conversationTurn.update({
+    where: { sessionId_clientTurnId: { sessionId: w.coordinatorSessionId, clientTurnId: turnKey } },
+    data: { deliveredAt: new Date(Date.now() - 7_201_000), status: 'ANSWERED' },
+  });
+  assert.equal((await signalsFor(stack, w)).some((s) => s.kind === 'RECORD_AS_DONE'), true,
+    'sealed project with only non-landable gaps still escalates RECORD_AS_DONE');
+  assert.equal(
+    (await readOwnerCards(stack.db as never, w.ownerId))
+      .some((card) => card.projectId === w.projectId && card.kind === 'RECORD_AS_DONE'),
+    true,
+    'sealed project with only non-landable gaps still produces RECORD_AS_DONE push card',
+  );
+});
+
+test('(7c) unsealed project-branch project with work on the project branch still behaves as today', {
+  skip, concurrency: 1, timeout: 300_000,
+}, async (t) => {
+  const stack = await connect();
+  t.after(() => stack.db.$disconnect().catch(() => undefined));
+  const prisma = stack.db as unknown as PrismaService;
+  const w = await world(stack, 'unsealed-branch', ['the branch work reaches main']);
+  const [BRANCHED] = w.keys;
+
+  // No ProjectLandingPolicy at all: task merged onto project/<id>, no promotion queued.
+  const task = await servingTask(stack, w, BRANCHED!, 'on-project-branch');
+  const sessionId = await workSession(stack, w, task.id, 'orbit/on-project-branch');
+  await settleExecutable(stack, task.id);
+  await stack.receipts.record(w.ownerId, sessionId, {
+    result: 'MERGED',
+    sourceSha: sha('4'),
+    targetBranch: await projectBranch(stack, w),
+    targetShaBefore: sha('5'),
+    targetShaAfter: sha('6'),
+  }, 'RUNNER');
+
+  assert.equal((await readProjectFinish(prisma, w.projectId)).state, 'LOOKS_FINISHED',
+    'unsealed project without a policy still reads LOOKS_FINISHED');
+
+  // Even with an unconfirmed (confirmedAt: null) ProjectLandingPolicy row, it is unsealed.
+  await stack.db.projectLandingPolicy.create({
+    data: {
+      projectId: w.projectId,
+      ownerId: w.ownerId,
+      authority: 'ASK_OWNER',
+      policyText: 'Draft policy not yet sealed.',
+      hardGuardrails: [],
+      policyRevision: 1,
+      confirmedAt: null,
+      confirmedByUserId: null,
+    },
+  });
+  assert.equal((await readProjectFinish(prisma, w.projectId)).state, 'LOOKS_FINISHED',
+    'unconfirmed (unsealed) landing policy still reads LOOKS_FINISHED');
+
+  const convergence = new CoordinatorConvergenceService(prisma);
+  const delivery = new CoordinatorDeliveryService(prisma, new CoordinatorWakeService(prisma), stack.sessions);
+  const producer = new ProjectTasksSettledProducer(
+    prisma,
+    new CoordinatorJudgmentService(prisma, new CoordinatorWakeService(prisma), stack.sessions),
+    convergence,
+    delivery,
+  );
+  // Ensure the receipt write above (which went through stack.receipts -> router) already delivered,
+  // or deliver via producer and verify looks-finished + RECORD_AS_DONE escalation.
+  const wakes = await settledWakes(stack, w);
+  let deliveredWake = wakes.find((row) => row.status === 'DELIVERED');
+  if (!deliveredWake) {
+    assert.deepEqual(await producer.afterCommit([w.projectId]), [{ projectId: w.projectId, outcome: 'DELIVERED' }]);
+    deliveredWake = (await settledWakes(stack, w)).find((row) => row.status === 'DELIVERED');
+  }
+  assert.ok(deliveredWake, 'unsealed project-branch project delivers looks-finished wake');
+  const turnKey = (deliveredWake.delivery as { clientTurnId: string }).clientTurnId;
+  await stack.db.conversationTurn.update({
+    where: { sessionId_clientTurnId: { sessionId: w.coordinatorSessionId, clientTurnId: turnKey } },
+    data: { deliveredAt: new Date(Date.now() - 7_201_000), status: 'ANSWERED' },
+  });
+  assert.equal((await signalsFor(stack, w)).some((s) => s.kind === 'RECORD_AS_DONE'), true,
+    'unsealed project-branch project escalates RECORD_AS_DONE after window');
+});

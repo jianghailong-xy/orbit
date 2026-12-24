@@ -30,6 +30,7 @@ const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } as const;
  *    and enrollment tokens, device registrations, Google and Apple identities,
  *    account secrets, its own model providers' keys, GitHub connections, Drive mount credentials,
  *    share links and guest seats;
+ *  - every sandbox preview route revoked;
  *  - its email, name, password, photo and preferences replaced or removed.
  * What it owns — workspaces, sessions, tasks, projects, files — is left, unreachable, for the purge
  * that erases it within ACCOUNT_PURGE_DAYS and finds it by `closed_at`. After the commit, an Apple
@@ -76,6 +77,10 @@ export class AccountClosure {
           claudeOauthTokenEnc: null,
           claudeOauthTokenSetAt: null,
         },
+      });
+      await tx.managedSandboxRoute.updateMany({
+        where: { sandbox: { accountId: userId }, revokedAt: null },
+        data: { revokedAt: closedAt, pendingPublicApproval: false },
       });
       await tx.refreshToken.deleteMany({ where: { userId } });
       await tx.personalAccessToken.deleteMany({ where: { ownerId: userId } });

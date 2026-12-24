@@ -1,0 +1,59 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "orbit-preview-edge-lockdown",
+    "namespace": "orbit-cloud-ingress",
+    "labels": {
+      "app.kubernetes.io/name": "orbit-preview-edge"
+    }
+  },
+  "spec": {
+    "podSelector": {},
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "ipBlock": {
+              "cidr": "__GATEWAY_HOST_CIDR__"
+            }
+          }
+        ],
+        "ports": [
+          {
+            "protocol": "TCP",
+            "port": 8080
+          }
+        ]
+      }
+    ],
+    "egress": [
+      {
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "orbit-cloud-sandboxes"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "orbit.dev/sandbox-pod": "run"
+              }
+            }
+          }
+        ],
+        "ports": [
+          {
+            "protocol": "TCP",
+            "port": 7421
+          }
+        ]
+      }
+    ]
+  }
+}

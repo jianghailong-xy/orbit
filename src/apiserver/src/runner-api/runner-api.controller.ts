@@ -50,6 +50,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
 import { toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
+import { registerDingTalkReply } from '../dingtalk/dingtalk-outbox-register';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
@@ -677,6 +678,7 @@ import { clampManagedConcurrency, managedConcurrencyCeiling } from '../managed-r
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
+import { MANAGED_RUNNER_PREVIEW_GATE, previewClaimFields, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
 import {
   managedRunnerHeartbeat,
   sanitizeManagedWorkload,
@@ -1908,6 +1910,11 @@ export class RunnerApiController {
   @Optional()
   @Inject(SandboxControl)
   private readonly sandboxControl?: SandboxControl;
+
+  /** The preview switch, said on every reclaim as on a claim (previewClaimFields). Property-injected for the same reason. */
+  @Optional()
+  @Inject(MANAGED_RUNNER_PREVIEW_GATE)
+  private readonly previewGate?: ManagedRunnerPreviewGate;
 
   private readonly files: FilesService;
 
@@ -5404,6 +5411,8 @@ export class RunnerApiController {
         ...browserClaimFields(this.browserGate),
         // And the sandbox switch, on the same rule (managed-runner-sandbox-gate.ts).
         ...sandboxClaimFields(this.sandboxGate),
+        // And the preview switch, on the same rule (managed-runner-preview-gate.ts).
+        ...previewClaimFields(this.previewGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
         ...workflowClaimFields(workspace),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
@@ -7222,21 +7231,33 @@ export class RunnerApiController {
           if (!sparseCoordinatorContext) {
             // Rolling-upgrade and runtimes without a reliable compaction signal retain the old
             // behaviour. Repetition is expensive, but losing a coordinator's boundary is worse.
+            const policySealed = sessionContext.coordinatorForProject
+              ? (await tx.projectLandingPolicy?.findUnique({
+                  where: { projectId: sessionContext.coordinatorForProject.id },
+                  select: { confirmedAt: true },
+                }))?.confirmedAt != null
+              : false;
             content = appendCoordinatorDeliveryContext(
               content,
               sessionContext.prompt,
               sessionContext.titleBeforeProjectManagement,
               sessionContext.coordinatorForProject,
               modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
+              policySealed,
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
             const { id: projectId, owner } = sessionContext.coordinatorForProject;
             const modelRouting = modelRoutingEnabled(owner);
+            const policySealed = (await tx.projectLandingPolicy?.findUnique({
+              where: { projectId },
+              select: { confirmedAt: true },
+            }))?.confirmedAt != null;
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
               sessionContext.coordinatorContextEpoch,
               modelRouting,
+              policySealed,
             );
             if (sessionContext.coordinatorContextAckKey !== contextKey) {
               // A dedicated project-page coordinator's initial turn already IS the canonical
@@ -7248,9 +7269,9 @@ export class RunnerApiController {
                 !runtimeStarted
                 && t.clientTurnId === `initial-${sessionId}`
                 && sessionContext.titleBeforeProjectManagement == null
-                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting);
+                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting, policySealed);
               if (!openingAlreadyPresent) {
-                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting);
+                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting, policySealed);
               }
               if (t.coordinatorContextKey !== contextKey) {
                 await tx.conversationTurn.updateMany({
@@ -8364,6 +8385,13 @@ export class RunnerApiController {
       // acknowledgement. Recompute from current state under the Session lock: a late completion
       // from an old process, a pre-compaction turn, a re-bound project or an older instruction
       // body cannot acknowledge the context needed now.
+      const policySealed =
+        current.coordinatorForProject && current.inboxLeaseGeneration
+          ? (await tx.projectLandingPolicy?.findUnique({
+              where: { projectId: current.coordinatorForProject.id },
+              select: { confirmedAt: true },
+            }))?.confirmedAt != null
+          : false;
       const expectedCoordinatorContextKey =
         current.coordinatorForProject && current.inboxLeaseGeneration
           ? buildCoordinatorDeliveryContextKey(
@@ -8371,6 +8399,7 @@ export class RunnerApiController {
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
               modelRoutingEnabled(current.coordinatorForProject.owner),
+              policySealed,
             )
           : null;
       const acknowledgedCoordinatorContextKey =
@@ -9958,6 +9987,8 @@ export class RunnerApiController {
       // (§1.3 item 6). A worker on any replica sends it (feishu/feishu-outbox.ts).
       if ('taskOwnerId' in finalized && finalized.taskOwnerId) {
         await registerFeishuReply(this.prisma, this.logger, { sessionId, ownerId: finalized.taskOwnerId, turnId: dto.turnId });
+        // The same for a session of a DingTalk chat (docs/design/dingtalk-bot.md §6; dingtalk/dingtalk-outbox.ts sends it).
+        await registerDingTalkReply(this.prisma, this.logger, { sessionId, ownerId: finalized.taskOwnerId, turnId: dto.turnId });
       }
       // A turn of this conversation has ended, which is where anything a project still owes it is
       // handed over — including what was recorded while it was busy, and what the door that recorded

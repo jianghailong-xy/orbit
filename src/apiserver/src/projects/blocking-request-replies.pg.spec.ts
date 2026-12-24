@@ -92,6 +92,7 @@ import {
   verifyCoordinatorPgIdentity,
 } from './coordinator-pg-test-safety';
 import { CompletionEvidenceProducer } from './completion-evidence.producer';
+import { CompletionInputRouter } from './completion-input-router.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
 import { CoordinatorDeliveryService } from './coordinator-delivery.service';
 import { CoordinatorEvidenceQueueService } from './coordinator-evidence-queue.service';
@@ -236,6 +237,7 @@ test('a decided criteria proposal is answered back to the session that proposed 
       [CoordinatorConvergenceService, new CoordinatorConvergenceService(prisma)],
       [CoordinatorEvidenceQueueService, evidenceQueueOver(prisma, sessions)],
       [PushService, push],
+      [CompletionInputRouter, undefined],
     ])),
   };
 
@@ -665,6 +667,7 @@ test('the coordinator asks the owner, and the answer reaches the coordinator of 
       [CoordinatorConvergenceService, new CoordinatorConvergenceService(prisma)],
       [CoordinatorEvidenceQueueService, evidenceQueueOver(prisma, sessions)],
       [PushService, push],
+      [CompletionInputRouter, undefined],
     ])),
   };
   const owner = await accountOwner(stack);

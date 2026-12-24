@@ -1893,6 +1893,10 @@ type ClaimedSession struct {
 	// ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend); the tools that act on it
 	// come with the sandbox tasks. Absent means off: absent tools.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled is set while sandbox previews are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on); the tools that act on it
+	// come with the preview tasks. Absent means off: absent tools.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
 	// WorkflowsDisabled is set when the session's Agent may not start a workflow: its Workflows switch is off, or its
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
@@ -2179,6 +2183,8 @@ type ReclaimSession struct {
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
 	// SandboxEnabled, cf. ClaimedSession.SandboxEnabled, said on reclaim for the same reason.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled, cf. ClaimedSession.PreviewEnabled, said on reclaim for the same reason.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.

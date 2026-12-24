@@ -967,6 +967,52 @@ Checked on 2026-12-03, before any release carried the jobs:
   container now as `terminated`, now as waiting in `CrashLoopBackOff`; the rule reads both. The namespace was deleted
   afterwards.
 
+## Preview domain (`PREVIEW_DOMAIN`, 2026-12-23)
+
+Provisioned for Orbit Cloud preview URLs and hosted services (`docs/cloud-services-design.md`, O1 and C3):
+
+- **Domain:** `orbitd.app` (dedicated registrable domain, separate from `orbitd.io`)
+- **Cloudflare zone:** Active (Free plan, same account as `orbitd.io`)
+- **DNS record:** Proxied `A *.orbitd.app -> 46.250.234.74` (`orbit-prod` public IP, automatic TTL, record ID `1776b1d69749054ded0b487b02b86c69`); bare `orbitd.app` has no record
+- **SSL/TLS mode:** `Full (strict)`
+- **Universal SSL:** Active for `orbitd.app` and `*.orbitd.app` (Let's Encrypt)
+- **Origin TLS note:** `*.orbitd.app` returns HTTP 525 until `orbit-prod` serves a `*.orbitd.app` origin certificate and routes preview traffic to the preview listener (P5).
+
+### Preview cluster kit on `.3` (2026-12-24, with the owner's approval)
+
+Applied in P7b (`deploy/managed-runner/preview/`, [sandbox-operations.md](sandbox-operations.md#sandbox-previews)) after
+owner confirmation (`01a2a624-3c53-71ff-9b0f-d1dfc8f5d40f`, 05:25Z). No k3s restart was needed; `sandbox-egress`,
+`orbit-cloud`, and `orbit-prod`'s live `profile.json` were not modified. Note that k3s's control plane now runs on `hpc`
+(`192.168.1.12`) while `workstation` (`192.168.1.11` / WireGuard `10.66.0.3`, `nodeport-addresses=10.66.0.3/32`) is a
+k3s agent node, so `kubectl` on `.3` uses `--server=https://10.66.0.3:6443` and `orbit-preview-edge` is pinned to
+`workstation`.
+
+- **Published images** (built from `bd502f904bf772402430cef252afa56eed64cfe9`, scratch-only contents verified):
+  - `orbit-preview-edge`: `10.66.0.3:30500/orbit-preview-edge:p7b-bd502f904b` (`10.66.0.3:30500/orbit-preview-edge@sha256:264c8b69dcf42adf834c77e80c17d06c45c9fbd25ad3556ae59639e6dba9a096`, 7.59 MB, `/orbit-preview-edge` only).
+  - `orbit-sandbox-base`: `10.66.0.3:30500/orbit-sandbox-base:p7b-bd502f904b` (`10.66.0.3:30500/orbit-sandbox-base@sha256:8e447bbb3bbf14c63a13b3388e4e15e0a778faea19f59047876983e6b293e1c2`, 8.70 MB, `/.orbit/init` only — includes `:7421` mTLS forwarder and both preview canary probes). Pre-pulled on `workstation` and verified fresh-pulling on `hpc`.
+- **Cluster objects in `orbit-cloud-ingress`** (each checked with `--dry-run=server` before `apply`):
+  - Namespace `orbit-cloud-ingress` (Pod Security `restricted`).
+  - Secret `orbit-preview-edge-keys` (`hmac.key` 64 lowercase hex chars + `ed25519.key` PKCS#8 PEM, mounted `0400`, never committed or logged).
+  - NetworkPolicy `orbit-preview-edge-lockdown`: ingress TCP `8080` from `10.66.0.4/32` only; egress TCP `7421` to `orbit-cloud-sandboxes` Pods labelled `orbit.dev/sandbox-pod=run` only.
+  - Deployment `orbit-preview-edge`: 1 replica pinned to `workstation` (`orbit-preview-edge-b477b4869-4tkvp`, Ready `1/1`, 0 restarts), `uid 10001`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `automountServiceAccountToken: false`, `--pod-cidr=10.42.0.0/16`, `--allowed-namespaces=orbit-cloud-sandboxes`. Startup log confirmed `version=bd502f904bf772402430cef252afa56eed64cfe9` and `edgePubKeyHex=167962db53579cf00432a231834bb7794ee0a27402959032d967362b6e22a4db`.
+  - Service `orbit-preview-edge`: `NodePort` `30742` (`externalTrafficPolicy: Local` on `10.66.0.3`).
+- **Existing RBAC and admission webhook confirmed present:**
+  - `Role` and `RoleBinding` `orbit-cloud-sandboxes/orbit-sandbox-manager-mount-peer` (`networkpolicies` `get/list/create/delete`).
+  - `ValidatingWebhookConfiguration` `orbit-cloud-sandbox-network-policy` (`failurePolicy: Fail`, `https://orbitd.io/api/managed-runner/admission`, `matchConditions` for `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`).
+- **Rendered `sandbox.preview` profile snippet for P7c** (saved mode `0600` on `.3` at `/root/orbit-preview-profile-snippet.json`; delete once merged into `orbit-prod`'s `profile.json`, `hmacKey` omitted here):
+  ```json
+  {
+    "domain": "orbitd.app",
+    "edgeNamespace": "orbit-cloud-ingress",
+    "hmacKey": "<redacted; 64 lowercase hex digits in /root/orbit-preview-profile-snippet.json>",
+    "edgePublicKey": "167962db53579cf00432a231834bb7794ee0a27402959032d967362b6e22a4db"
+  }
+  ```
+- **Verified (2026-12-24):**
+  - **k3s lab acceptance (30/30 PASS, 0 FAIL, scratch namespaces deleted):** with the real `bd502f904b` binaries under a verbatim copy of `sandbox-egress`, gVisor canary exited `0` (`validMtlsReached: true`, `wrongKeyRefused: true`); HTTP GET/POST (`200`), unbuffered SSE (8 events, 0–2 ms delivery lag), WebSocket (`101` + 3 echo frames), and `lastIngressAt.owner` succeeded through `orbit-preview-edge` using hex-decoded `hmac.key`; missing/bad/expired/wrong-CIDR/wrong-namespace/ASCII-of-hex headers all returned `403`; with the route open, all 13 `sandboxProbeTargets`, `10.43.0.10:53` (TCP & UDP), and edge `:8080` were refused (3/3 attempts each, each verified open from the host) while `1.1.1.1:443` succeeded; right-key + edge-label peer succeeded (`54/54`), wrong-key + edge-label peer was refused (`55/55`, `tls: bad certificate`), unlabelled Pod and cross-namespace labelled Pod with valid key were refused (`17/17` each, TCP `connection refused`); `ctl unexpose` reported `closedConnections: 1`, dropped an active SSE stream in 65 ms, and returned `503` + `Retry-After: 2` on subsequent requests.
+  - **Live `.3` & `orbit-prod` checks after apply:** from `orbit-prod` (`10.66.0.4/24` on `wg1`), `curl http://10.66.0.3:30742/` reached `orbit-preview-edge` and returned `403 Forbidden` (`invalid preview target`); `192.168.1.11:30742` refused connections; bare/forged/expired/wrong-CIDR/wrong-namespace/ASCII-of-hex requests returned `403` with matching edge log reasons (`MISSING`, `SIGNATURE`, `EXPIRED`, `CIDR`, `NAMESPACE`), while a validly signed hex-decoded request returned `503` (`Retry-After: 2`); gVisor canary Pods from the published `orbit-sandbox-base@sha256:8e447bbb…` exited `Succeeded` (0) on **both** `workstation` and `hpc` with `validMtlsReached: true`, `wrongKeyRefused: true`, and all 14 targets refused; `--dry-run=server` as `orbit-sandbox-manager` was refused by `networkpolicies.sandboxes.orbit.dev` for deleting `sandbox-egress`, creating forged `expose-00000000-0000-0000-0000-000000000001`, and creating `allow-all` (note: production `orbitd.io` currently runs the pre-P4a apiserver returning `NOT_A_MOUNT_PEER_POLICY`; re-verify forged-`expose` refusal against the P4a rule during P7c after deploying the release); `orbit-cloud-sandboxes/sandbox-egress` remained byte-identical before and after (spec SHA-256 `4b744ac09a2eb9bc22bb5547127ddd2509f82458dea00c58325637711140d17a`, uid `a373730d-2c08-46b5-aa0d-2474859a7bd3`, resourceVersion `2699407`).
+  - **Operational note:** `orbit-cloud-sandboxes` PVC quota currently stands at `100/100` PVCs (and `/` on `workstation` at 86% / 129 GiB free); free stopped sandbox PVCs or raise the PVC quota before P7c creates a new sandbox if none is woken.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes

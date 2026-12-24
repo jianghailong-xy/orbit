@@ -234,6 +234,46 @@ class ProjectDoneCardTest {
         compose.onAllNodesWithText(ProjectDone.findingsAccepted).assertCountEquals(0)
     }
 
+    @Test @Config(qualifiers = "w411dp-h891dp") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onProjectBranchFindingsShowNoMergeNotice() {
+        val branchDoc = j("""{"id":"p","title":"Sealed project closeout","status":"OPEN",
+            "acceptanceCriteriaItems":[{"id":"c1","ordinal":1,"text":"Fix unlanded copy"},{"id":"c2","ordinal":2,"text":"Add parity tests"}],
+            "derivedDone":{"done":false,"criteria":[
+                {"definitionId":"c1","satisfied":true,"landingReason":"ON_PROJECT_BRANCH"},
+                {"definitionId":"c2","satisfied":true,"landingReason":"ON_PROJECT_BRANCH"}],
+             "counts":{"criteria":2,"met":2,"landed":0,"onMain":0,"byReason":{"ON_PROJECT_BRANCH":2}}}}""")
+        val check = j("""{"findings":[
+            {"severity":"WARN","code":"DONE_CRITERION_UNLANDED","reason":"ON_PROJECT_BRANCH","message":"c1","criterion":{"key":"c1","ordinal":1,"text":"Fix unlanded copy"},"tasks":[]},
+            {"severity":"WARN","code":"DONE_CRITERION_UNLANDED","reason":"ON_PROJECT_BRANCH","message":"c2","criterion":{"key":"c2","ordinal":2,"text":"Add parity tests"},"tasks":[]}]}""")
+        compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    ProjectDoneCard(branchDoc, null, "2026-09-29T10:00:00.000Z", 0, 0, null, sealRead = true, now, enabled = true,
+                        error = null, tag = "done", doneCheck = check, escalated = true,
+                        onRecord = { recorded++ }, onNotYet = { note, _ -> notes += note; true }, onReopen = { reopened++ },
+                        onAskCoordinatorToLand = { true })
+                }
+            }
+        } } }
+        compose.waitForIdle()
+        shows("Criteria 1 and 2 are on the project branch, not on main yet")
+        shows("Recording it done does not merge this work into main.")
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .first { File(it, "src/android").isDirectory }
+        val file = File(root, "src/android/build/evidence/record-as-done-on-project-branch/android.png")
+        file.parentFile.mkdirs()
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(file.length() > 0)
+        bitmap.recycle()
+
+        // Without ON_PROJECT_BRANCH, the no-merge notice is omitted.
+        card(doc, null, doneCheck = j("""{"findings":[{"severity":"WARN","code":"DONE_CRITERION_UNLANDED","reason":"NO_RECEIPT","message":"m","criterion":{"key":"c2","ordinal":2,"text":"The live check was completed"},"tasks":[]}]}"""))
+        compose.onAllNodesWithTag("done-no-merge").assertCountEquals(0)
+    }
+
     @Test fun theRecordTurnsTheCardIntoItsReceiptInPlace() {
         card(doc, row, record)
         shows(ProjectDone.thisProjectIsDone); shows(ProjectDone.provenanceBadge)

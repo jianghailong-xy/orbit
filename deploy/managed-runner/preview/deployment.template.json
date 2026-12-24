@@ -1,0 +1,137 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "orbit-preview-edge",
+    "namespace": "orbit-cloud-ingress",
+    "labels": {
+      "app.kubernetes.io/name": "orbit-preview-edge"
+    }
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "RollingUpdate",
+      "rollingUpdate": {
+        "maxUnavailable": 0,
+        "maxSurge": 1
+      }
+    },
+    "selector": {
+      "matchLabels": {
+        "app.kubernetes.io/name": "orbit-preview-edge",
+        "orbit.dev/preview-edge": "true"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "orbit-preview-edge",
+          "orbit.dev/preview-edge": "true"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "nodeSelector": {
+          "kubernetes.io/hostname": "__EDGE_NODE_HOSTNAME__"
+        },
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 10001,
+          "runAsGroup": 10001,
+          "fsGroup": 10001,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "preview-edge",
+            "image": "__PREVIEW_EDGE_IMAGE__",
+            "imagePullPolicy": "IfNotPresent",
+            "args": [
+              "--listen=:8080",
+              "--health-listen=:8081",
+              "--pod-cidr=__POD_CIDRS__",
+              "--allowed-namespaces=__ALLOWED_NAMESPACES__",
+              "--hmac-key-file=/run/orbit/preview-edge/hmac.key",
+              "--ed25519-key-file=/run/orbit/preview-edge/ed25519.key",
+              "--max-streams-per-route=64",
+              "--ws-ping-interval=30s"
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080,
+                "protocol": "TCP"
+              },
+              {
+                "name": "healthz",
+                "containerPort": 8081,
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/healthz",
+                "port": "healthz"
+              },
+              "initialDelaySeconds": 2,
+              "periodSeconds": 5,
+              "timeoutSeconds": 2
+            },
+            "livenessProbe": {
+              "httpGet": {
+                "path": "/healthz",
+                "port": "healthz"
+              },
+              "initialDelaySeconds": 5,
+              "periodSeconds": 10,
+              "timeoutSeconds": 2
+            },
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "128Mi",
+                "ephemeral-storage": "16Mi"
+              },
+              "limits": {
+                "cpu": "500m",
+                "memory": "256Mi",
+                "ephemeral-storage": "32Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "runAsNonRoot": true,
+              "runAsUser": 10001,
+              "runAsGroup": 10001,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "edge-keys",
+                "mountPath": "/run/orbit/preview-edge",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "edge-keys",
+            "secret": {
+              "secretName": "orbit-preview-edge-keys",
+              "defaultMode": 256
+            }
+          }
+        ]
+      }
+    }
+  }
+}
