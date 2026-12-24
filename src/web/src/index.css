@@ -6840,6 +6840,13 @@ button.toast--pill:focus-visible {
   left: -10px;
   right: -10px;
 }
+/* A folder row's target ends at the row's edges. Past them it took the clicks of the row below, and grew an open
+   folder's pinned layer by 8px, which Chrome could show as a black bar over the first session. */
+.session-folder-more::before {
+  top: -9px;
+  bottom: -9px;
+  right: -4px;
+}
 .session-kebab:hover {
   background: var(--bg-hover-strong);
   color: var(--text-1);
@@ -7238,6 +7245,14 @@ button.session-folder-toggle ~ .session-folder-end {
 .session-folder-row.menu-open .session-folder-toggle ~ .session-folder-end {
   display: flex;
 }
+/* Beside a needs-you count the ⋯ takes the count's place, as on a Workspace row, so nothing in the row shifts. */
+button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
+  position: absolute;
+  right: 8px;
+}
+.session-folder-row.menu-open button.session-folder-toggle ~ .session-folder-needs {
+  visibility: hidden;
+}
 .session-folder-chev {
   color: var(--text-4);
   font-size: 10px;
@@ -7266,6 +7281,9 @@ button.session-folder-toggle ~ .session-folder-end {
   }
   .session-folder-row:hover .session-folder-toggle ~ .session-folder-end {
     display: flex;
+  }
+  .session-folder-row:hover button.session-folder-toggle ~ .session-folder-needs {
+    visibility: hidden;
   }
   .session-folder-row:hover .session-folder-chev {
     display: none;
