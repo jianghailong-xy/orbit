@@ -18,7 +18,7 @@ Render `http/preview.conf` with your preview domain and edge NodePort address:
 
 ```sh
 sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
-    -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30421/g' \
+    -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30742/g' \
     gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
 ```
 

@@ -199,6 +199,16 @@ up_mode() {
   cp "$work/compose.$1.yml" "$work/compose.yml"
   dc up -d --wait --force-recreate >/dev/null 2>&1 || { dc logs gateway | tail -20; exit 1; }
   gw="http://$(dc port gateway 80)"
+  local ready=""
+  for _ in $(seq 1 30); do
+    ready="$(curl -sS --max-time 2 -H 'Host: orbit.test' "$gw/api/health" 2>/dev/null || true)"
+    if [ "$ready" = "apiserver-ok" ]; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  dc logs apiserver gateway | tail -20
+  fail "apiserver did not become ready in time (last /api/health: $ready)"
 }
 
 # --- 3. Unmounted: existing routes unchanged --------------------------------------------------------------------------

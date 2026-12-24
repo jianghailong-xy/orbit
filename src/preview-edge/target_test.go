@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -259,6 +260,18 @@ func TestKeyLoaders(t *testing.T) {
 	gotHMAC, err := LoadHMACKey(hmacPath)
 	if err != nil || string(gotHMAC) != goodSecret {
 		t.Fatalf("LoadHMACKey: got %q, %v", gotHMAC, err)
+	}
+	raw32 := make([]byte, 32)
+	for i := range raw32 {
+		raw32[i] = byte(i + 1)
+	}
+	hexSecret := hex.EncodeToString(raw32)
+	if err := os.WriteFile(hmacPath, []byte(hexSecret+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gotHexHMAC, err := LoadHMACKey(hmacPath)
+	if err != nil || !bytes.Equal(gotHexHMAC, raw32) {
+		t.Fatalf("LoadHMACKey(hex): got %x, %v", gotHexHMAC, err)
 	}
 
 	// Ed25519 key loader formats

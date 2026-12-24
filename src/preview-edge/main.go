@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -199,8 +200,8 @@ func main() {
 		}
 	}
 
-	logger.Printf("starting version=%s listen=%s health=%s podCIDRs=%s maxStreamsPerRoute=%d wsPing=%s edgePubKey=%s",
-		version, relayLn.Addr(), cfg.HealthListenAddr, cfg.PodCIDRsRaw, cfg.MaxStreamsPerRoute, cfg.WSPingInterval, pubKeyB64)
+	logger.Printf("starting version=%s listen=%s health=%s podCIDRs=%s maxStreamsPerRoute=%d wsPing=%s edgePubKey=%s edgePubKeyHex=%s",
+		version, relayLn.Addr(), cfg.HealthListenAddr, cfg.PodCIDRsRaw, cfg.MaxStreamsPerRoute, cfg.WSPingInterval, pubKeyB64, hex.EncodeToString(pubKey))
 
 	errCh := make(chan error, 2)
 	go func() {
