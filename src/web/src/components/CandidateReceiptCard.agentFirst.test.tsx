@@ -435,3 +435,68 @@ describe('§3.6 / §10 extras: a queued approval, a landing that moved on, a rep
     expect(amendedPlanSteps(candidate).map((a) => [a.step.id, a.replacedBy])).toEqual([['old', 'New']]);
   });
 });
+
+describe('Phase 1c · QUEUED_TO_LAND and FAST_CARRIED visibility', () => {
+  it('renders Queued to land (#2), Approved · Queued (#2), priority queue subtitle, and fast-carried receipts in English', async () => {
+    const fastCarriedStep: ProjectLandingPlanStepDto = {
+      ...WIKOVA_SHELL_STEPS[0]!,
+      id: 'fc-1',
+      name: 'Web unit tests',
+      status: 'FAST_CARRIED',
+      originalReceiptBaseSha: '1111111222222233333333444444445555555566',
+    };
+    const ownerQueued = wikovaCandidate({
+      state: 'QUEUED_TO_LAND',
+      reviewHolder: null,
+      ownerActions: null,
+      queuedToLandAt: '2026-12-22T12:00:00.000Z',
+      queuePosition: 2,
+      queueLength: 3,
+      queuedBy: 'OWNER',
+      fastCarried: true,
+      fastCarryFromBaseSha: '1111111222222233333333444444445555555566',
+      baseSha: 'aaaaaaabbbbbbbcccccccddddddddeeeeeeeffff',
+      candidatePatchDigest: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+      approvalCarried: true,
+    }, [fastCarriedStep]);
+    await mount(ownerQueued);
+    const pill = host.querySelector('.candidate-status-pill');
+    expect(pill?.textContent).toBe('Approved · Queued (#2)');
+    expect(pill?.getAttribute('data-queue-position')).toBe('2');
+    expect(pill?.classList.contains('is-landed')).toBe(true);
+    expect(host.querySelector('[data-queued-to-land="true"]')?.textContent).toBe(
+      'Approved — waiting for another landing on main to finish.',
+    );
+    expect(host.querySelector('[data-fast-carried="true"]')?.textContent).toContain(
+      'Fast-carried onto main · rebased 1111111 → aaaaaaa',
+    );
+    expect(host.querySelector('[data-approval-carried="true"]')?.textContent).toBe(
+      'Owner approval carried · patch unchanged (abcdef01)',
+    );
+    expect(host.querySelector('[data-step-status="FAST_CARRIED"]')?.textContent).toContain(
+      'Carried from verified receipt on 1111111',
+    );
+    expect(host.querySelector('[data-stage="verify"]')?.textContent).toBe('✓ Verify 1/1');
+    expect(host.querySelector('[data-stage="land"]')?.classList.contains('is-pending')).toBe(true);
+    expect(buttonLabels()).not.toContain(COPY.MERGE_INTO('main'));
+  });
+
+  it('renders priority queue pill for catch-up candidates queued to land', async () => {
+    const priorityQueued = wikovaCandidate({
+      state: 'QUEUED_TO_LAND',
+      reviewHolder: null,
+      ownerActions: null,
+      catchUpFromId: '35PrevCandidate00001',
+      catchUpAttempt: 1,
+      queuePosition: 1,
+      queueLength: 2,
+      queuedBy: 'AUTOMATIC',
+    });
+    await mount(priorityQueued);
+    expect(host.querySelector('.candidate-status-pill')?.textContent).toBe('Queued to land (#1 · priority)');
+    expect(host.querySelector('.candidate-status-pill')?.classList.contains('is-queued')).toBe(true);
+    expect(host.querySelector('[data-queued-to-land="true"]')?.textContent).toBe(
+      'Caught up with main — next in line to land.',
+    );
+  });
+});

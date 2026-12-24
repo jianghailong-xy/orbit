@@ -254,6 +254,12 @@ export function stepText(input: {
   }
 }
 
+/** A candidate carried onto its moved target (docs/design/parallel-landing-queue.md §3.9). */
+export function fastCarriedText(input: { upstreamRef: string; fromBaseSha: string; toBaseSha: string }): string {
+  return `Carried onto ${branchNameOf(input.upstreamRef)} at ${shortShaOf(input.toBaseSha)} · its checks still hold, `
+    + `nothing it depends on changed since ${shortShaOf(input.fromBaseSha)}`;
+}
+
 /** "Round 2 of 3" for a task's landing, "Round 1" for the two merge kinds, which have one round
  *  per claim (§2.9, §7.2 V6): the M is the kind's own most rounds per claim, never a check count. */
 export function roundText(round: number, kind: string): string {

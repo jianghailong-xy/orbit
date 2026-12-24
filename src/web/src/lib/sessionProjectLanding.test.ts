@@ -218,6 +218,14 @@ describe('Agent-First Landing activeCandidate stages, quiet warning, and uncoord
     }), NOW)).toEqual({ text: 'Merge check · reviewing results · 6m', tone: 'running' });
 
     expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'QUEUED_TO_LAND', queuePosition: 2, queueLength: 3, startedAt: ago(4) }),
+    }), NOW)).toEqual({ text: 'Merge to main · queued (#2) · 4m', tone: 'queued' });
+
+    expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'QUEUED_TO_LAND', startedAt: ago(4) }),
+    }), NOW)).toEqual({ text: 'Merge to main · queued · 4m', tone: 'queued' });
+
+    expect(sessionProjectLandingLine(integration({
       inFlight: { taskTitle: null, kind: 'LAND_CANDIDATE', phase: 'PUSH', state: 'RUNNING', startedAt: ago(1), heartbeatAt: ago(0) },
       activeCandidate: candidate({ state: 'LANDING', upstreamRef: 'master', startedAt: ago(1) }),
     }), NOW)).toEqual({ text: 'Merge to master · landing · 1m', tone: 'running' });

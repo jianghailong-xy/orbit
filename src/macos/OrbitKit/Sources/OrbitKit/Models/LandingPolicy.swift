@@ -240,6 +240,7 @@ public enum ProjectLandingCandidateState: String, Codable, Equatable, Sendable, 
     case verifying = "VERIFYING"
     case judging = "JUDGING"
     case awaitingOwner = "AWAITING_OWNER"
+    case queuedToLand = "QUEUED_TO_LAND"
     case landing = "LANDING"
     case pullRequest = "PULL_REQUEST"
     case landed = "LANDED"
@@ -266,7 +267,7 @@ public enum ProjectLandingCandidateState: String, Codable, Equatable, Sendable, 
 
     public var isCancellable: Bool {
         switch self {
-        case .preparing, .planning, .verifying, .judging, .awaitingOwner, .landing, .pullRequest:
+        case .preparing, .planning, .verifying, .judging, .awaitingOwner, .queuedToLand, .landing, .pullRequest:
             return true
         default:
             return false
@@ -321,6 +322,7 @@ public enum LandingPlanStepStatus: String, Codable, Equatable, Sendable {
     case inconclusive = "INCONCLUSIVE"
     case needsOwner = "NEEDS_OWNER"
     case reused = "REUSED"
+    case fastCarried = "FAST_CARRIED"
     case skippedUpstreamFail = "SKIPPED_UPSTREAM_FAIL"
     case cancelled = "CANCELLED"
     /// Fails the same way on main (the baseline view matched): does not count against the change.
@@ -334,7 +336,7 @@ public enum LandingPlanStepStatus: String, Codable, Equatable, Sendable {
         self = LandingPlanStepStatus(rawValue: raw) ?? .unknown
     }
 
-    public var isGreen: Bool { self == .passed || self == .reused }
+    public var isGreen: Bool { self == .passed || self == .reused || self == .fastCarried }
     public var isRed: Bool { self == .failed || self == .inconclusive }
     /// Web `stepNeverRan`: skipped behind a red, still pending, or cancelled.
     public var neverRan: Bool { self == .skippedUpstreamFail || self == .pending || self == .cancelled }
@@ -678,6 +680,7 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
     public let explicitlySkipped: [LandingSkippedCheck]
     public let requiresOwnerNote: String?
     public let amendments: [LandingPlanAmendment]
+    public let origin: String?
     public let createdAt: String
     public let steps: [ProjectLandingPlanStep]
 
@@ -687,6 +690,7 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
                 wikiSourcesUsed: [LandingWikiSource] = [],
                 explicitlySkipped: [LandingSkippedCheck] = [],
                 requiresOwnerNote: String? = nil, amendments: [LandingPlanAmendment] = [],
+                origin: String? = nil,
                 createdAt: String = "", steps: [ProjectLandingPlanStep] = []) {
         self.id = id
         self.candidateId = candidateId
@@ -699,6 +703,7 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
         self.explicitlySkipped = explicitlySkipped
         self.requiresOwnerNote = requiresOwnerNote
         self.amendments = amendments
+        self.origin = origin
         self.createdAt = createdAt
         self.steps = steps
     }
@@ -716,6 +721,7 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
         explicitlySkipped = (try? c.decodeIfPresent([LandingSkippedCheck].self, forKey: .explicitlySkipped)) ?? []
         requiresOwnerNote = try? c.decodeIfPresent(String.self, forKey: .requiresOwnerNote)
         amendments = (try? c.decodeIfPresent([LandingPlanAmendment].self, forKey: .amendments)) ?? []
+        origin = try? c.decodeIfPresent(String.self, forKey: .origin)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         steps = (try? c.decodeIfPresent([ProjectLandingPlanStep].self, forKey: .steps)) ?? []
     }
@@ -817,6 +823,22 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public let ownerBrief: String?
     /// True while an owner approval waits for the serial line to free.
     public let approvalQueued: Bool
+    /// When this candidate first entered `QUEUED_TO_LAND` (preserved across Smart Catch-Up).
+    public let queuedToLandAt: String?
+    /// 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`.
+    public let queuePosition: Int?
+    /// Total `QUEUED_TO_LAND` candidates sharing `serialKey`.
+    public let queueLength: Int?
+    /// Authority that queued this candidate (`OWNER`, `AUTOMATIC`, `INHERITED_OWNER_APPROVAL`).
+    public let queuedBy: String?
+    /// True when the platform fast-carried this candidate onto a moved base with 0 extra LLM turns.
+    public let fastCarried: Bool
+    /// Base SHA the parent candidate was verified on before fast-carry.
+    public let fastCarryFromBaseSha: String?
+    /// Canonical SHA-256 patch digest of `baseSha..candidateCommitSha`.
+    public let candidatePatchDigest: String?
+    /// True when a durable owner approval carried automatically from an ancestor candidate.
+    public let approvalCarried: Bool
 
     /// Merge is drawn unless the server says the merge door would refuse it (choice 9A); missing reads as allowed.
     /// An approval already queued behind the landing ahead is not pressed twice.
@@ -867,7 +889,10 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
                 createdAt: String = "", settledAt: String? = nil, plan: ProjectLandingPlan? = nil,
                 ownerActions: LandingCandidateOwnerActions? = nil,
                 verification: LandingCandidateVerification? = nil, ownerBrief: String? = nil,
-                approvalQueued: Bool = false) {
+                approvalQueued: Bool = false, queuedToLandAt: String? = nil,
+                queuePosition: Int? = nil, queueLength: Int? = nil, queuedBy: String? = nil,
+                fastCarried: Bool = false, fastCarryFromBaseSha: String? = nil,
+                candidatePatchDigest: String? = nil, approvalCarried: Bool = false) {
         self.id = id
         self.projectId = projectId
         self.codebaseId = codebaseId
@@ -907,6 +932,14 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         self.verification = verification
         self.ownerBrief = ownerBrief
         self.approvalQueued = approvalQueued
+        self.queuedToLandAt = queuedToLandAt
+        self.queuePosition = queuePosition
+        self.queueLength = queueLength
+        self.queuedBy = queuedBy
+        self.fastCarried = fastCarried
+        self.fastCarryFromBaseSha = fastCarryFromBaseSha
+        self.candidatePatchDigest = candidatePatchDigest
+        self.approvalCarried = approvalCarried
     }
 
     public init(from decoder: Decoder) throws {
@@ -950,6 +983,14 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         verification = (try? c.decodeIfPresent(LandingCandidateVerification.self, forKey: .verification)) ?? nil
         ownerBrief = (try? c.decodeIfPresent(String.self, forKey: .ownerBrief)) ?? nil
         approvalQueued = (try? c.decodeIfPresent(Bool.self, forKey: .approvalQueued)) ?? false
+        queuedToLandAt = try? c.decodeIfPresent(String.self, forKey: .queuedToLandAt)
+        queuePosition = try? c.decodeIfPresent(Int.self, forKey: .queuePosition)
+        queueLength = try? c.decodeIfPresent(Int.self, forKey: .queueLength)
+        queuedBy = try? c.decodeIfPresent(String.self, forKey: .queuedBy)
+        fastCarried = (try? c.decodeIfPresent(Bool.self, forKey: .fastCarried)) ?? false
+        fastCarryFromBaseSha = try? c.decodeIfPresent(String.self, forKey: .fastCarryFromBaseSha)
+        candidatePatchDigest = try? c.decodeIfPresent(String.self, forKey: .candidatePatchDigest)
+        approvalCarried = (try? c.decodeIfPresent(Bool.self, forKey: .approvalCarried)) ?? false
     }
 }
 
@@ -991,15 +1032,22 @@ public struct ApproveLandingCandidateResponse: Codable, Equatable, Sendable {
     public let policyRevision: Int
     /// Set when another landing holds the line: the approval is recorded and lands when it frees.
     public let approvalQueued: Bool?
+    public let queuedToLandAt: String?
+    public let queuePosition: Int?
+    public let queueLength: Int?
 
     public init(candidateId: String, state: String = "LANDING", landJobId: String? = nil,
-                candidateTreeSha: String = "", policyRevision: Int = 1, approvalQueued: Bool? = nil) {
+                candidateTreeSha: String = "", policyRevision: Int = 1, approvalQueued: Bool? = nil,
+                queuedToLandAt: String? = nil, queuePosition: Int? = nil, queueLength: Int? = nil) {
         self.candidateId = candidateId
         self.state = state
         self.landJobId = landJobId
         self.candidateTreeSha = candidateTreeSha
         self.policyRevision = policyRevision
         self.approvalQueued = approvalQueued
+        self.queuedToLandAt = queuedToLandAt
+        self.queuePosition = queuePosition
+        self.queueLength = queueLength
     }
 }
 
