@@ -328,9 +328,7 @@ export interface StoredFile {
   sessionTitle: string | null;
   /** `upload`: an agent's file_upload; `task-input`: attached to a task; `conversation`: sent in a session. */
   source: 'upload' | 'task-input' | 'conversation';
-  pinnedAt: string | null;
-  expiresAt: string | null;
-  /** Set when nothing keeps it any more: a week lists what arrived then, expired or not. */
+  /** Set when nothing keeps it any more: a week lists what arrived then, deleted or not. */
   expiredAt: string | null;
   /** What keeps it from being deleted, or null when it can be. */
   heldBy: 'EVIDENCE' | 'CONVERSATION' | null;

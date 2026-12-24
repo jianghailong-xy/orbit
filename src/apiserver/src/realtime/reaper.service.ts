@@ -74,7 +74,7 @@ import {
   type CellLosses,
   type RunnerBeats,
 } from '../runners/runner-presence';
-import { KEEPS_SESSION_IN_TRASH } from '../files/file-retention';
+import { keepsSessionInTrash } from '../files/file-retention';
 import { reprojectAfterSettledChecks, settleChecksOfEndedRun } from '../projects/criterion-check-ended';
 import { ControlPlaneLeader } from './control-plane-leader';
 
@@ -610,7 +610,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgeTrash(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - TRASH_RETENTION_MS);
-    const where = { deletedAt: { lt: cutoff }, attachments: { none: KEEPS_SESSION_IN_TRASH } };
+    const where = { deletedAt: { lt: cutoff }, attachments: { none: keepsSessionInTrash() } };
     // Whose sessions go: their files go with them, and each account's stored usage is flagged for it
     // (drive/drive-usage-sql.ts).
     const owners = await this.prisma.session.findMany({ where, select: { ownerId: true }, distinct: ['ownerId'] });

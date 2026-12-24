@@ -4135,6 +4135,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
       // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2392_landing_leftovers_cleanup',
+      // 2402 clears `attachment`.expired_at on agents' files that had expired and still have their bytes, and flags their
+      // accounts' drive_usage. It writes nothing of a task or its evidence.
+      '2402_files_do_not_expire',
       // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
       // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
