@@ -63,7 +63,7 @@ class StartProjectCardTest {
             }
             Box(Modifier.fillMaxSize()) {
                 StartProjectCard(project, "Runner 页整页改版", asked, if (asked) "56m ago" else null, request, criteria,
-                    graph?.let { StartProjectCopy.planView(it, it.taskCount) } ?: plan, hasCoordinator, 7_200, draft,
+                    graph?.let { StartProjectCopy.planView(it, it.taskCount) } ?: plan, hasCoordinator, draft,
                     { draft = it }, standing, enabled = true, starting = false, error = null, tag = tag, startTag = "$tag-confirm",
                     onStart = { started++ }, onViewTasks = { viewed++ }, onChatAbout = chat, graph = graph)
             }
@@ -92,7 +92,7 @@ class StartProjectCardTest {
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)).assertCountEquals(0)
         shows(RunSettings.automaticOnChecked)
         shows(StartProjectCopy.howItRunsNote(asked = true))
-        shows("COMES TO YOU"); shows("E · 上线 · you confirm it"); shows(StartProjectCopy.criteriaChanges); shows("Problems it can’t resolve within 2 h")
+        shows("COMES TO YOU"); shows("E · 上线 · you confirm it"); shows(StartProjectCopy.criteriaChanges)
         // The plan by level: what starts now, what runs side by side, what needs the owner.
         shows("DONE WHEN · 2 CRITERIA"); shows("PLAN · 5 TASKS IN 4 LEVELS")
         compose.onNodeWithTag("$tag-level:1").assertTextContains("A").assertTextContains("提醒规则做成两端共用的真源").assertTextContains(StartProjectCopy.now)
@@ -125,7 +125,6 @@ class StartProjectCardTest {
             assertFalse(text, text == "Automatic" || text.contains("Whether each task is done") || text.contains("Problems along the way") ||
                 text.contains("Merging the branch into") || text.contains("Automatic is on by default") || text.contains("You decide"))
         }
-        shows("Problems it can’t resolve within 2 h")
     }
 
     /** The line is one row: its value, and a press that opens its two options where the row is — each saying what it means — and
@@ -253,7 +252,7 @@ class StartProjectCardTest {
         } } }
         compose.waitForIdle()
         compose.onNodeWithTag("start:item-1").assertExists()
-        shows("Aurora"); shows(StartProjectCopy.howItRunsNote(asked = true)); shows("Problems it can’t resolve within 30 min")
+        shows("Aurora"); shows(StartProjectCopy.howItRunsNote(asked = true))
         shows(CardVerb.CHAT.label)
         compose.onNodeWithTag("start:item-1:START").into().assertIsEnabled().performClick()
         assertEquals(listOf(CardVerb.START to ProjectStartSettings("PROJECT_BRANCH", 3, "", "refs/heads/project/p1")), sent.map { it.first to it.second.settings })
@@ -363,7 +362,7 @@ class StartProjectCardTest {
     @Test fun aPhoneSheetIsOneColumnWithTheButtonsSideBySideAndEqual() {
         var closed = 0
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) { Box(Modifier.fillMaxSize()) {
-            StartProjectCard(project, "Runner 页整页改版", true, "56m ago", request(), criteria, StartProjectCopy.planView(mockGraph, 5), true, 7_200,
+            StartProjectCard(project, "Runner 页整页改版", true, "56m ago", request(), criteria, StartProjectCopy.planView(mockGraph, 5), true,
                 StartProjectCopy.Draft.of(request().settings), {}, StartProjectCopy.Standing.LIVE, enabled = true, starting = false, error = null, tag = tag,
                 startTag = "$tag-confirm", onStart = {}, onViewTasks = {}, onChatAbout = {}, graph = mockGraph, close = { closed++ })
         } } } }
