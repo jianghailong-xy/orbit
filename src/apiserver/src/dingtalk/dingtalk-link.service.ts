@@ -6,6 +6,7 @@ import { DingTalkAppService } from './dingtalk-app.service';
 import { DingTalkClient, describeFailure, type DingTalkCredentials } from './dingtalk-client';
 import { DingTalkInboxService } from './dingtalk-inbox.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
+import { DingTalkOutboxService } from './dingtalk-outbox';
 import { DingTalkStream } from './dingtalk-stream';
 import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
 
@@ -149,6 +150,7 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
     private readonly apps: DingTalkAppService,
     private readonly client: DingTalkClient,
     private readonly inbox: DingTalkInboxService,
+    private readonly outbox: DingTalkOutboxService,
     private readonly limiter: DingTalkLimiter,
     private readonly leader: ControlPlaneLeader,
   ) {}
@@ -200,6 +202,7 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
     if (this.due('heartbeat', this.timing.heartbeatMs)) for (const link of this.links.values()) await this.report(link);
     if (this.due('purge', this.timing.purgeMs)) {
       await this.inbox.purge();
+      await this.outbox.purge();
       await this.limiter.purge();
     }
   }

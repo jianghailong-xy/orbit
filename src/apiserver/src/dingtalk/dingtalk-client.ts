@@ -13,16 +13,19 @@ export interface DingTalkCredentials {
 
 /** Why a call to DingTalk did not do what was asked. */
 export type DingTalkFailure =
-  /** DingTalk refused it, for the reason it gave; `transient` when that is a limit per second or an error of its own (5xx). */
-  | { ok: false; kind: 'refused'; code: string; message: string; transient?: true }
+  /**
+   * DingTalk refused it, for the reason it gave; `transient` when that is a limit per second or an error of its own (5xx),
+   * and `unsure` when that error does not prove that nothing was done (a 5xx other than 503).
+   */
+  | { ok: false; kind: 'refused'; code: string; message: string; transient?: true; unsure?: true }
   /** The organization is over its monthly quota. */
   | { ok: false; kind: 'quota'; code: string; message: string }
   /** DingTalk refuses this server's address until then: found out by this call, or known, in which case it was not made. */
   | { ok: false; kind: 'banned'; until: Date }
   /** This server's own limit was full for too long: the call was not made. */
   | { ok: false; kind: 'busy' }
-  /** No usable answer came, so whether DingTalk acted on it is not known. */
-  | { ok: false; kind: 'unknown'; reason: string };
+  /** No usable answer came, so whether DingTalk acted on it is not known; `unsent` when the call itself never left. */
+  | { ok: false; kind: 'unknown'; reason: string; unsent?: true };
 
 type Answer = { ok: true; body: Record<string, unknown> } | DingTalkFailure;
 
@@ -31,6 +34,11 @@ export type DingTalkSendResult =
   | DingTalkFailure
   /** DingTalk took the send and did not deliver it to this person (§1, F10). */
   | { ok: false; kind: 'undelivered'; reason: 'INVALID_RECIPIENT' | 'FLOW_CONTROLLED' };
+
+/** Whether a message that failed this way may be in the chat all the same, so that sending it again could repeat it. */
+export function mayHaveArrived(failure: Exclude<DingTalkSendResult, { ok: true }>): boolean {
+  return (failure.kind === 'unknown' && !failure.unsent) || (failure.kind === 'refused' && failure.unsure === true);
+}
 
 /** A failure in words that carry no credential, for a log, `last_error` or a person. */
 export function describeFailure(failure: Exclude<DingTalkSendResult, { ok: true }>): string {
@@ -125,6 +133,15 @@ export class DingTalkClient {
     return { ok: true, processQueryKey: typeof processQueryKey === 'string' ? processQueryKey : null };
   }
 
+  /**
+   * One line back into the chat a message came from, through the `sessionWebhook` that message carried (readMessage). It
+   * is not counted against the quota (§7.1, answer 5), and it returns no id, so nothing a person may quote goes this way.
+   */
+  async answerByWebhook(clientId: string, webhook: string, content: string): Promise<{ ok: true } | DingTalkFailure> {
+    const answer = await this.request(clientId, webhook, { msgtype: 'text', text: { content } });
+    return answer.ok ? { ok: true } : answer;
+  }
+
   private async accessToken(app: DingTalkCredentials): Promise<{ ok: true; token: string } | DingTalkFailure> {
     const cached = this.tokens.get(app.clientId);
     if (cached && cached.secret === app.clientSecret && cached.expiresAt > Date.now()) return { ok: true, token: cached.token };
@@ -141,7 +158,8 @@ export class DingTalkClient {
   private async withToken(app: DingTalkCredentials, path: string, body: Record<string, unknown>): Promise<Answer> {
     for (let attempt = 0; ; attempt++) {
       const token = await this.accessToken(app);
-      if (!token.ok) return token;
+      // Without a token the call was never made, whatever became of the token's own.
+      if (!token.ok) return notMade(token);
       let stale = false;
       const answer = await this.request(app.clientId, path, body, { token: token.token, onStaleToken: () => { stale = true; } });
       if (!stale || attempt > 0) return answer;
@@ -162,7 +180,7 @@ export class DingTalkClient {
       let response: Response;
       let raw: string;
       try {
-        response = await fetch(`${dingtalkApiOrigin()}${path}`, {
+        response = await fetch(new URL(path, dingtalkApiOrigin()), {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -175,7 +193,8 @@ export class DingTalkClient {
         });
         raw = await response.text();
       } catch (error) {
-        return { ok: false, kind: 'unknown', reason: transportReason(error) };
+        const reason = transportReason(error);
+        return { ok: false, kind: 'unknown', reason, ...(NOT_CONNECTED.has(reason) ? { unsent: true as const } : {}) };
       }
       const verdict = readAnswer(response.status, response.headers.get('content-type') ?? '', raw);
       switch (verdict.kind) {
@@ -200,12 +219,24 @@ export class DingTalkClient {
           return {
             ok: false, kind: 'refused', code: verdict.code, message: verdict.message,
             ...(response.status >= 500 ? { transient: true as const } : {}),
+            ...(response.status >= 500 && response.status !== 503 ? { unsure: true as const } : {}),
           };
         case 'unreadable':
           return { ok: false, kind: 'unknown', reason: verdict.reason };
       }
     }
   }
+}
+
+/** The transport's codes for a connection that was never made, so nothing was sent on it. */
+const NOT_CONNECTED: ReadonlySet<string> = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function notMade(failure: DingTalkFailure): DingTalkFailure {
+  if (failure.kind === 'unknown') return { ...failure, unsent: true };
+  if (failure.kind === 'refused') return { ...failure, unsure: undefined };
+  return failure;
 }
 
 /** Why no answer came: the transport's own code (ECONNREFUSED, ENOTFOUND, …) or a timeout. Never the request. */

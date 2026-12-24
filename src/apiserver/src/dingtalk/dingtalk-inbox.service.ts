@@ -19,6 +19,7 @@ interface ClaimedRow {
   appId: string;
   msgId: string;
   payload: unknown;
+  receivedAt: Date;
   attempts: number;
 }
 
@@ -31,6 +32,10 @@ interface ClaimedRow {
  * LOCKED, a lease, the attempt counted), routes it (DingTalkRouter) and stamps `processed_at`; a failure keeps its error
  * and waits for a later claim, up to DINGTALK_INBOX_MAX_ATTEMPTS. A message stored by a leader that then died is
  * therefore processed by whoever is left.
+ *
+ * A chat's messages are claimed one at a time in the order they came, since where one goes depends on the one before it
+ * (docs/design/dingtalk-bot.md §5). Routing and the stamp are two steps: a worker that dies between them leaves a row that is
+ * routed again, which repeats nothing (DingTalkDirectService).
  */
 @Injectable()
 export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -117,23 +122,32 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
       SET "attempts" = e."attempts" + 1,
           "lease_until" = now() + ${this.timing.inboxLeaseMs}::int * interval '1 millisecond'
       FROM (
-        SELECT "id" FROM "dingtalk_inbound_event"
-        WHERE "processed_at" IS NULL AND "attempts" < ${DINGTALK_INBOX_MAX_ATTEMPTS}
-          AND ("lease_until" IS NULL OR "lease_until" <= now())
-        ORDER BY "received_at", "id"
+        SELECT d."id" FROM "dingtalk_inbound_event" AS d
+        WHERE d."processed_at" IS NULL AND d."attempts" < ${DINGTALK_INBOX_MAX_ATTEMPTS}
+          AND (d."lease_until" IS NULL OR d."lease_until" <= now())
+          AND NOT EXISTS (
+            SELECT 1 FROM "dingtalk_inbound_event" AS p
+            WHERE p."processed_at" IS NULL AND p."app_id" = d."app_id"
+              AND p."payload"->>'conversationId' = d."payload"->>'conversationId'
+              AND (p."attempts" < ${DINGTALK_INBOX_MAX_ATTEMPTS} OR p."lease_until" > now())
+              AND (p."received_at", p."id") < (d."received_at", d."id")
+          )
+        ORDER BY d."received_at", d."id"
         LIMIT ${CLAIM_BATCH}
         FOR UPDATE SKIP LOCKED
       ) AS due
       WHERE e."id" = due."id"
-      RETURNING e."id", e."app_id" AS "appId", e."msg_id" AS "msgId", e."payload", e."attempts"`;
-    for (const row of claimed) await this.process(row);
+      RETURNING e."id", e."app_id" AS "appId", e."msg_id" AS "msgId", e."payload",
+        e."received_at" AS "receivedAt", e."attempts"`;
+    // Together: each is of another chat, and one that waits on DingTalk holds up no other.
+    await Promise.all(claimed.map((row) => this.process(row)));
     return claimed.length;
   }
 
   /** Route one claimed row and settle it: processed, or failed with its error and a wait before the next claim. */
   private async process(row: ClaimedRow): Promise<void> {
     try {
-      await this.router.route({ appId: row.appId, msgId: row.msgId, payload: row.payload });
+      await this.router.route(row);
       await this.prisma.$executeRaw`
         UPDATE "dingtalk_inbound_event"
         SET "processed_at" = now(), "processed_by" = ${this.processId}, "lease_until" = NULL, "error" = NULL

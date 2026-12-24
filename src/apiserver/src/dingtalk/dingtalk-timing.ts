@@ -40,9 +40,17 @@ const BASE = {
   inboxPollMs: 2_000,
   /** How long a claimed inbox row is held by its worker. Not scaled. */
   inboxLeaseMs: 60_000,
+  /** How often the outbox worker looks for replies to send. */
+  outboxPollMs: 2_000,
+  /** How long a reply being sent is held by its worker, longer than a send can take. After it, whether it went is unknown. Not scaled. */
+  outboxLeaseMs: 5 * 60_000,
+  /** The longest wait before a refused reply is tried again; the first is `backoffBaseMs`. */
+  outboxRetryCapMs: 10 * 60_000,
+  /** While the organization is over its quota, how long an app sends nothing between two tries (§6). */
+  quotaProbeMs: 60 * 60_000,
   /** How often the leader deletes inbox rows and call counters older than their retention. */
   purgeMs: 60 * 60_000,
-  /** How long a processed or given-up inbox row is kept. Not scaled. */
+  /** How long a processed or given-up inbox row, and a settled outbox row, is kept. Not scaled. */
   inboxRetentionMs: 7 * 24 * 60 * 60_000,
 };
 
@@ -52,7 +60,7 @@ export type DingTalkTiming = typeof BASE;
  * What a spec's time scale leaves alone: a lease cut to about a second runs out under a worker a busy host has stalled, and
  * so does what a draining connection has in hand; the turns keep to a limit per second that is not scaled.
  */
-const NOT_SCALED: readonly (keyof DingTalkTiming)[] = ['turnMs', 'drainMs', 'inboxLeaseMs', 'inboxRetentionMs'];
+const NOT_SCALED: readonly (keyof DingTalkTiming)[] = ['turnMs', 'drainMs', 'inboxLeaseMs', 'outboxLeaseMs', 'inboxRetentionMs'];
 
 export function dingtalkTiming(): DingTalkTiming {
   const raw = process.env.NODE_ENV === 'production' ? undefined : process.env[DINGTALK_TEST_TIME_SCALE_ENV];

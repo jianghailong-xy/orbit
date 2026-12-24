@@ -1,0 +1,363 @@
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { AuthCredential } from '../common/current-user.decorator';
+import { isReleased } from '../common/session-release';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
+import { refusalWords } from '../feishu/feishu-direct.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { ownerWordsForAgent } from '../sessions/reply-translation';
+import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
+import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
+import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
+import type { InboundMessage } from './dingtalk-protocol';
+
+/** What the bot answers in the chat. English, as every word the bot sends (CLAUDE.md §5). */
+export const DINGTALK_DIRECT_REPLIES = {
+  groups: 'This bot only answers in direct messages for now.',
+  unsupported: 'Orbit reads text messages only for now, so this one was not sent to any session.',
+  newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
+  /** Rule 2: the quote names nothing Orbit sent here with an id. */
+  unknownQuote:
+    "I can't tell which session the quoted message belongs to, so nothing was sent. Quote a session's reply, or use /new followed by your message to start a new session.",
+  /** Rule 6. */
+  whichSession:
+    "I can't tell which session this is for, so nothing was sent. Quote the message you're answering, or use /new followed by your message to start a new session.",
+  noWorkspace: 'You have no agent in Orbit to start a session with. Create one there first, then send your message again.',
+  chooseWorkspace:
+    'Choose where new sessions start in Orbit (Settings → Integrations → DingTalk), then send your message again.',
+  notStarted: (why: string) => `The session was not started: ${why}.`,
+  notSent: (why: string) => `Your message was not sent: ${why}.`,
+} as const;
+
+/** A post this shortly before a message was sent may not have been seen by whoever was writing it (§5, rule 4). */
+const JUST_POSTED_MS = 5_000;
+
+/** `/new`, alone or with what to start the session with. */
+const NEW_SESSION = /^\/new(?:\s+([\s\S]+))?$/i;
+
+/** The app as a message is routed with. */
+export interface DingTalkDirectApp {
+  /** The dingtalk_app row's id. */
+  id: string;
+  ownerId: string;
+  clientId: string;
+  ownerStaffId: string | null;
+  defaultWorkspaceId: string | null;
+}
+
+/** A message of the inbox, read. */
+export interface DingTalkDirectMessage extends InboundMessage {
+  /** By this server's clock at the latest (DingTalkRouter). */
+  createAt: Date;
+  /** The inbox row's id. */
+  id: string;
+  msgId: string;
+  /** Who acts, and through which app: what every action records. */
+  credential: Extract<AuthCredential, { kind: 'DINGTALK' }>;
+}
+
+/** What a message comes to, as the inbox row keeps it (`decision`, `session_id`, `answer`; migration 2440). */
+interface Plan {
+  decision: 'START' | 'CURRENT' | 'QUOTED' | 'ANSWER' | 'NONE';
+  sessionId: string | null;
+  answer: string | null;
+}
+
+const answerWith = (answer: string): Plan => ({ decision: 'ANSWER', sessionId: null, answer });
+
+/** The id of the session a message starts, derived so that the same message names the same one. */
+export function dingtalkSessionId(appId: string, msgId: string): string {
+  return derivedUuid('dingtalk-session', appId, msgId);
+}
+
+/** The clientTurnId of the turn a message writes. Prefixed for the reason feishuTurnKey's is: these are a person's words. */
+export function dingtalkTurnKey(appId: string, msgId: string): string {
+  return `dingtalk:${derivedUuid('dingtalk-turn', appId, msgId)}`;
+}
+
+/**
+ * The owner's direct messages (docs/design/dingtalk-bot.md §4, §5).
+ *
+ * A worker can die anywhere between claiming an inbox row and stamping it processed, and the row is then handled again,
+ * so a message is handled in two steps:
+ *
+ *   1. `decide` settles what it comes to and writes that on its inbox row, in one transaction with whatever the decision
+ *      itself changes (the owner bound, a code spent). Handled again, the row's decision stands, although what it was
+ *      decided from has changed since: this very message made its session the current one.
+ *   2. `carryOut` does it, each effect under a key derived from the message: the session's id, the turn's clientTurnId,
+ *      the activity's id. An answer in the chat has no key at DingTalk, so its state is claimed on the row before the
+ *      request goes out, and one that may have arrived is never sent again.
+ *
+ * The inbox gives out a chat's messages one at a time, in the order they came (dingtalk-inbox.service.ts), so a decision is
+ * never made before the previous message's was carried out.
+ */
+@Injectable()
+export class DingTalkDirectService {
+  private readonly logger = new Logger(DingTalkDirectService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly owner: DingTalkOwnerService,
+    private readonly sessions: SessionsService,
+    private readonly client: DingTalkClient,
+  ) {}
+
+  async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: 'DIRECT' | 'GROUP'): Promise<void> {
+    const plan = await this.decide(app, message, chat);
+    if (!plan) return;
+    // An answer beside a session is that session's refusal, already found out: only saying it is left.
+    const refused = plan.answer ?? (await this.carryOut(app, message, plan));
+    if (refused === null) return;
+    if (plan.answer === null) {
+      await this.prisma.$executeRaw`UPDATE "dingtalk_inbound_event" SET "answer" = ${refused} WHERE "id" = ${message.id}::uuid AND "answer" IS NULL`;
+    }
+    await this.say(app, message, refused);
+  }
+
+  /** The decision on the message's row, made now if there is none; null when the row is gone. */
+  private async decide(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: 'DIRECT' | 'GROUP'): Promise<Plan | null> {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const [row] = await tx.$queryRaw<Array<{ decision: Plan['decision'] | null; sessionId: string | null; answer: string | null }>>`
+        SELECT "decision", "session_id" AS "sessionId", "answer" FROM "dingtalk_inbound_event"
+        WHERE "id" = ${message.id}::uuid FOR UPDATE`;
+      if (!row) return null;
+      if (row.decision !== null) return { decision: row.decision, sessionId: row.sessionId, answer: row.answer };
+      const plan = chat === 'GROUP'
+        ? answerWith((await this.owner.handleGroup(tx, app, message)) ?? DINGTALK_DIRECT_REPLIES.groups)
+        : await this.planDirect(tx, app, message);
+      await tx.$executeRaw`
+        UPDATE "dingtalk_inbound_event"
+        SET "decision" = ${plan.decision}, "session_id" = ${plan.sessionId}::uuid, "answer" = ${plan.answer}
+        WHERE "id" = ${message.id}::uuid`;
+      return plan;
+    }, loggedRetry(this.logger, 'dingtalkDirect.decide'));
+  }
+
+  private async planDirect(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage): Promise<Plan> {
+    const { conversationId, staffId, text } = message;
+    const aboutCode = await this.owner.handleDirect(tx, app, message);
+    if (aboutCode !== null) return answerWith(aboutCode);
+    if (app.ownerStaffId === null) return answerWith(DINGTALK_OWNER_REPLIES.noOwner);
+    if (staffId === null || staffId !== app.ownerStaffId) return answerWith(DINGTALK_OWNER_REPLIES.stranger);
+    if (conversationId === null) return { decision: 'NONE', sessionId: null, answer: null };
+    if (!text) return answerWith(DINGTALK_DIRECT_REPLIES.unsupported);
+
+    // Rule 3, before the quote's: /new says what it wants whatever it is written under.
+    const fresh = NEW_SESSION.exec(text);
+    if (fresh) return fresh[1]?.trim() ? this.planStart(tx, app, message, conversationId, staffId) : answerWith(DINGTALK_DIRECT_REPLIES.newUsage);
+
+    // Rules 1 and 2.
+    if (message.quote) {
+      const quoted = message.quote.key === null ? null : await tx.dingTalkMessage.findFirst({
+        where: { appId: app.id, conversationId, messageKey: message.quote.key }, select: { sessionId: true },
+      });
+      return quoted
+        ? { decision: 'QUOTED', sessionId: quoted.sessionId, answer: null }
+        : answerWith(DINGTALK_DIRECT_REPLIES.unknownQuote);
+    }
+
+    // Rules 4, 5 and 6: the chat's current session is the one the owner spoke to last.
+    const current = await tx.dingTalkThread.findFirst({
+      where: { appId: app.id, conversationId, lastSpokenAt: { not: null } },
+      orderBy: [{ lastSpokenAt: 'desc' }, { createdAt: 'desc' }],
+      select: { sessionId: true, lastSpokenAt: true },
+    });
+    const session = current && (await tx.session.findFirst({
+      where: { id: current.sessionId, ownerId: app.ownerId, deletedAt: null }, select: { finishedAt: true },
+    }));
+    const spokenAt = current?.lastSpokenAt ?? null;
+    const sentAt = message.createAt;
+    if (current && spokenAt && session && !isReleased(session)) {
+      // A message sent before the one the owner was last heard with was written about something older.
+      const since = new Date(Math.min(spokenAt.getTime(), sentAt.getTime() - JUST_POSTED_MS));
+      const others = await tx.dingTalkMessage.count({
+        where: { appId: app.id, conversationId, sessionId: { not: current.sessionId }, OR: [{ postedAt: null }, { postedAt: { gt: since } }] },
+      });
+      return others > 0 || sentAt < spokenAt
+        ? answerWith(DINGTALK_DIRECT_REPLIES.whichSession)
+        : { decision: 'CURRENT', sessionId: current.sessionId, answer: null };
+    }
+    const posts = await tx.dingTalkMessage.count({
+      where: { appId: app.id, conversationId, ...(spokenAt ? { OR: [{ postedAt: null }, { postedAt: { gt: spokenAt } }] } : {}) },
+    });
+    return posts > 0
+      ? answerWith(DINGTALK_DIRECT_REPLIES.whichSession)
+      : this.planStart(tx, app, message, conversationId, staffId);
+  }
+
+  /** A session to start. It belongs to the chat from now on, so a turn that ends before `start` returns is still answered here. */
+  private async planStart(
+    tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string, staffId: string,
+  ): Promise<Plan> {
+    const sessionId = dingtalkSessionId(app.id, message.msgId);
+    await tx.dingTalkThread.createMany({ data: [{ appId: app.id, conversationId, sessionId, staffId }], skipDuplicates: true });
+    return { decision: 'START', sessionId, answer: null };
+  }
+
+  /** Do what was decided. Null once it is done; the words of the refusal when it cannot be. */
+  private async carryOut(app: DingTalkDirectApp, message: DingTalkDirectMessage, plan: Plan): Promise<string | null> {
+    if (plan.sessionId === null) return null;
+    return plan.decision === 'START'
+      ? this.start(app, message, plan.sessionId)
+      : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED');
+  }
+
+  private async start(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string): Promise<string | null> {
+    const find = () => this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { workspaceId: true } });
+    let session = await find();
+    if (!session) {
+      const refuse = async (words: string): Promise<string> => {
+        await this.prisma.dingTalkThread.deleteMany({ where: { appId: app.id, sessionId, lastSpokenAt: null } });
+        return words;
+      };
+      const workspace = await this.workspaceFor(app);
+      if ('refusal' in workspace) return refuse(workspace.refusal);
+      const text = message.text!;
+      const prompt = NEW_SESSION.exec(text)?.[1]?.trim() ?? text;
+      try {
+        // No permissionMode: the account's default applies, as it does to a Feishu direct message.
+        await this.sessions.create(
+          app.ownerId,
+          { workspaceId: workspace.id, prompt },
+          { id: sessionId, credential: message.credential, openedBy: 'DINGTALK', openingSenderClient: { client: 'dingtalk' } },
+        );
+        session = { workspaceId: workspace.id };
+      } catch (error) {
+        // Another worker handling the same message made it: its id is taken.
+        if (error instanceof HttpException || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) session = await find();
+        if (!session) {
+          if (!(error instanceof HttpException)) throw error;
+          this.logger.log(`dingtalk app ${app.clientId}: a session was not started (${error.getStatus()})`);
+          return refuse(DINGTALK_DIRECT_REPLIES.notStarted(refusalWords(error)));
+        }
+      }
+    }
+    const { workspaceId } = session;
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await this.spokeTo(tx, app, message, sessionId);
+      await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
+    }, loggedRetry(this.logger, 'dingtalkDirect.start'));
+    this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a direct message`);
+    return null;
+  }
+
+  /** Where a new session starts: the workspace chosen in Settings, or the account's only one. */
+  private async workspaceFor(app: DingTalkDirectApp): Promise<{ id: string } | { refusal: string }> {
+    const usable = { ownerId: app.ownerId, ...VISIBLE_WORKSPACE };
+    const chosen = app.defaultWorkspaceId === null
+      ? null
+      : await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ...usable }, select: { id: true } });
+    if (chosen) return chosen;
+    const all = await this.prisma.workspace.findMany({ where: { ...usable, enabled: true }, take: 2, select: { id: true } });
+    if (all.length === 1) return all[0];
+    return { refusal: all.length === 0 ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
+  }
+
+  /** A turn of the session. A quote revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */
+  private async continue(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, revive: boolean): Promise<string | null> {
+    const content = message.text!;
+    const clientTurnId = dingtalkTurnKey(app.id, message.msgId);
+    // Written by an earlier handling, with everything onTurnWritten adds. Looked for before the words are translated again.
+    if ((await this.prisma.conversationTurn.count({ where: { sessionId, clientTurnId } })) > 0) return null;
+    try {
+      // Settings › Translation, as at Feishu's door: words that cannot be translated are refused and nothing is written.
+      const langs = await translationLanguages(this.prisma, app.ownerId);
+      const translation = isSlashCommand(content) ? null : await ownerWordsForAgent(content, langs);
+      const turn = { clientTurnId, content };
+      const opts: NonNullable<Parameters<SessionsService['resume']>[3]> = {
+        ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
+        senderClient: { client: 'dingtalk' },
+        // A person's message, as at the owner's own doors: the row moves to the top of the list.
+        listed: true,
+        // Written with the turn, so handled again it writes nothing more.
+        onTurnWritten: async (tx, written) => {
+          await this.spokeTo(tx, app, message, sessionId);
+          await this.recordActivity(tx, app, message, 'dingtalk.session.turn', { sessionId, turnId: written.id });
+        },
+      };
+      try {
+        await this.sessions.createTurn(app.ownerId, sessionId, turn, opts);
+      } catch (error) {
+        if (!revive || !(error instanceof SessionNotSendable)) throw error;
+        await this.sessions.resume(app.ownerId, sessionId, turn, opts);
+      }
+    } catch (error) {
+      if (!(error instanceof HttpException)) throw error;
+      this.logger.log(`dingtalk app ${app.clientId}: a message was not sent to session ${sessionId} (${error.getStatus()})`);
+      return DINGTALK_DIRECT_REPLIES.notSent(refusalWords(error));
+    }
+    this.logger.log(`dingtalk app ${app.clientId}: a message went to session ${sessionId} as a turn`);
+    return null;
+  }
+
+  /** The owner spoke to the session in this chat, which makes it the current one. Never moved back by an older message. */
+  private async spokeTo(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string): Promise<void> {
+    await tx.$executeRaw`
+      INSERT INTO "dingtalk_thread" AS t ("app_id", "conversation_id", "session_id", "staff_id", "last_spoken_at")
+      VALUES (${app.id}::uuid, ${message.conversationId}, ${sessionId}::uuid, ${message.staffId}, ${message.createAt}::timestamptz)
+      ON CONFLICT ("app_id", "conversation_id", "session_id") DO UPDATE
+        SET "last_spoken_at" = GREATEST(t."last_spoken_at", EXCLUDED."last_spoken_at"), "staff_id" = EXCLUDED."staff_id"`;
+  }
+
+  /** The record that this was done from DingTalk, by whom, with which message. Its id is the message's, so there is one. */
+  private async recordActivity(
+    tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, type: string, payload: Record<string, unknown>,
+  ): Promise<void> {
+    await tx.activity.createMany({
+      data: [{
+        id: derivedUuid('dingtalk-activity', type, app.id, message.msgId),
+        actorId: app.ownerId,
+        type,
+        payload: { ...payload, clientId: app.clientId, staffId: message.staffId, messageId: message.msgId } as Prisma.InputJsonValue,
+        credentialKind: 'DINGTALK',
+      }],
+      skipDuplicates: true,
+    });
+  }
+
+  /**
+   * One line back into the chat, through the message's sessionWebhook: it belongs to no session, so nobody needs to quote
+   * it. Throws when DingTalk proved it did not take it, so the inbox tries again; any other failure is recorded on the
+   * row, and for the owner's own messages on the app, where they can see it.
+   */
+  private async say(app: DingTalkDirectApp, message: DingTalkDirectMessage, words: string): Promise<void> {
+    const settle = async (state: 'SENT' | 'UNKNOWN' | 'FAILED') => {
+      await this.prisma.$executeRaw`UPDATE "dingtalk_inbound_event" SET "answer_state" = ${state} WHERE "id" = ${message.id}::uuid`;
+    };
+    const tell = async (reason: string) => {
+      this.logger.warn(`dingtalk app ${app.clientId}: the answer to message ${message.msgId} was not delivered for certain: ${reason}`);
+      if (message.staffId === null || message.staffId !== app.ownerStaffId) return;
+      await this.prisma.dingTalkApp.updateMany({ where: { id: app.id }, data: { lastError: `An answer to your message may not have arrived. ${reason}` } });
+    };
+    const mine = await this.prisma.$executeRaw`
+      UPDATE "dingtalk_inbound_event" SET "answer_state" = 'SENDING'
+      WHERE "id" = ${message.id}::uuid AND ("answer_state" IS NULL OR "answer_state" = 'FAILED')`;
+    if (mine === 0) {
+      // Sent, or a worker died while it was going out: whether it arrived cannot be known.
+      const lost = await this.prisma.$executeRaw`
+        UPDATE "dingtalk_inbound_event" SET "answer_state" = 'UNKNOWN' WHERE "id" = ${message.id}::uuid AND "answer_state" = 'SENDING'`;
+      if (lost > 0) await tell('Orbit stopped while it was sending it.');
+      return;
+    }
+    if (message.webhook === null) {
+      await settle('FAILED');
+      await tell('DingTalk gave no address to answer it at, or that address has expired.');
+      return;
+    }
+    const result = await this.client.answerByWebhook(app.clientId, message.webhook, words);
+    if (result.ok) {
+      await settle('SENT');
+      return;
+    }
+    if (mayHaveArrived(result)) {
+      await settle('UNKNOWN');
+      await tell(describeFailure(result));
+      return;
+    }
+    await settle('FAILED');
+    throw new Error(describeFailure(result));
+  }
+}

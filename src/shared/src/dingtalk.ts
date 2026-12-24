@@ -34,6 +34,8 @@ export interface DingTalkAppSettings {
   /** The owner's userId in the app's organization and their name, once bound (§4). */
   ownerStaffId: string | null;
   ownerName: string | null;
+  /** Where the owner's new direct messages start a session; null is the account's only workspace, when it has one. */
+  defaultWorkspaceId: string | null;
   connection: DingTalkConnectionState;
   /** When Orbit tries again, while `connection` is RETRYING. */
   nextAttemptAt: string | null;
@@ -46,8 +48,27 @@ export interface DingTalkAppSettings {
    * message that arrived without its text. Null once a message arrives whole or a send goes through again.
    */
   quotaExceededAt: string | null;
+  /** The latest replies of sessions that did not reach the owner, or may not have (§6), newest first. */
+  undelivered: DingTalkUndeliveredReply[];
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Why a reply is on `undelivered`: DingTalk gave no answer to the send, so it may have arrived and is not sent again
+ * (UNKNOWN), or DingTalk kept refusing it and Orbit stopped trying (GAVE_UP).
+ */
+export const DINGTALK_UNDELIVERED_STATES = ['UNKNOWN', 'GAVE_UP'] as const;
+export type DingTalkUndeliveredState = (typeof DINGTALK_UNDELIVERED_STATES)[number];
+
+export interface DingTalkUndeliveredReply {
+  sessionId: string;
+  /** Null for a session that is gone. */
+  sessionTitle: string | null;
+  state: DingTalkUndeliveredState;
+  /** Why, in words that carry no credential and none of the reply. */
+  error: string | null;
+  at: string;
 }
 
 /** `GET /api/integrations/dingtalk`, and what `PUT`, `PATCH` and `DELETE` answer. */
@@ -68,7 +89,18 @@ export interface DingTalkAppConnect {
 
 /** `PATCH /api/integrations/dingtalk`: what an account changes on the app it has. */
 export interface DingTalkAppChange {
-  enabled: boolean;
+  enabled?: boolean;
+  /** One of the account's own workspaces; null clears it. */
+  defaultWorkspaceId?: string | null;
+}
+
+/** How long a connect code works (§4). It works once, and making another drops it. */
+export const DINGTALK_CONNECT_CODE_TTL_MINUTES = 10;
+
+/** `POST /api/integrations/dingtalk/connect-codes`: whoever sends `code` to the bot in a direct message becomes its owner. */
+export interface DingTalkConnectCode {
+  code: string;
+  expiresAt: string;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { IsBoolean, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
 import {
   DINGTALK_CLIENT_ID_MAX_LENGTH,
   DINGTALK_CLIENT_SECRET_MAX_LENGTH,
@@ -6,6 +6,7 @@ import {
   type DingTalkAppChange,
   type DingTalkAppConnect,
 } from '@orbit/shared';
+import { IsPublicId } from '../common/public-id';
 
 /** `PUT /integrations/dingtalk`: the whole app, its secret included. */
 export class ConnectDingTalkAppDto implements DingTalkAppConnect {
@@ -18,10 +19,17 @@ export class ConnectDingTalkAppDto implements DingTalkAppConnect {
   clientSecret!: string;
 }
 
-/** `PATCH /integrations/dingtalk`: the app's own switch, all there is to change so far. */
+/** `PATCH /integrations/dingtalk`: the app's own switch, and where the owner's new direct messages start a session. */
 export class ChangeDingTalkAppDto implements DingTalkAppChange {
+  @IsOptional()
   @IsBoolean()
-  enabled!: boolean;
+  enabled?: boolean;
+
+  /** Null clears it. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsPublicId()
+  defaultWorkspaceId?: string | null;
 }
 
 /** `PUT /admin/integrations/dingtalk`: "Allow accounts to connect DingTalk bots". */

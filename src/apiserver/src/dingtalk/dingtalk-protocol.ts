@@ -131,6 +131,65 @@ export function readInbound(data: unknown): InboundFacts {
   };
 }
 
+/** A quote as a message carries it: `key` is the processQueryKey of the message quoted, when DingTalk gave one (§1, F6). */
+export interface InboundQuote {
+  key: string | null;
+}
+
+/** What the router reads of a message, beyond what `readInbound` keeps on the app. */
+export interface InboundMessage {
+  conversationId: string | null;
+  /** The sender's userId in the app's organization. Empty until the app is published and for people outside it (F11). */
+  staffId: string | null;
+  corpId: string | null;
+  nick: string | null;
+  /** When it was sent, by DingTalk's clock. */
+  createAt: Date | null;
+  /** The words of a text message, trimmed; null for a message of any other type. */
+  text: string | null;
+  quote: InboundQuote | null;
+  /** Where one answer may be posted without a message id coming back, while it is still good. */
+  webhook: string | null;
+}
+
+/**
+ * The message, field by field. A message quotes another when anything on it says so, whether or not a usable id came
+ * with it. The quoted message's own fields (`originalMsgId`, `text.repliedMsg`) name nothing Orbit has (§5, rule 2), so
+ * they are read for that alone.
+ */
+export function readMessage(data: unknown, now: Date = new Date()): InboundMessage {
+  const d = objectOf(data) ?? {};
+  const body = objectOf(d.text) ?? {};
+  const field = (v: unknown, max = 512): string | null => {
+    const value = text(v).trim();
+    return value !== '' && value.length <= max ? value : null;
+  };
+  const key = field(d.originalProcessQueryKey);
+  const quoted = body.isReplyMsg === true || objectOf(body.repliedMsg) !== null || key !== null || field(d.originalMsgId) !== null;
+  const createAt = Number(d.createAt);
+  const expires = Number(d.sessionWebhookExpiredTime);
+  const usable = !Number.isFinite(expires) || expires > now.getTime();
+  return {
+    conversationId: field(d.conversationId),
+    staffId: field(d.senderStaffId, 200),
+    corpId: field(d.senderCorpId, 200),
+    nick: field(d.senderNick, 200),
+    createAt: Number.isFinite(createAt) && createAt > 0 && createAt < 8.64e15 ? new Date(createAt) : null,
+    text: text(d.msgtype) === 'text' ? text(body.content).trim() : null,
+    quote: quoted ? { key } : null,
+    webhook: usable ? webhookUrl(d.sessionWebhook) : null,
+  };
+}
+
+/** A sessionWebhook as DingTalk gives it: https at one of its own hosts, or the fake's address in a spec. */
+function webhookUrl(value: unknown): string | null {
+  const raw = text(value);
+  if (!URL.canParse(raw)) return null;
+  const url = new URL(raw);
+  const dingtalks = url.protocol === 'https:' && url.port === '' && url.hostname.endsWith('.dingtalk.com');
+  return dingtalks || url.origin === new URL(dingtalkApiOrigin()).origin ? url.href : null;
+}
+
 /** The people a send named whom DingTalk did not deliver it to, though it answered 200 (§1, F10). */
 export function undeliveredTo(body: Json): { invalid: string[]; flowControlled: string[] } {
   const ids = (v: unknown) => (Array.isArray(v) ? v.map(text).filter((id) => id !== '') : []);
