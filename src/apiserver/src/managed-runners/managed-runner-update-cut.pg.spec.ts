@@ -129,7 +129,7 @@ test('a turn an Orbit Cloud runner\'s Update Now cut is handed back as the updat
    * runs a tool, and at its runner's stop cancels the turn and reports it INTERRUPTED — no runner cut — as that image's
    * DeepSeek Harness did. Optionally a Stop of the session's own came first.
    */
-  async function endedInterruptedAtTheStop(f: { ownerId: string; runnerId: string; workspaceId: string }, opts: { ownStop?: boolean; quotedMessage?: string } = {}) {
+  async function endedInterruptedAtTheStop(f: { ownerId: string; runnerId: string; workspaceId: string }, opts: { ownStop?: boolean; quotedMessage?: string; externalSender?: { externalSenderSource: string; externalSenderId: string; externalSenderName: string } } = {}) {
     const sessionId = randomUUID();
     await db.session.create({ data: {
       id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, workspaceId: f.workspaceId, assignedRunnerId: f.runnerId, title: 'Ticks',
@@ -137,7 +137,7 @@ test('a turn an Orbit Cloud runner\'s Update Now cut is handed back as the updat
       startedAt: new Date(), runClaimedAt: new Date(Date.now() - 10 * 60_000), runtimeSessionId: randomUUID(),
     } });
     const turn = await db.conversationTurn.create({
-      data: { sessionId, seq: 1, clientTurnId: randomUUID(), kind: 'message', content: 'append a tick every minute to ticks3.txt', status: 'PENDING', quotedMessage: opts.quotedMessage },
+      data: { sessionId, seq: 1, clientTurnId: randomUUID(), kind: 'message', content: 'append a tick every minute to ticks3.txt', status: 'PENDING', quotedMessage: opts.quotedMessage, ...opts.externalSender },
       select: { id: true },
     });
     const runner = { id: f.runnerId };
@@ -221,6 +221,23 @@ test('a turn an Orbit Cloud runner\'s Update Now cut is handed back as the updat
     await api.activateLeases({ id: f.runnerId }, ended.sessionId, { leaseGeneration: g2, leaseOwner: p2 } as never);
     const handed = await fetchTurn(f.runnerId, ended.sessionId, g2);
     assert.match(handed?.content ?? '', /<orbit-replied-to>[^]*> The build host has 41 GB free\.\n<\/orbit-replied-to>/);
+  });
+
+  await t.test('(7) the continuation of an outsider\'s message is still the outsider\'s', async () => {
+    const asked = new Date(Date.now() - 3 * 60_000);
+    const f = await runnerOf({ updateRequestedAt: asked, updateInterruptTurns: true, stopRequestedAt: new Date(asked.getTime() + 60_000) });
+    const externalSender = { externalSenderSource: 'FEISHU', externalSenderId: 'ou_1', externalSenderName: 'Li Wei' };
+    const ended = await endedInterruptedAtTheStop(f, { externalSender });
+    const queued = await db.conversationTurn.findFirstOrThrow({
+      where: { sessionId: ended.sessionId, clientTurnId: { startsWith: 'update-now-continue:' } },
+      select: { externalSenderSource: true, externalSenderId: true, externalSenderName: true },
+    });
+    assert.deepEqual(queued, externalSender);
+    const p2 = randomUUID(), g2 = randomUUID();
+    await api.takeoverLeases({ id: f.runnerId }, ended.sessionId, { leaseOwner: p2, expectedLeaseOwner: ended.p1 } as never);
+    await api.activateLeases({ id: f.runnerId }, ended.sessionId, { leaseGeneration: g2, leaseOwner: p2 } as never);
+    const handed = await fetchTurn(f.runnerId, ended.sessionId, g2);
+    assert.deepEqual((handed as { externalSender?: unknown } | null)?.externalSender, { source: 'FEISHU', name: 'Li Wei' });
   });
 
   await t.test('(1) cut while the owner\'s Update Now stops the runner: stored as the update\'s, and handed back as its continuation', async () => {
