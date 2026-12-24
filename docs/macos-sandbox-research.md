@@ -419,10 +419,20 @@ the data only. Every call with input can meet it, because `run`, `attach`, `tar-
 The close race is rare: it did not come up in the lab with the driver before, and a unit test shows it instead. Six creates in a row worked, each guest without the file and the process that
 the one before had left, and the clean state kept its SHA-256 (`bgj_ac76ca4153a3`).
 
-**Open: `ctl` can miss the end of a command while its client still sends input.** It is a second race, in `orbit-mac-agent` and not in Tart: it also happens on Linux, without a VM. The agent closes
-the call's socket when the command has ended; `ctl`, whose next write to it fails, takes that for a client that went and closes before it reads the exit record, and `serve` drops the
-record in the same way when its own write fails. The call then ends with 255 and no exit record, which says that the command's state is unknown; `attach` still gives the code. The fix is in
-`internal/ctl` and `cmd/orbit-mac-agent`, so it needs a new image.
+**Fixed in the code, waiting for a new image: `ctl` could miss the end of a command while its client still sent input.** This was a second race, in our own code and not in Tart: it also
+happened on Linux, without a VM. The call ended with 255 and no exit record, which says that the command's state is unknown; `attach` still gave the code. The record was lost in three places:
+
+- **In `ctl`.** The agent closes the call's socket when the command has ended. `ctl`'s next write to it failed, and `ctl` took that for a client that went and closed before it read the exit
+  record. A failed write now only stops the relay of stdin.
+- **In `serve`.** Its own failed write to the ended call cancelled the output. Now only the client's going does.
+- **In the agent's channel (`internal/mux`).** The agent could give credit for stdin just after it had sent the exit record. The other end takes any frame after the last one as a broken
+  protocol, and the record could go with the connection. No credit follows the end now.
+
+`TestEndWhileTheClientStillSends` runs and attaches to commands that end while their client still sends 4 MiB, and `TestClientThatGoes` shows that a client that really went is still
+noticed. All three are in `orbit-mac-agent`, so **the present `macos26-dev` image still has the race**; the next one ends it, and has not been tried in a macOS guest yet.
+
+The Windows sandbox had the same race in its supervisor and `ctl`, and the same late credit in `orbit-win-agent`, where it is worse: the supervisor ends the whole machine for it
+(`AGENT_PROTOCOL`). The code is fixed there too, and needs a new supervisor image and a new Windows guest image.
 
 ## 6. Decisions for the owner
 
