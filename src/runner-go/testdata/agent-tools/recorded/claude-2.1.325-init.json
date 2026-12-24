@@ -60,7 +60,6 @@
   "mcp__orbit__merge_receipt",
   "mcp__orbit__merge_receipts",
   "mcp__orbit__notify",
-  "mcp__orbit__open_item_hand_over",
   "mcp__orbit__open_item_resolve",
   "mcp__orbit__project_blocker_resolve",
   "mcp__orbit__project_create",

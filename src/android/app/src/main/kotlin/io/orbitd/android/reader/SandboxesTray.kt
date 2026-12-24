@@ -193,7 +193,7 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
 /** One sandbox: its system's logo, purpose (or its system and image) headed, its state beside it, Stop on a running one, Stop waiting on a
  * queued one and nothing else
  * (owner ruling 2026-12-04: no Delete here); under the head its system and image (when the purpose heads
- * it), its disk and the time left or how long it is kept. A discarded Windows sandbox or Android device says why and
+ * it), its disk and the time left or how long it is kept. A discarded Windows or macOS sandbox or Android device says why and
  * when it stopped on that second line instead of beside the head: "Stopped: stopped by you · Files deleted 45m ago" left
  * the head a few letters (owner, W10 board Q4). */
 @Composable
@@ -205,6 +205,7 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, 
     val said = listOfNotNull(
         sandbox.diskLine,
         sandbox.timeLine(now),
+        sandbox.failureLine,
         if (stateBelow) sandbox.stateLine(now) else null,
     ).joinToString(" · ")
     val facts = buildAnnotatedString {
@@ -233,8 +234,9 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, 
             }
         }
         // A queued one's place and time are the point of its line, and a discarded one's reason: it may take a second one.
+        // Why a macOS one failed is said whole.
         Text(facts, style = MaterialTheme.typography.labelSmall, color = secondary,
-            maxLines = if (sandbox.state == "QUEUED" || stateBelow) 2 else 1, overflow = TextOverflow.Ellipsis)
+            maxLines = if (sandbox.failureLine != null) Int.MAX_VALUE else if (sandbox.state == "QUEUED" || stateBelow) 2 else 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

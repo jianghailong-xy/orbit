@@ -28,6 +28,14 @@ export const FEISHU_ALLOWED_ACTIONS: readonly FeishuAllowedAction[] = [
     condition: 'The owner’s reply, in their direct messages, to a message that belongs to the session (an alert card or a chain of it);'
       + ' or a mention of the bot by an allowed sender inside a connected group’s topic that belongs to the session (§8.2).',
   },
+  // The same message when the session has ended (§7.3 1, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
+  {
+    service: 'SessionsService',
+    method: 'resume',
+    access: 'WRITE',
+    condition: 'A message createTurn takes above, or a reply of someone else’s in a direct chain they opened (§14.2), when the session has'
+      + ' ended: it revives the session with that turn, as the App does, and changes none of its settings. Never one in Trash.',
+  },
   // Open a session (§7.2, §7.3 2, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
   {
     service: 'SessionsService',
@@ -118,7 +126,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
     scope: 'An owner code (also dropped when seen in a group): looked up by its hash and the app’s ownerId; another account’s code is no code. In a team, a member’s code makes the sender that member.',
   },
   {
-    key: 'direct-reply', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.createTurn'],
+    key: 'direct-reply', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'root_id / parent_id: a feishu_thread row (the bot’s own receipts and answers have one too) or feishu_message row of this appId and ownerId; the turn is created as the app’s account. In a team it is the member’s, in a session they see.',
   },
   {
@@ -152,7 +160,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
     scope: 'The chat: a confirmed route of this appId; the session opens as the route’s ownerId, in its workspace.',
   },
   {
-    key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn'],
+    key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat, in a team of a session the sender sees.',
   },
   {

@@ -4060,6 +4060,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
+      // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
+      // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
+      '2322_acceptance_end_reason',
+      // 2324 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
+      // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
+      // function or DONE fence is named. Written as 2316, renumbered once main held 2318.
+      '2324_failure_code',
       // 2328 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
       '2328_help_ask_origin',
       // 2329 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data
@@ -4190,8 +4198,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2413 replaces four acquisition guards of `session` (Cursor, DSH, Grok, Pi) with their own bodies without the
       // comparison of the runner's account. No trigger is added or dropped, and no row is written.
       '2413_engine_guards_added_runner',
-      // 2420 is one index on `activity`, built CONCURRENTLY. No row is written.
-      '2420_team_audit_idx'],
+      // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
+      // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
+      // row is written, and no preserved relation, trigger, function or DONE fence is named.
+      '2420_managed_sandbox_kind_macos',
+      '2421_managed_sandbox_macos_profile',
+      // 2422 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2422_team_audit_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

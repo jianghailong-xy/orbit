@@ -1479,7 +1479,8 @@ amendment says so.
 - **`seed: checkout`** needs nothing new: the runner watches for `SEEDING` for up to 2 hours (§7.1).
 - **Commands.** `orbit sandbox exec`, `cp` and `bg_run {sandbox}` refuse a queued sandbox as they refuse any that is
   not running (409 `SANDBOX_NOT_RUNNING`), in words that say why: "The sandbox is queued for room on Orbit Cloud:
-  only a running sandbox takes commands."
+  only a running sandbox takes commands." `orbit sandbox exec` and `bg_run {sandbox}` first wait through the states
+  that have a deadline on the way up (§6: `RESOLVING` to `STARTING`, `SEEDING`, `WAKING`), then run the command.
 
 ### 16.2 Order and fairness
 

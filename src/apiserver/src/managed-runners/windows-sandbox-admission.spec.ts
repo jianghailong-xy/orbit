@@ -453,3 +453,22 @@ test('CONNECT: only container vm, no TTY, and the exact orbit-win-init ctl allow
   row.kind = 'ANDROID';
   assert.equal(await connect(ctl('status')), 'ANDROID_EXEC_REFUSED: The device does not authorize this command.');
 });
+
+test('a macOS row runs on a Mac: it authorizes no Pod of any shape, and no exec into one', async () => {
+  const row = windowsRow('STARTING', { kind: 'MACOS', windowsProfile: null });
+  for (const object of [runPod(), asAdmitted(buildWindowsSandboxRunPod(windowsRow('QUEUED', { queuedFrom: 'STARTING' }), sandbox))]) {
+    assert.equal(outcome(review(object, row)), 'NOT_EXPECTED_NOW: A macOS sandbox runs on a Mac and has no Pod.');
+  }
+  const prisma = {
+    managedSandbox: { findUnique: async () => ({ kind: 'MACOS', state: 'RUNNING', podName: sandboxRunPodName(ID), stopReason: null }) },
+    managedRunner: { findMany: async () => [] },
+  };
+  const controller = new ManagedRunnerAdmissionController(prisma as never, { available: true, profile } as unknown as ManagedRunnerRuntime, { enabled: true, problem: null });
+  controller.log = { log: () => undefined, warn: () => undefined } as never;
+  const response = (await controller.review({ apiVersion: 'admission.k8s.io/v1', kind: 'AdmissionReview', request: {
+    ...captured('execInSandboxNamespace'), name: sandboxRunPodName(ID),
+    object: { kind: 'PodExecOptions', container: 'vm', stdout: true, stderr: true, command: ['/.orbit/orbit-win-init', 'ctl', 'status'] } as unknown as Pod,
+  } } as never)).response as { allowed: boolean; status?: { message: string } };
+  assert.equal(response.allowed, false);
+  assert.match(response.status!.message, /A macOS sandbox runs on a Mac and has no Pod\./);
+});

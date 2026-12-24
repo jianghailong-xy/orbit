@@ -178,13 +178,14 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
                          "MacFrostedHeaderBackdrop("] {
             XCTAssertTrue(chatHeader.contains(required), "the chat head keeps its pre-bar content: \(required)")
         }
-        // The three session-view heads are one band at the very top of their panels, so nothing offsets one of them.
+        // The three session-view heads are one band at one offset from the top of their panels, so nothing moves one of them alone.
         let project = try XCTUnwrap(sources["SessionProjectPage.swift"])
         let projectHead = try slice(project, from: "private var macColumnHeader: some View {", to: "#endif")
         for (name, head) in [("sessions", listHeader), ("folder", folderHead), ("chat", chatHeader), ("project", projectHead)] {
             XCTAssertTrue(head.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"), "\(name) head is the shared band")
+            XCTAssertTrue(head.contains(".padding(.top, MacChromeLayout.panelHeaderTop)"), "\(name) head has the shared room over it")
             XCTAssertFalse(head.contains(".padding(.top, 25") || head.contains("-(MacChromeLayout.panelHeaderHeight"),
-                           "\(name) head sits at its panel's top edge, with no page-top offset")
+                           "\(name) head has no offset of its own")
         }
         let chatBand = try slice(console, from: "private func transcriptAndBand(", to: "private func composerBand(")
         XCTAssertTrue(chatBand.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                        macHeader.padding(.bottom, Self.headerFade)"),

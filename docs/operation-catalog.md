@@ -1,7 +1,7 @@
-# Orbit operation catalogue v1.13.0
+# Orbit operation catalogue v1.14.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `ed516bb8e3ab3e43086b0b7239e87cfb4544e83cdfb6895a0f918ed99b313340`.
+> Content hash: `36aabbeb7f93842885d7d72d33fa7895da5e8c366e248fd01f43ca5ae0624466`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -79,7 +79,6 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `model_tier_add` | provider | medium | yes | none | no | none | refused | always | absent | Add a newly released model to the server's model tier table (admin owners only). |
 | `model_tier_list` | provider | low | no | none | no | read | runs | always | absent | Check which models have or inherit a model tier row (admin owners only). |
 | `notify` | owner | medium | yes | none | no | none | runs | always | always — `orbit notify` | Alert the person this run works for on their devices. |
-| `open_item_hand_over` | owner | high | yes | owner | no | none | refused | always | absent | Hand an open item to the account owner. |
 | `open_item_resolve` | project | medium | yes | none | no | none | refused | always | absent | Close an open integration or task-failure item. |
 | `permission_prompt` | permission | low | no | none | no | read | runs | engine | absent | Answer an engine tool-permission prompt from the account owner. |
 | `policy_gate_amend_plan` | project | medium | yes | none | no | none | refused | always | absent | Replace, drop or add steps of a candidate's own InspectionPlan in Turn 2 from a POLICY_GATE session. |
@@ -243,7 +242,6 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `integration_retry` | CLI | reruns a landing as the project's coordinator session: a terminal outside one is refused by the server |
 | `model_tier_add` | CLI | adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers |
 | `model_tier_list` | CLI | reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers |
-| `open_item_hand_over` | CLI | hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server |
 | `open_item_resolve` | CLI | closes an item as the project's coordinator session: a terminal outside one is refused by the server |
 | `permission_prompt` | CLI | runtime approval bridge, called by the engine mid-turn |
 | `policy_gate_amend_plan` | CLI | amends the plan in Turn 2 as the system POLICY_GATE session: a terminal is no such session |

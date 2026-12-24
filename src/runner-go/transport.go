@@ -1907,6 +1907,22 @@ func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWak
 	return receipt, err
 }
 
+// acceptancePreflightReceipt is what the control plane did with a preflight's missing names: WARNED when it told the
+// task's owner and coordinator and holds the warning for the run's opening message, ALREADY_WARNED for a report it
+// had, IGNORED when the session is no task run with an acceptance command.
+type acceptancePreflightReceipt struct {
+	Outcome string `json:"outcome"`
+}
+
+// acceptancePreflight reports the programs a task's acceptance command calls that this runner's login shell cannot
+// find (acceptance_preflight.go).
+func (t *Transport) acceptancePreflight(sessionID string, missing []string) (acceptancePreflightReceipt, error) {
+	var receipt acceptancePreflightReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/acceptance-preflight",
+		map[string][]string{"missing": missing}, &receipt, 15*time.Second)
+	return receipt, err
+}
+
 // replyFileWakeReceipt is what the control plane did with a reply-file wake: queued a turn of the session, whose id
 // it names (ENQUEUED), or nothing (DROPPED) — the session has ended, or the reply was itself a correction's.
 type replyFileWakeReceipt struct {
@@ -2536,23 +2552,6 @@ func (t *Transport) resolveOpenItem(sessionID, id, itemID, note string) (json.Ra
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST",
 		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/resolve",
-		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
-	return out, err
-}
-
-// handOverOpenItem deliberately gives one of the project's coordinator items to the account
-// owner, retaining the explanation on the item.  The session header is the authority: the server
-// checks it against the project's coordinator pointer and performs the assignment CAS.
-func (t *Transport) handOverOpenItem(sessionID, id, itemID, note string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	if err := validatePathSegmentID(itemID); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.doHeaders(nil, "POST",
-		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/hand-over",
 		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }

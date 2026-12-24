@@ -5,6 +5,9 @@ two places. GitHub Actions: the `postgres` job of `.github/workflows/ci.yml` (ub
 runs `bash scripts/project-pg-matrix.sh` against its own `postgres:16-alpine`. HPC: runner workstation-gpu, the same
 script locally (Node 26.10.0) and `scripts/run-pg-spec.sh` for single specs.
 
+This is the record of 2026-10-09, when the roster was split into three shards. Since 2026-12-23 `ci.yml` runs four, with
+a 90-minute budget each; its comments have the measurements.
+
 ## What failed
 
 The job has not finished inside its `timeout-minutes: 45` since the roster passed ~380 specs. Run 37895053362

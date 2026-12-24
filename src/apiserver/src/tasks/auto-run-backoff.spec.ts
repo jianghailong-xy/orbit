@@ -20,7 +20,7 @@ interface FailureHistory {
   failed?: number;
   /** `session.error` of each failed run, when it does (usage-limit filtering); null records none. A run whose
    *  runner classified its failure gives its stored kind beside it. */
-  errors?: Array<string | null | { error: string | null; failureKind: string | null }>;
+  errors?: Array<string | null | { error: string | null; failureKind: string | null; failureCode?: string | null; checkUnavailable?: boolean }>;
   lastFailedAt: Date;
 }
 
@@ -118,6 +118,8 @@ function makeService(readyTaskIds: string[], history: FailureHistory[], options:
     // hand the sweep every task twice.
     $queryRaw: async (...args: unknown[]) => {
       const query = renderRawQuery(args);
+      // The hold for Orbit's own faults (harness-fault-hold.ts): no task here has three in a row.
+      if (query.text.includes('bool_and(r.fault)')) return [];
       if (query.shape !== 'tagged-template') {
         return [
           {
@@ -435,6 +437,23 @@ test('quota-killed runs do not spend a task’s failure budget', async () => {
   assert.deepEqual(executed, ['task-only-quota-failures']);
 });
 
+test('runs whose acceptance check could not run do not spend a task’s failure budget', async () => {
+  // Past the cap and long past every window, yet each run ended on a check its machine could not run: those runs say
+  // nothing about the task's work, so they are filtered out of the count (common/run-not-counted.ts countedFilter).
+  const { service, executed } = makeService(
+    [],
+    [
+      {
+        taskId: 'task-check-unavailable',
+        errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => ({ error: null, failureKind: null, checkUnavailable: true })),
+        lastFailedAt: agoMs(24 * 60 * 60_000),
+      },
+    ],
+  );
+  await sweep(service);
+  assert.deepEqual(executed, ['task-check-unavailable']);
+});
+
 test('a genuine failure still counts when quota failures are mixed in', async () => {
   const { service, executed } = makeService(
     [],
@@ -482,6 +501,46 @@ test("a runner's kind other than USAGE_LIMIT counts, even when its words read as
   await sweep(service);
   // One counted failure 30s ago -> inside the first backoff window.
   assert.deepEqual(executed, []);
+});
+
+test("a failure of Orbit's own (a HARNESS failure code) does not spend the budget; a failed task check does", async () => {
+  const fault = { error: 'kimi server exited during this turn (signal: killed)', failureKind: null, failureCode: 'ENGINE_EXITED' };
+  const { service, executed } = makeService(
+    [],
+    [
+      // More faults than the failure limit, the last 30s ago: counted, they would have retired the task.
+      { taskId: 'task-faults', errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => fault), lastFailedAt: agoMs(30_000) },
+      // One check that disagreed 30s ago: inside the first backoff window.
+      {
+        taskId: 'task-check',
+        errors: [{ error: 'acceptance command exited 1; expected 0', failureKind: null, failureCode: 'CHECK_MISMATCH' }],
+        lastFailedAt: agoMs(30_000),
+      },
+    ],
+  );
+  await sweep(service);
+  assert.deepEqual(executed, ['task-faults']);
+});
+
+test('a SETUP failure or a POLICY_GATE refusal does not spend the budget either; a failed task check does', async () => {
+  const setup = { error: 'claude is not installed on this machine', failureKind: null, failureCode: 'ENGINE_NOT_INSTALLED' };
+  const refused = {
+    error: 'DEPENDENCY_BASE_NOT_LANDED: the prerequisite has not landed', failureKind: null, failureCode: 'DEPENDENCY_BASE_NOT_LANDED',
+  };
+  const { service, executed } = makeService(
+    [],
+    [
+      { taskId: 'task-setup', errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => setup), lastFailedAt: agoMs(30_000) },
+      { taskId: 'task-refused', errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => refused), lastFailedAt: agoMs(30_000) },
+      {
+        taskId: 'task-check',
+        errors: [{ error: 'acceptance command exited 1; expected 0', failureKind: null, failureCode: 'CHECK_MISMATCH' }],
+        lastFailedAt: agoMs(30_000),
+      },
+    ],
+  );
+  await sweep(service);
+  assert.deepEqual([...executed].sort(), ['task-refused', 'task-setup']);
 });
 
 // The hole these four close: planUsageBlockedUntil declines to block without a reported

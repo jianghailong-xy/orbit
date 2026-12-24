@@ -1,0 +1,18 @@
+.failure-preview[data-tone=red] {border-color:var(--error-border);background:var(--error-bg)}
+.failure-preview[data-tone=amber] {border-color:var(--warning-border);background:var(--warning-bg)}
+.failure-preview[data-tone=grey] {border-color:var(--border);background:var(--bg-raised)}
+.failure-preview .failure-icon {color:var(--text-3)}
+.failure-preview[data-tone=red] .failure-icon {color:var(--error)}
+.failure-preview[data-tone=amber] .failure-icon {color:var(--warning)}
+.failure-details {margin-top:12px;color:var(--text-2);font-size:12px;line-height:1.6}
+.failure-details summary {cursor:pointer;width:max-content;color:var(--text-2)}
+.failure-raw {margin:8px 0;padding:8px;background:var(--fill-inset);border-radius:6px;overflow-wrap:anywhere}
+.failure-details button {margin-top:8px}
+.scene {width:660px;padding:16px;background:var(--bg-base);color:var(--text-1)}
+.scene .session-row {width:310px;margin-bottom:12px}
+.scene .workspace-header {padding:8px 0 12px}
+.scene .conversation {padding-top:6px}
+.failure-preview .chat-quota-actions .failure-details {margin:0}
+.failure-preview .chat-quota-actions .failure-details summary {padding:5px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg-raised);color:var(--text-1);font-size:12.5px;line-height:normal}
+/* The off switch needs a visible track against the inset retry row. */
+.failure-preview .sw[data-on='false'] {background:var(--scrollbar-hover)}

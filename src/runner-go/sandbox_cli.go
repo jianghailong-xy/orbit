@@ -33,7 +33,7 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows|macos] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox adb <id> [--port N]
   orbit sandbox screenshot <id> --out PATH
   orbit sandbox reset <id>
@@ -48,8 +48,8 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>
   orbit sandbox cp <id>:<path> <dir>
 
-An Android sandbox is an ephemeral emulator, and a Windows sandbox an ephemeral Windows 11 machine whose commands run in
-PowerShell 7. A Linux sandbox is a machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
+An Android sandbox is an ephemeral emulator, a Windows sandbox an ephemeral Windows 11 machine whose commands run in
+PowerShell 7, and a macOS sandbox an ephemeral macOS machine whose commands run in bash. A Linux sandbox is a machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
 ` + "`orbit sandbox wake`" + ` brings it back as it was. Run in a session, these commands act for that session;
 run in your own shell, they act as you.
 
@@ -60,12 +60,12 @@ const mountControlHelp = "  --mount MODE             Mount this session's worktr
 
 var sandboxActionHelp = map[string]string{
 	"adb":        "orbit sandbox adb <id> [--port N] — connect local adb to the device until interrupted.\n",
-	"reset":      "orbit sandbox reset <id> — discard apps and data, or a Windows machine's files and installed programs, and restore the clean snapshot.\n",
-	"screenshot": "orbit sandbox screenshot <id> --out PATH — save an Android or Windows sandbox's display as a PNG.\n",
+	"reset":      "orbit sandbox reset <id> — discard apps and data, or a Windows or macOS machine's files and installed programs, and restore the clean snapshot.\n",
+	"screenshot": "orbit sandbox screenshot <id> --out PATH — save an Android, Windows or macOS sandbox's display as a PNG.\n",
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows|macos] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
 Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
 Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
@@ -74,25 +74,26 @@ Flags:
   --purpose TEXT       Required. What you will do in the sandbox, in one short sentence (at most 200 characters),
                        for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
                        sandbox's title.
-  --kind linux|android|windows
-                       Create a Linux sandbox (default), an ephemeral Android emulator, or an ephemeral Windows 11
-                       machine. Windows commands run in PowerShell 7, and its paths are C:/work/....
+  --kind linux|android|windows|macos
+                       Create a Linux sandbox (default), an ephemeral Android emulator, an ephemeral Windows 11
+                       machine, or an ephemeral macOS machine. Windows commands run in PowerShell 7, and its paths
+                       are C:/work/.... macOS commands run in bash, and its paths are /Users/orbit/work/....
   --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet. Windows profile: win11-dev,
-                       the default and only one.
+                       the default and only one. macOS profile: macos26-dev, the default and only one.
   --image REF          Linux image to start from (default orbit-sandbox).
   --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 8 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
                        compile), and a 16 GiB disk. A wake with more cpu grows the disk; none shrinks it. The largest
                        sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
-  --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows): whatever it holds,
+  --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows, /Users/orbit/work on macOS): whatever it holds,
                        a .env included, stays in the sandbox up to 30 days after it stops. none (the default) copies
                        nothing.
   --json               Compact JSON.
 
 Refused in Plan and Don't Ask modes.
 ` + mountControlHelp + mountDescription + "\n",
-	"wake": `orbit sandbox wake — wake a stopped Linux sandbox as it was
+	"wake": `orbit sandbox wake — wake a stopped Linux sandbox as it was. Android, Windows and macOS sandboxes are discarded on stop and never wake.
 
 Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
@@ -164,8 +165,11 @@ Usage:
   orbit sandbox exec <id> [-t] [-w DIR] [--mount[=read-only]] -- CMD [ARG...]
 
 With no command: an interactive login shell on a terminal, in /work when it exists; on Windows, an interactive pwsh
-in C:\work. With one: the command, with this process's stdin forwarded, and no terminal unless -t. The exit status
+in C:\work; on macOS, an interactive login shell in /Users/orbit/work. With one: the command, with this process's stdin forwarded, and no terminal unless -t. The exit status
 is the command's. On Windows, use cmd /c for batch files.
+
+A sandbox that is starting, waking or still copying its checkout is waited for, then the command runs. One that is
+queued for room, stopped or failed is refused at once.
 
 A command outlives a lost connection: this client reattaches for up to 10 minutes, and the sandbox kills a command
 no client reattached to in that time. When it cannot say how the command ended, exec exits 255 and says why:
@@ -179,7 +183,7 @@ the worktree.
 Flags:
   -t       A terminal (pty) for the command.
   --mount[=read-only]   Mount the session worktree for this command.
-  -w DIR   The directory it runs in: an absolute path in the sandbox, C:/work on Windows.
+  -w DIR   The directory it runs in: an absolute path in the sandbox, C:/work on Windows, /Users/orbit/work on macOS.
 ` + mountDescription + "\n",
 	"cp": `orbit sandbox cp — copy files or a directory into or out of a sandbox
 
@@ -187,7 +191,7 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>     into the sandbox: <path> lands in <dir> (made if missing)
   orbit sandbox cp <id>:<path> <dir>     out of the sandbox: <path> lands in <dir> (made if missing)
 
-A sandbox path is absolute, or drive-absolute in a Windows sandbox (<id>:C:/work/out.txt). At most 4 GiB either way. A copy out refuses to replace what is already in <dir>.
+A sandbox path is absolute, or drive-absolute in a Windows sandbox (<id>:C:/work/out.txt). macOS paths are POSIX absolute, as in <id>:/Users/orbit/work/out.txt. At most 4 GiB either way. A copy out refuses to replace what is already in <dir>.
 
 The sandbox is untrusted, so a copy out keeps only regular files, directories and links that stay inside <dir>.
 It refuses absolute paths, "..", devices and links pointing out, and stops at 4 GiB or 1,000,000 entries while it
@@ -200,8 +204,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
-		Arguments: []string{"--purpose <text> (required)", "--kind linux|android|windows", "--profile <profile>", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android|windows|macos] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Arguments: []string{"--purpose <text> (required)", "--kind linux|android|windows|macos", "--profile <profile>", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
 	},
@@ -293,6 +297,7 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 				return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
 			}
 		}
+		waitSandboxStarted(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), opts.id, errW)
 		hold, err := holdCommandMount(opts, errW)
 		if err != nil {
 			return &cliExitError{code: sandboxExecFailed, err: err}
@@ -319,6 +324,34 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		return cmdSandboxCopyCLI(args[1:], errW)
 	}
 	return cmdSandboxControlCLI(action, args[1:], out)
+}
+
+// sandboxStartingStates are the states exec waits through before it runs a command. SEEDING is one although the server
+// takes commands in it: until the checkout is copied, /work is not what the command expects. QUEUED is not: it has no
+// deadline (docs/sandbox-design.md §16.4), and the server's refusal says what it waits for.
+var sandboxStartingStates = map[string]bool{
+	"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true, "SEEDING": true, "WAKING": true,
+}
+
+// waitSandboxStarted returns once sandbox id is no longer starting, saying once on errW that it waits. It judges
+// nothing: whatever the sandbox went to, the exec that follows is what runs or is refused, in the server's words. The
+// server's deadlines end each of these states; sandboxSeedWatchLimit is only a backstop.
+func waitSandboxStarted(t *Transport, session, id string, errW io.Writer) {
+	sandbox := &sandboxSeeder{caller: sandboxCaller{t: t, session: session}, id: id}
+	deadline := time.Now().Add(sandboxSeedWatchLimit)
+	for waiting := false; time.Now().Before(deadline); time.Sleep(sandboxSeedPollEvery) {
+		state, err := sandbox.readState(context.Background())
+		if err != nil && waiting {
+			continue // one failed read, a deploy's handover say, does not end the wait
+		}
+		if err != nil || !sandboxStartingStates[state] {
+			return
+		}
+		if !waiting {
+			waiting = true
+			fmt.Fprintf(errW, "orbit sandbox exec: the sandbox is %s; the command runs once it has started\n", state)
+		}
+	}
 }
 
 func sandboxArgIndex(words []string, word string) int {

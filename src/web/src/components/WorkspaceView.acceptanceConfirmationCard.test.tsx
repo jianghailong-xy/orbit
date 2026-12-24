@@ -415,7 +415,7 @@ beforeEach(() => {
         line: null, lineAbsentReason: 'NOT_DECIDED', ref: null, upstreamRef: null, upstreamChosenAt: null,
         lastMainBranch: null, source: null, locked: false, startedAt: null,
         mergeCheckCommand: null, mergeCheckCommandAbsentReason: 'NOT_CONFIGURED', mergeCheckTimeoutSeconds: null,
-        escalationSeconds: 7_200, repository: 'example/orbit', branches: null,
+        repository: 'example/orbit', branches: null,
         commitsAheadOfUpstream: null, commitsAheadOfUpstreamAbsentReason: 'NO_LANDING_YET',
         lastUpstreamSyncAt: null, lastUpstreamSyncAbsentReason: 'NEVER_SYNCED',
         integratingCount: 0, queuedCount: 0, mergeCheckOnTip: 'UNKNOWN', inFlight: null,

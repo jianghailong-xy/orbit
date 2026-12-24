@@ -165,28 +165,24 @@ class StartProjectTest {
     // MARK: what still comes to the owner
 
     /** Every project is Automatic: only the On list remains (board docs/mocks/all-projects-automatic ③). */
-    @Test fun theOwnerKeepsTheTasksTheyConfirmTheCriteriaAndWhatCannotBeResolved() {
+    @Test fun theOwnerKeepsTheTasksTheyConfirmAndTheCriteria() {
         val p10 = listOf(StartProjectCopy.NamedTask("P10", "本部署切换到服务端执行"))
         assertEquals(listOf(
             StartProjectCopy.ComesToYouItem("P10 · 本部署切换到服务端执行", "you confirm it"),
             StartProjectCopy.ComesToYouItem("Any change to the criteria"),
-            StartProjectCopy.ComesToYouItem("Problems it can’t resolve within 2 h"),
-        ), StartProjectCopy.comesToYou("PROJECT_BRANCH", p10, 7_200))
+        ), StartProjectCopy.comesToYou("PROJECT_BRANCH", p10))
         // Directly into main, every merge asks the owner; an agent that pushes its own work asks nobody; no line decides no merge.
-        assertEquals(listOf("Each merge into main", "Any change to the criteria", "Problems it can’t resolve within 30 min"),
-            StartProjectCopy.comesToYou("MAIN", emptyList(), 1_800).map { it.text })
-        assertEquals(listOf("Any change to the criteria", "Problems it can’t resolve within 30 min"),
-            StartProjectCopy.comesToYou("MAIN", emptyList(), 1_800, deliveryMode = "AGENT_PUSH").map { it.text })
-        assertEquals(listOf("Any change to the criteria", "Problems it can’t resolve within 30 min"),
-            StartProjectCopy.comesToYou(null, emptyList(), 1_800).map { it.text })
+        assertEquals(listOf("Each merge into main", "Any change to the criteria"),
+            StartProjectCopy.comesToYou("MAIN", emptyList()).map { it.text })
+        assertEquals(listOf("Any change to the criteria"),
+            StartProjectCopy.comesToYou("MAIN", emptyList(), deliveryMode = "AGENT_PUSH").map { it.text })
+        assertEquals(listOf("Any change to the criteria"),
+            StartProjectCopy.comesToYou(null, emptyList()).map { it.text })
         // None of the Off list's lines is said any more.
-        val said = listOf("PROJECT_BRANCH", "MAIN", null).flatMap { line -> StartProjectCopy.comesToYou(line, p10, 7_200).map { it.text } }
+        val said = listOf("PROJECT_BRANCH", "MAIN", null).flatMap { line -> StartProjectCopy.comesToYou(line, p10).map { it.text } }
         listOf("Whether each task is done", "Problems along the way", "Merging the branch into main").forEach { assertFalse(it, it in said) }
         val many = listOf("A", "B", "C", "D").map { StartProjectCopy.NamedTask(it, "$it task") }
-        assertEquals(StartProjectCopy.ComesToYouItem("4 tasks you confirm"), StartProjectCopy.comesToYou("PROJECT_BRANCH", many, 7_200).first())
-        assertEquals("2 h", StartProjectCopy.within(7_200))
-        assertEquals("2 h", StartProjectCopy.within(5_400))
-        assertEquals("10 min", StartProjectCopy.within(600))
+        assertEquals(StartProjectCopy.ComesToYouItem("4 tasks you confirm"), StartProjectCopy.comesToYou("PROJECT_BRANCH", many).first())
     }
 
     // MARK: the words that are built

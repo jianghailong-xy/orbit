@@ -6,7 +6,7 @@ import OrbitKit
 #if os(macOS)
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
-    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, github, machines, thisMac
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, feishu, github, machines, thisMac
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
     // The team on screen (docs/mocks/team-accounts ㉒ ㉕ ㉘).
@@ -27,6 +27,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .routing: return ModelRouting.title
         case .profile: return "Profile"
         case .accessTokens: return "Access tokens"
+        case .feishu: return FeishuCopy.title
         case .github: return "GitHub"
         case .machines: return "Machines & models"
         case .thisMac: return "This Mac"
@@ -50,6 +51,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .routing: return "list.number"
         case .profile: return "person"
         case .accessTokens: return "key"
+        case .feishu: return "powerplug"
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .machines: return "desktopcomputer"
         case .thisMac: return "laptopcomputer"
@@ -76,6 +78,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         // The web's Profile page has a title and no line under it.
         case .profile: return ""
         case .accessTokens: return "Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password."
+        case .feishu: return FeishuCopy.description
         case .github: return "Clone your repositories into workspaces, and land work back to them."
         case .machines: return "Where your agents run, and whose model quota they spend."
         case .thisMac: return "Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs."

@@ -3541,7 +3541,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   /**
    * Hand every coordinator-held NEEDS_OWNER candidate whose hold is over to the owner's approval card:
    * its `owner_review_escalate_at` has passed, or its coordinator item is no longer open in the
-   * coordinator's hands (closed or handed over) — and in either case no owner question bound to it is
+   * coordinator's hands (closed) — and in either case no owner question bound to it is
    * still open, because then the owner already has it in front of them. Run on the reaper's tick.
    * Only a candidate the owner could merge surfaces (docs/landing-agent-first-design.md R1, §2.3): one
    * that is no longer landable goes to agents instead (`reconcileOwnerReview`), and one whose owner
@@ -3574,7 +3574,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       ]);
       if (boundQuestion) continue;
       const due = candidate.ownerReviewEscalateAt !== null && candidate.ownerReviewEscalateAt.getTime() <= now.getTime();
-      const letGo = !item || item.assignee !== 'COORDINATOR';
+      const letGo = !item;
       if (!due && !letGo) continue;
       const reach = await readOwnerReach(this.prisma, candidate.id);
       if (!reach?.mayReachOwner) {
@@ -3595,7 +3595,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           note: due
             ? 'The coordinator neither asked the account owner nor replaced the candidate within the project’s '
               + 'exceptionEscalationSeconds, so the candidate went to the owner’s approval card.'
-            : 'The coordinator closed or handed over this item, so the candidate went to the owner’s approval card.',
+            : 'The coordinator closed this item, so the candidate went to the owner’s approval card.',
           now,
         });
         return true;

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { Prisma, type Condition } from '@prisma/client';
+import type { Condition } from '@prisma/client';
 import { Client } from 'pg';
 
 import { sha256 } from '../common/crypto.util';
@@ -20,7 +20,6 @@ import { recordManagedDemand, sleepingRunnersWithDemand } from '../managed-runne
 import { readCapacityGauges } from '../metrics/capacity-metrics';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
-import { coordinatorHealthEscalatesAtSql, coordinatorHealthReasonSql } from '../projects/coordinator-health';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { admitLinkCallConnections } from '../runner-api/link-events';
 import { readLinkBeat } from '../runner-api/link-heartbeat';
@@ -65,19 +64,13 @@ test("what reads an owner's user answers for a team, which has none", { skip: !U
     });
     const workspace = await db.workspace.create({ data: { ownerId, runnerId: cloud.id, name: 'Project' } });
     await db.workspaceMachine.create({ data: { workspaceId: workspace.id, runnerId: cloud.id, ownerId, position: 0, workDir: '/project' } });
-    const project = await db.project.create({ data: { ownerId, title: 'Nobody coordinates it' } });
-    const item = await db.projectOpenItem.create({
-      data: {
-        projectId: project.id, ownerId, kind: 'TASK_FAILED', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT', dedupeKey: 'spec',
-        title: 'A task failed', payload: {}, waitingSince: new Date(), assignedAt: new Date(),
-      },
-    });
     const session = await db.session.create({ data: { ownerId, creatorId: person.id, workspaceId: workspace.id, title: 'Shared', prompt: 'x' } });
     await db.sessionGuest.create({ data: { sessionId: session.id, ownerId, userId: guest.id } });
     const atQuota = await driveAtQuota();
     await db.driveUsage.create({ data: { ownerId, driveBytes: 1_000 } });
 
     const credential = runnerLinkCredential(runner.tokenHash);
+    // Main commit 7708b7223f removed escalation when a project has no coordinator.
     const reads: Array<[string, () => Promise<unknown>, unknown]> = [
       ['a link call of its machine is admitted', async () => {
         const { token } = signRunnerLinkToken(link, { runnerId: runner.id, ownerId, cellId: 'cell-1', leaseOwner: randomUUID(), credential }, new Date());
@@ -89,9 +82,6 @@ test("what reads an owner's user answers for a team, which has none", { skip: !U
       ['its sleeping machine is found for the work waiting on it', async () => (await sleepingRunnersWithDemand(prisma, 1_000)).includes(cloud.id), true],
       ['and is asked to wake', async () => (await recordManagedDemand(prisma, cloud.id, new Date()))?.desiredState, 'RUNNING'],
       ['a condition on that machine knows it is coming back', () => conditions['runnerAsleep'](db, { workspaceId: workspace.id } as Condition), true],
-      ['an open item with no coordinator is escalated at once', () => db.$queryRaw(Prisma.sql`
-        SELECT ${coordinatorHealthReasonSql('item')} AS "reason", ${coordinatorHealthEscalatesAtSql('item')} <= now() AS "due"
-          FROM "project_open_item" item WHERE item."id" = ${item.id}::uuid`), [{ reason: 'NO_COORDINATOR', due: true }]],
       ['its Drive counts against its quota', async () => (await driveAtQuota()) - atQuota, 1],
       ["a card for a change to its agent's settings is filed", async () =>
         (await workspaceWriteCardInput(prisma, { ownerId, runnerId: cloud.id, sessionId: session.id }, 'orbit_agent_update', workspace.id, { systemPrompt: 'x' })).name, 'Project'],

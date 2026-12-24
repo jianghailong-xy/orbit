@@ -383,7 +383,7 @@ export async function readPendingWithEvidence(
         notifiedAt: null,
         notifiedAtAbsentReason: 'NO_ADDRESSEE',
         needed: 'It is assigned to the coordinator, and there is no coordinator conversation that can read it: '
-          + 'resolve it (open_item_resolve) or hand it to the owner (open_item_hand_over).',
+          + 'resume the coordinator, or give the project a new one.',
       };
     }
     const delivered = item.deliveries.filter((delivery) => delivery.sessionId === coordinator.id)
@@ -394,7 +394,7 @@ export async function readPendingWithEvidence(
       addresseeAbsentReason: null,
       notifiedAt: delivered.length === 0 ? null : new Date(Math.min(...delivered)),
       notifiedAtAbsentReason: delivered.length > 0 ? null : coordinatorTakesItLater(coordinator) ? 'QUEUED' : 'NEVER_TOLD',
-      needed: 'The coordinator works it through, resolves it (open_item_resolve) or hands it to the owner (open_item_hand_over).',
+      needed: 'The coordinator works it through, resolves it (open_item_resolve) or asks the owner what only they can decide (ask_owner).',
     };
   };
 
