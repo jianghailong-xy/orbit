@@ -34,9 +34,6 @@ type gcFixture struct {
 	// resumable names the sessions the control plane still reports as Open: idle-parked, ended by
 	// the user, or cancelled. The sweep must keep their checkouts.
 	resumable map[string]bool
-	// ended names the sessions the control plane keeps but calls over, each with the branch a message would
-	// resume it on ("" for none). A session named here is resumable's rule too: never in the removable list.
-	ended map[string]string
 	// unavailable makes the query fail, which is the only answer that must freeze the whole sweep.
 	unavailable bool
 	queries     atomic.Int64
@@ -46,7 +43,7 @@ type gcFixture struct {
 func newGCFixture(t *testing.T) *gcFixture {
 	t.Helper()
 	t.Setenv("ORBIT_HOME", t.TempDir())
-	f := &gcFixture{repo: initRepo(t), resumable: map[string]bool{}, ended: map[string]string{}}
+	f := &gcFixture{repo: initRepo(t), resumable: map[string]bool{}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/runner/sessions/worktrees-removable" {
 			t.Errorf("unexpected sweep request to %s", r.URL.Path)
@@ -64,12 +61,7 @@ func newGCFixture(t *testing.T) *gcFixture {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		resp := WorktreesRemovableResponse{Removable: []string{}}
 		for _, id := range req.IDs {
-			if branch, ok := f.ended[id]; ok {
-				resp.Ended = append(resp.Ended, struct {
-					ID     string `json:"id"`
-					Branch string `json:"branch"`
-				}{id, branch})
-			} else if !f.resumable[id] {
+			if !f.resumable[id] {
 				resp.Removable = append(resp.Removable, id)
 			}
 		}
@@ -196,93 +188,6 @@ func TestSweepNeverReclaimsAResumableCheckoutHoweverTightTheDisk(t *testing.T) {
 			requireCheckoutReclaimed(t, doomed, "under the floor a terminal checkout goes")
 			requireCheckoutOnDisk(t, path, "a "+ending+" session stays resumable under any disk pressure")
 		})
-	}
-}
-
-// A session that was ended, or whose run FAILED, is over but not Completed: a message can still resume it. Its clean
-// checkout goes under the floor as a finished session's does, and what the resume needs stays: the branch, the base
-// ref its next diff is computed against, and the mark that says the checkout is away.
-func TestSweepReclaimsAnEndedSessionsCheckoutUnderPressureKeepingWhatAResumeNeeds(t *testing.T) {
-	for _, session := range []string{"sess-user-ended", "sess-failed-probe"} {
-		t.Run(session, func(t *testing.T) {
-			f := newGCFixture(t)
-			branch := "orbit/" + session
-			f.ended[session] = branch
-			path := f.checkout(t, session)
-			f.ignoredArtifact(t, path)
-			fork := mustGit(t, f.repo, "rev-parse", "main")
-			mustGit(t, f.repo, "update-ref", baseRefName(session), fork)
-			tip := mustGit(t, path, "rev-parse", "HEAD")
-
-			gcWorktrees(f.transport, poolSupervising(), roomyDisk())
-			requireCheckoutOnDisk(t, path, "above the floor and under the cap an ended session's checkout stays")
-
-			gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
-			requireCheckoutReclaimed(t, path, "under the floor an ended session's clean checkout goes")
-			if got := mustGit(t, f.repo, "rev-parse", branch); got != tip {
-				t.Fatalf("the branch must stay at %s, got %s", tip, got)
-			}
-
-			job := manualWorktreePoolJob(session, branch)
-			if dir := setupWorktree(job, f.repo); dir != path || job.WT == nil {
-				t.Fatalf("a message must bring the checkout back at %s, got %q (refusal %+v)", path, dir, job.SourceRefusal)
-			}
-			if got := mustGit(t, path, "rev-parse", "HEAD"); got != tip {
-				t.Fatalf("the checkout must come back at %s, got %s", tip, got)
-			}
-			if job.WT.BaseSha != fork {
-				t.Fatalf("the diff base must still be the fork point %s, got %s", fork, job.WT.BaseSha)
-			}
-		})
-	}
-}
-
-// What an ended session's checkout holds that its branch does not is never taken, however short the disk, and neither
-// is the checkout of one this runner has a supervisor for: a message has resumed it.
-func TestSweepKeepsAnEndedSessionsCheckoutThatHoldsUnpreservedWork(t *testing.T) {
-	f := newGCFixture(t)
-	ended := func(session string) string {
-		f.ended[session] = "orbit/" + session
-		return f.checkout(t, session)
-	}
-	clean := ended("sess-clean")
-	dirty := ended("sess-dirty")
-	if err := os.WriteFile(filepath.Join(dirty, "sess-dirty.txt"), []byte("not committed\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	untracked := ended("sess-untracked")
-	if err := os.WriteFile(filepath.Join(untracked, "new.txt"), []byte("not added\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	offBranch := ended("sess-off-branch")
-	mustGit(t, offBranch, "checkout", "-q", "--detach")
-	commitFile(t, offBranch, "detached.txt", "on no branch\n", "a commit no ref has")
-	moved := ended("sess-moved")
-	mustGit(t, moved, "checkout", "-q", "-b", "elsewhere")
-	active := ended("sess-active")
-	// A codeless run ended with a commit of its own on its detached HEAD, and no branch to come back on.
-	f.ended["sess-codeless"] = ""
-	codeless := filepath.Join(worktreesDir(), "sess-codeless")
-	mustGit(t, f.repo, "worktree", "add", "-q", "--detach", codeless, "HEAD")
-	mustGit(t, f.repo, "update-ref", baseRefName("sess-codeless"), "HEAD")
-	commitFile(t, codeless, "codeless.txt", "on no branch\n", "a commit no ref has")
-
-	gcWorktrees(f.transport, poolSupervising("sess-active"), diskUnderTheFloor())
-
-	requireCheckoutReclaimed(t, clean, "the sweep ran, or the rest proves nothing")
-	requireCheckoutOnDisk(t, dirty, "a modified file is on no branch")
-	requireCheckoutOnDisk(t, untracked, "an untracked file is on no branch")
-	requireCheckoutOnDisk(t, offBranch, "a commit on a detached HEAD is on no branch")
-	requireCheckoutOnDisk(t, moved, "only the checkout knows it moved to another branch")
-	requireCheckoutOnDisk(t, active, "a session with a supervisor here is at work")
-	requireCheckoutOnDisk(t, codeless, "a commit on a detached HEAD is on no branch")
-	for _, session := range []string{"sess-dirty", "sess-untracked", "sess-off-branch", "sess-moved"} {
-		if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", absentRefName(session)); err == nil {
-			t.Errorf("%s still has its checkout, so nothing may mark it away", session)
-		}
-		if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName(session)); err != nil {
-			t.Errorf("%s must keep its base ref: %v", session, err)
-		}
 	}
 }
 

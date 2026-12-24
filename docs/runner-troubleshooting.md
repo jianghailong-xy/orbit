@@ -160,27 +160,27 @@ disk has free. Until a new volume has been measured, it has neither the budget n
 
 | Free space | What goes |
 | --- | --- |
-| Above the floor | Finished and ended sessions' checkouts beyond the 128 most recent, then resting sessions' checkouts beyond the 64 most recent |
-| Below the floor | Every finished session's checkout (Completed, in Trash, or moved to another runner) and every ended session's, then the checkouts below |
+| Above the floor | Finished sessions' checkouts beyond the 128 most recent, then resting sessions' checkouts beyond 64, ended sessions' first |
+| Below the floor | Every finished session's checkout (Completed, in Trash, or moved to another runner), then the checkouts below, ended sessions' first |
 
 An **ended** session is over but not Completed: somebody ended or stopped it, or its run failed or finished, and no
-retry is armed. One waiting for input, interrupted, waiting for its retry, or moved to another workspace is not. Its
-checkout goes by the finished sessions' rule: `git status --porcelain` is empty and `HEAD` is on the session's own
-branch. An ignored file does not keep it, so a local `.env` or a report `.gitignore` names goes with it. Its branch, its
-fork point, uploads and conversation stay, and its next message brings the checkout back from the branch.
+retry is armed. One waiting for input, interrupted, waiting for its retry, or moved to another workspace is not. Nobody
+is waiting on an ended session's checkout, so it goes before the others, but by the same rule, all of the list below:
+nobody marked the session Completed, and a message can still resume it. So a local `.env`, a report `.gitignore` names,
+or a process still running in it keeps it, where a finished session's checkout goes with its ignored files and has what
+still runs in it stopped. Mark the session Completed to let those go. One with no branch stays until then too.
 
 A Policy Gate's or a landing check's checkout goes at the next sweep, whatever the disk looks like, once its candidate no
 longer needs it and nothing in it was changed.
 
-The runner then goes on to the checkouts of sessions that can still resume, oldest first, one at a time: below
-the floor until free space is back above it, and above the floor only while more than 64 of them are on disk,
-until 64 are left. Oldest means least recently worked in: the newer of the checkout directory's modification time
+The runner then goes on to the checkouts of resting sessions, the ended ones and the ones that can still resume, one at
+a time, all of the ended ones first and the oldest first within each: below the floor until free space is back above it,
+and above the floor only while more than 64 of them are on disk, until 64 are left. Oldest means least recently worked in: the newer of the checkout directory's modification time
 and the last move of its `HEAD` (every turn-end commit is one). One goes only if all of this holds, judged twice,
 the second time immediately before it goes:
 
-- The control plane answers that the session is at rest on this runner and a message would resume it: waiting
-  for input, failed, cancelled or otherwise ended but not Completed. A session queued for an engine, running,
-  or being ended is not.
+- The control plane answers that the session is at rest on this runner: ended, as above, or one a message would
+  resume, such as one waiting for input. A session queued for an engine, running, or being ended is not.
 - Nothing of the session is at work on the runner: no turn, no resident engine, no background job, no merge or
   commit under way. An idle session with no engine does not count as work.
 - No process has its working directory or executable in the checkout, or holds a file in it open, and nothing
@@ -250,7 +250,7 @@ before it makes it. It estimates what the checkout will take: the size of the fi
 2.42 or later, of those a sparse checkout keeps ([F](#f-a-sessions-checkout-lacks-some-paths)). When the budget's
 free space less that would fall below the floor, it logs `session <id> — its checkout, about <size>, would leave
 <size> free of the storage budget, under its <size> floor: reclaiming checkouts first`, and runs the sweep at
-once, whatever wait an earlier look started: ended sessions' checkouts, then resting ones until the new checkout
+once, whatever wait an earlier look started: finished sessions' checkouts, then resting ones until the new checkout
 fits. A checkout is never refused for want of room. When nothing more can go, it is made all the same, and the
 runner logs `session <id> — nothing more can be reclaimed, so its checkout is made <size> short of the storage
 budget's floor`. Every way a session checkout is made does this: a new session, one pinned to a commit, and a
@@ -285,7 +285,7 @@ to be there, so it says so and gives the command that sends the message.
 
 | Runner | Control plane | Behaviour |
 | --- | --- | --- |
-| New | Old | The answer has no `resumable` list, so no session counts as resumable and these checkouts stay. One with no `ended` list has ended sessions' checkouts judged as resting ones. |
+| New | Old | The answer has no `resumable` list, so no session counts as resumable and these checkouts stay. With no `ended` list, ended sessions' checkouts wait their turn among the others by age. |
 | Old | New | The runner reads only `removable`, which is unchanged, and ignores the new lists. |
 | Old, after a new runner reclaimed some | Either | At its next start the old runner makes those checkouts again, and works their fork point out from the shared checkout's `HEAD`, as it always has. On a disk too full to hold them, `git worktree add` fails and it runs that session in the shared working directory, also as it always has, so free space before rolling a runner back. |
 

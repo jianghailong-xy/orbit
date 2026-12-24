@@ -12316,10 +12316,11 @@ export class RunnerApiController {
    *  (docs/runner-troubleshooting.md). A runner that predates it reads `removable` alone, which
    *  this does not change.
    *
-   *  `ended` is a third, also about sessions that are kept: the ones that are over (endedOn), whose clean
-   *  checkout may go by the rules of a finished session's. They are not `removable`, because that answer also
-   *  frees the uploads, SubAgent records and transcripts a later message would need. One that a message would
-   *  resume is in `resumable` as well, which is all a runner that predates `ended` reads. */
+   *  `ended` is a third, also about sessions that are kept: the ones that are over (endedOn), whose checkouts go
+   *  before those of sessions somebody is waiting on, and by the same rule. They are not `removable`, because
+   *  nobody marked them Completed: that answer frees a checkout with whatever git ignores in it, and the uploads,
+   *  SubAgent records and transcripts a later message would need. One that a message would resume is in `resumable`
+   *  as well, which is all a runner that predates `ended` reads. */
   @UseGuards(RunnerAuthGuard)
   @Post('sessions/worktrees-removable')
   async worktreesRemovable(

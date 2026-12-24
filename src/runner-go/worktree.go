@@ -2078,33 +2078,6 @@ func removeWorktree(wt *Worktree, storage *checkoutStorage) {
 	_, _ = git(wt.RepoDir, "update-ref", "-d", baseRefName(wt.Session))
 }
 
-// removeEndedCheckout is removeWorktree for a session that is over but can still be resumed (gcWorktrees): it
-// refuses what removeWorktree refuses, and keeps the base ref, which the session's next diff is computed against and
-// which resolveBaseSha cannot always work out again. branch is the one a message would resume the session on; a
-// checkout standing on anything else stays, because only the checkout knows of that move. The absent ref is
-// what gcResumableCheckouts leaves, for the same readers.
-func removeEndedCheckout(wt *Worktree, branch string, storage *checkoutStorage) {
-	if branch != "" {
-		if currentBranch(wt) != branch {
-			logln("gc: keeping checkout", wt.Session+": it is not on its session's branch", branch)
-			return
-		}
-		if _, err := git(wt.RepoDir, "update-ref", absentRefName(wt.Session), "refs/heads/"+branch); err != nil {
-			logln("gc: keeping checkout", wt.Session+": marking it reclaimed failed:", err)
-			return
-		}
-	}
-	base, _ := git(wt.RepoDir, "rev-parse", "--verify", "--quiet", baseRefName(wt.Session))
-	removeWorktree(wt, storage)
-	if !checkoutAbsent(wt.Path) {
-		_, _ = git(wt.RepoDir, "update-ref", "-d", absentRefName(wt.Session))
-		return
-	}
-	if base != "" {
-		_, _ = git(wt.RepoDir, "update-ref", baseRefName(wt.Session), base)
-	}
-}
-
 // checkoutWorkIsCaptured reports whether the checkout has no pending file changes:
 // `git status --porcelain` ran and came back empty (.gitignore'd build output and the runner's
 // own scratch never counted as work, and still don't). A checkout that is already gone has
@@ -3923,11 +3896,9 @@ const maxRetainedEligibleCheckouts = 128
 // What it removes, and when:
 //
 //   - A session this runner has a supervisor or a job for (sessionPool.ids) is never a candidate, and
-//     neither is a session the control plane still reports as resumable and not over — merely parked, or
+//     neither is a session the control plane still reports as resumable — merely parked, failed, or
 //     awaiting input. Those are this sweep's to keep whatever the disk looks like; only
-//     gcResumableCheckouts, by rules of its own, takes one. A session that is over but not Completed (the answer's
-//     Ended) is a candidate like a finished one, and only its checkout goes: its branch, its base ref and
-//     everything the runner keeps elsewhere stay for a message that resumes it.
+//     gcResumableCheckouts, by rules of its own, takes one.
 //   - Of what remains, NOTHING is removed while free space is above the machine's floor. Deleting
 //     a finished session's checkout costs the next session on that repository a full rebuild of
 //     everything git does not track; on a roomy disk that trades a resource nobody needs for one
@@ -3938,7 +3909,7 @@ const maxRetainedEligibleCheckouts = 128
 //     "no pressure" can never mean "unbounded". A checkout removeWorktree refuses is not part of
 //     the surplus: the next oldest goes in its place.
 //
-// Branches are always preserved — only the checkout directory and, for a removable one, the base ref go — so anything
+// Branches are always preserved — only the checkout directory and the base ref go — so anything
 // reclaimed here can be checked out again from its branch. On any query failure the candidates are
 // left untouched: GC never destroys a checkout it couldn't confirm removable.
 //
@@ -3963,8 +3934,6 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	type candidate struct {
 		name    string
 		touched time.Time
-		ended   bool   // over but not Completed: a message can still resume it, from branch
-		branch  string // set only with ended
 	}
 	var candidates []candidate
 	var names []string
@@ -3986,28 +3955,21 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 		candidates = append(candidates, candidate{name: e.Name(), touched: touched})
 		names = append(names, e.Name())
 	}
-	judged, err := worktreesJudgementInBatches(t, names)
+	removable, err := worktreesRemovableInBatches(t, names)
 	if err != nil {
 		logln("gc: worktrees-removable query failed, keeping all orphan checkouts:", err)
 		return
 	}
-	eligibleNames := make(map[string]bool, len(judged.Removable))
-	for _, name := range judged.Removable {
+	eligibleNames := make(map[string]bool, len(removable))
+	for _, name := range removable {
 		eligibleNames[name] = true
-	}
-	endedBranches := make(map[string]string, len(judged.Ended))
-	for _, session := range judged.Ended {
-		endedBranches[session.ID] = session.Branch
 	}
 	var detached, onBranch []candidate
 	for _, c := range candidates {
 		if !eligibleNames[c.name] {
-			if c.branch, c.ended = endedBranches[c.name]; !c.ended {
-				continue
-			}
+			continue
 		}
-		// An ended session can come back to a detached checkout too, so that one waits for pressure as any other does.
-		if !c.ended && isDetachedWorktree(filepath.Join(root, c.name)) {
+		if isDetachedWorktree(filepath.Join(root, c.name)) {
 			detached = append(detached, c)
 		} else {
 			onBranch = append(onBranch, c)
@@ -4039,12 +4001,7 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 			if !filepath.IsAbs(common) {
 				common = filepath.Join(path, common)
 			}
-			wt := &Worktree{Path: path, RepoDir: filepath.Dir(common), Session: c.name}
-			if c.ended {
-				removeEndedCheckout(wt, c.branch, pressure.storage)
-			} else {
-				removeWorktree(wt, pressure.storage)
-			}
+			removeWorktree(&Worktree{Path: path, RepoDir: filepath.Dir(common), Session: c.name}, pressure.storage)
 			// removeWorktree refuses a checkout still holding work no branch has, and logs its
 			// own reason for doing so. Only claim the reclamation that actually happened —
 			// "reclaimed" beside a directory still on disk is what makes a leak hard to read.
@@ -4387,11 +4344,18 @@ func (p *sessionPool) checkoutDriven(id string) bool {
 	return state != nil && state.fenced
 }
 
+// restingSession is a session at rest whose checkout gcResumableCheckouts may judge.
+type restingSession struct {
+	branch string // the one its next message brings the checkout back on
+	ended  bool   // it is over, though not Completed: nobody is waiting on its checkout
+}
+
 // worktreesResumable asks the sweep's question and reads the other half of the answer: which of these
-// sessions are at rest and can be resumed on this runner, each with the branch it would come back on, as
-// opposed to removable, which no longer have a use for a checkout at all. A control plane too old to answer
-// leaves the field out, and nothing is resumable (see docs/runner-troubleshooting.md).
-func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) {
+// sessions are at rest on this runner, each with the branch it would come back on, as opposed to removable, which no
+// longer have a use for a checkout at all. Those are the ones a message would resume, and the ones that are over,
+// whether or not one would. An ended session with no branch is left out: nothing could bring its checkout back. A
+// control plane too old to answer leaves the fields out, and nothing is resumable (see docs/runner-troubleshooting.md).
+func (t *Transport) worktreesResumable(ids []string) (map[string]restingSession, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -4399,16 +4363,23 @@ func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	branches := make(map[string]string, len(r.Resumable))
+	resting := make(map[string]restingSession, len(r.Resumable))
 	for _, session := range r.Resumable {
-		branches[session.ID] = session.Branch
+		resting[session.ID] = restingSession{branch: session.Branch}
 	}
-	return branches, nil
+	for _, session := range r.Ended {
+		if session.Branch != "" {
+			resting[session.ID] = restingSession{branch: session.Branch, ended: true}
+		}
+	}
+	return resting, nil
 }
 
-// gcResumableCheckouts is the second half of a sweep. It reclaims the checkouts of sessions that can resume, oldest
-// first, while the disk is still under its floor after gcWorktrees or more than maxRetainedResumableCheckouts of them
-// are on disk, and stops once neither holds. A session comes back from one of these with a new checkout of its branch,
+// gcResumableCheckouts is the second half of a sweep. It reclaims the checkouts of sessions that can resume, those of
+// ended sessions first and the oldest first within each, while the disk is still under its floor after gcWorktrees or
+// more than maxRetainedResumableCheckouts of them are on disk, and stops once neither holds. Ended ones go first because
+// nobody is waiting on them, and by the same rule, because nobody marked them Completed: a message may still resume
+// one, and what only its checkout holds would be gone. A session comes back from one of these with a new checkout of its branch,
 // so what it loses is installed dependencies and build output, which a reinstall and a rebuild put back. Nothing that
 // exists nowhere else goes.
 //
@@ -4472,16 +4443,22 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		return false, pressure
 	}
 	type candidate struct {
-		name, branch string
-		active       time.Time
+		name    string
+		session restingSession
+		active  time.Time
 	}
 	var candidates []candidate
 	for _, name := range names {
-		if branch, canResume := resumable[name]; canResume && !occupied[name] {
-			candidates = append(candidates, candidate{name: name, branch: branch, active: checkoutLastActivity(filepath.Join(root, name))})
+		if session, ok := resumable[name]; ok && !occupied[name] {
+			candidates = append(candidates, candidate{name: name, session: session, active: checkoutLastActivity(filepath.Join(root, name))})
 		}
 	}
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].active.Before(candidates[j].active) })
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if a, b := candidates[i].session.ended, candidates[j].session.ended; a != b {
+			return a
+		}
+		return candidates[i].active.Before(candidates[j].active)
+	})
 	// spending is when the first checkout began that went, or that could not be judged or taken. It stays zero for
 	// as long as the rule has kept every one.
 	var spending time.Time
@@ -4497,7 +4474,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		}
 		// The first look, git's questions before the walk, which reads the whole checkout.
 		path := filepath.Join(root, c.name)
-		if !checkoutHasNothingToLose(path, c.branch, false, true) {
+		if !checkoutHasNothingToLose(path, c.session.branch, false, true) {
 			return false, false
 		}
 		if _, idle := checkoutIdleSince(path, 0); !idle {
@@ -4600,10 +4577,11 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 		logln("gc: worktrees-removable query failed, keeping checkout", name+":", err)
 		return false, err
 	}
-	branch, canResume := answer[name]
-	if !canResume {
+	session, ok := answer[name]
+	if !ok {
 		return false, nil
 	}
+	branch := session.branch
 	occupied, err := occupiedCheckouts(root)
 	if err != nil {
 		return false, err
@@ -4636,8 +4614,12 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 	if repo != "" {
 		_, _ = git(repo, "worktree", "prune")
 	}
-	logln(fmt.Sprintf("gc: reclaimed checkout %s — resumable session, clean, its work on its branch, last written %s ago, no process or job in it; %s; its branch and base ref are kept",
-		name, humanDuration(time.Since(lastWrite)), reason))
+	kind := "resumable"
+	if session.ended {
+		kind = "ended"
+	}
+	logln(fmt.Sprintf("gc: reclaimed checkout %s — %s session, clean, its work on its branch, last written %s ago, no process or job in it; %s; its branch and base ref are kept",
+		name, kind, humanDuration(time.Since(lastWrite)), reason))
 	return true, nil
 }
 
@@ -4788,24 +4770,17 @@ const worktreesRemovableBatch = 1000
 // control plane reads only the first 1000 of a request. Any failed batch fails the whole question:
 // a sweep keeps what it could not confirm.
 func worktreesRemovableInBatches(t *Transport, ids []string) ([]string, error) {
-	judged, err := worktreesJudgementInBatches(t, ids)
-	return judged.Removable, err
-}
-
-// worktreesJudgementInBatches is worktreesRemovableInBatches for gcWorktrees, which reads Ended too.
-func worktreesJudgementInBatches(t *Transport, ids []string) (WorktreesRemovableResponse, error) {
-	var all WorktreesRemovableResponse
+	var removable []string
 	for len(ids) > 0 {
 		batch := ids[:min(len(ids), worktreesRemovableBatch)]
 		ids = ids[len(batch):]
-		got, err := t.worktreesJudgement(batch)
+		got, err := t.worktreesRemovable(batch)
 		if err != nil {
-			return WorktreesRemovableResponse{}, err
+			return nil, err
 		}
-		all.Removable = append(all.Removable, got.Removable...)
-		all.Ended = append(all.Ended, got.Ended...)
+		removable = append(removable, got...)
 	}
-	return all, nil
+	return removable, nil
 }
 
 // gcUploads removes per-session attachment scratch dirs (writeUpload) of sessions the control plane

@@ -4,11 +4,11 @@
  *
  *   (1) a session at rest on this runner that a message would resume is resumable, and is not removable:
  *       awaiting input, interrupted, or ended (failed, cancelled, succeeded) but not Completed. Of those only
- *       the ones that are over are `ended` too, whose clean checkout may go as a finished session's does: awaiting
- *       input, interrupted, a retry armed, moved and parked are not;
+ *       the ones that are over are `ended` too, whose checkouts the runner takes before the others, by the same
+ *       rule: awaiting input, interrupted, a retry armed, moved and parked are not;
  *   (2) a session on its way to an engine, or being ended, is neither: it is kept, and not resumable;
  *   (3) so is one no runner holds or another runner holds. One ended in a way a resume refuses is kept and not
- *       resumable either, but it is `ended`: nothing would ever free its checkout otherwise;
+ *       resumable either, but it is `ended`: nothing would ever judge its checkout otherwise;
  *   (4) what is no longer a session's (Completed, in Trash, moved away, another account's, gone, not
  *       a session id at all) stays removable and is never resumable, and another account's row says
  *       nothing about itself in either list.
@@ -182,7 +182,7 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     const answer = await ask(refused);
     assert.deepEqual(answer.removable, []);
     assert.deepEqual(answer.resumable, []);
-    assert.deepEqual(over(answer), [...refused].sort(), 'over, so its clean checkout may go');
+    assert.deepEqual(over(answer), [...refused].sort(), 'over, so the runner may judge its checkout');
 
     const unassigned = await session('no runner holds it', { status: RunStatus.AWAITING_INPUT }, ownerId, null);
     const unheld = await ask([unassigned]);
