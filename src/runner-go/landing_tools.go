@@ -462,6 +462,12 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 					},
 					"required": []string{"reason"},
 				},
+				"scopeWidenedToAll": map[string]interface{}{
+					"type": "boolean",
+					"description": "true when any change to the target could change what this plan proves, beyond what " +
+						"the base's .orbit/landing-scopes.json says: a target that moves then always sends the candidate " +
+						"through its checks again. It can only add checks.",
+				},
 			}, "projectId", "candidateId", "riskLevel", "rationale", "stages"),
 		},
 		{
@@ -635,7 +641,8 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 			"riskLevel": riskLevel,
 			"rationale": rationale,
 		}
-		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped", "requiresOwnerReview")
+		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped",
+			"requiresOwnerReview", "scopeWidenedToAll")
 		raw, err := s.t.policyGateSubmitPlan(s.sessionID, projectID, candidateID, body)
 		if err != nil {
 			return toolResult("policy_gate_submit_plan failed: "+err.Error(), true), true

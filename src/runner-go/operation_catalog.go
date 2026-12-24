@@ -3874,9 +3874,8 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 				"a manifest of its relative paths, and each file is listed with its own id. Symbolic links are not " +
 				"followed; they, empty files and anything else that cannot be kept are listed under skipped. One file may " +
 				"be 25 MiB and a folder " + strconv.Itoa(fileBundleMaxFiles) + " files; a folder over either is refused whole. " +
-				"A file expires 14 days after upload unless evidence cites it; once a version citing it is sent back or " +
-				"replaced, 30 days after that. Its name, size, sha256 and test summary stay; only the bytes go. Use pin or " +
-				"file_pin for a file that has to outlast that.",
+				"A file does not expire: it stays until a person deletes it or its session is deleted for good, 30 days " +
+				"after it goes to Trash. Use pin or file_pin for a file whose session has to stay in Trash past that.",
 			"inputSchema": obj(map[string]interface{}{
 				"path": map[string]interface{}{
 					"type": "string",
@@ -3901,12 +3900,12 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 					"enum": []string{fileAsTestReport},
 					"description": "test-report reads one Playwright JSON or JUnit XML report and keeps a summary with the " +
 						"file, answered as testReport: total, passed, failed, skipped, duration, and failed and skipped test " +
-						"names. It stays after the file expires, and evidence citing the file shows it. Anything else, a " +
+						"names. It stays after the file is deleted, and evidence citing the file shows it. Anything else, a " +
 						"directory included, is kept as a plain file and note says so.",
 				},
 				"pin": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Keep it past the date it would expire on, as file_pin does. On a directory it covers the whole bundle.",
+					"description": "Keep its session in Trash past the 30 days, as file_pin does. On a directory it covers the whole bundle.",
 				},
 			}, "path"),
 			"annotations": map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
@@ -3929,9 +3928,9 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 		},
 		{
 			"name": "file_pin",
-			"description": "Keep a file past the date it would expire on, or with unpin let that date apply again: one " +
+			"description": "Keep a file's session in Trash past its 30 days, or with unpin let it go again. The file is one " +
 				"this session uploaded, or one cited by completion evidence this session judges. A folder bundle's id covers " +
-				"the files in it. Pinning an expired file brings it back while its bytes are still kept, and says so if they " +
+				"the files in it. Pinning a deleted file brings it back while its bytes are still kept, and says so if they " +
 				"have gone.",
 			"inputSchema": obj(map[string]interface{}{
 				"id": map[string]interface{}{
@@ -3940,7 +3939,7 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 				},
 				"unpin": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Take the pin away. If its date has passed, the file expires at the next cleanup, within the hour.",
+					"description": "Take the pin away, so that it no longer keeps its session in Trash.",
 				},
 			}, "id"),
 			"annotations": map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
@@ -4056,7 +4055,8 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 					"type": "string",
 					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
 						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
-						" machine's environment, so cwd and env are not taken with it. The output, exit code, bg_output, wakes and" +
+						" machine's environment, so cwd and env are not taken with it. A sandbox that is starting, waking or copying" +
+						" its checkout is waited for; one queued for room is refused. The output, exit code, bg_output, wakes and" +
 						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
 						" card, when this session's mode asks, shows this command and the sandbox.",
 				},
@@ -4557,7 +4557,7 @@ var fileCLICapabilities = []cliCapabilitySpec{
 			"--task-id <id> (this session's own task; any other is refused)",
 			"--label <text>",
 			"--as test-report (keep a summary of a Playwright JSON or JUnit XML report)",
-			"--pin (keep it past the date it would expire on)",
+			"--pin (keep its session in Trash past the 30 days)",
 			"--json",
 		},
 		Mutates:     true,

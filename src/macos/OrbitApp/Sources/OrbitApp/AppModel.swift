@@ -5735,14 +5735,60 @@ final class AppModel {
     /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
     /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
     func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
-        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
-        if overConsole { return push(node) }
+        if entry.isFolder { return openDriveFolder(entry.id, name: entry.name, overConsole: overConsole) }
+        if overConsole { return push(.driveFile(entryID: entry.id)) }
         selectedSection = .drive
         #if os(macOS)
-        if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
+        drive?.reveal(entry)
         #else
-        nav.path = [node]
+        nav.path = [.driveFile(entryID: entry.id)]
         #endif
+    }
+
+    /// A drive link inside prose, a list or a table, where it is not drawn as a card (`DriveLinkCard`), and whether
+    /// `url` was one. The link does not say whether it names a file or a folder, so the entry is read first; a phone
+    /// whose reader has moved on by the time it answers is left where it is.
+    func openDriveLink(_ url: URL, overConsole: Bool = false) -> Bool {
+        guard let id = DriveLogic.linkedEntryID(url.absoluteString), drive != nil else { return false }
+        openDriveEntry(id: id, overConsole: overConsole)
+        return true
+    }
+
+    /// A drive entry known by its id alone: a link's, or a transfer card's file.
+    func openDriveEntry(id: String, overConsole: Bool = false) {
+        withDriveEntry(id) { self.openDriveEntry($0, overConsole: overConsole) }
+    }
+
+    private func withDriveEntry(_ id: String, _ open: @escaping @MainActor (DriveEntry) -> Void) {
+        guard let drive else { return }
+        let from = nav
+        Task {
+            let entry = await drive.entry(id)
+            guard nav == from else { return }
+            guard let entry else { return showToast("Couldn't open that in Drive", tone: .error) }
+            guard entry.trashedAt == nil else { return showToast(DriveLogic.cardGone(trashed: true), tone: .error) }
+            open(entry)
+        }
+    }
+
+    /// A drive folder a conversation names — a reply's link, a sync card's Open folder — by the rule above. The phone
+    /// and the iPad show the folder on the stack; `DriveModel.open(folder:)` moves only the Mac's list.
+    func openDriveFolder(_ id: String, name: String, overConsole: Bool = false) {
+        if overConsole { return push(.driveFolder(entryID: id, name: name)) }
+        selectedSection = .drive
+        #if os(macOS)
+        drive?.open(folder: id)
+        #else
+        nav.path = [.driveFolder(entryID: id, name: name)]
+        #endif
+    }
+
+    /// The folder a transfer card's file sits in, `name` its title.
+    func openDriveFolder(ofFile id: String, name: String, overConsole: Bool = false) {
+        withDriveEntry(id) { entry in
+            guard let folder = entry.parentId else { return }
+            self.openDriveFolder(folder, name: name, overConsole: overConsole)
+        }
     }
 
     /// The project's page on the web — a signed-in address, for the project menu's Copy Link.

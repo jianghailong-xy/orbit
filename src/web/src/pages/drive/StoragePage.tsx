@@ -169,7 +169,7 @@ export function StorageSettingsPage() {
         <SettingsCard>
           <SettingsRow
             title="Everything else"
-            description={`Conversation pictures, attachments, evidence files and earlier uploads.${drive?.quotaBytes !== undefined ? " Not counted against the Drive's quota." : ''} Files agents upload expire after 14 days unless evidence keeps them or they are pinned.`}
+            description={`Conversation pictures, attachments, evidence files and earlier uploads.${drive?.quotaBytes !== undefined ? " Not counted against the Drive's quota." : ''} Files agents upload stay until you delete them or their session.`}
             control={
               <span className="settings-storage-size">
                 {formatBinarySize(other)}

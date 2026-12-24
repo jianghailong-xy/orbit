@@ -8893,8 +8893,9 @@ export class SessionsService {
           || (existing.displayPrompt ?? existing.content) !== dto.content
           || expectedAttachments.length !== storedAttachments.length
           || expectedAttachments.some((attachmentId, index) => attachmentId !== storedAttachments[index])
+          // A turn resume wrote, repeated here because the session it revived is live now.
           || (existing.requestFingerprint != null
-            && existing.requestFingerprint !== opts?.requestFingerprint)
+            && existing.requestFingerprint !== (opts?.requestFingerprint ?? resumeRequestFingerprint(dto)))
           || !sameWikiChatContext(existing.wikiContext, wikiContext)
           || !sameDriveChatContext(existing.driveContext, driveContext)
           || !sameSchedulePageChatContext(existing.scheduleContext, scheduleContext)
@@ -12572,6 +12573,10 @@ export class SessionsService {
       onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>;
       /** Which client sent the turn — see `createTurn`'s own. Carried onto both branches. */
       senderClient?: TurnSenderClient;
+      /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
+      quotedMessage?: string;
+      /** The owner's words, translated already — see `createTurn`'s own. Carried onto both branches. */
+      translated?: { content: string; from: TranslationLanguage };
       /**
        * This request is a PERSON saying something now — the HTTP resume door, and only that one.
        *
@@ -12600,6 +12605,7 @@ export class SessionsService {
   ): Promise<SessionResumeAnswer> {
     refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode });
     assertPromptSize(dto.content, 'message');
+    if (opts?.translated) assertPromptSize(opts.translated.content, 'message');
     // A chat's next message may revive it, and carries its page and selection here as on a live one.
     const wikiContext = readWikiChatContext(dto.wikiContext);
     const driveContext = readDriveChatContext(dto.driveContext);
@@ -12712,6 +12718,8 @@ export class SessionsService {
         senderSessionId: opts?.senderSessionId,
         senderClient: opts?.senderClient,
         externalSender: opts?.externalSender,
+        quotedMessage: opts?.quotedMessage,
+        translated: opts?.translated,
         onTurnWritten: opts?.onTurnWritten,
         requestFingerprint,
         translate: opts?.translate,
@@ -13025,13 +13033,17 @@ export class SessionsService {
       await retireSessionInboxGeneration(tx, id);
       const turn = await this.insertTurnLocked(tx, id, {
         kind: dto.kind === 'shell' ? 'shell' : 'message',
-        content: dto.content,
+        content: opts?.translated && dto.content ? opts.translated.content : dto.content,
+        ...(opts?.translated && dto.content
+          ? { displayPrompt: dto.content, translationState: 'DONE', translationLang: opts.translated.from }
+          : {}),
         clientTurnId: dto.clientTurnId,
         requestFingerprint,
         ...(opts?.listed ? { byPerson: true } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
         ...senderClientColumns(opts?.senderClient),
         ...externalSenderColumns(opts?.externalSender),
+        ...(opts?.quotedMessage ? { quotedMessage: opts.quotedMessage } : {}),
         ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
         ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
