@@ -1248,7 +1248,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       where: { id: routeId, pendingPublicApproval: true, revokedAt: null, sandbox: { accountId: ownerId } },
       select: { id: true, host: true, port: true, sandbox: { select: { account: { select: { disabledAt: true } } } } },
     });
-    if (!route || route.sandbox.account.disabledAt) throw new NotFoundException('preview not found');
+    if (!route || !route.sandbox || route.sandbox.account.disabledAt) throw new NotFoundException('preview not found');
     if (!(await publicPreviewsEnabled(this.prisma))) {
       throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server.' });
     }

@@ -248,7 +248,7 @@ export class AdminController {
         if (dto.disabled) {
           await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
           await tx.managedSandboxRoute.updateMany({
-            where: { sandbox: { accountId: id }, revokedAt: null },
+            where: { OR: [{ sandbox: { accountId: id } }, { service: { accountId: id } }], revokedAt: null },
             data: { revokedAt: new Date(), pendingPublicApproval: false },
           });
         } else await tx.refreshToken.deleteMany({ where: { userId: id } });

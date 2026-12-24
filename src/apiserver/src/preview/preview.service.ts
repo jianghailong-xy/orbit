@@ -50,6 +50,7 @@ import { PreviewRateLimiter } from './preview-rate-limiter';
 
 const ROUTE_INCLUDE = {
   sandbox: { include: { account: { select: { preferences: true, disabledAt: true } } } },
+  service: { include: { account: { select: { preferences: true, disabledAt: true } } } },
 } satisfies Prisma.ManagedSandboxRouteInclude;
 type RouteRow = Prisma.ManagedSandboxRouteGetPayload<{ include: typeof ROUTE_INCLUDE }>;
 
@@ -95,10 +96,12 @@ export class PreviewService {
     const host = normalizePreviewHost(input.host);
     if (!host) throw notFound();
     const route = await this.prisma.managedSandboxRoute.findFirst({
-      where: { host, revokedAt: null, sandbox: { accountId: userId } },
+      where: { host, revokedAt: null, OR: [{ sandbox: { accountId: userId } }, { service: { accountId: userId } }] },
       include: ROUTE_INCLUDE,
     });
-    if (!route || !accountPreviewsEnabled(route.sandbox.account)) throw notFound();
+    const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
+    if (!route || !ownerAccount) throw notFound();
+    if (route.sandbox && !accountPreviewsEnabled(ownerAccount)) throw notFound();
 
     const now = this.now();
     let state: PreviewState | null;
@@ -142,7 +145,7 @@ export class PreviewService {
     const host = normalizePreviewHost(input.host);
     if (!host) throw notFound();
     const route = await this.route(host);
-    if (!route || route.sandbox.account.disabledAt) throw notFound();
+    if (!route || !route.sandbox || route.sandbox.account.disabledAt) throw notFound();
     const now = this.now();
     const navigation = isPreviewHtmlNavigation(input.method, input.accept);
     const view = previewView(route, route.sandbox, now);
@@ -209,9 +212,10 @@ export class PreviewService {
     const redeemed = await withTransactionRetry(this.prisma, async (tx) => {
       const row = await tx.managedSandboxRouteAuthCode.findUnique({
         where: { codeHash: sha256(code) },
-        include: { route: { select: { host: true, sandbox: { select: { accountId: true } } } } },
+        include: { route: { select: { host: true, sandbox: { select: { accountId: true } }, service: { select: { accountId: true } } } } },
       });
-      if (!row || row.host !== host || row.nonceHash !== state.nonceHash || row.route.host !== host || row.route.sandbox.accountId !== row.userId) {
+      const routeOwnerId = row?.route.sandbox?.accountId ?? row?.route.service?.accountId;
+      if (!row || row.host !== host || row.nonceHash !== state.nonceHash || row.route.host !== host || routeOwnerId !== row.userId) {
         throw invalidHandshake();
       }
       const { count } = await tx.managedSandboxRouteAuthCode.updateMany({
@@ -232,7 +236,7 @@ export class PreviewService {
     this.environment();
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
-    if (!route || route.sandbox.account.disabledAt || !publicPreviewActive(route, this.now())
+    if (!route || !route.sandbox || route.sandbox.account.disabledAt || !publicPreviewActive(route, this.now())
       || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
     return { location: previewReturnPath(rt), cookie: previewPublicAckCookie() };
   }
@@ -241,7 +245,7 @@ export class PreviewService {
     this.environment();
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
-    if (!route || route.sandbox.account.disabledAt) throw notFound();
+    if (!route || !(route.sandbox?.account ?? route.service?.account) || (route.sandbox?.account ?? route.service?.account)!.disabledAt) throw notFound();
     return { html: previewReportHtml(host!) };
   }
 
@@ -250,7 +254,8 @@ export class PreviewService {
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
     const reason = typeof reasonInput === 'string' ? reasonInput.trim() : '';
-    if (!route || route.sandbox.account.disabledAt) throw notFound();
+    const account = route?.sandbox?.account ?? route?.service?.account ?? null;
+    if (!route || !account || account.disabledAt) throw notFound();
     if (!reason || reason.length > 200) throw new BadRequestException('reason is required and may be at most 200 characters');
     const details = typeof detailsInput === 'string' ? detailsInput.trim() : '';
     if (details.length > 4_000) throw new BadRequestException('details may be at most 4000 characters');
@@ -275,7 +280,7 @@ export class PreviewService {
     this.environment();
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
-    if (!route || previewView(route, route.sandbox).state !== 'STOPPED') throw notFound();
+    if (!route || !route.sandbox || previewView(route, route.sandbox).state !== 'STOPPED') throw notFound();
     return this.stopped(route, true);
   }
 
@@ -284,7 +289,7 @@ export class PreviewService {
     this.environment();
     const host = normalizePreviewHost(hostInput);
     const route = host ? await this.route(host) : null;
-    if (!route || route.sandbox.account.disabledAt || !publicPreviewActive(route, this.now())
+    if (!route || !route.sandbox || route.sandbox.account.disabledAt || !publicPreviewActive(route, this.now())
       || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
     return { html: publicPreviewWarningHtml(previewReturnPath(rt)) };
   }
@@ -301,7 +306,7 @@ export class PreviewService {
   }
 
   private stopped(route: RouteRow, navigation: boolean): { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean } {
-    const sessionId = route.sandbox.runsForSessionId ?? route.sandbox.createdBySessionId;
+    const sessionId = route.sandbox?.runsForSessionId ?? route.sandbox?.createdBySessionId ?? null;
     const sessionUrl = sessionId ? `${this.publicOrigin()}/sessions/${uuidToBase62(sessionId)}` : `${this.publicOrigin()}/`;
     return { kind: 'STOPPED', html: stoppedPreviewHtml(sessionUrl), sessionUrl, navigation };
   }
