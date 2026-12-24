@@ -34,6 +34,7 @@ vi.mock('../api', async (importOriginal) => {
     getSessionEventPage: vi.fn(),
     getSessionRetryMessage: vi.fn(),
     listQueuedTurns: vi.fn(),
+    resendSessionRetryMessage: vi.fn(),
     resumeSession: vi.fn(),
   };
 });
@@ -43,7 +44,7 @@ vi.mock('../lib/transcriptStore', () => ({
   saveTranscript: async () => {},
 }));
 
-const { api, getSession, getSessionEventPage, getSessionRetryMessage, listQueuedTurns, resumeSession } =
+const { api, getSession, getSessionEventPage, getSessionRetryMessage, listQueuedTurns, resendSessionRetryMessage, resumeSession } =
   await import('../api');
 const apiMock = vi.mocked(api);
 const { WorkspaceView } = await import('./WorkspaceView');
@@ -152,6 +153,7 @@ describe('the Retry button on a run that a provider outage killed', { timeout: 6
     vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: BURIED_MESSAGE });
     vi.mocked(getSession).mockReset();
     vi.mocked(resumeSession).mockReset();
+    vi.mocked(resendSessionRetryMessage).mockReset();
     vi.mocked(listQueuedTurns).mockImplementation(async () => []);
     apiMock.mockImplementation((path: string) => {
       const reply = (value: unknown) => Promise.resolve(value) as Promise<never>;
@@ -259,6 +261,57 @@ describe('the Retry button on a run that a provider outage killed', { timeout: 6
     });
     expect(vi.mocked(resumeSession).mock.calls[0][1]).toBe(BURIED_MESSAGE);
     expect(vi.mocked(resumeSession).mock.calls[0][3]).toEqual([attId]);
+  });
+
+  // Sent from here the words would go out without the message they answer; the server's re-send keeps it.
+  it('has the server re-send a Feishu reply, which keeps the message it answers', async () => {
+    vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: 'Why?', repliedTo: 'The build host has 41 GB free.' });
+    vi.mocked(getSession).mockResolvedValue({ ...SESSION, startedAt: '2026-09-17T18:32:20Z' } as never);
+    vi.mocked(resendSessionRetryMessage).mockResolvedValue({ turnId: 'turn-retry-quoted' });
+    await mount([
+      { seq: 3_001, type: 'user', payload: { text: 'Why?', repliedTo: 'The build host has 41 GB free.' } },
+      { seq: 3_004, type: 'assistant', payload: { text: RATE_LIMITED } },
+    ]);
+
+    await act(async () => {
+      await vi.waitFor(() => expect(retryButton()).not.toBeNull(), { timeout: 20_000, interval: 20 });
+    });
+    await act(async () => {
+      retryButton()!.click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => expect(vi.mocked(resendSessionRetryMessage).mock.calls.length).toBe(1),
+        { timeout: 20_000, interval: 20 });
+    });
+    expect(vi.mocked(resendSessionRetryMessage).mock.calls[0][0]).toBe(SESSION_PUBLIC);
+    expect(vi.mocked(resumeSession).mock.calls.length).toBe(0);
+  });
+
+  // Sent from here an outsider's words would go out as the account owner's; the server's re-send keeps them theirs.
+  it.each([
+    ['a Feishu group member', { source: 'FEISHU', name: 'Li Wei' }],
+    ['an invited guest', { source: 'ORBIT_GUEST', name: 'Dana Guest' }],
+  ] as const)('has the server re-send the message of %s', async (_who, externalSender) => {
+    vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: 'Deploy it', externalSender });
+    vi.mocked(getSession).mockResolvedValue({ ...SESSION, startedAt: '2026-09-17T18:32:20Z' } as never);
+    vi.mocked(resendSessionRetryMessage).mockResolvedValue({ turnId: 'turn-retry-outsider' });
+    await mount([
+      { seq: 3_001, type: 'user', payload: { text: 'Deploy it', externalSender } },
+      { seq: 3_004, type: 'assistant', payload: { text: RATE_LIMITED } },
+    ]);
+
+    await act(async () => {
+      await vi.waitFor(() => expect(retryButton()).not.toBeNull(), { timeout: 20_000, interval: 20 });
+    });
+    await act(async () => {
+      retryButton()!.click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => expect(vi.mocked(resendSessionRetryMessage).mock.calls.length).toBe(1),
+        { timeout: 20_000, interval: 20 });
+    });
+    expect(vi.mocked(resendSessionRetryMessage).mock.calls[0][0]).toBe(SESSION_PUBLIC);
+    expect(vi.mocked(resumeSession).mock.calls.length).toBe(0);
   });
 
   // A limit that killed a turn nobody sent: there are no words of the reader's to re-send, and the
