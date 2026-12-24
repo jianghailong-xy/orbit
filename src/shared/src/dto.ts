@@ -1266,6 +1266,29 @@ export interface RunnerDrainWaiting {
   stopping?: boolean;
 }
 
+/**
+ * Why queued session/SubAgent work on a runner is currently held, in priority order.
+ * Returned as `queuedHoldReason` on GET /api/runners and GET /api/runners/:id (null when nothing is queued).
+ */
+export type RunnerQueuedHoldReason =
+  | 'runner_memory_low'
+  | 'disk_below_floor'
+  | 'runner_updating'
+  | 'runner_stopping'
+  | 'checkout_busy'
+  | 'limit_held'
+  | 'runner_at_capacity';
+
+/**
+ * Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+ * Returned as `integrationJobs` on GET /api/runners and GET /api/runners/:id.
+ */
+export interface RunnerIntegrationJobs {
+  running: number;
+  queued: number;
+  maxConcurrent: number;
+}
+
 /** Why a queued session waits on its runner's self-update (queuedReason 'runner_updating'): the
  *  release, the owner's turns the drain waits for, and when the wait began. */
 export interface QueuedRunnerUpdate {
