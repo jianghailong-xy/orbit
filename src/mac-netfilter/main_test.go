@@ -5,6 +5,10 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 )
 
 func TestMain(m *testing.M) {
@@ -28,5 +32,30 @@ func TestExitsAsItsChild(t *testing.T) {
 	cmd.Env = append(os.Environ(), "ORBIT_NETFILTER_TEST=1")
 	if out, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != exitFilter || !strings.Contains(string(out), "no such file") {
 		t.Errorf("a child that cannot start: %v: %s", cmd.ProcessState, out)
+	}
+}
+
+// A flow over the limit is refused before it is dialled, and one that is refused for its target holds no place.
+func TestUDPFlowsAreLimited(t *testing.T) {
+	private := stack.TransportEndpointID{LocalAddress: tcpip.AddrFrom4([4]byte{10, 0, 0, 1}), LocalPort: 53}
+	f := udp.NewForwarder(stack.New(stack.Options{}), handleUDP)
+	for range maxUDP + 1 {
+		if f.HandlePacket(private, stack.NewPacketBuffer(stack.PacketBufferOptions{})) {
+			t.Fatal("a private target was taken")
+		}
+	}
+	if n := len(udpFlows); n != 0 {
+		t.Fatalf("%d places are held by refused flows", n)
+	}
+	for range maxUDP {
+		udpFlows <- struct{}{}
+	}
+	defer func() {
+		for range maxUDP {
+			<-udpFlows
+		}
+	}()
+	if handleUDP(nil) {
+		t.Error("a flow over the limit was taken")
 	}
 }

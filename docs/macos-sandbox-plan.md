@@ -75,14 +75,15 @@ it caps how many machines run at once.
 | --- | --- |
 | `GET /v1/info` | Instance, host model, macOS version, CPU, memory, free disk, slots (`maxMachines` ≤ 2), console locked or not, the images it has baked (digest, bake time, `clean` present). |
 | `GET /v1/machines` | Every machine of this instance: name, row id, state, image digest, started at. |
-| `PUT /v1/machines/<name>` | Create from a profile name and a row id: clone, restore, wait for the agent's hello. `429 MACHINE_LIMIT` past `maxMachines`; `409 CONSOLE_LOCKED`; `412 IMAGE_NOT_BAKED`. |
+| `PUT /v1/machines/<name>` | Create from a profile name and a row id (`{"uid", "profile"}`): clone, restore, wait for the agent's hello. The name is `ms-<row UUID>`: Tart keeps no labels, so the name is one, and a VM name has at most 40 characters. `429 MACHINE_LIMIT` past `maxMachines`; `409 CONSOLE_LOCKED`; `412 IMAGE_NOT_BAKED`. |
 | `GET /v1/machines/<name>` | State and the supervisor's termination reason (W§6 table, plus `CONSOLE_LOCKED`). |
 | `DELETE /v1/machines/<name>?uid=` | Stop and delete the clone. |
-| `GET /v1/machines/<name>/exec` (WebSocket) | Runs `tart exec -i <vm> /usr/local/bin/orbit-mac-agent ctl <argv…>` for that machine, nothing else: stdin, stdout, stderr, resize and exit status framed as Kubernetes' `pods/exec` v5 channels. `MacChannelClient.exec` then satisfies the existing `KubeExec` interface, so `ExecRelay` is unchanged. |
-| `POST /v1/images/<digest>/bake` | Operator only: fetch the image bundle from the registry (OCI, as Tart's layout), boot, save `clean`. |
+| `GET /v1/machines/<name>/exec` (WebSocket) | Runs `tart exec -i <vm> /usr/local/bin/orbit-mac-agent ctl <argv…>` for that machine, nothing else: stdin, stdout, stderr, resize and exit status framed as Kubernetes' `pods/exec` v5 channels. `command=` is the verb and its arguments, without the program. `MacChannelClient.exec` then satisfies the existing `KubeExec` interface, so `ExecRelay` is unchanged. `screenshot` and `reset ID` are verbs here too, which the channel does itself. |
+| `POST /v1/images/<digest>/bake` | Operator only: fetch the image bundle from the registry (OCI, as Tart's layout), boot, save `clean` for each slot. It has a token of its own, and answers 202 while `/v1/info` says how it goes. |
 
 The channel is a front for `src/vm-init/internal/macvm`: `Host.Bake`, `Host.Create`, and a `Machine`'s `Ctl`, `Screenshot`, `Reset`, `Stop` and `State`.
 A restarted channel has lost its machines, so it stops and deletes the clones it finds before it creates any.
+Its refusals, configuration and installation are in [its README](../deploy/managed-runner/mac-channel/README.md).
 Its argv allowlist is the `ctl` verbs alone; a request cannot reach a shell on the host. The apiserver reaches it over
 WireGuard (`10.66.0.x`); a deployment without a mesh gets an outbound-dialling variant later, not in v1.
 
