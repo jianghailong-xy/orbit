@@ -72,13 +72,13 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     assert.deepEqual(of('managed_service'), [
       'account_id', 'command', 'cpu', 'crash_count', 'crash_window_started_at', 'created_at', 'created_by_session_id',
       'current_release_id', 'deleted_at', 'deployment_id', 'disk_gib', 'failure', 'health_path', 'id', 'image_digest',
-      'image_ref', 'last_healthy_at', 'memory_mib', 'name', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
+      'image_ref', 'last_healthy_at', 'memory_mib', 'name', 'pod_failure_times', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
       'queued_at', 'queued_from', 'required_secrets', 'reserved_attachments', 'reserved_cpu', 'reserved_disk_gib',
       'reserved_ephemeral_mib', 'reserved_memory_mib', 'reserved_pods', 'run_started_at', 'source_kind',
       'source_sandbox_id', 'state', 'state_deadline_at', 'stop_reason', 'stopped_at', 'updated_at',
     ].sort());
     assert.deepEqual(of('managed_service_release'), [
-      'command', 'created_at', 'created_by_session_id', 'ended_at', 'failure', 'health_path', 'id', 'image_digest',
+      'command', 'created_at', 'created_by_session_id', 'ended_at', 'failure', 'filesystem_ready_at', 'health_path', 'id', 'image_digest',
       'image_ref', 'live_at', 'port', 'sequence', 'service_id', 'source_kind', 'source_sandbox_id', 'started_at', 'state',
     ].sort());
     assert.deepEqual(of('managed_service_secret'), [
@@ -111,6 +111,7 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     const service = await db.managedService.create({ data: serviceData(accountId, { requiredSecrets: ['API_KEY'] }) });
     assert.equal(service.state, 'PROVISIONING');
     assert.equal(service.crashCount, 0);
+    assert.deepEqual(service.podFailureTimes, []);
     assert.equal(service.reservedPods, 0);
     assert.deepEqual(service.requiredSecrets, ['API_KEY']);
 
@@ -118,6 +119,7 @@ test('the hosted service tables and generalized route target (migration 2445)', 
       data: { serviceId: service.id, sequence: 1, sourceKind: 'IMAGE', imageRef: service.imageRef, command: service.command, port: 8080 },
     });
     assert.equal(release.state, 'PENDING');
+    assert.equal(release.filesystemReadyAt, null);
     await assert.rejects(
       db.managedServiceRelease.create({
         data: { serviceId: service.id, sequence: 1, sourceKind: 'IMAGE', command: service.command, port: 8080 },

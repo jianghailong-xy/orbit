@@ -4167,7 +4167,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2445 adds four new hosted service tables (`managed_service`, `managed_service_release`, `managed_service_secret`,
       // `managed_service_run`) and generalizes `managed_sandbox_route` to accept nullable `sandbox_id` or `service_id`.
       // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2445_managed_services'],
+      '2445_managed_services', '2446_service_reconcile'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

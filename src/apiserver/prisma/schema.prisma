@@ -12834,6 +12834,7 @@ model ManagedService {
   currentReleaseId     String?                    @map("current_release_id") @db.Uuid
   runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
   lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
+  podFailureTimes      DateTime[]                 @default([]) @map("pod_failure_times") @db.Timestamptz(3)
   crashCount           Int                        @default(0) @map("crash_count")
   crashWindowStartedAt DateTime?                  @map("crash_window_started_at") @db.Timestamptz(3)
   stopReason           ManagedServiceStopReason?  @map("stop_reason")
@@ -12874,6 +12875,7 @@ model ManagedServiceRelease {
   createdBySessionId String?                    @map("created_by_session_id") @db.Uuid
   createdBySession   Session?                   @relation("ManagedServiceReleaseCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
   startedAt          DateTime?                  @map("started_at") @db.Timestamptz(3)
+  filesystemReadyAt  DateTime?                  @map("filesystem_ready_at") @db.Timestamptz(3)
   liveAt             DateTime?                  @map("live_at") @db.Timestamptz(3)
   endedAt            DateTime?                  @map("ended_at") @db.Timestamptz(3)
   createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)

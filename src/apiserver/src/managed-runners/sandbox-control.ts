@@ -851,7 +851,11 @@ export class SandboxControl {
       where: { sandbox: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
     });
-    return sandboxUsage(runs, now, timeZone);
+    const serviceRuns = await this.prisma.managedServiceRun.findMany({
+      where: { service: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
+      select: { serviceId: true, cpu: true, startedAt: true, endedAt: true },
+    });
+    return sandboxUsage(runs, now, timeZone, serviceRuns);
   }
 
   /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
@@ -862,7 +866,14 @@ export class SandboxControl {
       where: { sandbox: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { accountId: true } } },
     });
-    return sandboxMonthUsageByAccount(runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })), now);
+    const serviceRuns = await this.prisma.managedServiceRun.findMany({
+      where: { service: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
+      select: { cpu: true, startedAt: true, endedAt: true, service: { select: { accountId: true } } },
+    });
+    return sandboxMonthUsageByAccount([
+      ...runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })),
+      ...serviceRuns.map(({ service, ...run }) => ({ ...run, accountId: service.accountId })),
+    ], now);
   }
 
   /**

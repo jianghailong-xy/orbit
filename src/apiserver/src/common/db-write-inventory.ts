@@ -103,6 +103,70 @@ export interface TransactionUnit {
  */
 export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
+    at: 'managed-runners/service-lifecycle.ts#create', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    locks: "The sandbox account advisory lock, then inserts the service, initial release and route, with foreign keys to the user and optional attribution session.",
+    identity: "The generated service ID and account name, under the account cap lock.",
+    replay: "Rollback removes the whole create and the next attempt counts the account again.",
+    effects: "Public image resolution happens before the transaction.",
+    answer: "A name collision is 409. A transient conflict that outlives retry is 503.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#deploy', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    locks: "The outer service advisory lock precedes the release insert and service update. The update fences on the previous state and stop reason.",
+    identity: "The next sequence of the service, read under its outer lock.",
+    replay: "Rollback leaves no release or cutover. Retry reads the sequence again while holding the service lock.",
+    effects: "None inside the database unit. The sweep acts only on committed intent.",
+    answer: "A transient conflict that outlives retry is 503.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#start', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: update the reservation separately, then mark the pending release deploying and clear the old Pod identity atomically.",
+    identity: "The service and its latest release.",
+    replay: "The next sweep observes which writes committed and checks for existing Kubernetes resources before creating any.",
+    effects: "PVC and Pod operations occur outside the inner DB transaction.",
+    answer: "The sweep retries from the last committed step.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#populate', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: update the release filesystem checkpoint and reset the deadline on the service.",
+    identity: "The release ID and stable filesystem Pod name.",
+    replay: "An image unpack Pod retains its terminal result until the checkpoint commits. A retried copier replaces the staged root.",
+    effects: "Filesystem writes finish before the checkpoint transaction.",
+    answer: "The sweep repeats the step if the checkpoint did not commit.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#markRunning', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: fence and update the service first, then insert the metering interval and update release and route.",
+    identity: "The observed run Pod and current release, while the row remains deploying.",
+    replay: "All routing and metering updates commit together. A later pass sees RUNNING and does not open a second interval.",
+    effects: "The supervisor health response precedes this transaction.",
+    answer: "The sweep rechecks health if the transaction did not commit.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#recordLoss', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: end the open metering interval and update the service loss window and Pod identity.",
+    identity: "The recorded Pod UID and its one loss transition.",
+    replay: "A later pass counts the loss only while the old UID remains recorded.",
+    effects: "Deletion of the failed Pod precedes the DB transaction.",
+    answer: "The sweep can observe the same loss again if the transaction did not commit.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#finishStop', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: fence the service and set its terminal state, then settle incomplete releases, delete secrets on purge and clear the route keys.",
+    identity: "The stopped service and its recorded stop reason.",
+    replay: "A failed transaction leaves the stop intent intact. The next sweep observes the resources already gone.",
+    effects: "Pod and policy cleanup and optional PVC deletion precede the DB transaction. Crash-loop push follows commit.",
+    answer: "The sweep retries incomplete cleanup.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#serial', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "One transaction advisory lock keyed by service ID. The lock holder takes no row locks.",
+    identity: "The service ID within its advisory lock namespace.",
+    replay: "The caller re-reads the service before taking another step. External effects can outlive the lock transaction.",
+    effects: "Lifecycle actions and short committed database units run while holding this advisory lock so admission can read committed intent.",
+    answer: "The caller receives the error or the next sweep resumes.",
+  },
+  {
     at: 'help/help-ask.ts#create', shape: 'TX_RETRIED',
     locks: 'Account advisory transaction lock before reading usage and the new conversation insert.',
     identity: 'The caller and the submitted question, timestamped before admission.',
@@ -4553,6 +4617,8 @@ export interface TransactionParticipant {
  * silently.
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
+  { at: 'managed-runners/service-account-deletion.ts#deleteAccountServiceRows', under: 'users/admin.controller.ts#deleteUser and users/account-purge.ts#eraseRows, after hosted service resources have been purged' },
+  { at: 'managed-runners/service-lifecycle.ts#endRun', under: 'service-lifecycle.ts#recordLoss, or the service advisory unit with each statement committed on its own during deploy and stop' },
   { at: 'help/help-ask.ts#checkLimit', under: 'helpAsk.create, helpAsk.followUp and helpAsk.sendCheck, first: the account\'s advisory transaction lock, then a read of its questions in the rolling hour. It writes no row.' },
   { at: 'help/help-ask.ts#appendQuestion', under: 'helpAsk.followUp and helpAsk.sendCheck, after checkLimit holds the account\'s advisory lock: one conditional UPDATE of the help_ask_conversation row by (id, owner), only while it is not working and has room.' },
   { at: 'help/help-ask-probes.ts#markSent', under: 'helpAsk.sendCheck, after checkLimit and before the question is appended: one UPDATE … RETURNING of the help_ask_probe row by (id, ask, owner) while COLLECTED, and when it matches nothing a read of the same row to say why.' },
@@ -5217,6 +5283,9 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
+  { at: 'managed-runners/service-lifecycle.ts#advance', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record a quota wait or a safe failure message before requesting cleanup.' },
+  { at: 'managed-runners/service-lifecycle.ts#requestStop', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Commit stop intent before deleting any Kubernetes resources.' },
+  { at: 'managed-runners/service-lifecycle.ts#setAwaitingSecrets', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Close authorization before stopping Pods, then clear the run identity after the Pods are gone.' },
   { at: 'runner-api/integration-job-relay.ts#handOut', class: 'ONE_ROW_CAS', statements: 1, note: 'Defense-in-depth land_tree authority refusal before handing a claimed LAND_CANDIDATE job to a runner: one conditional UPDATE of project_integration_job by (id, state = RUNNING, claim_generation) to ERROR (LAND_TREE_AUTHORITY_REFUSED); a claim already finished or taken over matches nothing.' },
   { at: 'projects/landing-candidate.service.ts#teardownLandingSessionPostCommit', class: 'ONE_ROW_CAS', statements: 1, note: 'Post-commit cancellation/supersession teardown of a POLICY_GATE or LANDING_VERIFIER session: one UPDATE of that session by (id, owner_id) predicated on finished_at IS NULL, setting cancel_requested_at, end_reason = cancelled, turn_state = NULL, finished_at and completed_at. Never runs inside a rank-60 transaction.' },
   { at: 'managed-runners/sandbox-exec-records.ts#nameExec', class: 'ONE_ROW_CAS', statements: 1, note: "The supervisor's `started` for a new command (docs/sandbox-design.md §8): one UPDATE of its managed_sandbox_exec row by id while command_id is NULL." },
