@@ -29,10 +29,10 @@ class SessionCardPlacementTest {
     private fun exceptionCard(id: String, escalatedAt: String? = null, waitingSince: String? = null) = InteractionCard(
         key = "item:$id",
         family = CardFamily.EXCEPTION,
-        title = "Check failed",
+        title = "A landing stopped reporting",
         source = buildJsonObject {
             put("itemId", id)
-            put("kind", "INTEGRATION_CHECK_FAILED")
+            put("kind", "LANDING_LEASE_EXPIRED")
             escalatedAt?.let { put("escalatedAt", it) }
             waitingSince?.let { put("waitingSince", it) }
         },
@@ -40,7 +40,7 @@ class SessionCardPlacementTest {
         projectId = "p1",
         objectId = id,
         binding = id,
-        actions = listOf(CardVerb.RETURN_COORDINATOR),
+        actions = listOf(CardVerb.MARK_HANDLED),
     )
 
     private fun approvalCard(id: String) = InteractionCard(

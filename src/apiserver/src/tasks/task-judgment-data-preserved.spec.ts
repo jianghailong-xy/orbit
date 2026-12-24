@@ -4060,6 +4060,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
+      // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
+      // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
+      '2322_acceptance_end_reason',
+      // 2324 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
+      // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
+      // function or DONE fence is named. Written as 2316, renumbered once main held 2318.
+      '2324_failure_code',
       // 2328 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
       '2328_help_ask_origin',
       // 2329 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data
@@ -4104,7 +4112,20 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2376_session_machine_move',
       // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
-      '2377_session_seed_from_record'],
+      '2377_session_seed_from_record',
+      // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
+      // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2378_feishu_quoted_message',
+      // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
+      // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
+      // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
+      // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2392_landing_leftovers_cleanup',
+      // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
+      // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
+      // row is written, and no preserved relation, trigger, function or DONE fence is named.
+      '2420_managed_sandbox_kind_macos',
+      '2421_managed_sandbox_macos_profile'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

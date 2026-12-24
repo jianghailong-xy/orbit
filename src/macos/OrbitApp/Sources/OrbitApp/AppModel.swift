@@ -803,6 +803,12 @@ final class AppModel {
     func installSandboxesForTests(_ store: SandboxesModel) {
         sandboxes = store
     }
+    /// The account's own Feishu or Lark app: Settings → Feishu on the Mac.
+    private(set) var feishu: FeishuModel?
+
+    func installFeishuForTests(_ store: FeishuModel) {
+        feishu = store
+    }
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
     private(set) var sharedPools: SharedPoolsModel?
     /// The account's watches: Following, the console's Watching card, and every session's row and header.
@@ -923,6 +929,7 @@ final class AppModel {
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
+        feishu = FeishuModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
         // A managed runner set up from Machines & models brings its runner and default workspace with it.
@@ -2769,6 +2776,10 @@ final class AppModel {
         registerCreatedAgentSession(session)
         if composingAgentSession {
             nav.replaceTop(with: .console(sessionID: session.id, origin: .list))
+            #if os(macOS)
+            // The draft may have been opened over a project's column: a session outside it closes it.
+            syncProjectColumn(for: session.id)
+            #endif
         } else {
             // The draft an iPad draws at its pane's root has no frame to replace
             // (`AgentConsoleDetail.showsDraft`): its session is selected as a row's is — over a
@@ -3484,6 +3495,7 @@ final class AppModel {
     /// retains the pre-capability behavior.
     var canCompleteCurrentSession: Bool {
         guard let id = currentSessionID else { return false }
+        if finishedProject(coordinatedBy: id) != nil { return true }
         return session(id: id)?.capabilities?.canComplete ?? true
     }
 
@@ -3550,9 +3562,14 @@ final class AppModel {
         }
     }
 
-    /// ⌘D: complete the open session. The server also ends any live run.
+    /// ⌘D: complete the open session. The server also ends any live run. A finished project's
+    /// coordinator stands for the project's row, so it completes as that row's menu does.
     func completeCurrentSession() {
         guard let id = currentSessionID else { return }
+        if let project = finishedProject(coordinatedBy: id) {
+            completeProjectSessions(project)
+            return
+        }
         guard canCompleteCurrentSession else {
             errorText = "This session can't be completed right now."
             return
@@ -3630,6 +3647,15 @@ final class AppModel {
     /// The Agents list's sessions in on-screen order, published by the three-column list
     /// (`AgentPanes.leaveOrder`); empty in the compact shape.
     @ObservationIgnored var listedSessionOrder = SessionLeaveOrder()
+
+    /// The project rows of that list whose menu offers Complete. Observed: ⌘D's menu item is enabled by it.
+    var listedFinishedProjects: [SessionProjectRow] = []
+
+    /// The finished project whose listed row the session stands for, as its coordinator. The row can
+    /// still be in Open after the coordinator itself is completed, while other members are open.
+    private func finishedProject(coordinatedBy id: String) -> SessionProjectRow? {
+        listedFinishedProjects.first { $0.coordinator?.id == id }
+    }
 
     /// A session leaving the list (completed or moved to Trash) while its console is open opens the
     /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
@@ -3912,9 +3938,9 @@ final class AppModel {
                           detail: Self.toastDetail(error), tone: .error)
                 return
             }
-            for id in members {
+            for id in Set(members + [row.coordinator?.id].compactMap { $0 }) {
                 sessionDetails.remove(id)
-                dropIfOpen(id)
+                leaveIfOpen(id)
             }
             await reloadSessionLists()
         }
@@ -5759,6 +5785,9 @@ final class AppModel {
         } else {
             nav.replaceTop(with: node)
         }
+        #if os(macOS)
+        if case .console(let id, _) = node { syncProjectColumn(for: id) }
+        #endif
     }
 
     /// The app's only door for navigation that arrives from *outside* it: an `orbit://` URL, a
@@ -6063,6 +6092,10 @@ final class AppModel {
                 if let folder = self.folderForOpening(resolved) {
                     self.nav.path = [.folder(folder)] + openingPath.suffix(1)
                 }
+                #if os(macOS)
+                // Opened before its record was known, which left the project's column as it was.
+                self.syncProjectColumn(for: id)
+                #endif
             } catch APIError.http(let status, _) where status == 404 {
                 guard self.apiGeneration == generation, self.api === api else { return }
                 // No session of yours: it may be one somebody shared with you. The web asks the guest

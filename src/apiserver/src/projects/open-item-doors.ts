@@ -14,6 +14,7 @@ export const OPEN_ITEM_DOOR_TODO_TYPES = [
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'PROMOTION_APPROVAL',
   'COORDINATOR_QUESTION',
   'FUSE_PAUSED',
@@ -69,7 +70,6 @@ export type OpenItemDoorCapability =
   | 'ASK_OWNER'
   | 'CANCEL'
   | 'DECIDE'
-  | 'HANDOFF'
   | 'LOOKUP'
   | 'REPAIR'
   | 'RESOLVE'
@@ -109,7 +109,6 @@ export interface OpenItemDoorInput {
   taskId?: string | null;
   promotionId?: string | null;
   fuseEpisodeId?: string | null;
-  askable?: boolean;
   sourceJob?: string | null;
   failureClass?: string | null;
   phase?: string | null;
@@ -177,21 +176,6 @@ const handClose = (holder: OpenItemDoorAssignee): OpenItemDoor => door(
     action: undefined,
     mcp: 'open_item_resolve',
     route: '/runner/projects/:id/open-items/:itemId/resolve',
-    resolving: false,
-  },
-);
-
-const handOver = (holder: OpenItemDoorAssignee): OpenItemDoor => door(
-  holder,
-  'open-item-hand-over',
-  'open_item_hand_over',
-  'MCP',
-  'HANDOFF',
-  [],
-  {
-    mcp: 'open_item_hand_over',
-    route: '/runner/projects/:id/open-items/:itemId/hand-over',
-    implemented: true,
     resolving: false,
   },
 );
@@ -304,13 +288,10 @@ function reopenTask(holder: OpenItemDoorAssignee, action?: OpenItemAction): Open
 }
 
 function retryTask(holder: OpenItemDoorAssignee, resolving: boolean): OpenItemDoor[] {
-  const owner = holder === 'OWNER';
-  return [door(holder, 'integration-retry-task', 'integration_retry', owner ? 'ROUTE' : 'MCP', 'RERUN', ['RETRIED'], {
+  return [door(holder, 'integration-retry-task', 'integration_retry', 'MCP', 'RERUN', ['RETRIED'], {
     action: 'RETRY',
-    mcp: owner ? undefined : 'integration_retry',
-    route: owner
-      ? '/projects/:id/tasks/:taskId/integration/retry'
-      : '/runner/projects/:id/tasks/:taskId/integration/retry',
+    mcp: 'integration_retry',
+    route: '/runner/projects/:id/tasks/:taskId/integration/retry',
     resolving,
   })];
 }
@@ -318,13 +299,10 @@ function retryTask(holder: OpenItemDoorAssignee, resolving: boolean): OpenItemDo
 /** The candidate's re-check. Only a failure a rerun answers has this door: a CONFLICT has none, so
  * no cell that holds one lists it (`decidePromotionRetry` refuses a conflict with 409). */
 function retryPromotion(holder: OpenItemDoorAssignee): OpenItemDoor[] {
-  const owner = holder === 'OWNER';
-  return [door(holder, 'integration-retry-promotion', 'integration_retry', owner ? 'ROUTE' : 'MCP', 'RERUN', ['RETRIED'], {
+  return [door(holder, 'integration-retry-promotion', 'integration_retry', 'MCP', 'RERUN', ['RETRIED'], {
     action: 'RETRY',
-    mcp: owner ? undefined : 'integration_retry',
-    route: owner
-      ? '/projects/:id/promotions/:promotionId/integration/retry'
-      : '/runner/projects/:id/promotions/:promotionId/integration/retry',
+    mcp: 'integration_retry',
+    route: '/runner/projects/:id/promotions/:promotionId/integration/retry',
     resolving: true,
   })];
 }
@@ -341,17 +319,12 @@ function taskRepair(holder: OpenItemDoorAssignee, action?: OpenItemAction): Open
 }
 
 function taskFailureDoors(holder: OpenItemDoorAssignee): OpenItemDoor[] {
-  const owner = holder === 'OWNER';
   return [
-    // Run the task again — the step this cell's RETRY is. The coordinator's door is the
-    // `task_start` tool; the owner's is their own route, the same press Run now makes, because an
-    // agent's tool is not a door the owner holds and a card must not lead with a press its holder
-    // cannot make (§4.7). Both clients send this cell's RETRY through whichever of the two the
-    // row's holder owns; every other cell keeps the integration reruns.
-    door(holder, 'task-start', 'task_start', owner ? 'ROUTE' : 'MCP', 'RERUN', ['RETRIED'], {
+    // Run the task again — the step this cell's RETRY is.
+    door(holder, 'task-start', 'task_start', 'MCP', 'RERUN', ['RETRIED'], {
       action: 'RETRY',
-      mcp: owner ? undefined : 'task_start',
-      route: owner ? '/tasks/:id/execute' : '/runner/tasks/:id/execute',
+      mcp: 'task_start',
+      route: '/runner/tasks/:id/execute',
     }),
     door(holder, 'task-create', 'task_create', 'MCP', 'RERUN', ['SUCCESSOR_FILED'], {
       action: 'RETRY',
@@ -393,14 +366,6 @@ function reviewEvidence(holder: OpenItemDoorAssignee): OpenItemDoor {
   return door(holder, 'evidence-review', 'task evidence decision', 'ROUTE', 'DECIDE', ['DECIDED', 'REVISED'], {
     action: 'REVIEW',
     route: '/tasks/:taskId/evidence/decision',
-  });
-}
-
-function askAgain(holder: OpenItemDoorAssignee): OpenItemDoor {
-  return door(holder, 'ask-coordinator-again', 'return-to-coordinator', 'ROUTE', 'LOOKUP', [], {
-    action: 'ASK_COORDINATOR_AGAIN',
-    route: '/projects/:id/open-items/:itemId/return-to-coordinator',
-    resolving: false,
   });
 }
 
@@ -470,13 +435,12 @@ function resume(holder: OpenItemDoorAssignee): OpenItemDoor {
  * §10.8's "name the commit that carries the change": the receipt that names the commit on the line that carries a task's
  * work — `ALREADY_MERGED`, from the task's work session, its `sourceSha` that commit. Writing it is
  * the landing (§10.6 O-R1), and the landing is what ends a `LANDING_UNOBSERVED`. The coordinator
- * records it with the `merge_receipt` tool; the owner's own route is the session's receipts.
+ * records it with the `merge_receipt` tool.
  */
 function recordLanding(holder: OpenItemDoorAssignee): OpenItemDoor {
-  const owner = holder === 'OWNER';
-  return door(holder, 'merge-receipt', 'merge_receipt', owner ? 'ROUTE' : 'MCP', 'RESOLVE', ['LANDED'], {
-    mcp: owner ? undefined : 'merge_receipt',
-    route: owner ? '/sessions/:id/merge-receipts' : '/runner/sessions/:id/merge-receipts',
+  return door(holder, 'merge-receipt', 'merge_receipt', 'MCP', 'RESOLVE', ['LANDED'], {
+    mcp: 'merge_receipt',
+    route: '/runner/sessions/:id/merge-receipts',
   });
 }
 
@@ -492,16 +456,15 @@ function declareCodeless(holder: OpenItemDoorAssignee): OpenItemDoor {
 
 /**
  * §10.8's "look again": `integration_observe` queues an observation of the project's line (O-T5). The
- * coordinator asks with the tool, the owner on their own route, and the card projects it as `OBSERVE`.
+ * coordinator asks with the tool, and the card projects it as `OBSERVE`.
  * What it ends is the cell's own: the landing a seen commit records (`LANDED`, a `LANDING_UNOBSERVED`),
  * or the failures an observation that answers puts behind the project (`JOB_MOVED_ON`, `IE:observe`).
  */
 function observe(holder: OpenItemDoorAssignee, outcome: 'LANDED' | 'JOB_MOVED_ON'): OpenItemDoor {
-  const owner = holder === 'OWNER';
-  return door(holder, 'integration-observe', 'integration_observe', owner ? 'ROUTE' : 'MCP', 'RERUN', [outcome], {
+  return door(holder, 'integration-observe', 'integration_observe', 'MCP', 'RERUN', [outcome], {
     action: 'OBSERVE',
-    mcp: owner ? undefined : 'integration_observe',
-    route: owner ? '/projects/:id/integration/observe' : '/runner/projects/:id/integration/observe',
+    mcp: 'integration_observe',
+    route: '/runner/projects/:id/integration/observe',
   });
 }
 
@@ -568,7 +531,7 @@ export function sourceJobForOpenItem(input: OpenItemDoorInput): OpenItemDoorSour
   // the observation that may have opened one is named in its payload, and is not a failure.
   if (input.kind === 'LANDING_UNOBSERVED' || input.kind === 'LANDED_WITHOUT_CONFIRMATION') return 'DIRECT';
   // 1110: about one evidence revision, not about a job.
-  if (input.kind === 'EVIDENCE_UNDECIDED') return 'DIRECT';
+  if (input.kind === 'CHECK_UNAVAILABLE' || input.kind === 'EVIDENCE_UNDECIDED') return 'DIRECT';
   const phase = input.phase ?? (input.payload && typeof input.payload === 'object'
     ? (input.payload as { phase?: unknown }).phase : null);
   const jobKind = input.jobKind ?? (input.payload && typeof input.payload === 'object'
@@ -627,6 +590,14 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
   const doors: OpenItemDoor[] = [];
   const promotionFailure = isIntegration(todoType) && isPromotionSource(sourceJob);
 
+  if (todoType === 'CHECK_UNAVAILABLE') {
+    return [
+      door(assignee, 'rerun-check', 'Run check again', 'ROUTE', 'RERUN', ['RETRIED'],
+        { action: 'RERUN_CHECK', route: '/tasks/:id/rerun-check' }),
+      door(assignee, 'edit-check', 'Edit check', 'MCP', 'REPAIR', [],
+        { action: 'EDIT_CHECK', mcp: 'task_update', route: '/tasks/:id' }),
+    ];
+  }
   if (todoType === 'COORDINATOR_QUESTION') {
     doors.push(answer(assignee));
     return doors;
@@ -649,8 +620,7 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
     // An unlanded delivery is a task-shaped review.  Its source is represented as LAND_TASK so the
     // same retry/rework distinctions remain visible in the matrix, while its todoType stays
     // explicit and therefore cannot disappear from the census when a new kind is added.
-    if (assignee === 'COORDINATOR') doors.push(openCoordinator(assignee), openTaskSession(assignee));
-    else doors.push(askAgain(assignee), openTaskSession(assignee));
+    doors.push(openCoordinator(assignee), openTaskSession(assignee));
     if (failureClass !== 'CONFLICT') doors.push(...retryTask(assignee, true));
     // `task_comment` is the send-back's first half — the review's own message tells the coordinator
     // to write there what has to change, then `task_reopen` — so this cell carries it too.
@@ -663,14 +633,14 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
     // A READY candidate is decided by its own promotion card.  It is not an integration retry, but
     // the confirm/decline/cancel route is a real resolving door for this row.
     doors.push(review(assignee, true));
-    doors.push(handClose(assignee), handOver(assignee));
+    doors.push(handClose(assignee));
     return doors;
   }
   if (todoType === 'LANDING_LEASE_EXPIRED') {
     // §4.6 X-E5's own cell, owner-only: abandon the attempt whose runner stopped reporting (the
     // lead press and the only resolving door), open the landing session it belongs to, and close
-    // it by hand once somebody else has dealt with it. No hand-over and no ask-again: the item is
-    // never delivered to a coordinator (X-D7), and `return-to-coordinator` refuses it.
+    // it by hand once somebody else has dealt with it. The item is never delivered to a coordinator
+    // (X-D7).
     doors.push(abandon(assignee), openLanding(assignee), handClose(assignee));
     return doors;
   }
@@ -679,48 +649,42 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
     // task — the receipt that names the commit carrying the work (`merge_receipt`), the task sent
     // back to push it (`task_reopen`), replaced, cancelled, or declared codeless — and never by
     // hand: `open_item_resolve` refuses it (OPEN_ITEM_HAS_ITS_OWN_DOOR), so this cell has no
-    // hand-close. The hand-over is in its allow-list (both holders, as `handOver` asks of a cell).
-    if (assignee === 'COORDINATOR') doors.push(openCoordinator(assignee), openTaskSession(assignee), askOwner(assignee));
-    else doors.push(askAgain(assignee), openTaskSession(assignee));
+    // hand-close.
+    doors.push(openCoordinator(assignee), openTaskSession(assignee), askOwner(assignee));
     doors.push(recordLanding(assignee), observe(assignee, 'LANDED'), ...taskRepair(assignee),
-      cancelTask(assignee, true), declareCodeless(assignee), handOver(assignee));
+      cancelTask(assignee, true), declareCodeless(assignee));
     return doors;
   }
   if (todoType === 'LANDED_WITHOUT_CONFIRMATION') {
     // §10.7 / §10.8: work that reached main without the owner's confirmation. An authorization
     // question, so the owner's from birth: Accept leads and is the cell's one resolving door, the
-    // task's session is there to read. Never delivered to a coordinator, so no hand-over and no
-    // ask-again; no hand-close either — Accept is what it asks for.
+    // task's session is there to read. Never delivered to a coordinator, and no hand-close —
+    // Accept is what it asks for.
     doors.push(accept(assignee), openTaskSession(assignee));
     return doors;
   }
   if (todoType === 'EVIDENCE_UNDECIDED') {
     // 1110: evidence its coordinator has not decided, the owner's from birth. Review leads and is the
     // cell's resolving door (the decision it leads to); the task's session is there to read. Never
-    // delivered to a coordinator, so no hand-over and no ask-again; no hand-close either — it ends
-    // with the decision or a newer revision.
+    // delivered to a coordinator, and no hand-close — it ends with the decision or a newer revision.
     doors.push(reviewEvidence(assignee), openTaskSession(assignee));
     return doors;
   }
   if (todoType === 'TASK_FAILED') {
-    if (assignee === 'COORDINATOR') doors.push(openCoordinator(assignee));
-    if (assignee === 'OWNER') doors.push(askAgain(assignee));
-    doors.push(openTaskSession(assignee), createFixTask(assignee), ...taskFailureDoors(assignee),
-      handClose(assignee), handOver(assignee));
+    doors.push(openCoordinator(assignee), openTaskSession(assignee), askOwner(assignee),
+      createFixTask(assignee), ...taskFailureDoors(assignee), handClose(assignee));
     return doors;
   }
-  if (!isIntegration(todoType)) return [handClose(assignee), handOver(assignee)];
+  if (!isIntegration(todoType)) return [handClose(assignee)];
 
   if (sourceJob === 'OBSERVE_LANDING') {
     // §10.6 O-J4 · §10.8: the project's observations failing (`IE:observe:<projectId>`), about its line
     // rather than one task. The observation that answers ends it, so `integration_observe` is its one
-    // resolving door; a fix task can be filed against it, the coordinator can ask the owner (access to
-    // the repository is often theirs to give), and it can be handed over. No hand-close: while it is
+    // resolving door; a fix task can be filed against it, and the coordinator can ask the owner (access
+    // to the repository is often theirs to give). No hand-close: while it is
     // open it is what keeps the tasks waiting to be observed in front of somebody (O5). No landing
     // door: an observation opens no landing session (A-Q23).
-    doors.push(observe(assignee, 'JOB_MOVED_ON'));
-    if (assignee === 'COORDINATOR') doors.push(askOwner(assignee));
-    doors.push(createFixTask(assignee), handOver(assignee));
+    doors.push(observe(assignee, 'JOB_MOVED_ON'), askOwner(assignee), createFixTask(assignee));
     return doors;
   }
 
@@ -728,43 +692,38 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
     // docs/design/project-line-upstream-sync.md §4.1: the line could not absorb the upstream. No task is acted on —
     // no reopen, comment, cancel or rerun — because no task's work caused it. The coordinator files one sync task
     // (non-resolving: its landing closes the item, L-T3), or closes the item by hand when the upstream will fix it
-    // (L-T4); the owner can send it back to the coordinator.
-    if (assignee === 'COORDINATOR') doors.push(openCoordinator(assignee), askOwner(assignee));
-    else doors.push(askAgain(assignee));
-    doors.push(createLineSyncTask(assignee), createFixTask(assignee), handClose(assignee));
-    if (assignee === 'COORDINATOR') doors.push(handOver(assignee));
-    doors.push(openLanding(assignee));
+    // (L-T4).
+    doors.push(openCoordinator(assignee), askOwner(assignee), createLineSyncTask(assignee),
+      createFixTask(assignee), handClose(assignee), openLanding(assignee));
     return doors;
   }
 
-  // The coordinator and owner use the same integration_retry decision.  A conflict is different:
+  // A conflict is not answered by integration_retry:
   // replaying the same source cannot repair it, so the table names the concrete branch-changing
   // operation that does.
   if (promotionFailure) {
     // A conflict answers to a branch that changed, and the re-check refuses it: the door is not in
     // this cell at all, so neither `actions` nor the message can offer a press that would 409.
     if (failureClass !== 'CONFLICT') doors.push(...retryPromotion(assignee));
-    doors.push(review(assignee, false));
-    if (assignee === 'COORDINATOR') doors.push(askOwner(assignee));
-    if (assignee === 'OWNER') doors.push(askAgain(assignee));
+    doors.push(review(assignee, false), askOwner(assignee));
     if (failureClass === 'CONFLICT') doors.push(createSyncTask(assignee));
     // M-T13: a task branch's work already on the upstream as other commits is answered by the
     // receipt naming the commit that carries it, which retires the candidate. Cell-wide, because the
     // cell does not know its source kind; only a task branch's message names it.
     doors.push(recordLanding(assignee));
-    doors.push(createFixTask(assignee), handClose(assignee), handOver(assignee), openLanding(assignee));
+    doors.push(createFixTask(assignee), handClose(assignee), openLanding(assignee));
     return doors;
   }
 
-  if (sourceJob === 'MAIN_SYNC' && failureClass === 'CONFLICT' && assignee === 'COORDINATOR') {
+  if (sourceJob === 'MAIN_SYNC' && failureClass === 'CONFLICT') {
     // The conflict belongs to the project line.  The coordinator records the narrow re-open recipe
     // before changing the task generation; sending the task back to redo its own work is not the
     // remedy for a conflict that happened before that work was examined.
     // `reopenTask` carries no RETRY action: on a conflict that press is the rerun the server
     // refuses, and the card's way in is `Open task session` (§4.7, mock 7's rule 1).
-    doors.push(openCoordinator(assignee), openTaskSession(assignee), commentOnTask(assignee),
-      reopenTask(assignee), cancelTask(assignee, false));
-  } else if ((sourceJob === 'LAND_TASK' || sourceJob === 'MAIN_SYNC') && assignee === 'COORDINATOR') {
+    doors.push(openCoordinator(assignee), openTaskSession(assignee), askOwner(assignee),
+      commentOnTask(assignee), reopenTask(assignee), cancelTask(assignee, false));
+  } else {
     // Revision 13: what only the owner can decide while the coordinator handles the item is asked,
     // and the item stays the coordinator's (§4.6, §4.7) — the same door the candidate's cells have.
     doors.push(openCoordinator(assignee), openTaskSession(assignee), askOwner(assignee));
@@ -779,37 +738,36 @@ export function doorsForCell(cell: Pick<OpenItemDoorCell,
       doors.push(...taskRepair(assignee));
     }
     doors.push(cancelTask(assignee, false));
-  } else if (assignee === 'OWNER') {
-    doors.push(askAgain(assignee), openTaskSession(assignee),
-      cancelTask(assignee, sourceJob !== 'LAND_TASK'));
-    if (failureClass === 'CONFLICT') {
-      doors.push(...taskRepair(assignee));
-    } else if (sourceJob === 'LAND_TASK' || sourceJob === 'MAIN_SYNC') {
-      doors.push(...retryTask(assignee, true));
-    }
   }
-  doors.push(createFixTask(assignee), handClose(assignee), handOver(assignee), openLanding(assignee));
+  doors.push(createFixTask(assignee), handClose(assignee), openLanding(assignee));
   return doors;
+}
+
+/** An exception's cell: the project's coordinator handles it, so there is no OWNER one. */
+function coordinatorCell(
+  todoType: OpenItemDoorTodoType,
+  sourceJob: OpenItemDoorSourceJob,
+  failureClass: OpenItemDoorFailureClass,
+): OpenItemDoorCell {
+  const cell = { todoType, sourceJob, failureClass, assignee: 'COORDINATOR' as const };
+  return { ...cell, doors: doorsForCell(cell) };
 }
 
 function buildTable(): OpenItemDoorCell[] {
   const cells: OpenItemDoorCell[] = [];
+  cells.push(coordinatorCell('CHECK_UNAVAILABLE', 'DIRECT', 'ERROR'));
   const integrationKinds = OPEN_ITEM_DOOR_TODO_TYPES.filter(isIntegration);
   for (const todoType of integrationKinds) {
     for (const sourceJob of OPEN_ITEM_DOOR_SOURCE_JOBS.filter((job) =>
       job !== 'TASK_FAILURE' && job !== 'DIRECT' && job !== 'OBSERVE_LANDING' && job !== 'LINE_SYNC')) {
       for (const failureClass of OPEN_ITEM_DOOR_FAILURE_CLASSES) {
-        for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
-          cells.push({ todoType, sourceJob, failureClass, assignee,
-            doors: doorsForCell({ todoType, sourceJob, failureClass, assignee }) });
-        }
+        cells.push(coordinatorCell(todoType, sourceJob, failureClass));
       }
     }
   }
   for (const failureClass of OPEN_ITEM_DOOR_FAILURE_CLASSES) {
+    cells.push(coordinatorCell('TASK_FAILED', 'TASK_FAILURE', failureClass));
     for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
-      cells.push({ todoType: 'TASK_FAILED', sourceJob: 'TASK_FAILURE', failureClass, assignee,
-        doors: doorsForCell({ todoType: 'TASK_FAILED', sourceJob: 'TASK_FAILURE', failureClass, assignee }) });
       for (const sourceJob of ['CHECK_PROMOTION', 'LAND_PROMOTION'] as const) {
         cells.push({ todoType: 'PROMOTION_APPROVAL', sourceJob, failureClass, assignee,
           doors: doorsForCell({ todoType: 'PROMOTION_APPROVAL', sourceJob, failureClass, assignee }) });
@@ -829,20 +787,13 @@ function buildTable(): OpenItemDoorCell[] {
         doors: doorsForCell({ todoType, sourceJob: 'DIRECT', failureClass: 'ERROR', assignee }) });
     }
   }
-  for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
-    cells.push({ todoType: 'DELIVERY_REVIEW', sourceJob: 'LAND_TASK', failureClass: 'ERROR', assignee,
-      doors: doorsForCell({ todoType: 'DELIVERY_REVIEW', sourceJob: 'LAND_TASK', failureClass: 'ERROR', assignee }) });
-  }
+  cells.push(coordinatorCell('DELIVERY_REVIEW', 'LAND_TASK', 'ERROR'));
   // §4.6 X-E5's item is the owner's from birth, like the two request cards: one row, OWNER only.
   cells.push({ todoType: 'LANDING_LEASE_EXPIRED', sourceJob: 'DIRECT', failureClass: 'ERROR',
     assignee: 'OWNER',
     doors: doorsForCell({ todoType: 'LANDING_LEASE_EXPIRED', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee: 'OWNER' }) });
-  // §10.7: `LANDING_UNOBSERVED` goes to the coordinator first and to the owner when there is none
-  // (or by hand-over and the clock); `LANDED_WITHOUT_CONFIRMATION` is the owner's from birth.
-  for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
-    cells.push({ todoType: 'LANDING_UNOBSERVED', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee,
-      doors: doorsForCell({ todoType: 'LANDING_UNOBSERVED', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee }) });
-  }
+  // §10.7: `LANDING_UNOBSERVED` is the coordinator's; `LANDED_WITHOUT_CONFIRMATION` is the owner's from birth.
+  cells.push(coordinatorCell('LANDING_UNOBSERVED', 'DIRECT', 'ERROR'));
   cells.push({ todoType: 'LANDED_WITHOUT_CONFIRMATION', sourceJob: 'DIRECT', failureClass: 'ERROR',
     assignee: 'OWNER',
     doors: doorsForCell({ todoType: 'LANDED_WITHOUT_CONFIRMATION', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee: 'OWNER' }) });
@@ -851,18 +802,11 @@ function buildTable(): OpenItemDoorCell[] {
   cells.push({ todoType: 'EVIDENCE_UNDECIDED', sourceJob: 'DIRECT', failureClass: 'ERROR',
     assignee: 'OWNER',
     doors: doorsForCell({ todoType: 'EVIDENCE_UNDECIDED', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee: 'OWNER' }) });
-  // The line-sync item is a conflict, the coordinator's like every integration item, the owner's when there is none,
-  // it is handed over or the clock hands it on.
-  for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
-    cells.push({ todoType: 'INTEGRATION_CONFLICT', sourceJob: 'LINE_SYNC', failureClass: 'CONFLICT', assignee,
-      doors: doorsForCell({ todoType: 'INTEGRATION_CONFLICT', sourceJob: 'LINE_SYNC', failureClass: 'CONFLICT', assignee }) });
-  }
+  // The line-sync item is a conflict, the coordinator's like every integration item.
+  cells.push(coordinatorCell('INTEGRATION_CONFLICT', 'LINE_SYNC', 'CONFLICT'));
   // §10.6 O-J4: an observation fails one way — an ERROR — and its item is the coordinator's like every
-  // integration item, the owner's when there is none or it is handed over.
-  for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
-    cells.push({ todoType: 'INTEGRATION_ERROR', sourceJob: 'OBSERVE_LANDING', failureClass: 'ERROR', assignee,
-      doors: doorsForCell({ todoType: 'INTEGRATION_ERROR', sourceJob: 'OBSERVE_LANDING', failureClass: 'ERROR', assignee }) });
-  }
+  // integration item.
+  cells.push(coordinatorCell('INTEGRATION_ERROR', 'OBSERVE_LANDING', 'ERROR'));
   return cells;
 }
 
@@ -980,7 +924,7 @@ export function openItemActionsFromDoors(input: OpenItemDoorInput): OpenItemActi
   if (input.workSession) return [];
   const assignee = normalizeAssignee(input.assignee);
   const directDoors = doorsForOpenItem(input);
-  if (input.fuseEpisodeId || input.kind === 'COORDINATOR_QUESTION') {
+  if (input.fuseEpisodeId || input.kind === 'COORDINATOR_QUESTION' || input.kind === 'CHECK_UNAVAILABLE') {
     return directDoors
       .filter((candidate) => candidate.action !== undefined)
       .map((candidate) => candidate.action as OpenItemAction);
@@ -1021,22 +965,20 @@ export function openItemActionsFromDoors(input: OpenItemDoorInput): OpenItemActi
   if (input.promotionId) {
     const doors = directDoors.length > 0
       ? directDoors
-      : [review(assignee, false), ...(assignee === 'OWNER' ? [askAgain(assignee)] : [])];
+      : [review('COORDINATOR', false)];
     const actions: OpenItemAction[] = isIntegration(normalizeTodo(input.kind) ?? 'INTEGRATION_ERROR')
-      ? ['ASK_COORDINATOR_AGAIN', 'RETRY', 'REVIEW']
-      : ['ASK_COORDINATOR_AGAIN', 'REVIEW'];
+      ? ['RETRY', 'REVIEW']
+      : ['REVIEW'];
     return appendOpenLanding(actions.filter((action) =>
-      (action !== 'ASK_COORDINATOR_AGAIN' || (assignee === 'OWNER' && input.askable))
-      && doors.some((candidate) => candidate.action === action && candidate.holder === assignee)),
+      doors.some((candidate) => candidate.action === action && candidate.holder === assignee)),
     input, doors, assignee);
   }
   if (sourceJobForOpenItem(input) === 'LINE_SYNC') {
-    // The line-sync item names no task, so none of a task's presses: the coordinator's conversation, the owner's
-    // ask-again, and the landing the conflict was found in.
-    const actions: OpenItemAction[] = assignee === 'COORDINATOR' ? ['OPEN_COORDINATOR'] : ['ASK_COORDINATOR_AGAIN'];
+    // The line-sync item names no task, so none of a task's presses: the coordinator's conversation and
+    // the landing the conflict was found in.
+    const actions: OpenItemAction[] = ['OPEN_COORDINATOR'];
     return appendOpenLanding(actions.filter((action) =>
-      (action !== 'ASK_COORDINATOR_AGAIN' || input.askable)
-      && directDoors.some((candidate) => candidate.implemented && candidate.holder === assignee && candidate.action === action)),
+      directDoors.some((candidate) => candidate.implemented && candidate.holder === assignee && candidate.action === action)),
     input, directDoors, assignee);
   }
   if (!input.taskId) return [];
@@ -1046,15 +988,12 @@ export function openItemActionsFromDoors(input: OpenItemDoorInput): OpenItemActi
         todoType: 'INTEGRATION_CHECK_FAILED',
         sourceJob: 'LAND_TASK',
         failureClass: 'ERROR',
-        assignee,
+        assignee: 'COORDINATOR',
       });
   // `OBSERVE` is a `LANDING_UNOBSERVED`'s (§10.8): no other task cell holds that door.
-  const actions: OpenItemAction[] = assignee === 'COORDINATOR'
-    ? ['OPEN_COORDINATOR', 'OPEN_TASK_SESSION', 'RETRY', 'OBSERVE', 'CANCEL_TASK']
-    : ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'RETRY', 'OBSERVE', 'CANCEL_TASK'];
+  const actions: OpenItemAction[] = ['OPEN_COORDINATOR', 'OPEN_TASK_SESSION', 'RETRY', 'OBSERVE', 'CANCEL_TASK'];
   return appendOpenLanding(actions.filter((action) =>
-    (action !== 'ASK_COORDINATOR_AGAIN' || input.askable)
-    && doors.some((candidate) => candidate.action === action && candidate.holder === assignee)),
+    doors.some((candidate) => candidate.action === action && candidate.holder === assignee)),
   input, doors, assignee);
 }
 
@@ -1064,9 +1003,7 @@ export function openItemActionsFromDoors(input: OpenItemDoorInput): OpenItemActi
  * is a press the server would refuse (a rerun of a conflict, a retry of a landing that is not a
  * failed landing), and the message builders omit the sentence instead of writing one out.
  *
- * The messages are written for the COORDINATOR whatever the row's own assignee: an item that has
- * become the owner's is read back to the coordinator as what it may ask for, never as a door held
- * by somebody else.
+ * The messages are written for the COORDINATOR whatever the row's own assignee.
  */
 export interface OpenItemDoorMessageNames {
   retryMcp: string | null;
@@ -1075,7 +1012,6 @@ export interface OpenItemDoorMessageNames {
   mergeReceiptMcp: string | null;
   resolveMcp: string | null;
   askOwnerMcp: string | null;
-  handOverMcp: string | null;
   taskCommentMcp: string | null;
   taskStartMcp: string | null;
   taskCreateMcp: string | null;
@@ -1094,7 +1030,6 @@ export function openItemDoorMessageNames(input: OpenItemDoorInput): OpenItemDoor
     mergeReceiptMcp: named('merge_receipt'),
     resolveMcp: named('open_item_resolve'),
     askOwnerMcp: named('ask_owner'),
-    handOverMcp: named('open_item_hand_over'),
     taskCommentMcp: named('task_comment'),
     taskStartMcp: named('task_start'),
     taskCreateMcp: named('task_create'),

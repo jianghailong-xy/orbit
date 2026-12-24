@@ -992,6 +992,7 @@ struct AgentPanes: View {
         // The rows in on-screen order, for opening the next one after the open session is
         // completed or trashed (`AppModel.leaveIfOpen`), as web does.
         .onChange(of: leaveOrder, initial: true) { _, order in app.listedSessionOrder = order }
+        .onChange(of: finishedProjects, initial: true) { _, rows in app.listedFinishedProjects = rows }
         .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
             Button("Delete Permanently", role: .destructive) {
                 let ids = pickedSessionIDs
@@ -1451,8 +1452,9 @@ struct AgentPanes: View {
                     Spacer(minLength: 8)
                     scopeMenu
                 }
-                // The band at the panel's top edge that the chat's and the right-hand column's heads share.
+                // The band that the chat's and the right-hand column's heads share.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.top, MacChromeLayout.panelHeaderTop)
                 .padding(.leading, OrbitTokens.Space.sessionColGutter)
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
             }
@@ -1486,8 +1488,6 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
-            // New session 2 under the head's band.
-            .padding(.top, 2)
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
@@ -1564,8 +1564,9 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
-        // Where the workspace's head sits: the band at the panel's top edge.
+        // Where the workspace's head sits.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.top, MacChromeLayout.panelHeaderTop)
         .padding(.leading, leadingPadding)
         .padding(.trailing, OrbitTokens.Space.sessionColGutter)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
@@ -1730,6 +1731,15 @@ struct AgentPanes: View {
                 pinnedCollapsed: pinnedCollapsed,
                 needsYouCollapsed: needsYouCollapsed
             )))
+    }
+
+    /// The listed project rows whose menu offers Complete, the ones in folders open in place too.
+    private var finishedProjects: [SessionProjectRow] {
+        guard rowNavigation == .selection else { return [] }
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        return projectRows(grouping, openFolders(grouping)).values
+            .filter { $0.offersComplete(in: view) }
+            .sorted { $0.id < $1.id }
     }
 
     /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row

@@ -289,7 +289,7 @@ class SessionRunStartTest {
     }
 
     @Test fun queuedWaitGatesSuppressNeverStartedCard() {
-        for (reason in listOf("runner_memory_low", "disk_below_floor", "WORKSPACE_CLONING")) {
+        for (reason in listOf("runner_memory_low", "disk_below_floor", "runner_disk_busy", "WORKSPACE_CLONING")) {
             assertNull(reason, SessionRunStart.card(buildJsonObject {
                 put("id", "s"); put("status", "PENDING"); put("runStatus", "PENDING"); put("runState", "QUEUED")
                 put("queuedReason", reason); put("error", "runner offline")

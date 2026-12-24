@@ -343,10 +343,10 @@ export class GithubClient {
     return { fullName: answer.full_name, defaultBranch: typeof answer.default_branch === 'string' ? answer.default_branch : '' };
   }
 
-  /** The open pull requests from `head` (a branch of this repository) into `base`. */
-  async openPullRequests(token: string, fullName: string, head: string, base: string): Promise<GithubPullRequestRef[]> {
+  /** The open pull requests from `head` (a branch of this repository) into `base`, or into any branch without one. */
+  async openPullRequests(token: string, fullName: string, head: string, base?: string): Promise<GithubPullRequestRef[]> {
     const owner = fullName.split('/')[0] ?? '';
-    const query = new URLSearchParams({ state: 'open', head: `${owner}:${head}`, base, per_page: '10' });
+    const query = new URLSearchParams({ state: 'open', head: `${owner}:${head}`, ...(base ? { base } : {}), per_page: '10' });
     const answer = await this.api<Array<Record<string, unknown>>>('GET', `/repos/${fullName}/pulls?${query}`, `Bearer ${token}`);
     return (Array.isArray(answer) ? answer : []).map(pullRequestRef).filter((ref): ref is GithubPullRequestRef => ref !== null);
   }
@@ -417,6 +417,22 @@ export class GithubClient {
   }
 
   /**
+   * PATCH /repos/{repo}/pulls/{n}: a pull request's title and body, or its close (§4.8). Answers whether GitHub says it
+   * merged: closing one that merged a moment before is refused (422), or answered with it merged.
+   */
+  async updatePullRequest(
+    token: string, fullName: string, number: number, input: { title?: string; body?: string; state?: 'closed' },
+  ): Promise<{ merged: boolean }> {
+    const answer = await this.api<{ merged?: unknown }>('PATCH', `/repos/${fullName}/pulls/${number}`, `Bearer ${token}`, input);
+    return { merged: answer.merged === true };
+  }
+
+  /** POST /repos/{repo}/issues/{n}/comments: a comment on a pull request, whose conversation is its issue's. */
+  async commentOnPullRequest(token: string, fullName: string, number: number, body: string): Promise<void> {
+    await this.api('POST', `/repos/${fullName}/issues/${number}/comments`, `Bearer ${token}`, { body });
+  }
+
+  /**
    * GET /repos/{repo}/actions/jobs/{id}/logs: the plain-text log of the GitHub Actions job behind a failed check run
    * (§4.5, Actions: read). GitHub answers with a redirect to a short-lived download, which is followed; the
    * authorization header is not sent across that redirect. Only the last `maxBytes` are kept.
@@ -439,7 +455,15 @@ export class GithubClient {
     return text.length > maxBytes ? text.slice(text.length - maxBytes) : text;
   }
 
-  /** DELETE the landing branch once its pull request merged (§4.8). Already gone (404, 422) is done too. */
+  /** GET the branches whose name starts with `prefix`, as full refs. GitHub answers them all at once: it has no pages. */
+  async matchingBranchRefs(token: string, fullName: string, prefix: string): Promise<string[]> {
+    const answer = await this.api<Array<{ ref?: unknown }>>(
+      'GET', `/repos/${fullName}/git/matching-refs/heads/${prefix.split('/').map(encodeURIComponent).join('/')}`, `Bearer ${token}`,
+    );
+    return (Array.isArray(answer) ? answer : []).map((row) => String(row.ref ?? '')).filter((ref) => ref.startsWith(`refs/heads/${prefix}`));
+  }
+
+  /** DELETE the landing branch once its pull request merged or closed (§4.8). Already gone (404, 422) is done too. */
   async deleteBranch(token: string, fullName: string, branch: string): Promise<void> {
     try {
       await this.api('DELETE', `/repos/${fullName}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`, `Bearer ${token}`);

@@ -150,8 +150,6 @@ final class LandingOpenItemDoorTests: XCTestCase {
         let item = row(lease())
         let line = ExceptionCards.ownerLine(item)
         XCTAssertTrue(line.hasPrefix("Owner: you · waiting "), line)
-        XCTAssertFalse(line.contains("came to the owner at"),
-                       "an item escalated at birth has no window to name")
         XCTAssertTrue(ExceptionCards.markable(item),
                       "the server's X-E5 cell takes the owner's own ending")
     }

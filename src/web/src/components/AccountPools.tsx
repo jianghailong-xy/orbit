@@ -9,7 +9,7 @@ import { AccountPauseActions, AccountPauseStatus, type AccountPauseControls } fr
 import { isLoginPool, loginLine, type CodexLogin } from '../lib/codexLogin';
 import { foldFromAnywhere } from '../lib/foldHead';
 import { encodeId, routeId } from '../lib/idCodec';
-import { currentPlanUsageRows } from '../lib/planUsage';
+import { currentPlanUsageRows, type PlanUsageDisplayRow } from '../lib/planUsage';
 import {
   availableCount,
   formatResetTime,
@@ -173,19 +173,23 @@ export function PoolGauge({ pool }: { pool: ProviderPool }) {
 const poolPauseEndpoint = (poolId: string, memberId: string) =>
   `/providers/pools/${encodeId(poolId)}/members/${memberId.startsWith('login:') ? encodeURIComponent(memberId) : encodeId(memberId)}/pause`;
 
+const quotaWindows = (member: PoolMember): PlanUsageDisplayRow[] => (member.planUsage ? currentPlanUsageRows(member.planUsage) : []);
+
 /** What pausing `member` takes, or null where this reader may not pause it. */
 function pauseOf(pool: ProviderPool, member: PoolMember): PauseTarget | null {
   const permitted = !pool.shared || (member.login
     ? canSignOutAccount(pool.shared, member.login)
     : member.key && canRemoveKey(pool.shared, member.key));
   if (!permitted) return null;
-  return { shared: !!pool.shared && hasPeople(pool.shared), until: member.pausedUntil, endpoint: poolPauseEndpoint(pool.id, member.id) };
+  return { shared: !!pool.shared && hasPeople(pool.shared), until: member.pausedUntil, endpoint: poolPauseEndpoint(pool.id, member.id),
+    windows: quotaWindows(member) };
 }
 
 interface PauseTarget {
   shared: boolean;
   until?: string | null;
   endpoint: string;
+  windows: PlanUsageDisplayRow[];
 }
 
 /**
@@ -236,7 +240,7 @@ function PoolRowActions({
   return (
     <div className="re-act">
       {pause ? (
-        <AccountPauseActions pool shared={pause.shared} name={name} until={pause.until} endpoint={pause.endpoint}>
+        <AccountPauseActions pool shared={pause.shared} name={name} until={pause.until} endpoint={pause.endpoint} windows={pause.windows}>
           {render}
         </AccountPauseActions>
       ) : (
@@ -404,7 +408,7 @@ function KeyRow({
       </div>
       <PoolRowActions
         name={key.label}
-        pause={canRemoveKey(pool, key) ? { shared: hasPeople(pool), until: member.pausedUntil, endpoint: poolPauseEndpoint(pool.id, member.id) } : null}
+        pause={canRemoveKey(pool, key) ? { shared: hasPeople(pool), until: member.pausedUntil, endpoint: poolPauseEndpoint(pool.id, member.id), windows: quotaWindows(member) } : null}
         recovery={
           replace && (
             <Button size="small" variant="primary" onClick={() => replace(key)}>

@@ -1216,7 +1216,7 @@ struct SessionProjectPage: View {
     #if os(macOS)
     /// The right-hand column's own header (web `.session-project-page-header`, owner 2026-11-27):
     /// project title and session count on the left, Open project at the top-right, then ✕ (Hide
-    /// project sessions) when the column floats. Drawn inline at the same 20pt top inset and pane
+    /// project sessions) when the column floats. Drawn inline on the same line and pane
     /// gutter as the session list and conversation headers, with no bottom divider line, matching
     /// the web column.
     private var macColumnHeader: some View {
@@ -1251,6 +1251,9 @@ struct SessionProjectPage: View {
             }
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.top, MacChromeLayout.panelHeaderTop)
+        // The web's list starts under a 40pt head, 2 inside this band.
+        .padding(.bottom, -2)
         .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
     }
@@ -1567,8 +1570,8 @@ private struct ProjectMergeCardView: View {
         }
     }
 
-    /// D: why it cannot merge, and who has it — the coordinator, until the clock hands it over. Once
-    /// the project's items have been read and none holds it, nobody does, and there is no press to
+    /// D: why it cannot merge, and who has it — the coordinator. Once the
+    /// project's items have been read and none holds it, nobody does, and there is no press to
     /// draw (`PromotionCards.holder`).
     @ViewBuilder private func blocked(_ view: ProjectPromotionView) -> some View {
         let holder = PromotionCards.holder(of: view.promotionId, in: merge.openItems)
@@ -1710,8 +1713,6 @@ private struct RequestedStartProjectSheet: View {
                                                  satisfied: $0.satisfied)
                 },
                 plan: StartProject.planView(graph: store.graph, fallbackCount: document.taskCount),
-                escalationSeconds: document.integration?.escalationSeconds
-                    ?? StartProject.defaultEscalationSeconds,
                 draft: draft,
                 standing: pressed ? .live : StartProject.standing(itemID: row.itemId, request: request,
                                                                   openItems: store.openItems,

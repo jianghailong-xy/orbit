@@ -504,18 +504,6 @@ public enum StartProject {
         "\(count) tasks you confirm"
     }
 
-    /// "Problems it can’t resolve within 2 h": what reaches the owner, after the project's escalation
-    /// window.
-    public static func problemsUnresolved(within: String) -> String {
-        "Problems it can’t resolve within \(within)"
-    }
-
-    /// An escalation window as the list says it: "30 min", "2 h".
-    public static func within(seconds: Int) -> String {
-        if seconds < 3600 { return "\(max(1, Int((Double(seconds) / 60).rounded()))) min" }
-        return "\(Int((Double(seconds) / 3600).rounded())) h"
-    }
-
     /// One line of the list: what comes to the owner, and a few words after it.
     public struct ComesToYouItem: Equatable, Sendable, Identifiable {
         public let text: String
@@ -528,21 +516,15 @@ public enum StartProject {
         }
     }
 
-    /// The escalation window a project has when the read does not say
-    /// (`project.exception_escalation_seconds`'s default) — web's `DEFAULT_ESCALATION_SECONDS`.
-    public static let defaultEscalationSeconds = 7_200
-
     /// What still comes to the owner once the project starts with these settings, listed rather than
     /// described. Web's `startComesToYou`, by the rules the server runs: an OWNER_CONFIRMED task is
-    /// always the owner's to confirm; a project that lands directly on main never merges by itself;
-    /// a problem reaches the owner only after the project's escalation window. Criteria are always the
-    /// owner's. The merges name the project's main branch, `main`. An agent that pushes its own work
-    /// to main asks nobody to merge it (§10.5 O-L2), so no merge comes to the owner on that line.
+    /// always the owner's to confirm; a project that lands directly on main never merges by itself.
+    /// Criteria are always the owner's. The merges name the project's main branch, `main`. An agent
+    /// that pushes its own work to main asks nobody to merge it (§10.5 O-L2), so no merge comes to the owner on that line.
     /// A request that named no line (`linePending`, P-M2) has nothing decided about where work lands,
     /// so no merge is listed — web's `line === null`.
     public static func comesToYou(line: IntegrationLine,
                                   ownerConfirmed: [StartPlanNamedTask],
-                                  escalationSeconds: Int,
                                   main: String = RunSettings.defaultMainBranch,
                                   deliveryMode: DeliveryMode = .platform,
                                   linePending: Bool = false) -> [ComesToYouItem] {
@@ -552,10 +534,7 @@ public enum StartProject {
         // Only a main line's merges ask the owner, and not while the agent pushes its own work.
         let merges: [ComesToYouItem] = !linePending && line == .main && deliveryMode != .agentPush
             ? [ComesToYouItem(text: eachMergeInto(main))] : []
-        return confirms + merges + [
-            ComesToYouItem(text: criteriaChanges),
-            ComesToYouItem(text: problemsUnresolved(within: within(seconds: escalationSeconds))),
-        ]
+        return confirms + merges + [ComesToYouItem(text: criteriaChanges)]
     }
 
     // MARK: the plan, by level

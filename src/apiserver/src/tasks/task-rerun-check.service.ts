@@ -6,10 +6,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { SessionsService } from '../sessions/sessions.service';
+import { clearUnavailableCheck } from './acceptance-retry';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from './executable-acceptance-round';
 
 /**
- * Re-run the check (docs/task-run-sidebar-design.md, D3 = A): a FAILED task whose criterion is EXECUTABLE runs its
+ * Re-run the check (docs/task-run-sidebar-design.md, D3 = A): a FAILED task or one with an unavailable check runs its
  * acceptance command again in its latest run session, on the branch as it is now, and no agent turn starts.
  *
  * The round is the same round an answered message turn queues (runner-api.controller.ts, `taskAcceptanceClientTurnId`):
@@ -131,10 +132,15 @@ export class TaskRerunCheckService {
       });
       if (queued) return { taskId: task.id, sessionId: run.id, turnId: queued.id, replayed: true };
     }
-    if (task.status !== TaskStatus.FAILED) {
+    const blocked = run && (task.status === TaskStatus.OPEN || task.status === TaskStatus.IN_PROGRESS)
+      ? await this.prisma.taskAcceptanceRound.findFirst({
+          where: { taskId, sessionId: run.id, needsAction: true }, select: { id: true },
+        })
+      : null;
+    if (task.status !== TaskStatus.FAILED && !blocked) {
       throw refusal(
         RERUN_CHECK_REFUSALS.TASK_NOT_FAILED,
-        `Re-run the check is only for a failed task. This task is ${task.status.toLowerCase().replace('_', ' ')}.`,
+        `Re-run the check is for a failed task or a check that could not run. This task is ${task.status.toLowerCase().replace('_', ' ')}.`,
         task.id,
       );
     }
@@ -168,7 +174,21 @@ export class TaskRerunCheckService {
       {
         // In the transaction that writes the turn, under the session's lock: the task leaves FAILED only beside its
         // round, and a declaration edited or a status moved since the reads above refuses the press whole.
-        onTurnWritten: (tx) => moveFailedTaskToPending(tx, ownerId, task.id, command, expected),
+        onTurnWritten: async (tx) => {
+          if (!blocked) return moveFailedTaskToPending(tx, ownerId, task.id, command, expected);
+          const stillBlocked = await tx.task.findFirst({
+            where: {
+              id: taskId, ownerId, status: task.status, completionCriterion: 'EXECUTABLE',
+              acceptanceCommand: command, acceptanceExpectedExitCode: expected,
+              acceptanceRounds: { some: { id: blocked.id, needsAction: true } },
+            },
+            select: { id: true },
+          });
+          if (!stillBlocked) {
+            throw refusal(RERUN_CHECK_REFUSALS.TASK_NOT_FAILED, 'This check changed. Reload it and try again.', taskId);
+          }
+          await clearUnavailableCheck(tx, taskId);
+        },
       },
     );
     this.realtime.publishForUser(ownerId, RunEventType.TASK_CHANGED, { taskIds: [task.id], resync: false });
