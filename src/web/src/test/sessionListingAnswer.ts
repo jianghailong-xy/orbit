@@ -134,7 +134,9 @@ export function answerListing(
   const { page, next } = rules.listingPage(built.entries as never, (restarted ? null : cursor) as never, limit, built.order as never);
   const withFolders = !folderId && (!cursor || restarted);
   return {
-    ...(withFolders ? { folders: built.folders.map((tally) => ({ ...tally, folderId: testId(tally.folderId) })) } : {}),
+    ...(withFolders ? { folders: built.folders.map((tally) => ({
+      ...tally, folderId: testId(tally.folderId), projectIds: tally.projectIds?.map(testId),
+    })) } : {}),
     entries: page.map((entry) => entry.kind === 'session'
       ? { kind: 'session' as const, session: byId.get(entry.id) as never }
       : {
