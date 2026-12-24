@@ -301,10 +301,20 @@ final class LandingCopyParityTests: XCTestCase {
             ("JUDGE", InlineLandingCopy.stageJudge),
             ("LAND", InlineLandingCopy.stageLand),
             ("APPROVE", InlineLandingCopy.stageApprove),
+            ("FAST_CARRIED_BADGE", InlineLandingCopy.fastCarriedBadge),
+            ("QUEUED_TO_LAND", InlineLandingCopy.queuedToLand),
         ]
         for (key, value) in pairs {
             assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
         }
+        assertSays(web, "FAST_CARRIED_RATIONALE: \"\(InlineLandingCopy.fastCarriedRationale)\",", in: Self.landingPolicy)
+        XCTAssertEqual(InlineLandingCopy.queuedToLandPos(2), "Queued to land (#2)")
+        XCTAssertEqual(InlineLandingCopy.queuedToLandPos(1, priority: true), "Queued to land (#1 · priority)")
+        XCTAssertEqual(InlineLandingCopy.approvedQueuedPos(3), "Approved · Queued (#3)")
+        XCTAssertEqual(InlineLandingCopy.fastCarriedOnto("main", fromBase7: "1111111", toBase7: "2222222"),
+                       "Fast-carried onto main · rebased 1111111 → 2222222")
+        XCTAssertEqual(InlineLandingCopy.fastCarriedStepDetail("1111111"), "Carried from verified receipt on 1111111")
+        XCTAssertEqual(InlineLandingCopy.approvalCarried("abcdef12"), "Owner approval carried · patch unchanged (abcdef12)")
         // Template parity
         XCTAssertEqual(InlineLandingCopy.mergeInto("main"), "Merge into main")
         XCTAssertEqual(InlineLandingCopy.landingIntoTitle("main", taskCount: 3, batched: true), "Landing into main · 3 tasks batched")

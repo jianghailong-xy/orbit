@@ -181,9 +181,10 @@ type integrationResult struct {
 	// tell them apart — see J-S4 below.
 	SourceFullyApplied *bool
 	FilesChanged       *int
-	ChangedPaths       []string
-	DiffStat           string
-	DiffExcerpt        string
+	ChangedPaths         []string
+	DiffStat             string
+	DiffExcerpt          string
+	CandidatePatchDigest string
 	// RetiredCandidateRefsDeleted is a PREPARE_CANDIDATE's answer about its RetiredCandidateRefs.
 	RetiredCandidateRefsDeleted []string
 	Checks             []IntegrationCheckResult
@@ -305,8 +306,9 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 	}
 	// Every other job that creates commits (LAND_TASK, STAGE_TASK onto a project branch,
 	// CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE) commits as the user: with no identity
-	// for git, it is refused before a scratch worktree is staged. LANDING_STEP_SHELL,
-	// LAND_CANDIDATE, and STAGE_TASK pushing directly to a task holding ref never author commits.
+	// for git, it is refused before a scratch worktree is staged. LANDING_STEP_SHELL and
+	// STAGE_TASK pushing directly to a task holding ref never author commits, and a LAND_CANDIDATE
+	// only does when it carries its candidate, which asks for itself (fastCarryCandidate).
 	needsGitIdentity := cmd.Kind != "LANDING_STEP_SHELL" && cmd.Kind != "LAND_CANDIDATE" &&
 		!(cmd.Kind == "STAGE_TASK" && isTaskHoldingRef(cmd.TargetRef))
 	if needsGitIdentity {
@@ -3139,6 +3141,13 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 	if job.Kind == "LANDING_STEP_SHELL" {
 		job.stepSandbox = transportLandingStepSandbox{t: t, job: job}
 	}
+	if job.FastCarry != nil {
+		job.attestFastCarry = func(ctx context.Context, req IntegrationFastCarryAttestRequest) error {
+			req.ClaimGeneration = job.ClaimGeneration
+			req.LeaseOwner = job.LeaseOwner
+			return t.integrationJobFastCarryAttest(ctx, job.JobID, req)
+		}
+	}
 	result := runIntegrationJobUntilWithProgress(stop, job, func(phase string, moved *IntegrationUpstreamMoved) {
 		// Best effort: the lease renewal matters, the phase is for a reader, and the work carries
 		// on either way. The one report that is more than a phase is `upstreamMoved` — the control
@@ -3183,6 +3192,7 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		ChangedPaths:         result.ChangedPaths,
 		DiffStat:             result.DiffStat,
 		DiffExcerpt:          result.DiffExcerpt,
+		CandidatePatchDigest: result.CandidatePatchDigest,
 		RetiredCandidateRefsDeleted: result.RetiredCandidateRefsDeleted,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,

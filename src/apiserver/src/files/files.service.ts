@@ -18,6 +18,7 @@ import { mkdir, open as openFile, readFile, statfs } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { CANDIDATE_TERMINAL_STATES, MAX_TOTAL_CATCH_UP_LINEAGE } from '../projects/landing-candidate';
 import { sessionJudgesEvidence } from '../tasks/task-evidence-decision';
 import { citedFileIds, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
 import {
@@ -789,6 +790,7 @@ export class FilesService implements OnApplicationBootstrap {
     fileId: string,
   ): Promise<Prisma.AttachmentWhereInput> {
     const ownerId = session.ownerId;
+    if (await this.landingEvidenceReadable(ownerId, session.id, fileId)) return { id: fileId, ownerId };
     const cited = await this.prisma.attachment.findFirst({
       where: { id: fileId, ownerId, evidenceId: { not: null } },
       select: { evidenceId: true },
@@ -800,6 +802,54 @@ export class FilesService implements OnApplicationBootstrap {
     return evidence && (await sessionJudgesEvidence(this.prisma, { ownerId, taskId: evidence.taskId }, session))
       ? { id: fileId, ownerId }
       : { id: fileId, sessionId: session.id };
+  }
+
+  private async landingEvidenceReadable(ownerId: string, sessionId: string, fileId: string): Promise<boolean> {
+    const caller = await this.prisma.session.findFirst({
+      where: { id: sessionId, ownerId, deletedAt: null, completedAt: null, finishedAt: null },
+      select: { openedBy: true },
+    });
+    if (caller?.openedBy !== 'POLICY_GATE' && caller?.openedBy !== 'LANDING_VERIFIER') return false;
+    const verifierStep = caller.openedBy === 'LANDING_VERIFIER'
+      ? await this.prisma.projectLandingPlanStep.findFirst({ where: { ownerId, verifierSessionId: sessionId }, select: { candidateId: true } })
+      : null;
+    if (caller.openedBy === 'LANDING_VERIFIER' && !verifierStep) return false;
+    const candidate = await this.prisma.projectLandingCandidate.findFirst({
+      where: {
+        ownerId, settledAt: null, state: { notIn: [...CANDIDATE_TERMINAL_STATES] },
+        ...(caller.openedBy === 'POLICY_GATE' ? { policySessionId: sessionId } : { id: verifierStep!.candidateId }),
+      },
+      select: { id: true, projectId: true, catchUpFromId: true },
+    });
+    if (!candidate) return false;
+    const file = await this.prisma.attachment.findFirst({
+      where: { id: fileId, ownerId }, select: { id: true, fileBundleId: true, evidenceId: true },
+    });
+    if (!file) return false;
+    const ids = [...new Set([file.id, ...(file.fileBundleId ? [file.fileBundleId] : [])])];
+    const cited = await this.prisma.attachment.findMany({
+      where: { ownerId, id: { in: ids }, evidenceId: { not: null } }, select: { evidenceId: true },
+    });
+    if (cited.length && await this.prisma.taskCompletionEvidence.findFirst({
+      where: { ownerId, id: { in: cited.map((row) => row.evidenceId!) }, task: { ownerId, projectId: candidate.projectId } },
+      select: { id: true },
+    })) return true;
+    const lineage = [candidate.id];
+    let cursor = candidate.catchUpFromId;
+    for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor && !lineage.includes(cursor); depth += 1) {
+      const ancestor: { id: string; catchUpFromId: string | null } | null = await this.prisma.projectLandingCandidate.findFirst({
+        where: { id: cursor, ownerId, projectId: candidate.projectId }, select: { id: true, catchUpFromId: true },
+      });
+      if (!ancestor) break;
+      lineage.push(ancestor.id);
+      cursor = ancestor.catchUpFromId;
+    }
+    const steps = await this.prisma.projectLandingPlanStep.findMany({
+      where: { ownerId, candidateId: { in: lineage } }, select: { evidenceFileIds: true },
+    });
+    const names = new Set(ids.flatMap((id) => [id, uuidToBase62(id)]));
+    return steps.some(({ evidenceFileIds }) => Array.isArray(evidenceFileIds)
+      && evidenceFileIds.some((id) => typeof id === 'string' && names.has(id)));
   }
 
   /** The row `where` finds, as an agent is told of it; null when it finds none. `where` says whose it may be. */
