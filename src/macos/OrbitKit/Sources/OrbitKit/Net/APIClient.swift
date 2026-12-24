@@ -2498,6 +2498,77 @@ public final class APIClient: @unchecked Sendable {
         try await delete("integrations/github")
     }
 
+    // MARK: Feishu (docs/feishu-bot-design.md §4.1, §5, §8.1, §14)
+
+    /// `GET /integrations/feishu`: the administrators' switch and the account's app, never its App Secret.
+    public func feishuIntegration() async throws -> FeishuIntegration {
+        try await get("integrations/feishu")
+    }
+
+    /// `PUT /integrations/feishu`: connect an app, or replace the one connected. Saved only once Feishu takes the pair.
+    public func connectFeishu(platform: FeishuPlatform, appID: String, appSecret: String) async throws -> FeishuIntegration {
+        try await put("integrations/feishu",
+                      body: ["platform": platform.rawValue, "appId": appID, "appSecret": appSecret])
+    }
+
+    /// `PATCH /integrations/feishu`: the app's switches and its default workspace (null clears it).
+    public func changeFeishu(_ change: [String: JSONValue]) async throws -> FeishuIntegration {
+        try await patch("integrations/feishu", body: change)
+    }
+
+    /// `PUT /integrations/feishu/access`: who can use the bot.
+    public func saveFeishuAccess(_ access: FeishuAccessSettings) async throws -> FeishuIntegration {
+        try await put("integrations/feishu/access", body: access.change)
+    }
+
+    public func removeFeishu() async throws -> FeishuIntegration {
+        try await delete("integrations/feishu")
+    }
+
+    public func feishuConnectCode() async throws -> FeishuConnectCode {
+        try await postEmpty("integrations/feishu/connect-codes")
+    }
+
+    public func disconnectFeishuOwner() async throws -> FeishuIntegration {
+        try await delete("integrations/feishu/owner")
+    }
+
+    public func sendFeishuTest() async throws {
+        try await postRaw("integrations/feishu/test", body: Optional<Empty>.none)
+    }
+
+    public func feishuChats() async throws -> FeishuChatRoutes {
+        try await get("integrations/feishu/chats")
+    }
+
+    public func setFeishuChat(_ id: String, enabled: Bool) async throws -> FeishuChatRoute {
+        try await patch("integrations/feishu/chats/\(id)", body: ["enabled": enabled])
+    }
+
+    public func removeFeishuChat(_ id: String) async throws {
+        try await deleteRaw("integrations/feishu/chats/\(id)")
+    }
+
+    /// `POST /integrations/feishu/agent-setup`: a session with Orbit Cloud Browser that sets the app up.
+    public func startFeishuAgentSetup() async throws -> FeishuAgentSetup {
+        try await postEmpty("integrations/feishu/agent-setup")
+    }
+
+    /// `GET /integrations/feishu/setup-sessions/:userCode`: what an agent staged under a setup code.
+    public func feishuSetupRequest(code: String) async throws -> FeishuSetupRequest {
+        try await get("integrations/feishu/setup-sessions/\(code)")
+    }
+
+    public func approveFeishuSetup(code: String, appSecret: String, confirmReplace: Bool) async throws -> FeishuIntegration {
+        var body: [String: JSONValue] = ["appSecret": .string(appSecret)]
+        if confirmReplace { body["confirmReplace"] = .bool(true) }
+        return try await post("integrations/feishu/setup-sessions/\(code)/approve", body: body)
+    }
+
+    public func denyFeishuSetup(code: String) async throws {
+        try await postRaw("integrations/feishu/setup-sessions/\(code)/deny", body: Optional<Empty>.none)
+    }
+
     /// `POST /workspaces/:id/clone/retry`: a FAILED clone goes back to PENDING, and the runner is told.
     public func retryClone(workspaceID: String) async throws -> CloneRetryAnswer {
         try await post("workspaces/\(workspaceID)/clone/retry", body: [String: String]())

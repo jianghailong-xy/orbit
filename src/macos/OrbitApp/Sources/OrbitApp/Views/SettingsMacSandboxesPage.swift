@@ -48,6 +48,7 @@ struct SettingsMacSandboxesPage: View {
         let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
                                                              android: stopping.filter(\.isAndroid).count,
                                                              windows: stopping.filter(\.isWindows).count,
+                                                             macos: stopping.filter(\.isMacos).count,
                                                              l10n: l10n)
 
         SettingsMacPageBody {
@@ -441,12 +442,14 @@ struct SettingsMacSandboxesPage: View {
     private func historyMetersStrip(for row: AccountSandbox) -> some View {
         let ran = AccountSandboxes.runWhen(row, now: now, l10n: l10n)
         let res = AccountSandboxes.historyResources(row, l10n: l10n)
+        // Room for "Started Dec 16, 22:40" and for "Disk 18.4 / 20 GB" with its bar; CPU and memory share the rest.
+        let ranWidth: CGFloat = 150, diskWidth: CGFloat = 185
         return HStack(spacing: 16) {
             if let ran {
                 meterCell(label: ran.label, value: ran.value)
-                    .layoutPriority(1)
+                    .frame(width: ranWidth)
             } else {
-                Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+                Color.clear.frame(width: ranWidth, height: 1).accessibilityHidden(true)
             }
             meterCell(label: l10n.t(OrbitL10n.Settings.sandboxesCpuLabel), value: res.cpu)
             if let memory = res.memory {
@@ -468,9 +471,9 @@ struct SettingsMacSandboxesPage: View {
                         MacSandboxDiskMeterTrack(percent: percent, warn: disk.warn)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: diskWidth, alignment: .leading)
             } else {
-                Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+                Color.clear.frame(width: diskWidth, height: 1).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 12)
@@ -556,7 +559,8 @@ struct SettingsMacSandboxesPage: View {
                      + Text(AccountSandboxes.failureLine(row, l10n: l10n)).foregroundStyle(OrbitTokens.Palette.errorSolid))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
-                        .lineLimit(1)
+                        // Why a macOS one failed is read whole: a person may have to unlock the Mac.
+                        .lineLimit(row.isMacos ? nil : 1)
                 } else {
                     (machineLead(row) + Text(factsText))
                         .font(.orbitNote)

@@ -877,6 +877,8 @@ export interface MessageParams {
   "settings.sandboxesOsWindowsUse": undefined;
   "settings.sandboxesOsAndroidName": undefined;
   "settings.sandboxesOsAndroidUse": undefined;
+  "settings.sandboxesOsMacosName": undefined;
+  "settings.sandboxesOsMacosUse": undefined;
   "settings.sandboxesThisMonth": undefined;
   "settings.sandboxesMonthSoFar": { month: string };
   "settings.sandboxesPrevMonth": undefined;
@@ -905,6 +907,7 @@ export interface MessageParams {
   "settings.sandboxesStopEphemeralDesc": { copy: string };
   "settings.sandboxesAndroidStopCopy": undefined;
   "settings.sandboxesWindowsStopCopy": undefined;
+  "settings.sandboxesMacosStopCopy": undefined;
   "settings.sandboxesTurnOffTitle": undefined;
   "settings.sandboxesTurnOffConfirm": undefined;
   "settings.sandboxesTurnOffNoRunning": undefined;
@@ -913,6 +916,8 @@ export interface MessageParams {
   "settings.sandboxesTurnOffWillStop": { count: number };
   "settings.sandboxesTurnOffAndroidDiscarded": undefined;
   "settings.sandboxesTurnOffWindowsDiscarded": undefined;
+  "settings.sandboxesTurnOffMacosDiscarded": undefined;
+  "settings.sandboxesTurnOffWindowsAndMacosDiscarded": undefined;
   "settings.sandboxesTurnOffLinuxKept": undefined;
   "settings.sandboxesTurnOffAgentsCannot": { stops: string };
   "settings.sandboxesTurnOffAgentsCannotWakeLinux": { stops: string };
@@ -2110,6 +2115,9 @@ export interface MessageParams {
   "settings.feishuVerificationCode": undefined;
   "settings.feishuRequestedFrom": undefined;
   "settings.feishuSameNetworkBadge": undefined;
+  "settings.feishuSameNetworkMacBadge": undefined;
+  "settings.feishuCopyPrompt": undefined;
+  "settings.feishuLimitRange": { min: string; max: string };
   "settings.feishuOrbitAccount": undefined;
   "settings.feishuSetupExpiredTitle": undefined;
   "settings.feishuSetupStatusTitle": { status: string };
@@ -13765,6 +13773,11 @@ export interface MessageParams {
   "macos.sidebarRailHideHint": undefined;
   "macos.sidebarRailSearchHint": undefined;
   "macos.sidebarRailBrowse": { section: string };
+  "macos.updateAvailable": undefined;
+  "macos.downloadingUpdate": undefined;
+  "macos.restartToUpdate": undefined;
+  "macos.updateInstallHelp": undefined;
+  "macos.updateSeeNewVersionHelp": undefined;
   "notifications.allow": undefined;
   "notifications.deny": undefined;
   "notifications.reply": undefined;

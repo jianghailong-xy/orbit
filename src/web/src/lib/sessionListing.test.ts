@@ -185,6 +185,31 @@ describe('sessionListingView', () => {
     expect(completed.map((r) => r.folder.id)).toEqual(['f1', 'f2']);
   });
 
+  it('runs a folder while a project filed in it is landing, never for a queued landing or with the Runner offline', () => {
+    const now = Date.parse('2026-12-24T08:34:00Z');
+    const folders: SessionFolder[] = [{ id: 'f1', name: 'Cloud', workspaceId: 'here' }, { id: 'f2', name: 'Quiet', workspaceId: 'here' }];
+    const pages: SessionListingPage[] = [{
+      folders: [
+        { folderId: 'f1', rowCount: 1, needsYou: 0, running: false, jobs: false, projectIds: ['p1'] },
+        // A server before the field.
+        { folderId: 'f2', rowCount: 1, needsYou: 0, running: false, jobs: false },
+      ],
+      entries: [],
+      next: null,
+    }];
+    const at = '2026-12-24T08:33:30Z';
+    const project = (state: string) => ({
+      id: 'p1', title: 'Cloud', status: 'OPEN', createdAt: at, buckets: { running: 0 },
+      integration: { line: 'PROJECT_BRANCH', ref: 'project/cloud', activeJobCount: 3,
+        inFlight: { kind: 'LANDING_STEP_SHELL', state, phase: 'FETCH', startedAt: at, heartbeatAt: at, liveness: 'LIVE' } },
+    }) as never;
+    const running = (state: string, over = {}) => sessionListingView(pages, folders, [project(state)], { ...opts, now, ...over })
+      .folders.map((r) => [r.folder.id, r.running]);
+    expect(running('RUNNING')).toEqual([['f1', true], ['f2', false]]);
+    expect(running('QUEUED')).toEqual([['f1', false], ['f2', false]]);
+    expect(running('RUNNING', { runnerOffline: true })).toEqual([['f1', false], ['f2', false]]);
+  });
+
   it('marks a folder waiting when the server says a full runner holds a session in it, never with the Runner offline', () => {
     const folders: SessionFolder[] = [{ id: 'f1', name: 'Release', workspaceId: 'here' }, { id: 'f2', name: 'Quiet', workspaceId: 'here' }];
     const pages: SessionListingPage[] = [{

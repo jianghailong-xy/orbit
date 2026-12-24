@@ -82,8 +82,9 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
     public var deleted: Bool { state == "PURGED" }
     public var isAndroid: Bool { kind == "ANDROID" }
     public var isWindows: Bool { kind == "WINDOWS" }
-    /// Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
-    public var isEphemeral: Bool { isAndroid || isWindows }
+    public var isMacos: Bool { kind == "MACOS" }
+    /// Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
+    public var isEphemeral: Bool { isAndroid || isWindows || isMacos }
 }
 
 /// One page of an account's sandboxes (`GET /sandboxes/account/page`, §9).
@@ -171,7 +172,7 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
     public let months: [SandboxMonthUsage]
     public let sandboxes: [SandboxShare]
     public let days: [SandboxDayUsage]?
-    /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`); nil from an older apiserver.
+    /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`, `MACOS`); nil from an older apiserver.
     public let kinds: [String]?
 
     public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil,
@@ -186,19 +187,20 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
 
 /// A type of sandbox, and what it is for in a few words (web `SANDBOX_OS`, docs/mocks/sandbox-os-label).
 public enum SandboxOS: String, CaseIterable, Sendable {
-    case linux = "LINUX", windows = "WINDOWS", android = "ANDROID"
+    case linux = "LINUX", windows = "WINDOWS", android = "ANDROID", macos = "MACOS"
 
     /// A payload from before kinds is Linux; nil for a kind this build does not know.
     public init?(kind: String?) {
         self.init(rawValue: kind ?? "LINUX")
     }
 
-    /// Its name's catalog key ("Linux", "Windows", "Android" — the system's own name in every language).
+    /// Its name's catalog key ("Linux", "Windows", "Android", "macOS" — the system's own name in every language).
     public var titleKey: String {
         switch self {
         case .linux: return OrbitL10n.Settings.sandboxesOsLinuxName
         case .windows: return OrbitL10n.Settings.sandboxesOsWindowsName
         case .android: return OrbitL10n.Settings.sandboxesOsAndroidName
+        case .macos: return OrbitL10n.Settings.sandboxesOsMacosName
         }
     }
 
@@ -208,13 +210,14 @@ public enum SandboxOS: String, CaseIterable, Sendable {
         case .linux: return OrbitL10n.Settings.sandboxesOsLinuxUse
         case .windows: return OrbitL10n.Settings.sandboxesOsWindowsUse
         case .android: return OrbitL10n.Settings.sandboxesOsAndroidUse
+        case .macos: return OrbitL10n.Settings.sandboxesOsMacosUse
         }
     }
 
     public func title(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(titleKey) }
     public func use(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(useKey) }
 
-    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`).
+    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`).
     static func label(kind: String?, detail: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         [SandboxOS(kind: kind)?.title(l10n), detail].compactMap { $0 }.joined(separator: " · ")
     }
@@ -247,6 +250,7 @@ public enum AccountSandboxes {
     public static var stopDescription: String { en.t(OrbitL10n.Settings.sandboxesStopLinuxDesc) }
     public static var androidStopCopy: String { en.t(OrbitL10n.Settings.sandboxesAndroidStopCopy) }
     public static var windowsStopCopy: String { en.t(OrbitL10n.Settings.sandboxesWindowsStopCopy) }
+    public static var macosStopCopy: String { en.t(OrbitL10n.Settings.sandboxesMacosStopCopy) }
     public static var stopConfirm: String { en.t(OrbitL10n.Settings.sandboxesStop) }
     public static var turnOffConfirm: String { en.t(OrbitL10n.Settings.sandboxesTurnOffConfirm) }
     public static var showMoreButton: String { en.t(OrbitL10n.Settings.sandboxesShowMore) }
@@ -276,6 +280,10 @@ public enum AccountSandboxes {
         if row.isWindows {
             return l10n.t(OrbitL10n.Settings.sandboxesStopEphemeralDesc,
                           ["copy": .text(l10n.t(OrbitL10n.Settings.sandboxesWindowsStopCopy))])
+        }
+        if row.isMacos {
+            return l10n.t(OrbitL10n.Settings.sandboxesStopEphemeralDesc,
+                          ["copy": .text(l10n.t(OrbitL10n.Settings.sandboxesMacosStopCopy))])
         }
         if row.isAndroid {
             return l10n.t(OrbitL10n.Settings.sandboxesStopEphemeralDesc,
@@ -383,7 +391,7 @@ public enum AccountSandboxes {
         return short.isEmpty ? imageRef : short
     }
 
-    /// What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image.
+    /// What a sandbox runs, after its system's name: an Android, Windows or macOS machine's profile, else its image.
     public static func machineDetail(_ row: AccountSandbox) -> String? {
         guard row.isEphemeral else { return imageName(row.imageRef) }
         return row.profile.flatMap { $0.isEmpty ? nil : $0 }
@@ -435,13 +443,13 @@ public enum AccountSandboxes {
             }
             return l10n.t(OrbitL10n.Settings.sandboxesStateDeviceDiscarded)
         }
-        if row.isWindows && row.state == "PURGED" {
+        if (row.isWindows || row.isMacos) && row.state == "PURGED" {
             if let reason = row.stopReason {
                 return l10n.t(OrbitL10n.Settings.sandboxesStateStoppedFilesDeleted, ["reason": .text(stopWord(reason, l10n: l10n))])
             }
             return l10n.t(OrbitL10n.Settings.sandboxesStateFilesDeleted)
         }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its time kept
         // (docs/windows-sandbox-design.md §D2).
         if row.isEphemeral && row.state == "STOPPING" && row.stopReason == nil {
             return l10n.t(OrbitL10n.Settings.sandboxesStateResetting)
@@ -573,11 +581,9 @@ public enum AccountSandboxes {
     }
 
     public static func failureLine(_ row: AccountSandbox, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let raw = (row.failure ?? row.seedFailure ?? "")
-        let stripped = raw.replacingOccurrences(of: "^[A-Z_]+: ", with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !stripped.isEmpty else { return l10n.t(OrbitL10n.Settings.sandboxesStateFailed) }
-        let clean = stripped.hasSuffix(".") ? String(stripped.dropLast()) : stripped
+        guard let clean = SessionSandbox.failureReason(row.failure ?? row.seedFailure, kind: row.kind) else {
+            return l10n.t(OrbitL10n.Settings.sandboxesStateFailed)
+        }
         return l10n.t(OrbitL10n.Settings.sandboxesFailedReason, ["reason": .text(clean)])
     }
 
@@ -676,14 +682,18 @@ public enum AccountSandboxes {
             : running
     }
 
-    public static func turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0, l10n: OrbitL10n = OrbitL10n(.en)) -> (title: String, description: String) {
+    public static func turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0, macos: Int = 0, l10n: OrbitL10n = OrbitL10n(.en)) -> (title: String, description: String) {
         let stops: String
-        let discarded = android + windows
+        let discarded = android + windows + macos
+        let machinesLine: String? = windows > 0 && macos > 0
+            ? l10n.t(OrbitL10n.Settings.sandboxesTurnOffWindowsAndMacosDiscarded)
+            : windows > 0 ? l10n.t(OrbitL10n.Settings.sandboxesTurnOffWindowsDiscarded)
+            : macos > 0 ? l10n.t(OrbitL10n.Settings.sandboxesTurnOffMacosDiscarded) : nil
         if discarded > 0 {
             stops = [
                 l10n.t(OrbitL10n.Settings.sandboxesTurnOffWillStop, ["count": .number(running)]),
                 android > 0 ? l10n.t(OrbitL10n.Settings.sandboxesTurnOffAndroidDiscarded) : nil,
-                windows > 0 ? l10n.t(OrbitL10n.Settings.sandboxesTurnOffWindowsDiscarded) : nil,
+                machinesLine,
                 running > discarded ? l10n.t(OrbitL10n.Settings.sandboxesTurnOffLinuxKept) : nil,
             ].compactMap { $0 }.joined(separator: " ")
         } else if running == 0 {

@@ -1485,7 +1485,8 @@ public enum ExceptionCards {
     /// The fact block of §7.5, from the payload the row carries — the browser's `ItemFactRows`,
     /// field for field (`ProjectProgressStatus.tsx`). The one place the two may differ is the font a
     /// row is drawn in; the rows, their order and every word in them are the same.
-    public static func facts(_ row: ProjectOpenItemRow, l10n: OrbitL10n = OrbitL10n(.en)) -> ItemFacts {
+    /// `review` adds what a delivery review declared, which the browser and the Mac draw.
+    public static func facts(_ row: ProjectOpenItemRow, review: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> ItemFacts {
         let w = Words(l10n)
         if let baseline = row.baseline {
             let check = LandingCheckCopy.Words(l10n)
@@ -1523,9 +1524,11 @@ public enum ExceptionCards {
             rows.append(FactRow(label: w.filesLabel, value: facts.files.joined(separator: " · "),
                                 mono: true))
         }
+        let asked = review ? facts.review : nil
+        if let asked { rows.append(reviewRow(asked, l10n: l10n)) }
         // Only where the item is about a task: the press this sentence describes is a push to that
         // task's branch, and a promotion's failure has no task branch to push to.
-        if facts.task != nil && !facts.files.isEmpty {
+        if facts.task != nil && !facts.files.isEmpty && asked == nil {
             rows.append(FactRow(label: w.afterAFixLabel, value: w.afterAFix))
         }
         if let check = facts.check {
@@ -2136,8 +2139,33 @@ public enum ExceptionCards {
         case .integrationCheckFailed: return l10n.t(P.projectItemChecksFailed)
         case .integrationError: return l10n.t(P.projectItemIntegrationError)
         case .taskFailed: return l10n.t(P.projectItemTaskFailed)
+        case .deliveryReview: return row.facts?.review.flatMap { reviewHeading($0.reason, l10n: l10n) } ?? row.title
         default: return row.title
         }
+    }
+
+    /// What a delivery review was asked over: the task's own reason, or what it declared.
+    private static func reviewRow(_ review: OpenItemFacts.Review, l10n: OrbitL10n = OrbitL10n(.en)) -> FactRow {
+        if review.reason == "CRITERION_EXEMPTION_ARGUED" {
+            return FactRow(label: l10n.t(P.projectFactItsReason), value: review.argument ?? "")
+        }
+        return FactRow(label: l10n.t(P.projectFactDeclared), value: review.declaredPaths.isEmpty
+                           ? l10n.t(P.projectFactNoPaths) : review.declaredPaths.joined(separator: " · "), mono: true)
+    }
+
+    /// What a delivery review asks about, by its reason. The browser's `REVIEW_HEADING`.
+    private static func reviewHeading(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        switch reason {
+        case "CRITERION_EXEMPTION_ARGUED": return l10n.t(P.projectReviewExemption)
+        case "OUTSIDE_DECLARED_SCOPE": return l10n.t(P.projectBlockerOutsideScope)
+        case "MERGE_REFUSED_BY_GIT": return l10n.t(P.projectBlockerGitRefused)
+        default: return nil
+        }
+    }
+
+    /// The browser's heading for an open card: how it became the owner's, or what failed.
+    public static func webHeading(_ row: ProjectOpenItemRow, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        heading(row, now: now, l10n: l10n) ?? settledHeading(row, l10n: l10n)
     }
 
     /// How the handling ended, then the coordinator's reason — the browser's `outcomeLine` and the
@@ -2832,11 +2860,11 @@ extension ExceptionCards {
     /// already on the subline, the branch is the project's by name, the files stop at five, "After a
     /// fix" gives way to the card's own line about how the item ends — then how long the
     /// coordinator had it. The landing link is the view's, after these.
-    public static func detailRows(_ row: ProjectOpenItemRow, projectName: String?,
+    public static func detailRows(_ row: ProjectOpenItemRow, projectName: String?, review: Bool = false,
                                   l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
         let w = Words(l10n)
         var rows: [FactRow] = []
-        switch facts(row, l10n: l10n) {
+        switch facts(row, review: review, l10n: l10n) {
         case .detailLine(let line):
             if !line.isEmpty { rows.append(FactRow(label: "", value: line)) }
         case .rows:
@@ -2868,6 +2896,7 @@ extension ExceptionCards {
                                                  ["count": .text(String(payload.files.count))]),
                                     runs: runs))
             }
+            if review, let asked = payload.review { rows.append(reviewRow(asked, l10n: l10n)) }
             if let check = payload.check {
                 rows.append(FactRow(label: w.checkLabel,
                                     runs: [.init(text: check.command, face: .mono),

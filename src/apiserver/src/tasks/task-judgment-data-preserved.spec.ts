@@ -4115,7 +4115,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
       // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
       // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2392_landing_leftovers_cleanup'],
+      '2392_landing_leftovers_cleanup',
+      // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
+      // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
+      // row is written, and no preserved relation, trigger, function or DONE fence is named.
+      '2420_managed_sandbox_kind_macos',
+      '2421_managed_sandbox_macos_profile'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

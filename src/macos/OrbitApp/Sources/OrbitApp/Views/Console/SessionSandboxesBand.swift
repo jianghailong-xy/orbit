@@ -142,14 +142,14 @@ struct SandboxListCard: View {
 
     /// Its system and image (a row with no purpose is headed by them), its disk, and the time left or how long it is kept.
     private func facts(_ row: SessionSandbox, below: Bool) -> Text {
-        let said = [l10n.sandboxDisk(row), l10n.sandboxTime(row, now: now), below ? l10n.sandboxState(row, now: now) : nil]
+        let said = [l10n.sandboxDisk(row), l10n.sandboxTime(row, now: now), row.failureLine, below ? l10n.sandboxState(row, now: now) : nil]
             .compactMap { $0 }.joined(separator: " · ")
         guard row.purposeLine != nil else { return Text(said) }
         return sandboxMachineLead(kind: row.kind, detail: row.machineDetail, strong: row.deleted ? .secondary : .primary,
                                   alone: said.isEmpty, l10n: l10n) + Text(said)
     }
 
-    /// A discarded Windows sandbox or Android device reads "Stopped: <reason> · Files deleted 45m ago": too long to
+    /// A discarded Windows or macOS sandbox or Android device reads "Stopped: <reason> · Files deleted 45m ago": too long to
     /// share a phone's line with the title, which it squeezed into a narrow column. On iOS it follows the machine on
     /// the second line instead (owner, W10 board Q4); the Mac has the room and keeps it beside the title.
     static func stateBelow(_ row: SessionSandbox) -> Bool {

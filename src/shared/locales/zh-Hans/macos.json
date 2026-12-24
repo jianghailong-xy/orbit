@@ -22,5 +22,10 @@
   "sidebarRailShowHint": "显示侧边栏 (⌥⌘S)",
   "sidebarRailHideHint": "隐藏侧边栏 (⌥⌘S)",
   "sidebarRailSearchHint": "搜索会话 (⌘K)",
-  "sidebarRailBrowse": "在列表中浏览{section}。"
+  "sidebarRailBrowse": "在列表中浏览{section}。",
+  "updateAvailable": "有可用更新",
+  "downloadingUpdate": "正在下载更新",
+  "restartToUpdate": "重启以更新",
+  "updateInstallHelp": "安装更新并重新启动 Orbit",
+  "updateSeeNewVersionHelp": "查看 Orbit 的新版本"
 }

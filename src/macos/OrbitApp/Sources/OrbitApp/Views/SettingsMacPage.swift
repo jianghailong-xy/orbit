@@ -6,7 +6,7 @@ import OrbitKit
 #if os(macOS)
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
-    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, github, machines, thisMac
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, feishu, github, machines, thisMac
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
     var id: String { rawValue }
@@ -25,6 +25,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .routing: return l10n.t(OrbitL10n.Settings.pageModelRouting)
         case .profile: return l10n.t(OrbitL10n.Settings.groupProfile)
         case .accessTokens: return l10n.t(OrbitL10n.Settings.pageAccessTokens)
+        case .feishu: return FeishuCopy.title(l10n)
         case .github: return l10n.t(OrbitL10n.Settings.pageGithub)
         case .machines: return l10n.t(OrbitL10n.Settings.pageMachinesAndModels)
         case .thisMac: return l10n.t(OrbitL10n.Settings.pageThisMac)
@@ -47,6 +48,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .routing: return "list.number"
         case .profile: return "person"
         case .accessTokens: return "key"
+        case .feishu: return "powerplug"
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .machines: return "desktopcomputer"
         case .thisMac: return "laptopcomputer"
@@ -68,6 +70,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         // The web's Profile page has a title and no line under it.
         case .profile: return ""
         case .accessTokens: return l10n.t(OrbitL10n.Settings.subtitleAccessTokens)
+        case .feishu: return FeishuCopy.description(l10n)
         case .github: return l10n.t(OrbitL10n.Settings.subtitleGithub)
         case .machines: return l10n.t(OrbitL10n.Settings.subtitleMachines)
         case .thisMac: return l10n.t(OrbitL10n.Settings.subtitleThisMac)

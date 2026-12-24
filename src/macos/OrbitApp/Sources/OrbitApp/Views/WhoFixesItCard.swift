@@ -374,19 +374,23 @@ struct WhoFixesItBody: View {
         case .chatFirst:
             // D2 = A: only where a message can go — an unreachable card draws no chat at all.
             if row.chat?.refusal == nil {
+                #if os(macOS)
+                // Web's `Button variant="link"`: blue, with no line under it.
+                Button {
+                    PlatformHaptics.tap()
+                    chat()
+                } label: { Text(press.label(l10n)) }
+                    .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.brand)
+                    .disabled(sending)
+                #else
                 weighted(.link) {
                     Button {
                         PlatformHaptics.tap()
                         chat()
-                    } label: {
-                        #if os(macOS)
-                        Text(press.label(l10n)).foregroundStyle(OrbitTokens.Palette.brand)
-                        #else
-                        Text(press.label(l10n))
-                        #endif
-                    }
+                    } label: { Text(press.label(l10n)) }
                 }
                 .disabled(sending)
+                #endif
             }
         case .fix:
             // Where the workspace is configured, as the browser's repair goes to the workspace's
@@ -516,20 +520,35 @@ struct WhoFixesItBody: View {
 
     /// Folded (board ② 4): "Details · 9 files" until opened, then the facts and how long
     /// the coordinator had it.
+    #if os(macOS)
     private var details: some View {
-        DisclosureGroup(isExpanded: $detailsOpen) {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(ExceptionCards.detailRows(row, projectName: projectName, l10n: l10n), id: \.label) { fact in
-                    factRow(fact)
+        VStack(alignment: .leading, spacing: 6) {
+            Button { detailsOpen.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: detailsOpen ? "chevron.down" : "chevron.right")
+                        .font(.orbitChevronFine).foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(width: 10)
+                    Text(detailsOpen ? cardWords.detailsLabel
+                                     : ExceptionCards.detailsSummary(row, landing: false, l10n: l10n))
+                        .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
                 }
+                .contentShape(Rectangle())
             }
-            .padding(.top, 4)
-        } label: {
-            Text(detailsOpen ? cardWords.detailsLabel
-                             : ExceptionCards.detailsSummary(row, landing: false, l10n: l10n))
-                .font(.orbitLabel).foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+            .accessibilityValue(detailsOpen ? "Expanded" : "Collapsed")
+            if detailsOpen {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(ExceptionCards.detailRows(row, projectName: projectName, review: true, l10n: l10n),
+                            id: \.label) { fact in factRow(fact) }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OrbitTokens.Palette.fillInset, in: RoundedRectangle(cornerRadius: 6))
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
+    #endif
 
     /// One fact row, in the faces the model gave each run of its value.
     private func factRow(_ fact: ExceptionCards.FactRow) -> some View {

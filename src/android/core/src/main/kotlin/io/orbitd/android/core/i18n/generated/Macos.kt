@@ -28,6 +28,11 @@ object Macos {
     const val sidebarRailHideHint = "macos.sidebarRailHideHint"
     const val sidebarRailSearchHint = "macos.sidebarRailSearchHint"
     const val sidebarRailBrowse = "macos.sidebarRailBrowse"
+    const val updateAvailable = "macos.updateAvailable"
+    const val downloadingUpdate = "macos.downloadingUpdate"
+    const val restartToUpdate = "macos.restartToUpdate"
+    const val updateInstallHelp = "macos.updateInstallHelp"
+    const val updateSeeNewVersionHelp = "macos.updateSeeNewVersionHelp"
 }
 
 private fun putMacosEn0(m: MutableMap<String, List<Node>>) {
@@ -55,9 +60,14 @@ private fun putMacosEn0(m: MutableMap<String, List<Node>>) {
     m["macos.sidebarRailHideHint"] = listOf(Node.Text("Hide Sidebar (⌥⌘S)"))
     m["macos.sidebarRailSearchHint"] = listOf(Node.Text("Search Sessions (⌘K)"))
     m["macos.sidebarRailBrowse"] = listOf(Node.Text("Browse "), Node.Arg("section"), Node.Text(" in the list."))
+    m["macos.updateAvailable"] = listOf(Node.Text("Update Available"))
+    m["macos.downloadingUpdate"] = listOf(Node.Text("Downloading update"))
+    m["macos.restartToUpdate"] = listOf(Node.Text("Restart to Update"))
+    m["macos.updateInstallHelp"] = listOf(Node.Text("Install the update and relaunch Orbit"))
+    m["macos.updateSeeNewVersionHelp"] = listOf(Node.Text("See the new version of Orbit"))
 }
 
-internal val macosEn: Map<String, List<Node>> = buildMap(24) {
+internal val macosEn: Map<String, List<Node>> = buildMap(29) {
     putMacosEn0(this)
 }
 
@@ -86,8 +96,13 @@ private fun putMacosZhHans0(m: MutableMap<String, List<Node>>) {
     m["macos.sidebarRailHideHint"] = listOf(Node.Text("隐藏侧边栏 (⌥⌘S)"))
     m["macos.sidebarRailSearchHint"] = listOf(Node.Text("搜索会话 (⌘K)"))
     m["macos.sidebarRailBrowse"] = listOf(Node.Text("在列表中浏览"), Node.Arg("section"), Node.Text("。"))
+    m["macos.updateAvailable"] = listOf(Node.Text("有可用更新"))
+    m["macos.downloadingUpdate"] = listOf(Node.Text("正在下载更新"))
+    m["macos.restartToUpdate"] = listOf(Node.Text("重启以更新"))
+    m["macos.updateInstallHelp"] = listOf(Node.Text("安装更新并重新启动 Orbit"))
+    m["macos.updateSeeNewVersionHelp"] = listOf(Node.Text("查看 Orbit 的新版本"))
 }
 
-internal val macosZhHans: Map<String, List<Node>> = buildMap(24) {
+internal val macosZhHans: Map<String, List<Node>> = buildMap(29) {
     putMacosZhHans0(this)
 }

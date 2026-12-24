@@ -473,19 +473,60 @@ final class SandboxesSettingsTests: XCTestCase {
                        "3 sandboxes will stop. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs. Linux disks are kept for 30 days. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
         let rows = try read("src/web/src/lib/sandboxRows.ts")
         XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffWindowsDiscarded')"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffMacosDiscarded')"))
+        XCTAssertTrue(rows.contains("t('settings.sandboxesTurnOffWindowsAndMacosDiscarded')"))
         XCTAssertTrue(rows.contains("t('settings.sandboxesWindowsStopCopy')"))
         XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.sandboxesWindowsStopCopy), AccountSandboxes.windowsStopCopy)
 
         // The switch's description: the owner's choice (W10 Q1), the same words as web's settingsIndex.ts.
         XCTAssertEqual(AccountSandboxes.enableDescription,
-                       "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")
+                       "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs.")
 
-        // Both Settings pages count Android and Windows apart when they ask.
+        // Both Settings pages count Android, Windows and macOS apart when they ask.
         for page in ["SettingsMacSandboxesPage.swift", "SandboxesSettingsView.swift"] {
             let view = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/" + page)
             XCTAssertTrue(view.contains("windows: stopping.filter(\\.isWindows).count,"), page)
+            XCTAssertTrue(view.contains("macos: stopping.filter(\\.isMacos).count,"), page)
             XCTAssertTrue(view.contains("Text(AccountSandboxes.stopDescription(for: row, l10n: l10n))"), page)
         }
+    }
+
+    /// macOS sandboxes in Settings as a real apiserver answered them (sandboxMacosPayloads.json), in the words of the
+    /// owner's board (docs/mocks/macos-sandbox).
+    func testMacosRowsReadAsWeb() throws {
+        struct Scene: Decodable {
+            struct Page: Decodable { let items: [AccountSandbox] }
+            let active, all: Page
+            let usage: SandboxUsage
+        }
+        struct Capture: Decodable { let runningAndQueued, resettingAndStopping, locked: Scene }
+        let cap = try JSONDecoder().decode(Capture.self, from: Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxMacosPayloads.json")))
+        // The server keeps a queued one out of History, so it is on the active page alone.
+        let queued = try XCTUnwrap(cap.runningAndQueued.active.items.first { $0.state == "QUEUED" })
+        let all = cap.runningAndQueued.all.items + [queued]
+        XCTAssertEqual(cap.runningAndQueued.usage.kinds, ["LINUX", "MACOS"])
+        XCTAssertEqual(all.count, 5)
+        for row in all {
+            XCTAssertTrue(row.isMacos)
+            XCTAssertTrue(row.isEphemeral)
+            XCTAssertEqual(AccountSandboxes.machineLabel(row), "macOS · macos26-dev")
+            XCTAssertNil(AccountSandboxes.accountDiskLine(row))
+            XCTAssertEqual(AccountSandboxes.sandboxSizeLine(row), "4 cores · 6 GB")
+        }
+        XCTAssertEqual(AccountSandboxes.stopDescription(for: try XCTUnwrap(all.first { $0.state == "RUNNING" })),
+                       "It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.")
+        XCTAssertEqual(AccountSandboxes.queuedPlaceLine(queued), "Queued · position 2")
+        XCTAssertEqual(all.filter(\.deleted).map { AccountSandboxes.stateLine($0) }.sorted(),
+                       ["Stopped · Files deleted", "Stopped: its time ran out · Files deleted", "Stopped: stopped by you · Files deleted"])
+        XCTAssertEqual(Set(cap.resettingAndStopping.active.items.map { AccountSandboxes.stateLine($0) }), ["Resetting", "Stopping"])
+        let failed = try XCTUnwrap(cap.locked.all.items.first { $0.state == "FAILED" })
+        XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again")
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 2, macos: 2).description,
+                       "2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.")
+        XCTAssertTrue(AccountSandboxes.turnOffQuestion(running: 3, android: 1, windows: 1, macos: 1).description
+            .contains("Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs."))
+        XCTAssertTrue(try read("src/web/src/lib/sandboxRows.ts").contains("t('settings.sandboxesMacosStopCopy')"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.sandboxesMacosStopCopy), AccountSandboxes.macosStopCopy)
     }
 
     func testAPIClientAccountSandboxesPageRoute() async throws {

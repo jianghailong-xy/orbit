@@ -759,6 +759,8 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// Settings › Translation: the title and criteria in the owner's language, which the done cards
     /// draw (`ProjectDoneSubject.shown`). Nil with translation off and from an older server.
     public var translation: ProjectTextTranslation? = nil
+    /// The blockers still open, for the merge review's Blockers row. Empty from a server that did not say.
+    public var openBlockers: [ProjectBlocker] = []
 
     /// What the done cards read off this document.
     public var doneSubject: ProjectDoneSubject {
@@ -838,6 +840,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         integration = try? c.decodeIfPresent(ProjectIntegrationSettings.self, forKey: .integration)
         followUps = (try? ProjectDoneFollowUpFields(from: decoder)) ?? ProjectDoneFollowUpFields()
         translation = (try? c.decodeIfPresent(ProjectTextTranslation.self, forKey: .translation)) ?? nil
+        openBlockers = ((try? c.decodeIfPresent(ProjectBlockers.self, forKey: .blockers)) ?? nil)?.open ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -857,10 +860,11 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(exceptionEscalationSeconds, forKey: .exceptionEscalationSeconds)
         try c.encodeIfPresent(integration, forKey: .integration)
         try c.encodeIfPresent(translation, forKey: .translation)
+        if !openBlockers.isEmpty { try c.encode(ProjectBlockers(open: openBlockers), forKey: .blockers) }
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, acceptanceCriteriaItems, title, status, startedAt
+        case id, acceptanceCriteriaItems, title, status, startedAt, blockers
         case derivedDone, doneBy, doneAt, acceptedGaps
         case coordinatorSessionId, exceptionEscalationSeconds, integration, translation
         case counts = "_count"

@@ -127,7 +127,7 @@ extension View {
         case .primary: cardAction(.primary)
         case .secondary: cardAction(.secondary)
         case .link:
-            buttonStyle(.plain).font(.orbitLabel)
+            buttonStyle(.plain).font(.orbitLabel).underline()
                 .foregroundStyle(danger ? OrbitTokens.Palette.error : OrbitTokens.Palette.text2)
         }
     }

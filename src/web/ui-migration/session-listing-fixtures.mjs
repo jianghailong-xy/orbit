@@ -96,7 +96,9 @@ export function answerListing(rows, folders, searchParams, { needsYou = needsYou
       });
   const withFolders = !folderId && (!cursor || restarted);
   return {
-    ...(withFolders ? { folders: built.folders.map((tally) => ({ ...tally, folderId: fixtureId(tally.folderId) })) } : {}),
+    ...(withFolders ? { folders: built.folders.map((tally) => ({
+      ...tally, folderId: fixtureId(tally.folderId), projectIds: tally.projectIds.map(fixtureId),
+    })) } : {}),
     entries,
     next,
     ...(restarted ? { restarted: true } : {}),

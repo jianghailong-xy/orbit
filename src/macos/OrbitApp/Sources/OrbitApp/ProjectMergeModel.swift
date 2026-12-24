@@ -22,6 +22,7 @@ final class ProjectMergeModel: PromotionReviewSource {
     /// under the sheet draws the same row off the page's own read). Kept as last read.
     private(set) var landings: [ProjectLandTask] = []
     private var criteria: [ProjectCriteriaDocument.Item] = []
+    private(set) var promotionBlockers: [ProjectBlocker] = []
     private var mergedReadAt: Date?
     private var itemsReadAt: Date?
     private var landingsReadAt: Date?
@@ -89,6 +90,7 @@ final class ProjectMergeModel: PromotionReviewSource {
         }
         if let document = try? await criteriaRead?.value, mine == generation {
             criteria = document.acceptanceCriteriaItems ?? []
+            promotionBlockers = document.openBlockers
             criteriaReadAt = Date()
         }
     }
