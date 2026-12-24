@@ -28,4 +28,24 @@ describe('machinePagePollMs', () => {
     const other = { ...runner({ install: { status: 'installing' } } as Partial<Runner>), id: 'r2' };
     expect(machinePagePollMs([runner({}), other], ID)).toBe(15_000);
   });
+
+  it('is 5 s while the runner is online with active/queued sessions, landing jobs, or hasActiveWork', () => {
+    expect(machinePagePollMs([runner({ hasActiveWork: true })], ID)).toBe(5_000);
+    expect(machinePagePollMs([runner({ activeSessions: 2 })], ID)).toBe(5_000);
+    expect(machinePagePollMs([runner({ queuedSessions: 3 })], ID)).toBe(5_000);
+    expect(machinePagePollMs([runner({ integrationJobs: { running: 1, queued: 0, maxConcurrent: 2 } })], ID)).toBe(
+      5_000,
+    );
+    expect(machinePagePollMs([runner({ integrationJobs: { running: 0, queued: 2, maxConcurrent: 2 } })], ID)).toBe(
+      5_000,
+    );
+    expect(
+      machinePagePollMs(
+        [runner({ hasActiveWork: false, activeSessions: 0, queuedSessions: 0, integrationJobs: { running: 0, queued: 0, maxConcurrent: 2 } })],
+        ID,
+      ),
+    ).toBe(15_000);
+    expect(machinePagePollMs([runner({ online: false, hasActiveWork: true })], ID)).toBe(15_000);
+    expect(machinePagePollMs([runner({ hasActiveWork: true, install: { status: 'installing' } })], ID)).toBe(4_000);
+  });
 });
