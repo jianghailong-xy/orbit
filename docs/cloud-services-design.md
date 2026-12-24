@@ -137,7 +137,7 @@ No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
 - **Admission webhook ([managed-runner-admission.ts](../src/apiserver/src/managed-runners/managed-runner-admission.ts)):**
   - Add a sibling of `decideMountPeerPolicyAdmission` admitting `CREATE`/`DELETE` of `expose-<id>` only when PostgreSQL confirms an active route on a `RUNNING` Pod while previews are enabled, and refusing `UPDATE` or any touch of `sandbox-egress`.
   - `pods/portforward` and `pods/attach` stay refused.
-  - Canary gains two probes: `orbit-preview-edge` reaches a canary's `:7421` with valid mTLS, and an unprivileged/wrong-key peer is refused.
+  - Canary gains two probes inside `/.orbit/init canary` (run after `proveEgress` succeeds, without weakening `orbit-preview-edge-lockdown` or the admission webhook with a canary-only exception): a valid pinned-key Ed25519 mTLS client reaches the canary's `:7421` (`ALPN: orbit-ingress/1`) and proxies to `127.0.0.1`, and a wrong-key peer is refused. Both `apiserver` (`sandbox.preview.hmacKey`) and `orbit-preview-edge` (`hmac.key`) hex-decode the 64 lowercase hex digits to the same 32 raw key bytes, and `sandbox.preview.edgePublicKey` holds the edge's 32-byte Ed25519 public key as 64 lowercase hex digits.
 
 ### 3.4 Phase 2 secrets handling
 
