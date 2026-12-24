@@ -32,11 +32,11 @@ import (
 // of the canonical catalogue and is emitted with `orbit capabilities --json`, so a client can tell
 // which catalogue answered it.
 
-const operationCatalogVersion = "1.13.0"
+const operationCatalogVersion = "1.14.0"
 
 // sessionStateFieldsNote is how an agent reads the session-state fields session_list and session_get
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
-const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. A server that does not send them leaves them out: then read `status`."
+const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. `failureReason` says why its last turn failed (null when it did not): `class` is who acts next (HARNESS: Orbit broke, not the work; PROVIDER_LIMIT; PROVIDER_UNAVAILABLE; AUTH; SETUP; REQUEST: the provider refused the message; TASK_CHECK: the task's command disagreed; POLICY_GATE: a project rule stopped it before it started, a wait and not a failed attempt; null: unclassified), `code` is the fact behind it, `said` the provider's own words, and `canRetry` false means the same run would be refused again. Read the class, not the text of `error`. A server that does not send them leaves them out: then read `status`."
 
 const delegatePlacementGuide = "For an attached GitHub workspace machine, use machine (name or id) or needs (capabilities such as os:darwin). " +
 	"If placement crosses machines, Orbit checkpoints vetted uncommitted changes to a temporary Git ref and brings back vetted edits. " +
@@ -266,7 +266,6 @@ var catalogCLIExemptions = map[string]string{
 	"model_tier_list":                 "reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers",
 	"model_tier_add":                  "adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers",
 	"open_item_resolve":               "closes an item as the project's coordinator session: a terminal outside one is refused by the server",
-	"open_item_hand_over":             "hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server",
 	"project_ruling_record":           "records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server",
 	"integration_retry":               "reruns a landing as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_abandon":             "abandons a running job as the project's coordinator session: a terminal outside one is refused by the server",
@@ -297,7 +296,6 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"policy_gate_record_verdict":      true,
 	"policy_gate_amend_plan":          true,
 	"verifier_report_step_result":     true,
-	"open_item_hand_over":             true,
 	"project_ruling_record":           true,
 	"open_item_resolve":               true,
 	"permission_prompt":               false,
@@ -845,8 +843,10 @@ func buildOperationCatalog() []*operation {
 		"Omit for the one-hour default, which holds an ordinary test suite — declare a number to " +
 		"bound the command more tightly than that, or to buy a suite that needs longer than an hour. " +
 		"Applies only to this task's acceptance command; an interactive `!`-shell " +
-		"is unaffected. Exceeding it kills the command and reports -1, which derives FAILED like any " +
-		"other disagreeing exit code — a budget is not a second chance, so size it above a passing run."
+		"is unaffected. An expired budget leaves the task pending and asks for a longer limit or a faster command."
+	acceptanceExitDescription := "Only a command that exits normally is compared. A match derives DONE and a mismatch derives FAILED. " +
+		"Orbit retries a killed check or a failed start after 30 seconds, 2 minutes and 5 minutes. " +
+		"Exhausted retries, an expired budget or a missing tool leave the task pending for attention. "
 	acceptanceTimeoutSecondsProp := map[string]interface{}{
 		"type": "integer", "minimum": 1, "maximum": 86400,
 		"description": acceptanceTimeoutSecondsDescription,
@@ -989,13 +989,11 @@ func buildOperationCatalog() []*operation {
 			"acceptanceCommand": map[string]interface{}{
 				"type":        "string",
 				"minLength":   1,
-				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server derives DONE/FAILED from the exit code without an LLM judgement. If one command is not enough, split the task.",
+				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server compares the code if the command finishes. A machine interruption leaves the task pending. If one command is not enough, split the task.",
 			},
 			"acceptanceExpectedExitCode": map[string]interface{}{
-				"type": "integer",
-				"description": "The exit code that derives DONE for acceptanceCommand. The command runs once and its exit code is compared with this one: equal derives DONE, anything else derives FAILED. " +
-					"The comparison is literal and covers every way the command can end: a command killed at its budget, cancelled, signalled, or that failed to start is reported as -1 and derives FAILED too, indistinguishably from a run that returned the wrong code. " +
-					"Size acceptanceTimeoutSeconds so a passing suite fits inside it. Set both fields together.",
+				"type":        "integer",
+				"description": acceptanceExitDescription + "Set both fields together.",
 			},
 			"acceptanceTimeoutSeconds": acceptanceTimeoutSecondsProp,
 			"dueDate":                  str,
@@ -2191,32 +2189,6 @@ func buildOperationCatalog() []*operation {
 			}, "projectId", "itemId", "note"),
 		},
 		{
-			"name": "open_item_hand_over",
-			"description": "Hand one of this project's open coordinator items to the account owner, and " +
-				"say why. This is a deliberate decision, not the escalation clock: the item becomes OWNER " +
-				"/ HANDED_OVER, the explanation and this coordinator session stay on the row, and the owner " +
-				"is notified after the compare-and-set commits. Only the conversation coordinating this " +
-				"project may call it; an item that is already closed, already the owner's, or has no hand-over " +
-				"door in the open-item matrix is refused. Use integration_retry for a retryable task landing or promotion " +
-				"check, and ask_owner when the owner must choose; use this door when the coordinator cannot " +
-				"settle the item and needs to hand it over. It does not rerun or close the item. The note is " +
-				"required and is limited to 2000 characters.",
-			"inputSchema": obj(map[string]interface{}{
-				"projectId": map[string]interface{}{
-					"type":        "string",
-					"description": "The project you coordinate, as shown in its web UI URL (/projects/<id>).",
-				},
-				"itemId": map[string]interface{}{
-					"type":        "string",
-					"description": "The open item to hand to the owner, as project_get or the open-items list spells it.",
-				},
-				"note": map[string]interface{}{
-					"type":        "string",
-					"description": "Why the coordinator cannot settle it. Required, up to 2000 characters, and kept on the item.",
-				},
-			}, "projectId", "itemId", "note"),
-		},
-		{
 			"name": "project_ruling_record",
 			"description": "Record an owner ruling given in this conversation as a project record, so it outlives " +
 				"this conversation and every handoff. A ruling is what the owner told the coordinator, in one " +
@@ -2281,16 +2253,13 @@ func buildOperationCatalog() []*operation {
 				"about the failure stay open and " +
 				"read as being handled until that job reports — if it lands or passes they are marked " +
 				"handled in your name with your reason, and if it fails again they are marked superseded " +
-				"by the new item its failure opens. If the coordinator cannot settle the item, use " +
-				"open_item_hand_over with an explanation; if changing a merge-check command, time limit or " +
-				"another owner-only choice is required, use ask_owner with options. This tool never hands " +
-				"an item to the owner and never answers that choice. Refused with the reason when the task's landing or the " +
+				"by the new item its failure opens. The item stays yours: if changing a merge-check command, time limit or " +
+				"another owner-only choice is required, use ask_owner with options, and for something only the " +
+				"owner can do, request_owner_action. This tool never answers that choice. Refused with the reason when the task's landing or the " +
 				"candidate is already queued or running (a task's landing whose runner stopped reporting " +
 				"past its limit is the exception: it is ended as ERROR first — RUNNER_LOST, or " +
 				"PUSH_OUTCOME_UNKNOWN for a landing whose legacy claim cannot prove nothing was pushed — " +
-				"and run again), when " +
-				"the failure's item is the account owner's " +
-				"(escalated to them), when the owner has an open blocker on " +
+				"and run again), when the owner has an open blocker on " +
 				"the task, or when the task or candidate is not this project's. Only the conversation the " +
 				"project is coordinated from may call it.",
 			"inputSchema": obj(map[string]interface{}{
@@ -2587,10 +2556,8 @@ func buildOperationCatalog() []*operation {
 					"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; null/null clears executable acceptance. Omit both to preserve them. One command only — split the task if that is insufficient.",
 				},
 				"acceptanceExpectedExitCode": map[string]interface{}{
-					"type": []string{"integer", "null"},
-					"description": "The exit code that mechanically derives DONE. The recorded exit code is compared with this one; anything else derives FAILED. " +
-						"The comparison is literal and covers every way the command can end: killed at its budget, cancelled, signalled, or failed to start is reported as -1 and derives FAILED too. " +
-						"Set or clear it together with acceptanceCommand.",
+					"type":        []string{"integer", "null"},
+					"description": acceptanceExitDescription + "Set or clear it together with acceptanceCommand.",
 				},
 				"acceptanceTimeoutSeconds": map[string]interface{}{
 					"type":        []string{"integer", "null"},
@@ -4089,7 +4056,8 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 					"type": "string",
 					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
 						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
-						" machine's environment, so cwd and env are not taken with it. The output, exit code, bg_output, wakes and" +
+						" machine's environment, so cwd and env are not taken with it. A sandbox that is starting, waking or copying" +
+						" its checkout is waited for; one queued for room is refused. The output, exit code, bg_output, wakes and" +
 						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
 						" card, when this session's mode asks, shows this command and the sandbox.",
 				},
@@ -5300,11 +5268,6 @@ var catalogMetadata = map[string]operationMeta{
 	"open_item_resolve": {
 		Object: objectProject,
 		Intent: "Close an open integration or task-failure item.",
-	},
-	"open_item_hand_over": {
-		Object:   objectOwner,
-		Intent:   "Hand an open item to the account owner.",
-		Approval: approvalKindOwner,
 	},
 	"integration_retry": {
 		Object:    objectProject,

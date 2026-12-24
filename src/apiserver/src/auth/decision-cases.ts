@@ -84,7 +84,6 @@ export const IN_CHARGE_UNNAMED: ReadonlyArray<{ why: string; routes: readonly st
     why: 'has the work looked at or done again, and settles nothing',
     routes: [
       'POST /tasks/:taskId/evidence/:revision/restart',
-      'POST /projects/:id/open-items/:itemId/return-to-coordinator',
       'POST /projects/:id/integration/observe',
       'POST /wiki/chat-drafts/:id/retry',
       'POST /wiki/chat-drafts/:id/seen',

@@ -50,7 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** What a page's list draws, worked out once per change of what it is worked out from: the body also runs for what moves no row.
  * [marks]: the project of each member that is a row of its own here, its project's row being where its coordinator runs. */
 private class ListContent(val groups: List<SessionGroup>, val projects: Map<String, SessionProjectRow>, val marks: Map<String, SessionProjectMark>,
-    val folders: List<Pair<Folder, List<DirectorySession>>>, val held: Map<String, String>)
+    val folders: List<Pair<Folder, List<DirectorySession>>>, val held: Map<String, String>, val landingFolders: Set<String>)
 
 /** How long a pull's spinner stays for a read that has not answered: a read gets 10 s, and past that the store keeps retrying by itself. */
 private const val PULL_WAIT_MS = 12_000L
@@ -168,7 +168,8 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
         val folders = if (!showFolders) emptyList() else orderedFolders(data.folders.filter { f ->
             ObjectId.same(f.workspaceId, workspace) && (displayView == SessionView.OPEN || counted.any { ObjectId.same(it.folderId, f.id) })
         }).map { f -> f to counted.filter { ObjectId.same(it.folderId, f.id) } }
-        ListContent(groups, listing?.projects.orEmpty().associateBy { it.projectId }, listing?.marks.orEmpty(), folders, listing?.held.orEmpty())
+        ListContent(groups, listing?.projects.orEmpty().associateBy { it.projectId }, listing?.marks.orEmpty(), folders, listing?.held.orEmpty(),
+            listing?.landingFolders.orEmpty())
     }
     val machine = data.machineName(workspace)
 
@@ -252,6 +253,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                     onDelete = { action = DirectoryDialog.DeleteFolder(f) },
                                 ) {
                                     FolderRow(f, children, children.distinctBy { content.held[it.id]?.let { p -> "project:$p" } ?: it.id }.size, runnerOffline, watching,
+                                        landing = content.landingFolders.any { ObjectId.same(it, f.id) },
                                         onOpen = { open(OrbitRoute(Destination.FOLDER, f.id, workspace, origin = Origin.LIST, sessionView = view.query)) },
                                         onOptions = { action = DirectoryDialog.FolderMenu(f) })
                                 }

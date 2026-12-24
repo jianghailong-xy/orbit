@@ -137,6 +137,8 @@ targets:
         buildPhase: resources
       - path: ../web/src/test/sandboxWindowsPayloads.json
         buildPhase: resources
+      - path: ../web/src/test/sandboxMacosPayloads.json
+        buildPhase: resources
     dependencies:
       - target: Orbit
       - package: OrbitKit

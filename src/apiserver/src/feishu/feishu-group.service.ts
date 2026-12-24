@@ -6,7 +6,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
-import { SessionsService } from '../sessions/sessions.service';
+import { resumeRequestFingerprint, SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { FeishuAttachments } from './feishu-attachments';
 import { feishuDerivedUuid } from './feishu-derived-uuid';
 import { feishuTurnKey, refusalWords } from './feishu-direct.service';
@@ -42,10 +42,10 @@ export const FEISHU_GROUP_NEUTRAL_REASON = "the bot's owner needs to look into i
 /**
  * A server's refusal as the group reads it (§15.1). Refusals are written for the account owner and may name Orbit, its
  * pages or its tools; one that does is replaced whole by a neutral reason rather than edited, so no half-sentence about
- * Orbit reaches the group.
+ * Orbit reaches the group. So is one of a revive that describes the account's machines, tasks or other sessions.
  */
 export function groupReason(reason: string): string {
-  return /orbit/i.test(reason) ? FEISHU_GROUP_NEUTRAL_REASON : reason;
+  return /orbit|managed runner|execution claim|may not be resumed/i.test(reason) ? FEISHU_GROUP_NEUTRAL_REASON : reason;
 }
 
 function sessionsWord(n: number): string {
@@ -234,7 +234,8 @@ export class FeishuGroupService {
     const sessionId = thread.sessionId;
     try {
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
-      await this.sessions.createTurn(route.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, message.eventId), content: message.text, attachmentIds }, {
+      const turn = { clientTurnId: feishuTurnKey(app.appId, message.eventId), content: message.text, attachmentIds };
+      const opts: Parameters<SessionsService['resume']>[3] = {
         senderClient: { client: 'feishu' },
         // A group member's message is a person's: the row moves to the top of the list.
         listed: true,
@@ -244,7 +245,15 @@ export class FeishuGroupService {
           await this.registerTopic(tx, app, route, message.chatId, root, sessionId);
           await this.recordActivity(tx, actor, 'feishu.group.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
         },
-      });
+      };
+      try {
+        // With resume's fingerprint, so handling the event again after a revive finds that turn as its own.
+        await this.sessions.createTurn(route.ownerId, sessionId, turn, { ...opts, requestFingerprint: resumeRequestFingerprint(turn) });
+      } catch (error) {
+        // An ended session is revived, as a message from the App does. One in Trash is refused by resume too.
+        if (!(error instanceof SessionNotSendable)) throw error;
+        await this.sessions.resume(route.ownerId, sessionId, turn, opts);
+      }
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       await this.attachments.discard(app, message, sessionId);

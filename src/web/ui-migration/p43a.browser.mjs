@@ -638,14 +638,14 @@ test.describe('P4.3a open items in the coordinator conversation', () => {
   // The exception cards (ItemAsCard, ProjectProgressStatus.tsx) are drawn only into the coordinator's
   // conversation, at the moment each item became the reader's: the P0 conversation, as this
   // project's coordinator.
-  test('an exception card: the cancel question and marking it handled, refused', async ({ evidence }, testInfo) => {
+  test('a silent landing’s card: marking it handled, refused', async ({ evidence }, testInfo) => {
     const { page, capture } = evidence;
     const fixtures = await installP43aFixtures(page);
     fixtures.state.coordinatorSession = true;
     fixtures.state.doneRequest = false;
     const trace = [];
     await page.goto(P43A_PATHS.coordinator);
-    // The escalated item's card: the one the reader can mark handled.
+    // The silent landing's card: the one the reader can mark handled.
     const card = page.locator('.project-open-item-card').filter({ has: page.getByRole('button', { name: 'Mark as handled' }) });
     await expect(card).toBeVisible();
     // Centred once the conversation has finished laying out (it settles its own scroll as it loads).
@@ -656,16 +656,6 @@ test.describe('P4.3a open items in the coordinator conversation', () => {
     await frames(page);
     trace.push(await observe(page, [fixtures], 'exception card'));
     await capture('p43a-session-exception', { card });
-
-    await button(card, 'Cancel task').click();
-    const cancel = dialog(page, 'Cancel this task?');
-    await expect(cancel).toBeVisible();
-    await frames(page);
-    trace.push(await observe(page, [fixtures], 'cancel asked'));
-    await capture('p43a-session-cancel', { surface: cancel.locator(DIALOG_SURFACE).or(cancel).first() });
-    await button(cancel, 'Back').click();
-    await expect(cancel).toHaveCount(0);
-    trace.push(await observe(page, [fixtures], 'not cancelled'));
 
     await button(card, 'Mark as handled').click();
     const handled = dialog(page, 'Mark this item as handled?');

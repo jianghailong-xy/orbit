@@ -229,7 +229,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /projects/:id/open-items/:itemId/accept',
     'POST /projects/:id/open-items/:itemId/answer',
     'POST /projects/:id/open-items/:itemId/resolve',
-    'POST /projects/:id/open-items/:itemId/return-to-coordinator',
     'POST /projects/:id/pause',
     'POST /projects/:id/promotions/:promotionId/integration/retry',
     'POST /projects/:id/resume',

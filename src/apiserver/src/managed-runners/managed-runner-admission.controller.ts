@@ -309,6 +309,7 @@ export class ManagedRunnerAdmissionController {
     });
     if (!row) return { allowed: false, code: 'NO_SUCH_SANDBOX', message: 'No sandbox owns this Pod.' };
     if (row.kind === 'LINUX') return decision;
+    if (row.kind === 'MACOS') return { allowed: false, code: 'NO_SUCH_SANDBOX', message: 'A macOS sandbox runs on a Mac and has no Pod.' };
     if (row.kind === 'WINDOWS') return (await this.windowsExecAllowed(request, id, row)) ? decision : WINDOWS_EXEC_REFUSED;
     const refused: PodAdmissionDecision = { allowed: false, code: 'ANDROID_EXEC_REFUSED', message: 'The device does not authorize this command.' };
     const options = request.object as unknown as { container?: string; tty?: boolean; stdin?: boolean; stdout?: boolean; stderr?: boolean; command?: string[] } | undefined;

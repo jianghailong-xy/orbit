@@ -321,7 +321,6 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
         plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)),
         // A project nobody coordinates yet gets its first coordinator from its start, and the card says so.
         hasCoordinator = doc.text("coordinatorSessionId") != null,
-        escalationSeconds = state.integration?.number("escalationSeconds") ?: doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
         draft = draft, onDraft = { edited = it },
         // A project started at another end meanwhile is the door's to refuse, 409, said over the door's words.
         standing = StartProjectCopy.Standing.LIVE, enabled = enabled, starting = starting, error = error, tag = "project-start", startTag = "project-start-confirm",
@@ -396,7 +395,7 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
             val parsed = graph?.let(DependencyGraph::of)
             ProjectAnsweredBy(doc, inReview = true) { StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
                 request = request, criteria = criteria, plan = StartProjectCopy.planView(parsed, ProjectDoc.taskCount(doc)),
-                hasCoordinator = true, escalationSeconds = doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
+                hasCoordinator = true,
                 draft = draft, onDraft = { edited = it },
                 standing = if (starting) StartProjectCopy.Standing.LIVE else StartProjectCopy.standing(itemId, request, openItems, confirmation, ProjectDoc.started(doc)),
                 enabled = enabled, starting = starting, error = error, tag = "project-start-request", startTag = "project-start-request-confirm",

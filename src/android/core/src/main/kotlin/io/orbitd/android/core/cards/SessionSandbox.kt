@@ -43,27 +43,28 @@ data class SessionSandbox(
     val queuedAt: String? = null,
     val kind: String? = null,
     val failure: String? = null,
-    /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
+    /** An Android, Windows or macOS machine's profile (`api36-phone`, `win11-dev`, `macos26-dev`); null for Linux. */
     val profile: String? = null,
     /** When its latest run started; null until it has run, or from an older apiserver. */
     val runStartedAt: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
-    /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
-    val isEphemeral: Boolean get() = kind == "ANDROID" || kind == "WINDOWS"
+    /** Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
+    val isEphemeral: Boolean get() = kind == "ANDROID" || kind == "WINDOWS" || kind == "MACOS"
 
-    /** What it runs, after its system's name: an Android or Windows machine's profile, else its image. */
+    /** What it runs, after its system's name: an Android, Windows or macOS machine's profile, else its image. */
     val machineDetail: String? get() = if (isEphemeral) profile?.takeIf { it.isNotEmpty() } else image
 
-    /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`). */
+    /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`). */
     val machineLabel: String get() = SandboxOs.label(kind, machineDetail)
 
-    /** What Stop's question says for an Android or Windows machine (web `ephemeralStopCopy`); null for Linux, whose words
+    /** What Stop's question says for an Android, Windows or macOS machine (web `ephemeralStopCopy`); null for Linux, whose words
      *  are the panel's own. */
     val stopMessage: String?
         get() = when (kind) {
             "WINDOWS" -> AccountSandboxes.WINDOWS_STOP_COPY
+            "MACOS" -> AccountSandboxes.MACOS_STOP_COPY
             "ANDROID" -> AccountSandboxes.ANDROID_STOP_COPY
             else -> null
         }
@@ -82,7 +83,7 @@ data class SessionSandbox(
     val image: String get() = AccountSandboxes.imageName(imageRef)
 
     /** "1.2 GB of 10 GB", or just the size until the supervisor has measured it; its size alone once it is deleted. Null
-     *  for an Android or Windows machine, which keeps no disk (web `accountDiskLine`). */
+     *  for an Android, Windows or macOS machine, which keeps no disk (web `accountDiskLine`). */
     val diskLine: String?
         get() {
             if (isEphemeral) return null
@@ -122,18 +123,23 @@ data class SessionSandbox(
         return null
     }
 
+    /** Why a macOS sandbox failed, for its row's second line: a person may have to put it right (its Mac is locked). Null
+     *  for every other kind and state (web `SandboxRow`; docs/mocks/macos-sandbox, Q2). */
+    val failureLine: String?
+        get() = if (kind == "MACOS" && state == "FAILED") AccountSandboxes.failureReason(failure, kind) else null
+
     /** The state beside the head: "Running", "Stopped: idle for 15 minutes", "Deleted 1m ago". */
     fun stateLine(now: Instant): String {
         if (deleted && isEphemeral) {
-            // A discarded Android or Windows machine keeps why it stopped (web `stateLine`), then when.
-            val gone = if (kind == "WINDOWS") "Files deleted" else "Device discarded"
+            // A discarded Android, Windows or macOS machine keeps why it stopped (web `stateLine`), then when.
+            val gone = if (kind == "ANDROID") "Device discarded" else "Files deleted"
             val what = stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · $gone" }
-                ?: if (kind == "WINDOWS") "Stopped · Files deleted" else gone
+                ?: if (kind == "ANDROID") gone else "Stopped · Files deleted"
             val at = purgedAt?.let(::parse) ?: return what
             val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
             return if (seconds < 10) "$what just now" else "$what ${span(seconds)} ago"
         }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its time kept
         // (docs/windows-sandbox-design.md §D2).
         if (isEphemeral && state == "STOPPING" && stopReason == null) return "Resetting"
         if (deleted) {

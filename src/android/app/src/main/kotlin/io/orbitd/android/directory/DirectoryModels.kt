@@ -130,6 +130,9 @@ data class DirectorySession(
     val tags: List<Tag> = emptyList(), val capabilities: SessionCapabilities? = null,
     // What SessionLine reads beyond the above (OrbitKit `Session`): null from a server that does not send it.
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
+    /** The server's read of why a failed session failed (`{class, code, said, canRetry}`, contracts/session-state.contract.json);
+     * absent from an older server, whose failures the row reads as before. Kept as the JSON it came as. */
+    val failureReason: JsonObject? = null,
     val numTurns: Int? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,

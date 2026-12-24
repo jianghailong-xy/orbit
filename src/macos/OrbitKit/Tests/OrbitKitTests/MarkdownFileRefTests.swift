@@ -12,6 +12,17 @@ final class MarkdownFileRefTests: XCTestCase {
         XCTAssertTrue(match.ref.isImage)
     }
 
+    /// A list item is drawn as text, whose link keeps only its words: "English PDF" saved with no extension.
+    func testAListItemsFileKeepsTheNameInItsTitle() {
+        let items = [#"[English PDF](orbit-attachment:en1 "talk-en.pdf")"#,
+                     #"**[Chinese deck](orbit-attachment:zh1 "talk-zh.pptx")**, 26 slides"#,
+                     "[Outline](orbit-attachment:plain1)"]
+        XCTAssertEqual(MarkdownFileRef.attachmentTitle("en1", in: items), "talk-en.pdf")
+        XCTAssertEqual(MarkdownFileRef.attachmentTitle("zh1", in: items), "talk-zh.pptx")
+        XCTAssertNil(MarkdownFileRef.attachmentTitle("plain1", in: items))
+        XCTAssertNil(MarkdownFileRef.attachmentTitle("en", in: items))
+    }
+
     func testFilenameSurvivesTheMarkdownParserBeforeRendering() throws {
         let source = "[查看实际页面截图](orbit-attachment:shot123 '手机截图.PNG')"
         guard case .paragraph(let text) = parseMarkdownBlocks(source).first else {

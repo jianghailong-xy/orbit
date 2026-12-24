@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import {
+  Prisma,
   PrismaClient,
   RunnerStatus,
   SessionDispatchOrigin,
@@ -701,49 +702,46 @@ test('a failure, the coordinator rerun and the owner rerun each sign their own l
       assert.equal(second.jobId, retried.jobId);
       assert.equal((await report(stack, w, second, RED)).accepted, true);
 
-      // The owner's rerun (0380): the newest failure is handed over first, as it would be to reach
-      // the owner's card, and the owner's door then queues the third generation.
-      const ownerItem = await stack.db.projectOpenItem.findFirstOrThrow({
-        where: { taskId: task.taskId, state: 'OPEN', kind: 'INTEGRATION_CHECK_FAILED' },
-        orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
-        select: { id: true },
-      });
-      await stack.openItems.handOver(
-        w.ownerId, w.projectId, ownerItem.id,
-        { note: 'the owner decides whether this runs again' },
-        { kind: 'SESSION', sessionId: w.coordinatorSessionId },
+      // The owner's rerun (0380): the coordinator's third generation stops reporting, and the owner's
+      // door ends it and queues the fourth.
+      await stack.openItems.retryIntegration(
+        w.ownerId, w.projectId, task.taskId, { reason: 'the check runner was restarted' }, w.coordinatorSessionId,
       );
+      const silent = await claimLanding(stack, w, 'lease-3', 'LAND_TASK');
+      await stack.db.$executeRaw(Prisma.sql`
+        UPDATE "project_integration_job" SET "heartbeat_at" = now() - interval '11 minutes'
+         WHERE "id" = ${silent.jobId}::uuid`);
       await stack.ownerRetry.retryIntegration(
         { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@timeline.invalid` }, w.projectId, task.taskId,
         { reason: 'run it once more by hand' },
       );
-      const third = await claimLanding(stack, w, 'lease-3', 'LAND_TASK');
-      const thirdSubject = await subjectOfJob(stack.db, third.jobId);
-      assert.equal(thirdSubject.landing.id, landing.id, 'every generation is the same segment');
+      const fourth = await claimLanding(stack, w, 'lease-4', 'LAND_TASK');
+      const fourthSubject = await subjectOfJob(stack.db, fourth.jobId);
+      assert.equal(fourthSubject.landing.id, landing.id, 'every generation is the same segment');
 
       const timeline = await timelineOf(stack, w, landing.sessionId);
-      assert.deepEqual(timeline.sections.map((section) => section.title), ['Generation 1', 'Generation 2', 'Generation 3']);
+      assert.deepEqual(timeline.sections.map((section) => section.title), ['Generation 1', 'Generation 2', 'Generation 3', 'Generation 4']);
       // The rerun signature is derived, not copied: the coordinator's session, the owner's user.
       const secondRetry = timeline.sections[1].entries.find((entry) => entry.kind === 'RETRY')!;
       assert.equal(secondRetry.id, null, 'a derived line has no event row');
       assert.equal(secondRetry.actor?.type, 'COORDINATOR');
       assert.equal(secondRetry.actor?.sessionId, w.coordinatorSessionId);
       assert.match(secondRetry.text, /Rerun by the coordinator · the baseline was repaired/);
-      const thirdRetry = timeline.sections[2].entries.find((entry) => entry.kind === 'RETRY')!;
-      assert.equal(thirdRetry.actor?.type, 'OWNER');
-      assert.equal(thirdRetry.actor?.userId, w.ownerId);
-      assert.match(thirdRetry.text, /Rerun by the owner · run it once more by hand/);
+      const ownerRetry = timeline.sections[3].entries.find((entry) => entry.kind === 'RETRY')!;
+      assert.equal(ownerRetry.actor?.type, 'OWNER');
+      assert.equal(ownerRetry.actor?.userId, w.ownerId);
+      assert.match(ownerRetry.text, /Rerun by the owner · run it once more by hand/);
       // Each generation's trigger says who queued it: the done task, the coordinator's rerun with
       // its session and reason, the owner's rerun with its reason. A red generation names the
       // source commit its runner reported with the result.
       const triggers = timeline.sections.map((section) => section.trigger!);
       assert.deepEqual(triggers.map((each) => [each.cause, each.by]),
-        [['DONE', 'TASK'], ['RETRY', 'COORDINATOR'], ['RETRY', 'OWNER']]);
+        [['DONE', 'TASK'], ['RETRY', 'COORDINATOR'], ['RETRY', 'COORDINATOR'], ['RETRY', 'OWNER']]);
       assert.equal(triggers[0].sessionId, task.sessionId);
       assert.equal(triggers[1].sessionId, w.coordinatorSessionId);
       assert.equal(triggers[1].reason, 'the baseline was repaired');
-      assert.equal(triggers[2].sessionId, null);
-      assert.equal(triggers[2].reason, 'run it once more by hand');
+      assert.equal(triggers[3].sessionId, null);
+      assert.equal(triggers[3].reason, 'run it once more by hand');
       assert.equal(triggers[0].sourceSha, RED.sourceSha);
       assert.equal(triggers[1].sourceSha, RED.sourceSha);
       // 0368's handling line sits beside the generation that took over the item — its claim, not

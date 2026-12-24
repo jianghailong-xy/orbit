@@ -21,15 +21,17 @@ const (
 	// Codex 0.146 keeps an interrupted backfill lease for up to 15 minutes. The
 	// runner-owned bootstrap outlives an individual session and gets enough time to
 	// cross that lease and finish the real backfill before the server's watchdog.
-	codexStateInitTimeout      = 20 * time.Minute
-	codexConnectionInitTimeout = 2 * time.Minute
-	codexStateRetryDelay       = 2 * time.Second
+	codexStateInitTimeout = 20 * time.Minute
+	codexStateRetryDelay  = 2 * time.Second
 
 	// How long a starting app-server waits for its partition's handshake lock. Long enough for
 	// the handshakes queued ahead of it on a busy runner, and bounded so a stuck holder degrades
 	// to the unserialized start this replaced instead of stalling every Codex start.
 	codexStateHandshakeLockTimeout = 45 * time.Second
 )
+
+// The fake-process session tests shorten the per-attempt deadline.
+var codexConnectionInitTimeout = 5 * time.Minute
 
 type codexStateSelection struct {
 	Dir       string

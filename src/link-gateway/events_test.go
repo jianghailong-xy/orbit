@@ -380,6 +380,12 @@ func TestACreditChangeBetweenWelcomeAndTheConnectionStartingIsToldBehindWelcome(
 	tc, w := h.connectLink(runnerA, processA)
 	granted := creditLevel{Events: w.GetCredit().GetMaxUnackedEvents(), Bytes: w.GetCredit().GetMaxUnackedBytes()}
 	l := h.g.reg.snapshot()[0].link
+	// Welcome is queued before the server starts the connection: one put back sooner is started twice at once.
+	eventually(t, 5*time.Second, "the connection started", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.credit == granted
+	})
 	l.mu.Lock()
 	l.credit = creditLevel{}
 	l.mu.Unlock()

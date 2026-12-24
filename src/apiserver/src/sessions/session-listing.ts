@@ -124,6 +124,9 @@ export interface ListingFolderTally {
   /** How many sessions in it a full runner holds, 0 while one in it runs or has a job in flight: the Mac's waiting
    *  clock count (OrbitKit `SessionFolderGrouping.waiting`). */
   waitingCount: number;
+  /** The projects whose row its page lists. A landing is no session, so nothing above counts one: a client lights the
+   *  folder from these projects' landing lines, which it reads with the projects. */
+  projectIds: string[];
   /** The session a folder row's second line names (OrbitKit `SessionFolderGrouping.preview`); null when it is empty. */
   preview: ListingFolderPreview | null;
 }
@@ -362,6 +365,7 @@ export function buildSessionListing(input: {
         waitingCount: !activity || filed.some((session) => activity.running.has(session.id) || activity.jobs.has(session.id))
           ? 0
           : filed.filter((session) => !!activity.capacityHeld?.has(session.id)).length,
+        projectIds: [...new Set(filed.flatMap((session) => heldBy(session) ?? []))],
         preview: folderPreview(filed, activity),
       });
     }
