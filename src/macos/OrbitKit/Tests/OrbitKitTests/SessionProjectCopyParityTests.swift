@@ -88,14 +88,20 @@ final class SessionProjectCopyParityTests: XCTestCase {
                        "Directly into main · 1 at a time")
         XCTAssertEqual(Copy.landingSilentWord(minutes: nil), "no report yet")
         XCTAssertEqual(Copy.landingSilentWord(minutes: 11), "no report for 11m")
-        XCTAssertEqual([Copy.landingTimedOut, Copy.landingNoWordFromRunner], ["timed out", "no word from runner"])
+        XCTAssertEqual([Copy.landingTimedOut, Copy.landingNoWordFromRunner, Copy.landingBlockedByConflict],
+                       ["timed out", "no word from runner", "blocked by merge conflict"])
     }
 
-    func testTheWordsFollowTheLanguage() {
+    func testTheWordsFollowTheLanguage() throws {
         let zh = OrbitL10n(.zhHans)
         XCTAssertEqual(SessionProjectCopy.Words(zh).noCoordinator, "\u{6CA1}\u{6709}\u{534F}\u{8C03}\u{8005}")
+        XCTAssertNotEqual(SessionProjectCopy.Words(zh).landingBlockedByConflict, SessionProjectCopy.landingBlockedByConflict)
         XCTAssertNotEqual(SessionProjectCopy.pageNotStarted(tasks: 5, l10n: zh), SessionProjectCopy.pageNotStarted(tasks: 5))
         XCTAssertTrue(SessionProjectCopy.pageNotStarted(tasks: 5, l10n: zh).contains("5"))
+        let web = try source(Self.webSource)
+        XCTAssertTrue(web.contains("export const SESSION_PROJECT_TIMED_OUT = englishT('sessions.projectTimedOut');"))
+        XCTAssertTrue(web.contains("export const SESSION_PROJECT_NO_WORD = englishT('sessions.projectNoWord');"))
+        XCTAssertTrue(web.contains("export const SESSION_PROJECT_BLOCKED = englishT('sessions.projectBlockedByConflict');"))
     }
 
     /// Each kind of coordinator item says the same key on both ends.

@@ -291,6 +291,9 @@ export const SESSION_PROJECT_TIMED_OUT = englishT('sessions.projectTimedOut');
 /** The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the lease,
  *  so not a timeout. OrbitKit: `SessionProjectCopy.landingNoWordFromRunner`. */
 export const SESSION_PROJECT_NO_WORD = englishT('sessions.projectNoWord');
+/** A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner will
+ *  take it, so it is not "queued". OrbitKit: `SessionProjectCopy.landingBlockedByConflict`. */
+export const SESSION_PROJECT_BLOCKED = englishT('sessions.projectBlockedByConflict');
 
 /** The project page's landing line, shortened for a row that is not redrawn every second:
  *  "Merge to main · queued · 13m", "Landing · checking · 4m · <task>". Null when nothing is in
@@ -443,13 +446,15 @@ export function sessionProjectLandingLine(
   // verdict about the work.
   const silent = job.state === 'RUNNING' && (!reported || now - heartbeat > INTEGRATION_CLAIM_STALE_MS);
   const running = job.state === 'RUNNING' && !silent;
-  const state = job.state !== 'RUNNING' ? t('sessions.projectStateQueued')
-    : silent ? landingSilentWord(reported ? Math.max(0, Math.floor((now - heartbeat) / 60_000)) : null, t)
-      : landingPhaseWord(job.phase, main, t);
+  const blocked = job.state === 'QUEUED' && job.blockingReason?.code === 'WAITING_MAIN_SYNC';
+  const state = blocked ? t('sessions.projectBlockedByConflict')
+    : job.state !== 'RUNNING' ? t('sessions.projectStateQueued')
+      : silent ? landingSilentWord(reported ? Math.max(0, Math.floor((now - heartbeat) / 60_000)) : null, t)
+        : landingPhaseWord(job.phase, main, t);
   return {
     text: [head, state, elapsedLabel(job.startedAt, now, t),
       count > 1 ? null : job.taskTitle].filter(Boolean).join(' · '),
-    tone: running ? 'running' : 'queued',
+    tone: blocked ? 'warning' : running ? 'running' : 'queued',
   };
 }
 

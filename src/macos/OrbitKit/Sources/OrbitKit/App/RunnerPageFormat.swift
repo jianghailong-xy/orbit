@@ -89,18 +89,101 @@ public enum RunnerPageFormat {
     public struct Slots: Equatable, Sendable {
         public let active: Int
         public let max: Int
+        public let queued: Int
+        public let queuedHoldReason: String?
+
+        public init(active: Int, max: Int, queued: Int = 0, queuedHoldReason: String? = nil) {
+            self.active = active
+            self.max = max
+            self.queued = queued
+            self.queuedHoldReason = queuedHoldReason
+        }
 
         /// How much of the bar is filled, 0…1.
-        public var fraction: Double { max > 0 ? min(1, Double(active) / Double(max)) : 0 }
+        public var fraction: Double { max > 0 ? min(1, Swift.max(0, Double(active) / Double(max))) : 0 }
+        /// How much of the remaining bar is queued, clamped to `0 ... max(0, 1 - fraction)`.
+        public var queuedFraction: Double {
+            guard max > 0, queued > 0 else { return 0 }
+            let remaining = Swift.max(0, 1 - fraction)
+            return min(remaining, Swift.max(0, Double(queued) / Double(max)))
+        }
         /// Every slot taken: the bar turns amber.
         public var full: Bool { active >= max }
         public var text: String { text(OrbitL10n(.en)) }
         public func text(_ l10n: OrbitL10n) -> String { RunnerPageCopy.runnerSlots(active: active, max: max, l10n: l10n) }
+        /// `N of M running` or `N of M running · Q queued` when `queued > 0`.
+        public var runningOfText: String { runningOfText(OrbitL10n(.en)) }
+        public func runningOfText(_ l10n: OrbitL10n) -> String {
+            let base = RunnerPageCopy.runnerRunningOf(active: active, max: max, l10n: l10n)
+            guard queued > 0 else { return base }
+            return base + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerQueuedCount(queued: queued, l10n: l10n)
+        }
+        /// Single-line hold note below the bar, non-nil only when `queued > 0 && active < max`.
+        public var holdNote: String? { holdNote(OrbitL10n(.en)) }
+        public func holdNote(_ l10n: OrbitL10n) -> String? {
+            guard queued > 0, active < max, let reason = queuedHoldReason else { return nil }
+            return RunnerPageFormat.holdReasonCopy(reason, l10n: l10n)
+        }
     }
 
     public static func slots(_ runner: Runner, now: Date) -> Slots? {
         guard !isOffline(runner, now: now), let max = runner.maxConcurrent, max > 0 else { return nil }
-        return Slots(active: runner.activeSessions ?? 0, max: max)
+        return Slots(
+            active: runner.activeSessions ?? 0,
+            max: max,
+            queued: Swift.max(0, runner.queuedSessions ?? 0),
+            queuedHoldReason: runner.queuedHoldReason
+        )
+    }
+
+    public static func holdReasonCopy(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        switch reason {
+        case "runner_memory_low": return RunnerPageCopy.holdMemoryLow(l10n)
+        case "disk_below_floor": return RunnerPageCopy.holdDiskLow(l10n)
+        case "runner_updating": return RunnerPageCopy.holdUpdating(l10n)
+        case "runner_stopping": return RunnerPageCopy.holdStopping(l10n)
+        case "checkout_busy": return RunnerPageCopy.holdCheckoutBusy(l10n)
+        case "limit_held": return RunnerPageCopy.holdLimitHeld(l10n)
+        case "runner_at_capacity": return RunnerPageCopy.holdAtCapacity(l10n)
+        default: return nil
+        }
+    }
+
+    /// Read-only Landing Jobs pool usage on a runner, hidden when offline or `running + queued == 0`.
+    public struct LandingJobs: Equatable, Sendable {
+        public let running: Int
+        public let queued: Int
+        public let maxConcurrent: Int
+
+        public init(running: Int, queued: Int, maxConcurrent: Int) {
+            self.running = running
+            self.queued = queued
+            self.maxConcurrent = maxConcurrent
+        }
+
+        public var fraction: Double {
+            maxConcurrent > 0 ? min(1, Swift.max(0, Double(running) / Double(maxConcurrent))) : 0
+        }
+        public var queuedFraction: Double {
+            guard maxConcurrent > 0, queued > 0, running < maxConcurrent else { return 0 }
+            let remaining = Swift.max(0, 1 - fraction)
+            return min(remaining, Swift.max(0, Double(queued) / Double(maxConcurrent)))
+        }
+        public var full: Bool { running >= maxConcurrent }
+        public var text: String { text(OrbitL10n(.en)) }
+        public func text(_ l10n: OrbitL10n) -> String {
+            let base = RunnerPageCopy.runnerRunningOf(active: running, max: maxConcurrent, l10n: l10n)
+            guard queued > 0 else { return base }
+            return base + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerQueuedCount(queued: queued, l10n: l10n)
+        }
+    }
+
+    public static func landingJobs(_ runner: Runner, now: Date) -> LandingJobs? {
+        guard !isOffline(runner, now: now), let jobs = runner.integrationJobs else { return nil }
+        let running = Swift.max(0, jobs.running)
+        let queued = Swift.max(0, jobs.queued)
+        guard running + queued > 0 else { return nil }
+        return LandingJobs(running: running, queued: queued, maxConcurrent: Swift.max(0, jobs.maxConcurrent))
     }
 
     /// Valid bounds for a runner's Max Concurrent limit in the native editor.
@@ -117,11 +200,15 @@ public enum RunnerPageFormat {
         count == 1 ? l10n.t(OrbitL10n.Projects.machineSessionAtOnce) : RunnerPageCopy.maxConcurrentUnit(l10n)
     }
 
-    /// Caption beneath the Max Concurrent hero numeral: unit alone while offline, or with live running count while online.
-    public static func maxConcurrentCaption(count: Int, active: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// Caption beneath the Max Concurrent hero numeral: unit alone while offline, or with live running and queued counts while online.
+    public static func maxConcurrentCaption(count: Int, active: Int?, queued: Int? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let unit = maxConcurrentUnit(count: count, l10n: l10n)
         guard let active else { return unit }
-        return unit + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerRunningNow(active: active, l10n: l10n)
+        var caption = unit + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerRunningNow(active: active, l10n: l10n)
+        if let queued, queued > 0 {
+            caption += RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerQueuedCount(queued: queued, l10n: l10n)
+        }
+        return caption
     }
 
     /// Amber card under the Max Concurrent hero stepper when the limit is below the active sessions; none otherwise.

@@ -99,13 +99,16 @@ struct SessionFolderRowView: View {
             if case .needsYou(let count) = status {
                 NeedsYouCountCapsule(count: count)
             }
-            Image(systemName: "chevron.right")
-                .font(.orbitMicroLabel.weight(.semibold))
-                .foregroundStyle(OrbitTokens.Palette.text4)
-                .frame(width: 16)
-                .opacity(folderRowHovered ? 0 : 1)
-                .opacity(sessionCount > 0 ? 0 : 1)
-                .accessibilityHidden(true)
+            // A folder with a triangle has no chevron: its slot takes no room until the ⋯ shows, so the needs-you
+            // count ends where a session row's time does.
+            if sessionCount == 0 || folderRowHovered {
+                Image(systemName: "chevron.right")
+                    .font(.orbitMicroLabel.weight(.semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text4)
+                    .frame(width: 16)
+                    .opacity(folderRowHovered ? 0 : 1)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.leading, OrbitTokens.ListRow.folderIndent)
         .padding(.horizontal, OrbitTokens.Space.listRowH)
@@ -366,11 +369,11 @@ private struct MacFolderRowHighlight: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.folderRowHovered, lit)
+            .environment(\.folderRowHovered, hovering || menuOpen)
             .environment(\.folderRowSurface, surface)
             .overlay(alignment: .leading) {
                 if let onToggle {
-                    toggle(onToggle).padding(.leading, OrbitTextScale.points(4))
+                    toggle(onToggle)
                 }
             }
             .overlay(alignment: .trailing) {
@@ -419,7 +422,8 @@ private struct MacFolderRowHighlight: ViewModifier {
             .environment(\.orbitListRowHorizontalInset, 0)
     }
 
-    /// The web's `.session-folder-toggle`: a 32pt target, with hover lighting a 20pt box around the 9pt triangle.
+    /// The web's `.session-folder-toggle`: a 32pt target from the row's edge, its triangle centred where a
+    /// session row's icon is, with hover lighting a 20pt box around the 9pt triangle.
     private func toggle(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "arrowtriangle.right.fill")

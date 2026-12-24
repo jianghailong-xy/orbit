@@ -110,6 +110,25 @@ public enum RunnerPageCopy {
     }
     public static func edit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEdit) }
     public static var RUNNER_EDIT: String { edit(en) }
+    public static func landingJobs(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerLandingJobs) }
+    public static var RUNNER_LANDING_JOBS: String { landingJobs(en) }
+    public static func runnerQueuedCount(queued: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerQueuedCount, ["queued": .text("\(queued)")])
+    }
+    public static func holdMemoryLow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerHoldMemoryLow) }
+    public static var RUNNER_HOLD_MEMORY_LOW: String { holdMemoryLow(en) }
+    public static func holdDiskLow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerHoldDiskLow) }
+    public static var RUNNER_HOLD_DISK_LOW: String { holdDiskLow(en) }
+    public static func holdUpdating(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerHoldUpdating) }
+    public static var RUNNER_HOLD_UPDATING: String { holdUpdating(en) }
+    public static func holdStopping(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerHoldStopping) }
+    public static var RUNNER_HOLD_STOPPING: String { holdStopping(en) }
+    public static func holdCheckoutBusy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerHoldCheckoutBusy) }
+    public static var RUNNER_HOLD_CHECKOUT_BUSY: String { holdCheckoutBusy(en) }
+    public static func holdLimitHeld(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerHoldLimitHeld) }
+    public static var RUNNER_HOLD_LIMIT_HELD: String { holdLimitHeld(en) }
+    public static func holdAtCapacity(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerHoldAtCapacity) }
+    public static var RUNNER_HOLD_AT_CAPACITY: String { holdAtCapacity(en) }
     public static func disk(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDisk) }
     public static var RUNNER_DISK: String { disk(en) }
     public static func keepFree(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerKeepFree) }

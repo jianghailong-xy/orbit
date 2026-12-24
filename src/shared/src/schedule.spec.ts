@@ -20,6 +20,7 @@ import {
   scheduleMayWords,
   scheduleNoticeWords,
   schedulePageChatOpening,
+  schedulePastDays,
   scheduleReasonWords,
   scheduleReportedText,
   scheduleRowCircle,
@@ -35,6 +36,7 @@ import {
   scheduleCostsWords,
   scheduleRunStripText,
   scheduleTimeline,
+  scheduleTodayStart,
   scheduleWhenText,
   scheduleWhenWords,
 } from './schedule';
@@ -103,6 +105,45 @@ function run(s: ScheduleListRow, state: ScheduleRunState, plannedAt: string, ove
 
 const names = (groups: ReturnType<typeof scheduleTimeline>) =>
   groups.map((g) => [g.title, g.subtitle, g.items.map((i) => (i.kind === 'DRAFT' ? i.card.title : i.schedule.title))]);
+
+describe('schedulePastDays', () => {
+  it('lists every ended run of each earlier day, oldest day first and in time order within it', () => {
+    const a = schedule({ title: 'A' });
+    const b = schedule({ title: 'B', state: 'ENDED' });
+    const days = schedulePastDays({
+      schedules: [a, b],
+      runs: [
+        run(a, 'CHANGED', sh('2025-11-14T09:00')), // today: the timeline's
+        run(b, 'NO_CHANGE', sh('2025-11-13T18:00')),
+        run(a, 'FAILED', sh('2025-11-13T09:00')),
+        run(a, 'NO_CHANGE', sh('2025-11-13T10:00')),
+        run(a, 'RUNNING', sh('2025-11-13T11:00')),
+        run(a, 'SKIPPED', sh('2025-11-13T12:00')),
+        run(a, 'NO_CHANGE', sh('2025-11-11T00:30')),
+        run(a, 'NO_CHANGE', sh('2025-11-07T09:00')),
+        run(schedule(), 'NO_CHANGE', sh('2025-11-13T09:00')), // of a schedule the page was not given
+      ],
+      now: NOW,
+      timezone: TZ,
+    });
+    expect(days.map((d) => [d.key, d.title, d.subtitle])).toEqual([
+      ['PAST', 'Fri, Nov 7', null],
+      ['PAST', 'Tuesday', 'Nov 11'],
+      ['PAST', 'Yesterday', 'Thu, Nov 13'],
+    ]);
+    expect(days[2]!.items.map((i) => i.kind === 'RUN' && [i.schedule.title, i.run.state])).toEqual([
+      ['A', 'FAILED'], ['A', 'NO_CHANGE'], ['B', 'NO_CHANGE'],
+    ]);
+  });
+
+  it('today starts at the zone’s own midnight, also on the days its clock changes', () => {
+    const start = (now: string, zone: string) => scheduleTodayStart(new Date(now), zone).toISOString();
+    expect(start('2025-11-14T04:19:33.000Z', TZ)).toBe('2025-11-13T16:00:00.000Z');
+    expect(start('2025-11-13T16:00:00.000Z', TZ)).toBe('2025-11-13T16:00:00.000Z');
+    expect(start('2026-03-08T16:00:00.000Z', 'America/New_York')).toBe('2026-03-08T05:00:00.000Z');
+    expect(start('2025-11-02T17:00:00.000Z', 'America/New_York')).toBe('2025-11-02T04:00:00.000Z');
+  });
+});
 
 describe('scheduleTimeline', () => {
   it('lays out board 1/2 ①: Today, Tomorrow, Monday, Paused — no group of errors (owner 2026-11-19)', () => {

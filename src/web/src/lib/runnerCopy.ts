@@ -91,6 +91,17 @@ export function runnerMaxBelowRunning(active: number, max: number, t?: Translate
   return pickT(t)('settings.runnerMaxBelowRunning', { active: String(active), max: String(max) });
 }
 export const RUNNER_EDIT = enT('settings.runnerEdit');
+export const RUNNER_LANDING_JOBS = enT('settings.runnerLandingJobs');
+export function runnerQueuedCount(queued: number, t?: TranslateFn): string {
+  return pickT(t)('settings.runnerQueuedCount', { queued: String(queued) });
+}
+export const RUNNER_HOLD_MEMORY_LOW = enT('settings.runnerHoldMemoryLow');
+export const RUNNER_HOLD_DISK_LOW = enT('settings.runnerHoldDiskLow');
+export const RUNNER_HOLD_UPDATING = enT('settings.runnerHoldUpdating');
+export const RUNNER_HOLD_STOPPING = enT('settings.runnerHoldStopping');
+export const RUNNER_HOLD_CHECKOUT_BUSY = enT('settings.runnerHoldCheckoutBusy');
+export const RUNNER_HOLD_LIMIT_HELD = enT('settings.runnerHoldLimitHeld');
+export const RUNNER_HOLD_AT_CAPACITY = enT('settings.runnerHoldAtCapacity');
 export const RUNNER_DISK = enT('settings.runnerDisk');
 export const RUNNER_KEEP_FREE = enT('settings.runnerKeepFree');
 export const RUNNER_KEEP_FREE_OFF = enT('settings.runnerKeepFreeOff');

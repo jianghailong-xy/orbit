@@ -35,6 +35,11 @@ public enum ScheduleCopy {
     public enum Page {
         public static let title = OrbitL10n.Projects.schedulePageTitle
         public static let allWorkspaces = OrbitL10n.Projects.schedulePageAllWorkspaces
+        public static let earlierDays = OrbitL10n.Projects.schedulePageEarlierDays
+        public static let loadingEarlier = OrbitL10n.Projects.schedulePageLoadingEarlier
+        public static let noEarlier = OrbitL10n.Projects.schedulePageNoEarlier
+        public static let earlierFailed = OrbitL10n.Projects.schedulePageEarlierFailed
+        public static let backToToday = OrbitL10n.Projects.schedulePageBackToToday
     }
     public static let groups: [String: String] = [
         "TODAY": OrbitL10n.Projects.scheduleGroupsToday,
@@ -449,6 +454,11 @@ public enum ScheduleCopy {
         "nav.scheduled": ScheduleCopy.Nav.scheduled,
         "page.title": ScheduleCopy.Page.title,
         "page.allWorkspaces": ScheduleCopy.Page.allWorkspaces,
+        "page.earlierDays": ScheduleCopy.Page.earlierDays,
+        "page.loadingEarlier": ScheduleCopy.Page.loadingEarlier,
+        "page.noEarlier": ScheduleCopy.Page.noEarlier,
+        "page.earlierFailed": ScheduleCopy.Page.earlierFailed,
+        "page.backToToday": ScheduleCopy.Page.backToToday,
         "groups.TODAY": ScheduleCopy.groups["TODAY"]!,
         "groups.TOMORROW": ScheduleCopy.groups["TOMORROW"]!,
         "groups.LATER": ScheduleCopy.groups["LATER"]!,

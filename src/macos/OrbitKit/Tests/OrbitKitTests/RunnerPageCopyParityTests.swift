@@ -48,6 +48,15 @@ final class RunnerPageCopyParityTests: XCTestCase {
         "runnerRunningNow",
         "runnerMaxBelowRunning",
         "runnerEdit",
+        "runnerLandingJobs",
+        "runnerQueuedCount",
+        "runnerHoldMemoryLow",
+        "runnerHoldDiskLow",
+        "runnerHoldUpdating",
+        "runnerHoldStopping",
+        "runnerHoldCheckoutBusy",
+        "runnerHoldLimitHeld",
+        "runnerHoldAtCapacity",
         "runnerDisk",
         "runnerKeepFree",
         "runnerKeepFreeOff",
@@ -359,5 +368,10 @@ final class RunnerPageCopyParityTests: XCTestCase {
         )
         XCTAssertTrue(RunnerPageCopy.deviceNameTakenDetail(zh).contains("orbit register --name <new-name>"))
         XCTAssertNotEqual(RunnerPageCopy.deviceNameTakenDetail(en), RunnerPageCopy.deviceNameTakenDetail(zh))
+
+        XCTAssertEqual(RunnerPageCopy.runnerQueuedCount(queued: 4, l10n: en), "4 queued")
+        XCTAssertEqual(RunnerPageCopy.runnerQueuedCount(queued: 4, l10n: zh), zh.t(OrbitL10n.Settings.runnerQueuedCount, ["queued": .text("4")]))
+        XCTAssertNotEqual(RunnerPageCopy.holdMemoryLow(en), RunnerPageCopy.holdMemoryLow(zh))
+        XCTAssertNotEqual(RunnerPageCopy.landingJobs(en), RunnerPageCopy.landingJobs(zh))
     }
 }

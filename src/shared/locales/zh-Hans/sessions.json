@@ -621,6 +621,7 @@
   "projectTimedOut": "已超时",
   "projectNoWord": "运行器无响应",
   "projectNoWordFor": "运行器无响应 · {minutes} 分钟",
+  "projectBlockedByConflict": "因合并冲突受阻",
   "projectNoProgressFor": "{minutes} 分钟无进展",
   "projectMergeCheck": "合并检查",
   "projectMergeTo": "合并到 {branch}",

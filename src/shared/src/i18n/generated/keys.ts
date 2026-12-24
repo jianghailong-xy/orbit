@@ -2389,6 +2389,15 @@ export interface MessageParams {
   "settings.runnerRunningNow": { active: string };
   "settings.runnerMaxBelowRunning": { active: string; max: string };
   "settings.runnerEdit": undefined;
+  "settings.runnerLandingJobs": undefined;
+  "settings.runnerQueuedCount": { queued: string };
+  "settings.runnerHoldMemoryLow": undefined;
+  "settings.runnerHoldDiskLow": undefined;
+  "settings.runnerHoldUpdating": undefined;
+  "settings.runnerHoldStopping": undefined;
+  "settings.runnerHoldCheckoutBusy": undefined;
+  "settings.runnerHoldLimitHeld": undefined;
+  "settings.runnerHoldAtCapacity": undefined;
   "settings.runnerDisk": undefined;
   "settings.runnerKeepFree": undefined;
   "settings.runnerKeepFreeOff": undefined;
@@ -3549,6 +3558,7 @@ export interface MessageParams {
   "sessions.projectTimedOut": undefined;
   "sessions.projectNoWord": undefined;
   "sessions.projectNoWordFor": { minutes: string };
+  "sessions.projectBlockedByConflict": undefined;
   "sessions.projectNoProgressFor": { minutes: string };
   "sessions.projectMergeCheck": undefined;
   "sessions.projectMergeTo": { branch: string };
@@ -6443,6 +6453,11 @@ export interface MessageParams {
   "projects.scheduleNavScheduled": undefined;
   "projects.schedulePageTitle": undefined;
   "projects.schedulePageAllWorkspaces": undefined;
+  "projects.schedulePageEarlierDays": undefined;
+  "projects.schedulePageLoadingEarlier": undefined;
+  "projects.schedulePageNoEarlier": undefined;
+  "projects.schedulePageEarlierFailed": undefined;
+  "projects.schedulePageBackToToday": undefined;
   "projects.scheduleGroupsToday": undefined;
   "projects.scheduleGroupsTomorrow": undefined;
   "projects.scheduleGroupsLater": undefined;
@@ -8920,6 +8935,9 @@ export interface MessageParams {
   "projects.projectQueuedJobs": undefined;
   "projects.projectLastLandingCheck": undefined;
   "projects.projectCurrentLandings": undefined;
+  "projects.projectBlockedStaging": undefined;
+  "projects.projectStopStaging": undefined;
+  "projects.projectStagingNotStopped": { error: string };
   "projects.projectReplaceTitleOpen": undefined;
   "projects.projectReplaceTitleFinished": undefined;
   "projects.projectReplaceBodyOpen": undefined;

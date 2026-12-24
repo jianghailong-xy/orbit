@@ -431,13 +431,17 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let page = try detail()
         let capacity = try slice(page, from: "private func capacitySection(", to: "private func enginesSection(")
         for piece in ["MaxConcurrentSheet(",
-                      "RunnerPageCopy.runnerRunningOf(active: $0.active, max: $0.max, l10n: l10n)",
+                      "capacityValueLabel(active: slots.active, max: slots.max, queued: slots.queued)",
                       "Button(RunnerPageCopy.edit(l10n)) {",
                       "Picker(RunnerPageCopy.keepFree(l10n), selection: $keepFree)",
                       "RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb, l10n: l10n)", ".pickerStyle(.menu)",
                       "Text(RunnerPageCopy.capacityFooter(l10n))",
                       "let slots = RunnerPageFormat.slots(runner, now: now)",
-                      "RunnerGauge(fraction: slots.fraction, tint: slots.full ? RunnerInk.full : Color.accentColor, height: 7)"] {
+                      "let landingJobs = RunnerPageFormat.landingJobs(runner, now: now)",
+                      "RunnerGauge(fraction: slots.fraction,",
+                      "queuedFraction: slots.queuedFraction,",
+                      "if let holdNote = slots.holdNote(l10n) {",
+                      "Text(RunnerPageCopy.landingJobs(l10n))"] {
             XCTAssertTrue(capacity.contains(piece), "Capacity lost \(piece)")
         }
         XCTAssertTrue(page.contains(".sheet(isPresented: $editingMax) { maxConcurrentSheet }"),
@@ -449,6 +453,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let sheet = String(text[sheetStart.lowerBound...])
         for piece in [".font(.orbitHeroFigure)",
                       "RunnerPageFormat.maxConcurrentCaption(count: draft, active: activeRunning, l10n: l10n)",
+                      "RunnerPageCopy.runnerQueuedCount(queued: queued, l10n: l10n)",
                       "RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning, l10n: l10n)",
                       ".presentationDetents([fitted, .large], selection: $detent)",
                       ".onDisappear(perform: flushSave)"] {

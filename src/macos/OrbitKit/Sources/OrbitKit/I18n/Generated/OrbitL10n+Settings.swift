@@ -1954,6 +1954,15 @@ extension OrbitL10n {
         public static let runnerRunningNow = "settings.runnerRunningNow"
         public static let runnerMaxBelowRunning = "settings.runnerMaxBelowRunning"
         public static let runnerEdit = "settings.runnerEdit"
+        public static let runnerLandingJobs = "settings.runnerLandingJobs"
+        public static let runnerQueuedCount = "settings.runnerQueuedCount"
+        public static let runnerHoldMemoryLow = "settings.runnerHoldMemoryLow"
+        public static let runnerHoldDiskLow = "settings.runnerHoldDiskLow"
+        public static let runnerHoldUpdating = "settings.runnerHoldUpdating"
+        public static let runnerHoldStopping = "settings.runnerHoldStopping"
+        public static let runnerHoldCheckoutBusy = "settings.runnerHoldCheckoutBusy"
+        public static let runnerHoldLimitHeld = "settings.runnerHoldLimitHeld"
+        public static let runnerHoldAtCapacity = "settings.runnerHoldAtCapacity"
         public static let runnerDisk = "settings.runnerDisk"
         public static let runnerKeepFree = "settings.runnerKeepFree"
         public static let runnerKeepFreeOff = "settings.runnerKeepFreeOff"
@@ -2304,7 +2313,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2300)
+        var m = [String: [Node]](minimumCapacity: 2309)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -2328,6 +2337,7 @@ extension OrbitL10n {
         fillSettingsEn20(&m)
         fillSettingsEn21(&m)
         fillSettingsEn22(&m)
+        fillSettingsEn23(&m)
         return m
     }()
 
@@ -4342,6 +4352,15 @@ extension OrbitL10n {
         m["settings.runnerRunningNow"] = [.arg("active"), .text(" running")]
         m["settings.runnerMaxBelowRunning"] = [.text("The "), .arg("active"), .text(" running now carry on; new ones wait until fewer than "), .arg("max"), .text(" are running.")]
         m["settings.runnerEdit"] = [.text("Edit")]
+        m["settings.runnerLandingJobs"] = [.text("Landing Jobs")]
+        m["settings.runnerQueuedCount"] = [.arg("queued"), .text(" queued")]
+        m["settings.runnerHoldMemoryLow"] = [.text("Waiting for memory — low free RAM on this runner.")]
+        m["settings.runnerHoldDiskLow"] = [.text("Waiting for disk space — below Keep Free.")]
+        m["settings.runnerHoldUpdating"] = [.text("Waiting — runner is draining for an update.")]
+        m["settings.runnerHoldStopping"] = [.text("Waiting — runner is stopping.")]
+        m["settings.runnerHoldCheckoutBusy"] = [.text("Waiting — a checkout operation is in progress.")]
+        m["settings.runnerHoldLimitHeld"] = [.text("Waiting — run or batch concurrency limit reached.")]
+        m["settings.runnerHoldAtCapacity"] = [.text("Waiting for a free slot.")]
         m["settings.runnerDisk"] = [.text("Disk")]
         m["settings.runnerKeepFree"] = [.text("Keep Free")]
         m["settings.runnerKeepFreeOff"] = [.text("Off")]
@@ -4380,6 +4399,9 @@ extension OrbitL10n {
         m["settings.runnerDshReady"] = [.text("Ready · each session uses the DeepSeek key it was started with")]
         m["settings.runnerDshFooter"] = [.text("Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key.")]
         m["settings.runnerDshManagedFooter"] = [.text("Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key.")]
+    }
+
+    private static func fillSettingsEn20(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineRenew"] = [.text("Renew")]
         m["settings.runnerEngineLoginExpires"] = [.text("Login expires in "), .arg("count"), .text(" "), .arg("unit")]
         m["settings.runnerEngineAccountSignedOutNote"] = [.text("Sessions can’t use this account until you sign in again.")]
@@ -4389,9 +4411,6 @@ extension OrbitL10n {
         m["settings.runnerEngineAccountsSignedIn"] = [.arg("count"), .text(" accounts signed in")]
         m["settings.runnerEngineCouldntCheckAccounts"] = [.text("couldn’t check "), .arg("count"), .text(" accounts")]
         m["settings.runnerEngineQuotaTried"] = [.text("Tried "), .arg("when")]
-    }
-
-    private static func fillSettingsEn20(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineAccountsUnchecked"] = [.arg("count"), .text(" couldn’t be checked")]
         m["settings.runnerEngineCouldntCheckNote"] = [.text("The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start.")]
         m["settings.runnerEngineKeychainUnreadableNote"] = [.text("The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.")]
@@ -4483,6 +4502,9 @@ extension OrbitL10n {
         m["settings.runnerLoginKimi"] = [.text("Kimi")]
         m["settings.runnerNamesTwo"] = [.arg("first"), .text(" and "), .arg("second")]
         m["settings.runnerNamesMore"] = [.arg("first"), .text(" and "), .arg("others"), .text(" more")]
+    }
+
+    private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
         m["settings.runnerNamesComma"] = [.text(", ")]
         m["settings.runnerUnitMinute"] = [.text("minute")]
         m["settings.runnerUnitMinutes"] = [.text("minutes")]
@@ -4492,9 +4514,6 @@ extension OrbitL10n {
         m["settings.runnerUnitDays"] = [.text("days")]
         m["settings.attentionNeverCheckedIn"] = [.text("Never checked in")]
         m["settings.attentionOfflineOneSessionWaits"] = [.text("Its 1 session waits until it checks in again.")]
-    }
-
-    private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
         m["settings.attentionOfflineWake"] = [.text("Start the runner on that machine — it reconnects within 30 seconds.")]
         m["settings.attentionOfflineFor"] = [.text("Offline for "), .arg("count"), .text(" "), .arg("unit")]
         m["settings.attentionOfflineSessionsWait"] = [.text("Its "), .arg("count"), .text(" sessions wait until it checks in again.")]
@@ -4586,6 +4605,9 @@ extension OrbitL10n {
         m["settings.runnerUpdateTookSeconds"] = [.arg("seconds"), .text(" s")]
         m["settings.runnerUpdateTookMinutesSeconds"] = [.arg("minutes"), .text(" min "), .arg("seconds"), .text(" s")]
         m["settings.runnerUpdateTookMinutes"] = [.arg("minutes"), .text(" min")]
+    }
+
+    private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateUpdatedTook"] = [.text("Took "), .arg("took"), .text(".")]
         m["settings.runnerUpdateResumedOne"] = [.text("1 interrupted turn resumed.")]
         m["settings.runnerUpdateResumedMany"] = [.arg("turns"), .text(" interrupted turns resumed.")]
@@ -4595,9 +4617,6 @@ extension OrbitL10n {
         m["settings.runnerUpdateNowBodyMany"] = [.text("It stops these turns, installs "), .arg("version"), .text(" and restarts — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it.")]
         m["settings.runnerUpdateNowJobsNote"] = [.text("Background jobs in those sessions keep running; services they started are stopped. Waiting work starts once it is back.")]
         m["settings.runnerUpdateNowConfirmOne"] = [.text("Interrupt 1 Turn and Update")]
-    }
-
-    private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateNowConfirmMany"] = [.text("Interrupt "), .arg("turns"), .text(" Turns and Update")]
         m["settings.runnerUpdateNowFailed"] = [.text("Couldn’t update the runner")]
         m["settings.runnerUpdateNowToast"] = [.text("Restarting into "), .arg("version"), .text("…")]
@@ -4689,6 +4708,9 @@ extension OrbitL10n {
         m["settings.guestAcknowledge"] = [.text("I understand the agent won’t ask before acting on their messages")]
         m["settings.guestPrivateDetail"] = [.text("No public link. People you invite below can still open and reply.")]
         m["settings.guestCouldNotRemove"] = [.text("Couldn't remove them")]
+    }
+
+    private static func fillSettingsEn23(_ m: inout [String: [Node]]) {
         m["settings.guestInvitedBefore"] = [.text("People you’ve invited before")]
         m["settings.guestMessagesToday"] = [.plural("count", ["one": [.arg("count"), .text(" message today")], "other": [.arg("count"), .text(" messages today")]])]
         m["settings.guestConsequenceRuns"] = [.text("They can send messages to this session. The agent runs them on "), .arg("runner"), .text(" as "), .arg("mode"), .text(", using your accounts")]
@@ -4701,7 +4723,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2300)
+        var m = [String: [Node]](minimumCapacity: 2309)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -4725,6 +4747,7 @@ extension OrbitL10n {
         fillSettingsZhHans20(&m)
         fillSettingsZhHans21(&m)
         fillSettingsZhHans22(&m)
+        fillSettingsZhHans23(&m)
         return m
     }()
 
@@ -6739,6 +6762,15 @@ extension OrbitL10n {
         m["settings.runnerRunningNow"] = [.arg("active"), .text(" 个运行中")]
         m["settings.runnerMaxBelowRunning"] = [.text("当前运行中的 "), .arg("active"), .text(" 个会话会继续；新会话需等待运行数少于 "), .arg("max"), .text(" 时才会启动。")]
         m["settings.runnerEdit"] = [.text("编辑")]
+        m["settings.runnerLandingJobs"] = [.text("合入作业")]
+        m["settings.runnerQueuedCount"] = [.arg("queued"), .text(" 个排队中")]
+        m["settings.runnerHoldMemoryLow"] = [.text("等待内存 — 此运行器可用内存不足。")]
+        m["settings.runnerHoldDiskLow"] = [.text("等待磁盘空间 — 低于保留可用空间。")]
+        m["settings.runnerHoldUpdating"] = [.text("等待中 — 运行器正在排空以进行更新。")]
+        m["settings.runnerHoldStopping"] = [.text("等待中 — 运行器正在停止。")]
+        m["settings.runnerHoldCheckoutBusy"] = [.text("等待中 — 正在执行检出操作。")]
+        m["settings.runnerHoldLimitHeld"] = [.text("等待中 — 已达到运行或批次并发上限。")]
+        m["settings.runnerHoldAtCapacity"] = [.text("等待空闲槽位。")]
         m["settings.runnerDisk"] = [.text("磁盘")]
         m["settings.runnerKeepFree"] = [.text("保留可用空间")]
         m["settings.runnerKeepFreeOff"] = [.text("关闭")]
@@ -6777,6 +6809,9 @@ extension OrbitL10n {
         m["settings.runnerDshReady"] = [.text("就绪 · 每个会话使用启动时所选的 DeepSeek 密钥")]
         m["settings.runnerDshFooter"] = [.text("Orbit 每 30 分钟自动更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")]
         m["settings.runnerDshManagedFooter"] = [.text("Orbit 会随每次版本发布更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")]
+    }
+
+    private static func fillSettingsZhHans20(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineRenew"] = [.text("续期")]
         m["settings.runnerEngineLoginExpires"] = [.text("登录将在 "), .arg("count"), .text(" "), .arg("unit"), .text(" 后过期")]
         m["settings.runnerEngineAccountSignedOutNote"] = [.text("重新登录前，会话无法使用此账号。")]
@@ -6786,9 +6821,6 @@ extension OrbitL10n {
         m["settings.runnerEngineAccountsSignedIn"] = [.text("已登录 "), .arg("count"), .text(" 个账号")]
         m["settings.runnerEngineCouldntCheckAccounts"] = [.text("无法检查 "), .arg("count"), .text(" 个账号")]
         m["settings.runnerEngineQuotaTried"] = [.text("上次尝试 "), .arg("when")]
-    }
-
-    private static func fillSettingsZhHans20(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineAccountsUnchecked"] = [.arg("count"), .text(" 个无法检查")]
         m["settings.runnerEngineCouldntCheckNote"] = [.text("运行器此次未响应登录状态检查。它会每 5 分钟重试一次，会话仍可正常启动。")]
         m["settings.runnerEngineKeychainUnreadableNote"] = [.text("运行器无法打开此 Mac 的登录钥匙串（Claude Code 将登录凭据存放在此处）。请在 Mac 屏幕登录以解锁钥匙串。运行器会每 5 分钟重新检查一次。")]
@@ -6880,6 +6912,9 @@ extension OrbitL10n {
         m["settings.runnerLoginKimi"] = [.text("Kimi")]
         m["settings.runnerNamesTwo"] = [.arg("first"), .text(" 和 "), .arg("second")]
         m["settings.runnerNamesMore"] = [.arg("first"), .text(" 等其余 "), .arg("others"), .text(" 个")]
+    }
+
+    private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
         m["settings.runnerNamesComma"] = [.text("、")]
         m["settings.runnerUnitMinute"] = [.text("分钟")]
         m["settings.runnerUnitMinutes"] = [.text("分钟")]
@@ -6889,9 +6924,6 @@ extension OrbitL10n {
         m["settings.runnerUnitDays"] = [.text("天")]
         m["settings.attentionNeverCheckedIn"] = [.text("从未上线")]
         m["settings.attentionOfflineOneSessionWaits"] = [.text("其 1 个会话将等待它重新上线。")]
-    }
-
-    private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
         m["settings.attentionOfflineWake"] = [.text("在该机器上启动运行器 — 它会在 30 秒内重新连接。")]
         m["settings.attentionOfflineFor"] = [.text("已离线 "), .arg("count"), .text(" "), .arg("unit")]
         m["settings.attentionOfflineSessionsWait"] = [.text("其 "), .arg("count"), .text(" 个会话将等待它重新上线。")]
@@ -6983,6 +7015,9 @@ extension OrbitL10n {
         m["settings.runnerUpdateTookSeconds"] = [.arg("seconds"), .text(" 秒")]
         m["settings.runnerUpdateTookMinutesSeconds"] = [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")]
         m["settings.runnerUpdateTookMinutes"] = [.arg("minutes"), .text(" 分钟")]
+    }
+
+    private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateUpdatedTook"] = [.text("耗时 "), .arg("took"), .text("。")]
         m["settings.runnerUpdateResumedOne"] = [.text("已恢复 1 个被中断的轮次。")]
         m["settings.runnerUpdateResumedMany"] = [.text("已恢复 "), .arg("turns"), .text(" 个被中断的轮次。")]
@@ -6992,9 +7027,6 @@ extension OrbitL10n {
         m["settings.runnerUpdateNowBodyMany"] = [.text("这将中断这些轮次、安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。随后每个轮次都会从中断处继续，并附带更新中断说明。")]
         m["settings.runnerUpdateNowJobsNote"] = [.text("这些会话中的后台任务会继续运行；它们启动的服务会被停止。等待中的任务将在恢复后启动。")]
         m["settings.runnerUpdateNowConfirmOne"] = [.text("中断 1 个轮次并更新")]
-    }
-
-    private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateNowConfirmMany"] = [.text("中断 "), .arg("turns"), .text(" 个轮次并更新")]
         m["settings.runnerUpdateNowFailed"] = [.text("无法更新运行器")]
         m["settings.runnerUpdateNowToast"] = [.text("正在重启至 "), .arg("version"), .text("…")]
@@ -7086,6 +7118,9 @@ extension OrbitL10n {
         m["settings.guestAcknowledge"] = [.text("我理解代理在执行他们的消息前不会先询问")]
         m["settings.guestPrivateDetail"] = [.text("无公开链接。你下方邀请的人仍可打开并回复。")]
         m["settings.guestCouldNotRemove"] = [.text("无法移除")]
+    }
+
+    private static func fillSettingsZhHans23(_ m: inout [String: [Node]]) {
         m["settings.guestInvitedBefore"] = [.text("你之前邀请过的人")]
         m["settings.guestMessagesToday"] = [.plural("count", ["one": [.text("今日 "), .arg("count"), .text(" 条消息")], "other": [.text("今日 "), .arg("count"), .text(" 条消息")]])]
         m["settings.guestConsequenceRuns"] = [.text("他们可以向此会话发送消息。代理会使用你的账号在 "), .arg("runner"), .text(" 上以“"), .arg("mode"), .text("”模式运行")]

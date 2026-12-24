@@ -93,6 +93,18 @@ internal object RunnerCopy {
     fun locationViaProxy(place: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerLocationViaProxy, mapOf("place" to place))
     fun versionTag(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerVersionTag, mapOf("version" to version))
     fun runningOf(active: Int, max: Int, l10n: OrbitL10n = en) = l10n.t(Settings.runnerRunningOf, mapOf("active" to active, "max" to max))
+    val LANDING_JOBS: String get() = en.t(Settings.runnerLandingJobs)
+    fun queuedCount(queued: Int, l10n: OrbitL10n = en) = l10n.t(Settings.runnerQueuedCount, mapOf("queued" to queued))
+    val HOLD_MEMORY_LOW: String get() = en.t(Settings.runnerHoldMemoryLow)
+    val HOLD_DISK_LOW: String get() = en.t(Settings.runnerHoldDiskLow)
+    val HOLD_UPDATING: String get() = en.t(Settings.runnerHoldUpdating)
+    val HOLD_STOPPING: String get() = en.t(Settings.runnerHoldStopping)
+    val HOLD_CHECKOUT_BUSY: String get() = en.t(Settings.runnerHoldCheckoutBusy)
+    val HOLD_LIMIT_HELD: String get() = en.t(Settings.runnerHoldLimitHeld)
+    val HOLD_AT_CAPACITY: String get() = en.t(Settings.runnerHoldAtCapacity)
+    fun dialogStatus(active: Int, queued: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerRunningNow, mapOf("active" to active)) +
+            if (queued > 0) "${l10n.t(Settings.runnerLineSeparator)}${queuedCount(queued, l10n)}" else ""
     val ADD: String get() = en.t(Settings.runnerAdd)
     val ADD_FOOTER: String get() = en.t(Settings.runnerAddFooter)
     val NEEDS_ATTENTION: String get() = en.t(Settings.runnerNeedsAttention)
@@ -1427,11 +1439,39 @@ internal object RunnerPage {
     fun presence(runner: JsonObject, nowMs: Long) = if (isOffline(runner, nowMs)) "offline" else "online"
 
     /** A list row's `4/12`: none for an offline machine or one with no limit reported. */
-    fun slots(runner: JsonObject, nowMs: Long): Pair<Int, Int>? {
+    data class Capacity(val active: Int, val max: Int, val queued: Int, val hasActiveWork: Boolean, val holdNote: String?, val runFraction: Float,
+        val queuedFraction: Float, val landingJobs: LandingJobs?)
+    data class LandingJobs(val running: Int, val queued: Int, val max: Int, val full: Boolean)
+
+    fun capacity(runner: JsonObject, nowMs: Long, l10n: OrbitL10n = en): Capacity? {
         if (isOffline(runner, nowMs)) return null
         val max = runner.int("maxConcurrent")?.takeIf { it > 0 } ?: return null
-        return (runner.int("activeSessions") ?: 0) to max
+        val active = (runner.int("activeSessions") ?: 0).coerceAtLeast(0)
+        val queued = (runner.int("queuedSessions") ?: 0).coerceAtLeast(0)
+        val runFraction = (active.toFloat() / max).coerceIn(0f, 1f)
+        val queuedFraction = (queued.toFloat() / max).coerceIn(0f, 1f - runFraction)
+        val note = if (queued > 0 && active < max) when (runner.str("queuedHoldReason")) {
+            "runner_memory_low" -> l10n.t(Settings.runnerHoldMemoryLow)
+            "disk_below_floor" -> l10n.t(Settings.runnerHoldDiskLow)
+            "runner_updating" -> l10n.t(Settings.runnerHoldUpdating)
+            "runner_stopping" -> l10n.t(Settings.runnerHoldStopping)
+            "checkout_busy" -> l10n.t(Settings.runnerHoldCheckoutBusy)
+            "limit_held" -> l10n.t(Settings.runnerHoldLimitHeld)
+            "runner_at_capacity" -> l10n.t(Settings.runnerHoldAtCapacity)
+            else -> null
+        } else null
+        val jobs = runner.obj("integrationJobs")
+        val landing = jobs?.let { j ->
+            val running = (j.int("running") ?: 0).coerceAtLeast(0)
+            val waiting = (j.int("queued") ?: 0).coerceAtLeast(0)
+            val jobMax = (j.int("maxConcurrent") ?: 0).coerceAtLeast(0)
+            if (running + waiting > 0) LandingJobs(running, waiting, jobMax, jobMax > 0 && running >= jobMax) else null
+        }
+        val hasActiveWork = runner.bool("hasActiveWork") ?: (active > 0 || queued > 0 || (landing?.running ?: 0) > 0 || (landing?.queued ?: 0) > 0)
+        return Capacity(active, max, queued, hasActiveWork, note, runFraction, queuedFraction, landing)
     }
+
+    fun slots(runner: JsonObject, nowMs: Long): Pair<Int, Int>? = capacity(runner, nowMs)?.let { it.active to it.max }
 
     /** The list line's colour: red only for a machine nothing can run on (no coding CLI signed in), amber for everything else — a
      * signed-out engine beside one that still runs is not red here (docs/mocks/machines-list-quiet-attention). The machine's own page

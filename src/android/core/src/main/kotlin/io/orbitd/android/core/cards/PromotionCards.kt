@@ -218,10 +218,11 @@ open class PromotionWords(val l10n: OrbitL10n) {
     /** `3 of 6 met on this branch — merging does not close the project`; null before the criteria were read. */
     fun criteriaLine(met: Int, total: Int): String? = if (total > 0) t(Projects.promoteCriteriaMet, "met" to met, "total" to total) else null
 
-    /** `exactly the tested tree 58f3a47 · as a merge commit` — what M-S3 promises. */
+    /** `exactly the tested tree 5e5bfca · as a merge commit` — what M-S3 promises, left without a tree when the server names none. */
     fun landsLine(view: JsonObject): String {
         val how = t(if (view.text("landsAs") == "FAST_FORWARD") Projects.mergeLandsFastForward else Projects.promoteAsMergeCommit)
-        return "${t(Projects.promoteTestedTree, "sha" to view.text("sourceSha").orEmpty().take(7))} · $how"
+        val tree = view.text("landsTreeSha") ?: return how
+        return "${t(Projects.promoteTestedTree, "sha" to tree.take(7))} · $how"
     }
 
     /** The status row: where the merge's own job stands, and nothing a running job has not said. */

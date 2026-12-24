@@ -49,11 +49,12 @@ class SessionProjectCopyParityTest {
 
     @Test fun theEnglishStays() {
         assertEquals(listOf("No coordinator", "Open Session", "Complete", "Sessions", "Open Project", "Pin", "Unpin", "Move…", "Project", "Coordinator",
-            "Review and start", "The coordinator hasn’t asked yet", "Opens the start card: the criteria, the plan and how it runs.", "timed out", "no word from runner"),
+            "Review and start", "The coordinator hasn’t asked yet", "Opens the start card: the criteria, the plan and how it runs.", "timed out", "no word from runner",
+            "blocked by merge conflict"),
             listOf(SessionProjectCopy.noCoordinator, SessionProjectCopy.openSession, SessionProjectCopy.complete, SessionProjectCopy.sessions,
                 SessionProjectCopy.openProject, SessionProjectCopy.pin, SessionProjectCopy.unpin, SessionProjectCopy.move, SessionProjectCopy.pageSubtitleLoading,
                 SessionProjectCopy.coordinatorSection, SessionProjectCopy.startReview, SessionProjectCopy.startNotAsked, SessionProjectCopy.startHint,
-                SessionProjectCopy.landingTimedOut, SessionProjectCopy.landingNoWordFromRunner))
+                SessionProjectCopy.landingTimedOut, SessionProjectCopy.landingNoWordFromRunner, SessionProjectCopy.landingBlockedByConflict))
         assertEquals("23/24", SessionProjectCopy.progress(23, 24))
         assertEquals("Decision for you · Build", SessionProjectCopy.waitingSession("Decision for you", "Build"))
         assertEquals("Launch · open its sessions", SessionProjectCopy.markHint("Launch"))
@@ -114,6 +115,21 @@ class SessionProjectCopyParityTest {
         assertEquals("Merge to main · timed out · no report for 23m", timedOut.text)
         assertEquals(SessionLine.Tone.WARNING, timedOut.tone)
         assertEquals("Merge to main · no word from runner · 4m", line("SILENT", "2026-10-05T11:20:00Z").text)
+    }
+
+    /** A queued job held by a merge conflict is blocked, in amber; any other wait is queued. */
+    @Test fun aJobHeldByAMergeConflictIsBlocked() {
+        fun line(code: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = SessionProjectCopy.landingLine(buildJsonObject {
+            put("activeJobCount", 1)
+            putJsonObject("inFlight") {
+                put("state", "QUEUED"); put("kind", "LAND_TASK"); put("startedAt", "2026-10-05T11:20:00Z")
+                putJsonObject("blockingReason") { put("code", code); put("summary", "Waiting") }
+            }
+        }, Instant.parse("2026-10-05T11:24:00Z"), l10n = l10n)!!
+        assertEquals("Landing · blocked by merge conflict · 4m", line("WAITING_MAIN_SYNC").text)
+        assertEquals(SessionLine.Tone.WARNING, line("WAITING_MAIN_SYNC").tone)
+        assertTrue(line("WAITING_MAIN_SYNC", zh).text.contains(SessionProjectCopy.landingBlockedByConflict(zh)))
+        assertEquals("Landing · queued · 4m", line("WAITING_RUNNER").text)
     }
 
     /** Each kind of coordinator item says the web's key. */

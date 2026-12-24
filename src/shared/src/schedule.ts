@@ -117,6 +117,12 @@ export const SCHEDULE_COPY = {
   page: {
     title: 'projects.schedulePageTitle',
     allWorkspaces: 'projects.schedulePageAllWorkspaces',
+    /** The days above Today, opened by scrolling up past it or by this button (schedulePastDays). */
+    earlierDays: 'projects.schedulePageEarlierDays',
+    loadingEarlier: 'projects.schedulePageLoadingEarlier',
+    noEarlier: 'projects.schedulePageNoEarlier',
+    earlierFailed: 'projects.schedulePageEarlierFailed',
+    backToToday: 'projects.schedulePageBackToToday',
   },
   groups: {
     TODAY: 'projects.scheduleGroupsToday',
@@ -1168,6 +1174,15 @@ export interface ScheduleRunsResponse {
   runs: ScheduleRunView[];
 }
 
+/** `GET /api/schedules/runs?workspaceId=&limit=&before=`: ended runs of every schedule, newest first. */
+export interface SchedulePastRunsResponse {
+  /** The schedules the runs are of, ended ones among them. */
+  schedules: ScheduleView[];
+  runs: ScheduleTimelineRun[];
+  /** The next page's `before`; null at the end. */
+  nextBefore: string | null;
+}
+
 /** `POST /api/schedules/:id/run` and `POST /api/schedule-runs/:id/stop`. */
 export interface ScheduleRunAnswer {
   run: ScheduleRunView;
@@ -2143,7 +2158,7 @@ export function scheduleLastRunLine(
 // The timeline
 // ---------------------------------------------------------------------------------------------------------------
 
-export type ScheduleTimelineGroupKey = 'TODAY' | 'TOMORROW' | 'DAY' | 'LATER' | 'PAUSED';
+export type ScheduleTimelineGroupKey = 'PAST' | 'TODAY' | 'TOMORROW' | 'DAY' | 'LATER' | 'PAUSED';
 
 export type ScheduleTimelineItem =
   | { kind: 'SCHEDULE'; schedule: ScheduleListRow; at: string | null }
@@ -2288,6 +2303,49 @@ export function scheduleTimeline(input: {
     });
   }
   return groups;
+}
+
+/** Midnight at the start of the viewer's today, which the first read of the earlier days asks for runs before. */
+export function scheduleTodayStart(now: Date, timezone: string): Date {
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const today = localParts(now, timezone);
+  const minute = Math.floor(now.getTime() / 60_000);
+  const start = minute - minutes(today.time);
+  // On a day the clock changed, that is an hour off: move by what the zone's own clock reads there.
+  const there = localParts(new Date(start * 60_000), timezone);
+  return new Date((start + (today.dayNumber - there.dayNumber) * 1440 - minutes(there.time)) * 60_000);
+}
+
+/**
+ * The days above Today, oldest first: every ended run planned on each, in time order. Unlike Today's list a schedule
+ * shows all its runs of a day, since a past day is a record. "Yesterday" and the rest of the last week go by name with
+ * their date beside it; an older day by its date.
+ */
+export function schedulePastDays(input: {
+  schedules: ScheduleListRow[];
+  runs: ScheduleRunView[];
+  now: Date;
+  timezone: string;
+}, t: TranslateFn = englishT): ScheduleTimelineGroup[] {
+  const { now, timezone } = input;
+  const today = localParts(now, timezone).dayNumber;
+  const byId = new Map(input.schedules.map((s) => [s.id, s]));
+  const days = new Map<number, Array<ScheduleTimelineItem & { at: string }>>();
+  for (const run of input.runs) {
+    const schedule = byId.get(run.scheduleId);
+    const day = localParts(new Date(run.plannedAt), timezone).dayNumber;
+    if (!schedule || day >= today || IN_PROGRESS.includes(run.state) || NO_ROW.includes(run.state)) continue;
+    days.set(day, [...(days.get(day) ?? []), { kind: 'RUN', schedule, run, at: run.plannedAt }]);
+  }
+  return [...days.keys()].sort((a, b) => a - b).map((day) => {
+    const items = days.get(day)!.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const at = new Date(items[0]!.at);
+    const back = today - day;
+    const dated = scheduleDayWithWeekdayText(at, timezone, t);
+    if (back === 1) return { key: 'PAST', title: t(C.dates.yesterday), subtitle: dated, items };
+    if (back < 7) return { key: 'PAST', title: t(C.weekdays[localParts(at, timezone).weekday]), subtitle: scheduleDateText(at, timezone, t), items };
+    return { key: 'PAST', title: dated, subtitle: null, items };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

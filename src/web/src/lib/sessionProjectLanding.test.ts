@@ -80,6 +80,15 @@ describe('sessionProjectLandingLine', () => {
     }), NOW)?.text).toBe('Landing · fetching · 4m · P5');
   });
 
+  it('says a queued job held by a merge conflict is blocked, in amber, and any other wait is queued', () => {
+    const held = (code: 'WAITING_MAIN_SYNC' | 'WAITING_RUNNER') => sessionProjectLandingLine(integration({
+      inFlight: { taskTitle: 'P5', kind: 'STAGE_TASK', phase: null, state: 'QUEUED', startedAt: ago(13), heartbeatAt: null,
+        blockingReason: { code, summary: 'Waiting' } },
+    }), NOW);
+    expect(held('WAITING_MAIN_SYNC')).toEqual({ text: 'Staging · blocked by merge conflict · 13m · P5', tone: 'warning' });
+    expect(held('WAITING_RUNNER')).toEqual({ text: 'Staging · queued · 13m · P5', tone: 'queued' });
+  });
+
   it('falls back to the count on older servers', () => {
     expect(sessionProjectLandingLine({ line: 'MAIN', ref: 'main', activeJobCount: 1 }, NOW))
       .toEqual({ text: 'Landing · 1 job', tone: 'queued' });

@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import type { ProjectIntegrationView } from '@orbit/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ProjectIntegrationJob, ProjectIntegrationView } from '@orbit/shared';
 import { Link } from 'react-router-dom';
 import { LandTaskStatus } from './LandTaskStatus';
 import { projectTaskPath } from '../lib/projectTaskRoute';
@@ -8,7 +8,8 @@ import {
   runLineInSentence,
   startMainBranch,
 } from '../lib/projectStart';
-import { projectOpenItemsQuery } from '../lib/queries';
+import { projectIntegrationQuery, projectOpenItemsQuery } from '../lib/queries';
+import { stopTaskLanding } from '../lib/projectMerge';
 import {
   activeCandidateStageSummary,
   isAgentFirstLandingPolicy,
@@ -40,6 +41,45 @@ const TIP_STATE = {
   FAILING: { text: 'projects.projectTipFailing', color: 'var(--error)' },
   UNKNOWN: { text: 'projects.projectTipNotChecked', color: 'var(--text-3)' },
 } as const satisfies Record<ProjectIntegrationView['mergeCheckOnTip'], { text: string; color: string }>;
+
+/**
+ * A staging job that waits for the project branch to absorb main. `landTasks` lists LAND_TASK only, so
+ * this row is the one place that says why the job is queued, and where the owner stops it: a held job
+ * is never claimed, and on a finished project nobody may be coming to resolve the conflict.
+ */
+function HeldStaging({ projectId, job }: { projectId: string; job: ProjectIntegrationJob }) {
+  const { t } = useLocale();
+  const qc = useQueryClient();
+  const stop = useMutation({
+    mutationFn: (taskId: string) => stopTaskLanding(projectId, taskId),
+    onSettled: () => Promise.all([
+      qc.invalidateQueries({ queryKey: projectIntegrationQuery(projectId).queryKey }),
+      qc.invalidateQueries({ queryKey: ['project', projectId] }),
+      qc.invalidateQueries({ queryKey: ['projects'] }),
+    ]).then(() => undefined),
+  });
+  const { taskId } = job;
+  if (!taskId) return null;
+  return (
+    <div className="project-land-task">
+      <Link className="project-land-task-title" to={projectTaskPath(projectId, taskId)}>
+        {job.taskTitle ?? t('projects.projectFactTask')}
+      </Link>
+      <div className="land-task-status" data-blocking-reason={job.blockingReason?.code}>
+        {job.blockingReason?.summary}
+      </div>
+      <button type="button" className="project-land-task-stop" disabled={stop.isPending}
+        onClick={() => stop.mutate(taskId)}>
+        {t('projects.projectStopStaging')}
+      </button>
+      {stop.isError ? (
+        <div role="alert" className="project-land-task-error">
+          {t('projects.projectStagingNotStopped', { error: (stop.error as Error).message })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /** The branch mark from the mock, drawn rather than typed: `⎇` renders as a box in several of the
  *  fonts this app falls back to, and a box in front of a branch name reads as a broken glyph.
@@ -143,6 +183,8 @@ export function ProjectIntegrationLine({
   const candidateStage = view.activeCandidate
     ? activeCandidateStageSummary(view.activeCandidate, Date.now(), view.inFlight?.pullRequest?.number, t)
     : null;
+  const heldStaging = (view.inFlightJobs ?? []).filter((job) => job.kind === 'STAGE_TASK'
+    && job.state === 'QUEUED' && job.blockingReason?.code === 'WAITING_MAIN_SYNC');
 
   return (
     <div className="project-integration">
@@ -221,6 +263,11 @@ export function ProjectIntegrationLine({
               <LandTaskStatus integration={task.integration} main={main} />
             </div>
           ))}
+        </div>
+      ) : null}
+      {heldStaging.length > 0 ? (
+        <div className="project-land-tasks" aria-label={t('projects.projectBlockedStaging')}>
+          {heldStaging.map((job) => <HeldStaging key={job.jobId} projectId={projectId} job={job} />)}
         </div>
       ) : null}
     </div>

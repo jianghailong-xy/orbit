@@ -95,6 +95,12 @@ export function abandonJob(projectId: string, jobId: string): Promise<unknown> {
     { method: 'POST' });
 }
 
+/** The owner's stop of a task's landing or staging job (J-T8): a queued one ends at once. */
+export function stopTaskLanding(projectId: string, taskId: string): Promise<unknown> {
+  return api(`/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/integration/stop`,
+    { method: 'POST' });
+}
+
 /** The owner's re-check of a candidate's failed-or-timed-out check (J-T9, §4.7 H1). */
 export function recheckPromotion(projectId: string, promotionId: string): Promise<unknown> {
   return api(`/projects/${encodeURIComponent(projectId)}/promotions/${encodeURIComponent(promotionId)}/integration/retry`,

@@ -177,6 +177,9 @@ struct SelectableText: UIViewRepresentable {
         // draw rounded, bordered inline code and file chips without breaking native selection.
         let storage = NSTextStorage()
         let layout = ChipLayoutManager()
+        // SwiftUI's `Text` leaves the font's leading out of its line; with it, a table cell's words ride 1 pt above
+        // the plain `Text` cells of their row.
+        if segments.allSatisfy({ $0.role == .tableCell }) { layout.usesFontLeading = false }
         let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = wraps
         container.lineFragmentPadding = 0
@@ -431,6 +434,15 @@ struct SelectableText: UIViewRepresentable {
                             tint: UIColor.tintColor,
                             link: link
                         ))
+                    }
+                } else if seg.role == .tableCell, DriveLogic.linkedEntryID(link.absoluteString) != nil {
+                    // In a table a drive link carries the paperclip an upload beside it does.
+                    isIconLink = true
+                    attrs[.link] = link
+                    attrs[.foregroundColor] = UIColor.tintColor
+                    attrs[.underlineStyle] = 0
+                    if link != previousLink {
+                        result.append(paperclip(font: font, para: para, tint: UIColor.tintColor, link: link))
                     }
                 } else {
                     attrs[.link] = link
@@ -2262,6 +2274,15 @@ struct SelectableText: NSViewRepresentable {
                         dark: dark
                     )
                     result.append(icon)
+                    activeRefURL = url
+                }
+                result.append(NSAttributedString(string: piece, attributes: attrs))
+            } else if seg.role == .tableCell, let url = liveLink, DriveLogic.linkedEntryID(url.absoluteString) != nil {
+                // In a table a drive link carries the paperclip an upload beside it does.
+                activeCodeChipIndex = nil
+                if activeRefURL != url {
+                    result.append(paperclipAttachment(font: runFont, para: para, tint: .orbitBrand, link: url,
+                                                      quoteBarX: nil, dark: dark))
                     activeRefURL = url
                 }
                 result.append(NSAttributedString(string: piece, attributes: attrs))

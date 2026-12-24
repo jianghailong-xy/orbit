@@ -621,6 +621,7 @@
   "projectTimedOut": "timed out",
   "projectNoWord": "no word from runner",
   "projectNoWordFor": "no word from runner · {minutes}m",
+  "projectBlockedByConflict": "blocked by merge conflict",
   "projectNoProgressFor": "no progress for {minutes}m",
   "projectMergeCheck": "Merge check",
   "projectMergeTo": "Merge to {branch}",
