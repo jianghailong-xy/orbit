@@ -246,12 +246,6 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		}
 	}
 
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	sessionID := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID"))
-
 	var toolName string
 	toolArgs := map[string]interface{}{}
 	asJSON := false
@@ -320,10 +314,6 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 
 	case "deploy":
 		toolName = "service_deploy"
-		id, flagArgs, err := extractServiceIDArg(action, rest)
-		if err != nil {
-			return err
-		}
 		fs := flag.NewFlagSet("service deploy", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
 		fromSandbox := fs.String("from-sandbox", "", "")
@@ -331,7 +321,8 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		command := fs.String("command", "", "")
 		healthPath := fs.String("health-path", "", "")
 		jsonOut := fs.Bool("json", false, "")
-		if err := fs.Parse(flagArgs); err != nil {
+		id, err := parseServiceFlagsWithID(action, fs, rest)
+		if err != nil {
 			return err
 		}
 		asJSON = *jsonOut
@@ -360,14 +351,11 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 
 	case "get", "restart", "stop", "start", "delete":
 		toolName = "service_" + action
-		id, flagArgs, err := extractServiceIDArg(action, rest)
-		if err != nil {
-			return err
-		}
 		fs := flag.NewFlagSet("service "+action, flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
 		jsonOut := fs.Bool("json", false, "")
-		if err := fs.Parse(flagArgs); err != nil {
+		id, err := parseServiceFlagsWithID(action, fs, rest)
+		if err != nil {
 			return err
 		}
 		asJSON = *jsonOut
@@ -375,10 +363,6 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 
 	case "logs":
 		toolName = "service_logs"
-		id, flagArgs, err := extractServiceIDArg(action, rest)
-		if err != nil {
-			return err
-		}
 		fs := flag.NewFlagSet("service logs", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
 		tail := fs.Int("tail", 0, "")
@@ -386,7 +370,8 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		tailBytes := fs.Int("tail-bytes", 0, "")
 		limit := fs.Int("limit", 0, "")
 		jsonOut := fs.Bool("json", false, "")
-		if err := fs.Parse(flagArgs); err != nil {
+		id, err := parseServiceFlagsWithID(action, fs, rest)
+		if err != nil {
 			return err
 		}
 		asJSON = *jsonOut
@@ -410,17 +395,14 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 
 	case "secret-request":
 		toolName = "service_secret_request"
-		id, flagArgs, err := extractServiceIDArg(action, rest)
-		if err != nil {
-			return err
-		}
 		fs := flag.NewFlagSet("service secret-request", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
 		why := fs.String("why", "", "")
 		var names repeatableStrings
 		fs.Var(&names, "name", "")
 		jsonOut := fs.Bool("json", false, "")
-		if err := fs.Parse(flagArgs); err != nil {
+		id, err := parseServiceFlagsWithID(action, fs, rest)
+		if err != nil {
 			return err
 		}
 		asJSON = *jsonOut
@@ -438,6 +420,12 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		toolArgs["names"] = arr
 		toolArgs["why"] = strings.TrimSpace(*why)
 	}
+
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	sessionID := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID"))
 
 	data, declined, err := runServiceTool(t, sessionID, toolName, toolArgs)
 	if err != nil {
@@ -476,9 +464,23 @@ func cliServiceSource(sandboxID, imageRef string) (map[string]interface{}, error
 	return map[string]interface{}{"image": img}, nil
 }
 
-func extractServiceIDArg(action string, args []string) (string, []string, error) {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return "", nil, fmt.Errorf("orbit service %s requires a service <id> argument", action)
+// parseServiceFlagsWithID parses flags whether <id> appears before or after them, so undefined flags always
+// reach the flag parser before positional validation runs.
+func parseServiceFlagsWithID(action string, fs *flag.FlagSet, args []string) (string, error) {
+	var id string
+	flagArgs := args
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		id = strings.TrimSpace(args[0])
+		flagArgs = args[1:]
 	}
-	return strings.TrimSpace(args[0]), args[1:], nil
+	if err := fs.Parse(flagArgs); err != nil {
+		return "", err
+	}
+	if id == "" && fs.NArg() > 0 {
+		id = strings.TrimSpace(fs.Arg(0))
+	}
+	if id == "" {
+		return "", fmt.Errorf("orbit service %s requires a service <id> argument", action)
+	}
+	return id, nil
 }
