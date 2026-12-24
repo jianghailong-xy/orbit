@@ -63,6 +63,9 @@ test('§15.1 a refusal that names Orbit reaches the group as a neutral reason, a
   for (const reason of [
     'Antigravity needs Orbit runner 0.1.209 or newer — updates itself when idle',
     'env name "X" is reserved: ORBIT_ variables are set by orbit',
+    "this workspace's managed runner is FAILED and will not come back by itself; it has to be repaired from its machine page before work can run there",
+    'task 1a could not be started: session 2b (RUNNING) holds its execution claim. Let that run reach a terminal status of its own, then start the task again',
+    "this session's run may not be resumed: its task was replaced",
   ]) {
     assert.equal(groupReason(reason), FEISHU_GROUP_NEUTRAL_REASON);
     assert.equal(FEISHU_GROUP_WORK_REPLIES.notStarted(reason), "Nothing was started: the bot's owner needs to look into it.");
