@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -764,8 +765,19 @@ func TestIngressWebSocketPassThroughAndStreamingAndUnexposeTeardown(t *testing.T
 
 func TestIngressLastIngressAtSplitOwnerVsPublicInStatus(t *testing.T) {
 	s, addr, edgePub, edgePriv := testIngressSetup(t)
+	var nowMu sync.Mutex
 	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
-	s.ingress.now = func() time.Time { return now }
+	s.ingress.now = func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return now
+	}
+	advanceNow := func(d time.Duration) time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		now = now.Add(d)
+		return now
+	}
 
 	backendPort, _ := startLocalHTTPServer(t, "127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ok")
@@ -811,8 +823,7 @@ func TestIngressLastIngressAtSplitOwnerVsPublicInStatus(t *testing.T) {
 	}
 
 	// 2. Omitted auth field defaults safely to Public, never Owner.
-	now = now.Add(5 * time.Second)
-	tPublic2 := now
+	tPublic2 := advanceNow(5 * time.Second)
 	doRequest(fmt.Sprintf("PORT %d\n", backendPort))
 	st2 := ctlStatus(t, addr)
 	if st2.LastIngressAt == nil || st2.LastIngressAt.Public != tPublic2.Format(time.RFC3339Nano) || st2.LastIngressAt.Owner != "" {
@@ -820,8 +831,7 @@ func TestIngressLastIngressAtSplitOwnerVsPublicInStatus(t *testing.T) {
 	}
 
 	// 3. Owner-authenticated traffic updates Owner without overwriting Public.
-	now = now.Add(5 * time.Second)
-	tOwner1 := now
+	tOwner1 := advanceNow(5 * time.Second)
 	doRequest(fmt.Sprintf("PORT %d owner\n", backendPort))
 	st3 := ctlStatus(t, addr)
 	if st3.LastIngressAt == nil || st3.LastIngressAt.Owner != tOwner1.Format(time.RFC3339Nano) || st3.LastIngressAt.Public != tPublic2.Format(time.RFC3339Nano) {
@@ -829,8 +839,7 @@ func TestIngressLastIngressAtSplitOwnerVsPublicInStatus(t *testing.T) {
 	}
 
 	// 4. auth=owner form also updates Owner.
-	now = now.Add(5 * time.Second)
-	tOwner2 := now
+	tOwner2 := advanceNow(5 * time.Second)
 	doRequest(fmt.Sprintf("PORT %d auth=owner\n", backendPort))
 	st4 := ctlStatus(t, addr)
 	if st4.LastIngressAt == nil || st4.LastIngressAt.Owner != tOwner2.Format(time.RFC3339Nano) || st4.LastIngressAt.Public != tPublic2.Format(time.RFC3339Nano) {
@@ -864,8 +873,7 @@ func TestIngressLastIngressAtSplitOwnerVsPublicInStatus(t *testing.T) {
 		t.Fatalf("stream tunnel: reply=%q err=%v", replyStream, err)
 	}
 	defer cStream.Close()
-	now = now.Add(2 * time.Second)
-	tOwner3 := now
+	tOwner3 := advanceNow(2 * time.Second)
 	_, _ = io.WriteString(cStream, "ping\n")
 	if got, err := brStream.ReadString('\n'); err != nil || got != "ping\n" {
 		t.Fatalf("stream echo: %q %v", got, err)

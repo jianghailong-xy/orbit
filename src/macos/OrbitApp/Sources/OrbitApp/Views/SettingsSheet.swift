@@ -1816,8 +1816,8 @@ private struct SharedLinksSettingsPage: View {
         // A row's press and its ⋯ → Settings… open the link's own Share panel; what changed there is
         // read back when it closes.
         .sheet(item: $sharing, onDismiss: { Task { await model.sharedLinks?.load() } }) { link in
-            if let base = model.baseURL {
-                ShareSheet(kind: link.kind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
+            if let base = model.baseURL, let rootKind = link.kind.rootKind {
+                ShareSheet(kind: rootKind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
             }
         }
         .overlay(alignment: .bottom) {
@@ -1915,8 +1915,10 @@ private struct SharedLinksSettingsPage: View {
             SwiftUI.ShareLink(item: url) {
                 Label(SharePanelCopy.shareLink, systemImage: "square.and.arrow.up")
             }
-            Button { sharing = link } label: {
-                Label(SharedLinksList.settings, systemImage: "slider.horizontal.3")
+            if SharedLinksList.opens(link) {
+                Button { sharing = link } label: {
+                    Label(SharedLinksList.settings, systemImage: "slider.horizontal.3")
+                }
             }
         }
         if SharedLinksList.canTurnOff(link) {
