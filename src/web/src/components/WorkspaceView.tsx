@@ -9187,8 +9187,10 @@ export function WorkspaceView({
       ...listingOptions,
       view: listingView,
       folderId,
-      motion: (s) => statusGlyphMotion(s),
-      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+      // Read as `liveListing` reads the page's own rows, so a project says the same here and on the folder's page.
+      motion: (s) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
+      line: (s) => sessionLine(listedSelection?.id === s.id ? listedSelection : s,
+        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel),
     }).entries;
   // A row currently shown inside an inline-expanded folder on the workspace list.
   const inOpenFolder = (id: string): SessionListItem | undefined => {

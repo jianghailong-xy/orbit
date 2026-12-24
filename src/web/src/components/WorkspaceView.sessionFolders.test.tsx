@@ -774,6 +774,39 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     ).toBeTruthy());
   });
 
+  it('says what a project’s coordinator watches for in an expanded folder, as the folder’s page does', async () => {
+    const coordinator = row(981, 'Release train', {
+      folderId: RELEASE.id,
+      lastAssistantText: 'Coordinator’s last reply',
+      projectId: pid(980),
+      projectMembership: { projectId: pid(980), projectTitle: 'Release train', projectStatus: 'OPEN', role: 'COORDINATOR' },
+    });
+    rows = [LOOSE, coordinator, CURSOR];
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (!path.startsWith('/watches')) return (base as (...args: unknown[]) => unknown)(path, ...rest);
+      const now = new Date().toISOString();
+      const later = new Date(Date.now() + 3_600_000).toISOString();
+      return Promise.resolve([{
+        id: pid(982), observerType: 'SESSION', observerSessionId: coordinator.id, predicateVersion: 1,
+        predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_TERMINAL' }, mode: 'ONE_SHOT', action: 'RESUME_SESSION',
+        state: 'ACTIVE', generation: 0, expiresAt: later, nextEvaluateAt: later, lastEvaluatedAt: now, idempotencyKey: null,
+        createdAt: now, updatedAt: now, matches: [], expiryDeliveries: [],
+        targets: [{ targetKind: 'TASK', targetResourceId: pid(983), state: 'OBSERVED', targetEpoch: 0, lastEvaluatedAt: now }],
+      }]);
+    }) as unknown as typeof apiModule.api);
+    const line = () => [...mounted().querySelectorAll('.session-row')]
+      .find((el) => el.querySelector('.session-title')?.textContent === 'Release train')?.querySelector('.session-preview')?.textContent;
+
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(line()).toMatch(/^Watching/));
+    const inPlace = line();
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+    await until(() => expect(line()).toBe(inPlace));
+  });
+
   it('keeps project row order and needs-you indicator stable while switching to another session in an expanded folder', async () => {
     const DEPLOY_PROJECT_ID = pid(960);
     const VM_PROJECT_ID = pid(961);
