@@ -31,6 +31,9 @@ import {
 } from './managed-sandbox-pods';
 import {
   SERVICE_CONFIGURE_COMMAND,
+  SERVICE_COPY_CONTAINER,
+  SERVICE_IMPORT_COMMAND,
+  buildServiceCopyPod,
   SERVICE_RUN_CONTAINER,
   buildServiceExposePolicy,
   buildServiceRunPod,
@@ -809,6 +812,7 @@ export function decideExposePolicyAdmission(
 
 /** What the service Pod admission decision reads of a `ManagedService` row. */
 export interface ServiceAdmissionRow extends ServicePodRow {
+  sourceKind?: 'SANDBOX' | 'IMAGE';
   state: ManagedServiceState;
   queuedFrom?: ManagedServiceState | null;
   pvcName: string;
@@ -823,8 +827,9 @@ export interface ServiceAdmissionPolicy {
   enabled: boolean;
 }
 
-const SERVICE_POD_CREATED_IN: Readonly<Record<'unpack' | 'run', readonly ManagedServiceState[]>> = {
+const SERVICE_POD_CREATED_IN: Readonly<Record<'unpack' | 'copy' | 'run', readonly ManagedServiceState[]>> = {
   unpack: ['PROVISIONING', 'DEPLOYING'],
+  copy: ['PROVISIONING', 'DEPLOYING'],
   run: ['DEPLOYING', 'RUNNING'],
 };
 
@@ -910,12 +915,17 @@ export function decideServicePodAdmission(
   if (named.kind === 'unpack' && (!row.imageRef || !row.imageDigest)) {
     return deny('NO_DIGEST', `service ${row.id} has no resolved image digest`);
   }
+  if (named.kind === 'copy' && row.sourceKind !== 'SANDBOX') {
+    return deny('NOT_A_SANDBOX_SOURCE', 'the copier needs a sandbox source');
+  }
   const secretProblem = serviceSecretSpecProblem(pod);
   if (secretProblem) return deny('SERVICE_SECRET_IN_POD_SPEC', `the Pod violates service secret isolation: ${secretProblem}`);
 
   const expected = named.kind === 'unpack'
     ? buildServiceUnpackPod(row, policy.sandbox, policy.services.context.namespace)
-    : buildServiceRunPod(row, policy.sandbox, policy.services.context.namespace);
+    : named.kind === 'copy'
+      ? buildServiceCopyPod(row, policy.sandbox, policy.services.context.namespace)
+      : buildServiceRunPod(row, policy.sandbox, policy.services.context.namespace);
   const problem = sandboxShapeProblem(pod, expected);
   return problem ? deny('NOT_THE_SERVICE_SHAPE', `the Pod is not the service ${named.kind} Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
 }
@@ -927,6 +937,7 @@ export function noServicesDecision(): PodAdmissionDecision {
 
 /** What `decideServiceExecAdmission` reads of the target service row. */
 export interface ServiceExecRow {
+  sourceKind?: 'SANDBOX' | 'IMAGE';
   deploymentId: string;
   state: ManagedServiceState;
   podName: string | null;
@@ -939,10 +950,9 @@ export interface ServiceExecRow {
  * Strictly enforces §3.4 ("no agent exec path"):
  *   - refuses `pods/attach` and `pods/portforward` everywhere;
  *   - refuses any namespace outside `orbit-cloud-services`;
- *   - admits ONLY `CONNECT exec` into an active `svc-<id>-run` Pod of this deployment, container `service`,
- *     `tty: false`, `stdin: true`, `stdout: true`, `stderr: true`, and exact argv
- *     `['/.orbit/init', 'ctl', 'configure-service']` (no extra flags or args, no shell, no `ctl run`,
- *     no `ctl tar-in`/`tar-out`).
+ *   - admits `/.orbit/init ctl configure-service` on the active run Pod and
+ *     `/.orbit/init service-import` on the sandbox promotion copier;
+ *   - both commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY.
  */
 export function decideServiceExecAdmission(
   request: PodAdmissionRequest,
@@ -961,8 +971,8 @@ export function decideServiceExecAdmission(
   }
   if (!policy.enabled) return deny('SERVICES_OFF', 'hosted services are switched off on this deployment');
   const named = servicePodOfName(request.name);
-  if (named?.kind !== 'run') {
-    return deny('NOT_A_SERVICE_RUN_POD', `the service manager may exec only into a service's run Pod, not ${JSON.stringify(request.name ?? '')}`);
+  if (!named || named.kind === 'unpack') {
+    return deny('NOT_A_SERVICE_RUN_POD', `only run and promotion copier Pods accept service manager exec: ${JSON.stringify(request.name ?? '')} is refused`);
   }
   if (!row || row.deploymentId !== policy.deploymentId || row.podName !== request.name || (row.state !== 'DEPLOYING' && row.state !== 'RUNNING')) {
     return deny('SERVICE_EXEC_REFUSED', `service ${named.id} does not authorize exec in its current state`);
@@ -976,20 +986,25 @@ export function decideServiceExecAdmission(
     command?: unknown;
   } | undefined;
   const argv = options?.command;
-  const exactConfigure = Array.isArray(argv)
-    && argv.length === SERVICE_CONFIGURE_COMMAND.length
-    && SERVICE_CONFIGURE_COMMAND.every((part, i) => argv[i] === part);
+  const copier = named.kind === 'copy';
+  if (copier && (row.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
+    return deny('SERVICE_EXEC_REFUSED', 'the copier only accepts a sandbox promotion during deployment');
+  }
+  const command = copier ? SERVICE_IMPORT_COMMAND : SERVICE_CONFIGURE_COMMAND;
+  const exactCommand = Array.isArray(argv)
+    && argv.length === command.length
+    && command.every((part, i) => argv[i] === part);
   if (
-    options?.container !== SERVICE_RUN_CONTAINER
+    options?.container !== (copier ? SERVICE_COPY_CONTAINER : SERVICE_RUN_CONTAINER)
     || options.tty === true
     || options.stdin !== true
     || options.stdout !== true
     || options.stderr !== true
-    || !exactConfigure
+    || !exactCommand
   ) {
     return deny(
       'SERVICE_EXEC_REFUSED',
-      'exec into a hosted service Pod is limited to the manager configure-service call without a TTY',
+      'the service manager must use the admitted Pod command with stdin and without a TTY',
     );
   }
   return { allowed: true, reason: 'AUTHORIZED' };

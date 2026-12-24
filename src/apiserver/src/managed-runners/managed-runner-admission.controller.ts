@@ -348,6 +348,7 @@ export async function reviewServicePodAdmission(
         deploymentId: true,
         state: true,
         queuedFrom: true,
+        sourceKind: true,
         imageRef: true,
         imageDigest: true,
         pvcName: true,
@@ -366,7 +367,7 @@ export async function reviewServicePodAdmission(
   });
 }
 
-/** `pods/exec` admission for `orbit-service-manager`, limited to `/.orbit/init ctl configure-service`. */
+/** `pods/exec` admission for service configuration and sandbox promotion. */
 export async function reviewServiceExecAdmission(
   prisma: Pick<PrismaService, 'managedService'>,
   profile: ManagedRunnerProfile,
@@ -377,10 +378,10 @@ export async function reviewServiceExecAdmission(
   const named = request.userInfo?.username === profile.services?.context.username && request.namespace === profile.services?.context.namespace
     ? servicePodOfName(request.name)
     : null;
-  const row = named?.kind === 'run'
+  const row = named && named.kind !== 'unpack'
     ? await prisma.managedService.findUnique({
       where: { id: named.id },
-      select: { deploymentId: true, state: true, podName: true },
+      select: { deploymentId: true, state: true, podName: true, sourceKind: true },
     })
     : null;
   return decideServiceExecAdmission(request, row, {

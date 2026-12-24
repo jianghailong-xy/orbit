@@ -41,6 +41,7 @@ const (
 )
 
 type serviceConfig struct {
+	Release     string            `json:"release,omitempty"`
 	Command     []string          `json:"command"`
 	Cwd         string            `json:"cwd,omitempty"`
 	Port        int               `json:"port"`
@@ -105,6 +106,7 @@ type serviceManager struct {
 	opMu sync.Mutex // serializes configure/close transitions
 
 	mu                  sync.Mutex
+	release             string
 	configured          bool
 	closed              bool
 	state               string
@@ -261,6 +263,7 @@ func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, 
 		m.mu.Unlock()
 		return nil, errors.New("the sandbox is stopping")
 	}
+	alreadyConfigured := cfg.Release != "" && m.release == cfg.Release
 	oldPort := m.port
 	m.mu.Unlock()
 
@@ -278,6 +281,10 @@ func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, 
 				return nil, err
 			}
 		}
+	}
+
+	if alreadyConfigured {
+		return &configureServiceResult{Port: cfg.Port, HealthPath: cfg.HealthPath, State: "starting", Ingress: ingressRes}, nil
 	}
 
 	// Open the rotated ring log directory outside the chroot.
@@ -307,6 +314,7 @@ func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, 
 	loopEnd := make(chan struct{})
 
 	m.mu.Lock()
+	m.release = cfg.Release
 	m.configured = true
 	m.state = "starting"
 	m.pid = 0
@@ -880,6 +888,17 @@ func (s *supervisor) handleConfigureService(c *net.UnixConn, req ctlRequest) {
 	if err != nil {
 		send(c, control{Error: err.Error()})
 		return
+	}
+	if cfg.Release != "" {
+		// A retry of the same release polls the same process, including after an ambiguous exec result.
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if st := s.service.snapshot(); st != nil && st.Health == "healthy" {
+				res.State = "healthy"
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	send(c, control{ConfigureService: res})
 }

@@ -70,6 +70,16 @@ func ctlMain(args []string) int {
 		return ctlMountCommand(op, args, os.Stdin, os.Stdout, os.Stderr, systemMountCtl{})
 	case op == "mount-stats" && len(args) == 0:
 		return ctlMountStats(volRoot, os.Stdout, os.Stderr)
+	case op == "service-ready" && len(args) == 0:
+		var out bytes.Buffer
+		if ctlQuery(ctlSocket, ctlRequest{Op: "status"}, &out, io.Discard) != 0 {
+			return 1
+		}
+		var st status
+		if json.Unmarshal(out.Bytes(), &st) != nil || st.State != "confined" {
+			return 1
+		}
+		return 0
 	case (op == "status" || op == "df") && len(args) == 0:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)
 	case op == "kill" && len(args) == 1:

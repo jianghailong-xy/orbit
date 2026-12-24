@@ -359,7 +359,8 @@ func TestServiceChrootInMemorySecretsNonDumpableAnd7421Forwarder(t *testing.T) {
 		"SHARED_KEY": "from-secret",
 	}
 
-	code, res, errMsg := callConfigureService(t, addr, "", serviceConfig{
+	config := serviceConfig{
+		Release:    "release-1",
 		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
 		Cwd:        workDir,
 		Port:       port,
@@ -371,12 +372,22 @@ func TestServiceChrootInMemorySecretsNonDumpableAnd7421Forwarder(t *testing.T) {
 		},
 		Secrets: secrets,
 		EdgeKey: hex.EncodeToString(edgePub),
-	})
+	}
+	code, res, errMsg := callConfigureService(t, addr, "", config)
 	if code != 0 {
 		t.Fatalf("configure-service failed (%d): %s", code, errMsg)
 	}
 	if res.Ingress == nil || res.Ingress.Port != port || res.Ingress.ListenPort == 0 || res.Ingress.PubKey == "" {
 		t.Fatalf("expected ingress expose result, got %+v", res.Ingress)
+	}
+
+	if res.State != "healthy" {
+		t.Fatalf("configure-service answered before health: %+v", res)
+	}
+	pid := ctlStatus(t, addr).Service.Pid
+	code, res, errMsg = callConfigureService(t, addr, "", config)
+	if code != 0 || res.State != "healthy" || ctlStatus(t, addr).Service.Pid != pid {
+		t.Fatalf("retry of a release should keep its healthy process: %d %+v %s", code, res, errMsg)
 	}
 
 	// Verify supervisor process is marked non-dumpable.

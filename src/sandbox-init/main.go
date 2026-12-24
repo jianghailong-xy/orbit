@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
 // Every capability and prctl change the command helper makes is per thread, and the execve that follows must come
@@ -41,6 +42,12 @@ func main() {
 		os.Exit(installMain(args))
 	case "unpack":
 		os.Exit(unpackMain(args))
+	case "service-copy-wait":
+		for {
+			time.Sleep(time.Hour)
+		}
+	case "service-export", "service-import", "service-extract":
+		os.Exit(serviceCopyMain(os.Args[1]))
 	case "serve":
 		os.Exit(serveMain(args))
 	case "canary":

@@ -38,11 +38,14 @@ import { sandboxSizes, scaledCpuMillis, scaledMemoryMiB } from './sandbox-sizes'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export type ServicePodKind = 'unpack' | 'run';
+export type ServicePodKind = 'unpack' | 'copy' | 'run';
 
 export const SERVICE_APP_LABEL_VALUE = 'orbit-service';
 export const SERVICE_ID_LABEL = 'orbit.dev/service';
 export const SERVICE_POD_LABEL = 'orbit.dev/service-pod';
+export const SERVICE_COPY_CONTAINER = 'copier';
+export const SERVICE_IMPORT_COMMAND = [SANDBOX_INIT, 'service-import'] as const;
+export const SERVICE_EXPORT_COMMAND = [SANDBOX_INIT, 'service-export'] as const;
 export const SERVICE_RUN_CONTAINER = 'service';
 
 /**
@@ -63,13 +66,17 @@ export function serviceUnpackPodName(serviceId: string): string {
   return `svc-${serviceId}-unpack`;
 }
 
+export function serviceCopyPodName(serviceId: string): string {
+  return `svc-${serviceId}-copy`;
+}
+
 export function serviceRunPodName(serviceId: string): string {
   return `svc-${serviceId}-run`;
 }
 
 /** Which service Pod a name is, or null for any name no service Pod has. */
 export function servicePodOfName(name: string | undefined): { kind: ServicePodKind; id: string } | null {
-  const match = /^svc-([0-9a-f-]{36})-(unpack|run)$/.exec(name ?? '');
+  const match = /^svc-([0-9a-f-]{36})-(unpack|copy|run)$/.exec(name ?? '');
   if (!match || !UUID.test(match[1])) return null;
   return { kind: match[2] as ServicePodKind, id: match[1] };
 }
@@ -176,7 +183,7 @@ export function buildServiceUnpackPod(
       securityContext: { ...asRoot, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true },
       volumeMounts: [{ name: 'orbit-bin', mountPath: SANDBOX_UNPACK_BIN_MOUNT }],
     })],
-    containers: [container('unpack', sandboxImagePullRef(row.imageRef, row.imageDigest), SANDBOX_UNPACK_COMMAND, resources, {
+    containers: [container('unpack', sandboxImagePullRef(row.imageRef, row.imageDigest), [...SANDBOX_UNPACK_COMMAND, '--replace'], resources, {
       securityContext: { ...asRoot, allowPrivilegeEscalation: false },
       volumeMounts: [
         { name: 'data', mountPath: SANDBOX_UNPACK_VOLUME_MOUNT },
@@ -187,6 +194,22 @@ export function buildServiceUnpackPod(
       { name: 'data', persistentVolumeClaim: { claimName: servicePvcName(row.id) } },
       { name: 'orbit-bin', emptyDir: { sizeLimit: SANDBOX_UNPACK_BIN_SIZE_LIMIT } },
     ],
+  });
+}
+
+/** Destination only. The source namespace streams the archive through the manager. */
+export function buildServiceCopyPod(
+  row: ServicePodRow,
+  sandbox: ManagedRunnerSandboxProfile,
+  namespace: string = SERVICE_NAMESPACE,
+): Pod {
+  return pod(serviceCopyPodName(row.id), namespace, labels(row.deploymentId, 'copy', row.id), {
+    ...commonSpec(sandbox),
+    containers: [container(SERVICE_COPY_CONTAINER, sandbox.baseImage, [SANDBOX_INIT, 'service-copy-wait'], rowResources(row, sandbox), {
+      securityContext: { runAsUser: 0, runAsGroup: 0, privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true },
+      volumeMounts: [{ name: 'data', mountPath: SANDBOX_UNPACK_VOLUME_MOUNT }],
+    })],
+    volumes: [{ name: 'data', persistentVolumeClaim: { claimName: servicePvcName(row.id) } }],
   });
 }
 
@@ -203,6 +226,13 @@ export function buildServiceRunPod(
     ...commonSpec(sandbox),
     terminationGracePeriodSeconds: SANDBOX_TERMINATION_GRACE_SECONDS,
     containers: [container(SERVICE_RUN_CONTAINER, sandbox.baseImage, SANDBOX_SERVE_COMMAND, rowResources(row, sandbox), {
+      readinessProbe: {
+        exec: { command: [SANDBOX_INIT, 'ctl', 'service-ready'] },
+        periodSeconds: 2,
+        timeoutSeconds: 1,
+        successThreshold: 1,
+        failureThreshold: 3,
+      },
       env: [{ name: SANDBOX_PROBE_TARGETS_ENV, value: sandbox.sandboxProbeTargets.join(',') }],
       securityContext: {
         runAsUser: 0,
