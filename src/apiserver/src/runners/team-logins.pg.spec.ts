@@ -274,7 +274,7 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
     // Whoever may only look by now still takes their own away. A page shows the removal to them alone.
     const before = await rows(lab);
     const [own] = await accountsOf(casey, lab);
-    await db.accountMember.update({ where: { accountId_userId: { accountId: harbor, userId: casey.userId } }, data: { role: 'VIEWER' } });
+    ok(await api(adam, 'PATCH', `/api/account/members/${casey.userId}`, { role: 'VIEWER' }), 'Casey only views the team now');
     await refused(start(casey, lab), 403, /member/);
     ok(await api(casey, 'DELETE', `/api/runners/${lab}/accounts/claude/${own}`), 'their own');
     assert.deepEqual([(await view(casey, lab)).accountRemove?.status, (await view(adam, lab)).accountRemove?.status], ['pending', null]);
@@ -282,7 +282,7 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
     assert.equal((await signsOut(lab))?.account, own);
     assert.deepEqual([(await view(casey, lab)).accountRemove?.status, (await view(adam, lab)).accountRemove?.status], ['done', 'done'], 'gone, it is nobody’s to hide');
     assert.deepEqual(await rows(lab), before.filter(([, slot]) => slot !== own));
-    await db.accountMember.update({ where: { accountId_userId: { accountId: harbor, userId: casey.userId } }, data: { role: 'MEMBER' } });
+    ok(await api(adam, 'PATCH', `/api/account/members/${casey.userId}`, { role: 'MEMBER' }), 'and is a member again');
   });
 
   await t.test('(3) an admin sees that a login is there and whose, and nobody sees more', async () => {
