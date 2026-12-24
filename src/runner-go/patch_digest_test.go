@@ -140,6 +140,14 @@ func TestComputeCandidatePatchDigest(t *testing.T) {
 		})
 		cMode := makeCand("c4", func() {
 			writeRepoFile(t, dir, "a.txt", []byte("hello Orbit\n"), 0o755)
+			// Stage and flip the index exec bit explicitly: on Windows, core.fileMode is false
+			// and os.Chmod cannot record a POSIX 100755 mode in Git.
+			if _, err := git(dir, "add", "a.txt"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := git(dir, "update-index", "--chmod=+x", "a.txt"); err != nil {
+				t.Fatal(err)
+			}
 		})
 		cAddEmpty := makeCand("c5", func() {
 			writeRepoFile(t, dir, "a.txt", []byte("hello Orbit\n"), 0o644)

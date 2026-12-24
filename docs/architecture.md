@@ -55,6 +55,7 @@ engine is missing from this page.
 | Database | PostgreSQL 16 | `postgres`, `pgbackup` | Durable state, the task queue and event history; WAL archive and base backups |
 | Managed runners | `src/apiserver/src/managed-runners`, `deploy/managed-runner` | `docker-channel`, `managed-runner-firewall` | Orbit Cloud: one runner per account, made through a restricted Docker channel or on Kubernetes, behind a host firewall or NetworkPolicy |
 | Sandboxes | `src/sandbox-init`, `src/vm-init`, `src/emu-init`, `src/mac-netfilter` | — | Orbit Cloud: the supervisor of a sandbox Pod, and of a Windows or Android sandbox with the programs inside its guest. For macOS sandboxes, not offered yet: the guest agent and VM driver, and the filter that keeps a VM off private networks |
+| Preview edge | `src/preview-edge` | — | Orbit Cloud: the relay in the cluster that carries an HTTPS preview's requests to its sandbox's supervisor |
 | Drive mount | `src/drive-mount` | — | Orbit Cloud: the account's Drive as a FUSE file system, `~/Drive` on a managed runner |
 | Monitoring | `deploy/monitoring` | `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, `nginx-exporter`, `nats-exporter`, `postgres-exporter`, `pg-monitor-role` | Metrics, dashboards, logs and alerts for the deployment |
 
