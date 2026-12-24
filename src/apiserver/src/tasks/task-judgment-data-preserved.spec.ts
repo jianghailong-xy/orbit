@@ -4145,7 +4145,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
       '2420_managed_sandbox_kind_macos',
-      '2421_managed_sandbox_macos_profile'],
+      '2421_managed_sandbox_macos_profile',
+      // 2440 creates four tables keyed to dingtalk_app and adds nullable columns to dingtalk_app and
+      // dingtalk_inbound_event. 2441 admits DINGTALK in three closed CHECKs: "session".opened_by, "activity".credential_kind
+      // and "approval".decided_credential_kind; 2442 validates them and rebuilds one partial index of "conversation_turn"
+      // under a new name. No row is written, `task` and its ledger tables are not named, and no preserved trigger, function
+      // or DONE fence changes: a decision's credential kind is a record, not an authority.
+      '2440_dingtalk_direct_messages',
+      '2441_dingtalk_credential_kinds',
+      '2442_dingtalk_person_waiting_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
