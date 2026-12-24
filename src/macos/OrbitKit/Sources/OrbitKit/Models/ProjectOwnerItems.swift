@@ -634,11 +634,26 @@ public struct OpenItemFacts: Codable, Equatable, Sendable {
     public let errorCode: String?
     /// Why a task's attempt failed, and where its chain stands (TASK_FAILED).
     public let failure: Failure?
+    /// The landing question a DELIVERY_REVIEW asks, and what the task declared.
+    public struct Review: Codable, Equatable, Sendable {
+        public let reason: String
+        public let declaredPaths: [String]
+        /// The task's reason for keeping its completion criterion (`CRITERION_EXEMPTION_ARGUED`).
+        public let argument: String?
+
+        public init(reason: String, declaredPaths: [String] = [], argument: String? = nil) {
+            self.reason = reason
+            self.declaredPaths = declaredPaths
+            self.argument = argument
+        }
+    }
+    public let review: Review?
 
     public init(task: Task? = nil, targetRef: String? = nil, targetSha: String? = nil,
                 files: [String] = [], nothingLanded: Bool = false,
                 check: IntegrationCheckResult? = nil, branchUnchanged: Bool = false,
-                branchLine: String? = nil, errorCode: String? = nil, failure: Failure? = nil) {
+                branchLine: String? = nil, errorCode: String? = nil, failure: Failure? = nil,
+                review: Review? = nil) {
         self.task = task
         self.targetRef = targetRef
         self.targetSha = targetSha
@@ -649,6 +664,7 @@ public struct OpenItemFacts: Codable, Equatable, Sendable {
         self.branchLine = branchLine
         self.errorCode = errorCode
         self.failure = failure
+        self.review = review
     }
 
     public init(from decoder: Decoder) throws {
@@ -663,6 +679,7 @@ public struct OpenItemFacts: Codable, Equatable, Sendable {
         branchLine = try c.decodeIfPresent(String.self, forKey: .branchLine)
         errorCode = try c.decodeIfPresent(String.self, forKey: .errorCode)
         failure = try c.decodeIfPresent(Failure.self, forKey: .failure)
+        review = try? c.decodeIfPresent(Review.self, forKey: .review)
     }
 }
 
@@ -1055,6 +1072,28 @@ public struct ProjectPromotionView: Codable, Equatable, Sendable {
     public let landsTreeSha: String?
     /// The upstream tip the checks ran against; nil until a check has passed.
     public let upstreamShaChecked: String?
+    /// When the branch last took the upstream in; nil for one that never has, and from an older server.
+    public let upstream: Upstream?
+    /// The re-check's own numbers, once one has begun.
+    public let recheck: Recheck?
+
+    public struct Upstream: Codable, Equatable, Sendable {
+        public let syncedAt: String?
+
+        public init(syncedAt: String? = nil) { self.syncedAt = syncedAt }
+    }
+
+    public struct Recheck: Codable, Equatable, Sendable {
+        public let upstreamMovedBy: Int?
+        public let startedAt: String
+        public let typicalMs: Int?
+
+        public init(upstreamMovedBy: Int? = nil, startedAt: String, typicalMs: Int? = nil) {
+            self.upstreamMovedBy = upstreamMovedBy
+            self.startedAt = startedAt
+            self.typicalMs = typicalMs
+        }
+    }
 
     public struct Execution: Codable, Equatable, Sendable {
         public let state: String
@@ -1088,7 +1127,7 @@ public struct ProjectPromotionView: Codable, Equatable, Sendable {
                 merged: Merged? = nil, execution: Execution? = nil, onPass: String? = nil,
                 landingSessionId: String? = nil, cancelRequested: Bool = false,
                 pushBoundaryPassed: Bool = false, landsTreeSha: String? = nil,
-                upstreamShaChecked: String? = nil) {
+                upstreamShaChecked: String? = nil, upstream: Upstream? = nil, recheck: Recheck? = nil) {
         self.promotionId = promotionId
         self.state = state
         self.sourceRef = sourceRef
@@ -1113,6 +1152,8 @@ public struct ProjectPromotionView: Codable, Equatable, Sendable {
         self.pushBoundaryPassed = pushBoundaryPassed
         self.landsTreeSha = landsTreeSha
         self.upstreamShaChecked = upstreamShaChecked
+        self.upstream = upstream
+        self.recheck = recheck
     }
 
     public init(from decoder: Decoder) throws {
@@ -1141,6 +1182,8 @@ public struct ProjectPromotionView: Codable, Equatable, Sendable {
         pushBoundaryPassed = try c.decodeIfPresent(Bool.self, forKey: .pushBoundaryPassed) ?? false
         landsTreeSha = try? c.decodeIfPresent(String.self, forKey: .landsTreeSha)
         upstreamShaChecked = try? c.decodeIfPresent(String.self, forKey: .upstreamShaChecked)
+        upstream = try? c.decodeIfPresent(Upstream.self, forKey: .upstream)
+        recheck = try? c.decodeIfPresent(Recheck.self, forKey: .recheck)
     }
 }
 

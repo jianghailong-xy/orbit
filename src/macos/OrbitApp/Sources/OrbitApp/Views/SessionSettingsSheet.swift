@@ -72,7 +72,9 @@ struct SessionSettingsColumn: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(SessionSettingsPanel.close)
             }
-            .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.top, MacChromeLayout.panelHeaderTop)
+            .padding(.leading, 20).padding(.trailing, 12)
             Divider()
             // One model per session: switching conversations reads the new one's settings afresh.
             if let api {

@@ -149,6 +149,13 @@ public enum SessionFolderGrouping {
         return sessions.filter(QueuedCapacity.heldByFullRunner).count
     }
 
+    /// A folder row's status with a landing at work in it. A landing is no session, so `status(of:)`
+    /// does not see one; what waits on you still wins, and an offline runner still draws nothing.
+    static func status(_ status: WorkspaceNavigationStatus, landing: Bool,
+                       runnerOffline: Bool) -> WorkspaceNavigationStatus {
+        status == .idle && landing && !runnerOffline ? .running : status
+    }
+
     /// A turn waiting to be claimed, as web's `isSessionQueued` reads it: `phase` PENDING but not an
     /// armed retry or a wake (web `sessionWaitsOnRetry`); from an older server, the run state Queued.
     static func isQueued(_ s: Session) -> Bool {

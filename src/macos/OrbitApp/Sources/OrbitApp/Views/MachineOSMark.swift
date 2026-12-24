@@ -23,7 +23,7 @@ struct MachineOSMark: View {
 
     static func path(_ os: String?) -> String? {
         switch os {
-        case "darwin": return apple
+        case "darwin", "macos": return apple
         case "linux": return linux
         case "windows": return windows
         case "android": return android

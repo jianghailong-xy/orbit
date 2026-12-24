@@ -135,9 +135,9 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F3", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": null },
-              { "folderId": "F2", "rowCount": 2, "needsYou": 1, "running": false, "jobs": true, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "m5a", "timestamp": null, "needsYou": true } },
-              { "folderId": "F1", "rowCount": 2, "needsYou": 1, "running": true, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "f1a", "timestamp": null, "needsYou": true } }
+              { "folderId": "F3", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": null },
+              { "folderId": "F2", "rowCount": 2, "needsYou": 1, "running": false, "jobs": true, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": ["P5"], "preview": { "title": "m5a", "timestamp": null, "needsYou": true } },
+              { "folderId": "F1", "rowCount": 2, "needsYou": 1, "running": true, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": { "title": "f1a", "timestamp": null, "needsYou": true } }
             ],
             "entries": [
               { "kind": "session", "id": "u1" },
@@ -225,8 +225,8 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "km2", "timestamp": "2026-11-20T07:00:00.000Z", "needsYou": false } },
-              { "folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "kf", "timestamp": "2026-11-20T08:00:00.000Z", "needsYou": false } }
+              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": ["P8"], "preview": { "title": "km2", "timestamp": "2026-11-20T07:00:00.000Z", "needsYou": false } },
+              { "folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": { "title": "kf", "timestamp": "2026-11-20T08:00:00.000Z", "needsYou": false } }
             ],
             "entries": [
               { "kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 1, "placedAt": "2026-11-20T11:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false },
@@ -240,9 +240,9 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "c8", "timestamp": "2026-11-20T15:00:00.000Z", "needsYou": false } },
-              { "folderId": "F7", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": null },
-              { "folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "o1", "timestamp": "2026-11-20T12:00:00.000Z", "needsYou": false } }
+              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": ["P8"], "preview": { "title": "c8", "timestamp": "2026-11-20T15:00:00.000Z", "needsYou": false } },
+              { "folderId": "F7", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": null },
+              { "folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": { "title": "o1", "timestamp": "2026-11-20T12:00:00.000Z", "needsYou": false } }
             ],
             "entries": [
               { "kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 1, "placedAt": "2026-11-20T15:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false }
@@ -254,9 +254,9 @@
           "folderId": null,
           "expected": {
             "folders": [
-              {"folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "c8", "timestamp": "2026-11-20T15:00:00.000Z", "needsYou": false }},
-              {"folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "kf", "timestamp": "2026-11-20T08:00:00.000Z", "needsYou": false }},
-              {"folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "o1", "timestamp": "2026-11-20T12:00:00.000Z", "needsYou": false }}
+              {"folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": ["P8"], "preview": { "title": "c8", "timestamp": "2026-11-20T15:00:00.000Z", "needsYou": false }},
+              {"folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": { "title": "kf", "timestamp": "2026-11-20T08:00:00.000Z", "needsYou": false }},
+              {"folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": { "title": "o1", "timestamp": "2026-11-20T12:00:00.000Z", "needsYou": false }}
             ],
             "entries": [
               {"kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 2, "placedAt": "2026-11-20T15:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false},
@@ -287,7 +287,7 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F10", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "preview": { "title": "kg", "timestamp": "2026-11-20T13:00:00.000Z", "needsYou": false } }
+              { "folderId": "F10", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false, "waitingCount": 0, "projectIds": [], "preview": { "title": "kg", "timestamp": "2026-11-20T13:00:00.000Z", "needsYou": false } }
             ],
             "entries": [
               { "kind": "session", "id": "kc" },

@@ -6571,6 +6571,8 @@ final class ConsoleModel {
     /// The criteria themselves, carried on the confirmation card: confirming a set the reader
     /// cannot read is the "signed unread" the whole path exists to prevent.
     private(set) var projectCriteria: [ProjectCriteriaDocument.Item] = []
+    /// The project's open blockers, for the merge review's own row.
+    private(set) var projectBlockers: [ProjectBlocker] = []
     /// What the confirmation card's meta line calls this project — its own title, or the id when
     /// the read answered without one (web: `document?.title || project`).
     var projectTitle: String { projectDocumentTitle ?? projectID ?? "" }
@@ -7011,6 +7013,7 @@ final class ConsoleModel {
         let documentAskedAt = Date()
         if let document = try? await api.projectCriteria(projectID: projectID) {
             projectCriteria = document.acceptanceCriteriaItems ?? []
+            projectBlockers = document.openBlockers
             projectDocumentTitle = document.title
             projectStatus = document.status
             projectStarted = document.started

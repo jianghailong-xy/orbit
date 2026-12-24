@@ -141,8 +141,12 @@ struct SettingsChangeCardView: View {
     }
 
     private func folded(_ text: String, symbol: String, tint: Color) -> some View {
+        #if os(macOS)
+        Text(text).foldedRequestRow()
+        #else
         Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
             .foldedRequestRow()
+        #endif
     }
 
     private func save() {

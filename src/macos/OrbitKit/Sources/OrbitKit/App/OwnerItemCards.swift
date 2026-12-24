@@ -1317,7 +1317,9 @@ public enum ExceptionCards {
     /// The fact block of §7.5, from the payload the row carries — the browser's `ItemFactRows`,
     /// field for field (`ProjectProgressStatus.tsx`). The one place the two may differ is the font a
     /// row is drawn in; the rows, their order and every word in them are the same.
-    public static func facts(_ row: ProjectOpenItemRow) -> ItemFacts {
+    ///
+    /// `review` adds what a delivery review declared, which the browser and the Mac draw.
+    public static func facts(_ row: ProjectOpenItemRow, review: Bool = false) -> ItemFacts {
         if let baseline = row.baseline {
             return .rows(FactBlock(rows: [
                 FactRow(label: "", value: LandingCheckCopy.baselineBody),
@@ -1351,9 +1353,11 @@ public enum ExceptionCards {
             rows.append(FactRow(label: filesLabel, value: facts.files.joined(separator: " · "),
                                 mono: true))
         }
+        let asked = review ? facts.review : nil
+        if let asked { rows.append(reviewRow(asked)) }
         // Only where the item is about a task: the press this sentence describes is a push to that
         // task's branch, and a promotion's failure has no task branch to push to.
-        if facts.task != nil && !facts.files.isEmpty {
+        if facts.task != nil && !facts.files.isEmpty && asked == nil {
             rows.append(FactRow(label: afterAFixLabel, value: afterAFix))
         }
         if let check = facts.check {
@@ -1928,8 +1932,30 @@ public enum ExceptionCards {
         case .integrationCheckFailed: return "Checks failed on the combined tree"
         case .integrationError: return "Integration error"
         case .taskFailed: return "Task failed"
+        case .deliveryReview: return row.facts?.review.flatMap { reviewHeadings[$0.reason] } ?? row.title
         default: return row.title
         }
+    }
+
+    /// What a delivery review was asked over: the task's own reason, or what it declared.
+    private static func reviewRow(_ review: OpenItemFacts.Review) -> FactRow {
+        if review.reason == "CRITERION_EXEMPTION_ARGUED" {
+            return FactRow(label: "Its reason", value: review.argument ?? "")
+        }
+        return FactRow(label: "Declared", value: review.declaredPaths.isEmpty
+                           ? "no paths" : review.declaredPaths.joined(separator: " · "), mono: true)
+    }
+
+    /// What a delivery review asks about, by its reason. The browser's `REVIEW_HEADING`.
+    static let reviewHeadings = [
+        "CRITERION_EXEMPTION_ARGUED": "Kept the judgment method Orbit questioned",
+        "OUTSIDE_DECLARED_SCOPE": "Changed files it didn’t declare",
+        "MERGE_REFUSED_BY_GIT": "Git refused to merge it",
+    ]
+
+    /// The browser's heading for an open card: how it became the owner's, or what failed.
+    public static func webHeading(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
+        heading(row, now: now) ?? settledHeading(row)
     }
 
     /// How the handling ended, then the coordinator's reason — the browser's `outcomeLine` and the
@@ -2579,7 +2605,7 @@ extension ExceptionCards {
     /// already on the subline, the branch is the project's by name, the files stop at five, "After a
     /// fix" gives way to the card's own line about how the item ends — then how long the
     /// coordinator had it. The landing link is the view's, after these.
-    public static func detailRows(_ row: ProjectOpenItemRow, projectName: String?) -> [FactRow] {
+    public static func detailRows(_ row: ProjectOpenItemRow, projectName: String?, review: Bool = false) -> [FactRow] {
         var rows: [FactRow] = []
         switch facts(row) {
         case .detailLine(let line):
@@ -2605,6 +2631,7 @@ extension ExceptionCards {
                 }
                 rows.append(FactRow(label: "\(filesLabel) (\(payload.files.count))", runs: runs))
             }
+            if review, let asked = payload.review { rows.append(reviewRow(asked)) }
             if let check = payload.check {
                 rows.append(FactRow(label: checkLabel,
                                     runs: [.init(text: check.command, face: .mono),

@@ -103,6 +103,8 @@ before(async () => {
   // with the turn it hands out, NULL on every case here, as on every turn outside a Drive chat.
   // `schedule_context` is the view a Scheduled page chat message carried (migration 2248): the claim and the resend
   // read return it with the turn, NULL on every case here, as on every turn outside the Scheduled page's chat.
+  // `quoted_message` is the message a Feishu reply was made to (migration 2378): the claim returns it, so that delivery
+  // can name it after the words.
   // `by_person` says a person sent the turn (migration 1490): the claim returns it, so that delivery expands the
   // sessions and projects the owner names in their own words (tasks/reference-expansion.ts), false on every case here.
   // `turn_state` is where the session's turn stands for the runner (migration 1611): the lock and the inbox predicate
@@ -189,6 +191,7 @@ before(async () => {
       wiki_context jsonb,
       drive_context jsonb,
       schedule_context jsonb,
+      quoted_message text,
       external_sender_source text,
       external_sender_id text,
       external_sender_name text,

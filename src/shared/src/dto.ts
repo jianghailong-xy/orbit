@@ -5949,8 +5949,8 @@ export type SandboxPurgeReason =
  */
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
-  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
-  /** An Android or Windows machine's curated profile (`api36-phone`, `win11-dev`, …); null for Linux. */
+  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+  /** An Android, Windows or macOS machine's curated profile (`api36-phone`, `win11-dev`, `macos26-dev`, …); null for Linux. */
   profile?: string | null;
   id: string;
   state: SandboxState;
@@ -6051,7 +6051,7 @@ export interface SandboxUsageView {
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
-  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS'>;
+  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS'>;
 }
 
 /**

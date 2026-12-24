@@ -475,16 +475,24 @@ export function sessionProjectListing<T extends SessionProjectSession>(
     rows.add(projectId ? `project:${projectId}` : session.id);
     rowsByFolder.set(session.folderId, rows);
   }
+  const summaries = new Map(projects.map((project) => [project.id, project]));
+  // A landing is no session: the folder its project is filed in runs with it, as the project's row says.
+  const landingFolders = new Set([...groups.keys()]
+    .filter((id) => projectIsLanding(summaries.get(id), opts.now))
+    .map((id) => coordinators.get(id)?.folderId));
   const folderListing = {
     ...grouped,
-    folders: grouped.folders.map((row) => ({ ...row, sessionCount: rowsByFolder.get(row.folder.id)?.size ?? 0 })),
+    folders: grouped.folders.map((row) => ({
+      ...row,
+      sessionCount: rowsByFolder.get(row.folder.id)?.size ?? 0,
+      running: row.running || (!opts.runnerOffline && landingFolders.has(row.folder.id)),
+    })),
   };
   const knownFolders = new Set(folders.map((folder) => folder.id));
   const inScope = (folderId: string | null | undefined) => opts.folderId
     ? folderId === opts.folderId
     : !folderId || !knownFolders.has(folderId);
   const loose = sessions.filter((session) => !heldBy(session) && inScope(session.folderId));
-  const summaries = new Map(projects.map((project) => [project.id, project]));
   const looseEntries = loose.map((session) => sessionEntry(session, summaries));
   if (!groups.size) {
     return { folders: opts.folderId ? [] : folderListing.folders, projects: [], sessions: loose, entries: looseEntries };
@@ -543,6 +551,11 @@ export function sessionEntry<T extends SessionProjectSession>(
   sessionEntries.set(session, entry);
   return entry;
 }
+
+/** Whether a project's landing is at work now, as its row's landing line says it: one queued, silent or
+ *  timed out is not. */
+export const projectIsLanding = (summary: SidebarProject | undefined, now: number = Date.now()): boolean =>
+  sessionProjectLandingLine(summary?.integration, now)?.tone === 'running';
 
 /** What a project row is worked out with: `sessionProjectListing`'s options, as far as one row reads them. */
 export type SessionProjectRowOptions<T> = {
