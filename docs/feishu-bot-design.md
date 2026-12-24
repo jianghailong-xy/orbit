@@ -362,7 +362,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
    agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
    `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
-   `Started · <title> · <workspace>`，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
+   `Started · <title>`，不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
 3. **命令**（英文、整句匹配）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
    绑定码本身也算一条命令。
 4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。

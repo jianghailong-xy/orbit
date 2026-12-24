@@ -510,7 +510,7 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     const sessionId = feishuDerivedUuid('feishu-session', X.appId, mine.messageId);
     const session = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
     assert.equal(session.workspaceId, personal.id, 'the default workspace');
-    assert.deepEqual(mine.replies, [`Started · ${session.title} · ${personal.name}`]);
+    assert.deepEqual(mine.replies, [`Started · ${session.title}`]);
     const thread = await db.feishuThread.findFirstOrThrow({ where: { sessionId } });
     assert.equal(thread.openAccessOpenId, null, 'the owner\'s chain counts toward no limit');
     const turn = await db.conversationTurn.findFirst({ where: { sessionId }, orderBy: { seq: 'asc' } });

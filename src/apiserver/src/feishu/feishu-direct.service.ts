@@ -45,7 +45,7 @@ export const FEISHU_DIRECT_REPLIES = {
   ].join('\n'),
   notLinked: "This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.",
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
-  started: (title: string, workspace: string) => `Started · ${title} · ${workspace}`,
+  started: (title: string) => `Started · ${title}`,
   notStarted: (reason: string) => `Orbit didn't start a session: ${reason}.`,
   notSent: (reason: string) => `Orbit didn't send this to the session: ${reason}.`,
   workspaceGone: 'That workspace is no longer in Orbit. Send a new message to choose another.',
@@ -139,7 +139,7 @@ export function refusalWords(error: HttpException): string {
  *     what the App would be told, and the bot answers it. The chain is registered for S, and spoken in now.
  *   - A new message opens a session in the app's default workspace through `SessionsService.create`, with no
  *     permission mode, so the account's default applies (as for a PAT, docs/personal-access-token-design.md §5.1).
- *     The bot answers the message with `Started · <title> · <workspace>`, and the message's chain is S's. Without a
+ *     The bot answers the message with `Started · <title>`, and the message's chain is S's. Without a
  *     default workspace it answers with a card to choose one, and the click writes `defaultWorkspaceId` and puts the
  *     message back in the inbox, which then starts it as any new message. A refusal
  *     before the session is written (no runner, a disabled workspace, a signed-out engine) is answered and nothing is
@@ -444,7 +444,7 @@ export class FeishuDirectService {
   /** A new message: a session in the default workspace, and the receipt (§7.3, 2). */
   private async start(app: FeishuDirectApp, actor: FeishuActor, eventId: string, message: DirectMessage, text: string): Promise<void> {
     const workspace = app.defaultWorkspaceId
-      ? await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } })
+      ? await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } })
       : null;
     if (!workspace) {
       await this.offerWorkspaces(app, eventId, message);
@@ -481,7 +481,7 @@ export class FeishuDirectService {
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.receipt(app, message, FEISHU_DIRECT_REPLIES.started(opened.title, workspace.name));
+    await this.receipt(app, message, FEISHU_DIRECT_REPLIES.started(opened.title));
   }
 
   /** No default workspace: a card to choose one, or how to make one. */
