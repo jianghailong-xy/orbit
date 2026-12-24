@@ -89,7 +89,9 @@ export const LOCK_ORDER = [
       + 'the purge takes the row here and not when its user delete reaches it. A sign-in on a team\'s runner '
       + '(runners/team-logins.ts#reportTeamSignIn) takes its member\'s row FOR SHARE first, then the runner, then writes the '
       + '`runner_login` row, and a member who leaves writes that row after their own (#signOutLeaver), so one waits for the '
-      + 'other here. `runner_login` is a leaf: neither takes anything after it.',
+      + 'other here. `runner_login` is a leaf: neither takes anything after it. Under a team\'s row its Cloud Machines are made, '
+      + 'assigned and given back too (managed-runners/team-machines.ts): `managed_runner` and then `runner`, as the manager '
+      + 'takes them.',
   },
   {
     rank: 13,

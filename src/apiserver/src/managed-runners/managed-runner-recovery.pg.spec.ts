@@ -271,7 +271,7 @@ test('managed runner recovery: restarts, visibility, a held volume and a restore
     const manager = new ManagedRunnerManager(prisma, new DockerBackend(channel, profile), profile, { holder: 'docker-replica', now, random: () => 0.5, log: capture(logs) });
     const runtime: ManagedRunnerRuntime = { available: true, profile, manager, worker: new ManagedRunnerWorker(manager, 60_000, quiet) };
     const service = new ManagedRunnerService(prisma, ON, runtime);
-    const mappingOf = async (ownerId: string) => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string) => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
     const rig: Rig = {
       backend: 'docker',
       lifecycle: profile.lifecycle,

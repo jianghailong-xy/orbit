@@ -397,7 +397,7 @@ test('signedIn: on, it never throws; an owner with a mapping, or one the server 
   const calls: string[] = [];
   const mapped = new ManagedRunnerService(recordingPrisma(calls, () => ({ id: 'mapping' })) as never, ON, enabledRuntime(kicks));
   await mapped.signedIn({ id: OWNER });
-  assert.deepEqual(calls, ['managedRunner.findUnique']);
+  assert.deepEqual(calls, ['managedRunner.findFirst']);
 
   // Not eligible: asked once, and nothing is written.
   calls.length = 0;
@@ -407,7 +407,7 @@ test('signedIn: on, it never throws; an owner with a mapping, or one the server 
   });
   await refused.signedIn({ id: OWNER });
   assert.deepEqual(asked, [OWNER]);
-  assert.deepEqual(calls, ['managedRunner.findUnique', 'user.findUnique'], 'the mapping, then whether the account is disabled: reads only');
+  assert.deepEqual(calls, ['managedRunner.findFirst', 'user.findUnique'], 'the mapping, then whether the account is disabled: reads only');
   assert.equal(kicks.n, 0);
 
   // A disabled account: not eligible whatever the rule says, and the rule is not asked.
@@ -421,6 +421,6 @@ test('signedIn: on, it never throws; an owner with a mapping, or one the server 
   );
   await disabled.signedIn({ id: OWNER });
   assert.deepEqual(asked, []);
-  assert.deepEqual(calls, ['managedRunner.findUnique', 'user.findUnique']);
+  assert.deepEqual(calls, ['managedRunner.findFirst', 'user.findUnique']);
   assert.equal(kicks.n, 0);
 });

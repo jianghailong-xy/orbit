@@ -30,6 +30,7 @@ const ALLOWED: Readonly<Record<string, [count: number, reason: string]>> = {
   "runners/runner-deletion.ts: SQL w.runner_id": [1, "Runner deletion reconciles mirror rows still referencing the runner before deleting it."],
   "sessions/new-workspace.ts: throw new BadRequestException(`newWorkspace.workDir must be a path of 1 to ${MAX_NEW_WORKSPACE_DIR} characters`);": [1, "Validation label for a creation DTO, not a stored Workspace read."],
   "sessions/sessions.service.ts: where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },": [1, "New workspace creation input, not a stored Workspace row."],
+  "sessions/sessions.service.ts: if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId, newWorkspace.runnerId) ?? undefined;": [1, "New workspace creation input, not a stored Workspace row."],
   "sessions/sessions.service.ts: ? await newWorkspaceTrialSeed(this.prisma, ownerId, newWorkspace.runnerId)": [1, "New workspace creation input, not a stored Workspace row."],
   "sessions/sessions.service.ts: (dto.assignedRunnerId != null && dto.assignedRunnerId !== workspace.runnerId));": [1, "Flag-off session routing when no explicit machine or fork selects the attachment."],
   "sessions/sessions.service.ts: const legacyRunnerId = selectMachine ? undefined : dto.assignedRunnerId ?? workspace?.runnerId;": [1, "Flag-off session routing when no explicit machine or fork selects the attachment."],

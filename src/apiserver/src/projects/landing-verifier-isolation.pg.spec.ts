@@ -288,7 +288,7 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
 
   const browserClears: Array<{ ownerId: string; runnerId: string }> = [];
   const browserDouble = {
-    async clear(owner: string, rId: string) {
+    async clear(owner: string, _person: string, rId: string) {
       browserClears.push({ ownerId: owner, runnerId: rId });
       return { requestedAt: new Date().toISOString() };
     },

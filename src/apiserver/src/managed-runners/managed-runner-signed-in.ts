@@ -33,7 +33,7 @@ export async function signedInWithoutMapping(
   const rows = await prisma.user.findMany({
     where: {
       disabledAt: null,
-      personalAccount: { managedRunner: { is: null } },
+      personalAccount: { managedRunners: { none: {} } },
       refreshTokens: { some: { revokedAt: null, expiresAt: { gt: now } } },
       ...(after ? { id: { gt: after } } : {}),
     },

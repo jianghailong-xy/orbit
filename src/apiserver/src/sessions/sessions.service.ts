@@ -1756,7 +1756,7 @@ export class SessionsService {
       const managed = await this.prisma.managedRunner.findUnique({
         where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },
       });
-      if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId) ?? undefined;
+      if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId, newWorkspace.runnerId) ?? undefined;
     }
     // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
     const trialSeed = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor

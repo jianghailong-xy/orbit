@@ -161,15 +161,13 @@ export function managedFirstSessionKeyOf<K extends { slug: string; engine: Manag
  * (`assertManagedFirstSessionRuntime`).
  */
 export async function managedFirstSessionKey(
-  prisma: Pick<PrismaService, 'modelProvider' | 'managedRunner' | 'runner'>,
+  prisma: Pick<PrismaService, 'modelProvider' | 'runner'>,
   ownerId: string,
+  runnerId: string,
 ): Promise<string | null> {
   const keys = await ownerManagedKeys(prisma, ownerId);
   if (keys.length === 0) return null;
-  const mapping = await prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } });
-  const runner = mapping
-    ? await prisma.runner.findUnique({ where: { id: mapping.runnerId }, select: { engines: true, defaultRemoved: true, capabilities: true } })
-    : null;
+  const runner = await prisma.runner.findUnique({ where: { id: runnerId }, select: { engines: true, defaultRemoved: true, capabilities: true } });
   return managedFirstSessionKeyOf(keys, runner)?.slug ?? null;
 }
 
@@ -205,18 +203,13 @@ export function managedFirstSessionProvider(
  * already reports OpenCode ready.
  */
 export async function managedUnreadyTrialDefault(
-  prisma: Pick<PrismaService, 'runner' | 'modelProvider' | 'providerPool' | 'user' | 'managedRunner'>,
+  prisma: Pick<PrismaService, 'runner' | 'modelProvider' | 'providerPool' | 'user'>,
   ownerId: string,
+  runnerId: string,
 ): Promise<boolean> {
   if (!openCodeFreeTrialCloudOn()) return false;
-  const [owner, mapping] = await Promise.all([
-    ownerModels(prisma, ownerId),
-    prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } }),
-  ]);
-  if (owner.real) return false;
-  const runner = mapping
-    ? await prisma.runner.findUnique({ where: { id: mapping.runnerId }, select: { engines: true, defaultRemoved: true, capabilities: true } })
-    : null;
+  if ((await ownerModels(prisma, ownerId)).real) return false;
+  const runner = await prisma.runner.findUnique({ where: { id: runnerId }, select: { engines: true, defaultRemoved: true, capabilities: true } });
   return !runner || runner.engines == null || managedTrialSupply(runner) !== null;
 }
 

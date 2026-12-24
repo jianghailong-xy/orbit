@@ -38,6 +38,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { loginStateOf } from '../runners/login-state';
 import { MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from './managed-runner-browser-gate';
+import { theirMachine } from './team-machines';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 
@@ -66,7 +67,9 @@ import { TeamRole } from '../auth/team-role';
  *
  *   - Behind the browser switch: off, both answer 404 before anything else, as a path the apiserver does not have.
  *   - Only the caller's own managed runner: another account's runner, a self-managed one or none at all is 404, which
- *     says nothing of whether it exists. A session's guests are not the runner's owner.
+ *     says nothing of whether it exists. A session's guests are not the runner's owner. In a team it is the caller's own
+ *     when it is assigned to them, and another member's is 404 to an admin too (team-machines.ts); a session's is that of
+ *     the member who asked for the session.
  *   - The clear is the owner's login only (no personal access token), and only for a runner that declares
  *     browser-clear/v1 (409 otherwise): an older runner would drop it unread. An offline runner keeps it on its row
  *     until it next beats.
@@ -172,14 +175,14 @@ export class ManagedRunnerBrowserService {
   ) {}
 
   /** The caller's own managed runner by the id in the path, or 404. */
-  private async ownManagedRunner(ownerId: string, rawId: string) {
+  private async ownManagedRunner(ownerId: string, personId: string | null, rawId: string) {
     let id: string;
     try {
       id = toUuid(rawId);
     } catch {
       throw new NotFoundException(NOT_YOURS);
     }
-    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId: id, ownerId }, select: { id: true } });
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId: id, ...theirMachine(ownerId, personId) }, select: { id: true } });
     if (!managed) throw new NotFoundException(NOT_YOURS);
     const runner = await this.prisma.runner.findFirst({
       where: { id, ownerId },
@@ -202,17 +205,17 @@ export class ManagedRunnerBrowserService {
     return runner.id;
   }
 
-  async state(ownerId: string, rawId: string): Promise<RunnerBrowserState> {
-    const runner = await this.ownManagedRunner(ownerId, rawId);
+  async state(ownerId: string, actorId: string, rawId: string): Promise<RunnerBrowserState> {
+    const runner = await this.ownManagedRunner(ownerId, actorId, rawId);
     return browserStateOf(rawId, runner);
   }
 
   /**
-   * browser_status (`GET /runner/browser`): the account's own Orbit Cloud runner's browser, found by the account rather
-   * than by an id, since an account has at most one. No managed runner: `runnerId` null and state UNKNOWN.
+   * browser_status (`GET /runner/browser`): the person's own Orbit Cloud runner's browser, found by them rather than by an
+   * id, since they have at most one in an account. No managed runner: `runnerId` null and state UNKNOWN.
    */
-  async accountStatus(ownerId: string): Promise<RunnerBrowserStatus> {
-    const managed = await this.prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } });
+  async accountStatus(ownerId: string, personId: string | null): Promise<RunnerBrowserStatus> {
+    const managed = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, personId), select: { runnerId: true } });
     const runner = managed
       ? await this.prisma.runner.findFirst({
         where: { id: managed.runnerId, ownerId },
@@ -234,21 +237,21 @@ export class ManagedRunnerBrowserService {
   }
 
   /**
-   * browser_open (`POST /runner/browser/open`): start the account's Orbit Cloud browser if it is not running and, with a
+   * browser_open (`POST /runner/browser/open`): start the person's Orbit Cloud browser if it is not running and, with a
    * url, open that page in it; answer the browser's tab on this server. sessionId is the asking session (a uuid), whose
    * own lease a page may be opened under, and no other's: while another session holds the browser, a url is refused
    * rather than taken from it. Carried by the runner's next heartbeat, which it is woken for at once, like the clear.
    */
-  async open(ownerId: string, sessionId: string, rawUrl: unknown): Promise<RunnerBrowserOpenResponse> {
+  async open(ownerId: string, personId: string | null, sessionId: string, rawUrl: unknown): Promise<RunnerBrowserOpenResponse> {
     const url = browserOpenUrl(rawUrl);
-    const managed = await this.prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } });
+    const managed = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, personId), select: { runnerId: true } });
     const runner = managed
       ? await this.prisma.runner.findFirst({
         where: { id: managed.runnerId, ownerId },
         select: { id: true, capabilities: true, browserState: true },
       })
       : null;
-    if (!runner) throw new ConflictException('This account has no Orbit Cloud runner, so there is no browser to open');
+    if (!runner) throw new ConflictException('Whoever asked for this session has no Orbit Cloud runner in this account, so there is no browser to open');
     if (!runner.capabilities.includes(BROWSER_OPEN_V1)) {
       throw new ConflictException('The Orbit Cloud runner is too old to open its browser for a session: it does not declare browser-open/v1');
     }
@@ -271,11 +274,11 @@ export class ManagedRunnerBrowserService {
    * of the caller's (docs/runner-browser-engine-sign-in-design.md §9), only when the Orbit Cloud runner declares
    * login-cloud-browser/v1, which its heartbeat then carries the sign-in to (409 otherwise, 404 with no Orbit Cloud
    * runner). Only while a sign-in waits on its link (409 otherwise), and bound to that attempt: a sign-in started since
-   * is not the one asked about.
+   * is not the one asked about. On a team's runner, only the caller's own sign-in waits for them.
    */
-  async signIn(ownerId: string, rawId: string): Promise<RunnerLoginState> {
+  async signIn(ownerId: string, actorId: string, rawId: string): Promise<RunnerLoginState> {
     const target = await this.ownRunnerId(ownerId, rawId);
-    const managed = await this.prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } });
+    const managed = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId), select: { runnerId: true } });
     if (!managed) throw new NotFoundException(NOT_YOURS);
     const cloud = await this.prisma.runner.findFirst({ where: { id: managed.runnerId, ownerId }, select: { id: true, capabilities: true } });
     if (!cloud) throw new NotFoundException(NOT_YOURS);
@@ -285,8 +288,9 @@ export class ManagedRunnerBrowserService {
     if (target !== cloud.id && !cloud.capabilities.includes(LOGIN_CLOUD_BROWSER_V1)) {
       throw new ConflictException('The Orbit Cloud runner is too old to sign in another runner in its browser: it does not declare login-cloud-browser/v1');
     }
-    const login = await this.prisma.runner.findUniqueOrThrow({ where: { id: target }, select: { loginStatus: true, loginAt: true, loginUrl: true } });
-    const waiting = (login.loginStatus === 'awaiting_code' || login.loginStatus === 'awaiting_approval') && !!login.loginUrl;
+    const login = await this.prisma.runner.findUniqueOrThrow({ where: { id: target }, select: { loginStatus: true, loginAt: true, loginUrl: true, loginById: true } });
+    const waiting = (login.loginStatus === 'awaiting_code' || login.loginStatus === 'awaiting_approval') && !!login.loginUrl
+      && (login.loginById === null || login.loginById === actorId);
     const { count } = waiting && login.loginAt
       ? await this.prisma.runner.updateMany({
         where: { id: target, loginStatus: login.loginStatus, loginAt: login.loginAt },
@@ -303,8 +307,10 @@ export class ManagedRunnerBrowserService {
    * `beforeRequest` runs once the clear is known to be deliverable and before it is requested: browser_clear_logins
    * spends the owner's card there (runner-api/runner-browser-clear-approval.ts), and a refusal from it requests nothing.
    */
-  async clear(ownerId: string, rawId: string, beforeRequest?: () => Promise<unknown>): Promise<RunnerBrowserClearResponse> {
-    const runner = await this.ownManagedRunner(ownerId, rawId);
+  async clear(
+    ownerId: string, personId: string | null, rawId: string, beforeRequest?: () => Promise<unknown>,
+  ): Promise<RunnerBrowserClearResponse> {
+    const runner = await this.ownManagedRunner(ownerId, personId, rawId);
     if (!runner.capabilities.includes(BROWSER_CLEAR_V1)) {
       throw new ConflictException('This runner is too old to clear saved logins: it does not declare browser-clear/v1');
     }
@@ -317,32 +323,32 @@ export class ManagedRunnerBrowserService {
 }
 
 @UseGuards(ManagedRunnerBrowserEnabledGuard, JwtAuthGuard)
-@TeamRole('ADMIN')
+@TeamRole('MEMBER')
 @Controller('runners/:id/browser')
 export class ManagedRunnerBrowserController {
   constructor(private readonly browser: ManagedRunnerBrowserService) {}
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   state(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerBrowserState> {
-    return this.browser.state(user.ownerId, id);
+    return this.browser.state(user.ownerId, user.actorId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post('sign-in')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   signIn(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerLoginState> {
-    return this.browser.signIn(user.ownerId, id);
+    return this.browser.signIn(user.ownerId, user.actorId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post('clear')
   @HttpCode(202)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   clear(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerBrowserClearResponse> {
-    return this.browser.clear(user.ownerId, id);
+    return this.browser.clear(user.ownerId, user.actorId, id);
   }
 }
 

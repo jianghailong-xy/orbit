@@ -9,6 +9,7 @@ import {
   MANAGED_RUNNER_BROWSER_GATE,
   type ManagedRunnerBrowserGate,
 } from '../managed-runners/managed-runner-browser-gate';
+import { theirMachine } from '../managed-runners/team-machines';
 import { PrismaService } from '../prisma/prisma.service';
 import { AGENT_FIX_RUNNER_SELECT, agentFixesOf } from '../runners/attention-fix';
 import { isEngineSignedOut } from '../sessions/engine-signin-preflight';
@@ -88,8 +89,8 @@ export class FeishuAgentSetupService {
     actorId: string,
   ): Promise<{ runnerId: string; workspaceId: string; workspaceName: string } | null> {
     if (!this.browserGate?.enabled) return null;
-    const managed = await this.prisma.managedRunner.findUnique({
-      where: { ownerId },
+    const managed = await this.prisma.managedRunner.findFirst({
+      where: theirMachine(ownerId, actorId),
       select: { runnerId: true },
     });
     if (!managed) return null;

@@ -100,7 +100,7 @@ test('a managed runner on a previous image that a link-only server no longer hea
       start();
     };
     const advance = (ms: number) => void (clock.ms += ms);
-    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
     const tokenOf = async (runnerId: string) => (await db.runner.findUnique({ where: { id: runnerId }, select: { tokenHash: true } }))!.tokenHash;
     const onTheVolume = (volume: string) => [...channel.containers.values()].filter((c) => c.volume === volume);
 

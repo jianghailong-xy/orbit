@@ -137,7 +137,7 @@ test('an owner\'s Update Now moves an idle Orbit Cloud runner onto the current i
       start();
     };
     const advance = (ms: number) => void (clock.ms += ms);
-    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
 
     async function heartbeat(runnerId: string, workload: Partial<typeof IDLE> = {}) {
       const mapping = (await db.managedRunner.findUnique({ where: { runnerId } }))!;

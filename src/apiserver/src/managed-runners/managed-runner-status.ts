@@ -24,6 +24,8 @@ export interface ManagedRunnerStatusInput {
   available: boolean;
   /** ManagedRunnerEligibility's answer for an owner without a mapping. Absent: eligible. */
   eligible?: boolean;
+  /** Why a member of a team without one cannot have one made (team-machines.ts). Absent or null: they can. */
+  noMachineReason?: ManagedRunnerReason | null;
   /** An administrator disabled the owner's account (asked only while the switch is on). Absent: no. */
   ownerDisabled?: boolean;
   mapping: ManagedRunner | null;
@@ -222,7 +224,7 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
   const accountReason = disabled ? managedRunnerAccountDisabledReason() : null;
 
   if (!mapping) {
-    const eligible = input.eligible !== false;
+    const refusal = input.eligible === false ? managedRunnerNotEligibleReason() : input.noMachineReason ?? null;
     return {
       contractVersion: MANAGED_RUNNER_CONTRACT_VERSION,
       enabled,
@@ -234,13 +236,13 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
       heartbeatStatus: null,
       lastHeartbeatAt: null,
       usable: false,
-      reason: accountReason ?? switchReason ?? (eligible ? null : managedRunnerNotEligibleReason()),
+      reason: accountReason ?? switchReason ?? refusal,
       retryAfter: null,
       nextAttemptAt: null,
       attempt: 0,
       initialProvider: null,
       firstSessionProvider: null,
-      actions: { ...actions, canEnsure: operable && eligible },
+      actions: { ...actions, canEnsure: operable && !refusal },
     };
   }
 

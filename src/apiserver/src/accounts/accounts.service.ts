@@ -27,6 +27,7 @@ import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { takeRunnersBack } from '../runners/added-runners.service';
+import { giveBackMachine } from '../managed-runners/team-machines';
 import { signOutLeaver } from '../runners/team-logins';
 import { handoverMemberWork } from '../auth/work-people';
 import { followsWorkSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
@@ -246,16 +247,19 @@ export class AccountsService {
   }
 
   async changeRole(accountId: string, actorId: string, userId: string, role: AccountRole) {
-    await withTransactionRetry(this.prisma, async (tx) => {
+    const wake = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
       if (!manages(team.role, team.target!) || !manages(team.role, role)) {
         throw teamRoleRefusal(team.role, 'OWNER', 'Only an owner can make or change an owner');
       }
-      if (role === team.target) return;
+      if (role === team.target) return [];
       if (role !== 'OWNER') assertAnOwnerStays(team.members, userId);
       await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { role } });
       await record(tx, actorId, 'team.role_changed', { accountId, userId, from: team.target!, to: role });
+      // A viewer takes no seat, and a Cloud Machine is a seat's.
+      return role === 'VIEWER' ? giveBackMachine(tx, userId, accountId) : [];
     }, loggedRetry(this.log, 'accounts.changeRole'));
+    for (const id of wake) this.realtime.notifyRunnerWake(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
     return { userId, role };
@@ -442,7 +446,7 @@ export class AccountsService {
   }
 
   async removeMember(accountId: string, actorId: string, userId: string) {
-    const { back, signOut, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
+    const { back, wake, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'ADMIN', { member: userId });
       if (!manages(team.role, team.target!)) throw teamRoleRefusal(team.role, 'OWNER', 'Only an owner can remove an owner');
       const ended = await this.end(tx, accountId, userId, team.members, actorId);
@@ -450,7 +454,7 @@ export class AccountsService {
       return ended;
     }, loggedRetry(this.log, 'accounts.removeMember'));
     this.realtime.markRunnerChanged(back.runners);
-    for (const id of signOut) this.realtime.notifyRunnerWake(id);
+    for (const id of wake) this.realtime.notifyRunnerWake(id);
     for (const id of back.ended) this.realtime.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
@@ -459,14 +463,14 @@ export class AccountsService {
   }
 
   async leave(accountId: string, userId: string) {
-    const { back, signOut, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
+    const { back, wake, ...passed } = await withTransactionRetry(this.prisma, async (tx) => {
       const { members } = await this.lockTeam(tx, accountId, userId, 'VIEWER');
       const ended = await this.end(tx, accountId, userId, members, userId);
       await record(tx, userId, 'team.left', { accountId, passedOn: passedOn(ended.received) });
       return ended;
     }, loggedRetry(this.log, 'accounts.leave'));
     this.realtime.markRunnerChanged(back.runners);
-    for (const id of signOut) this.realtime.notifyRunnerWake(id);
+    for (const id of wake) this.realtime.notifyRunnerWake(id);
     for (const id of back.ended) this.realtime.publishSessionUpdated(id);
     this.memberships.changed(userId);
     this.push.scheduleBadgeSync(accountId);
@@ -512,8 +516,9 @@ export class AccountsService {
 
   /**
    * Ends a membership. Answers which of their own runners the team had, theirs alone again, with the sessions a merge or a
-   * commit ended in there, the team's runners that have a login of theirs to sign out, and, for the word sent after the
-   * commit, who left and what of their work passed to whom.
+   * commit ended in there, the team's runners to be woken for what they still hold of theirs (logins to sign out, and
+   * the browser of the Cloud Machine that was theirs to clear), and, for the word sent after the commit, who left and what
+   * of their work passed to whom.
    */
   private async end(tx: Tx, accountId: string, userId: string, members: ReadonlyMap<string, AccountRole>, actorId: string) {
     assertAnOwnerStays(members, userId);
@@ -521,8 +526,9 @@ export class AccountsService {
     const back = await takeRunnersBack(tx, userId, actorId, [accountId]);
     const received = await handoverMemberWork(tx, accountId, userId);
     await tx.accountMember.update({ where: { accountId_userId: { accountId, userId } }, data: { removedAt: new Date(), ...PUSH_AS_ME_UNANSWERED } });
-    const signOut = await signOutLeaver(tx, userId, accountId);
-    return { back, signOut, leaver: name, received };
+    const machine = await giveBackMachine(tx, userId, accountId);
+    const wake = new Set([...machine, ...await signOutLeaver(tx, userId, accountId)]);
+    return { back, wake, leaver: name, received };
   }
 
   /**

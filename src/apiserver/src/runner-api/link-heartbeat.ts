@@ -276,7 +276,14 @@ export const HEARTBEAT_DELIVERIES = {
   },
   postponeSelfUpdateUntil: { how: 'MARKED', writers: ['runners/runners.service.ts#postponeSelfUpdate'], pending: 'until a beat claims it' },
   selfUpdateNow: { how: 'MARKED', writers: ['runners/runners.service.ts#updateSelfNow'], pending: 'until a beat claims it' },
-  clearBrowserProfile: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#clear'], pending: 'until a beat claims it' },
+  clearBrowserProfile: {
+    how: 'MARKED',
+    writers: [
+      'managed-runners/browser-state.ts#clear', 'runners/runners.service.ts#assignMachine', 'accounts/accounts.service.ts#changeRole',
+      'accounts/accounts.service.ts#removeMember', 'accounts/accounts.service.ts#leave',
+    ],
+    pending: 'until a beat claims it',
+  },
   openBrowser: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#open'], pending: 'until a beat claims it' },
   codexRateLimitResetRequest: {
     how: 'MARKED',

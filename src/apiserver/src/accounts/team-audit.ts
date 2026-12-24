@@ -162,13 +162,11 @@ const CARDS: Record<string, string> = {
   orbit_provider_create: 'let an agent add the provider',
   orbit_provider_update: 'let an agent change the provider',
   orbit_provider_delete: 'let an agent delete the provider',
-  orbit_browser_clear_logins: 'let an agent clear the saved logins of the browser on',
   ALWAYS_ALLOW: 'chose Always allow, so agents no longer ask before using these tools in the agent',
   SECRET: 'gave an agent the keys it asked for on the runner',
   CHANGE: 'allowed a change to the settings of the runner',
   GIT_IDENTITY: 'set the git identity commits are made with on the runner',
   SETTINGS_CHANGE: "allowed a change to the team's settings",
-  BROWSER_SIGN_IN: "signed in to a site in the browser the team's agents use",
   SCHEDULE_LAND: 'allowed a scheduled task to land changes in the agent',
   FEISHU_CHAT: "connected a Feishu group to the agent",
   FEISHU_SETUP: 'connected the Feishu app',
@@ -210,6 +208,9 @@ const TYPES = {
   'team.runner_token_rotated': ['RUNNERS', (said) => `gave the ${runner(said)} a new token`],
   'team.runner_removed': ['RUNNERS', (said) => `deleted the ${runner(said)}`],
   'team.runner_engine_changed': ['RUNNERS', engineChange],
+  'team.machine_assigned': ['RUNNERS', (said, { person }) => (said.userId
+    ? `assigned the ${runner(said)} to ${person(said.userId)}${said.personId ? `, in place of ${person(said.personId)}` : ''}`
+    : `took the ${runner(said)} from ${person(said.personId)}`)],
   'team.runner_added': ['RUNNERS', (said) => `added their own ${runner(said)}${said.opened ? ', open to the whole team' : ' for the work they ask for'}`],
   'team.runner_opened': ['RUNNERS', (said) => `opened their own ${runner(said)} to the whole team`],
   'team.runner_closed': ['RUNNERS', (said) => `closed their own ${runner(said)} to the rest of the team`],

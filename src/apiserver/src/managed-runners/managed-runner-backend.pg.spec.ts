@@ -89,7 +89,7 @@ test('the manager drives a mapping on a run backend with no Kubernetes in it', {
     const runtime: ManagedRunnerRuntime = { available: true, profile, manager, worker: new ManagedRunnerWorker(manager, 60_000, quiet) };
     const service = new ManagedRunnerService(prisma, ON, runtime);
     const advance = (ms: number) => void (clock.ms += ms);
-    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
 
     /** The authorized instance's heartbeat, as the runner route records it: fresh, signed in, idle unless said. */
     async function heartbeat(runnerId: string, workload: Partial<typeof IDLE> = {}) {

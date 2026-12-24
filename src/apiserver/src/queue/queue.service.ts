@@ -133,6 +133,7 @@ import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { WHOSE_MACHINE } from '../managed-runners/team-machines';
 import { agyHookTrustClaimFields } from '../sessions/agy-hook-trust';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { DISPATCH_PAUSED } from './dispatch-pause';
@@ -1110,6 +1111,8 @@ export class QueueService {
             planUsage: true,
             capabilities: true,
             ...RUNNER_LOGINS,
+            // Whose Cloud Machine it is, whose browser is theirs alone (browserClaimFields).
+            managedRunner: { select: WHOSE_MACHINE },
           },
         },
         // The account-level permission default and orchestration switch, which replaced the
@@ -1494,7 +1497,7 @@ export class QueueService {
       ...documentsClaimFields(),
       // The browser switch (managed-runner-browser-gate.ts): `browserEnabled` while it is on, so the runner spawns the
       // session with the browser tools; absent, they are not there.
-      ...browserClaimFields(this.browserGate),
+      ...browserClaimFields(this.browserGate, session),
       // The sandbox switch (managed-runner-sandbox-gate.ts): `sandboxEnabled` while it is on, so the runner offers the
       // sandbox tools; absent, they are not there.
       ...sandboxClaimFields(this.sandboxGate),

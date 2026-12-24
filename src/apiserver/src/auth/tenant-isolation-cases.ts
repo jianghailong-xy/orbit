@@ -1151,20 +1151,27 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'is one UPDATE of the caller\'s own user row (WHERE "id" = the caller, providers/providers.service.ts:793 '
     + 'in setBuiltinModelTier), and the model is checked against the caller\'s own runners; no other account\'s row can be '
     + 'named. subagent-settings.pg.spec.ts section 5 sets and clears it and reads the caller\'s preferences back',
+  // ── a team's Cloud Machines (docs/team-design.md §6.1) ────────────────────────────────────────────────
+  'PUT /runners/:id/assignee':
+    "only a team's Cloud Machine is assigned, and the census's teams have none: the machine is read by (its runner, the "
+    + "caller's account), after the caller is found an admin of that account and before anything is written, so another "
+    + "team's is the 404 of one that is not there (managed-runners/team-machines.ts:133); team-machines.pg.spec.ts sends "
+    + "it as another team's admin and in a person's own account",
   // ── the managed runner browser (docs/runner-browser-design.md §5, §6) ──────────────────────────────────
   'GET /runners/:id/browser':
     'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '
-    + '(runner id, the caller) through its managed_runner row before anything else, and another account\'s runner, a '
-    + 'self-managed one or a guest\'s view is 404 (managed-runners/browser-state.ts:122); '
+    + '(runner id, the caller) through its managed_runner row before anything else, and another account\'s runner, another '
+    + 'member\'s of the team, a self-managed one or a guest\'s view is 404 (managed-runners/browser-state.ts:185); '
     + 'browser-state.pg.spec.ts section 2 sends it as another account, a session guest and the owner on a self-managed runner',
   'POST /runners/:id/browser/clear':
     'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '
     + '(runner id, the caller) through its managed_runner row before anything is written, and another account\'s runner, '
-    + 'a self-managed one or a guest\'s view is 404 with no row written (managed-runners/browser-state.ts:122); '
+    + 'another member\'s of the team, a self-managed one or a guest\'s view is 404 with no row written '
+    + '(managed-runners/browser-state.ts:185); '
     + 'browser-state.pg.spec.ts section 2 sends it as each and checks browser_clear_requested_at stayed NULL',
   'POST /runners/:id/browser/sign-in':
     "behind the browser switch, which the census server leaves off. The runner is read by (runnerId, ownerId) before its "
-    + "sign-in is read or updated, another account's answering 404 (managed-runners/browser-state.ts:198); "
+    + "sign-in is read or updated, another account's answering 404 (managed-runners/browser-state.ts:203); "
     + 'login-runner-browser.pg.spec.ts sends it as another account.',
   // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id':
@@ -1919,6 +1926,10 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'PUT /runners/:id/assignee body userId':
+    "looked for only among the members of the caller's own team, under its lock, before anything is written; anybody else "
+    + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '
+    + "stranger's and a former member's",
   'GET /account/audit-log query before':
     'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:204)',
   'POST /wiki/changesets/:id/revert body opId':

@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -21,6 +22,7 @@ import { visitorAddress } from '../shared/public-surface.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import {
+  AssignMachineDto,
   CreateEnrollmentTokenDto,
   RenameAccountDto,
   ReorderRunnersDto,
@@ -115,6 +117,14 @@ export class RunnersController {
   @Reads('actorId', 'ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateRunnerDto) {
     return this.runners.updateRunner(user.ownerId, id, dto, user.actorId);
+  }
+
+  /** Whose a team's Cloud Machine is: an admin's to say (managed-runners/team-machines.ts). */
+  @PatForbidden('RUNNER_CONTROL')
+  @Put(':id/assignee')
+  @Reads('actorId', 'ownerId')
+  assignMachine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: AssignMachineDto) {
+    return this.runners.assignMachine(user.ownerId, user.actorId, id, dto.userId);
   }
 
   // Browser-less sign-in relay for one runner. Owner-scoped in the service (a non-owner gets a

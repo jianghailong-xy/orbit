@@ -39,6 +39,7 @@ import { worktreeNeedsGit } from './worktree-needs-git';
 import { cloneRootOn, isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
 import { activeMachines, machineView, requireMultiMachine } from './workspace-machines.service';
 import { demandAnswer, MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
+import { theirMachine } from '../managed-runners/team-machines';
 import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { workspaceLandingView } from '../projects/pull-request-landing';
@@ -162,7 +163,9 @@ export class WorkspacesService {
     if ((dto.runnerIds?.length ?? 0) > 1) requireMultiMachine();
     let ids = dto.runnerIds ?? (dto.runnerId ? [dto.runnerId] : []);
     if (dto.github && !ids.length) {
-      const runners = await this.prisma.runner.findMany({ where: { ownerId }, orderBy: { id: 'asc' },
+      // Of a team's Cloud Machines only the asker's own: another member's is that member's to start on.
+      const runners = await this.prisma.runner.findMany({
+        where: { ownerId, OR: [{ managedRunner: null }, { managedRunner: theirMachine(ownerId, personId) }] }, orderBy: { id: 'asc' },
         select: { id: true, status: true, managedRunner: true, ...RUNNER_BEATS } });
       const selected = runners.find(r => r.managedRunner && demandAnswer(r.managedRunner).comingBack)
         ?? runners.find(r => !r.managedRunner && runnerIsOnline(r));

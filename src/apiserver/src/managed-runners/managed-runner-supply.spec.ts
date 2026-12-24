@@ -116,14 +116,13 @@ const key = (slug: string, change: Record<string, unknown> = {}) => ({
 });
 
 /** The owner's keys as the database answers the query, and the query it was asked; with `runner`, the
- *  owner's managed runner row as its last heartbeat left it (absent: no mapping). */
+ *  managed runner's row as its last heartbeat left it. */
 function keysOf(rows: unknown[], runner?: unknown) {
   const asked: unknown[] = [];
   return {
     asked,
     prisma: {
       modelProvider: { findMany: async (args: unknown) => (asked.push(args), rows) },
-      managedRunner: { findUnique: async () => (runner === undefined ? null : { runnerId: 'r' }) },
       runner: { findUnique: async () => runner ?? null },
     } as never,
   };
@@ -181,13 +180,13 @@ test('a Cursor key is supply where Cursor CLI is installed; a protocol no engine
 
 test('the key a first session waits on before the runner was ready is the first READY would consider', async () => {
   const { prisma, asked } = keysOf([key('kimi'), key('odd', { runtime: 'not-a-protocol', presetSlug: null }), key('deepseek'), key('later')]);
-  assert.equal(await managedFirstSessionKey(prisma, 'owner-1'), 'deepseek');
+  assert.equal(await managedFirstSessionKey(prisma, 'owner-1', 'r'), 'deepseek');
   assert.deepEqual(asked, [{
     where: { ownerId: 'owner-1', enabled: true },
     orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
     select: { slug: true, runtime: true, baseUrl: true, apiKeyEnc: true, presetSlug: true },
   }]);
-  assert.equal(await managedFirstSessionKey(keysOf([]).prisma, 'owner-1'), null, 'no key of their own');
+  assert.equal(await managedFirstSessionKey(keysOf([]).prisma, 'owner-1', 'r'), null, 'no key of their own');
 });
 
 test('a first session on its own credential is queued for a runner that has reported nothing yet; one on a sign-in is not', async () => {
@@ -256,11 +255,11 @@ test('the first session the status names is the one the create takes: READY\'s r
 test('a first session is never named on a key no engine on the runner runs: a Kimi key on a Claude/Codex runner', async () => {
   const claudeCodex = { defaultRemoved: [], engines: [engine('claude', { auth: 'no' }), engine('codex', { auth: 'no' })] };
   const unreported = { defaultRemoved: [], engines: null, capabilities: [] };
-  assert.equal(await managedFirstSessionKey(keysOf([moonshot()], claudeCodex).prisma, 'o'), null);
+  assert.equal(await managedFirstSessionKey(keysOf([moonshot()], claudeCodex).prisma, 'o', 'r'), null);
   assert.equal(managedFirstSessionKeyOf([{ slug: 'moonshot', engine: 'kimi' }], claudeCodex), null);
   // Before the runner has reported, the image's Kimi Code is what the key waits for.
-  for (const [name, runner] of [['nothing reported yet', unreported], ['no mapping', undefined]] as const) {
-    assert.equal(await managedFirstSessionKey(keysOf([moonshot()], runner).prisma, 'o'), 'moonshot', name);
+  for (const [name, runner] of [['nothing reported yet', unreported], ['no runner row', undefined]] as const) {
+    assert.equal(await managedFirstSessionKey(keysOf([moonshot()], runner).prisma, 'o', 'r'), 'moonshot', name);
   }
   // READY records nothing on it either: the runner stays without supply, with its sign-in/add-key reason.
   assert.equal(await managedKeySupply(keysOf([moonshot()]).prisma, 'o', claudeCodex), null);
@@ -277,14 +276,14 @@ test('a first session is never named on a key no engine on the runner runs: a Ki
 test('with a Kimi key first and a DeepSeek key after it, a Claude/Codex runner is offered DeepSeek', async () => {
   const claudeCodex = { defaultRemoved: [], engines: [engine('claude', { auth: 'no' }), engine('codex', { auth: 'no' })] };
   for (const [name, runner] of [['reported Claude Code and Codex', claudeCodex]] as const) {
-    assert.equal(await managedFirstSessionKey(keysOf([moonshot(), key('deepseek')], runner).prisma, 'o'), 'deepseek', name);
+    assert.equal(await managedFirstSessionKey(keysOf([moonshot(), key('deepseek')], runner).prisma, 'o', 'r'), 'deepseek', name);
     const picked = managedFirstSessionKeyOf([{ slug: 'moonshot', engine: 'kimi' as const }, { slug: 'deepseek', engine: 'claude' as const }], runner ?? null);
     assert.deepEqual(picked, { slug: 'deepseek', engine: 'claude' }, name);
     assert.equal(managedFirstSessionProvider(null, picked, runner ?? null), 'deepseek', name);
   }
   // A runner that does report Kimi Code takes the owner's order: the Kimi key first.
   const withKimi = { defaultRemoved: [], engines: [engine('kimi', { auth: 'no' }), engine('claude', { auth: 'no' })] };
-  assert.equal(await managedFirstSessionKey(keysOf([moonshot(), key('deepseek')], withKimi).prisma, 'o'), 'moonshot');
+  assert.equal(await managedFirstSessionKey(keysOf([moonshot(), key('deepseek')], withKimi).prisma, 'o', 'r'), 'moonshot');
   // READY on the same runner records DeepSeek too.
   assert.equal(await managedKeySupply(keysOf([moonshot(), key('deepseek')]).prisma, 'o', claudeCodex), 'deepseek');
 });

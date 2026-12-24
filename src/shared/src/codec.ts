@@ -566,8 +566,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // checkout request (migration 2412): users, as the two above.
   'personId',
   'askedById',
-  // The member whose sign-in is in flight on a team's runner (migration 2431): a user, as the two above.
+  // The member whose sign-in is in flight on a team's runner (migration 2431), and the one a team's Cloud Machine is
+  // assigned to (`managed_runner`, migration 2432): users, as the two above.
   'loginById',
+  'assignedToId',
   // The work named by a cross-account move request.
   'workId',
   'sentById',

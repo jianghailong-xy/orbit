@@ -46,7 +46,7 @@ const RUNNER = {
   id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, runsAsRoot: true, engines: true,
   accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
   capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true, ...RUNNER_LOGINS,
-  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true } },
+  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true, assignedToId: true } },
 } as const satisfies Prisma.RunnerSelect;
 
 const MACHINE = {
@@ -331,10 +331,15 @@ export async function resolveWorkspaceMachineStart(
 ) {
   const workspaceId = input.dto.workspaceId;
   if (!workspaceId) throw new BadRequestException('machine selection requires workspaceId');
-  const active = await db.workspaceMachine.findMany({
+  const attached = await db.workspaceMachine.findMany({
     where: { workspaceId, ownerId: input.ownerId, deletedAt: null },
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: MACHINE,
   });
+  // A member's sessions start on the team's Cloud Machine that is theirs (docs/team-design.md §6.1), and then as the agent
+  // has its machines.
+  const theirs = ({ runner }: Machine) => !!input.requestedById && runner.managedRunner?.assignedToId === input.requestedById;
+  const active = [...attached.filter(theirs), ...attached.filter((machine) => !theirs(machine))]
+    .map((machine, position) => ({ ...machine, position }));
   // The machines this session may not start on, each with why.
   const excluded: Array<{ machine: Machine; refusal: HttpException }> = active.flatMap(machine => {
     const refusal = machineRefusal(machine, input.requestedById);

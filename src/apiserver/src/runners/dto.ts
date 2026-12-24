@@ -11,6 +11,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { KIMI_REGIONS, type InstallEngine, type KimiRegion, type LoginEngine, type RelayMode } from '@orbit/shared';
 import { IsPublicId } from '../common/public-id';
@@ -31,6 +32,11 @@ export class UpdateRunnerDto {
   // disabling value, so "gate at zero bytes" can never be typed by accident. No ceiling — the
   // right reserve on a 30TB archive volume is not the right one on a laptop.
   @IsOptional() @IsInt() @Min(1) minFreeDiskMb?: number | null;
+}
+
+/** Whose a team's Cloud Machine is from here on. Null: nobody's. */
+export class AssignMachineDto {
+  @ValidateIf((_object, value) => value !== null) @IsPublicId() userId!: string | null;
 }
 
 /** The card's second switch: whether the runner takes every member's work, or only its own person's. */

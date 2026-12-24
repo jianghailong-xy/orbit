@@ -98,7 +98,7 @@ test('the managed runner status says when its container runs an older image', {
       start();
     };
     const advance = (ms: number) => void (clock.ms += ms);
-    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
 
     async function heartbeat(runnerId: string, workload: Partial<typeof IDLE> = {}) {
       const mapping = (await db.managedRunner.findUnique({ where: { runnerId } }))!;
@@ -216,7 +216,7 @@ test('the managed runner status says when its container runs an older image', {
     assert.ok((await w.service.status(ownerId)).update, 'found outdated while READY');
 
     for (const managementState of ['DRAINING', 'SLEEPING'] as const) {
-      await prisma.managedRunner.update({ where: { ownerId }, data: { managementState, desiredState: 'SLEEPING', imageRollTo: null } });
+      await prisma.managedRunner.updateMany({ where: { ownerId }, data: { managementState, desiredState: 'SLEEPING', imageRollTo: null } });
       const status = await w.service.status(ownerId);
       assert.equal(status.managementState, managementState);
       assert.equal(status.update, undefined, managementState);

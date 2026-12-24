@@ -405,7 +405,7 @@ func runBrowserStatus(t *Transport, sessionID string) (*browserStatus, error) {
 		return nil, fmt.Errorf("browser_status failed: %w", err)
 	}
 	if out.RunnerID == nil {
-		out.Message = "This account has no Orbit Cloud runner, so there is no browser."
+		out.Message = "Whoever asked for this session has no Orbit Cloud runner in this account, so there is no browser."
 	}
 	return &out, nil
 }

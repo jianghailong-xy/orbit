@@ -1,7 +1,8 @@
 /**
  * Who answers a card in a team (docs/team-design.md §5, §5.1), filed at the runner's door and answered at the app's: a
  * permission prompt by the member whose turn it is on, one of Orbit's own cards by the one in charge of what it lands in,
- * one about the team's own resources by an admin. Everybody else is refused and nothing is written, an admin included.
+ * one about the team's own resources by an admin, one about a Cloud Machine's browser by its member. Everybody else is
+ * refused and nothing is written, an admin included.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/card-deciders.pg.spec.ts
  *
@@ -138,7 +139,7 @@ test('a card in a team is answered by the one it waits for', { skip: !URL, concu
 
   await t.test("one about the team's own resources, by an admin or an owner", async () => {
     const { id } = await running(m, m);
-    const toolNames = ['orbit_agent_create', 'orbit_agent_update', 'orbit_agent_delete', 'orbit_runner_delete', 'orbit_provider_create', 'orbit_provider_update', 'orbit_provider_delete', 'orbit_browser_clear_logins'];
+    const toolNames = ['orbit_agent_create', 'orbit_agent_update', 'orbit_agent_delete', 'orbit_runner_delete', 'orbit_provider_create', 'orbit_provider_update', 'orbit_provider_delete'];
     for (const [i, toolName] of toolNames.entries()) {
       // The row itself: what the runner's door puts on each of these is its own spec's.
       const { id: card } = await db.approval.create({ data: { sessionId: id, toolName, input: {} } });
@@ -153,6 +154,18 @@ test('a card in a team is answered by the one it waits for', { skip: !URL, concu
       await answer(by, id, card, { behavior: 'deny' });
       assert.deepEqual(await row(card), { status: 'DENIED', decidedById: by }, toolName);
     }
+  });
+
+  await t.test('one about the browser of a Cloud Machine, by the member it is assigned to', async () => {
+    const { id: machine } = await db.runner.create({ data: { ownerId, name: 'cloud', tokenHash: randomUUID() } });
+    const mapping = await db.managedRunner.create({ data: { ownerId, runnerId: machine, assignedToId: m, clusterKey: 'x', namespace: 'x', pvcName: `mr-data-${machine}` } });
+    const { id } = await running(o, o);
+    const clear = async () => (await db.approval.create({ data: { sessionId: id, toolName: 'orbit_browser_clear_logins', input: { runnerId: machine } } })).id;
+    await answeredOnlyBy(m, id, await clear(), "the browser of M's machine");
+    await db.managedRunner.update({ where: { id: mapping.id }, data: { assignedToId: null } });
+    const card = await clear();
+    for (const person of [o, m, admin, owner]) assert.equal((await refusalOf(answer(person, id, card)) as { code: string }).code, NOT_IN_CHARGE);
+    assert.deepEqual(await row(card), { status: 'PENDING', decidedById: null }, "nobody's machine");
   });
 
   await t.test('"Always allow" is an admin\'s, and names them', async () => {

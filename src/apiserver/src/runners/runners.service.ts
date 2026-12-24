@@ -75,6 +75,7 @@ import { deleteRunnerWithWorkspaces } from './runner-deletion';
 import { SHARED_RUNNER, sharedRunnerNotice } from './added-runner';
 import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
+import { assignMachine } from '../managed-runners/team-machines';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
 import { runningSessionCounts } from './runner-background-holders';
 import { runnerResourcesAnswerOf } from './runner-resources';
@@ -263,13 +264,22 @@ export class RunnersService {
         region: true,
         // Whether this is the account's managed runner, which every client labels Orbit Cloud: said on
         // the row, so a client never has to wait for GET /managed-runner to name it.
-        // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts).
-        managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true } },
+        // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts), and in a
+        // team whose it is (managed-runners/team-machines.ts).
+        managedRunner: {
+          select: {
+            id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true, assignedToId: true,
+            assignedTo: { select: { user: { select: { id: true, name: true } } } },
+          },
+        },
         ...SHARED_RUNNER,
         ...RUNNER_LOGINS,
         logins: { select: MEMBER_LOGINS },
       },
     });
+    // The reader's own Cloud Machine in a team before the rest: a client takes the first it is given for theirs.
+    const theirMachine = (row: (typeof rows)[number]) => Number(row.managedRunner?.assignedToId === person);
+    rows.sort((a, b) => theirMachine(b) - theirMachine(a));
     // On a team's runner, their own accounts alone (providers/runner-logins.ts).
     const runners = rows.map((row) => loginsFor(row, { ownerId, requestedById: person }));
     // How many slots each runner is currently using, so the list can show
@@ -352,6 +362,8 @@ export class RunnersService {
     }, index) => ({
       ...r,
       managed: !!managedRunner,
+      // The member a team's Cloud Machine is assigned to, null while it is nobody's.
+      ...(managedRunner && isTeams({ owner }) ? { assignedTo: managedRunner.assignedTo?.user ?? null } : {}),
       // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
       // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
       // no profile loaded.
@@ -687,6 +699,13 @@ export class RunnersService {
       return written;
     }, loggedRetry(this.logger, 'runners.updateRunner'));
     return notice ? { ...updated, notice } : updated;
+  }
+
+  /** Assigns a team's Cloud Machine to a member who has none, or to nobody. */
+  async assignMachine(ownerId: string, actorId: string, id: string, userId: string | null) {
+    const { assignedTo, wake } = await assignMachine(this.prisma, this.logger, ownerId, actorId, id, userId);
+    for (const runnerId of wake) this.realtime?.notifyRunnerWake(runnerId);
+    return { id, assignedTo };
   }
 
   /**

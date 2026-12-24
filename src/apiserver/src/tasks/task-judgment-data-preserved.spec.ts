@@ -4197,7 +4197,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2430_managed_sandbox_account_key',
       // 2431 makes `runner_login`, whose login each one on a team's runner is, and adds a nullable column to `runner`. No
       // row is written, no trigger is added, and no `task` or ledger table is touched.
-      '2431_runner_login'],
+      '2431_runner_login',
+      // 2432 adds two columns to `managed_runner`, which of its account's machines a row is and the member it is assigned to,
+      // and replaces two unique indexes. No row is rewritten, and no `task` or ledger table is touched.
+      '2432_team_cloud_machines'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

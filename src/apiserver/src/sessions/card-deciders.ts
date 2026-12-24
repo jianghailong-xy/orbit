@@ -3,15 +3,17 @@ import type { Prisma } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
 import { assertDecides, type assertAdmin, type DecidedBy } from '../auth/work-decisions';
 import { personOf, WORK_PEOPLE } from '../auth/work-people';
+import { ANOTHERS_BROWSER, machinesPeople } from '../managed-runners/team-machines';
 import { answerersOf } from '../push/work-recipient';
 import { BROWSER_CLEAR_APPROVAL_TOOL_NAME } from '../runner-api/runner-browser-clear-approval';
 import { DELETE_APPROVAL_TOOL_NAMES } from '../runner-api/runner-delete-approval';
 import { WORKSPACE_WRITE_APPROVAL_TOOL_NAMES } from './workspace-write-card-values';
 
 /**
- * Who answers a card in a team (docs/team-design.md §5, §5.1). There are three kinds, told apart by the tool name:
+ * Who answers a card in a team (docs/team-design.md §5, §5.1). There are four kinds, told apart by the tool name:
  *
- *   - about what the whole team shares, an agent, a runner, a provider or the browser's saved logins: its admins;
+ *   - about what the whole team shares, an agent, a runner or a provider: its admins;
+ *   - about the saved logins of a Cloud Machine's browser: the member whose machine it is (team-machines.ts);
  *   - about a piece of work, one of Orbit's own cards (a create, a blocker, a landing check): the member it answers to,
  *     which is the one in charge of what it lands in, and otherwise of the conversation that asks;
  *   - everything else, an engine asking to run a tool or asking a question: the member whose turn it is.
@@ -31,7 +33,7 @@ export const ASKED_CARD = { id: true, sessionId: true, toolName: true, input: tr
 
 /** The cards about the team's own resources. */
 export const RESOURCE_CARDS: ReadonlySet<string> = new Set([
-  ...WORKSPACE_WRITE_APPROVAL_TOOL_NAMES, ...DELETE_APPROVAL_TOOL_NAMES, BROWSER_CLEAR_APPROVAL_TOOL_NAME,
+  ...WORKSPACE_WRITE_APPROVAL_TOOL_NAMES, ...DELETE_APPROVAL_TOOL_NAMES,
   'orbit_provider_create', 'orbit_provider_update', 'orbit_provider_delete',
 ]);
 
@@ -62,7 +64,7 @@ function idIn(value: unknown): string | undefined {
   }
 }
 
-type Db = Parameters<typeof answerersOf>[0] & Pick<Prisma.TransactionClient, 'conversationTurn'>;
+type Db = Parameters<typeof answerersOf>[0] & Pick<Prisma.TransactionClient, 'conversationTurn' | 'managedRunner'>;
 type WorkCard = Pick<AskedCard, 'toolName' | 'input' | 'sessionId'>;
 
 /** Everybody the work this card lands in answers to, and the one the asking conversation does. */
@@ -111,11 +113,19 @@ export async function askersOf(
   return new Map(cards.map(({ id, sessionId, turnId }) => [id, (turnId && senders.get(turnId)) || own.get(sessionId)]));
 }
 
+/** The runner whose browser this card is about; undefined for every other card. */
+const browserOf = ({ toolName, input }: AskedCard): string | undefined =>
+  (toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME && isFields(input) ? idIn(input.runnerId) : undefined);
+
 /** Who answers each of these cards, all of them in one team. */
 export async function cardDeciders(db: Db, ownerId: string, cards: readonly AskedCard[]): Promise<Map<string, DecidedBy>> {
-  const askers = await askersOf(db, ownerId, cards.filter(({ toolName }) => !RESOURCE_CARDS.has(toolName) && !(toolName in LANDS_IN)));
+  const [askers, browsers] = await Promise.all([
+    askersOf(db, ownerId, cards.filter(({ toolName }) => !RESOURCE_CARDS.has(toolName) && !(toolName in LANDS_IN))),
+    machinesPeople(db, cards.flatMap((card) => browserOf(card) ?? [])),
+  ]);
   return new Map(await Promise.all(cards.map(async (card): Promise<[string, DecidedBy]> => {
     if (RESOURCE_CARDS.has(card.toolName)) return [card.id, 'ADMINS'];
+    if (card.toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME) return [card.id, { personId: browsers.get(browserOf(card) ?? '') }];
     if (!(card.toolName in LANDS_IN)) return [card.id, { personId: askers.get(card.id) }];
     const { people } = await peopleOf(db, ownerId, card);
     return [card.id, { personId: people.length === 1 ? people[0] : undefined }];
@@ -130,6 +140,7 @@ export async function assertAnswersCard(
   await assertDecides(
     db, ownerId, actorId, (await cardDeciders(db, ownerId, [card])).get(card.id)!,
     'This changes what the whole team shares, so an admin answers it.',
-    card.toolName in LANDS_IN ? undefined : 'Only the member whose turn is running can answer this.',
+    card.toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME ? ANOTHERS_BROWSER
+      : card.toolName in LANDS_IN ? undefined : 'Only the member whose turn is running can answer this.',
   );
 }

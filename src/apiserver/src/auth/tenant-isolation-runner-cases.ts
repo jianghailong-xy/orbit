@@ -1884,7 +1884,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── the managed runner browser (docs/runner-browser-design.md §5) ─────────────────────────────────────
   'POST /runner/heartbeat body browser.holderSessionId':
     "the runner's own word about which of its sessions holds its browser, stored as text in the calling runner's own "
-    + 'runner.browser_state (runner-api/runner-api.controller.ts:2285) and shown only to that runner\'s owner (managed-runners/browser-state.ts:122); no session is '
+    + 'runner.browser_state (runner-api/runner-api.controller.ts:2674) and shown only to whoever has that runner (managed-runners/browser-state.ts:185); no session is '
     + 'read, written or authorized by it, so another account\'s session id there names nothing of anybody\'s',
   // ── conditions (docs/condition-triggers-design.md §4.2) ──────────────────────────────────────────
   'POST /runner/heartbeat body conditionSamples[].conditionId':
@@ -1959,29 +1959,31 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── the Orbit Cloud browser's agent tools ─────────────────────────────────────────────────────────
   'POST /runner/browser/sign-in-result body runnerId':
     'only the caller\'s own managed runner may send it (403 otherwise), and the runner it names is read by (id, the '
-    + 'caller\'s owner) and must not be the caller, else 404 before anything is read or written '
-    + '(runner-api/runner-browser.controller.ts:100); another account\'s runner answers as an id that names nothing',
+    + 'caller\'s owner), in a team only while its own member is the one signing in there, and must not be the caller, else '
+    + '404 before anything is read or written (runner-api/runner-browser.controller.ts:103); another account\'s runner '
+    + 'answers as an id that names nothing',
   'POST /runner/browser/sign-in-requests body clientRequestId':
     'the caller\'s own idempotency key, unique per asking session, and read back only by (the runner\'s owner, the asking session, the key) (owner-requests/owner-requests.service.ts:505, read at :309); it names nothing of anybody else\'s',
   'GET /runner/browser header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and what is read is that owner\'s own managed runner, found by the owner (managed-runners/browser-state.ts accountStatus); '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and what is read is the managed runner of whoever asked for it in that account (managed-runners/browser-state.ts accountStatus); '
     + 'runner-browser-status.pg.spec.ts (3) sends another account\'s session both ways',
   'POST /runner/browser/clear header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and what is cleared is that owner\'s own managed runner, found by the owner (runner-api/runner-browser-clear-approval.ts '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and what is cleared is the managed runner of whoever asked for it in that account (runner-api/runner-browser-clear-approval.ts '
     + 'accountBrowserRunner); runner-browser-clear-logins.pg.spec.ts (4) sends another account\'s session',
   'POST /runner/browser/clear body approvalId':
     'spent only when it names a card filed by the asking session, under orbit_browser_clear_logins, ALLOWED by a person, about '
-    + 'that owner\'s managed runner and not spent before (runner-api/runner-browser-clear-approval.ts:86, the WHERE of claimBrowserClearApproval); '
+    + 'that managed runner and not spent before (runner-api/runner-browser-clear-approval.ts:91, the WHERE of claimBrowserClearApproval); '
     + 'anything else is 403 and nothing is sent; runner-browser-clear-logins.pg.spec.ts (4) sends another session\'s card',
   'POST /runner/browser/open header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and what is opened is that owner\'s own managed runner, found by the owner (managed-runners/browser-state.ts open); '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and what is opened is the managed runner of whoever asked for it in that account (managed-runners/browser-state.ts open); '
     + 'runner-browser-open.pg.spec.ts (3) sends another account\'s session both ways',
   'POST /runner/browser/sign-in-requests header x-orbit-session-id':
-    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:138), '
-    + 'and the runner must be that owner\'s own managed runner, else 403 BROWSER_SIGN_IN_NOT_ORBIT_CLOUD (runner-browser.controller.ts:138); '
+    'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-browser.controller.ts:203), '
+    + 'and the runner must be the managed runner of whoever asked for it in that account, else 403 BROWSER_SIGN_IN_NOT_ORBIT_CLOUD '
+    + '(runner-browser.controller.ts:175); '
     + 'the card is filed for that owner and session only (owner-requests/owner-requests.service.ts:467); '
     + 'runner-browser-sign-in.pg.spec.ts (3) sends another account\'s session both ways',
   // ── the wiki's import on the server ──────────────────────────────────────────────────────────────

@@ -672,6 +672,7 @@ import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/
 import { clampManagedConcurrency, managedConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { signInsOf, WHOSE_MACHINE } from '../managed-runners/team-machines';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import {
   managedRunnerHeartbeat,
@@ -3765,15 +3766,16 @@ export class RunnerApiController {
    * The sign-ins of the account's other runners that the owner chose to finish in this runner's browser (§9 of
    * docs/runner-browser-engine-sign-in-design.md): each runner whose `login_browser` is set, with its link while it
    * waits, or `done` once it is signed in, within its relay's timeout. Only for the account's own managed runner; any
-   * other is told nothing.
+   * other is told nothing. A team's is told of its member's own sign-ins alone.
    */
   private async cloudBrowserSignIns(runnerId: string, ownerId: string): Promise<CloudBrowserSignIn[] | undefined> {
-    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: { runnerId: true } });
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: WHOSE_MACHINE });
     if (!managed) return undefined;
     const now = Date.now();
     const rows = await this.prisma.runner.findMany({
       where: {
         ownerId,
+        ...signInsOf(managed),
         id: { not: runnerId },
         loginBrowser: { not: null },
         loginStatus: { in: ['awaiting_code', 'awaiting_approval', 'done'] },
@@ -4252,6 +4254,9 @@ export class RunnerApiController {
         loginCode: true,
         loginAt: true,
         loginBrowser: true,
+        // Whose sign-in it is, and whose browser this runner has, on a team's.
+        loginById: true,
+        managedRunner: { select: { assignedToId: true } },
         // Whether a Claude sign-in may go out at all (the region check, below), and the machine its refusal names.
         name: true,
         displayName: true,
@@ -4356,9 +4361,11 @@ export class RunnerApiController {
       };
     }
     // The owner's Use the runner's browser (docs/runner-browser-engine-sign-in-design.md): redelivered until the
-    // runner's report on the attempt says what became of it (loginResult), and only to a process that declares it.
+    // runner's report on the attempt says what became of it (loginResult), and only to a process that declares it. On a
+    // team's, another member's sign-in is finished in the browser of their own machine (cloudBrowserSignIns).
     if (
       r.loginBrowser === 'requested'
+      && (r.loginById === null || r.loginById === r.managedRunner?.assignedToId)
       && (r.loginStatus === 'awaiting_code' || r.loginStatus === 'awaiting_approval')
       && (parseRunnerCapabilities(capabilities) ?? []).includes(LOGIN_RUNNER_BROWSER_V1)
     ) {
@@ -5081,7 +5088,7 @@ export class RunnerApiController {
         assignedRunner: {
           select: {
             runtimeDefaultModels: true, modelCatalog: true, engines: true, defaultRemoved: true, accountPauses: true,
-            planUsage: true, ...RUNNER_LOGINS,
+            planUsage: true, ...RUNNER_LOGINS, managedRunner: { select: WHOSE_MACHINE },
           },
         },
         // The account-level permission default and orchestration switch, which replaced the
@@ -5462,7 +5469,7 @@ export class RunnerApiController {
         // And Drive (drive/drive-switch.ts), which may have been switched since the session was first claimed.
         ...documentsClaimFields(),
         // And the browser switch (managed-runner-browser-gate.ts), read as the claim path reads it.
-        ...browserClaimFields(this.browserGate),
+        ...browserClaimFields(this.browserGate, s),
         // And the sandbox switch, on the same rule (managed-runner-sandbox-gate.ts).
         ...sandboxClaimFields(this.sandboxGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
@@ -7807,7 +7814,7 @@ export class RunnerApiController {
     const deleting = await deleteCardInput(this.prisma, { ownerId, ...asker }, toolName, input);
     if (deleting) return deleting as unknown as Prisma.InputJsonValue;
     // So does browser_clear_logins' card, and the clear goes through only against it (runner-browser-clear-approval.ts).
-    const clearing = await browserClearCardInput(this.prisma, this.browserGate, ownerId, toolName);
+    const clearing = await browserClearCardInput(this.prisma, this.browserGate, { ownerId, ...asker }, toolName);
     if (clearing) return clearing as unknown as Prisma.InputJsonValue;
     // So does a workspace write's, and the write goes through only against it (runner-workspace-approval.ts).
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(toolName)) {

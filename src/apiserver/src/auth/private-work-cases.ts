@@ -443,6 +443,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /runners/enrollment-tokens',
       'GET /runners/added',
       'GET /runners/:id/resources',
+      'PUT /runners/:id/assignee',
       'GET /runners/:id/login',
       'GET /runners/:id/install',
       'GET /runners/:id/dir-probe',

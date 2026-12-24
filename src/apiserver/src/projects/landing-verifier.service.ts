@@ -12,6 +12,7 @@ import { PermissionMode, type AgentInspectionStep } from '@orbit/shared';
 import { personOfProject } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { ManagedRunnerBrowserService } from '../managed-runners/browser-state';
+import { theirMachine } from '../managed-runners/team-machines';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
@@ -203,19 +204,19 @@ export class LandingVerifierService {
   ) {}
 
   /**
-   * Prepare `BROWSER_VISUAL` login isolation (§6.4): if the account has an Orbit Cloud browser
-   * runner, clear its browser logins before launching the verifier so untrusted candidate dev
-   * servers cannot read host cookies. Otherwise instruct the verifier to use a sandbox browser.
+   * Prepare `BROWSER_VISUAL` login isolation (§6.4): if the person the verifier runs for has an Orbit
+   * Cloud browser runner in the account, clear its browser logins before launching the verifier so untrusted
+   * candidate dev servers cannot read host cookies. Otherwise instruct the verifier to use a sandbox browser.
    */
-  async prepareBrowserVisualIsolation(ownerId: string): Promise<BrowserVisualIsolationMode> {
+  async prepareBrowserVisualIsolation(ownerId: string, personId: string): Promise<BrowserVisualIsolationMode> {
     if (!this.browser) return 'SANDBOX_BROWSER';
     const managed = await this.prisma.managedRunner.findFirst({
-      where: { ownerId },
+      where: theirMachine(ownerId, personId),
       select: { runnerId: true },
     });
     if (!managed) return 'SANDBOX_BROWSER';
     try {
-      await this.browser.clear(ownerId, managed.runnerId);
+      await this.browser.clear(ownerId, personId, managed.runnerId);
       return 'CLEARED_HOST_BROWSER';
     } catch (error) {
       this.logger.warn(
@@ -276,8 +277,9 @@ export class LandingVerifierService {
     if (!this.sessions) {
       throw new ConflictException('SessionsService is unavailable; cannot spawn LANDING_VERIFIER session');
     }
+    const requestedById = await personOfProject(this.prisma, input.projectId);
     const browserIsolationMode = input.spec.mode === 'BROWSER_VISUAL'
-      ? await this.prepareBrowserVisualIsolation(input.ownerId)
+      ? await this.prepareBrowserVisualIsolation(input.ownerId, requestedById ?? input.ownerId)
       : null;
 
     const modelSeed = await resolvePolicyGateModelSeed(this.prisma, input.projectId, input.workspaceId);
@@ -307,7 +309,7 @@ export class LandingVerifierService {
         },
         {
           id: input.plannedSessionId,
-          requestedById: await personOfProject(this.prisma, input.projectId),
+          requestedById,
           dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
           runSource: SessionRunSource.PROJECT_COORDINATOR,
           promptByOrbit: true,
