@@ -110,7 +110,9 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
         void qc?.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
         setState(prev => prev.failure === failure ? { ...prev, askSession: id } : prev);
       },
-      () => setState(prev => prev.failure === failure ? { ...prev, failureError: 'The explanation could not be loaded.' } : prev),
+      // The server's own reason: viewing as another user is read-only, for one, and trying again cannot change that.
+      (error: Error) => setState(prev => prev.failure === failure
+        ? { ...prev, failureError: error.message || 'The explanation could not be loaded.' } : prev),
     );
   }, [enabled, qc, t]);
 
