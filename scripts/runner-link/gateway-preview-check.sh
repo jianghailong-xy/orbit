@@ -1,0 +1,290 @@
+#!/usr/bin/env bash
+# The web gateway's preview listener (gateway/preview-listener/README.md, Milestone P5), checked on stand-ins:
+# loads gateway/nginx.conf with and without gateway/preview-listener/ mounted, verifies /.orbit/* goes to the
+# apiserver, other *.PREVIEW_DOMAIN requests run auth_request to /api/preview/authorize and forward sanitized Cookie +
+# X-Orbit-Preview-Target to the edge, Domain=PREVIEW_DOMAIN is rewritten on Set-Cookie, X-Robots-Tag is enforced,
+# code= on /.orbit/auth is redacted from access logs, and existing routes are unchanged when unmounted.
+#
+#   scripts/runner-link/gateway-preview-check.sh [--image IMAGE] [--old-image IMAGE] [--keep]
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+image=nginx:alpine
+old_image=nginx:1.25-alpine
+keep=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --image) image="$2"; shift 2 ;;
+    --old-image) old_image="$2"; shift 2 ;;
+    --keep) keep=1; shift ;;
+    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+    *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
+  esac
+done
+for tool in docker curl openssl; do command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }; done
+
+project="orbit-preview-routes-check-$$"
+work="$(mktemp -d)"
+failures=0
+log() { echo "==> $*"; }
+ok() { echo "  ok: $*"; }
+fail() { echo "  FAIL: $*"; failures=$((failures + 1)); }
+dc() { docker compose -p "$project" --project-directory "$work" -f "$work/compose.yml" "$@"; }
+cleanup() {
+  if [ "$keep" = 1 ]; then
+    echo "kept: docker compose -p $project --project-directory $work -f $work/compose.yml down"
+  else
+    dc down -v --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$work"
+  fi
+}
+trap cleanup EXIT
+
+# --- 1. nginx -t with and without gateway/preview-listener/ mounted ---------------------------------------------------
+log "1. nginx -t with and without gateway/preview-listener/"
+mkdir -p "$work/preview-listener/http" "$work/preview-listener/server" "$work/tls"
+sed -e 's/__PREVIEW_DOMAIN__/preview.test/g' -e 's/__PREVIEW_EDGE_UPSTREAM__/preview-edge:30421/g' \
+  "$repo/gateway/preview-listener/http/preview.conf.example" > "$work/preview-listener/http/preview.conf"
+
+loads() {
+  local img="$1"
+  shift
+  docker run --rm -v "$repo/gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro" "$@" "$img" nginx -t 2>&1
+}
+for img in "$image" "$old_image"; do
+  if out="$(loads "$img")"; then
+    ok "$img loads gateway/nginx.conf unmounted"
+  else
+    fail "$img refuses gateway/nginx.conf unmounted: $out"
+  fi
+  if out="$(loads "$img" -v "$work/preview-listener:/etc/nginx/preview-listener:ro")"; then
+    ok "$img loads gateway/nginx.conf with preview-listener mounted"
+  else
+    fail "$img refuses preview-listener: $out"
+  fi
+done
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=*.preview.test' \
+  -keyout "$work/tls/privkey.pem" -out "$work/tls/fullchain.pem" 2>/dev/null
+cp "$repo/gateway/preview-listener/server/listen.conf.example" "$work/preview-listener/server/listen.conf"
+if out="$(loads "$image" -v "$work/preview-listener:/etc/nginx/preview-listener:ro" -v "$work/tls:/etc/nginx/preview-tls:ro")"; then
+  ok "$image loads preview-listener with optional TLS server/listen.conf"
+else
+  fail "$image refuses preview-listener with TLS server/listen.conf: $out"
+fi
+rm -f "$work/preview-listener/server/listen.conf"
+
+# --- 2. Stand-ins for apiserver and preview-edge ----------------------------------------------------------------------
+cat > "$work/apiserver.mjs" <<'EOF'
+import http from 'node:http';
+http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://apiserver');
+  if (url.pathname === '/api/health') {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('apiserver-ok\n');
+    return;
+  }
+  if (url.pathname === '/.orbit/auth') {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(`apiserver-orbit-auth:${url.searchParams.get('code') ?? ''}\n`);
+    return;
+  }
+  if (url.pathname === '/.orbit/stopped') {
+    if (url.searchParams.get('format') === 'json') {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ code: 'PREVIEW_STOPPED' }));
+    } else {
+      res.writeHead(503, { 'content-type': 'text/html' });
+      res.end('<html><body>This preview is stopped</body></html>');
+    }
+    return;
+  }
+  if (url.pathname === '/.orbit/public-warning') {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<html><body>User-hosted content on Orbit Cloud</body></html>');
+    return;
+  }
+  if (url.pathname === '/api/preview/authorize') {
+    const mode = req.headers['x-test-mode'];
+    if (mode === 'stopped') {
+      res.writeHead(403, { 'x-orbit-preview-action': 'stopped' });
+      res.end();
+      return;
+    }
+    if (mode === 'stopped-json') {
+      res.writeHead(403, { 'x-orbit-preview-action': 'stopped-json' });
+      res.end();
+      return;
+    }
+    if (mode === 'public-warning') {
+      res.writeHead(403, { 'x-orbit-preview-action': 'public-warning' });
+      res.end();
+      return;
+    }
+    if (mode === 'not-found') {
+      res.writeHead(403, { 'x-orbit-preview-action': 'not-found' });
+      res.end();
+      return;
+    }
+    const rawCookie = req.headers.cookie ?? '';
+    const pairs = rawCookie.split(';').map((s) => s.trim()).filter(Boolean);
+    const hasPreviewCookie = pairs.some((p) => p === '__Host-orbit_preview=secret_preview_tok');
+    if (!hasPreviewCookie) {
+      res.writeHead(401, {
+        'set-cookie': '__Host-orbit_preview_nonce=nonce123; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=300',
+        'x-orbit-preview-action': 'challenge',
+        'x-orbit-preview-location': `https://orbit.test/preview/open?host=${req.headers.host ?? ''}`,
+      });
+      res.end();
+      return;
+    }
+    const sanitized = pairs.filter((p) => !p.startsWith('__Host-orbit_preview=')).join('; ');
+    res.writeHead(200, {
+      'x-orbit-preview-target': `signed-target:${req.headers['x-orbit-original-method'] ?? ''}:${req.headers['x-orbit-original-uri'] ?? ''}`,
+      cookie: sanitized,
+    });
+    res.end();
+    return;
+  }
+  res.writeHead(404);
+  res.end('not-found\n');
+}).listen(3000);
+EOF
+
+cat > "$work/edge.mjs" <<'EOF'
+import http from 'node:http';
+http.createServer((req, res) => {
+  res.writeHead(200, {
+    'content-type': 'application/json',
+    'x-robots-tag': 'all',
+    'set-cookie': [
+      'tenant_a=1; Domain=preview.test; Path=/; HttpOnly',
+      'tenant_b=2; Domain=.preview.test; Path=/',
+    ],
+  });
+  res.end(JSON.stringify({
+    edge: true,
+    url: req.url,
+    target: req.headers['x-orbit-preview-target'] ?? null,
+    cookie: req.headers.cookie ?? null,
+  }));
+}).listen(30421);
+EOF
+
+cat > "$work/compose.unmounted.yml" <<EOF
+services:
+  apiserver:
+    image: node:24
+    command: ["node", "/apiserver.mjs"]
+    init: true
+    volumes: ["./apiserver.mjs:/apiserver.mjs:ro"]
+  preview-edge:
+    image: node:24
+    command: ["node", "/edge.mjs"]
+    init: true
+    volumes: ["./edge.mjs:/edge.mjs:ro"]
+  gateway:
+    image: $image
+    ports: ["127.0.0.1::80"]
+    volumes:
+      - $repo/gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+EOF
+
+{
+  cat "$work/compose.unmounted.yml"
+  echo "      - ./preview-listener:/etc/nginx/preview-listener:ro"
+} > "$work/compose.mounted.yml"
+
+up_mode() {
+  cp "$work/compose.$1.yml" "$work/compose.yml"
+  dc up -d --wait --force-recreate >/dev/null 2>&1 || { dc logs gateway | tail -20; exit 1; }
+  gw="http://$(dc port gateway 80)"
+}
+
+# --- 3. Unmounted: existing routes unchanged --------------------------------------------------------------------------
+log "2. unmounted gateway: existing routes unchanged"
+up_mode unmounted
+health="$(curl -sS --max-time 5 -H 'Host: orbit.test' "$gw/api/health")"
+[ "$health" = "apiserver-ok" ] && ok "unmounted /api/health reaches apiserver" || fail "unmounted /api/health got: $health"
+unmounted_preview="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: p-3000-abc.preview.test' "$gw/.orbit/auth?code=x")"
+[ "$unmounted_preview" = "502" ] && ok "unmounted gateway does not serve preview routes (orbit-web absent -> 502)" || fail "unmounted preview returned $unmounted_preview"
+
+# --- 4. Mounted: preview routes, auth_request, Set-Cookie, X-Robots-Tag, log hygiene ----------------------------------
+log "3. mounted preview-listener: routes, auth_request, Set-Cookie, X-Robots-Tag, log hygiene"
+up_mode mounted
+
+# Existing route still works
+health="$(curl -sS --max-time 5 -H 'Host: orbit.test' "$gw/api/health")"
+[ "$health" = "apiserver-ok" ] && ok "mounted gateway preserves /api/health on orbit.test" || fail "mounted /api/health got: $health"
+
+# /.orbit/* reaches apiserver directly
+auth_resp="$(curl -sS -D "$work/auth.hdr" -H 'Host: p-3000-abc.preview.test' "$gw/.orbit/auth?code=SECRET_AUTH_CODE_999&state=xyz")"
+if [ "$auth_resp" = "apiserver-orbit-auth:SECRET_AUTH_CODE_999" ] && grep -qi '^x-robots-tag: noindex, nofollow, noarchive' "$work/auth.hdr"; then
+  ok "/.orbit/auth reaches apiserver directly with X-Robots-Tag"
+else
+  fail "/.orbit/auth response=$auth_resp headers=$(cat "$work/auth.hdr")"
+fi
+
+# Unauthenticated request gets 302 challenge + nonce cookie
+chal_code="$(curl -sS -o /dev/null -D "$work/chal.hdr" -w '%{http_code}' -H 'Host: p-3000-abc.preview.test' "$gw/app")"
+if [ "$chal_code" = "302" ] && grep -qi '^location: https://orbit.test/preview/open' "$work/chal.hdr" && grep -qi '^set-cookie: __Host-orbit_preview_nonce=nonce123' "$work/chal.hdr"; then
+  ok "unauthenticated request triggers 302 challenge with nonce Set-Cookie"
+else
+  fail "challenge code=$chal_code headers=$(cat "$work/chal.hdr")"
+fi
+
+# Authenticated request reaches edge with sanitized Cookie, signed target, X-Robots-Tag, and rewritten Set-Cookie Domain
+edge_body="$(curl -sS -D "$work/edge.hdr" -H 'Host: p-3000-abc.preview.test' \
+  -H 'Cookie: __Host-orbit_preview=secret_preview_tok; app_session=user123' \
+  "$gw/app?foo=1&bar=2")"
+if grep -q '"edge":true' <<<"$edge_body" \
+  && grep -q '"target":"signed-target:GET:/app?foo=1&bar=2"' <<<"$edge_body" \
+  && grep -q '"cookie":"app_session=user123"' <<<"$edge_body" \
+  && ! grep -q '__Host-orbit_preview' <<<"$edge_body"; then
+  ok "authenticated request reaches edge with X-Orbit-Preview-Target and sanitized Cookie (no __Host-orbit_preview)"
+else
+  fail "authenticated edge body unexpected: $edge_body"
+fi
+
+if grep -qi '^x-robots-tag: noindex, nofollow, noarchive' "$work/edge.hdr" && ! grep -qi '^x-robots-tag: all' "$work/edge.hdr"; then
+  ok "X-Robots-Tag: noindex, nofollow, noarchive enforced (upstream header suppressed)"
+else
+  fail "X-Robots-Tag headers: $(grep -i x-robots-tag "$work/edge.hdr" || true)"
+fi
+
+if grep -qiE '^set-cookie: tenant_a=1; Domain=p-3000-abc\.preview\.test;' "$work/edge.hdr" \
+  && grep -qiE '^set-cookie: tenant_b=2; Domain=\.?p-3000-abc\.preview\.test;' "$work/edge.hdr" \
+  && ! grep -qiE '^set-cookie:.*Domain=\.?preview\.test;' "$work/edge.hdr"; then
+  ok "Set-Cookie Domain=preview.test and Domain=.preview.test rewritten to \$host"
+else
+  fail "Set-Cookie headers: $(grep -i set-cookie "$work/edge.hdr" || true)"
+fi
+
+# Stopped / public-warning / not-found actions
+stopped_code="$(curl -sS -o "$work/stopped.html" -w '%{http_code}' -H 'Host: p-3000-abc.preview.test' -H 'X-Test-Mode: stopped' "$gw/app")"
+if [ "$stopped_code" = "503" ] && grep -q 'This preview is stopped' "$work/stopped.html"; then
+  ok "stopped preview returns 503 HTML via /.orbit/stopped"
+else
+  fail "stopped code=$stopped_code body=$(cat "$work/stopped.html")"
+fi
+
+warn_code="$(curl -sS -o "$work/warn.html" -w '%{http_code}' -H 'Host: p-3000-abc.preview.test' -H 'X-Test-Mode: public-warning' "$gw/app")"
+if [ "$warn_code" = "200" ] && grep -q 'User-hosted content on Orbit Cloud' "$work/warn.html"; then
+  ok "public-warning returns 200 HTML via /.orbit/public-warning"
+else
+  fail "public-warning code=$warn_code body=$(cat "$work/warn.html")"
+fi
+
+nf_code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: p-3000-abc.preview.test' -H 'X-Test-Mode: not-found' "$gw/app")"
+[ "$nf_code" = "404" ] && ok "not-found returns 404" || fail "not-found returned $nf_code"
+
+# Access log hygiene: code= on /.orbit/auth must be redacted
+sleep 1
+logs="$(dc logs --no-color gateway 2>&1)"
+if grep -q '"GET /.orbit/auth HTTP/1.1"' <<<"$logs" && ! grep -q 'SECRET_AUTH_CODE_999' <<<"$logs"; then
+  ok "access log records GET /.orbit/auth without code= query string"
+else
+  fail "access log leaked or missed /.orbit/auth: $(grep 'orbit/auth' <<<"$logs" || true)"
+fi
+
+[ "$failures" = 0 ] && echo "PASS: all preview gateway checks passed" || { echo "FAIL: $failures check(s) failed" >&2; exit 1; }
