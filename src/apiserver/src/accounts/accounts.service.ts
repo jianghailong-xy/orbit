@@ -39,7 +39,6 @@ import {
   effectiveTeamSeats,
   MILLICORE_MS_PER_CORE_HOUR,
   roleTakesSeat,
-  SEATED_MEMBER_WHERE,
 } from './allowances';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 import { movePool, poolMoveCard } from './pool-move';
@@ -982,7 +981,7 @@ async function assertSeatAvailable(
           accountId,
           ...OPEN_INVITE,
           expiresAt: { gt: options.now ?? new Date() },
-          ...SEATED_MEMBER_WHERE,
+          role: { not: 'VIEWER' },
           email: { not: options.excludingInviteEmail },
         },
       });

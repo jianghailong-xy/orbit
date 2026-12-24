@@ -436,11 +436,16 @@ export async function wakeAllowanceHeldSandboxes(
 ): Promise<void> {
   const waiting = await db.managedSandbox.findMany({
     where: { accountId, state: 'QUEUED', allowanceHold: { not: null } },
-    distinct: ['deploymentId'],
-    select: { deploymentId: true },
+    select: { deploymentId: true, queuedAt: true },
   });
-  for (const { deploymentId } of waiting) {
-    await sandboxQueueWakeAfterPodRelease(db, deploymentId, at, 0);
+  const dueByDeployment = new Map<string, Date>();
+  for (const { deploymentId, queuedAt } of waiting) {
+    const candidate = queuedAt && queuedAt < at ? queuedAt : at;
+    const prev = dueByDeployment.get(deploymentId);
+    if (!prev || candidate > prev) dueByDeployment.set(deploymentId, candidate);
+  }
+  for (const [deploymentId, dueAt] of dueByDeployment) {
+    await sandboxQueueWakeAfterPodRelease(db, deploymentId, dueAt, 0);
   }
 }
 
