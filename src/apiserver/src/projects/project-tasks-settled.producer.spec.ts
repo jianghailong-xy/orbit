@@ -30,6 +30,8 @@ function producerFixture(
     landingDeferred?: boolean;
     /** An open item in the project — somebody already handling something. */
     openItem?: boolean;
+    /** A sealed ProjectLandingPolicy with uncovered staged work (`LANDING_OWED`). */
+    landingOwed?: boolean;
   } = {},
 ) {
   const order: string[] = [];
@@ -62,6 +64,19 @@ function producerFixture(
       },
       findMany: async () => {
         order.push('tasks-read');
+        if (options.landingOwed) {
+          return statuses.map((status, index) => ({
+            id: stated[0]?.serving[index]?.id ?? randomUUID(),
+            title: `staged ${index + 1}`,
+            status,
+            codeless: false,
+            deliveredSha: 'a'.repeat(40),
+            deliveredBaseSha: 'b'.repeat(40),
+            sessions: [{ id: randomUUID(), isolationStatus: 'worktree', branch: `orbit/staged-${index + 1}` }],
+            project: { codebases: [{ canonicalRepoUrl: 'https://git.invalid/orbit/sealed' }] },
+            mergeReceipts: [],
+          }));
+        }
         return statuses.map((status, index) => ({ id: randomUUID(), status }));
       },
     },
@@ -105,7 +120,26 @@ function producerFixture(
     // The landing lane asks a project for its binding, which says which branches its receipts have
     // to name. This fixture binds no repository, so it reads as a project without one — main or
     // master, which is what the receipts above already name.
-    projectCodebase: { findFirst: async () => null },
+    projectCodebase: {
+      findFirst: async () => (options.landingOwed
+        ? {
+            id: randomUUID(),
+            integrationRef: 'refs/heads/project/sealed',
+            upstreamRef: 'refs/heads/main',
+            deliveryMode: 'PLATFORM',
+          }
+        : null),
+    },
+    projectLandingPolicy: {
+      findFirst: async () => (options.landingOwed ? { id: randomUUID() } : null),
+    },
+    projectLandingCandidate: {
+      findFirst: async () => null,
+      findMany: async () => [],
+    },
+    session: {
+      findMany: async () => [],
+    },
     project: {
       findFirst: async () => ({}),
       findUnique: async (args: { select: Record<string, unknown> }) => {
@@ -125,8 +159,23 @@ function producerFixture(
         order.push('inflight-read');
         return options.landingInFlight ? { id: randomUUID() } : null;
       },
-      // The projection's, for the IN_FLIGHT landing reason.
-      findMany: async () => [],
+      // The projection's, for the IN_FLIGHT landing reason, and `uncoveredStagedTasks`'s STAGE_TASK read.
+      findMany: async (args?: { where?: { taskId?: unknown; kind?: { in?: string[] } } }) => {
+        if (options.landingOwed && args?.where?.taskId && args?.where?.kind?.in?.includes('STAGE_TASK')) {
+          return [{
+            id: randomUUID(),
+            taskId: stated[0]?.serving[0]?.id ?? randomUUID(),
+            kind: 'STAGE_TASK',
+            state: 'LANDED',
+            targetRef: `refs/heads/orbit/task/${stated[0]?.serving[0]?.id ?? 'x'}`,
+            sourceRef: 'refs/heads/orbit/staged-1',
+            sourceSha: 'a'.repeat(40),
+            landedSha: 'a'.repeat(40),
+            createdAt: new Date(),
+          }];
+        }
+        return [];
+      },
     },
     // The guardrail's one statement about open items: whether any is open that is still owed
     // (`project-looks-finished.ts`, `openItemOwed`).
@@ -388,6 +437,18 @@ test('while a DONE waits for its work to finish before its landing is decided, a
       'nothing was claimed, so no key is spent');
     assert.deepEqual(fixture.order, ['tally-read', 'tasks-read', 'criteria-read', 'inflight-read', 'deferred-read']);
   }
+});
+
+test('on a sealed-policy project with uncovered staged work, a settled project returns LANDING_OWED without looks-finished or judgment', async () => {
+  const fixture = producerFixture(['DONE'], true, MET_ONE_OFF_THE_BRANCH, { landingOwed: true });
+
+  assert.deepEqual(await fixture.producer.afterCommit([PROJECT]), [
+    { projectId: PROJECT, outcome: 'LANDING_OWED' },
+  ]);
+  assert.deepEqual([fixture.facts, fixture.carded, fixture.queued], [[], [], []],
+    'LANDING_OWED emits neither a looks-finished delivery nor a judgment session');
+  assert.equal(await fixture.producer.queuedFactFor(PROJECT), null,
+    'queuedFactFor stays gated on LOOKS_FINISHED');
 });
 
 test('an open item keeps a finished-looking project with the judgment, as before', async () => {

@@ -267,6 +267,8 @@ func (s *evalSession) env(permissionPrompt bool) []string {
 		envWatches+"="+watchesEnv(s.job.WatchesDisabled),
 		envWiki+"="+wikiEnv(s.job.WikiDisabled),
 		envSandbox+"="+sandboxEnv(s.job.SandboxEnabled),
+		envPreview+"="+previewEnv(s.job.PreviewEnabled),
+		envServices+"="+servicesEnv(s.job.ServicesEnabled),
 		"ORBIT_SPAWN_DEPTH=0",
 	)
 	if !permissionPrompt {

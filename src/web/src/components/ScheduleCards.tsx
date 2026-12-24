@@ -43,7 +43,12 @@ import {
   type ScheduleWhenLines,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
+import {
+  isTimelinePlacementSource,
+  placeTimelineMarker,
+  placementHasMoreOlder,
+  type TimelinePlacementInput,
+} from '../lib/decisionReceipt';
 import { CONDITION_COPY, conditionQuery, firingOfRun, readingText } from '../lib/conditions';
 import { capacityHeldRunText, capacityHeldTag, capacityHeldWaited } from '../lib/queuedCapacity';
 import {
@@ -426,6 +431,7 @@ export interface ScheduleCardPointer {
   id: string;
   label: string;
   ageSeconds: number | null;
+  createdAt?: string;
 }
 
 /**
@@ -733,7 +739,7 @@ export function ScheduleRunReport({ of }: { of: ScheduleRunOfSession }): JSX.Ele
 export function useSessionScheduleInserts(
   sessionId: string | null | undefined,
   cards: SessionScheduleCardsResponse | undefined,
-  events: ReadonlyArray<{ seq: number; ts?: string }>,
+  placement: TimelinePlacementInput,
   run: ScheduleRunOfSession | null,
   names: ScheduleRunStatusNames = { runner: '', engine: '' },
 ): TranscriptInsert[] {
@@ -741,45 +747,92 @@ export function useSessionScheduleInserts(
   return useMemo(() => {
     if (!sessionId) return [];
     const inserts: TranscriptInsert[] = [];
-    // A run's strip leads, and its report comes before the change lines after the same event (board 2/2 ⑤).
+    const hasMoreOlder = placementHasMoreOlder(placement);
+    // A run's strip leads on page 1, and its report comes before the change lines after the same event (board 2/2 ⑤).
     if (run) {
-      inserts.push({ anchor: 'head', moment: '', key: 'schedule-run-strip', element: <ScheduleRunStrip of={run} /> });
-      // A run that did not get under way here says what happened to it under the strip, and has no report of its own
-      // (board scheduled-run-not-started ②③④).
-      if (run.card) {
-        inserts.push({
-          anchor: 'head', moment: '', key: `schedule-run-card:${run.run.id}`,
-          element: <ScheduleRunStatusCard of={run} names={{ runner, engine }} />,
-        });
+      if (!hasMoreOlder) {
+        inserts.push({ anchor: 'head', moment: '', key: 'schedule-run-strip', element: <ScheduleRunStrip of={run} /> });
+        // A run that did not get under way here says what happened to it under the strip, and has no report of its own
+        // (board scheduled-run-not-started ②③④).
+        if (run.card) {
+          inserts.push({
+            anchor: 'head', moment: '', key: `schedule-run-card:${run.run.id}`,
+            element: <ScheduleRunStatusCard of={run} names={{ runner, engine }} />,
+          });
+        }
       }
-      const last = events.reduce<number | null>((max, e) => (max === null || e.seq > max ? e.seq : max), null);
-      const at = run.run.endedAt ? decisionReceiptAnchor(events, run.run.endedAt) : null;
-      const anchor = at === null || at === 'head' ? last : at;
-      if (!run.card && anchor !== null && ENDED_STATES.includes(run.run.state)) {
-        inserts.push({ anchor, moment: run.run.endedAt ?? '', key: `schedule-run-report:${run.run.id}`, element: <ScheduleRunReport of={run} /> });
+      if (!run.card && ENDED_STATES.includes(run.run.state)) {
+        const fallbackEvents = isTimelinePlacementSource(placement) ? placement.fallbackEvents : placement;
+        const last = fallbackEvents.reduce<number | null>((max, e) => (max === null || e.seq > max ? e.seq : max), null);
+        const placedReport = placeTimelineMarker(
+          placement,
+          'schedule_run_report',
+          run.run.id,
+          { at: run.run.endedAt ?? null, historical: false },
+        );
+        const anchor = placedReport === null
+          ? (!isTimelinePlacementSource(placement) || !placement.markersSupported ? last : null)
+          : placedReport;
+        if (anchor !== null) {
+          inserts.push({
+            anchor,
+            moment: run.run.endedAt ?? '',
+            key: `schedule-run-report:${run.run.id}`,
+            element: <ScheduleRunReport of={run} />,
+          });
+        }
       }
     }
-    // A change conversation opens with Orbit's message, before the person's first words (§8.2).
+    // A change conversation opens with Orbit's message on page 1, before the person's first words (§8.2).
     const opening = cards?.change;
-    if (opening) {
+    if (opening && !hasMoreOlder) {
       inserts.push({ anchor: 'head', moment: '', key: 'schedule-change-opening', element: <ScheduleChangeOpeningView opening={opening} /> });
     }
     // Cards and change lines in the order they happened, so two after the same event read as they were made.
-    const said = [
+    const said: Array<{
+      kind: 'schedule_card' | 'schedule_record';
+      refId: string;
+      at: string;
+      live: boolean;
+      key: string;
+      element: ReactNode;
+      needsReader?: boolean;
+    }> = [
       ...(cards?.cards ?? []).map((card) => ({
-        at: card.createdAt, key: `schedule-card:${card.id}`, element: <ScheduleCardView card={card} />,
+        kind: 'schedule_card' as const,
+        refId: card.id,
+        at: card.createdAt,
+        live: card.state === 'PENDING',
+        key: `schedule-card:${card.id}`,
+        needsReader: card.state === 'PENDING',
+        element: <ScheduleCardView card={card} />,
       })),
       ...(cards?.records ?? []).map((record) => ({
+        kind: 'schedule_record' as const,
+        refId: `${record.scheduleId}:${record.revision}`,
         at: record.createdAt,
+        live: false,
         key: `schedule-record:${record.scheduleId}:${record.revision}`,
         element: <ScheduleRecordLine record={record} />,
       })),
     ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     for (const item of said) {
-      const anchor = decisionReceiptAnchor(events, item.at);
+      const anchor = placeTimelineMarker(
+        placement,
+        item.kind,
+        item.refId,
+        { at: item.at, historical: false, live: item.live },
+      );
       if (anchor === null) continue;
-      inserts.push({ anchor, moment: item.at, key: item.key, element: item.element });
+      inserts.push({
+        anchor,
+        moment: item.at,
+        live: item.live,
+        key: item.key,
+        element: item.element,
+        ...(item.needsReader ? { needsReader: true } : {}),
+      });
     }
     return inserts;
-  }, [sessionId, events, cards, run, runner, engine]);
+  }, [sessionId, placement, cards, run, runner, engine]);
 }

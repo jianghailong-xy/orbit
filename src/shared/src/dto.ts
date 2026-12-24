@@ -37,6 +37,7 @@ import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { SessionFailureFields } from './sessionFailureReason';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { TimelineMarkerKind } from './timelineMarkers';
 import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
@@ -1264,6 +1265,29 @@ export interface RunnerDrainWaiting {
    *  reboot), not for a release: its update phase is neither `draining` nor `restarting`. The clients
    *  then say "is stopping" and offer neither Later nor Update Now. Absent from an older server. */
   stopping?: boolean;
+}
+
+/**
+ * Why queued session/SubAgent work on a runner is currently held, in priority order.
+ * Returned as `queuedHoldReason` on GET /api/runners and GET /api/runners/:id (null when nothing is queued).
+ */
+export type RunnerQueuedHoldReason =
+  | 'runner_memory_low'
+  | 'disk_below_floor'
+  | 'runner_updating'
+  | 'runner_stopping'
+  | 'checkout_busy'
+  | 'limit_held'
+  | 'runner_at_capacity';
+
+/**
+ * Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+ * Returned as `integrationJobs` on GET /api/runners and GET /api/runners/:id.
+ */
+export interface RunnerIntegrationJobs {
+  running: number;
+  queued: number;
+  maxConcurrent: number;
 }
 
 /** Why a queued session waits on its runner's self-update (queuedReason 'runner_updating'): the
@@ -4204,6 +4228,11 @@ export interface ClaimedSession {
    *  managed-runner-sandbox-gate.ts). Injected as ORBIT_SANDBOX=on so `orbit mcp` and the CLI offer the sandbox tools;
    *  absent, they are not there at all. */
   sandboxEnabled?: boolean;
+  /** Present, and true, only while sandbox previews are switched on on this server
+   *  (ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on,
+   *  managed-runner-preview-gate.ts). Injected as ORBIT_PREVIEW=on so `orbit mcp` and the CLI offer the preview tools;
+   *  absent, they are not there at all. */
+  previewEnabled?: boolean;
   /** Present, and true, only when this session's Agent may not start a workflow: its Workflows switch is off, or its
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
@@ -4761,6 +4790,8 @@ export interface ReclaimSession {
   browserEnabled?: boolean;
   /** The Orbit Cloud sandboxes switched on, cf. ClaimedSession.sandboxEnabled. */
   sandboxEnabled?: boolean;
+  /** Sandbox previews switched on, cf. ClaimedSession.previewEnabled. */
+  previewEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
@@ -5406,12 +5437,14 @@ export interface SessionSearchResponse {
   hits: SessionSearchHit[];
 }
 
-/** One matching event from GET /sessions/:id/events/search — a place in the open transcript,
- *  which the client reaches by loading back to `seq`. */
+/** One matching event or sanitized timeline marker from GET /sessions/:id/events/search — a place
+ *  in the open transcript, reached by loading back to `seq` or jumping via `?around=<around>`. */
 export interface EventSearchHit {
+  /** Event sequence number for run_event hits, or the nearest preceding event seq (0 for head) for
+   *  timeline marker hits so clients that only read `seq` keep decoding cleanly. */
   seq: number;
-  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …),
-   *  so the row can show what kind of thing matched without re-deriving it from the snippet. */
+  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …) or
+   *  `'marker'` for a sanitized timeline marker hit. */
   type: string;
   /** The tool's name for a tool_use/tool_result hit, null otherwise. */
   toolName: string | null;
@@ -5421,6 +5454,13 @@ export interface EventSearchHit {
    *  every word. What to mark is found by the client inside the finished snippet, the same way the
    *  ⌘K palette does: collapsing shifts every position, so no offset can be carried. */
   snippet: string;
+  /** Jump target usable directly with `GET /sessions/:id/events/page?around=<around>` (set on
+   *  timeline marker hits as `<kind>:<refId>`). */
+  around?: string;
+  /** Canonical timeline marker id (`<kind>:<refId>`) when this hit matched a sanitized timeline marker. */
+  markerId?: string;
+  /** Timeline marker family when this hit matched a sanitized timeline marker. */
+  markerKind?: TimelineMarkerKind;
 }
 
 /** GET /sessions/:id/events/search — find within one session, over its whole history rather
@@ -5957,6 +5997,18 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
  * cancelled a sandbox before its first run.
  */
+/** A sandbox's HTTPS preview route (apiserver managed-runners/sandbox-preview.ts `SandboxPreviewView`). */
+export interface SandboxPreviewView {
+  id: string;
+  sandboxId: string;
+  url: string;
+  port: number;
+  visibility: 'owner' | 'public';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+}
+
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
   kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
@@ -5991,6 +6043,8 @@ export interface SandboxView {
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
   message?: string;
+  /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
+  previews?: SandboxPreviewView[];
 }
 
 /**
@@ -6095,11 +6149,25 @@ export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
+  /** Whether owners may make a preview public. Off until an administrator turns it on. */
+  publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+/** `PUT /api/admin/sandboxes`'s body: the CPU limit, the public-preview switch, or both. */
 export interface SandboxAdminChange {
-  largestCpu: number | null;
+  largestCpu?: number | null;
+  publicPreviews?: boolean;
+}
+
+/** One active public preview route as Admin → Sandboxes lists it (`GET /admin/sandboxes/previews`). */
+export interface AdminPublicPreviewView {
+  id: string;
+  sandboxId: string;
+  host: string;
+  port: number;
+  publicUntil: string;
+  userId: string;
+  ownerEmail: string;
 }
 
 /**

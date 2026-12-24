@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams } from 'react-router-dom';
 import { useQuery, type QueryKey } from '@tanstack/react-query';
 import { LoadingOutlined } from '@ant-design/icons';
+import type { TimelineMarker } from '@orbit/shared';
 import {
   fetchSharedArtifactObjectUrl,
   fetchSharedAttachmentObjectUrl,
@@ -14,6 +15,7 @@ import {
   type SharedSessionNow,
 } from '../api';
 import { PublicShell } from '../components/PublicShell';
+import { sanitizedTimelineMarkerInserts } from '../components/SanitizedTimelineMarker';
 import {
   ArtifactResolverContext,
   AttachmentFolderContext,
@@ -26,6 +28,7 @@ import {
   Transcript,
 } from '../components/Transcript';
 import { transcriptTaskActivity } from '../lib/backgroundShells';
+import { mergeTimelineMarkers } from '../lib/decisionReceipt';
 import { memoizeEventFull } from '../lib/eventFull';
 import { routeId } from '../lib/idCodec';
 import { projectLinkResolver, taskLinkResolver } from '../lib/publicLinks';
@@ -90,7 +93,7 @@ export const sharedRootQuery = (token: string, preview = false) => ({
 });
 
 /** A conversation's header as the follow last stated it: a `head` frame, or an `events?after=` answer. */
-type SharedHead = Omit<SharedSessionNow, 'events' | 'after'>;
+type SharedHead = Omit<SharedSessionNow, 'events' | 'markers' | 'after'>;
 
 /** The reply being typed, as StreamingDraftsCtx carries it. */
 type Drafts = { text: string; think: string; thinkStartedAt?: number };
@@ -246,6 +249,7 @@ function SharedConversation() {
   );
   // The pages scrolled in above the tail, oldest first.
   const [older, setOlder] = useState<SharedEvent[]>([]);
+  const [olderMarkers, setOlderMarkers] = useState<TimelineMarker[]>([]);
   const [loadingOlder, setLoadingOlder] = useState(false);
   // Where the next older page starts, and whether there is one. Outside render, so a scroll landing
   // between a page's arrival and its render asks for the next page rather than the same one again.
@@ -258,6 +262,7 @@ function SharedConversation() {
   // What the conversation has added since the page opened, oldest first, and its header as the
   // newest answer gave it — both from following it while it is live.
   const [newer, setNewer] = useState<SharedEvent[]>([]);
+  const [newerMarkers, setNewerMarkers] = useState<TimelineMarker[]>([]);
   const [now, setNow] = useState<SharedHead | null>(null);
   // The reply being written, as the stream types it out (text_delta / thinking_delta), and the seq
   // it is drawn after (Transcript's `streamingAfterSeq`).
@@ -269,6 +274,13 @@ function SharedConversation() {
   const followRef = useRef(false);
 
   const events = useMemo(() => [...older, ...(data?.events ?? []), ...newer], [older, data, newer]);
+  const markerInserts = useMemo(() => {
+    const merged = mergeTimelineMarkers(
+      mergeTimelineMarkers(olderMarkers, data?.markers),
+      newerMarkers,
+    );
+    return sanitizedTimelineMarkerInserts(merged);
+  }, [olderMarkers, data?.markers, newerMarkers]);
   // The header as it stands now.
   const head = now ?? data;
   // A background Agent's call answers at its launch: whether it still runs is read off the transcript, as the
@@ -292,6 +304,9 @@ function SharedConversation() {
         const el = scrollRef.current;
         if (el) anchorRef.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
         setOlder((prev) => [...page.events, ...prev]);
+        if (page.markers?.length) {
+          setOlderMarkers((prev) => mergeTimelineMarkers(prev, page.markers));
+        }
       })
       .catch(() => undefined) // the next scroll asks again
       .finally(() => {
@@ -380,6 +395,9 @@ function SharedConversation() {
             if (done) return;
             const added = answer.events.filter((e) => e.seq > after);
             land(added);
+            if (answer.markers?.length) {
+              setNewerMarkers((prev) => mergeTimelineMarkers(prev, answer.markers));
+            }
             // A server from before `after` answers with its tail page alone; the header stands.
             if (answer.status !== undefined) {
               state = answer;
@@ -526,6 +544,9 @@ function SharedConversation() {
         if (stopped) return;
         const before = after;
         land(answer.events.filter((e) => e.seq > after));
+        if (answer.markers?.length) {
+          setNewerMarkers((prev) => mergeTimelineMarkers(prev, answer.markers));
+        }
         if (answer.status !== undefined) {
           state = answer;
           setNow(answer);
@@ -632,7 +653,7 @@ function SharedConversation() {
               <EventFullCtx.Provider value={fetchFull}>
                 <StreamingDraftsCtx.Provider value={drafts}>
                   <TaskActivityCtx.Provider value={taskActivity}>
-                    <Transcript events={events} streamingAfterSeq={draftsAfter} />
+                    <Transcript events={events} inserts={markerInserts} streamingAfterSeq={draftsAfter} />
                   </TaskActivityCtx.Provider>
                 </StreamingDraftsCtx.Provider>
               </EventFullCtx.Provider>

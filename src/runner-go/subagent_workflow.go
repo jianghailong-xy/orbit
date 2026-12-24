@@ -347,17 +347,9 @@ func (s *bgJobService) runWorkflow(ctx context.Context, run *workflowRun, script
 
 // patchWorkflow reports a workflow's end, retrying a transport failure: the server owes the wake from here.
 func (s *bgJobService) patchWorkflow(id string, body map[string]interface{}) {
-	for attempt := 1; attempt <= 5; attempt++ {
-		err := s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/workflows/"+id, body, nil, 30*time.Second)
-		if err == nil {
-			return
-		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of workflow", id, "of session", s.sessionID+":", err)
-			return
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
+	_ = reportRunEnd("workflow "+id+" of session "+s.sessionID, func() error {
+		return s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/workflows/"+id, body, nil, 30*time.Second)
+	})
 }
 
 // stopWorkflows stops every running workflow's script for reason; its calls are stopped as SubAgents

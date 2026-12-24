@@ -4138,11 +4138,36 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2402 clears `attachment`.expired_at on agents' files that had expired and still have their bytes, and flags their
       // accounts' drive_usage. It writes nothing of a task or its evidence.
       '2402_files_do_not_expire',
+      // 2412 creates the DingTalk bot's five tables, three of them keyed to a new dingtalk_app row that references
+      // "user" alone. No `task`, ledger table or preserved trigger/function is named, and no existing table changes.
+      '2412_dingtalk_app',
       // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
       // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
       '2420_managed_sandbox_kind_macos',
-      '2421_managed_sandbox_macos_profile'],
+      '2421_managed_sandbox_macos_profile',
+      // 2422 adds `managed_sandbox_route` and `managed_sandbox_route_auth_code`, two new tables, and one enum type. No row
+      // is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2422_managed_sandbox_route',
+      // 2423 adds two nullable columns to `managed_sandbox_route`, and names nothing else.
+      '2423_managed_sandbox_route_peer_key',
+      // 2424 adds a default-false sandbox setting, widens owner_request kind/payload checks for PUBLIC_PREVIEW, and adds
+      // its partial pending index. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2424_public_preview_controls',
+      // 2440 creates four tables keyed to dingtalk_app and adds nullable columns to dingtalk_app and
+      // dingtalk_inbound_event. 2441 admits DINGTALK in three closed CHECKs: "session".opened_by, "activity".credential_kind
+      // and "approval".decided_credential_kind; 2442 validates them. 2443 and 2444 replace one partial index
+      // of "conversation_turn". No row is written, `task` and its ledger tables are not named, and no preserved trigger, function
+      // or DONE fence changes: a decision's credential kind is a record, not an authority.
+      '2440_dingtalk_direct_messages',
+      '2441_dingtalk_credential_kinds',
+      '2442_dingtalk_credential_kinds_validate',
+      '2443_dingtalk_person_waiting_idx',
+      '2444_drop_person_pending_idx',
+      // 2445 adds four new hosted service tables (`managed_service`, `managed_service_release`, `managed_service_secret`,
+      // `managed_service_run`) and generalizes `managed_sandbox_route` to accept nullable `sandbox_id` or `service_id`.
+      // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2445_managed_services', '2446_service_reconcile'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

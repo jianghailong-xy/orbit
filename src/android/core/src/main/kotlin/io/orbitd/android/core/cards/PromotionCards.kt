@@ -212,10 +212,11 @@ object PromotionCards {
     /** `3 of 6 met on this branch — merging does not close the project`; null before the criteria were read. */
     fun criteriaLine(met: Int, total: Int): String? = if (total > 0) "$met of $total met on this branch — merging does not close the project" else null
 
-    /** `exactly the tested tree 58f3a47 · as a merge commit` — what M-S3 promises. */
+    /** `exactly the tested tree 5e5bfca · as a merge commit` — what M-S3 promises, left without a tree when the server names none. */
     fun landsLine(view: JsonObject): String {
         val how = if (view.text("landsAs") == "FAST_FORWARD") "as a fast-forward" else "as a merge commit"
-        return "exactly the tested tree ${view.text("sourceSha").orEmpty().take(7)} · $how"
+        val tree = view.text("landsTreeSha") ?: return how
+        return "exactly the tested tree ${tree.take(7)} · $how"
     }
 
     /** The status row: where the merge's own job stands, and nothing a running job has not said. */

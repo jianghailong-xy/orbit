@@ -67,6 +67,7 @@ const (
 	objectSchedule      operationObject = "schedule"
 	objectBrowser       operationObject = "browser"
 	objectSandbox       operationObject = "sandbox"
+	objectService       operationObject = "service"
 	// The catalogue itself: what the guide reads to say which operation answers a request.
 	objectCatalog operationObject = "catalog"
 )
@@ -2322,7 +2323,7 @@ func buildOperationCatalog() []*operation {
 		},
 		{
 			"name":        "integration_request_promotion",
-			"description": "Request a promotion of this project's integration branch into main before all criteria are satisfied. Only the project's current coordinator conversation may ask. Give a nonblank reason of at most 2000 characters. The request remains pending until one candidate consumes it in the candidate's transaction. The landing queue must still be empty and the tip uncovered. Normal promotion checks and merge authorization still apply; this request does not authorize a merge.",
+			"description": "Request a promotion of this project's integration branch into main before all criteria are satisfied. Applies only to projects without a sealed Landing Policy; projects with a sealed Landing Policy must use landing_submit_candidate instead. Only the project's current coordinator conversation may ask, and it creates no owner approval card. Give a nonblank reason of at most 2000 characters. The request remains pending until one candidate consumes it in the candidate's transaction. The landing queue must still be empty and the tip uncovered. Normal promotion checks and merge authorization still apply; this request does not authorize a merge.",
 			"inputSchema": obj(map[string]interface{}{
 				"projectId": map[string]interface{}{"type": "string", "description": "project whose integration branch should be promoted"},
 				"reason":    map[string]interface{}{"type": "string", "description": "why this promotion is needed now; 1 to 2000 characters after trimming"},
@@ -3043,7 +3044,7 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "session_merge",
-				"description": "Merge a session's git worktree branch into its target branch (default: the runner's main/master). Only for worktree-isolated sessions; fails cleanly on conflict. Without waitSeconds this only QUEUES the merge: the reply is outcome PENDING with no receipt, and its next names the read to make (session_get after afterSeconds, or merge_receipts) — it never says the merge worked. With waitSeconds the reply waits for the outcome and carries the receipt itself. A merge does not wait for the session's turn: it lands what the branch has committed when it starts, so commit first, and a session can merge itself mid-turn and wait for its own receipt. Only on a runner too old to merge beside a turn is a session's merge of itself queued for when its turn ends (mergeAfterTurn, or outcome AFTER_TURN with waitSeconds), with merge_receipts holding the outcome afterwards.",
+				"description": "Merge a session's git worktree branch into its target branch (default: the runner's main/master). Only for worktree-isolated sessions; fails cleanly on conflict. On a project with a sealed PLATFORM landing policy, agent-requested merges targeting upstreamRef are refused with MERGE_REFUSED_LANDING_POLICY — use landing_submit_candidate instead. Without waitSeconds this only QUEUES the merge: the reply is outcome PENDING with no receipt, and its next names the read to make (session_get after afterSeconds, or merge_receipts) — it never says the merge worked. With waitSeconds the reply waits for the outcome and carries the receipt itself. A merge does not wait for the session's turn: it lands what the branch has committed when it starts, so commit first, and a session can merge itself mid-turn and wait for its own receipt. Only on a runner too old to merge beside a turn is a session's merge of itself queued for when its turn ends (mergeAfterTurn, or outcome AFTER_TURN with waitSeconds), with merge_receipts holding the outcome afterwards.",
 				"inputSchema": obj(map[string]interface{}{
 					"sessionId":    sessionIDProp,
 					"targetBranch": str,
@@ -3301,6 +3302,8 @@ func buildOperationCatalog() []*operation {
 	add(gateAlways, browserToolDescriptors(obj)...)
 	// The Orbit Cloud sandboxes (sandbox_tools.go): left out of the tool list while the server's switch is off.
 	add(gateAlways, sandboxToolDescriptors(obj)...)
+	// The Orbit Cloud hosted services (service_tools.go): left out of the tool list while the server's switch is off.
+	add(gateAlways, serviceToolDescriptors(obj)...)
 	// Always advertised: an agent that cannot see the tool falls back to
 	// Bash(run_in_background), and a session without the runner socket gets a
 	// refusal that says why rather than a silently engine-owned process.
@@ -4055,8 +4058,8 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 					"type": "string",
 					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
 						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
-						" machine's environment, so cwd and env are not taken with it. A sandbox that is starting, waking or copying" +
-						" its checkout is waited for; one queued for room is refused. The output, exit code, bg_output, wakes and" +
+						" machine's environment, so cwd and env are not taken with it. A sandbox that is queued for room, starting," +
+						" waking or copying its checkout is waited for, up to 2 hours. The output, exit code, bg_output, wakes and" +
 						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
 						" card, when this session's mode asks, shows this command and the sandbox.",
 				},
@@ -4293,7 +4296,7 @@ var projectCLICapabilities = []cliCapabilitySpec{
 	{Tool: "project_ensure_coordinator", Argv: []string{"orbit", "project", "ensure-coordinator"}, Usage: "orbit project ensure-coordinator PROJECT_ID [--json]", Arguments: []string{"[project-id] (required)", "--json"}, Description: "The session that coordinates this project, opening a replacement ONLY when the conversation the project points at can no longer be handed a message — no runner, an offline runner, a run that never started, a row in Trash, or a run that was replaced (§13.6 SU6) — and never displacing a conversation that can still receive one: alive, or ended in a way its runner can still revive, comes back as created:false with that same sessionId and not one row written. So created:false means that session is the one to send to (`orbit session send --resume-if-ended`), and created:true carries replacedSessionId and replaceReason saying what the replacement left behind. The refusal that stays is COORDINATOR_UNAVAILABLE (owner: USER, requiredAction: rebind): the project's coordination workspace is disabled, trashed or no longer recorded, and where a project's coordination lives is the account owner's decision (§8.2) — so that refusal is theirs to act on, and a retry answers the same thing. The acting session is never the one replaced, and a project with no coordinator at all gets its FIRST one, freely landed where its work already runs. This command acts for the session it runs in, and it is advertised only where the orchestration grant it spends exists.", Mutates: true, RequiresOrchestration: true},
 	{Tool: "project_send", Argv: []string{"orbit", "project", "send"}, Usage: "orbit project send PROJECT_ID (--message TEXT | --message-file -) [--client-turn-id ID] [--json]", Arguments: []string{"[project-id] (required)", "--message <text> | --message-file - (required)", "--client-turn-id <id> (idempotency key: repeat it on a retry to get the same turn back)", "--expect-reply", "--reply-options <json array of {label, description}>", "--reply-within-seconds <n> (60-2592000)", "--json"}, Description: "Hand one message to this project's coordinator, addressed by the PROJECT rather than by a session id: the conversation is resolved at the moment the message is DELIVERED, which is the whole of what this adds to project_ensure_coordinator — the id that call answers with is invalidated by a rotation the caller cannot see, and a message sent to it then reaches a reader instead of the project. A conversation that can be handed the message is delivered to and NOT displaced, an ended one whose runner can still revive it included: that case is a REVIVE (what `orbit session send --resume-if-ended` does) rather than a replacement. Only a conversation that cannot take a message at all is replaced — by the same rotation ensure-coordinator performs — and the message goes to the replacement in the same call. The response says what happened rather than what was asked for: created and sessionId name the conversation the message is on, and replacedSessionId/replaceReason are present only when this call rotated to get there. The refusal that stays is COORDINATOR_UNAVAILABLE (409, owner: USER, requiredAction: rebind) — where a project's coordination lives is the account owner's decision, so that one is theirs to act on and a retry answers the same thing — while a write refused after a coordinator WAS found comes back as COORDINATOR_MESSAGE_UNDELIVERED with the sentence that refused it inside. --client-turn-id is the key the message is written under and what makes a retry safe: repeat a call whose answer you never saw with the same key and the same message, and you get that same turn back instead of a second copy; omitted, a new key is drawn for the call and printed with the answer or the error, and every call is a new message. The acting session is the authority and there is no headless form: an agent delivers from a session this runner is running, and this command is advertised only where the orchestration grant it spends exists. --expect-reply makes it a request to the coordinator it is delivered to: the call returns at once with requestId and replyBy, and the outcome comes back to this session as a turn.", Mutates: true, RequiresOrchestration: true},
 	{Tool: "project_blocker_resolve", Argv: []string{"orbit", "project", "resolve-blocker"}, Usage: "orbit project resolve-blocker PROJECT_ID --blocker-id ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--blocker-id <id> (required; as 'orbit project get' spells it in blockers.open[].id)", "--reason <text> (required; why this no longer blocks)", "--json"}, Description: "End one of a project's open blockers, saying why it no longer blocks — the write half of what `orbit project get` shows in blockers.open. Run from inside a session it first puts the blocker and your reason on a confirmation card and waits for the account owner's answer: nothing is written if they decline, and the reason they give says what they want instead. Typed at a terminal outside a session there is nobody to ask and the resolution is written straight away, because that caller is the owner. Resolve one when you can say what changed — the work landed, the question was answered elsewhere, the condition no longer holds — and not to get past a wait you disagree with: a HUMAN_DECISION_REQUIRED blocker is the project asking for a judgment, and the card is where you argue for it rather than a formality around it. An agent's resolution records resolved_by = COORDINATOR with the reason it gave; a resolution is final, so an already-resolved blocker is refused rather than restated, and a condition that returns raises a new episode.", Mutates: true},
-	{Tool: "integration_request_promotion", Argv: []string{"orbit", "project", "request-promotion"}, Usage: "orbit project request-promotion PROJECT_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--reason <text> (required; why this promotion is needed now)", "--json"}, Description: "Request a promotion as the project's current coordinator conversation. Consumed once a candidate is created; normal checks and merge authorization still apply.", Mutates: true, SessionOnly: true},
+	{Tool: "integration_request_promotion", Argv: []string{"orbit", "project", "request-promotion"}, Usage: "orbit project request-promotion PROJECT_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--reason <text> (required; why this promotion is needed now)", "--json"}, Description: "Request a promotion as the project's current coordinator conversation on a project without a sealed Landing Policy (projects with a sealed Landing Policy must use landing_submit_candidate). Creates no owner approval card; consumed once a candidate is created; normal checks and merge authorization still apply.", Mutates: true, SessionOnly: true},
 	{Tool: "integration_skip_merge_check", Argv: []string{"orbit", "project", "skip-merge-check"}, Usage: "orbit project skip-merge-check PROJECT_ID TASK_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "[task-id] (required; the DONE task whose failed landing should go on without the project's merge check)", "--reason <text> (required; why this check should not hold up this landing)", "--json"}, Description: "Queue ONE landing of a DONE task again with the project's merge check NOT RUN — skipped, never passed — and only with the account owner's yes. For the red that is about the check rather than the delivery: a command that cannot pass where the runner runs it. Every other door is wrong for that red: integration_retry runs the same command against the same machine and is red again by construction, task_reopen sends back work that is not at fault, and the check COMMAND is the owner's to change. Inside a session it first puts the project, the task, the check command and your reason on a confirmation card and waits for the owner's answer: a decline queues nothing and the landing stands as it failed. Typed at a terminal as yourself (`orbit login`) there is no card, because you are the person it would ask, and the row records you as the one who approved it. Only a landing that stopped on a check qualifies; a conflict is the branch's and an integration error is the machinery's (integration_retry answers those). The project's mergeCheckCommand setting is untouched: the next landing and every merge into main are checked as before, and the generation this queues records the skipped check, the reason and who approved it. Only the conversation the project is coordinated from may ask, and only where the failure is still the coordinator's to decide.", Mutates: true},
 	{Tool: "project_request_start", Argv: []string{"orbit", "project", "request-start"}, Usage: "orbit project request-start PROJECT_ID [--line LINE] --max-concurrent-tasks N --why TEXT [options]", Arguments: []string{"[project-id] (required)", "--line <PROJECT_BRANCH|MAIN> (leave it out to start with no line and no repository; the project lands on its own branch once a task commits)", "--project-branch-name <ref> (PROJECT_BRANCH only; a full refs/heads/... ref)", "--upstream-ref <ref> (the project's main branch, a full refs/heads/... ref and a suggestion: leave it out when project get shows integration.lastMainBranch; when that is null, read `git symbolic-ref --short refs/remotes/origin/HEAD` and pass origin/<name> as refs/heads/<name>)", "--max-concurrent-tasks <n> (required, 1-100)", "--merge-check-command <text>", "--merge-check-timeout-seconds <n> (that check's budget in seconds; leave it out for the one-hour default)", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--landing-policy <json object> | --landing-policy-file <path|-> ({policyText, authority?, hardGuardrails?, upstreamRef?}: the landing policy the owner seals at Start; for a repository-backed project, in place of --merge-check-command)", "--why <text> (required; shown to the owner on the card)", "--json"}, Description: "Ask the account owner to start the project this session coordinates. Until they start it, task_start is refused for its tasks; run this once the plan is written — the criteria stated, the work filed as tasks under the project, and every acceptance criterion served by at least one task. Orbit checks the plan first: a plan that is not ready is refused (START_REQUEST_NOT_READY) with every reason at once and what to do about each — no criteria or no tasks, a criterion no task serves, a task whose assignee is not on a runner, a project branch with no repository — and nothing is filed. A ready plan is filed and the command returns at once with the request's itemId and any warnings (tasks set to start by hand, a project branch with no merge check) — the coordinator's to act on, which the owner's card does not show; the owner sees a \"Start this project?\" card with the settings as suggestions, and the coordinator is told when the project starts. Asking again replaces the open request; changing the plan before the start voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
 	{Tool: "project_request_done", Argv: []string{"orbit", "project", "request-done"}, Usage: "orbit project request-done PROJECT_ID --judgment TEXT (--gaps JSON | --gaps-file -) [--json]", Arguments: []string{"[project-id] (required)", "--judgment <text> (required; your call, shown first on the card)", "--gaps <json array> | --gaps-file - (required; one {criterionKey, title, whyNotProven, coordinatorChecked, evidenceRefs} per thing Orbit cannot prove, [] for none)", "--json"}, Description: "Ask the account owner to record the project this session coordinates done. Orbit records a project done by itself when it can prove every criterion; run this when it cannot and you have checked the project is done anyway, with your call in a sentence or two and one gap per thing Orbit cannot prove — the criterion's key, why Orbit cannot prove it, what you checked instead, and where that evidence is. Orbit checks the project first: one that is not ready is refused (DONE_REQUEST_NOT_READY) with every reason at once and what to do about each — a criterion its work has not met, a task running, queued or IN_PROGRESS, an item waiting on the owner, a landing or a merge into main in flight — and nothing is filed. A ready project is filed and the command returns at once with the request's itemId and a warning for every criterion not landed on main, with why; the owner sees an \"Is this project done?\" card and records the project done on it. Asking again replaces the open request; the project moving before the owner answers voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
@@ -4788,6 +4791,7 @@ func finishOperationCatalog(ops []*operation) []*operation {
 		{"settings", settingsCLICapabilities},
 		{"browser", browserCLICapabilities},
 		{"sandbox", sandboxCLICapabilities},
+		{"service", serviceCLICapabilities},
 		{"account", userCLICapabilities},
 		{"guide", guideCLICapabilities},
 	}
@@ -5279,9 +5283,8 @@ var catalogMetadata = map[string]operationMeta{
 		Destructive: true,
 	},
 	"integration_request_promotion": {
-		Object:   objectProject,
-		Intent:   "Ask the account owner to promote an integration branch.",
-		Approval: approvalKindOwner,
+		Object: objectProject,
+		Intent: "Request promotion of an unsealed project's integration branch without creating an owner approval card.",
 	},
 	"integration_observe": {
 		Object: objectProject,
@@ -5797,10 +5800,12 @@ var catalogMetadata = map[string]operationMeta{
 		Object:          objectSandbox,
 		Intent:          "List or search the account's sandboxes (paginated, filterable by query, state or mine).",
 		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for, plus total and nextCursor.",
-		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure and mount when present, plus total and nextCursor.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure, mount and previews when present, plus total and nextCursor.",
 	},
-	"sandbox_mount":   {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
-	"sandbox_unmount": {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
+	"sandbox_mount":    {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
+	"sandbox_unmount":  {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
+	"sandbox_expose":   {Object: objectSandbox, Intent: "Expose a Linux sandbox port (1024-65535) on a live HTTPS preview URL.", SuccessEvidence: "A preview receipt with id, url, port, visibility and state.", Returns: "preview (JSON): id, sandboxId, url, port, visibility, state, publicUntil, pendingPublicApproval."},
+	"sandbox_unexpose": {Object: objectSandbox, Intent: "Close an exposed preview port on a sandbox and tear down its active connections.", SuccessEvidence: "Confirmation that the port was unexposed.", Returns: "JSON: sandboxId, port, unexposed."},
 	"sandbox_extend": {
 		Object:          objectSandbox,
 		Intent:          "Add minutes to a running sandbox's time to live, up to 8 hours per run.",
@@ -5819,6 +5824,86 @@ var catalogMetadata = map[string]operationMeta{
 		Destructive:     true,
 		SuccessEvidence: "A receipt with state DELETING.",
 		Returns:         "The sandbox (JSON): id, state.",
+	},
+
+	// ── Orbit Cloud hosted services ──
+	"service_create": {
+		Object:          objectService,
+		Intent:          "Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceCreateApprovalToolName,
+		SuccessEvidence: "A receipt with the service's id, url, state (PROVISIONING or AWAITING_SECRETS), and write-only secret status.",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets (names and set/missing only).",
+	},
+	"service_deploy": {
+		Object:          objectService,
+		Intent:          "Deploy a new release to an existing hosted service using single-PVC recreate cutover.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceDeployApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING and the updated command/source.",
+		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, secrets.",
+	},
+	"service_list": {
+		Object:          objectService,
+		Intent:          "List the account's hosted services with state, URL, visibility, and write-only secret names (set/missing only).",
+		SuccessEvidence: "An array of services with their states, URLs, and secret statuses (never secret values).",
+		Returns:         "JSON: services[] of id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+	},
+	"service_get": {
+		Object:          objectService,
+		Intent:          "Inspect one hosted service's state, URL, visibility, and write-only secret names (set/missing only).",
+		SuccessEvidence: "The service record with its state, URL, and secret statuses (never secret values).",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+	},
+	"service_logs": {
+		Object:          objectService,
+		Intent:          "Read bounded, secret-redacted stdout/stderr logs from a hosted service's rotated ring buffer.",
+		SuccessEvidence: "The log window with offsets, truncation flag, and redacted data.",
+		Returns:         "JSON: startOffset, nextOffset, oldestOffset, endOffset, truncated, hasMore, data.",
+	},
+	"service_restart": {
+		Object:          objectService,
+		Intent:          "Restart a hosted service on a fresh Pod, reloading current secrets into supervisor RAM.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceRestartApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING or AWAITING_SECRETS.",
+		Returns:         "The service (JSON): id, name, state, url.",
+	},
+	"service_stop": {
+		Object:          objectService,
+		Intent:          "Stop a hosted service (ending compute metering while preserving its volume and secrets).",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceStopApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state STOPPED or STOPPING.",
+		Returns:         "The service (JSON): id, name, state, stopReason.",
+	},
+	"service_start": {
+		Object:          objectService,
+		Intent:          "Start a stopped, failed, or crash-looped hosted service using its existing volume and secrets.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceStartApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING or AWAITING_SECRETS.",
+		Returns:         "The service (JSON): id, name, state, url.",
+	},
+	"service_delete": {
+		Object:          objectService,
+		Intent:          "Permanently delete a hosted service, its volume, its route, and all stored secrets.",
+		Destructive:     true,
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceDeleteApprovalToolName,
+		SuccessEvidence: "A receipt with state DELETED.",
+		Returns:         "The service (JSON): id, name, state.",
+	},
+	"service_secret_request": {
+		Object:          objectService,
+		Intent:          "File a write-only SECRET owner card storing values in ManagedServiceSecret; agents see names and set/missing only.",
+		Approval:        approvalKindOwner,
+		SuccessEvidence: "A receipt with requestId, state PENDING, requested names, and set/missing statuses.",
+		Returns:         "JSON: requestId, state, serviceId, names, secrets (names and set/missing only).",
 	},
 
 	// ── the guide ──
@@ -5888,6 +5973,8 @@ func catalogSurfaceSwitch(parts []string, op *operation) []string {
 		parts = append(parts, "wiki_switch")
 	case op.CLIFamily == "browser":
 		parts = append(parts, "browser_switch")
+	case op.CLIFamily == "service":
+		parts = append(parts, "services_switch")
 	}
 	if len(parts) > 1 && parts[0] == "always" {
 		return parts[1:]

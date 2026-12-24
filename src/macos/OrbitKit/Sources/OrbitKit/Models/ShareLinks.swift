@@ -26,6 +26,35 @@ public enum ShareRootKind: String, Codable, Sendable, CaseIterable {
         case .wiki: return "wiki/spaces"
         }
     }
+
+    public var linkKind: ShareLinkKind {
+        switch self {
+        case .session: return .session
+        case .task:    return .task
+        case .project: return .project
+        case .wiki:    return .wiki
+        }
+    }
+}
+
+/// Every kind of link Settings → Shared links lists (`GET /share-links?kind=…`), including public
+/// sandbox previews (`PREVIEW`) alongside the four `ShareRootKind`s that have a Share panel.
+public enum ShareLinkKind: String, Codable, Sendable, CaseIterable {
+    case session = "SESSION"
+    case task = "TASK"
+    case project = "PROJECT"
+    case wiki = "WIKI"
+    case preview = "PREVIEW"
+
+    public var rootKind: ShareRootKind? {
+        switch self {
+        case .session: return .session
+        case .task:    return .task
+        case .project: return .project
+        case .wiki:    return .wiki
+        case .preview: return nil
+        }
+    }
 }
 
 /// A layer a link can turn on or off. Which of them a link has depends on its root. The root's own
@@ -92,7 +121,8 @@ public enum ShareLinkState: String, Codable, Sendable {
 }
 
 /// The root a link is for, named and placed: a session root also says where it is filed and when
-/// it completed. A wiki space has no status; its `slug` is the owner's address for it.
+/// it completed. A wiki space has no status; its `slug` is the owner's address for it. A public
+/// preview carries its `port` and HTTPS `url`.
 public struct ShareRootSummary: Codable, Equatable, Sendable {
     public let id: String
     public let title: String?
@@ -100,22 +130,26 @@ public struct ShareRootSummary: Codable, Equatable, Sendable {
     public let lifecycleState: String?
     public let completedAt: String?
     public let slug: String?
+    public let port: Int?
+    public let url: String?
 
     public init(id: String, title: String? = nil, status: String? = nil, lifecycleState: String? = nil,
-                completedAt: String? = nil, slug: String? = nil) {
+                completedAt: String? = nil, slug: String? = nil, port: Int? = nil, url: String? = nil) {
         self.id = id
         self.title = title
         self.status = status
         self.lifecycleState = lifecycleState
         self.completedAt = completedAt
         self.slug = slug
+        self.port = port
+        self.url = url
     }
 }
 
 /// One link as its owner sees it.
 public struct ShareLink: Codable, Equatable, Sendable, Identifiable {
     public let id: String
-    public let kind: ShareRootKind
+    public let kind: ShareLinkKind
     public let token: String
     public let include: ShareInclude
     /// Nil is Never.
@@ -131,7 +165,7 @@ public struct ShareLink: Codable, Equatable, Sendable, Identifiable {
     public let stateReason: String?
     public let root: ShareRootSummary
 
-    public init(id: String, kind: ShareRootKind, token: String, include: ShareInclude = ShareInclude(),
+    public init(id: String, kind: ShareLinkKind, token: String, include: ShareInclude = ShareInclude(),
                 expiresAt: String? = nil, revokedAt: String? = nil, viewCount: Int = 0,
                 lastViewedAt: String? = nil, createdAt: String = "", updatedAt: String = "",
                 state: ShareLinkState = .active, stateReason: String? = nil, root: ShareRootSummary) {

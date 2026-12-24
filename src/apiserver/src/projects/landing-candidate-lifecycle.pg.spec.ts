@@ -1278,6 +1278,16 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
         coordinatorWorkspaceId: workspaceId,
       },
     });
+    await prisma.projectLandingPolicy.create({
+      data: {
+        projectId: p6Id,
+        ownerId,
+        policyText: 'Pass CI checks.',
+        confirmedAt: new Date(),
+        confirmedByUserId: ownerId,
+        policyRevision: 1,
+      },
+    });
     const p6Codebase = await prisma.projectCodebase.create({
       data: {
         projectId: p6Id,
@@ -1809,5 +1819,69 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       assert.equal(payload.failureCode, 'STEP_WALL_TIMEOUT');
       assert.equal(payload.detail, summary);
     }
+  });
+
+  await t.test('8. submitCandidate refuses DONE/CANCELLED projects (PROJECT_REOPEN_REQUIRED) and unsealed projects (LANDING_POLICY_UNCONFIRMED)', async () => {
+    // Settled projects: DONE and CANCELLED
+    for (const status of [ProjectStatus.DONE, ProjectStatus.CANCELLED]) {
+      const settledId = randomUUID();
+      await prisma.project.create({
+        data: {
+          id: settledId,
+          ownerId,
+          title: `Settled ${status} Project`,
+          status,
+          ...(status === ProjectStatus.DONE ? { doneAt: new Date(), doneBy: 'OWNER' } : {}),
+        },
+      });
+      await prisma.projectLandingPolicy.create({
+        data: {
+          projectId: settledId,
+          ownerId,
+          policyText: 'Pass CI.',
+          confirmedAt: new Date(),
+          confirmedByUserId: ownerId,
+          policyRevision: 1,
+        },
+      });
+      const res = await call(server!, 'POST', `/api/projects/${uuidToBase62(settledId)}/landings/candidates`, ownerJwt, {
+        taskIds: [uuidToBase62(randomUUID())],
+      });
+      assert.equal(res.status, 403, `${status} must return 403: ${res.text}`);
+      assert.equal(res.json.code, 'PROJECT_REOPEN_REQUIRED');
+      assert.equal(res.json.nextTool, 'project_request_reopen');
+      assert.match(String(res.json.message ?? ''), /project_request_reopen/);
+    }
+
+    // Unsealed projects: no policy row, and unconfirmed policy row (confirmedAt: null)
+    const noPolicyId = randomUUID();
+    await prisma.project.create({
+      data: { id: noPolicyId, ownerId, title: 'No Policy Project', status: ProjectStatus.OPEN },
+    });
+    const noPolicyRes = await call(server!, 'POST', `/api/projects/${uuidToBase62(noPolicyId)}/landings/candidates`, ownerJwt, {
+      taskIds: [uuidToBase62(randomUUID())],
+    });
+    assert.equal(noPolicyRes.status, 409, `missing policy must return 409: ${noPolicyRes.text}`);
+    assert.equal(noPolicyRes.json.code, 'LANDING_POLICY_UNCONFIRMED');
+
+    const unconfirmedId = randomUUID();
+    await prisma.project.create({
+      data: { id: unconfirmedId, ownerId, title: 'Unconfirmed Policy Project', status: ProjectStatus.OPEN },
+    });
+    await prisma.projectLandingPolicy.create({
+      data: {
+        projectId: unconfirmedId,
+        ownerId,
+        policyText: 'Draft policy.',
+        confirmedAt: null,
+        confirmedByUserId: null,
+        policyRevision: 1,
+      },
+    });
+    const unconfirmedRes = await call(server!, 'POST', `/api/projects/${uuidToBase62(unconfirmedId)}/landings/candidates`, ownerJwt, {
+      taskIds: [uuidToBase62(randomUUID())],
+    });
+    assert.equal(unconfirmedRes.status, 409, `unconfirmed policy must return 409: ${unconfirmedRes.text}`);
+    assert.equal(unconfirmedRes.json.code, 'LANDING_POLICY_UNCONFIRMED');
   });
 });

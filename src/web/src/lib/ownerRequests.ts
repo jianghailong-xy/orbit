@@ -32,6 +32,8 @@ export type OwnerRequestKind =
   | 'CHANGE'
   // A runner paused an unattended git write because git has no name or email for the repository (filed by the server).
   | 'GIT_IDENTITY'
+  // A session asking the owner to make one sandbox preview public for a bounded lifetime.
+  | 'PUBLIC_PREVIEW'
   // A scheduled task's items, which no session can file (apiserver schedules/schedule-attention.ts).
   | 'SCHEDULE_FAILED' | 'SCHEDULE_HELD' | 'SCHEDULE_APPROVAL' | 'SCHEDULE_WIDEN'
   // A condition's items (apiserver conditions/condition-attention.ts): it cannot be read, or a task's condition has
@@ -166,6 +168,7 @@ export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
   BROWSER_SIGN_IN: 'SIGN IN',
   CHANGE: 'SETTING',
   GIT_IDENTITY: GIT_IDENTITY_COPY.tag,
+  PUBLIC_PREVIEW: 'PUBLIC PREVIEW',
   SCHEDULE_FAILED: SCHEDULE_COPY.waiting.kinds.schedule,
   SCHEDULE_HELD: SCHEDULE_COPY.waiting.kinds.schedule,
   SCHEDULE_APPROVAL: SCHEDULE_COPY.waiting.kinds.run,

@@ -19,6 +19,17 @@ object ScheduleCopy {
     object Page {
         const val title = "Scheduled"
         const val allWorkspaces = "All workspaces"
+        const val earlierDays = "Earlier days"
+        const val loadingEarlier = "Loading the day before…"
+        const val noEarlier = "No earlier runs"
+        const val earlierFailed = "The day before could not be loaded. Try again"
+        const val dayRunsOne = "{count} run"
+        const val dayRunsOther = "{count} runs"
+        const val dayFailed = "{count} failed"
+        const val noRunsOn = "No runs on {day}"
+        const val noRunsBetween = "No runs {from} to {to}"
+        const val showingDay = "Showing {day}: {runs}"
+        const val backToToday = "Back to Today"
     }
     val groups: Map<String, String> = mapOf(
         "TODAY" to "Today",
@@ -99,12 +110,7 @@ object ScheduleCopy {
         const val notNotified = "not notified"
         const val runningShort = "running {minutes} min"
         const val draftShort = "draft"
-        /** A schedule row's last-run line ([ScheduleDisplay.lastRunLine]). */
         const val lastRun = "Last run {when}"
-        /**
-         * A Run now's row ([ScheduleDisplay.runRowLine], §8.4): one that covers a slot names it, under way and once it ended
-         * well; any other is an extra run. A scheduled run waiting behind one under way says for which.
-         */
         const val inPlaceOf = "Run now, in place of {time}"
         const val inPlaceOfShort = "In place of {time}"
         const val ranEarly = "Ran early, in place of {time}"
@@ -205,7 +211,6 @@ object ScheduleCopy {
     }
     object RunPane {
         const val schedule = "Schedule ›"
-        /** A phone's run page: the bar's button that opens the schedule's sheet. No ›, which on a phone means a page. */
         const val phoneSchedule = "Schedule"
         const val openSession = "Open ↗"
         const val took = "ran {minutes} min"
@@ -432,6 +437,17 @@ object ScheduleCopy {
         "nav.scheduled" to Nav.scheduled,
         "page.title" to Page.title,
         "page.allWorkspaces" to Page.allWorkspaces,
+        "page.earlierDays" to Page.earlierDays,
+        "page.loadingEarlier" to Page.loadingEarlier,
+        "page.noEarlier" to Page.noEarlier,
+        "page.earlierFailed" to Page.earlierFailed,
+        "page.dayRuns.one" to Page.dayRunsOne,
+        "page.dayRuns.other" to Page.dayRunsOther,
+        "page.dayFailed" to Page.dayFailed,
+        "page.noRunsOn" to Page.noRunsOn,
+        "page.noRunsBetween" to Page.noRunsBetween,
+        "page.showingDay" to Page.showingDay,
+        "page.backToToday" to Page.backToToday,
         "groups.TODAY" to groups.getValue("TODAY"),
         "groups.TOMORROW" to groups.getValue("TOMORROW"),
         "groups.LATER" to groups.getValue("LATER"),
