@@ -197,6 +197,9 @@ With no command: an interactive login shell on a terminal, in /work when it exis
 in C:\work; on macOS, an interactive login shell in /Users/orbit/work. With one: the command, with this process's stdin forwarded, and no terminal unless -t. The exit status
 is the command's. On Windows, use cmd /c for batch files.
 
+A sandbox that is starting, waking or still copying its checkout is waited for, then the command runs. One that is
+queued for room, stopped or failed is refused at once.
+
 A command outlives a lost connection: this client reattaches for up to 10 minutes, and the sandbox kills a command
 no client reattached to in that time. When it cannot say how the command ended, exec exits 255 and says why:
   "the command was killed after 10 minutes without a client"
@@ -337,6 +340,7 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 				return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
 			}
 		}
+		waitSandboxStarted(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), opts.id, errW)
 		hold, err := holdCommandMount(opts, errW)
 		if err != nil {
 			return &cliExitError{code: sandboxExecFailed, err: err}
@@ -363,6 +367,34 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		return cmdSandboxCopyCLI(args[1:], errW)
 	}
 	return cmdSandboxControlCLI(action, args[1:], out)
+}
+
+// sandboxStartingStates are the states exec waits through before it runs a command. SEEDING is one although the server
+// takes commands in it: until the checkout is copied, /work is not what the command expects. QUEUED is not: it has no
+// deadline (docs/sandbox-design.md §16.4), and the server's refusal says what it waits for.
+var sandboxStartingStates = map[string]bool{
+	"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true, "SEEDING": true, "WAKING": true,
+}
+
+// waitSandboxStarted returns once sandbox id is no longer starting, saying once on errW that it waits. It judges
+// nothing: whatever the sandbox went to, the exec that follows is what runs or is refused, in the server's words. The
+// server's deadlines end each of these states; sandboxSeedWatchLimit is only a backstop.
+func waitSandboxStarted(t *Transport, session, id string, errW io.Writer) {
+	sandbox := &sandboxSeeder{caller: sandboxCaller{t: t, session: session}, id: id}
+	deadline := time.Now().Add(sandboxSeedWatchLimit)
+	for waiting := false; time.Now().Before(deadline); time.Sleep(sandboxSeedPollEvery) {
+		state, err := sandbox.readState(context.Background())
+		if err != nil && waiting {
+			continue // one failed read, a deploy's handover say, does not end the wait
+		}
+		if err != nil || !sandboxStartingStates[state] {
+			return
+		}
+		if !waiting {
+			waiting = true
+			fmt.Fprintf(errW, "orbit sandbox exec: the sandbox is %s; the command runs once it has started\n", state)
+		}
+	}
 }
 
 func sandboxArgIndex(words []string, word string) int {

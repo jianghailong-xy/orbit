@@ -1413,7 +1413,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "A re-run inserts the same chain, or finds it and stamps it; the activity row is written only by the attempt that inserted the chain, so a re-run after a discarded attempt writes it once, and a second handling of the event — which finds the chain — writes none.",
-    effects: "None inside. The receipt (`Started · <title> · <workspace>`) is sent after the commit, with a Feishu uuid derived from the message, so the owner gets one.",
+    effects: "None inside. The receipt (`Started · <title>`) is sent after the commit, with a Feishu uuid derived from the message, so the owner gets one.",
     answer: 'Typed 503 from the global boundary, which fails the inbox attempt; the inbox claims the event again later, finds the session under its derived id, and writes the chain then.',
   },
   {
