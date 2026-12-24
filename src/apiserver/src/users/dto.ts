@@ -261,6 +261,15 @@ export class UpdatePreferencesDto {
   previewsEnabled?: boolean;
 
   /**
+   * Whether this account's sessions may create and manage hosted services
+   * (Settings › Services, docs/cloud-services-design.md §6). Default on (absent = on), read where a
+   * service is admitted. Agents may propose turning it off, never on (tier 3).
+   */
+  @IsOptional()
+  @IsBoolean()
+  servicesEnabled?: boolean;
+
+  /**
    * Optional account-level coordinator liveness window in seconds for the G3 Platform Dead-Man's
    * Switch (Agent-First Landing §8.2, R6): how long an open coordinator exception item may sit
    * with zero coordinator turns or tool activity before surfacing to the account owner. Absent =
