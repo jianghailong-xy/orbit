@@ -194,7 +194,7 @@ func newSessionHandoff(ctx context.Context, t *Transport, job *ClaimedSession, e
 		}
 		msgs, _, _ := replayMessagesFromEvents(before)
 		text, summarized := renderSessionHandoff(msgs, &seed, budget, func(head []replayMessage) string {
-			return summarizeReplayHead(ctx, head)
+			return summarizeSessionHead(ctx, job, head)
 		})
 		return text, len(msgs), summarized, nil
 	}}

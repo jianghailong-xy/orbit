@@ -36,12 +36,13 @@ import '../test-support/daemon-routes-over-http';
 import { signedIn, signedInReport, teamKey } from '../test-support/runner-logins';
 import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { RUNNER_NOT_ADDED, RUNNER_NOT_ADDED_ERROR, RUNNER_NOT_OPENED, RUNNER_NOT_OPENED_ERROR } from './added-runner';
+import { NO_MACHINE_LOGIN_V1 } from './added-runners.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 /** What each machine says it can do, and the engines it has: every one there is. */
 const DECLARES = {
-  'x-orbit-runner-capabilities': `create-workdir/v1,clone-workdir/v1,source-pin/v1,${CONDITION_PROBE_CAPABILITY}`,
+  'x-orbit-runner-capabilities': `create-workdir/v1,clone-workdir/v1,source-pin/v1,${CONDITION_PROBE_CAPABILITY},${NO_MACHINE_LOGIN_V1}`,
   'x-orbit-supported-providers': Object.values(AgentProvider).join(','),
 };
 const ENGINES = [

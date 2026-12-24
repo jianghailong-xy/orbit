@@ -257,7 +257,8 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     either only for its own person, in a session of theirs.
   - **Who decides.** Only its person, for each team on its own, whatever account they act in:
     `GET /runners/:id/teams`, `PUT /runners/:id/teams/:teamId` with `{ opened }`, and `DELETE` of the same. No ADMIN,
-    agent or access token does it for them. Adding and opening need MEMBER; closing and taking back need no role. Each
+    agent or access token does it for them. Adding and opening need MEMBER; closing and taking back need no role. A runner
+    from before `no-machine-login/v1` is not opened until it has updated (409 `RUNNER_TOO_OLD`, §6.2). Each press
     is an Activity row. The team reads which runners were added at `GET /runners/added`.
   - **Taking it back**, by the button, or because its person leaves the team, is removed or closes their account: no new
     team work starts there, and its places in the team's agents go. Closing it to the others does the same to their work,
@@ -337,6 +338,11 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     runs on the team's keys only.
   - **On a member's own runner open to the team** (§6.1) every login is that person's, what OpenCode and Pi are set up with
     there included. The other members' sessions run there on the team's keys, and sign in to nothing.
+  - **What the runner writes itself** for a session is held to the same rule. It asks a model for the message of a commit
+    that Orbit makes, and to summarize a conversation too long to carry over, on the machine's own Claude login. Where that
+    is not the requester's (`noMachineLogin` on the claim) it asks no model: the message lists the changed files, and the
+    summary is a shortened transcript. A team's own runner from before `no-machine-login/v1` may still ask on a login made
+    in the machine's terminal until it has updated, never on one that a member made from Orbit.
   - **Who changes one.** Its member renames and pauses it, and signs it out even once they only view the team. An ADMIN
     reads that it is there and whose it is (`memberLogins` on the runner), not which account it is or what is left of its
     quota, and takes away only one that is nobody's.

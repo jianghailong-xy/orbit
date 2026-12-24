@@ -379,6 +379,9 @@ type sessionMeta struct {
 	// (movedSessionNote).
 	ArrivedWithHistory bool   `json:"arrivedWithHistory,omitempty"`
 	Title              string `json:"title"`
+	// NoMachineLogin is ClaimedSession.NoMachineLogin, for what is written for the session by its id
+	// (sessionCommitMessage).
+	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
 }
 
 func runtimeProvider(job *ClaimedSession) string {
@@ -575,6 +578,7 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		PreviousWorkDir:      previousWorkDir,
 		ArrivedWithHistory:   arrived,
 		Title:                job.Title,
+		NoMachineLogin:       job.NoMachineLogin,
 	}
 	if b, err := json.Marshal(meta); err == nil {
 		_ = writeFileAtomically(filepath.Join(scratch, "meta.json"), b, 0o644)

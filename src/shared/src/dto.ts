@@ -4260,6 +4260,10 @@ export interface ClaimedSession {
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
   workflowsDisabled?: boolean;
+  /** Present, and true, only when whoever asked for this session may not use the engine logins of the machine itself:
+   *  they are their team's, or those of a member whose own runner is open to the team (docs/team-design.md §6.2). The
+   *  runner then writes the session's commit messages and the summary of an earlier conversation without a model. */
+  noMachineLogin?: boolean;
   /** Present, and true, only for the session of a scheduled task's run (`Session.scheduleRunId`, docs/scheduled-
    *  tasks-design.md §7.1). Injected as ORBIT_SCHEDULE_RUN=1 so `orbit mcp` lists schedule_run_report. */
   scheduleRun?: boolean;
@@ -4833,6 +4837,8 @@ export interface ReclaimSession {
   sandboxEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
+  /** The machine's own logins not the requester's, cf. ClaimedSession.noMachineLogin. */
+  noMachineLogin?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
   scheduleRun?: boolean;
   /** Isolated Agent-First Landing role, cf. ClaimedSession.openedBy. */

@@ -190,6 +190,7 @@ func init() {
 		sessionAttachV1,
 		linkEventsRevivableV1,
 		sessionReleasedV1,
+		noMachineLoginCapabilityV1,
 	}, append(cursorAccountCapabilities(), defaultSignOutCapabilities()...)...), declaredSteerCapabilities()...), ",")
 	// Where 0600 means something (secret_file_unix.go); a Windows runner is never handed a secret.
 	if secretFilesSupported {

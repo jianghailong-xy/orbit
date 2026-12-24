@@ -38,12 +38,14 @@ import { SESSION_MOVE_V1 } from '../sessions/session-move';
 import '../test-support/daemon-routes-over-http';
 import { teamKey } from '../test-support/runner-logins';
 import { RUNNER_NOT_ADDED, RUNNER_NOT_OPENED } from './added-runner';
+import { NO_MACHINE_LOGIN_V1 } from './added-runners.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 /** What each machine says it can do. */
 const DECLARES = [
   'create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1', MAIN_CHECKOUT_GIT_CAPABILITY, OWNER_SECRET_CAPABILITY, SESSION_MOVE_V1, SESSION_MACHINE_MOVE_V1,
+  NO_MACHINE_LOGIN_V1,
 ];
 /** What the team's agent runs with, which no reply may carry to a machine that no longer works for the team. */
 const TEAM_KEY = `team-key-${RUN}`;

@@ -87,7 +87,7 @@ import {
 } from '../providers/account-move-capability';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED, accountEnvVar, DEFAULT_ACCOUNT } from '../providers/account';
 import { onRemovedDefault, sessionAccountPausedUntil, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
-import { loginsFor, RUNNER_LOGINS, type LoginWork } from '../providers/runner-logins';
+import { loginsFor, machineLoginClaimFields, RUNNER_LOGINS, type LoginWork } from '../providers/runner-logins';
 import { dispatchCodexResetCommand, receiveCodexResetResult } from './codex-reset-relay';
 import {
   INTEGRATION_RESULT_REFUSAL_STATUS,
@@ -5268,6 +5268,7 @@ export class RunnerApiController {
       // Rebuilt on the engine it runs on (above), with its credential injected the way that engine
       // reads it — never on the engine the credential would pick.
       const engine = engines.get(s.id) ?? undefined;
+      const theirRunner = s.assignedRunner && loginsFor(s.assignedRunner, s);
       const resolveExec = (sessionModel: string | null) =>
         resolveProviderExec({
           engine,
@@ -5287,7 +5288,7 @@ export class RunnerApiController {
           antigravityAccount: s.antigravityAccount ?? workspace?.antigravityAccount,
           kimiAccount: s.kimiAccount ?? workspace?.kimiAccount,
           cursorAccount: s.cursorAccount ?? workspace?.cursorAccount,
-          runner: s.assignedRunner && loginsFor(s.assignedRunner, s),
+          runner: theirRunner,
         });
       let exec: ReturnType<typeof resolveExec>;
       try {
@@ -5474,6 +5475,8 @@ export class RunnerApiController {
         ...sandboxClaimFields(this.sandboxGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
         ...workflowClaimFields(workspace),
+        // cf. the claim path: whether the machine's own login is the requester's.
+        ...machineLoginClaimFields(theirRunner),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
         ...(s.scheduleRunId ? { scheduleRun: true } : {}),
         // cf. the claim path: isolated Agent-First Landing sessions enforce strict role isolation on reclaim too.

@@ -16,7 +16,9 @@
  *   (6) a daemon that starts again is handed no login for a session but its requester's;
  *   (7) a SubAgent runs on the login of the one who asked for the session it is in;
  *   (8) of two machines, a session starts where its requester is signed in;
- *   (9) a member's own runner, open to the team, lends the machine and never the member's logins.
+ *   (9) a member's own runner, open to the team, lends the machine and never the member's logins;
+ *   and with each session the machine is told whether its own login may write the session's commit messages
+ *       (`noMachineLogin`, held to by the runner's no_machine_login_test.go).
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -33,13 +35,14 @@ import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver
 import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fixtures';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { NO_MACHINE_LOGIN_V1 } from '../runners/added-runners.service';
 import '../test-support/daemon-routes-over-http';
 import { sessionLease } from '../test-support/dequeue-under-lease';
 import { homeOf, signedIn, signedInReport, slotOf, teamKey } from '../test-support/runner-logins';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
-const DECLARES = ['create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1'];
+const DECLARES = ['create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1', NO_MACHINE_LOGIN_V1];
 const PROVIDERS = Object.values(AgentProvider).join(',');
 const SONNET = 'claude-sonnet-5-5';
 
@@ -123,7 +126,7 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
   const ask = async (who: CensusAccount, more: Record<string, unknown> = {}) =>
     idOf(await api(inTeam(who), 'POST', '/api/sessions', { prompt: 'Look at the failing build', workspaceId: repo, provider: 'claude', ...more }), 'a session');
   const row = (id: string) => db.session.findUniqueOrThrow({ where: { id } });
-  interface Claimed { sessionId: string; agent: { env?: Record<string, string> } }
+  interface Claimed { sessionId: string; noMachineLogin?: boolean; agent: { env?: Record<string, string> } }
   /** What this machine is handed next, or null. */
   async function claim(runner: string): Promise<Claimed | null> {
     const reply = await call(server!, 'GET', '/api/runner/sessions/claim', tokenOf(runner), undefined, {
@@ -142,6 +145,7 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     const got = await claim(runner);
     assert.equal(got?.sessionId, id, (await row(id)).error ?? 'nothing was claimed');
     assert.equal(folder(got!, engine === 'codex' ? 'CODEX_HOME' : undefined), homeOf(engine, who.userId));
+    assert.equal(got!.noMachineLogin, true, "and what the runner writes for it is not written on the machine's own login");
     assert.equal((await row(id)).error, null);
   }
   /** It waits, and says `why`, however often the machine asks; and it is neither claimed nor written over and over. */
@@ -214,7 +218,7 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     const onTeamKey = await ask(blair, { provider: KEY });
     const other = await claim(lab);
     assert.equal(other?.sessionId, onTeamKey, "one of the team's keys");
-    assert.deepEqual([folder(other!), holds(other, alice)], [undefined, false]);
+    assert.deepEqual([folder(other!), holds(other, alice), other!.noMachineLogin], [undefined, false, true]);
     await drop(keyed, onTeamKey);
   });
 
@@ -273,6 +277,7 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     };
     const both = await told();
     assert.deepEqual([folder(both[alices]), folder(both[blairs])], [homeOf('claude', alice.userId), homeOf('claude', blair.userId)]);
+    assert.deepEqual([both[alices].noMachineLogin, both[blairs].noMachineLogin], [true, true]);
     await signOut(blair, lab);
     const after = await told();
     assert.equal(folder(after[alices]), homeOf('claude', alice.userId));
@@ -316,14 +321,15 @@ test("a team's session runs on its requester's login and on nobody else's", { sk
     const machineId = await at(laptop, 1);
     const alices = await ask(alice, { machineId });
     const got = await claim(laptop);
-    assert.deepEqual([got?.sessionId, folder(got!)], [alices, undefined], "its person's own starts on their Default");
+    assert.deepEqual([got?.sessionId, folder(got!), got?.noMachineLogin], [alices, undefined, undefined], "its person's own starts on their Default");
     const blairs = await ask(blair, { machineId });
     await waits(laptop, blairs, MEMBERS_OWN);
     // Nor what they set up on the machine itself.
     const open = await ask(blair, { machineId, provider: 'opencode' });
     await waits(laptop, open, MEMBERS_OWN.replace('Claude Code', 'OpenCode'));
     const onKey = await ask(blair, { machineId, provider: KEY });
-    assert.equal((await claim(laptop))?.sessionId, onKey);
+    const keyed = await claim(laptop);
+    assert.deepEqual([keyed?.sessionId, keyed?.noMachineLogin], [onKey, true]);
     await drop(alices, blairs, open, onKey);
   });
 });

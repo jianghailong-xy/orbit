@@ -9,7 +9,8 @@
  *
  *   (1) only the runner's person sees the card and presses it: no other member, whatever their role, and no token;
  *   (2) somebody who only views the team lends it nothing, but may still take back what they lent;
- *   (3) a Cloud Machine cannot be added;
+ *   (3) a Cloud Machine cannot be added, and a runner that could still write other members' commit messages on its person's
+ *       own login cannot be opened;
  *   (4) each press says what the runner now does, and is recorded once;
  *   (5) the page of a machine other members' agents run on says so, and no other page does;
  *   (6) a machine on a member's own runner is that member's to attach, and an admin's only once it is open;
@@ -33,7 +34,7 @@ import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fix
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { RUNNER_NOT_ADDED, RUNNER_NOT_OPENED } from './added-runner';
-import { RUNNER_IS_CLOUD_MACHINE } from './added-runners.service';
+import { NO_MACHINE_LOGIN_V1, RUNNER_IS_CLOUD_MACHINE, RUNNER_TOO_OLD } from './added-runners.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -77,7 +78,7 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
     const id = randomUUID();
     await db.runner.create({ data: {
       id, ownerId, name, displayName: name, tokenHash: createHash('sha256').update(tokenOf(id)).digest('hex'), status: 'ONLINE', lastHeartbeatAt: new Date(),
-      reposRoot: `/srv/${name}`, capabilities: ['create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1'], capabilitiesReportedAt: new Date(),
+      reposRoot: `/srv/${name}`, capabilities: ['create-workdir/v1', 'clone-workdir/v1', 'source-pin/v1', NO_MACHINE_LOGIN_V1], capabilitiesReportedAt: new Date(),
       engines: [{ engine: 'claude', installed: true, auth: 'yes', version: '2.3.0' }],
     } });
     return id;
@@ -137,12 +138,27 @@ test('the card that adds a member\'s own runner to a team', { skip: !URL, concur
     assert.deepEqual(await added(), []);
   });
 
-  await t.test('(3) a Cloud Machine cannot be added', async () => {
+  await t.test('(3) a Cloud Machine cannot be added, nor an older runner opened', async () => {
     const cloud = await machine(alice.userId, 'orbit-cloud');
     await db.managedRunner.create({ data: { ownerId: alice.userId, runnerId: cloud, managementState: 'READY', clusterKey: RUN, namespace: RUN, pvcName: `mr-data-${cloud}` } });
     assert.deepEqual(ok(await api(alice, 'GET', `/api/runners/${cloud}/teams`), 'the teams').json.teams, [], 'nothing is offered');
     refusedAs(await put(alice, false, cloud), 409, RUNNER_IS_CLOUD_MACHINE);
     assert.equal(await db.addedRunner.count({ where: { runnerId: cloud } }), 0);
+
+    const third = await team('third', [[olga, 'OWNER'], [alice, 'MEMBER']]);
+    const older = await machine(alice.userId, 'older');
+    const declares = (...capabilities: string[]) => db.runner.update({ where: { id: older }, data: { capabilities } });
+    const opened = async () => (await db.addedRunner.findMany({ where: { runnerId: older } })).map((row) => row.opened);
+    await declares('source-pin/v1');
+    refusedAs(await put(alice, true, older, third), 409, RUNNER_TOO_OLD);
+    assert.deepEqual(await opened(), []);
+    ok(await put(alice, false, older, third), 'added for their own work');
+    refusedAs(await put(alice, true, older, third), 409, RUNNER_TOO_OLD);
+    assert.deepEqual(await opened(), [false]);
+    await declares('source-pin/v1', NO_MACHINE_LOGIN_V1);
+    ok(await put(alice, true, older, third), 'opened once it is updated');
+    await declares('source-pin/v1');
+    ok(await put(alice, false, older, third), 'and closed whatever it declares');
   });
 
   const noticeOf = async (who: CensusAccount, runnerId: string) =>

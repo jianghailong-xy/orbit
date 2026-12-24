@@ -104,6 +104,15 @@ export function withoutAccounts(engines: RunnerEngineHealth[] | null): RunnerEng
   return engines && engines.map(({ accounts: _accounts, planUsage: _planUsage, removedDefault: _removedDefault, ...entry }) => entry);
 }
 
+/**
+ * What a claim and a reclaim say of it: nothing where every login is the requester's, the payload runners have always had,
+ * and `noMachineLogin` anywhere else, so that the runner asks no model on the machine's own login for the session either:
+ * not for the message of a commit, nor to summarize an earlier conversation.
+ */
+export function machineLoginClaimFields(runner: LoginView | null | undefined): { noMachineLogin?: true } {
+  return runner?.noLoginFor ? { noMachineLogin: true } : {};
+}
+
 /** The runner with every login on it, for what is asked of the machine and not for anybody's work. */
 export function everyLogin<R>(runner: R): R & LoginView {
   return { ...runner, noLoginFor: null };

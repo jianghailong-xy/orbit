@@ -82,7 +82,7 @@ import {
   type WorkspaceAccountChoices,
 } from '../providers/plan-usage-accounts';
 import { ACCOUNT_CHOICE, ACCOUNT_PINNED, type AccountRunner } from '../providers/account';
-import { loginsFor, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
+import { loginsFor, machineLoginClaimFields, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
 import { runnerAccountPausedUntil } from '../common/account-pause';
 import {
   choosePoolMember,
@@ -1507,6 +1507,8 @@ export class QueueService {
       // The Agent's Workflows switch (runner-api/workflow-run.ts): `workflowsDisabled` when its sessions may not start
       // a workflow, so the runner spawns the session without the `workflow` tool. Absent otherwise.
       ...workflowClaimFields(workspace),
+      // Whose login the machine's own is (providers/runner-logins.ts): `noMachineLogin` where it is not the requester's.
+      ...machineLoginClaimFields(runner),
       // A scheduled task's run (docs/scheduled-tasks-design.md §7.1): the runner spawns it with ORBIT_SCHEDULE_RUN=1,
       // which is what lists schedule_run_report in its `orbit mcp`. Absent for every other session.
       ...(session.scheduleRunId ? { scheduleRun: true } : {}),

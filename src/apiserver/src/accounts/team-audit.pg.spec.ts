@@ -26,6 +26,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { RUNNER_CALLER_HEADER } from '../runner-api/runner-link-required';
+import { NO_MACHINE_LOGIN_V1 } from '../runners/added-runners.service';
 import { SchedulesService } from '../schedules/schedules.service';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -144,12 +145,17 @@ test("a team's audit log: one entry for each change, by the person who made it, 
     const skiff = await runner(teamId, 'skiff');
     await adds(owner, leaves(runnerTokenOf(skiff, RUN)), ['RUNNERS', /^answers for the runner “skiff”, which removed itself with its own token$/]);
     // A member's own, which its team loses with it, is the member's.
-    const raft = await runner(member.userId, 'raft');
+    const theirOwn = async (name: string) => {
+      const id = await runner(member.userId, name);
+      await db.runner.update({ where: { id }, data: { capabilities: [NO_MACHINE_LOGIN_V1] } });
+      return id;
+    };
+    const raft = await theirOwn('raft');
     await adds(member, done(home(member), 'PUT', `/runners/${raft}/teams/${teamId}`, { opened: true }), ['RUNNERS', /^added their own runner “raft”, open to the whole team$/]);
     await adds(member, leaves(runnerTokenOf(raft, RUN)), ['RUNNERS', /^answers for the runner “raft”, which removed itself with its own token$/]);
 
     // A member's own, by the member.
-    const own = await runner(member.userId, 'dinghy');
+    const own = await theirOwn('dinghy');
     const teams = (body?: object) => done(home(member), body ? 'PUT' : 'DELETE', `/runners/${own}/teams/${teamId}`, body);
     await adds(member, teams({ opened: false }), ['RUNNERS', /^added their own runner “dinghy” for the work they ask for$/]);
     await adds(member, teams({ opened: true }), ['RUNNERS', /^opened their own runner “dinghy” to the whole team$/]);

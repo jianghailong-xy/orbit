@@ -1843,6 +1843,12 @@ type ClaimedSession struct {
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
+	// NoMachineLogin is set when whoever asked for this session may not use the engine logins of this machine
+	// itself: they are their team's, or those of a member whose own runner is open to the team
+	// (docs/team-design.md §6.2). What the runner writes for the session beside its engine, a commit message
+	// (sessionCommitMessage) and the summary of an earlier conversation (summarizeSessionHead), it then writes without a
+	// model. Absent means they may.
+	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
@@ -2129,6 +2135,8 @@ type ReclaimSession struct {
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
+	// NoMachineLogin, cf. ClaimedSession.NoMachineLogin.
+	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
 	// OpenedBy, cf. ClaimedSession.OpenedBy.
