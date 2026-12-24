@@ -159,6 +159,21 @@ class SessionProjectCopyParityTest {
             copy.contains("landingNoWordFromRunner) · \\(minutes)m"))
     }
 
+    /** A queued job held by a merge conflict is blocked, in amber; any other wait is queued. */
+    @Test fun aJobHeldByAMergeConflictIsBlocked() {
+        fun line(code: String) = SessionProjectCopy.landingLine(buildJsonObject {
+            put("activeJobCount", 1)
+            putJsonObject("inFlight") {
+                put("state", "QUEUED"); put("kind", "LAND_TASK"); put("startedAt", "2026-10-05T11:20:00Z")
+                putJsonObject("blockingReason") { put("code", code); put("summary", "Waiting") }
+            }
+        }, Instant.parse("2026-10-05T11:24:00Z"))!!
+        assertEquals("Landing · blocked by merge conflict · 4m", line("WAITING_MAIN_SYNC").text)
+        assertEquals(SessionLine.Tone.WARNING, line("WAITING_MAIN_SYNC").tone)
+        assertEquals("Landing · queued · 4m", line("WAITING_RUNNER").text)
+        assertTrue("SessionProjectCopy.swift no longer says it", copy.contains("\"${SessionProjectCopy.landingBlockedByConflict}\""))
+    }
+
     @Test fun theCoordinatorLeadsAreTheSwifts() {
         mapOf("integrationConflict" to "INTEGRATION_CONFLICT", "integrationCheckFailed" to "INTEGRATION_CHECK_FAILED", "integrationError" to "INTEGRATION_ERROR",
             "taskFailed" to "TASK_FAILED", "deliveryReview" to "DELIVERY_REVIEW").forEach { (case, kind) ->

@@ -391,6 +391,8 @@ object SessionProjectCopy {
     const val landingTimedOut = "timed out"
     /** The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the lease, so not a timeout. */
     const val landingNoWordFromRunner = "no word from runner"
+    /** A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner will take it, so it is not "queued". */
+    const val landingBlockedByConflict = "blocked by merge conflict"
 
     /** The project page's landing line, shortened for a row: "Merge to main · queued · 13m", "Landing · checking · 4m · <task>";
      * null when nothing is in flight, and "Landing · N jobs" from a server that sends only the count. A silent runner is said in
@@ -424,11 +426,12 @@ object SessionProjectCopy {
         }
         // An older server: the runner has gone quiet — the same claim lease the project page's landing row reads the same fact with.
         val silent = running && (heartbeat?.let { ProjectTime.between(it, now) > 600 } ?: true)
-        val state = if (!running) "queued" else if (silent) landingSilentWord(heartbeat?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt() })
+        val blocked = job.text("state") == "QUEUED" && job.obj("blockingReason")?.text("code") == "WAITING_MAIN_SYNC"
+        val state = if (blocked) landingBlockedByConflict else if (!running) "queued" else if (silent) landingSilentWord(heartbeat?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt() })
             else ProjectPage.phaseWords(main)[job.text("phase").orEmpty()] ?: "running"
         val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now),
             if (count > 1) null else job.text("taskTitle")).filter { it.isNotEmpty() }.joinToString(" · ")
-        return SessionLine(text, if (running && !silent) SessionLine.Tone.RUNNING else SessionLine.Tone.QUEUED)
+        return SessionLine(text, if (blocked) SessionLine.Tone.WARNING else if (running && !silent) SessionLine.Tone.RUNNING else SessionLine.Tone.QUEUED)
     }
 
     /** The project page's coordinator chip without its prefix, capitalised for the row; null for a kind this build does not know. */
