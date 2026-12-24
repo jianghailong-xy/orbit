@@ -162,6 +162,12 @@ async function press(input: HTMLInputElement, key: string) {
   });
 }
 async function startRename(row: HTMLElement): Promise<HTMLInputElement> {
+  // Focus enters a menu a frame after it opens, sooner than anyone can press. Pressed before that, right after another
+  // row's menu closed, focus is still on that row's button: it never comes back to this one's, and no editor opens.
+  const item = await runnerMenuItem(row, 'Rename');
+  await act(async () => {
+    await vi.waitFor(() => expect(item.closest('[role="menu"]')!.contains(document.activeElement), 'focus is in the menu').toBe(true));
+  });
   await clickRunnerMenuItem(row, 'Rename');
   // The editor opens a task after the press, once the closing menu has handed focus back to its button.
   await act(async () => {
