@@ -62,7 +62,7 @@ class ProjectMergeShellTest {
         "taskIds":["t1","t2","t3","t4"],"tasks":[{"taskId":"t1","title":"Fix D1"},{"taskId":"t2","title":"Logs off by default"},
         {"taskId":"t3","title":"P6 end to end"},{"taskId":"t4","title":"P7 rehearsal"}],
         "checks":[{"name":"MERGE_CHECK","command":"npm test","expectedExitCode":0,"exitCode":0,"timedOut":false,"durationMs":372000}],
-        "conflicts":$conflicts,"landsAs":"MERGE_COMMIT","askedAt":"${ago(130)}","merged":null${if (state == "BLOCKED") ",\"decidedAt\":\"${ago(120)}\"" else ""}${execution?.let { ",\"execution\":$it" }.orEmpty()}$extra}"""
+        "conflicts":$conflicts,"landsAs":"MERGE_COMMIT","landsTreeSha":"7c1e94b05d2f","askedAt":"${ago(130)}","merged":null${if (state == "BLOCKED") ",\"decidedAt\":\"${ago(120)}\"" else ""}${execution?.let { ",\"execution\":$it" }.orEmpty()}$extra}"""
     private val criteria = """[{"key":"c1","text":"Notes exist","satisfied":true},{"key":"c2","text":"Contract written","satisfied":true},
         {"key":"c3","text":"Smoke passes","satisfied":false}]"""
 
@@ -272,7 +272,7 @@ class ProjectMergeShellTest {
         await { exists(hasTestTag("project-merge-review")) }
         compose.onNodeWithTag("project-merge-review:title").assert(hasText("Merge to main"))
         for (line in listOf("project/launch · 7 commits ahead of main", "4 landed on the branch", "Fix D1", "Logs off by default", "P6 end to end", "P7 rehearsal",
-                "✓ Passed on the combined tree · npm test · 6m 12s", "no conflicts", "exactly the tested tree 5e5bfca · as a merge commit", "10 files")) {
+                "✓ Passed on the combined tree · npm test · 6m 12s", "no conflicts", "exactly the tested tree 7c1e94b · as a merge commit", "10 files")) {
             await { exists(hasText(line) and hasAnyAncestor(hasTestTag("project-merge-review"))) }
         }
         await { exists(hasText("2 of 3 met on this branch — merging does not close the project") and hasAnyAncestor(hasTestTag("project-merge-review"))) }

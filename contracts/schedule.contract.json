@@ -152,7 +152,12 @@
     },
     "page": {
       "title": "Scheduled",
-      "allWorkspaces": "All workspaces"
+      "allWorkspaces": "All workspaces",
+      "earlierDays": "Earlier days",
+      "loadingEarlier": "Loading earlier days…",
+      "noEarlier": "No earlier runs",
+      "earlierFailed": "Earlier days could not be loaded. Try again",
+      "backToToday": "Back to Today"
     },
     "groups": {
       "TODAY": "Today",
