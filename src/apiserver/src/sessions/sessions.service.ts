@@ -775,7 +775,7 @@ function currentWorkUnavailable(
 /** Hash every authored/configuration field that makes one resume a distinct logical operation.
  * Undefined configuration is encoded explicitly as null, while empty strings remain authored
  * values. Attachment order is not semantic on the wire, so normalize it before hashing. */
-function resumeRequestFingerprint(dto: SessionResumeDto): string {
+export function resumeRequestFingerprint(dto: SessionResumeDto): string {
   return createHash('sha256')
     .update(JSON.stringify({
       content: dto.content,
@@ -12558,8 +12558,6 @@ export class SessionsService {
        * no less the guest's for that.
        */
       externalSender?: ExternalTurnSender;
-      /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
-      quotedMessage?: string;
       /**
        * What rides on the turn — see `createTurn`'s own. Carried onto both branches for the reason
        * `senderSessionId` is: a request is no less a request for having woken its recipient up.
@@ -12567,6 +12565,10 @@ export class SessionsService {
       onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>;
       /** Which client sent the turn — see `createTurn`'s own. Carried onto both branches. */
       senderClient?: TurnSenderClient;
+      /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
+      quotedMessage?: string;
+      /** The owner's words, translated already — see `createTurn`'s own. Carried onto both branches. */
+      translated?: { content: string; from: TranslationLanguage };
       /**
        * This request is a PERSON saying something now — the HTTP resume door, and only that one.
        *
@@ -12595,6 +12597,7 @@ export class SessionsService {
   ): Promise<SessionResumeAnswer> {
     refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode });
     assertPromptSize(dto.content, 'message');
+    if (opts?.translated) assertPromptSize(opts.translated.content, 'message');
     // A chat's next message may revive it, and carries its page and selection here as on a live one.
     const wikiContext = readWikiChatContext(dto.wikiContext);
     const driveContext = readDriveChatContext(dto.driveContext);
@@ -12708,6 +12711,7 @@ export class SessionsService {
         senderClient: opts?.senderClient,
         externalSender: opts?.externalSender,
         quotedMessage: opts?.quotedMessage,
+        translated: opts?.translated,
         onTurnWritten: opts?.onTurnWritten,
         requestFingerprint,
         translate: opts?.translate,
@@ -13021,7 +13025,10 @@ export class SessionsService {
       await retireSessionInboxGeneration(tx, id);
       const turn = await this.insertTurnLocked(tx, id, {
         kind: dto.kind === 'shell' ? 'shell' : 'message',
-        content: dto.content,
+        content: opts?.translated && dto.content ? opts.translated.content : dto.content,
+        ...(opts?.translated && dto.content
+          ? { displayPrompt: dto.content, translationState: 'DONE', translationLang: opts.translated.from }
+          : {}),
         clientTurnId: dto.clientTurnId,
         requestFingerprint,
         ...(opts?.listed ? { byPerson: true } : {}),

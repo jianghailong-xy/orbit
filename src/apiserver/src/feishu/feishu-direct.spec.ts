@@ -72,8 +72,8 @@ test('ids derived from an event are UUIDs, the same for the same reasons and dif
   assert.notEqual(feishuDerivedUuid('feishu-session', 'cli_a', 'ev-1'), a);
 });
 
-test('the receipt reads Started · <title> · <workspace>', () => {
-  assert.equal(FEISHU_DIRECT_REPLIES.started('Fix the build', 'orbit'), 'Started · Fix the build · orbit');
+test('the receipt reads Started · <title>', () => {
+  assert.equal(FEISHU_DIRECT_REPLIES.started('Fix the build'), 'Started · Fix the build');
 });
 
 test('the workspace picker offers a button per workspace whose click names it; once chosen, no buttons', () => {

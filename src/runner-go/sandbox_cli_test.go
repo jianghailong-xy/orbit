@@ -676,6 +676,82 @@ func TestSandboxExecRefusals(t *testing.T) {
 	}
 }
 
+// exec waits for a sandbox that is starting, its checkout's copy included, and only then connects, once. A sandbox
+// that is queued, or that failed while it was waited for, is left to the server's refusal.
+func TestSandboxExecWaitsForAStartingSandbox(t *testing.T) {
+	t.Setenv("ORBIT_SESSION_ID", "")
+	poll := sandboxSeedPollEvery
+	sandboxSeedPollEvery = time.Millisecond
+	t.Cleanup(func() { sandboxSeedPollEvery = poll })
+	for _, tc := range []struct {
+		name   string
+		states []string // one per read; "" is a failed read, and the last one stays
+		code   int
+		waits  bool
+	}{
+		{"a create", []string{"RESOLVING", "PROVISIONING", "UNPACKING", "", "STARTING", "SEEDING", "RUNNING"}, 0, true},
+		{"a wake", []string{"WAKING", "RUNNING"}, 0, true},
+		{"already running", []string{"RUNNING"}, 0, false},
+		{"unreadable", []string{""}, 0, false},
+		{"queued", []string{"QUEUED"}, 255, false},
+		{"failed while waiting", []string{"UNPACKING", "FAILED"}, 255, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			reads, dials := 0, 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				last := tc.states[len(tc.states)-1]
+				if r.URL.Path == "/api/runner/sandboxes" {
+					state := tc.states[min(reads, len(tc.states)-1)]
+					reads++
+					if state == "" {
+						relayRefuse(w, http.StatusBadRequest, "", "no list")
+						return
+					}
+					fmt.Fprintf(w, `[{"id":"sbx-1","state":%q}]`, state)
+					return
+				}
+				if !strings.HasSuffix(r.URL.Path, "/exec") {
+					http.NotFound(w, r)
+					return
+				}
+				dials++
+				if reads < len(tc.states) {
+					t.Errorf("connected after %d reads of %v", reads, tc.states)
+				}
+				if tc.code != 0 {
+					relayRefuse(w, http.StatusConflict, "SANDBOX_NOT_RUNNING", "The sandbox is "+last+": only a running sandbox takes commands.")
+					return
+				}
+				c := relayAccept(t, w, r)
+				relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-1", "offset": 0})
+				relayControl(c, map[string]interface{}{"type": "exit", "code": 0})
+				_ = c.Close(websocket.StatusNormalClosure, "")
+			}))
+			t.Cleanup(srv.Close)
+			configureCLITestRunner(t, srv.URL)
+			var out, errb bytes.Buffer
+			err := runOrbitCLI([]string{"sandbox", "exec", "sbx-1", "--", "true"}, strings.NewReader(""), &out, &errb)
+			code := 0
+			var exit *cliExitError
+			if errors.As(err, &exit) {
+				code = exit.code
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.code || dials != 1 {
+				t.Errorf("exit %d after %d connections, want %d after 1 (stderr %q)", code, dials, tc.code, errb.String())
+			}
+			said := strings.Count(errb.String(), "the command runs once it has started")
+			if want := map[bool]int{true: 1}[tc.waits]; said != want {
+				t.Errorf("said %d times that it waits, want %d: %q", said, want, errb.String())
+			}
+		})
+	}
+}
+
 // fakeTerminal is a terminal of a fixed size.
 type fakeTerminal struct {
 	rows, cols int
