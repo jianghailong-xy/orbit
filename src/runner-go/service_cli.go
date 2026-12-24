@@ -112,14 +112,14 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 			"--name <name> (required)",
 			"--command <cmd> (required)",
 			"--port <1024-65535> (required)",
-			"--from-sandbox <sandboxId> (mutually exclusive with --from-image)",
-			"--from-image <imageRef> (mutually exclusive with --from-sandbox)",
+			"--from-sandbox <sandboxId> (from.sandboxId; mutually exclusive with --from-image)",
+			"--from-image <imageRef> (from.image; mutually exclusive with --from-sandbox)",
 			"--purpose <text>",
 			"--cpu <0.25..2>",
 			"--health-path </path>",
-			"--visibility owner|public",
-			"--public-minutes <n>",
-			"--secret <NAME> (repeatable, required secret names only)",
+			"--visibility owner|public (--public)",
+			"--public-minutes <n> (--minutes)",
+			"--secret <NAME> (requiredSecrets; repeatable, required secret names only)",
 			"--json",
 		},
 		Mutates: true,
@@ -130,8 +130,8 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 		Usage: "orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--json]",
 		Arguments: []string{
 			"[id] (required)",
-			"--from-sandbox <sandboxId> (mutually exclusive with --from-image)",
-			"--from-image <imageRef> (mutually exclusive with --from-sandbox)",
+			"--from-sandbox <sandboxId> (from.sandboxId; mutually exclusive with --from-image)",
+			"--from-image <imageRef> (from.image; mutually exclusive with --from-sandbox)",
 			"--command <cmd>",
 			"--health-path </path>",
 			"--json",
@@ -198,7 +198,7 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 		Arguments: []string{
 			"[id] (required)",
 			"--why <text> (required)",
-			"--name <NAME> (required, repeatable, up to 8 names)",
+			"--name <NAME> (names; required, repeatable, up to 8 names)",
 			"--json",
 		},
 		Mutates: true,
@@ -264,12 +264,20 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		cpu := fs.Float64("cpu", 0, "")
 		healthPath := fs.String("health-path", "", "")
 		visibility := fs.String("visibility", "", "")
+		publicFlag := fs.Bool("public", false, "")
 		publicMinutes := fs.Int("public-minutes", 0, "")
+		minutesFlag := fs.Int("minutes", 0, "")
 		var secrets repeatableStrings
 		fs.Var(&secrets, "secret", "")
 		jsonOut := fs.Bool("json", false, "")
 		if err := fs.Parse(rest); err != nil {
 			return err
+		}
+		if *publicFlag && strings.TrimSpace(*visibility) == "" {
+			*visibility = "public"
+		}
+		if *minutesFlag != 0 && *publicMinutes == 0 {
+			*publicMinutes = *minutesFlag
 		}
 		asJSON = *jsonOut
 		if strings.TrimSpace(*name) == "" {
