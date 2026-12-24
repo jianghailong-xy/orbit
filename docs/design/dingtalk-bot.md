@@ -1,7 +1,7 @@
 # DingTalk bot integration: design proposal
 
 > **Status:** Approved by the owner on 2026-12-23: D1 to D4 as recommended (§8), after two rounds of review by Gemini 4 Carbon
-> and Claude Fable 5.2 (§9). S0 ran on a real organization the same day; its answers are in §7.1.
+> and Claude Fable 5.2 (§9). S0 ran on a real organization on 2026-12-23 and 24; its answers are in §7.1.
 > **Builds on:** `docs/feishu-bot-design.md` (the settled Feishu design; cited as "Feishu §n").
 
 ## 0. Summary
@@ -63,6 +63,8 @@ Feishu's card spec, and each transport finds its own target. Housekeeping alerts
 - **What arrives while no connection is open is lost** (§7.1, answer 6). The 60 s redelivery only repeats what a connection received
   and did not acknowledge. **The remedy is short gaps;** users get no notice of one in the first release. DingTalk shows the sender
   no error either. A lost click can be pressed again; a lost message has to be sent again.
+- DingTalk ends every connection after 12 hours, with a `disconnect` frame 10 s ahead (§7.1). The next connection is opened on that
+  frame, not on the close.
 - Sharing the connections between replicas waits until one process cannot hold them all.
 
 ### 3.3 Data
@@ -149,7 +151,7 @@ quoted message are used, never its text.
 
 If the answer to 2 is no, rules 1 and 2 of §5 cannot work and D2 has to be decided again. **It is yes, so D2 stands.**
 
-### 7.1 S0 answers (2026-12-23)
+### 7.1 S0 answers (2026-12-23 and 24, times in UTC)
 
 Taken from one internal organization with a published internal app, over one Stream connection, with a script that is not in the
 repository. Ids are replaced by labels: the same label is the same value. Fields that add nothing are left out.
@@ -166,7 +168,18 @@ repository. Ids are replaced by labels: the same label is the same value. Fields
 ```
 
 `value` and an identical `content` arrive as JSON strings. `<staff A>` is the `senderStaffId` of the same person's messages. Nothing
-in the callback says which copy of a card was clicked. **A second person's click: pending.**
+in the callback says which copy of a card was clicked.
+
+**Two people are told apart.** In the group, the owner and then someone else clicked Allow once on one card, 8 seconds apart:
+
+| Clicked | `outTrackId` | `userId` | `corpId` |
+|---|---|---|---|
+| 24 December, 07:24:31 | `<track 4>` | `<staff A>` | `<corp 1>` |
+| 24 December, 07:24:39 | `<track 4>` | `<user B>` | `<corp 1>` |
+
+Not determined: whether a click on an old card, or a click by a contact outside the organization, always arrives. One such contact
+clicked a card about 17 hours old and the bot received nothing. Either could be the reason, or the time of the click. All clicks that
+did arrive were made within 20 minutes of the card being sent. S4 has to test an old card, since an approval may be answered late.
 
 **2. Quoted replies carry the id the send returned,** in groups and in direct chats:
 
@@ -233,6 +246,10 @@ fallen after the reconnect. The app showed the owner no error. The log around th
 ```
 
 Not tested: a message that was pushed to a connection which then dropped before acknowledging it.
+
+**DingTalk ends a connection after 12 hours.** A connection opened at 16:55:19 received a `disconnect` frame at 04:55:19 with the
+reason `persistent connection is timeout`, and was closed 10 seconds later. DingTalk's protocol page says nothing new is pushed after
+that frame, so waiting for the close, as the script did, left a gap of 14 seconds.
 
 **Redelivery (F5).** Each was left unacknowledged for 3.5 minutes on an open connection, and came exactly twice:
 
