@@ -370,7 +370,7 @@ final class RetrySendWiringTests: XCTestCase {
         XCTAssertTrue(retry.contains("loadedText: readers ? last.text : \"\""),
                       "the route still reads the bubble's words from the window — but only words the "
                           + "reader's own bubble carries may be sent from here")
-        XCTAssertTrue(retry.contains("serverText: serverRetryText, serverSender: serverRetrySender)"),
+        XCTAssertTrue(retry.contains("serverText: serverRetryText, serverSender: serverRetrySender,"),
                       "and off the server's answer when the window holds no bubble of the reader's")
         let serverCase = try section(retry, from: "case .serverResend:", to: "case .send(")
         XCTAssertTrue(serverCase.contains("await resendFromSession()"))
@@ -393,6 +393,8 @@ final class RetrySendWiringTests: XCTestCase {
         let fetch = try section(console, from: "func refreshRetryText() async {", to: "func retryLastMessage")
         XCTAssertTrue(fetch.contains("serverRetryAttachments = answer?.attachments ?? []"),
                       "the server's answer about which files rode with the failed turn was dropped")
+        XCTAssertTrue(fetch.contains("serverRetryRepliedTo = answer?.repliedTo"),
+                      "the server's answer about the message a Feishu reply answers was dropped")
         XCTAssertTrue(fetch.contains("serverRetrySender = answer?.sessionMessage"),
                       "the server's answer about whose the words are was dropped")
         let bubble = try section(console, from: "var lastUserMessage:", to: "var lastUserMessageText")

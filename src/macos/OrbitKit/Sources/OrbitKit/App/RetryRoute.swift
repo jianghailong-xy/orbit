@@ -13,6 +13,9 @@ import Foundation
 /// (`RetryMessage.sessionMessage`) only when the loaded window holds no bubble — the same precedence
 /// the words themselves have (`ConsoleModel.retryMessageText`). Web parity: `retryFromSession` in
 /// WorkspaceView.tsx.
+///
+/// A Feishu reply takes the server's route too, though its words are the reader's: `send` cannot carry the
+/// message it answers (`RetryMessage.repliedTo`), and the server's re-send does.
 public enum RetryRoute: Equatable, Sendable {
     /// Send these words through the console's own send.
     case send(String)
@@ -22,9 +25,10 @@ public enum RetryRoute: Equatable, Sendable {
     case nothing
 
     public static func of(loadedText: String, loadedSender: SessionMessage?,
-                          serverText: String, serverSender: SessionMessage?) -> RetryRoute {
+                          serverText: String, serverSender: SessionMessage?,
+                          serverRepliedTo: String? = nil) -> RetryRoute {
         if !loadedText.isEmpty { return loadedSender == nil ? .send(loadedText) : .serverResend }
         if serverText.isEmpty { return .nothing }
-        return serverSender == nil ? .send(serverText) : .serverResend
+        return serverSender == nil && serverRepliedTo == nil ? .send(serverText) : .serverResend
     }
 }

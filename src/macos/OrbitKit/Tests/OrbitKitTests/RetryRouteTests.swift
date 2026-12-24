@@ -37,6 +37,15 @@ final class RetryRouteTests: XCTestCase {
                        .send("the task's words"))
     }
 
+    /// A Feishu reply is the reader's own, and still the server's to re-send: `send` would drop the message it answers.
+    func testAFeishuReplyIsReSentByTheServerWhichKeepsItsQuote() throws {
+        let answer = try JSONDecoder().decode(RetryMessage.self, from: Data(#"{"text":"Why?","repliedTo":"It has 41 GB free."}"#.utf8))
+        XCTAssertEqual(answer.repliedTo, "It has 41 GB free.")
+        XCTAssertEqual(RetryRoute.of(loadedText: "", loadedSender: nil, serverText: answer.text, serverSender: nil,
+                                     serverRepliedTo: answer.repliedTo),
+                       .serverResend)
+    }
+
     func testNothingToReSendOffersNothing() {
         XCTAssertEqual(RetryRoute.of(loadedText: "", loadedSender: nil, serverText: "", serverSender: worker), .nothing)
     }
