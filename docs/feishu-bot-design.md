@@ -335,6 +335,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 | 动作 | service | 条件 |
 | --- | --- | --- |
 | 回复会话 | `SessionsService.createTurn` | 主人私聊里的回复；或已绑定群路由的话题里、允许的发送者（§8.2） |
+| 回复已结束的会话 | `SessionsService.resume` | 只限主人私聊里的回复：用这条消息恢复会话，不改会话的任何设置；别人的私聊和群里不行 |
 | 开新会话 | `SessionsService.create` | 主人私聊：不带 `permissionMode`，用账号默认值（与 PAT §5.1 同一规则）；群路由：用主人为该路由确认的 mode（§8.1） |
 | 答复工具审批 | `SessionsService.decideApproval` | `approvalsInFeishu` 开着；只收 `allow` / `deny`，不收 `rememberRules`（「总是允许」会放宽常设权限，留在 App 里） |
 | 答复 agent 的提问 | `SessionsService.decideApproval` 的 `answers` | 同上，且详情模式（默认模式下卡上看不到问题） |
@@ -358,7 +359,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 还没绑定主人时，回怎么绑定。
 
 1. **回复某条消息**（事件带 `root_id` / `parent_id`）：根消息在 `feishu_message` 或 `feishu_thread` 里属于会话 S，
-   就作为一个 turn 进 S，语义与 iOS 横幅上的 Reply 相同（S 已结束时按 App 里回复的同一规则处理）。
+   就作为一个 turn 进 S，语义与 iOS 横幅上的 Reply 相同（S 已结束时与 App 里回复一样，用这条消息恢复会话）。
    agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
    `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
@@ -375,7 +376,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 
 落地（F2-3，`feishu/feishu-direct.service.ts`，迁移 0499）：
 
-- 回复成功不另发回执（与 iOS 横幅的 Reply 一样），会话的回答由 §7.5 回传；`createTurn` 拒绝时（会话已结束、在废纸篓）回
+- 回复成功不另发回执（与 iOS 横幅的 Reply 一样），会话的回答由 §7.5 回传；会话已结束时用这条消息恢复它（`resume`）；被拒绝时（在废纸篓、runner 离线）回
   `Orbit didn't send this to the session: <原因>.`。回复一条不属于任何会话的消息，回一句说明，不开新会话。
 - 选默认 workspace 的卡片点完写 `defaultWorkspaceId`、把卡改成终态，并把触发这张卡的那条消息放回收件箱（按钮带它的 event_id），
   由收件箱按普通新消息开会话，主人不用重发。那条事件已被清理（7 天）或按钮没带 event_id（旧卡）时，才提示把消息再发一次。

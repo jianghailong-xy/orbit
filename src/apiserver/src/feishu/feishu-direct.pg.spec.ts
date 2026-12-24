@@ -15,7 +15,7 @@
  *   (4) a reply in that chain (to the receipt) is a turn of the session;
  *   (5) a reply to an alert card (feishu_message) is a turn of the card's session — the same handled twice is one turn —
  *       and the card's chain becomes the session's;
- *   (6) a reply to a card of an ended session sends nothing and is answered as the App is answered: the session has ended;
+ *   (6) a reply to a card of an ended session revives it with that turn, as the App does; one in Trash is refused;
  *   (7) a refusal before the session is written (the default workspace has no runner) is answered with the reason and
  *       opens no session;
  *   (8) `help`, `status` (the session waiting on an approval, with Open in Orbit), a reply to a message no session
@@ -66,7 +66,7 @@ const ACCOUNT_MODE = 'plan';
 const UNSUPPORTED = "This kind of message isn't supported. Send text, images, files, audio or video.";
 const NOT_PERMITTED = "the bot isn't allowed to download files yet. Its owner needs to add the im:message:readonly permission to the app in the developer console and publish a new version";
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const ENDED = "Orbit didn't send this to the session: the session has ended.";
+const TRASHED = "Orbit didn't send this to the session: the session is in Trash; restore it before sending a message.";
 const NOT_LINKED = "This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.";
 
 async function until<T>(what: string, probe: () => Promise<T> | T, ms = 30_000): Promise<NonNullable<T>> {
@@ -313,13 +313,27 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.deepEqual(textsTo(m.messageId), []);
   });
 
-  await t.test('(6) a reply to a card of an ended session is answered as the App is, and sends nothing', async () => {
+  await t.test('(6) a reply to a card of an ended session revives it with that turn; one in Trash is refused', async () => {
+    await db.runner.update({ where: { id: runnerId }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
     const ended = await parked(`ended ${RUN}`, RunStatus.SUCCEEDED);
     const alert = await card(ended.id, 'finished');
-    const turnsBefore = await db.conversationTurn.count({ where: { sessionId: ended.id } });
-    const m = await dm({ text: 'One more thing' }, { root: alert });
-    assert.deepEqual(textsTo(m.messageId), [ENDED]);
-    assert.equal(await db.conversationTurn.count({ where: { sessionId: ended.id } }), turnsBefore);
+    const m = await dm({ text: 'One more thing' }, { root: alert }, { answered: false });
+    const turnKey = feishuTurnKey(X.appId, m.eventId);
+    const turns = () => db.conversationTurn.findMany({ where: { sessionId: ended.id, clientTurnId: turnKey } });
+    assert.deepEqual((await turns()).map((turn) => turn.content), ['One more thing'], JSON.stringify(textsTo(m.messageId)));
+    const revived = await db.session.findUniqueOrThrow({ where: { id: ended.id } });
+    assert.deepEqual([revived.turnState, revived.finishedAt, revived.completedAt], ['QUEUED', null, null], 'the session is open again, its turn queued');
+    const chain = await db.feishuThread.findUnique({ where: { appId_chatId_rootMessageId: { appId: X.appId, chatId: CHAT, rootMessageId: alert } } });
+    assert.equal(chain?.sessionId, ended.id, 'its answer goes back to this chain');
+    await again(m.eventId);
+    assert.equal((await turns()).length, 1, 'handled twice, one turn');
+    assert.deepEqual(textsTo(m.messageId), []);
+
+    const trashed = await parked(`trashed ${RUN}`, RunStatus.SUCCEEDED);
+    await db.session.update({ where: { id: trashed.id }, data: { deletedAt: new Date() } });
+    const refused = await dm({ text: 'And this' }, { root: await card(trashed.id, 'finished') });
+    assert.deepEqual(textsTo(refused.messageId), [TRASHED]);
+    assert.equal(await db.conversationTurn.count({ where: { sessionId: trashed.id } }), 0);
   });
 
   await t.test('(7) a refusal before the session is written is answered, and no session is made', async () => {

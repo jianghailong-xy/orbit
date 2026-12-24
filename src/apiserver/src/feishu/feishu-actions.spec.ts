@@ -101,13 +101,18 @@ test('(3) the writes on the allowlist are the ones §7.2 allows', () => {
   assert.deepEqual(
     FEISHU_ALLOWED_ACTIONS.filter((a) => a.access !== 'READ').map((a) => `${a.service}.${a.method}`).sort(),
     // F2-3: reply to a session, open a session from the owner's direct messages. F2-1: answer a tool approval on its card.
-    ['SessionsService.create', 'SessionsService.createTurn', 'SessionsService.decideApproval'],
+    ['SessionsService.create', 'SessionsService.createTurn', 'SessionsService.decideApproval', 'SessionsService.resume'],
   );
 });
 
 test('(3) decideApproval is called, and only from the card actions', () => {
   const callers = sources().filter(({ text }) => serviceCalls(text).includes('SessionsService.decideApproval')).map(({ file }) => file);
   assert.deepEqual(callers, ['feishu-card-actions.ts']);
+});
+
+test('(3) resume is called once, by the owner\'s own direct-message reply', () => {
+  const callers = sources().flatMap(({ file, text }) => serviceCalls(text).filter((call) => call === 'SessionsService.resume').map(() => file));
+  assert.deepEqual(callers, ['feishu-direct.service.ts']);
 });
 
 test('(4) every action calls only allowlisted methods, and every allowlisted method is some action\'s', () => {

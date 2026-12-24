@@ -8,7 +8,7 @@ import { orbitUrl } from '../push/feishu-transport';
 import { PushService } from '../push/push.service';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import type { ExternalTurnSender } from '../sessions/session-message';
-import { SessionsService } from '../sessions/sessions.service';
+import { resumeRequestFingerprint, SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import {
   DEFAULT_WORKSPACE_ACTION,
@@ -380,7 +380,8 @@ export class FeishuDirectService {
       const translation = text === '' || isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
       const quotedMessage = await this.quotedMessage(app, message, sessionId);
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
-      await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds }, {
+      const turn = { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds };
+      const opts: Parameters<SessionsService['resume']>[3] = {
         ...(quotedMessage ? { quotedMessage } : {}),
         ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
         senderClient: { client: 'feishu' },
@@ -391,7 +392,15 @@ export class FeishuDirectService {
           await this.registerChain(tx, app, message.chatId, root, sessionId);
           await this.recordActivity(tx, app.ownerId, actor, 'feishu.session.turn', { sessionId, turnId: turn.id });
         },
-      });
+      };
+      try {
+        // With resume's fingerprint, so handling the event again after a revive finds that turn as its own.
+        await this.sessions.createTurn(app.ownerId, sessionId, turn, { ...opts, requestFingerprint: resumeRequestFingerprint(turn) });
+      } catch (error) {
+        // An ended session is revived by its owner's message, as in the App. One in Trash is refused by resume too.
+        if (!(error instanceof SessionNotSendable)) throw error;
+        await this.sessions.resume(app.ownerId, sessionId, turn, opts);
+      }
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       await this.attachments.discard(app, message, sessionId);
