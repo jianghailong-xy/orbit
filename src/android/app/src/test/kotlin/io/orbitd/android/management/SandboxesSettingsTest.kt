@@ -19,6 +19,7 @@ import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -303,5 +304,62 @@ class SandboxesSettingsTest {
         compose.onNodeWithText("Queued: waiting for room since", substring = true).assertExists()
         compose.onAllNodesWithText("@cccccccccccc", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
+    }
+
+    /** macOS sandboxes as a real apiserver answered them (sandboxMacosPayloads.json; board docs/mocks/macos-sandbox). */
+    private fun openMacos(name: String): JsonObject {
+        val scene = (Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxMacosPayloads.json").readText()) as JsonObject)[name] as JsonObject
+        open(StubApi(buildJsonObject {
+            put("sandboxes", accountRows(scene))
+            put("usageOff", scene["usage"]!!)
+            put("history", buildJsonObject {})
+        }), page = "sandboxes")
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("sandbox-types").fetchSemanticsNodes().isNotEmpty() }
+        return scene
+    }
+
+    /** The capture's two pages as the one list this page reads: a queued one is on the active page alone. */
+    private fun accountRows(scene: JsonObject) = JsonArray(listOf("active", "all")
+        .flatMap { (scene[it] as JsonObject)["items"] as JsonArray }.distinctBy { (it as JsonObject)["id"] })
+
+    private fun openMacosHistory() {
+        compose.onNodeWithTag("sandboxes-all-toggle").performScrollTo().performClick()
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText("Stopped: stopped by you · Files deleted on", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun macosRowsReadAsWeb() {
+        val scene = openMacos("runningAndQueued")
+        val rows = AccountSandboxes.decodeSandboxes(accountRows(scene))
+        fun active(state: String) = hasAnyAncestor(hasTestTag("sandbox-active:${rows.single { it.state == state }.id}"))
+        compose.onNode(hasText("macOS · macos26-dev · Running", substring = true) and active("RUNNING")).assertExists()
+        compose.onNode(hasText("macOS · macos26-dev · Queued · position 2", substring = true) and active("QUEUED")).assertExists()
+        compose.onNodeWithText("Swift builds and tests", substring = true).assertExists()
+        compose.onNodeWithText("Installers and apps", substring = true).assertDoesNotExist()
+        compose.onAllNodesWithText("Disk").assertCountEquals(0)
+
+        compose.onNodeWithTag("sandboxes-enable").performClick()
+        compose.onNodeWithText(
+            "2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.",
+        ).assertExists()
+        compose.onNodeWithText(AccountSandboxes.CANCEL).performClick()
+
+        compose.onNode(hasText(AccountSandboxes.STOP_BUTTON) and hasClickAction() and active("RUNNING")).performClick()
+        compose.onNodeWithText("It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.").assertExists()
+        compose.onNodeWithText(AccountSandboxes.CANCEL).performClick()
+
+        openMacosHistory()
+        compose.onNodeWithText("Stopped: its time ran out · Files deleted on", substring = true).assertExists()
+        compose.onNodeWithText("Stopped · Files deleted on", substring = true).assertExists()
+        compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun aFailedMacosSandboxSaysTheMacIsLocked() {
+        openMacos("locked")
+        openMacosHistory()
+        compose.onNodeWithText(
+            "Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again", substring = true).assertExists()
+        compose.onAllNodesWithText("RESTORE_FAILED", substring = true).assertCountEquals(0)
     }
 }

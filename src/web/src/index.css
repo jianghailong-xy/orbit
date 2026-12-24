@@ -3295,7 +3295,8 @@ button.toast--pill:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 24px var(--session-col-gutter);
+  /* 12 over the 40px head: its centre is the conversation title's (.workspace-view's 16 over a 32px row). */
+  padding: 12px var(--session-col-gutter) 24px;
 }
 /* At phone width the project's sessions page comes up as a bottom sheet over the conversation
    (owner 2026-11-11, board 5): the shared bottom drawer, rounded on top, its title kept for the
@@ -5338,6 +5339,8 @@ button.toast--pill:focus-visible {
    keeps its ruled header (the mobile block further down). */
 @media (min-width: 961px) {
   .workspace-header {
+    /* A 32px row with or without the 32px Project sessions button, so the title stays on the side columns' line. */
+    min-height: 36px;
     padding-bottom: 4px;
     border-bottom: 0;
   }

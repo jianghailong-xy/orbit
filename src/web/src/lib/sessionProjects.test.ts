@@ -128,6 +128,17 @@ describe('sessionProjectListing', () => {
     expect(out.projects[0]).toMatchObject({ listedAt: ago(10), lastTurnAt: ago(3) });
   });
 
+  it('runs the coordinator folder while the project is landing, though no session runs', () => {
+    const folders = [folder('f1', 'Release'), folder('f2', 'Tasks')];
+    const sessions = [coordinator({ folderId: 'f1' }), member('worker', { folderId: 'f2' })];
+    const landing = (state: string) => project({ integration: { line: 'PROJECT_BRANCH', ref: 'project/one', activeJobCount: 3,
+      inFlight: { kind: 'LANDING_STEP_SHELL', state, phase: 'FETCH', startedAt: ago(1), heartbeatAt: ago(0), liveness: 'LIVE' } } as never });
+    const running = (state: string, over = {}) => listing(sessions, over, [landing(state)], folders).folders.map((f) => [f.folder.id, f.running]);
+    expect(running('RUNNING')).toEqual([['f1', true], ['f2', false]]);
+    expect(running('QUEUED')).toEqual([['f1', false], ['f2', false]]);
+    expect(running('RUNNING', { runnerOffline: true })).toEqual([['f1', false], ['f2', false]]);
+  });
+
   it('puts all members in the coordinator folder, counting the project there as one row', () => {
     const folders = [folder('f1', 'Release'), folder('f2', 'Tasks'), folder('empty', 'Empty')];
     const sessions = [coordinator({ folderId: 'f1' }), member('worker', { folderId: 'f2', motion: 'spinner' }), member('waiting', { line: { text: 'Waiting', tone: 'approval' } }), row('ordinary')];

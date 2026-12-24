@@ -295,12 +295,13 @@ internal fun RowSpinner(modifier: Modifier = Modifier) {
 }
 
 /** A folder's row (iOS `SessionFolderRowView`): its name, what the sessions it holds would have said — how many wait on you, else a
- * blue dot on the icon while one runs or has a background job in flight, by the drawer's rule — and a chevron. No count: a folder shows
+ * blue dot on the icon while one runs or has a background job in flight, by the drawer's rule, or while a project's landing is at work
+ * in it ([landing]) — and a chevron. No count: a folder shows
  * that it is doing something, not how much is in it (owner 2026-11-30; board docs/mocks/ios-folder-row-trailing). A tap opens it and a
  * long press is its menu. */
 @Composable
 internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: Int, runnerOffline: Boolean, watching: Map<String, WatchSessionSummary>,
-    onOpen: () -> Unit, onOptions: () -> Unit) {
+    landing: Boolean, onOpen: () -> Unit, onOptions: () -> Unit) {
     val waiting = sessions.filter { it.countsAsNeedsYou() }
     val running = if (runnerOffline) emptyList() else sessions.filter { it.isRunning() || it.isRunningJob(watching[watchKey(it.id)]) }
     val picked = (waiting.takeIf { it.isNotEmpty() } ?: running.takeIf { it.isNotEmpty() } ?: sessions)
@@ -308,7 +309,7 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
     FolderRow(folder.id, folder.name, FolderRowSummary(
         count = count,
         needsYou = waiting.size,
-        running = running.isNotEmpty(),
+        running = running.isNotEmpty() || (landing && !runnerOffline),
         previewTitle = picked?.name,
         previewTimestamp = if (waiting.isNotEmpty()) null else picked?.let { it.listedAt ?: it.lastTurnAt ?: it.createdAt },
         previewNeedsYou = waiting.isNotEmpty(),

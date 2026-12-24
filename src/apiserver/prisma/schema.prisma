@@ -842,6 +842,9 @@ model GithubPullRequest {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   mergedAt       DateTime? @map("merged_at") @db.Timestamptz(3)
   closedAt       DateTime? @map("closed_at") @db.Timestamptz(3)
+  /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
+  /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
+  headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")
@@ -12076,6 +12079,7 @@ enum ManagedSandboxKind {
   LINUX
   ANDROID
   WINDOWS
+  MACOS
 
   @@map("managed_sandbox_kind")
 }
@@ -12228,6 +12232,9 @@ model ManagedSandbox {
   kind                  ManagedSandboxKind         @default(LINUX)
   androidProfile        String?                    @map("android_profile")
   windowsProfile        String?                    @map("windows_profile")
+  macosProfile          String?                    @map("macos_profile")
+  /// The Mac host channel its machine is on (docs/macos-sandbox-plan.md §4): null until one is chosen, and in the queue.
+  macHost               String?                    @map("mac_host")
   pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int

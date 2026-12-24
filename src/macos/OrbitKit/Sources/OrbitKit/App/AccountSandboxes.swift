@@ -82,8 +82,9 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
     public var deleted: Bool { state == "PURGED" }
     public var isAndroid: Bool { kind == "ANDROID" }
     public var isWindows: Bool { kind == "WINDOWS" }
-    /// Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
-    public var isEphemeral: Bool { isAndroid || isWindows }
+    public var isMacos: Bool { kind == "MACOS" }
+    /// Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
+    public var isEphemeral: Bool { isAndroid || isWindows || isMacos }
 }
 
 /// One page of an account's sandboxes (`GET /sandboxes/account/page`, §9).
@@ -171,7 +172,7 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
     public let months: [SandboxMonthUsage]
     public let sandboxes: [SandboxShare]
     public let days: [SandboxDayUsage]?
-    /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`); nil from an older apiserver.
+    /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`, `MACOS`); nil from an older apiserver.
     public let kinds: [String]?
 
     public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil,
@@ -186,7 +187,7 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
 
 /// A type of sandbox, and what it is for in a few words (web `SANDBOX_OS`, docs/mocks/sandbox-os-label).
 public enum SandboxOS: String, CaseIterable, Sendable {
-    case linux = "LINUX", windows = "WINDOWS", android = "ANDROID"
+    case linux = "LINUX", windows = "WINDOWS", android = "ANDROID", macos = "MACOS"
 
     /// A payload from before kinds is Linux; nil for a kind this build does not know.
     public init?(kind: String?) {
@@ -198,6 +199,7 @@ public enum SandboxOS: String, CaseIterable, Sendable {
         case .linux: return "Linux"
         case .windows: return "Windows"
         case .android: return "Android"
+        case .macos: return "macOS"
         }
     }
 
@@ -206,10 +208,11 @@ public enum SandboxOS: String, CaseIterable, Sendable {
         case .linux: return "Any container image"
         case .windows: return "Installers and apps"
         case .android: return "Phone or tablet"
+        case .macos: return "Swift builds and tests"
         }
     }
 
-    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`).
+    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`).
     static func label(kind: String?, detail: String?) -> String {
         [SandboxOS(kind: kind)?.title, detail].compactMap { $0 }.joined(separator: " · ")
     }
@@ -224,7 +227,7 @@ public enum AccountSandboxes {
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     public static let enableTitle = "Enable sandboxes"
     public static let enableDescription =
-        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs."
+        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs."
     public static let thisMonthFallback = "This month"
     public static let coreHoursUnit = "core-hours"
     public static let byDayTitle = "By day"
@@ -244,6 +247,7 @@ public enum AccountSandboxes {
         "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
     public static let androidStopCopy = SessionSandbox.androidStopCopy
     public static let windowsStopCopy = SessionSandbox.windowsStopCopy
+    public static let macosStopCopy = SessionSandbox.macosStopCopy
     public static let stopConfirm = "Stop"
     public static let turnOffConfirm = "Turn off"
     public static let showMoreButton = "Show more"
@@ -263,6 +267,7 @@ public enum AccountSandboxes {
 
     public static func stopDescription(for row: AccountSandbox) -> String {
         if row.isWindows { return "It stops adding core-hours. \(windowsStopCopy)" }
+        if row.isMacos { return "It stops adding core-hours. \(macosStopCopy)" }
         return row.isAndroid ? "It stops adding core-hours. \(androidStopCopy)" : stopDescription
     }
 
@@ -363,7 +368,7 @@ public enum AccountSandboxes {
         return short.isEmpty ? imageRef : short
     }
 
-    /// What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image.
+    /// What a sandbox runs, after its system's name: an Android, Windows or macOS machine's profile, else its image.
     public static func machineDetail(_ row: AccountSandbox) -> String? {
         guard row.isEphemeral else { return imageName(row.imageRef) }
         return row.profile.flatMap { $0.isEmpty ? nil : $0 }
@@ -410,13 +415,13 @@ public enum AccountSandboxes {
             }
             return "Device discarded"
         }
-        if row.isWindows && row.state == "PURGED" {
+        if (row.isWindows || row.isMacos) && row.state == "PURGED" {
             if let reason = row.stopReason {
                 return "Stopped: \(stopWords[reason] ?? reason) · Files deleted"
             }
             return "Stopped · Files deleted"
         }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its time kept
         // (docs/windows-sandbox-design.md §D2).
         if row.isEphemeral && row.state == "STOPPING" && row.stopReason == nil { return "Resetting" }
         let word = stateWords[row.state] ?? row.state
@@ -535,12 +540,7 @@ public enum AccountSandboxes {
     }
 
     public static func failureLine(_ row: AccountSandbox) -> String {
-        let raw = (row.failure ?? row.seedFailure ?? "")
-        let stripped = raw.replacingOccurrences(of: "^[A-Z_]+: ", with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !stripped.isEmpty else { return "Failed" }
-        let clean = stripped.hasSuffix(".") ? String(stripped.dropLast()) : stripped
-        return "Failed: \(clean)"
+        SessionSandbox.failureReason(row.failure ?? row.seedFailure, kind: row.kind).map { "Failed: \($0)" } ?? "Failed"
     }
 
     public static func historyTime(_ iso: String, timeZone: TimeZone = .current) -> String {
@@ -614,14 +614,15 @@ public enum AccountSandboxes {
         return queued > 0 ? "\(running) · \(queued) waiting for room" : running
     }
 
-    public static func turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0) -> (title: String, description: String) {
+    public static func turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0, macos: Int = 0) -> (title: String, description: String) {
         let stops: String
-        let discarded = android + windows
+        let discarded = android + windows + macos
+        let machines = [windows > 0 ? "Windows" : nil, macos > 0 ? "macOS" : nil].compactMap { $0 }.joined(separator: " and ")
         if discarded > 0 {
             stops = [
                 "\(running == 1 ? "1 sandbox" : "\(running) sandboxes") will stop.",
                 android > 0 ? "Android devices are discarded." : nil,
-                windows > 0 ? "Windows sandboxes are discarded with their files and installed programs." : nil,
+                machines.isEmpty ? nil : "\(machines) sandboxes are discarded with their files and installed programs.",
                 running > discarded ? "Linux disks are kept for 30 days." : nil,
             ].compactMap { $0 }.joined(separator: " ")
         } else if running == 0 {

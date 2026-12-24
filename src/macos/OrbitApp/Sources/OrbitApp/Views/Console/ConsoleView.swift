@@ -201,7 +201,7 @@ struct ConsoleView: View {
                     }
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: false)
-                        .padding(.top, MacChromeLayout.panelHeaderHeight)
+                        .padding(.top, MacChromeLayout.panelHeaderTop + MacChromeLayout.panelHeaderHeight)
                 }
             }
             composerBand(console)
@@ -262,7 +262,7 @@ struct ConsoleView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
-        // The band at the panel's top edge that the session list's and the right-hand column's heads share.
+        // The band that the session list's and the right-hand column's heads share.
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
         // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
@@ -276,6 +276,9 @@ struct ConsoleView: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: pillShown)
+        .padding(.top, MacChromeLayout.panelHeaderTop)
+        // The web's conversation starts 53 into the card; the transcript's rows bring 6 of that themselves.
+        .padding(.bottom, -8)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
         .background {

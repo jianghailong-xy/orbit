@@ -227,7 +227,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// be the second rendering of one fact the browser's own head comment warns about.
     func testTheCardDrawsTheFactBlockFromTheRowsAndNotFromTheSentence() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("switch ExceptionCards.facts(row)"),
+        XCTAssertTrue(card.contains("switch ExceptionCards.facts(row, review: Self.drawsReview)"),
                       "the block is the model's rows, chosen by the payload")
         XCTAssertTrue(card.contains("case .rows(let block):") && card.contains("ForEach(block.rows"),
                       "a payload this build reads draws its rows")
@@ -528,7 +528,8 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       && body.contains("case .secondary:\n            button().buttonStyle(.bordered)"),
                       "primary = borderedProminent, secondary = bordered, the rest plain")
         XCTAssertTrue(body.contains("if ExceptionCards.closesByItself(row) {"))
-        XCTAssertTrue(body.contains("ExceptionCards.detailRows(row, projectName: projectName)")
+        XCTAssertTrue(body.contains("ExceptionCards.detailRows(row, projectName: projectName, review: true)")
+                      && body.contains("if detailsOpen {")
                       && body.contains("DisclosureGroup(isExpanded: $detailsOpen)"),
                       "Details is folded")
         XCTAssertTrue(body.contains("Text(ExceptionCards.alreadySettled)")

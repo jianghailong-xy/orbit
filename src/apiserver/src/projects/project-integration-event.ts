@@ -64,6 +64,9 @@ export interface IntegrationTimelineActorInput {
   userId?: string | null;
 }
 
+/** The fact that a later landing found an unknown push on the target (J12), written on the job that pushed it. */
+export const RECOVERED_PUSH_EVENT_KEY = 'unknown-push-recovered';
+
 /** One fact to append. `key` is its identity within the attempt; replaying it inserts nothing. */
 export interface IntegrationJobEventInput {
   jobId: string;
@@ -386,6 +389,11 @@ export function resultText(input: {
     default:
       return `Ended · ${state}`;
   }
+}
+
+/** J12: a later landing found the commit of an attempt whose push outcome nobody could read. */
+export function recoveredPushText(targetRef: string, landedSha: string): string {
+  return `Found on ${branchNameOf(targetRef)} · ${shortShaOf(landedSha)} · a later landing saw that this push had landed`;
 }
 
 export function handedToText(input: {

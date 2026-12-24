@@ -187,7 +187,7 @@ object OrbitEvent {
                 val summaryParts = mutableListOf(image)
 
                 when {
-                    live.state == "STOPPING" && (live.kind == "WINDOWS" || live.kind == "ANDROID") && live.stopReason == null -> {
+                    live.state == "STOPPING" && (live.kind == "WINDOWS" || live.kind == "MACOS" || live.kind == "ANDROID") && live.stopReason == null -> {
                         // An Android or Windows reset: a stop with no reason, back to RUNNING with its time kept.
                         title = "Sandbox resetting"
                         statusFact = "Resetting"
@@ -207,7 +207,7 @@ object OrbitEvent {
                         if (failureReason.isNotEmpty()) summaryParts += firstSentence(failureReason)
                         statusFact = if (failureReason.isNotEmpty()) "Failed: $failureReason" else "Failed"
                     }
-                    live.state == "PURGED" && live.kind == "WINDOWS" -> {
+                    live.state == "PURGED" && (live.kind == "WINDOWS" || live.kind == "MACOS") -> {
                         title = "Sandbox stopped"
                         summaryParts += (stopWord ?: "files deleted")
                         statusFact = if (stopWord != null) "Stopped: $stopWord · files deleted" else "Stopped · files deleted"
