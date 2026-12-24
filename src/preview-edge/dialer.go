@@ -65,12 +65,21 @@ var (
 )
 
 // LoadHMACKey reads the shared HMAC secret from path (never from argv).
+// A 64-character hex string (32 bytes, matching apiserver's sandbox.preview.hmacKey) is decoded
+// to its 32 raw bytes so both sides sign and verify with identical key material. Raw secrets of
+// at least 32 bytes are accepted as-is.
 func LoadHMACKey(path string) ([]byte, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read HMAC key file: %w", err)
 	}
-	key := []byte(strings.TrimSpace(string(raw)))
+	trimmed := strings.TrimSpace(string(raw))
+	if len(trimmed) == minHMACKeyBytes*2 {
+		if decoded, err := hex.DecodeString(trimmed); err == nil && len(decoded) == minHMACKeyBytes {
+			return decoded, nil
+		}
+	}
+	key := []byte(trimmed)
 	if len(key) < minHMACKeyBytes {
 		return nil, fmt.Errorf("HMAC key in %s must be at least %d bytes (got %d)", path, minHMACKeyBytes, len(key))
 	}

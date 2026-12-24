@@ -260,6 +260,19 @@ func TestKeyLoaders(t *testing.T) {
 	if err != nil || string(gotHMAC) != goodSecret {
 		t.Fatalf("LoadHMACKey: got %q, %v", gotHMAC, err)
 	}
+	// A 64-char hex HMAC key (matching apiserver's Buffer.from(preview.hmacKey, 'hex')) decodes to 32 raw bytes.
+	rawKey := make([]byte, 32)
+	for i := range rawKey {
+		rawKey[i] = byte(i + 1)
+	}
+	hexHMACPath := filepath.Join(dir, "hmac-hex.key")
+	if err := os.WriteFile(hexHMACPath, []byte(hex.EncodeToString(rawKey)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gotHexHMAC, err := LoadHMACKey(hexHMACPath)
+	if err != nil || len(gotHexHMAC) != 32 || string(gotHexHMAC) != string(rawKey) {
+		t.Fatalf("LoadHMACKey(hex): got len=%d %x, err=%v (want %x)", len(gotHexHMAC), gotHexHMAC, err, rawKey)
+	}
 
 	// Ed25519 key loader formats
 	pub, priv := testKeypair(t)

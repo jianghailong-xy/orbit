@@ -96,6 +96,7 @@ func (a *activeIngressConn) close() {
 
 type ingressForwarder struct {
 	allowAccept func() error
+	listenAddr  string
 	podIPs      func() []net.IP
 	dialTimeout time.Duration
 	now         func() time.Time
@@ -218,7 +219,11 @@ func (f *ingressForwarder) expose(port int, edgeKeyRaw string) (*exposeResult, e
 		if err != nil {
 			return nil, fmt.Errorf("building ingress TLS config: %w", err)
 		}
-		rawLn, err := net.Listen("tcp", ingressAddr)
+		addr := f.listenAddr
+		if addr == "" {
+			addr = ingressAddr
+		}
+		rawLn, err := net.Listen("tcp", addr)
 		if err != nil {
 			return nil, fmt.Errorf("the ingress port is not available: %w", err)
 		}
