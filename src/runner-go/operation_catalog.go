@@ -4056,7 +4056,8 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 					"type": "string",
 					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
 						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
-						" machine's environment, so cwd and env are not taken with it. The output, exit code, bg_output, wakes and" +
+						" machine's environment, so cwd and env are not taken with it. A sandbox that is starting, waking or copying" +
+						" its checkout is waited for; one queued for room is refused. The output, exit code, bg_output, wakes and" +
 						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
 						" card, when this session's mode asks, shows this command and the sandbox.",
 				},

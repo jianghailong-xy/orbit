@@ -775,7 +775,7 @@ function currentWorkUnavailable(
 /** Hash every authored/configuration field that makes one resume a distinct logical operation.
  * Undefined configuration is encoded explicitly as null, while empty strings remain authored
  * values. Attachment order is not semantic on the wire, so normalize it before hashing. */
-function resumeRequestFingerprint(dto: SessionResumeDto): string {
+export function resumeRequestFingerprint(dto: SessionResumeDto): string {
   return createHash('sha256')
     .update(JSON.stringify({
       content: dto.content,
@@ -12558,11 +12558,6 @@ export class SessionsService {
        * no less the guest's for that.
        */
       externalSender?: ExternalTurnSender;
-      /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
-      quotedMessage?: string;
-      /** The turn's words, translated already — see `createTurn`'s own. Carried onto both branches: a re-send of a
-       *  translated message reaches the engine as the message did. */
-      translated?: { content: string; from: TranslationLanguage };
       /**
        * What rides on the turn — see `createTurn`'s own. Carried onto both branches for the reason
        * `senderSessionId` is: a request is no less a request for having woken its recipient up.
@@ -12570,6 +12565,10 @@ export class SessionsService {
       onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>;
       /** Which client sent the turn — see `createTurn`'s own. Carried onto both branches. */
       senderClient?: TurnSenderClient;
+      /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
+      quotedMessage?: string;
+      /** The owner's words, translated already — see `createTurn`'s own. Carried onto both branches. */
+      translated?: { content: string; from: TranslationLanguage };
       /**
        * This request is a PERSON saying something now — the HTTP resume door, and only that one.
        *
