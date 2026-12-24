@@ -387,3 +387,241 @@ func TestLandingStepCommandArgvPassesTheCommandWhole(t *testing.T) {
 		t.Fatalf("output = %q, want the command run whole", out)
 	}
 }
+
+func TestLandingStepSandboxSparseSeeding(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	r.writeIn(".orbit/checkout-exclude", strings.Join([]string{
+		"# Leave out mock and evidence bloat, keeping explicit re-inclusions.",
+		"docs/mocks/",
+		"!docs/mocks/keep/included.html",
+		"!docs/mocks/keep-dir/",
+		"docs/evidence/",
+		"!docs/evidence/fixture/data.json",
+		"",
+	}, "\n"))
+	r.writeIn("pkg/app.txt", "base\n")
+	r.writeIn("docs/mocks/bloat/huge.html", "excluded bloat\n")
+	r.writeIn("docs/mocks/keep/included.html", "kept single file\n")
+	r.writeIn("docs/mocks/keep-dir/sub/file.js", "kept dir file\n")
+	r.writeIn("docs/mocks/touched.html", "base touched\n")
+	r.writeIn("docs/mocks/deleted-by-cand.html", "deleted on candidate\n")
+	r.writeIn("docs/evidence/bloat.log", "excluded evidence\n")
+	r.writeIn("docs/evidence/fixture/data.json", "{\"ok\":true}\n")
+	// Force-add .orbit/checkout-exclude in case .gitignore ignores .orbit/.
+	mustGit(t, r.work, "add", "-f", ".orbit/checkout-exclude")
+	r.commit("base with checkout-exclude")
+	r.push("main")
+	baseSha := r.originRev("refs/heads/main")
+
+	r.checkoutNew("orbit/task/sparse-sbx", "main")
+	r.writeIn("pkg/app.txt", "candidate\n")
+	r.writeIn("docs/mocks/touched.html", "candidate touched\n")
+	r.writeIn("docs/mocks/cand-added.html", "candidate added\n")
+	mustGit(t, r.work, "rm", "-q", "docs/mocks/deleted-by-cand.html")
+	candSha := r.commit("candidate touching excluded paths")
+	candTree := strings.TrimSpace(mustGit(t, r.work, "rev-parse", candSha+"^{tree}"))
+	candRef := "refs/heads/orbit/candidate/cand-sparse-sbx"
+	mustGit(t, r.work, "push", "origin", candSha+":"+candRef)
+	r.checkout("main")
+
+	job := func(name, baselineSha string, step IntegrationShellStepSpec, sb landingStepSandbox) IntegrationJobCommand {
+		step.Name = name
+		step.Sandbox = &IntegrationShellStepSandbox{}
+		return IntegrationJobCommand{
+			JobID:              "job-" + name,
+			Kind:               "LANDING_STEP_SHELL",
+			ClaimGeneration:    "1",
+			LeaseOwner:         "lease-1",
+			WorkDir:            r.work,
+			RemoteName:         "origin",
+			RefAuthority:       "REMOTE",
+			CandidateID:        "cand-sparse-sbx",
+			CandidateRef:       candRef,
+			CandidateCommitSha: candSha,
+			CandidateTreeSha:   candTree,
+			BaselineSha:        baselineSha,
+			PlanStepID:         "step-" + name,
+			ShellStep:          &step,
+			scratchRoot:        t.TempDir(),
+			stepSandbox:        sb,
+			sandboxPoll:        time.Millisecond,
+		}
+	}
+
+	t.Run("excluded paths omitted, bang re-included and candidate-changed paths preserved", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		cmd := strings.Join([]string{
+			`test ! -e docs/mocks/bloat/huge.html`,
+			`test ! -e docs/evidence/bloat.log`,
+			`test ! -e docs/mocks/deleted-by-cand.html`,
+			`test "$(cat docs/mocks/keep/included.html)" = "kept single file"`,
+			`test "$(cat docs/mocks/keep-dir/sub/file.js)" = "kept dir file"`,
+			`test "$(cat docs/evidence/fixture/data.json)" = '{"ok":true}'`,
+			`test "$(cat docs/mocks/touched.html)" = "candidate touched"`,
+			`test "$(cat docs/mocks/cand-added.html)" = "candidate added"`,
+			`test "$(cat pkg/app.txt)" = "candidate"`,
+			`test -f .orbit/checkout-exclude`,
+			`test -z "$(git status --porcelain --untracked-files=no)"`,
+		}, " && ")
+		res := runIntegrationJob(job("sparse-pass", baseSha, IntegrationShellStepSpec{Command: cmd}, sb), silent)
+		if res.State != "READY" || res.Phase != "CHECK" {
+			t.Fatalf("result = %s/%s %s %v checks=%+v, want READY/CHECK", res.State, res.Phase, res.ErrorCode, res.ErrorDetail, res.Checks)
+		}
+		if res.TestedSha != candSha || res.TestedTreeSha != candTree {
+			t.Fatalf("tested %s/%s, want %s/%s", res.TestedSha, res.TestedTreeSha, candSha, candTree)
+		}
+	})
+
+	t.Run("seed disables gc.auto and maintenance.auto in script and /work/.git/config", func(t *testing.T) {
+		if !strings.Contains(landingStepSeedScript, "-c gc.auto=0") || !strings.Contains(landingStepSeedScript, "-c maintenance.auto=false") {
+			t.Fatalf("landingStepSeedScript must pass -c gc.auto=0 and -c maintenance.auto=false:\n%s", landingStepSeedScript)
+		}
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		cmd := `test "$(git config --local --get gc.auto)" = "0" && test "$(git config --local --get maintenance.auto)" = "false"`
+		res := runIntegrationJob(job("gc-disabled", baseSha, IntegrationShellStepSpec{Command: cmd}, sb), silent)
+		if res.State != "READY" {
+			t.Fatalf("result = %s %s %v checks=%+v, want READY", res.State, res.ErrorCode, res.ErrorDetail, res.Checks)
+		}
+		cfgBytes, err := os.ReadFile(filepath.Join(sb.path(landingStepSandboxWorkDir), ".git", "config"))
+		if err != nil {
+			t.Fatalf("read /work/.git/config: %v", err)
+		}
+		cfg := string(cfgBytes)
+		if !strings.Contains(cfg, "auto = 0") || !strings.Contains(cfg, "auto = false") {
+			t.Fatalf("/work/.git/config missing gc.auto=0 or maintenance.auto=false:\n%s", cfg)
+		}
+	})
+
+	t.Run("CHECK_MUTATED_TREE still catches tracked edits on sparse seed", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		res := runIntegrationJob(job("sparse-mutate", baseSha, IntegrationShellStepSpec{
+			Command: `echo tampered >> docs/mocks/touched.html`,
+		}, sb), silent)
+		if res.State != "ERROR" || res.ErrorCode != checkMutatedTreeCode || !strings.Contains(res.ErrorDetail["dirty"].(string), "docs/mocks/touched.html") {
+			t.Fatalf("result = %s %s %v, want ERROR CHECK_MUTATED_TREE naming docs/mocks/touched.html", res.State, res.ErrorCode, res.ErrorDetail)
+		}
+	})
+
+	t.Run("baseline viewDrift passes on filtered base tree without false NOT_COMPARABLE", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		// Fails on candidate (where pkg/app.txt is "candidate"), passes on baseline (where pkg/app.txt is "base" and
+		// all sparse rules + candidateChangedPaths hold on the base commit).
+		cmd := strings.Join([]string{
+			`test ! -e docs/mocks/bloat/huge.html`,
+			`test ! -e docs/evidence/bloat.log`,
+			`test "$(cat docs/mocks/keep/included.html)" = "kept single file"`,
+			`test "$(cat docs/mocks/keep-dir/sub/file.js)" = "kept dir file"`,
+			`test "$(cat docs/evidence/fixture/data.json)" = '{"ok":true}'`,
+			`test "$(cat pkg/app.txt)" = "base"`,
+			`test "$(cat docs/mocks/touched.html)" = "base touched"`,
+			`test "$(cat docs/mocks/deleted-by-cand.html)" = "deleted on candidate"`,
+			`test ! -e docs/mocks/cand-added.html`,
+		}, " && ")
+		res := runIntegrationJob(job("sparse-baseline-pass", baseSha, IntegrationShellStepSpec{Command: cmd}, sb), silent)
+		if res.State != "CHECK_FAILED" || len(res.Checks) != 1 || res.Checks[0].ExitCode == nil || *res.Checks[0].ExitCode != 1 {
+			t.Fatalf("result = %s %s %+v, want CHECK_FAILED with exit 1", res.State, res.ErrorCode, res.Checks)
+		}
+		b := res.Checks[0].Baseline
+		if b == nil || b.Error != "" || b.BaseSha != baseSha || b.ExitCode == nil || *b.ExitCode != 0 {
+			t.Fatalf("baseline = %+v, want comparable baseline run with exit 0 and empty Error", b)
+		}
+	})
+
+	t.Run("baseline viewDrift still catches real mutations on filtered tree", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		// Candidate exits 1 cleanly without mutating; baseline mutates a tracked file and exits 1.
+		cmd := `if [ "$(cat pkg/app.txt)" = "base" ]; then echo mutated >> docs/mocks/keep/included.html; fi; exit 1`
+		res := runIntegrationJob(job("sparse-baseline-mutate", baseSha, IntegrationShellStepSpec{Command: cmd}, sb), silent)
+		if res.State != "CHECK_FAILED" || len(res.Checks) != 1 {
+			t.Fatalf("result = %s %s %+v, want CHECK_FAILED", res.State, res.ErrorCode, res.Checks)
+		}
+		b := res.Checks[0].Baseline
+		if b == nil || !strings.Contains(b.Error, "changed the baseline view") || b.ExitCode != nil {
+			t.Fatalf("baseline = %+v, want NOT_COMPARABLE naming changed the baseline view", b)
+		}
+	})
+
+	t.Run("full tree unchanged when .orbit/checkout-exclude is absent", func(t *testing.T) {
+		fullRepo := newIntegrationRepo(t)
+		fullRepo.writeIn("pkg/app.txt", "base\n")
+		fullRepo.writeIn("docs/mocks/bloat/huge.html", "full tree kept\n")
+		fullRepo.commit("base without exclude")
+		fullRepo.push("main")
+		fullBase := fullRepo.originRev("refs/heads/main")
+
+		fullRepo.checkoutNew("orbit/task/full-sbx", "main")
+		fullRepo.writeIn("pkg/app.txt", "candidate\n")
+		fullCand := fullRepo.commit("candidate without exclude")
+		fullTree := strings.TrimSpace(mustGit(t, fullRepo.work, "rev-parse", fullCand+"^{tree}"))
+		fullRef := "refs/heads/orbit/candidate/cand-full-sbx"
+		mustGit(t, fullRepo.work, "push", "origin", fullCand+":"+fullRef)
+		fullRepo.checkout("main")
+
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		cmd := `test "$(cat docs/mocks/bloat/huge.html)" = "full tree kept" && test "$(cat pkg/app.txt)" = "base"`
+		res := runIntegrationJob(IntegrationJobCommand{
+			JobID: "job-full-no-exclude", Kind: "LANDING_STEP_SHELL", ClaimGeneration: "1", LeaseOwner: "lease-1",
+			WorkDir: fullRepo.work, RemoteName: "origin", RefAuthority: "REMOTE",
+			CandidateID: "cand-full-sbx", CandidateRef: fullRef, CandidateCommitSha: fullCand, CandidateTreeSha: fullTree,
+			BaselineSha: fullBase, PlanStepID: "step-full-no-exclude",
+			ShellStep:   &IntegrationShellStepSpec{Name: "full-no-exclude", Command: cmd, Sandbox: &IntegrationShellStepSandbox{}},
+			scratchRoot: t.TempDir(), stepSandbox: sb, sandboxPoll: time.Millisecond,
+		}, silent)
+		if res.State != "CHECK_FAILED" || len(res.Checks) != 1 {
+			t.Fatalf("result = %s %s %+v, want CHECK_FAILED", res.State, res.ErrorCode, res.Checks)
+		}
+		b := res.Checks[0].Baseline
+		if b == nil || b.Error != "" || b.ExitCode == nil || *b.ExitCode != 0 {
+			t.Fatalf("baseline = %+v, want comparable baseline run with exit 0", b)
+		}
+	})
+
+	t.Run("prepareLandingStepArchive returns filtered tree SHA distinct from unfiltered tree and supports retry", func(t *testing.T) {
+		unfilteredBaseTree := strings.TrimSpace(mustGit(t, r.work, "rev-parse", baseSha+"^{tree}"))
+		changed := landingStepCandidateChangedPaths(context.Background(), r.work, baseSha, candSha)
+		arch, err := prepareLandingStepArchive(context.Background(), r.work, baseSha, changed)
+		if err != nil {
+			t.Fatalf("prepareLandingStepArchive: %v", err)
+		}
+		defer arch.cleanup()
+		if arch.treeSha == unfilteredBaseTree {
+			t.Fatalf("filtered base treeSha = %s equals unfiltered %s, want filtered tree", arch.treeSha, unfilteredBaseTree)
+		}
+		// Read twice to verify copy retries can stream the same filtered archive.
+		for attempt := 1; attempt <= 2; attempt++ {
+			pr, pw := io.Pipe()
+			go func() { pw.CloseWithError(arch.write(pw)) }()
+			tr := tar.NewReader(pr)
+			files := map[string]bool{}
+			for {
+				h, err := tr.Next()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					t.Fatalf("attempt %d tar.Next: %v", attempt, err)
+				}
+				if h.Typeflag == tar.TypeReg {
+					files[h.Name] = true
+				}
+			}
+			if files["docs/mocks/bloat/huge.html"] || files["docs/evidence/bloat.log"] {
+				t.Fatalf("attempt %d: excluded files present in archive: %v", attempt, files)
+			}
+			for _, want := range []string{
+				".orbit/checkout-exclude",
+				"pkg/app.txt",
+				"docs/mocks/keep/included.html",
+				"docs/mocks/keep-dir/sub/file.js",
+				"docs/evidence/fixture/data.json",
+				"docs/mocks/touched.html",
+				"docs/mocks/deleted-by-cand.html",
+			} {
+				if !files[want] {
+					t.Fatalf("attempt %d: missing expected file %q in archive %v", attempt, want, files)
+				}
+			}
+		}
+	})
+}

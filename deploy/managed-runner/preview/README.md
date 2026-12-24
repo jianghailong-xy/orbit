@@ -64,18 +64,18 @@ Record the printed digest (`<registry>/orbit-preview-edge@sha256:...`) for `__PR
    kubectl apply -f namespace.json
    ```
 
-2. Generate the shared HMAC secret (64 lowercase hex digits = 32 bytes; both `apiserver` and `orbit-preview-edge`
-   decode the 64 hex digits to the same 32 raw key bytes) and the edge's Ed25519 keypair in a temporary `0700`
-   directory, create the `orbit-preview-edge-keys` Secret, and export the edge's public key (64 lowercase hex digits)
-   for the apiserver's `sandbox.preview.edgePublicKey` profile field:
+2. Generate the shared HMAC secret (64 lowercase hex digits, decoded to 32 raw bytes by both the apiserver and
+   `orbit-preview-edge`) and the edge's Ed25519 keypair in a temporary `0700` directory, create the
+   `orbit-preview-edge-keys` Secret, and export the edge's public key (64 lowercase hex digits) for the apiserver's
+   `sandbox.preview.edgePublicKey` profile field:
 
    ```sh
    umask 077
    keydir="$(mktemp -d)"
    openssl rand -hex 32 > "$keydir/hmac.key"
    openssl genpkey -algorithm ED25519 -out "$keydir/ed25519.key"
-   # Raw 32-byte Ed25519 public key as 64 lowercase hex digits (matches startup log's edgePubKeyHex=...):
-   openssl pkey -in "$keydir/ed25519.key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'; echo
+   # Raw 32-byte Ed25519 public key in 64 lowercase hex digits (matches the startup log's edgePubKeyHex=...):
+   openssl pkey -in "$keydir/ed25519.key" -pubout -outform DER | tail -c 32 | xxd -p -c 32
 
    kubectl -n orbit-cloud-ingress create secret generic orbit-preview-edge-keys \
      --from-file=hmac.key="$keydir/hmac.key" \

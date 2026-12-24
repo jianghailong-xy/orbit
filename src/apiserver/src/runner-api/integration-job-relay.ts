@@ -1,4 +1,3 @@
-import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
@@ -22,6 +21,7 @@ import {
   UpstreamMovedCommits,
   UpstreamMovedCommitsEnriched,
   INTEGRATION_PULL_REQUEST_CAPABILITY,
+  LANDING_FAST_CARRY_CAPABILITY,
   LANDING_STEP_SANDBOX_CAPABILITY,
   LANDING_STEP_SANDBOX_MOUNT_CAPABILITY,
   PUSH_AS_ME_CAPABILITY,
@@ -33,6 +33,12 @@ import {
   createNextCandidateGenerationAfterStageInTx,
 } from '../projects/landing-fix-handoff';
 import { baselineHoldSql } from '../projects/baseline-hold';
+import {
+  SOURCE_RUNNER_FIRST_MS,
+  jobCheckoutSql,
+  jobWorkspaceIdSql,
+  sourceRunnerFreeSql,
+} from '../projects/integration-job-runners';
 import { lineSyncDedupeKey, lineSyncHoldSql } from '../projects/line-sync-hold';
 import {
   legacyMainSyncTaskIds,
@@ -41,6 +47,8 @@ import {
   resolveLineSyncOnLanding,
 } from '../projects/line-sync-item';
 import {
+  FAST_LANE_INTEGRATION_JOB_KINDS,
+  FAST_LANE_MAX_CONCURRENT_INTEGRATION_JOBS,
   INTEGRATION_CLAIM_STALE_MS,
   INTEGRATION_JOBS_PER_HEARTBEAT,
   MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS,
@@ -176,6 +184,7 @@ import {
   assertLandTreePreconditions,
   isCandidateJobKind,
 } from '../projects/landing-candidate';
+import { fastCarryOffer } from '../projects/landing-fast-carry';
 import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
 import { resolveCandidateReceiptSubjects, writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
@@ -415,6 +424,7 @@ export async function dispatchIntegrationJobs(
   const landing: LandingHandOut = {
     runnerDeclares: heartbeat.capabilities?.includes(INTEGRATION_PULL_REQUEST_CAPABILITY) === true,
     pushAsMeDeclared: heartbeat.capabilities?.includes(PUSH_AS_ME_CAPABILITY) === true,
+    fastCarryDeclared: heartbeat.capabilities?.includes(LANDING_FAST_CARRY_CAPABILITY) === true,
     pullRequestsGranted,
   };
 
@@ -477,60 +487,89 @@ export async function dispatchIntegrationJobs(
   }
   // Resolved once, on the first claim of a beat that has one: the claim's timeline line names the
   // runner, and a beat that is handed nothing must not pay for a read it will not use.
+  const leaseOwner = heartbeat.leaseOwner;
   let runnerName: string | null | undefined;
-  for (let i = 0; i < INTEGRATION_JOBS_PER_HEARTBEAT; i += 1) {
-    const row = await claimOne(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, landsAutomatically,
-      progressProtocol, heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true,
-      heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true)
-      .catch((error) => {
-        // A lost race against another runner's claim surfaces as the partial unique index. It is
-        // the index doing its job, not an incident: the next beat looks again.
-        log.warn(`integration job claim failed: ${error?.message ?? error}`);
-        return null;
-      });
-    if (!row) {
-      // Nothing of the work queue for this runner: an observation, when it observes (§10.6). Its
-      // own statement, because it names no session — the checkout is any of the owner's on this
-      // runner that reaches the repository.
-      const observed = observes
-        ? await claimObservation(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, progressProtocol)
-          .catch((error) => {
-            log.warn(`observation claim failed: ${error?.message ?? error}`);
-            return null;
-          })
-        : null;
-      if (!observed) break;
-      taken.push(observed.serialKey);
-      if (runnerName === undefined) {
-        runnerName = await prisma.runner
-          .findFirst({ where: { id: heartbeat.runnerId }, select: { name: true } })
-          .then((runner) => runner?.name ?? null)
-          .catch(() => null);
-      }
-      await backfillClaimEvent(prisma, observed, heartbeat, runnerName ?? null, log);
-      const command = await handOutObservation(prisma, observed, heartbeat.leaseOwner).catch((error) => {
-        // The claim stands; J-T3a hands it to this process again once its lease has run out.
-        log.warn(`observation ${observed.id} not handed out this beat: ${error?.message ?? error}`);
-        return null;
-      });
-      if (command) commands.push(command);
-      continue;
-    }
-    taken.push(row.serialKey);
-    // §2.9 LS2: the claim and the takeover are the two facts written AFTER the claim statement
-    // commits, in an independent transaction, backfilled from what that statement already decided.
-    // A failure here costs the timeline one line (the reader derives the current claim from the job
-    // row) and never the claim itself.
+  const resolveRunnerName = async () => {
     if (runnerName === undefined) {
       runnerName = await prisma.runner
         .findFirst({ where: { id: heartbeat.runnerId }, select: { name: true } })
         .then((runner) => runner?.name ?? null)
         .catch(() => null);
     }
-    await backfillClaimEvent(prisma, row, heartbeat, runnerName ?? null, log);
-    const command = await handOut(prisma, row, heartbeat.leaseOwner, landsAutomatically, observes, log, openItems,
+    return runnerName ?? null;
+  };
+  const runsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true;
+  const mountsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true;
+  const tryClaimWork = (lane: ClaimLane) =>
+    claimOne(prisma, heartbeat.runnerId, leaseOwner, taken, landsAutomatically,
+      progressProtocol, runsSandboxSteps, mountsSandboxSteps, lane)
+      .catch((error) => {
+        // A lost race against another runner's claim surfaces as the partial unique index. It is
+        // the index doing its job, not an incident: the next beat looks again.
+        log.warn(`integration job claim failed: ${error?.message ?? error}`);
+        return null;
+      });
+  const finishWorkClaim = async (row: ClaimedRow) => {
+    taken.push(row.serialKey);
+    // §2.9 LS2: the claim and the takeover are the two facts written AFTER the claim statement
+    // commits, in an independent transaction, backfilled from what that statement already decided.
+    // A failure here costs the timeline one line (the reader derives the current claim from the job
+    // row) and never the claim itself.
+    await backfillClaimEvent(prisma, row, heartbeat, await resolveRunnerName(), log);
+    const command = await handOut(prisma, row, leaseOwner, landsAutomatically, observes, log, openItems,
       { ...landing, again: false });
     if (command) commands.push(command);
+  };
+  const finishObservationClaim = async (observed: ObservationClaim) => {
+    taken.push(observed.serialKey);
+    await backfillClaimEvent(prisma, observed, heartbeat, await resolveRunnerName(), log);
+    const command = await handOutObservation(prisma, observed, leaseOwner).catch((error) => {
+      // The claim stands; J-T3a hands it to this process again once its lease has run out.
+      log.warn(`observation ${observed.id} not handed out this beat: ${error?.message ?? error}`);
+      return null;
+    });
+    if (command) commands.push(command);
+  };
+
+  // Phase 0a: prioritize fast-lane git control jobs ahead of heavy normal jobs (`LANDING_STEP_SHELL`,
+  // legacy check/land kinds). When this runner observes (`OBSERVE_LANDING`, which is sessionless and
+  // claimed by `claimObservation`), drain fast-lane work-queue jobs first, then `OBSERVE_LANDING`,
+  // and only then normal/heavy work-queue jobs — all while respecting the separate fast-lane (+2)
+  // and normal concurrency pools.
+  let fastLaneWorkExhausted = false;
+  let observationExhausted = !observes;
+  for (let i = 0; i < INTEGRATION_JOBS_PER_HEARTBEAT; i += 1) {
+    if (!observes) {
+      const row = await tryClaimWork('ALL');
+      if (!row) break;
+      await finishWorkClaim(row);
+      continue;
+    }
+    if (!fastLaneWorkExhausted) {
+      const fastRow = await tryClaimWork('FAST_LANE');
+      if (fastRow) {
+        await finishWorkClaim(fastRow);
+        continue;
+      }
+      fastLaneWorkExhausted = true;
+    }
+    if (!observationExhausted) {
+      // An observation names no session — the checkout is any of the owner's on this runner that
+      // reaches the repository (§10.6) — and shares the runner's +2 fast-lane pool.
+      const observed = await claimObservation(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, progressProtocol)
+        .catch((error) => {
+          log.warn(`observation claim failed: ${error?.message ?? error}`);
+          return null;
+        });
+      if (observed) {
+        await finishObservationClaim(observed);
+        continue;
+      }
+      observationExhausted = true;
+    }
+    const normalRow = await tryClaimWork('NORMAL');
+    if (!normalRow) break;
+    await finishWorkClaim(normalRow);
   }
   return commands;
 }
@@ -615,7 +654,7 @@ async function handOut(
   // Agent-First Landing §7.1: populate candidate-specific command fields for PREPARE_CANDIDATE,
   // LANDING_STEP_SHELL, and LAND_CANDIDATE.
   const candidateFields = isCandidateJobKind(row.kind)
-    ? await readCandidateCommandFields(prisma, row)
+    ? await readCandidateCommandFields(prisma, row, landing?.fastCarryDeclared === true)
     : {};
   // §10.5 O-L5: a runner that declared integration-observe/v1 reads a TASK_BRANCH source that names
   // its commit as that commit, out of its own object store. One that has not is handed the check as it
@@ -727,6 +766,7 @@ async function landCandidateHandOutRefusal(
 async function readCandidateCommandFields(
   prisma: PrismaService,
   row: { id: string; kind: string; landingId?: string | null },
+  fastCarryDeclared: boolean,
 ): Promise<Partial<IntegrationJobCommand>> {
   if (!row.landingId) return {};
   const candidate = await prisma.projectLandingCandidate.findFirst({
@@ -742,6 +782,15 @@ async function readCandidateCommandFields(
       baseSha: true,
       candidateCommitSha: true,
       candidateTreeSha: true,
+      needsOwnerReason: true,
+      fastCarried: true,
+      queuedBy: true,
+      policyRevision: true,
+      candidatePatchDigest: true,
+      approvedPatchDigest: true,
+      approvedPolicyRevision: true,
+      approvedAt: true,
+      approvedNeedsOwnerReason: true,
     },
   });
   if (!candidate) return {};
@@ -803,6 +852,15 @@ async function readCandidateCommandFields(
       (g) => g && typeof g === 'object' && (g as { kind?: unknown }).kind === 'REQUIRE_GITHUB_PR',
     );
     if (requireGithubPr) out.requireGithubPr = true;
+    // docs/design/parallel-landing-queue.md §3.9: a target that moved past this base may be carried onto, instead of
+    // sending the candidate through its checks again.
+    const offer = fastCarryDeclared
+      ? fastCarryOffer(candidate, await prisma.projectLandingPlan.findUnique({
+        where: { candidateId: candidate.id },
+        select: { scopeWidenedToAll: true },
+      }))
+      : null;
+    if (offer) out.fastCarry = offer;
   }
   return out;
 }
@@ -813,6 +871,8 @@ interface LandingHandOut {
   runnerDeclares: boolean;
   /** The process declared `push-as-me/v1`: it asks for the owner's token at the push boundary (§5.2). */
   pushAsMeDeclared?: boolean;
+  /** The process declared `landing-fast-carry/v1`: it can carry a checked candidate onto a target that moved. */
+  fastCarryDeclared?: boolean;
   pullRequestsGranted?: (installationId: string) => Promise<boolean | null>;
 }
 
@@ -922,8 +982,16 @@ async function unresolvedUnknownPushes(
  * was refused STALE_CLAIM. Such a claim is handed to its process again under the generation it was
  * made under, by `silentClaimsOf` (J-T3a), and this statement leaves it alone.
  *
+ * WHERE IT RUNS (docs/design/parallel-landing-queue.md §3.4): in its source session's own checkout, on
+ * that session's runner — or, for PREPARE_CANDIDATE and LAND_CANDIDATE on a REMOTE codebase, in any
+ * ready checkout of the repository on any runner of the job's owner (`jobCheckoutSql`). The source
+ * session's own runner goes first while it would take the job now, for SOURCE_RUNNER_FIRST_MS, and a
+ * silent claim of either kind may be taken over from another runner. The checkout it was claimed for is
+ * written on the row (`claimed_work_dir`), so the claim handed out again (J-T3a) runs in the same one while
+ * the runner has it.
+ *
  * WHAT IT LOCKS IS THE JOB ROW, AND NOTHING ELSE (`FOR UPDATE OF c`). The candidate joins the job to
- * its source session and that session's workspace to decide WHAT may be claimed, but those rows are
+ * its source session and the checkouts that may run it to decide WHAT may be claimed, but those rows are
  * read for their committed values and are not held: a job gate must not wait on a session lock, and
  * with SKIP LOCKED it would otherwise SKIP a claimable job merely because that session happened to
  * be written at that instant. The judgement those rows feed — J-T1e, "the task's work has stopped
@@ -938,6 +1006,8 @@ async function unresolvedUnknownPushes(
  * only one that filters on `cancel_requested_at`, because J-T8 ends such rows in the transaction
  * that asks; any left are rows written before that rule, which the migration backfills.
  */
+type ClaimLane = 'ALL' | 'FAST_LANE' | 'NORMAL';
+
 async function claimOne(
   prisma: PrismaService,
   runnerId: string,
@@ -945,19 +1015,30 @@ async function claimOne(
   alreadyTaken: string[],
   landsAutomatically: boolean,
   progressProtocol: string | null,
-  /** The process declared LANDING_STEP_SANDBOX_CAPABILITY: it may be handed a sandboxed SHELL step (§6.4.1). */
+  /**
+   * The process declared LANDING_STEP_SANDBOX_CAPABILITY: it may be handed a sandboxed SHELL step (§6.4.1), and
+   * another runner's candidate job (CANDIDATE_JOBS_CAPABILITY).
+   */
   runsSandboxSteps = false,
   /** The process declared LANDING_STEP_SANDBOX_MOUNT_CAPABILITY: it may be handed one whose tree is a mount. */
   mountsSandboxSteps = false,
+  /** Restrict claiming to fast-lane kinds, normal/heavy kinds, or both (fast-lane prioritized first). */
+  lane: ClaimLane = 'ALL',
 ): Promise<ClaimedRow | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
+  const fastLaneKinds: string[] = [...FAST_LANE_INTEGRATION_JOB_KINDS];
   const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`
     WITH candidate AS (
-      SELECT c."id", c."state"
+      SELECT c."id", c."state", c."codebase_id" AS "codebaseId", c."session_id" AS "sessionId",
+             ${jobWorkspaceIdSql('c', 's')} AS "workspaceId", checkout."workDir"
         FROM "project_integration_job" c
-        JOIN "session" s ON s."id" = c."session_id"
-        JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-       WHERE wm."runner_id" = ${runnerId}::uuid
+        JOIN "project_codebase" cb ON cb."id" = c."codebase_id"
+        LEFT JOIN "session" s ON s."id" = c."session_id"
+       CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`${runnerId}::uuid`, 'c', 'cb', 's')} checkout
+       WHERE (checkout."own"
+              OR (${runsSandboxSteps}::boolean
+                  AND NOT (c."created_at" > now() - (${SOURCE_RUNNER_FIRST_MS}::int * interval '1 millisecond')
+                           AND ${sourceRunnerFreeSql('s')})))
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch
@@ -1044,26 +1125,51 @@ async function claimOne(
            SELECT 1 FROM "project_open_item" i
              JOIN "project_integration_job" f ON f."id" = i."integration_job_id"
             WHERE ${baselineHoldSql('c')})
-         -- Cap concurrent RUNNING integration jobs on one runner so parallel LANDING_STEP_SHELL steps
-         -- cannot pile unbounded concurrent worktree checkouts and builds onto a single machine (2 on
-         -- managed Cloud Runners; 2..4 scaled by max_concurrent on self-hosted runners).
+         -- Two separate per-runner concurrency pools (Phase 0a):
+         --  1. Fast-lane pool (STAGE_TASK, PREPARE_CANDIDATE, LAND_CANDIDATE, OBSERVE_LANDING):
+         --     +2 dedicated slots per runner, counting ONLY non-stale RUNNING fast-lane jobs, so
+         --     lightweight git control jobs claim immediately even when heavy LANDING_STEP_SHELL
+         --     jobs saturate the normal pool — while still capping simultaneous fast-lane jobs at 2.
+         --  2. Normal/heavy pool (LANDING_STEP_SHELL, LAND_TASK, CHECK_PROMOTION, LAND_PROMOTION):
+         --     existing per-runner ceiling (2 on managed Cloud Runners; 2..4 scaled by max_concurrent
+         --     on self-hosted runners), counting ONLY non-stale RUNNING non-fast-lane jobs so heavy
+         --     jobs can NEVER consume the +2 fast-lane slots and fast-lane jobs never starve normal slots.
          AND (
-           SELECT count(*)
-             FROM "project_integration_job" active
-            WHERE active."runner_id" = ${runnerId}::uuid
-              AND active."state" = 'RUNNING'
-              AND active."heartbeat_at" >= ${staleBefore}
-         ) < CASE
-           WHEN EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = ${runnerId}::uuid)
-             THEN ${MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS}
-           ELSE GREATEST(
-             2,
-             LEAST(
-               COALESCE((SELECT r."max_concurrent" FROM "runner" r WHERE r."id" = ${runnerId}::uuid), ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}),
-               ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}
-             )
+           (
+             ${lane !== 'NORMAL'}::boolean
+             AND c."kind" = ANY(${fastLaneKinds}::text[])
+             AND (
+               SELECT count(*)
+                 FROM "project_integration_job" active
+                WHERE active."runner_id" = ${runnerId}::uuid
+                  AND active."state" = 'RUNNING'
+                  AND active."heartbeat_at" >= ${staleBefore}
+                  AND active."kind" = ANY(${fastLaneKinds}::text[])
+             ) < ${FAST_LANE_MAX_CONCURRENT_INTEGRATION_JOBS}
            )
-         END
+           OR (
+             ${lane !== 'FAST_LANE'}::boolean
+             AND NOT (c."kind" = ANY(${fastLaneKinds}::text[]))
+             AND (
+               SELECT count(*)
+                 FROM "project_integration_job" active
+                WHERE active."runner_id" = ${runnerId}::uuid
+                  AND active."state" = 'RUNNING'
+                  AND active."heartbeat_at" >= ${staleBefore}
+                  AND NOT (active."kind" = ANY(${fastLaneKinds}::text[]))
+             ) < CASE
+               WHEN EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = ${runnerId}::uuid)
+                 THEN ${MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS}
+               ELSE GREATEST(
+                 2,
+                 LEAST(
+                   COALESCE((SELECT r."max_concurrent" FROM "runner" r WHERE r."id" = ${runnerId}::uuid), ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}),
+                   ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}
+                 )
+               )
+             END
+           )
+         )
          AND (
            -- A queued job whose repository and target ref nobody holds. A QUEUED row somebody asked
            -- to stop is never claimed: J-T8 ends those in the transaction that asks, so one that is
@@ -1084,7 +1190,8 @@ async function claimOne(
                AND (c."heartbeat_at" IS NULL OR c."heartbeat_at" < ${staleBefore})
                AND c."claim_lease_owner" IS DISTINCT FROM ${leaseOwner})
          )
-       ORDER BY c."created_at", c."id"
+       ORDER BY CASE WHEN c."kind" = ANY(${fastLaneKinds}::text[]) THEN 0 ELSE 1 END,
+                c."created_at", c."id"
        FOR UPDATE OF c SKIP LOCKED
        LIMIT 1
     )
@@ -1093,6 +1200,7 @@ async function claimOne(
            "claim_generation" = j."claim_generation" + 1,
            "claim_lease_owner" = ${leaseOwner},
            "runner_id" = ${runnerId}::uuid,
+           "claimed_work_dir" = candidate."workDir",
            "claimed_at" = now(),
            "heartbeat_at" = now(),
            "started_at" = COALESCE(j."started_at", now()),
@@ -1119,15 +1227,15 @@ async function claimOne(
              THEN j."claim_generation"
              ELSE j."push_reported_generation" END,
            "updated_at" = now()
-      FROM candidate, "project_codebase" cb, "session" s
-      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-      LEFT JOIN "workspace" w ON w."id" = s."workspace_id"
+      FROM candidate
+      JOIN "project_codebase" cb ON cb."id" = candidate."codebaseId"
+      LEFT JOIN "session" s ON s."id" = candidate."sessionId"
+      LEFT JOIN "workspace" w ON w."id" = candidate."workspaceId"
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE j."id" = candidate."id"
-       AND cb."id" = j."codebase_id"
-       AND s."id" = j."session_id"
     RETURNING
       ${HELD_CLAIM_COLUMNS},
+      candidate."workDir" AS "workDir",
       -- What the row was before this statement: RUNNING means the candidate was a silent claim and
       -- this one takes it over (J-T3). Read from the CTE the UPDATE just consumed, so the claim
       -- event's claim/takeover distinction is the statement's own fact and not a second reading of
@@ -1139,9 +1247,10 @@ async function claimOne(
 
 /**
  * The columns a `HeldClaim` is read from, over the aliases both statements that read one use: the
- * job as `j`, its codebase as `cb`, its source session as `s`, its machine as `wm`, its workspace as `w` and
- * the session's task as `t`. One list, because a claim handed out again (J-T3a) must be handed the
- * very command the claim itself was.
+ * job as `j`, its codebase as `cb`, its source session as `s`, its workspace as `w` (`jobWorkspaceIdSql`) and
+ * the session's task as `t`. One list, because a claim handed out again (J-T3a) must be handed the very
+ * command the claim itself was. Each statement adds the checkout, `workDir`, which both read from
+ * `jobCheckoutSql`.
  */
 const HELD_CLAIM_COLUMNS = Prisma.sql`
       j."id" AS "id",
@@ -1152,7 +1261,6 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
       j."upstream_ref" AS "upstreamRef",
       j."source_ref" AS "sourceRef",
       j."serial_key" AS "serialKey",
-      wm."work_dir" AS "workDir",
       cb."remote_name" AS "remoteName",
       cb."ref_authority" AS "refAuthority",
       s."base_sha" AS "sessionBaseSha",
@@ -1203,9 +1311,11 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
 
 /**
  * The claims this process holds and has gone silent on, to be handed to it again under the claim
- * they were made under (§2.3 J-T3a): RUNNING under this lease owner on this runner, in a checkout of
- * this runner, whose current claim §7.2 V6 reads `LEASE_EXPIRED` — and which is either a v2 claim or
- * one that has never reported since it was made.
+ * they were made under (§2.3 J-T3a): RUNNING under this lease owner on this runner, whose current claim
+ * §7.2 V6 reads `LEASE_EXPIRED` — and which is either a v2 claim or one that has never reported since it
+ * was made. In the checkout it was claimed for while the runner has it, else in the one a claim would get
+ * now. A claim made for another runner's session is not here while this runner has none: it waits to be
+ * taken over.
  *
  * WHY IT IS SAFE FOR A JOB THE RUNNER IS RUNNING. The runner starts a job its process is not
  * already running and skips one it is (`runloop.go`'s `integratingNow`, kept by job id for exactly
@@ -1239,17 +1349,17 @@ async function silentClaimsOf(
   leaseOwner: string,
 ): Promise<HeldClaim[]> {
   return prisma.$queryRaw<HeldClaim[]>(Prisma.sql`
-    SELECT ${HELD_CLAIM_COLUMNS}
+    SELECT ${HELD_CLAIM_COLUMNS},
+      checkout."workDir" AS "workDir"
       FROM "project_integration_job" j
       JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
-      JOIN "session" s ON s."id" = j."session_id"
-      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-      JOIN "workspace" w ON w."id" = s."workspace_id"
+      LEFT JOIN "session" s ON s."id" = j."session_id"
+      LEFT JOIN "workspace" w ON w."id" = ${jobWorkspaceIdSql('j', 's')}
       LEFT JOIN "task" t ON t."id" = s."task_id"
+     CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`${runnerId}::uuid`, 'j', 'cb', 's')} checkout
      WHERE j."state" = 'RUNNING'
        AND j."runner_id" = ${runnerId}::uuid
        AND j."claim_lease_owner" = ${leaseOwner}
-       AND wm."runner_id" = ${runnerId}::uuid
        AND COALESCE(j."heartbeat_at", j."claimed_at")
            < now() - (${INTEGRATION_CLAIM_STALE_MS}::int * interval '1 millisecond')
        AND (j."progress_protocol" = ${INTEGRATION_PROGRESS_V2_PROTOCOL}
@@ -1314,6 +1424,7 @@ async function claimObservation(
   progressProtocol: string | null,
 ): Promise<ObservationClaim | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
+  const fastLaneKinds: string[] = [...FAST_LANE_INTEGRATION_JOB_KINDS];
   const rows = await prisma.$queryRaw<ObservationClaim[]>(Prisma.sql`
     WITH candidate AS (
       SELECT c."id", c."state", checkout."workDir"
@@ -1328,6 +1439,17 @@ async function claimObservation(
          AND (cb."ref_authority" = 'RUNNER_LOCAL'
               OR ${runnerId}::uuid = ANY(COALESCE(sources."runnerIds", '{}'::uuid[]))
               OR NOT sources."runnerAvailable")
+         -- Phase 0a: OBSERVE_LANDING shares the runner's dedicated +2 fast-lane concurrency pool
+         -- with STAGE_TASK, PREPARE_CANDIDATE, and LAND_CANDIDATE so it is never starved by heavy
+         -- LANDING_STEP_SHELL jobs while still respecting the 2-slot fast-lane ceiling.
+         AND (
+           SELECT count(*)
+             FROM "project_integration_job" active
+            WHERE active."runner_id" = ${runnerId}::uuid
+              AND active."state" = 'RUNNING'
+              AND active."heartbeat_at" >= ${staleBefore}
+              AND active."kind" = ANY(${fastLaneKinds}::text[])
+         ) < ${FAST_LANE_MAX_CONCURRENT_INTEGRATION_JOBS}
          AND (
            (c."state" = 'QUEUED' AND c."cancel_requested_at" IS NULL
             AND (c."not_before_at" IS NULL OR c."not_before_at" <= now())
@@ -2357,7 +2479,7 @@ export interface IntegrationResultAftermath {
    * candidate id and runner to wake for its queued `PREPARE_CANDIDATE` job.
    */
   w7ReentryCandidateId?: string | null;
-  w7ReentryWakeRunnerId?: string | null;
+  w7ReentryWakeRunnerIds?: string[];
   considerPromotionProjectId: string | null;
 }
 
@@ -2412,6 +2534,15 @@ interface PreparedCandidateDiffPayload {
   changedPaths: string[];
   diffStat?: string;
   diffExcerpt?: string;
+  candidatePatchDigest?: string;
+}
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+function sanitizeCandidatePatchDigest(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  return SHA256_HEX_RE.test(trimmed) ? trimmed : undefined;
 }
 
 function sanitizePreparedCandidateDiff(body: IntegrationJobResultRequest): PreparedCandidateDiffPayload | null {
@@ -2429,11 +2560,13 @@ function sanitizePreparedCandidateDiff(body: IntegrationJobResultRequest): Prepa
   const rawExcerpt = typeof body.diffExcerpt === 'string' && body.diffExcerpt.trim()
     ? redactCheckOutput(body.diffExcerpt).slice(0, PREPARE_CANDIDATE_MAX_DIFF_EXCERPT_CHARS)
     : undefined;
-  if (changedPaths.length === 0 && !rawStat && !rawExcerpt) return null;
+  const candidatePatchDigest = sanitizeCandidatePatchDigest(body.candidatePatchDigest);
+  if (changedPaths.length === 0 && !rawStat && !rawExcerpt && !candidatePatchDigest) return null;
   return {
     changedPaths,
     ...(rawStat ? { diffStat: rawStat } : {}),
     ...(rawExcerpt ? { diffExcerpt: rawExcerpt } : {}),
+    ...(candidatePatchDigest ? { candidatePatchDigest } : {}),
   };
 }
 
@@ -3036,6 +3169,7 @@ export async function applyIntegrationJobResult(
             changedPaths: preparedDiff.changedPaths,
             ...(preparedDiff.diffStat ? { diffStat: preparedDiff.diffStat } : {}),
             ...(preparedDiff.diffExcerpt ? { diffExcerpt: preparedDiff.diffExcerpt } : {}),
+            ...(preparedDiff.candidatePatchDigest ? { candidatePatchDigest: preparedDiff.candidatePatchDigest } : {}),
           },
           text: count > 0
             ? `Prepared candidate diff (${count} ${count === 1 ? 'file' : 'files'} changed).`
@@ -3099,6 +3233,7 @@ export async function applyIntegrationJobResult(
                   changedPaths: preparedDiff.changedPaths,
                   diffStat: preparedDiff.diffStat ?? null,
                   diffExcerpt: preparedDiff.diffExcerpt ?? null,
+                  candidatePatchDigest: preparedDiff.candidatePatchDigest ?? null,
                 }
               : {}),
           },
@@ -4071,7 +4206,7 @@ export async function applyIntegrationJobResult(
     // applied answer that speaks for the work (its receipt state is set) is that landing too: the work
     // is on the target, and nothing was pushed because nothing was missing.
     let w7ReentryCandidateId: string | null = null;
-    let w7ReentryWakeRunnerId: string | null = null;
+    let w7ReentryWakeRunnerIds: string[] = [];
     if ((jobLanded(effectiveState) || (fullyApplied && receiptState !== null)) && job.taskId && !leftWorkBehind) {
       // Agent-First Landing §8.1 W7 re-entry: if this STAGE_TASK was queued by an author session
       // fixing a failed ProjectLandingCandidate, atomically create the next candidate generation
@@ -4104,7 +4239,7 @@ export async function applyIntegrationJobResult(
           });
           if (created) {
             w7ReentryCandidateId = created.candidateId;
-            w7ReentryWakeRunnerId = created.wakeRunnerId;
+            w7ReentryWakeRunnerIds = created.wakeRunnerIds;
           }
           break;
         }
@@ -4241,7 +4376,7 @@ export async function applyIntegrationJobResult(
               ...(!isTaskHoldingRef(job.targetRef) && job.taskId ? { stagedBranchTaskId: job.taskId } : {}),
             }
           : {}),
-        ...(w7ReentryCandidateId ? { w7ReentryCandidateId, w7ReentryWakeRunnerId } : {}),
+        ...(w7ReentryCandidateId ? { w7ReentryCandidateId, w7ReentryWakeRunnerIds } : {}),
         receiptIds: [...receiptIds, ...promotionReceiptIds, ...recoveredReceiptIds],
         ...(promotion?.state === 'MERGED' ? { mergedPromotionId: promotion.promotionId } : {}),
       },

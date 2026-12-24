@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -116,7 +117,8 @@ func TestTargetVerifierHMACRefusals(t *testing.T) {
 
 	parts := strings.Split(validTok, ".")
 	tamperedPayload := parts[0][:len(parts[0])-1] + flipB64Char(parts[0][len(parts[0])-1]) + "." + parts[1]
-	tamperedSig := parts[0] + "." + parts[1][:len(parts[1])-1] + flipB64Char(parts[1][len(parts[1])-1])
+	tamperedSigData := parts[0] + "." + flipB64Char(parts[1][0]) + parts[1][1:]
+	tamperedSigPadding := parts[0] + "." + parts[1][:len(parts[1])-1] + flipB64Char(parts[1][len(parts[1])-1])
 
 	cases := []struct {
 		name   string
@@ -131,7 +133,8 @@ func TestTargetVerifierHMACRefusals(t *testing.T) {
 		{"extra dot", []string{validTok + ".extra"}, refuseMalformed},
 		{"wrong HMAC key", []string{wrongKeyTok}, refuseSignature},
 		{"tampered payload", []string{tamperedPayload}, refuseSignature},
-		{"tampered signature", []string{tamperedSig}, refuseSignature},
+		{"tampered signature data", []string{tamperedSigData}, refuseSignature},
+		{"tampered signature padding", []string{tamperedSigPadding}, refuseSignature},
 		{"short signature", []string{parts[0] + ".AAAA"}, refuseSignature},
 	}
 
@@ -260,18 +263,17 @@ func TestKeyLoaders(t *testing.T) {
 	if err != nil || string(gotHMAC) != goodSecret {
 		t.Fatalf("LoadHMACKey: got %q, %v", gotHMAC, err)
 	}
-	// A 64-char hex HMAC key (matching apiserver's Buffer.from(preview.hmacKey, 'hex')) decodes to 32 raw bytes.
-	rawKey := make([]byte, 32)
-	for i := range rawKey {
-		rawKey[i] = byte(i + 1)
+	raw32 := make([]byte, 32)
+	for i := range raw32 {
+		raw32[i] = byte(i + 1)
 	}
-	hexHMACPath := filepath.Join(dir, "hmac-hex.key")
-	if err := os.WriteFile(hexHMACPath, []byte(hex.EncodeToString(rawKey)+"\n"), 0600); err != nil {
+	hexSecret := hex.EncodeToString(raw32)
+	if err := os.WriteFile(hmacPath, []byte(hexSecret+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	gotHexHMAC, err := LoadHMACKey(hexHMACPath)
-	if err != nil || len(gotHexHMAC) != 32 || string(gotHexHMAC) != string(rawKey) {
-		t.Fatalf("LoadHMACKey(hex): got len=%d %x, err=%v (want %x)", len(gotHexHMAC), gotHexHMAC, err, rawKey)
+	gotHexHMAC, err := LoadHMACKey(hmacPath)
+	if err != nil || !bytes.Equal(gotHexHMAC, raw32) {
+		t.Fatalf("LoadHMACKey(hex): got %x, %v", gotHexHMAC, err)
 	}
 
 	// Ed25519 key loader formats

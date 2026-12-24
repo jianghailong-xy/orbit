@@ -152,7 +152,6 @@ func main() {
 
 	pubKey := privKey.Public().(ed25519.PublicKey)
 	pubKeyB64 := base64.RawURLEncoding.EncodeToString(pubKey)
-	pubKeyHex := hex.EncodeToString(pubKey)
 
 	relay := NewRelay(RelayConfig{
 		Verifier: &TargetVerifier{
@@ -202,7 +201,7 @@ func main() {
 	}
 
 	logger.Printf("starting version=%s listen=%s health=%s podCIDRs=%s maxStreamsPerRoute=%d wsPing=%s edgePubKey=%s edgePubKeyHex=%s",
-		version, relayLn.Addr(), cfg.HealthListenAddr, cfg.PodCIDRsRaw, cfg.MaxStreamsPerRoute, cfg.WSPingInterval, pubKeyB64, pubKeyHex)
+		version, relayLn.Addr(), cfg.HealthListenAddr, cfg.PodCIDRsRaw, cfg.MaxStreamsPerRoute, cfg.WSPingInterval, pubKeyB64, hex.EncodeToString(pubKey))
 
 	errCh := make(chan error, 2)
 	go func() {
