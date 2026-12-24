@@ -110,9 +110,9 @@ test('(3) decideApproval is called, and only from the card actions', () => {
   assert.deepEqual(callers, ['feishu-card-actions.ts']);
 });
 
-test('(3) resume is called once, by the owner\'s own direct-message reply', () => {
+test('(3) resume is called once by the direct-message replies and once by the group\'s', () => {
   const callers = sources().flatMap(({ file, text }) => serviceCalls(text).filter((call) => call === 'SessionsService.resume').map(() => file));
-  assert.deepEqual(callers, ['feishu-direct.service.ts']);
+  assert.deepEqual(callers.sort(), ['feishu-direct.service.ts', 'feishu-group.service.ts']);
 });
 
 test('(4) every action calls only allowlisted methods, and every allowlisted method is some action\'s', () => {

@@ -24,7 +24,8 @@
  *   (7) the owner's own direct message still opens a session in the default workspace, with today's receipt; a click on
  *       a card by someone else is still refused;
  *   (8) under OWNER_ONLY a stranger's direct message, top-level or in their old chain, gets today's stranger sentence and
- *       writes nothing.
+ *       writes nothing;
+ *   (9) a reply in their chain revives an ended session with that turn; one in Trash is refused.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-direct-open.pg.spec.ts
  */
@@ -44,7 +45,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
 import '../test-support/daemon-routes-over-http';
-import { feishuDerivedUuid } from './feishu-direct.service';
+import { feishuDerivedUuid, feishuTurnKey } from './feishu-direct.service';
 import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
 import { feishuDedupeUuid } from './feishu-outbound';
 import { FEISHU_TEST_TIME_SCALE_ENV } from './feishu-timing';
@@ -532,6 +533,23 @@ test('Feishu open access: someone in the availability scope direct-messages the 
     await processed(eventId);
     await sleep(300);
     assert.deepEqual(describe(await writesSince(before, eventId, app, links)), []);
+  });
+
+  await t.test('(9) a reply in their chain revives an ended session with that turn; one in Trash is refused', async () => {
+    const { sessionId, messageId: root } = carol!;
+    await db.session.update({ where: { id: sessionId }, data: { turnState: null, engineTurnActive: false, finishedAt: new Date(), completedAt: new Date(), runtimeSessionId: randomUUID() } });
+    const sent = await dm(CAROL, 'One more thing', root, { expectReply: false });
+    const turns = () => db.conversationTurn.findMany({ where: { sessionId, clientTurnId: feishuTurnKey(X.appId, sent.eventId) } });
+    assert.deepEqual((await turns()).map((turn) => [turn.content, turn.externalSenderId]), [['One more thing', CAROL]], JSON.stringify(sent.replies));
+    const revived = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+    assert.deepEqual([revived.turnState, revived.finishedAt, revived.completedAt, revived.permissionMode], ['QUEUED', null, null, 'acceptEdits']);
+    assert.deepEqual(describe(await again(sent.eventId)), [], 'handled twice, nothing more is written');
+    assert.deepEqual(repliesTo(sent.messageId), []);
+
+    await db.session.update({ where: { id: sessionId }, data: { turnState: null, finishedAt: new Date(), deletedAt: new Date() } });
+    const refused = await dm(CAROL, 'And this', root);
+    assert.deepEqual(refused.replies, ["This wasn't sent to the session: the session is in Trash; restore it before sending a message."]);
+    await db.session.update({ where: { id: sessionId }, data: { deletedAt: null } });
   });
 
   await t.test('(8) under OWNER_ONLY a stranger gets today\'s sentence and nothing is written, in their old chain too', async () => {

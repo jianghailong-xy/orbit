@@ -305,7 +305,7 @@ export class FeishuDirectService {
     const sender: ExternalTurnSender = { source: 'FEISHU', id: openId, name: await this.userName(app, openId) };
     try {
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
-      await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds }, {
+      await this.sendOrRevive(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds }, {
         senderClient: { client: 'feishu' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,
@@ -326,6 +326,20 @@ export class FeishuDirectService {
       return;
     }
     this.logger.log(`feishu app ${app.appId}: someone else's reply went to session ${sessionId} as a turn`);
+  }
+
+  /** A turn of the session, which revives it when it has ended, as a message from the App does. One in Trash is refused. */
+  private async sendOrRevive(
+    ownerId: string, sessionId: string, turn: { clientTurnId: string; content: string; attachmentIds: string[] },
+    opts: NonNullable<Parameters<SessionsService['resume']>[3]>,
+  ): Promise<void> {
+    try {
+      // With resume's fingerprint, so handling the event again after a revive finds that turn as its own.
+      await this.sessions.createTurn(ownerId, sessionId, turn, { ...opts, requestFingerprint: resumeRequestFingerprint(turn) });
+    } catch (error) {
+      if (!(error instanceof SessionNotSendable)) throw error;
+      await this.sessions.resume(ownerId, sessionId, turn, opts);
+    }
   }
 
   /** The name Feishu gives for `openId`, read each handling; a replay's turn keeps the one it was written with. */
@@ -381,7 +395,7 @@ export class FeishuDirectService {
       const quotedMessage = await this.quotedMessage(app, message, sessionId);
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
       const turn = { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds };
-      const opts: Parameters<SessionsService['resume']>[3] = {
+      await this.sendOrRevive(app.ownerId, sessionId, turn, {
         ...(quotedMessage ? { quotedMessage } : {}),
         ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
         senderClient: { client: 'feishu' },
@@ -392,15 +406,7 @@ export class FeishuDirectService {
           await this.registerChain(tx, app, message.chatId, root, sessionId);
           await this.recordActivity(tx, app.ownerId, actor, 'feishu.session.turn', { sessionId, turnId: turn.id });
         },
-      };
-      try {
-        // With resume's fingerprint, so handling the event again after a revive finds that turn as its own.
-        await this.sessions.createTurn(app.ownerId, sessionId, turn, { ...opts, requestFingerprint: resumeRequestFingerprint(turn) });
-      } catch (error) {
-        // An ended session is revived by its owner's message, as in the App. One in Trash is refused by resume too.
-        if (!(error instanceof SessionNotSendable)) throw error;
-        await this.sessions.resume(app.ownerId, sessionId, turn, opts);
-      }
+      });
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       await this.attachments.discard(app, message, sessionId);

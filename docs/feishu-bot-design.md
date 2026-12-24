@@ -335,7 +335,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 | 动作 | service | 条件 |
 | --- | --- | --- |
 | 回复会话 | `SessionsService.createTurn` | 主人私聊里的回复；或已绑定群路由的话题里、允许的发送者（§8.2） |
-| 回复已结束的会话 | `SessionsService.resume` | 只限主人私聊里的回复：用这条消息恢复会话，不改会话的任何设置；别人的私聊和群里不行 |
+| 回复已结束的会话 | `SessionsService.resume` | 主人私聊里的回复、别人在自己开的私聊链里的回复（§14.2）、群话题里允许的发送者的 @（§8.2）：用这条消息恢复会话，不改会话的任何设置；在回收站的不恢复 |
 | 开新会话 | `SessionsService.create` | 主人私聊：不带 `permissionMode`，用账号默认值（与 PAT §5.1 同一规则）；群路由：用主人为该路由确认的 mode（§8.1） |
 | 答复工具审批 | `SessionsService.decideApproval` | `approvalsInFeishu` 开着；只收 `allow` / `deny`，不收 `rememberRules`（「总是允许」会放宽常设权限，留在 App 里） |
 | 答复 agent 的提问 | `SessionsService.decideApproval` 的 `answers` | 同上，且详情模式（默认模式下卡上看不到问题） |
@@ -473,7 +473,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 - 顶层 @：`SessionsService.create(route.ownerId, { workspaceId: route.workspaceId, prompt, permissionMode: route.permissionMode })`，
   会话 id 由 appId 与 message_id 派生；该消息就是 `feishu_thread` 的根，回执 `Started · <title>` 以 `reply_in_thread` 发出，
   此后 §7.5 的发件箱把每轮正文回到这个话题。建会话前的拒绝把原因回到话题（`Nothing was started: <原因>.`，§15.1）；上限与预检的细化归 F3-4。
-- 话题里 @（事件带 `root_id`）：根在 `feishu_thread` 里属于会话 S，就以 `createTurn` 进 S，不带 intent，按常规 steer / 排队；
+- 话题里 @（事件带 `root_id`）：根在 `feishu_thread` 里属于会话 S，就以 `createTurn` 进 S（S 已结束时用 `resume` 恢复），不带 intent，按常规 steer / 排队；
   clientTurnId 由 appId 与 event_id 派生。根不属于任何会话时回一句说明，不开会话。
 - 每个新会话 / 新 turn 写一行 activity（`feishu.group.session.created` / `feishu.group.session.turn`，credential_kind FEISHU）。
 

@@ -28,13 +28,13 @@ export const FEISHU_ALLOWED_ACTIONS: readonly FeishuAllowedAction[] = [
     condition: 'The owner’s reply, in their direct messages, to a message that belongs to the session (an alert card or a chain of it);'
       + ' or a mention of the bot by an allowed sender inside a connected group’s topic that belongs to the session (§8.2).',
   },
-  // The same reply when the session has ended (§7.3 1): feishu/feishu-direct.service.ts.
+  // The same message when the session has ended (§7.3 1, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
   {
     service: 'SessionsService',
     method: 'resume',
     access: 'WRITE',
-    condition: 'The owner’s reply, in their direct messages, to a message that belongs to a session that has ended: it revives the session'
-      + ' with that turn, as the App does, and changes none of its settings. Never for anyone else’s message, nor from a group.',
+    condition: 'A message createTurn takes above, or a reply of someone else’s in a direct chain they opened (§14.2), when the session has'
+      + ' ended: it revives the session with that turn, as the App does, and changes none of its settings. Never one in Trash.',
   },
   // Open a session (§7.2, §7.3 2, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
   {
@@ -159,7 +159,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
     scope: 'The chat: a confirmed route of this appId; the session opens as the route’s ownerId, in its workspace.',
   },
   {
-    key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn'],
+    key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat.',
   },
   {
