@@ -1,7 +1,7 @@
-import type { ManagedRunnerManagementState, ManagedSandboxKind, ManagedSandboxState, ManagedVolumePoolState } from '@prisma/client';
+import type { ManagedRunnerManagementState, ManagedSandboxKind, ManagedSandboxState, ManagedServiceState, ManagedVolumePoolState } from '@prisma/client';
 
 import type { PersistentVolume, PersistentVolumeClaim, Pod } from './kube-client';
-import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
+import type { ManagedRunnerSandboxProfile, ManagedRunnerServicesProfile } from './managed-runner-profile';
 import {
   DRIVE_CSI_DRIVER,
   DRIVE_MOUNT,
@@ -29,6 +29,17 @@ import {
   sandboxPvcName,
   type SandboxPodRow,
 } from './managed-sandbox-pods';
+import {
+  SERVICE_CONFIGURE_COMMAND,
+  SERVICE_RUN_CONTAINER,
+  buildServiceExposePolicy,
+  buildServiceRunPod,
+  buildServiceUnpackPod,
+  serviceOfExposePolicy,
+  servicePodOfName,
+  servicePvcName,
+  type ServicePodRow,
+} from './managed-service-pods';
 import { policyDifference, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 import { buildExposePolicy, sandboxOfExposePolicy } from './sandbox-preview';
 import { windowsProfiles } from './windows-sandbox-profile';
@@ -792,4 +803,249 @@ export function decideExposePolicyAdmission(
   const expected = buildExposePolicy({ namespace: policy.namespace, deploymentId: policy.deploymentId, sandboxId, runPodUid: owner, edgeNamespace: policy.edgeNamespace });
   const differs = policyDifference(object, expected);
   return differs ? deny('NOT_THE_EXPOSE_POLICY', `the policy is not the one the sandbox's routes make: ${differs} differ`) : { allowed: true, reason: 'AUTHORIZED' };
+}
+
+// ---- Orbit Cloud hosted services (docs/cloud-services-design.md §3.3, §3.4; milestone S1) --------------------
+
+/** What the service Pod admission decision reads of a `ManagedService` row. */
+export interface ServiceAdmissionRow extends ServicePodRow {
+  state: ManagedServiceState;
+  queuedFrom?: ManagedServiceState | null;
+  pvcName: string;
+  reservedPods: number;
+}
+
+export interface ServiceAdmissionPolicy {
+  sandbox: ManagedRunnerSandboxProfile;
+  services: ManagedRunnerServicesProfile;
+  deploymentId: string;
+  /** The hosted services switch (`ORBIT_MANAGED_RUNNER_SERVICES_ENABLED`). Off, no service Pod is admitted. */
+  enabled: boolean;
+}
+
+const SERVICE_POD_CREATED_IN: Readonly<Record<'unpack' | 'run', readonly ManagedServiceState[]>> = {
+  unpack: ['PROVISIONING', 'DEPLOYING'],
+  run: ['DEPLOYING', 'RUNNING'],
+};
+
+/**
+ * Extra secret-isolation checks for service Pods (§3.4): never admit `envFrom`, any Kubernetes `Secret` volume,
+ * or any container env var outside `expected` (which has only `ORBIT_SANDBOX_PROBE_TARGETS` on the run Pod and
+ * none on unpack). Service secrets enter exclusively via `ctl configure-service` stdin into supervisor RAM.
+ */
+function serviceSecretSpecProblem(pod: Pod): string | null {
+  for (const volume of volumesOf(pod)) {
+    if ((volume as Record<string, unknown>).secret !== undefined) {
+      return 'a service Pod may never mount a Kubernetes Secret volume';
+    }
+  }
+  const all = [...containersOf(pod, 'initContainers'), ...containersOf(pod, 'containers')];
+  for (const c of all) {
+    if (c.envFrom !== undefined) return 'a service Pod may never use envFrom';
+  }
+  return null;
+}
+
+/**
+ * Admission decision for one Pod request in `orbit-cloud-services`
+ * (`deploy/managed-runner/services/pod-admission-webhook.template.json`, `failurePolicy: Fail`).
+ * Only the dedicated service manager identity may create a Pod matching `buildServiceRunPod` or
+ * `buildServiceUnpackPod` for a `ManagedService` row of this deployment in an authorized state.
+ */
+export function decideServicePodAdmission(
+  request: PodAdmissionRequest,
+  row: ServiceAdmissionRow | null,
+  policy: ServiceAdmissionPolicy,
+): PodAdmissionDecision {
+  if (request.resource?.resource !== undefined && request.resource.resource !== 'pods') {
+    return deny('UNEXPECTED_RESOURCE', `this guard reviews Pods, not ${request.resource.resource}`);
+  }
+  if (request.namespace !== policy.services.context.namespace) {
+    return deny('NOT_THE_SERVICES_NAMESPACE', `the service guard reviews only ${policy.services.context.namespace}`);
+  }
+  if (request.subResource === 'ephemeralcontainers') {
+    return deny('EPHEMERAL_CONTAINER', 'no container may be added to a hosted service Pod');
+  }
+  if (request.subResource === 'resize') {
+    return deny('RESIZE', "a hosted service Pod's resources are its reservation and are never resized");
+  }
+  if (request.operation === 'UPDATE' && !request.subResource) {
+    const before = request.oldObject;
+    const after = request.object;
+    if (!before || !after) return deny('MALFORMED_REQUEST', 'an update needs the Pod before and after');
+    if (!sameJson(before.spec, after.spec)) return deny('IMMUTABLE_SHAPE', "an update may not change a hosted service Pod's spec");
+    if (!sameJson(before.metadata?.labels, after.metadata?.labels)) return deny('IMMUTABLE_SHAPE', "an update may not change a hosted service Pod's labels");
+    if (!sameJson(before.metadata?.annotations, after.metadata?.annotations)) return deny('IMMUTABLE_SHAPE', "an update may not change a hosted service Pod's annotations");
+    if (!sameJson(before.metadata?.ownerReferences, after.metadata?.ownerReferences) || !sameJson(before.metadata?.finalizers, after.metadata?.finalizers)) {
+      return deny('IMMUTABLE_SHAPE', 'An update may not change hosted service Pod ownership or finalizers.');
+    }
+    return { allowed: true, reason: 'UNCHANGED' };
+  }
+  if (request.operation !== 'CREATE' || request.subResource) {
+    return deny('UNEXPECTED_OPERATION', `${request.operation}${request.subResource ? ` ${request.subResource}` : ''} on a hosted service Pod`);
+  }
+
+  const pod = request.object;
+  if (!pod?.metadata || !pod.spec) return deny('MALFORMED_REQUEST', 'a create needs the Pod');
+  if (request.userInfo?.username !== policy.services.context.username) {
+    return deny('NOT_THE_MANAGER', 'only the hosted service manager may create a Pod in the services namespace');
+  }
+  if (!policy.enabled) return deny('SERVICES_OFF', 'hosted services are switched off on this deployment');
+
+  const name = pod.metadata.name ?? request.name;
+  const named = servicePodOfName(name);
+  if (!named) return deny('NOT_A_SERVICE_POD_NAME', `${JSON.stringify(name ?? '')} is not the name of a hosted service Pod`);
+  if (!row || row.id !== named.id) return deny('NO_SUCH_SERVICE', `no hosted service ${named.id} expects this Pod`);
+  if (row.deploymentId !== policy.deploymentId) return deny('NOT_THIS_DEPLOYMENT', `service ${row.id} belongs to another deployment`);
+  if (row.pvcName !== servicePvcName(row.id)) return deny('NOT_THE_VOLUME', `service ${row.id} has no volume of the service shape`);
+  const effectiveState = row.state === 'QUEUED' && row.queuedFrom ? row.queuedFrom : row.state;
+  if (!SERVICE_POD_CREATED_IN[named.kind].includes(effectiveState)) {
+    const queued = row.state === 'QUEUED' ? ` (queued from ${row.queuedFrom ?? 'no state'})` : '';
+    return deny(
+      'NOT_EXPECTED_NOW',
+      `service ${row.id} is ${row.state}${queued}: its ${named.kind} Pod is created only while ${SERVICE_POD_CREATED_IN[named.kind].join(' or ')}`,
+    );
+  }
+  if (row.reservedPods !== 1) return deny('NOT_RESERVED', `service ${row.id} holds no compute reservation`);
+  if (named.kind === 'unpack' && (!row.imageRef || !row.imageDigest)) {
+    return deny('NO_DIGEST', `service ${row.id} has no resolved image digest`);
+  }
+  const secretProblem = serviceSecretSpecProblem(pod);
+  if (secretProblem) return deny('SERVICE_SECRET_IN_POD_SPEC', `the Pod violates service secret isolation: ${secretProblem}`);
+
+  const expected = named.kind === 'unpack'
+    ? buildServiceUnpackPod(row, policy.sandbox, policy.services.context.namespace)
+    : buildServiceRunPod(row, policy.sandbox, policy.services.context.namespace);
+  const problem = sandboxShapeProblem(pod, expected);
+  return problem ? deny('NOT_THE_SERVICE_SHAPE', `the Pod is not the service ${named.kind} Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
+}
+
+/** A Pod request in `orbit-cloud-services` on a deployment whose profile has no `services` section: refused, closed. */
+export function noServicesDecision(): PodAdmissionDecision {
+  return deny('NO_SERVICES', 'this deployment has no hosted services, so no Pod is admitted in the services namespace');
+}
+
+/** What `decideServiceExecAdmission` reads of the target service row. */
+export interface ServiceExecRow {
+  deploymentId: string;
+  state: ManagedServiceState;
+  podName: string | null;
+}
+
+/**
+ * Admission decision for `pods/exec`, `pods/attach`, and `pods/portforward` CONNECT requests by the hosted
+ * service manager (`deploy/managed-runner/services/exec-admission-webhook.template.json`, `failurePolicy: Fail`).
+ *
+ * Strictly enforces §3.4 ("no agent exec path"):
+ *   - refuses `pods/attach` and `pods/portforward` everywhere;
+ *   - refuses any namespace outside `orbit-cloud-services`;
+ *   - admits ONLY `CONNECT exec` into an active `svc-<id>-run` Pod of this deployment, container `service`,
+ *     `tty: false`, `stdin: true`, `stdout: true`, `stderr: true`, and exact argv
+ *     `['/.orbit/init', 'ctl', 'configure-service']` (no extra flags or args, no shell, no `ctl run`,
+ *     no `ctl tar-in`/`tar-out`).
+ */
+export function decideServiceExecAdmission(
+  request: PodAdmissionRequest,
+  row: ServiceExecRow | null,
+  policy: { services: ManagedRunnerServicesProfile | undefined; deploymentId: string; enabled: boolean },
+): PodAdmissionDecision {
+  const services = policy.services;
+  if (!services) return deny('NO_SERVICES', 'this deployment has no hosted services, so no service exec is admitted');
+  if (request.userInfo?.username !== services.context.username) return { allowed: true, reason: 'NOT_MANAGED' };
+  const what = `${request.operation} ${request.subResource ?? ''}`.trim();
+  if (request.namespace !== services.context.namespace) {
+    return deny('EXEC_OUTSIDE_SERVICES', `the service manager may not ${what} in ${request.namespace ?? '(no namespace)'}: only in ${services.context.namespace}`);
+  }
+  if (request.operation !== 'CONNECT' || request.subResource !== 'exec') {
+    return deny('UNEXPECTED_OPERATION', `the service manager may not ${what}`);
+  }
+  if (!policy.enabled) return deny('SERVICES_OFF', 'hosted services are switched off on this deployment');
+  const named = servicePodOfName(request.name);
+  if (named?.kind !== 'run') {
+    return deny('NOT_A_SERVICE_RUN_POD', `the service manager may exec only into a service's run Pod, not ${JSON.stringify(request.name ?? '')}`);
+  }
+  if (!row || row.deploymentId !== policy.deploymentId || row.podName !== request.name || (row.state !== 'DEPLOYING' && row.state !== 'RUNNING')) {
+    return deny('SERVICE_EXEC_REFUSED', `service ${named.id} does not authorize exec in its current state`);
+  }
+  const options = request.object as unknown as {
+    container?: unknown;
+    tty?: unknown;
+    stdin?: unknown;
+    stdout?: unknown;
+    stderr?: unknown;
+    command?: unknown;
+  } | undefined;
+  const argv = options?.command;
+  const exactConfigure = Array.isArray(argv)
+    && argv.length === SERVICE_CONFIGURE_COMMAND.length
+    && SERVICE_CONFIGURE_COMMAND.every((part, i) => argv[i] === part);
+  if (
+    options?.container !== SERVICE_RUN_CONTAINER
+    || options.tty === true
+    || options.stdin !== true
+    || options.stdout !== true
+    || options.stderr !== true
+    || !exactConfigure
+  ) {
+    return deny(
+      'SERVICE_EXEC_REFUSED',
+      'exec into a hosted service Pod is limited to the manager configure-service call without a TTY',
+    );
+  }
+  return { allowed: true, reason: 'AUTHORIZED' };
+}
+
+/** What `decideServiceExposePolicyAdmission` reads of the service and its route. */
+export interface ServiceExposePolicyRow {
+  deploymentId: string;
+  state: ManagedServiceState;
+  /** The account's own switch (`servicesEnabled`). */
+  accountServices: boolean;
+  /** Live (non-revoked) routes targeting this service. */
+  routes: number;
+}
+
+/**
+ * Admission decision for `orbit-service-manager` NetworkPolicy writes in `orbit-cloud-services`
+ * (`deploy/managed-runner/services/policy-admission-webhook.template.json`, `failurePolicy: Fail`).
+ * Only `expose-<serviceId>` CREATE (exact match to `buildServiceExposePolicy` for an active service with a
+ * live route) and DELETE are admitted; `sandbox-egress` and any in-place UPDATE are refused outright.
+ */
+export function decideServiceExposePolicyAdmission(
+  request: PolicyAdmissionRequest,
+  row: ServiceExposePolicyRow | null,
+  policy: { namespace: string; managerUsername: string; deploymentId: string; edgeNamespace: string | null; on: boolean },
+): PodAdmissionDecision {
+  if (request.userInfo?.username !== policy.managerUsername) return { allowed: true, reason: 'NOT_MANAGED' };
+  if (request.namespace !== policy.namespace) {
+    return deny('NOT_THE_SERVICES_NAMESPACE', `the service manager writes NetworkPolicies only in ${policy.namespace}`);
+  }
+  const name = request.name || request.object?.metadata?.name || request.oldObject?.metadata?.name;
+  const serviceId = serviceOfExposePolicy(name);
+  if (!serviceId) {
+    return deny('NOT_AN_EXPOSE_POLICY', `only an expose-<service id> NetworkPolicy opens a hosted service, not ${JSON.stringify(name ?? '')}`);
+  }
+  if (request.operation === 'DELETE') return { allowed: true, reason: 'AUTHORIZED' };
+  if (request.operation !== 'CREATE') {
+    return deny('UNEXPECTED_OPERATION', `the service manager may not ${request.operation} an expose policy: it replaces one`);
+  }
+  if (!policy.on || !policy.edgeNamespace) return deny('SERVICES_OFF', 'hosted services are off on this deployment');
+  if (!row || row.deploymentId !== policy.deploymentId || (row.state !== 'DEPLOYING' && row.state !== 'RUNNING')) {
+    return deny('NO_ACTIVE_SERVICE', `service ${serviceId} is not an active hosted service of this deployment`);
+  }
+  if (!row.accountServices) return deny('SERVICES_OFF', `hosted services are turned off for the account of service ${serviceId}`);
+  if (row.routes === 0) return deny('NO_LIVE_SERVICE_ROUTE', `service ${serviceId} has no active route`);
+  const object = request.object;
+  if (!object?.metadata || !object.spec) return deny('MALFORMED_REQUEST', 'a create needs the NetworkPolicy');
+  const owner = object.metadata.ownerReferences?.[0]?.uid;
+  if (!owner) return deny('NOT_OWNED_BY_THE_RUN_POD', "an expose policy is owned by the service's run Pod");
+  const expected = buildServiceExposePolicy({
+    namespace: policy.namespace,
+    deploymentId: policy.deploymentId,
+    serviceId,
+    runPodUid: owner,
+    edgeNamespace: policy.edgeNamespace,
+  });
+  const differs = policyDifference(object, expected);
+  return differs ? deny('NOT_THE_EXPOSE_POLICY', `the policy is not the one the service's route makes: ${differs} differ`) : { allowed: true, reason: 'AUTHORIZED' };
 }
