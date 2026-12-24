@@ -1,12 +1,14 @@
 /**
  * The runner's `POST sessions/worktrees-removable` against a real, fully migrated PostgreSQL: the
- * second answer it now gives, `resumable`, and that the first, `removable`, is what it always was.
- * Held to:
+ * three answers it gives about a checkout: `removable`, `resumable` and `ended`. Held to:
  *
  *   (1) a session at rest on this runner that a message would resume is resumable, and is not removable:
- *       awaiting input, interrupted, or ended (failed, cancelled, succeeded) but not Completed;
+ *       awaiting input, interrupted, or ended (failed, cancelled, succeeded) but not Completed. Of those only
+ *       the ones that are over are `ended` too, whose checkouts the runner takes before the others, by the same
+ *       rule: awaiting input, interrupted, a retry armed, moved and parked are not;
  *   (2) a session on its way to an engine, or being ended, is neither: it is kept, and not resumable;
- *   (3) so is one ended in a way a resume refuses, and one no runner holds or another runner holds;
+ *   (3) so is one no runner holds or another runner holds. One ended in a way a resume refuses is kept and not
+ *       resumable either, but it is `ended`: nothing would ever judge its checkout otherwise;
  *   (4) what is no longer a session's (Completed, in Trash, moved away, another account's, gone, not
  *       a session id at all) stays removable and is never resumable, and another account's row says
  *       nothing about itself in either list.
@@ -101,6 +103,8 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     controller.worktreesRemovable(asker, { ids });
   const named = (answer: { resumable?: { id: string; branch: string }[] }) =>
     (answer.resumable ?? []).map((r) => r.id).sort();
+  const over = (answer: { ended?: { id: string; branch: string | null }[] }) =>
+    (answer.ended ?? []).map((r) => r.id).sort();
 
   await t.test('(1) at rest here, a message resumes it: resumable, and kept', async () => {
     const atRest = {
@@ -121,6 +125,41 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     // Each with the branch it comes back on, which is the one thing the runner cannot read off the checkout.
     const failed = (answer.resumable ?? []).find((r) => r.id === atRest.failed);
     assert.equal(failed?.branch, `orbit/failed-${RUN}`);
+    // Waiting for a person, or put aside by an older server's park, is not over.
+    assert.deepEqual(over(answer), [atRest.failed, atRest.succeeded].sort());
+  });
+
+  await t.test('(1b) over: an explicit end or a finished run, never a session still waiting for something', async () => {
+    const ended = {
+      user: await session('ended by its user', { status: RunStatus.CANCELLED, endReason: 'ended' }),
+      stopped: await session('stopped', { status: RunStatus.CANCELLED, endReason: 'cancelled' }),
+      taskGone: await session('task cancelled', { status: RunStatus.CANCELLED, endReason: 'task_cancelled' }),
+      // The two probes of 2026-12-18: FAILED, no end reason, not Completed, no retry left.
+      failedProbe: await session('failed probe', {
+        status: RunStatus.FAILED, endReason: null, completedAt: null, retryAt: null,
+      }),
+    };
+    const waiting = [
+      await session('waiting for a person', { status: RunStatus.AWAITING_INPUT }),
+      await session('turn interrupted', { status: RunStatus.INTERRUPTED }),
+      await session('retry armed', { status: RunStatus.FAILED, retryAt: new Date(Date.now() + 60_000) }),
+      await session('moved here', { status: RunStatus.CANCELLED, endReason: 'moved' }),
+      await session('at work', { status: RunStatus.RUNNING }),
+      await session('end asked, still held', {
+        status: RunStatus.AWAITING_INPUT, endReason: 'ended', cancelRequestedAt: new Date(),
+      }),
+    ];
+    const answer = await ask([...Object.values(ended), ...waiting]);
+    // Not removable: that answer also frees the uploads and transcripts a message to one of these would need.
+    assert.deepEqual(answer.removable, []);
+    assert.deepEqual(over(answer), Object.values(ended).sort());
+    assert.equal(answer.ended?.find((r) => r.id === ended.failedProbe)?.branch, `orbit/failed-probe-${RUN}`);
+    // A runner that predates `ended` goes on reading them where it always did.
+    for (const id of Object.values(ended)) assert.ok(named(answer).includes(id));
+    // Another runner has no say in it, and a branchless checkout is named with no branch.
+    const codeless = await session('no branch, ended', { status: RunStatus.CANCELLED, endReason: 'ended', branch: null });
+    assert.deepEqual((await ask([codeless])).ended, [{ id: codeless, branch: null }]);
+    assert.deepEqual(await ask([codeless], { id: otherRunnerId, ownerId }), { removable: [codeless], resumable: [], ended: [] });
   });
 
   await t.test('(2) on its way to an engine or being ended: kept, not resumable', async () => {
@@ -132,6 +171,7 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     const answer = await ask(ids);
     assert.deepEqual(answer.removable, []);
     assert.deepEqual(answer.resumable, []);
+    assert.deepEqual(answer.ended, []);
   });
 
   await t.test('(3) a resume it would refuse, or not this runner’s to answer for: kept, not resumable', async () => {
@@ -142,11 +182,15 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     const answer = await ask(refused);
     assert.deepEqual(answer.removable, []);
     assert.deepEqual(answer.resumable, []);
+    assert.deepEqual(over(answer), [...refused].sort(), 'over, so the runner may judge its checkout');
 
     const unassigned = await session('no runner holds it', { status: RunStatus.AWAITING_INPUT }, ownerId, null);
     const unheld = await ask([unassigned]);
     assert.deepEqual(unheld.removable, [], 'kept, as it always was');
     assert.deepEqual(unheld.resumable, []);
+    assert.deepEqual((await ask([await session('ended, no runner', {
+      status: RunStatus.CANCELLED, endReason: 'ended',
+    }, ownerId, null)])).ended, []);
 
     // A session that runs in the shared directory has no branch to come back on.
     const shared = await ask([await session('no branch', { status: RunStatus.AWAITING_INPUT, branch: null })]);
@@ -167,16 +211,17 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     const answer = await ask(leftover);
     assert.deepEqual(answer.removable, leftover);
     assert.deepEqual(answer.resumable, []);
+    assert.deepEqual(answer.ended, []);
   });
 
   await t.test('a runner reads only its own answer about the same row', async () => {
     const id = await session('here', { status: RunStatus.AWAITING_INPUT });
-    assert.deepEqual(await ask([id]), { removable: [], resumable: [{ id, branch: `orbit/here-${RUN}` }] });
-    assert.deepEqual(await ask([id], { id: otherRunnerId, ownerId }), { removable: [id], resumable: [] });
+    assert.deepEqual(await ask([id]), { removable: [], resumable: [{ id, branch: `orbit/here-${RUN}` }], ended: [] });
+    assert.deepEqual(await ask([id], { id: otherRunnerId, ownerId }), { removable: [id], resumable: [], ended: [] });
   });
 
   await t.test('nothing asked about, nothing answered', async () => {
-    assert.deepEqual(await ask([]), { removable: [], resumable: [] });
+    assert.deepEqual(await ask([]), { removable: [], resumable: [], ended: [] });
   });
 
   await t.test('(5) detached LANDING_VERIFIER and POLICY_GATE sessions become removable once done', async () => {
@@ -248,6 +293,16 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
     });
     await mkCandidate('AWAITING_OWNER', gateStillInFlight);
 
+    // As recordVerdict leaves it once its runner released it, and one released before its candidate was judged.
+    const gateEnded = await session('gate ended', {
+      status: RunStatus.CANCELLED, endReason: 'ended', branch: null, openedBy: 'POLICY_GATE',
+    });
+    await mkCandidate('AWAITING_OWNER', gateEnded);
+    const gateReleasedUnjudged = await session('gate released, unjudged', {
+      status: RunStatus.FAILED, branch: null, openedBy: 'POLICY_GATE',
+    });
+    await mkCandidate('VERIFYING', gateReleasedUnjudged);
+
     const answer = await ask([
       verifierRunning,
       verifierQueued,
@@ -258,11 +313,14 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
       gateLanded,
       gateReplaced,
       gateStillInFlight,
+      gateEnded,
+      gateReleasedUnjudged,
     ]);
     assert.deepEqual(
       [...answer.removable].sort(),
-      [verifierIdle, verifierFailed, gateAwaitingOwner, gateLanded, gateReplaced].sort(),
+      [verifierIdle, verifierFailed, gateAwaitingOwner, gateLanded, gateReplaced, gateEnded].sort(),
     );
     assert.deepEqual(answer.resumable, []);
+    assert.deepEqual(answer.ended, []);
   });
 });

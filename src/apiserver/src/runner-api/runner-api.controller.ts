@@ -184,6 +184,7 @@ import {
   type RunReleaseRequest,
   SESSION_RELEASE_V1,
   SessionDiffResultRequest,
+  LEGACY_END_REASONS,
   SessionEndReason,
   SessionMergeResultRequest,
   SourcePinRequest,
@@ -1261,6 +1262,25 @@ function restsResumableOn(
   if (turn === 'QUEUED' || turn === 'IN_FLIGHT') return false;
   const { resumeBlockedReason: blocked } = deriveSessionCapabilities({ ...session, assignedRunner: null });
   return blocked === null || blocked === 'NOT_TERMINAL' || blocked === 'RUNNER_OFFLINE';
+}
+/** The end reasons of a session put aside rather than ended: moved to another workspace, or parked by an older server. */
+const PUT_ASIDE_END_REASONS: readonly string[] = [SessionEndReason.MOVED, ...LEGACY_END_REASONS];
+/**
+ * Whether a session is over on this runner: released, by an explicit end or by the end of its run, with no retry armed to
+ * go on by itself. Nobody is waiting on its checkout, though a message can still resume it. AWAITING_INPUT and
+ * INTERRUPTED are held, not released, and are never this. A gate session answers to its candidate instead.
+ */
+function endedOn(
+  runnerId: string,
+  session: {
+    assignedRunnerId: string | null; finishedAt: Date | null; retryAt: Date | null; endReason: string | null; openedBy: string;
+  },
+): boolean {
+  return session.assignedRunnerId === runnerId
+    && isReleased(session)
+    && session.retryAt === null
+    && !PUT_ASIDE_END_REASONS.includes(session.endReason ?? '')
+    && session.openedBy !== 'POLICY_GATE';
 }
 const RUNNER_CAPABILITIES_HEADER = 'x-orbit-runner-capabilities';
 // Distinct from the named-capability header above: this one advertises which built-in
@@ -8374,6 +8394,10 @@ export class RunnerApiController {
           kind: true,
           clientTurnId: true,
           content: true,
+          quotedMessage: true,
+          externalSenderSource: true,
+          externalSenderId: true,
+          externalSenderName: true,
           sendIntent: true,
           targetTurnId: true,
           leaseGeneration: true,
@@ -12349,7 +12373,13 @@ export class RunnerApiController {
    *  next message brings them back through a new checkout of the branch named beside them. All it
    *  says is that; a runner short of disk decides from the checkout itself whether one of them can go
    *  (docs/runner-troubleshooting.md). A runner that predates it reads `removable` alone, which
-   *  this does not change. */
+   *  this does not change.
+   *
+   *  `ended` is a third, also about sessions that are kept: the ones that are over (endedOn), whose checkouts go
+   *  before those of sessions somebody is waiting on, and by the same rule. They are not `removable`, because
+   *  nobody marked them Completed: that answer frees a checkout with whatever git ignores in it, and the uploads,
+   *  SubAgent records and transcripts a later message would need. One that a message would resume is in `resumable`
+   *  as well, which is all a runner that predates `ended` reads. */
   @UseGuards(RunnerAuthGuard)
   @Post('sessions/worktrees-removable')
   async worktreesRemovable(
@@ -12385,6 +12415,8 @@ export class RunnerApiController {
             assignedRunnerId: true,
             branch: true,
             openedBy: true,
+            endReason: true,
+            retryAt: true,
           },
         })
       : [];
@@ -12426,6 +12458,7 @@ export class RunnerApiController {
       resumable: keptRows.flatMap((r) =>
         r.branch != null && restsResumableOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [],
       ),
+      ended: keptRows.flatMap((r) => (endedOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [])),
     };
   }
 
