@@ -504,28 +504,38 @@ func TestLabVerbs(t *testing.T) {
 // TestLabAwake moves a restored guest's clock on by a day and a half, as a clean state that old does, and expects the
 // screen neither to sleep nor to lock.
 func TestLabAwake(t *testing.T) {
-	l, ctx := newLab(t), context.Background()
+	l := newLab(t)
 	m := l.create()
 	settings := "pmset -g custom | awk '$1 ~ /^(displaysleep|sleep|disksleep)$/ {print $1, $2}' | sort | xargs; " +
-		"defaults -currentHost read com.apple.screensaver idleTime; sysadminctl -screenLock status 2>&1 | sed 's/.*] //'"
-	const want = "disksleep 0 displaysleep 0 sleep 0\n0\nscreenLock is off"
+		"defaults -currentHost read com.apple.screensaver idleTime; sysadminctl -screenLock status 2>&1 | sed 's/.*] //'; stat -f %Su /dev/console"
+	const want = "disksleep 0 displaysleep 0 sleep 0\n0\nscreenLock is off\norbit"
 	if got := sh(t, m, settings); got != want {
 		t.Errorf("after the restore: %q", got)
 	}
-	l.mustShell(labVM, "sudo -n "+AgentPath+" __set-clock "+time.Now().Add(36*time.Hour).UTC().Format(time.RFC3339), nil)
-	for i := 0; i < 10; i++ {
-		png, err := m.Screenshot(ctx)
-		if err != nil {
-			t.Fatalf("screenshot %d after the jump: %v", i, err)
-		}
-		if i == 9 {
-			_ = os.WriteFile(filepath.Join(l.dir, "awake.png"), png, 0o600)
-		}
-		time.Sleep(2 * time.Second)
-	}
-	if got := sh(t, m, settings+"; stat -f %Su /dev/console"); got != want+"\norbit" {
+	l.jump()
+	time.Sleep(10 * time.Second)
+	if got := sh(t, m, settings); got != want {
 		t.Errorf("after the jump: %q", got)
 	}
+}
+
+// Screenshots right after the clock moved on 36 hours, as it does in a clean state that waited that long.
+func TestLabScreenshotAfterJump(t *testing.T) {
+	l := newLab(t)
+	m := l.create()
+	l.jump()
+	start := time.Now()
+	for i := 0; i < 10; i++ {
+		at := time.Since(start).Round(100 * time.Millisecond)
+		if _, err := m.Screenshot(context.Background()); err != nil {
+			t.Errorf("screenshot %d, %s after the jump: %v", i, at, err)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func (l *lab) jump() {
+	l.mustShell(labVM, "sudo -n "+AgentPath+" __set-clock "+time.Now().Add(36*time.Hour).UTC().Format(time.RFC3339), nil)
 }
 
 // TestLabReset replaces a used guest: the files, commands and calls of the old one are gone, and the heartbeat holds under
