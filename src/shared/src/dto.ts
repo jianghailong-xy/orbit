@@ -6171,6 +6171,37 @@ export interface AdminPublicPreviewView {
 }
 
 /**
+ * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
+ * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
+ * per-account cap. Null on either is no limit beyond the namespace's ResourceQuota.
+ */
+export interface ServiceAdminSettings {
+  largestCpu: number | null;
+  maxServicesPerAccount: number | null;
+  memoryGiBPerCore: number;
+  diskGiBPerCore: number;
+  publicPreviews: boolean;
+}
+
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, or both. */
+export interface ServiceAdminChange {
+  largestCpu?: number | null;
+  maxServicesPerAccount?: number | null;
+}
+
+/** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */
+export interface AdminPublicServiceRouteView {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  host: string;
+  port: number;
+  publicUntil: string | null;
+  userId: string;
+  ownerEmail: string;
+}
+
+/**
  * Why an owner is not offered the OpenCode free-model trial on a runner (GET /api/free-model-trial). The
  * first three say they have a real model, so they keep today's behaviour:
  *   - ENGINE_SIGNED_IN: a login engine (Claude Code, Codex, Kimi Code, Antigravity, Cursor CLI) is signed in on

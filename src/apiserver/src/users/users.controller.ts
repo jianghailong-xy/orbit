@@ -35,6 +35,7 @@ import { translationAvailable, translationUnavailableUntil } from '../sessions/t
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import { MANAGED_RUNNER_PREVIEW_GATE, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
+import { MANAGED_RUNNER_SERVICES_GATE, type ManagedRunnerServicesGate } from '../managed-runners/managed-runner-services-gate';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -89,6 +90,7 @@ export class UsersController {
     // The preview switch acts here: Settings › Sandboxes lists previews only while it is on
     // (docs/cloud-services-design.md §6). Optional for the same harnesses; the global preview gate module provides it.
     @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly previews?: ManagedRunnerPreviewGate,
+    @Optional() @Inject(MANAGED_RUNNER_SERVICES_GATE) private readonly servicesGate?: ManagedRunnerServicesGate,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -121,7 +123,7 @@ export class UsersController {
     }
     // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
     // Whether it serves preview routes: the previews list is drawn only while it does.
-    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, changedBy, changedByGuide };
+    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, servicesAvailable: this.servicesGate?.enabled === true, changedBy, changedByGuide };
   }
 
   /**

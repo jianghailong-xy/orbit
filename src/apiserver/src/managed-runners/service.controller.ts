@@ -220,6 +220,11 @@ export class OwnerServiceController {
     return this.control.list(this.serviceCaller(user));
   }
 
+  @Get('usage')
+  usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string) {
+    return this.control.usage(this.serviceCaller(user), new Date(), tz || 'UTC');
+  }
+
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.get(this.serviceCaller(user), id);
