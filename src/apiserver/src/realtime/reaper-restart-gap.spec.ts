@@ -21,6 +21,8 @@ function sweepWith(opts: {
   /** The session's current turn of work; none by default. */
   current?: { status: string; deliveredAt: Date | null };
   engine?: AgentProvider;
+  /** The session's newest hooks trust card; none by default. */
+  trustCard?: { status: string; decidedAt: Date | null };
 }): Promise<string[]> {
   const prisma = {
     session: {
@@ -50,6 +52,7 @@ function sweepWith(opts: {
       },
     },
     conversationTurn: { findUnique: async () => opts.turn ?? null, findFirst: async () => opts.current ?? null },
+    approval: { findFirst: async () => opts.trustCard ?? null },
     runner: { findUnique: async () => ({ displayName: 'Orbit Cloud', name: 'orbit-cloud', hostname: null }) },
   } as never;
   const service = new ReaperService(prisma, {} as never);
@@ -109,6 +112,19 @@ test('a delivered turn whose engine reported no id is failed past its grace, cou
     }),
     ['antigravity runtime not initialized'],
   );
+});
+
+test('a turn held on the hooks trust card has no clock while the card waits, and a fresh 2 minutes from its answer', async () => {
+  const held = (trustCard: { status: string; decidedAt: Date | null }) => sweepWith({
+    lastTurnAt: ago(60 * 60_000), current: { status: 'IN_FLIGHT', deliveredAt: ago(60 * 60_000) },
+    engine: AgentProvider.ANTIGRAVITY, trustCard,
+  });
+  const failed = ['antigravity runtime not initialized'];
+  assert.deepEqual(await held({ status: 'PENDING', decidedAt: null }), []);
+  assert.deepEqual(await held({ status: 'ALLOWED', decidedAt: ago(60_000) }), []);
+  assert.deepEqual(await held({ status: 'ALLOWED', decidedAt: ago(3 * 60_000) }), failed);
+  // Collected because its reader is gone (sessions/abandoned-approvals.ts): nobody is waiting on it.
+  assert.deepEqual(await held({ status: 'ABANDONED', decidedAt: null }), failed);
 });
 
 test('OpenCode keeps 6 minutes from its delivery: the runner\'s own 5-minute deadline speaks first', async () => {
