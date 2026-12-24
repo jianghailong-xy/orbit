@@ -12,7 +12,14 @@ import { crossingBatches } from '../lib/crossingBatches';
 import { LocaleProvider, UI_LANGUAGE_STORAGE_KEY } from '../lib/locale';
 import { resetSnoozesForTest, type OwnerRequest } from '../lib/ownerRequests';
 import { projectDoneTally } from '../lib/projectDone';
-import { startAskedLine, startDoneWhenHead, startPlanHead, startWithin } from '../lib/projectStart';
+import {
+  runSettingsLine,
+  startAskedLine,
+  startComesToYou,
+  startDoneWhenHead,
+  startHowItRunsNote,
+  startPlanHead,
+} from '../lib/projectStart';
 import { api } from '../api';
 import { ConfirmCriterionDialog } from './ConfirmCriterionDialog';
 import { AcceptanceConfirmationReceipt } from './AcceptanceConfirmationCard';
@@ -139,7 +146,15 @@ describe('a project’s life in Chinese', () => {
     expect(startDoneWhenHead(4)).toBe('Done when · 4 criteria');
     expect(startDoneWhenHead(4, zh)).toBe(zh('projects.startDoneWhenHead', { count: 4 }));
     for (const line of [
-      startDoneWhenHead(4, zh), startPlanHead(12, 7, zh), startAskedLine('5 分钟前', zh), startWithin(7_200, zh),
+      startDoneWhenHead(4, zh),
+      startPlanHead(12, 7, zh),
+      startAskedLine('5 分钟前', zh),
+      startHowItRunsNote(true, zh),
+      runSettingsLine(
+        { line: 'PROJECT_BRANCH', projectBranchName: `refs/heads/project/${PROJECT}`, maxConcurrentTasks: 3, mergeCheckCommand: 'make' },
+        zh,
+      ),
+      ...startComesToYou({ line: 'MAIN', ownerConfirmed: [{ label: '1', title: '归档发票' }] }, zh).map((item) => item.text),
       projectDoneTally(project.derivedDone.counts, undefined, zh),
     ]) {
       expect(line).toMatch(/\p{Script=Han}/u);
