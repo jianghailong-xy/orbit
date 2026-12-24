@@ -356,6 +356,8 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
     working or even before. An OpenAI workload identity there is the machine's: Codex runs on it before anything else, and
     does not start when it is hidden.
   - What a team's sessions are to have of all this is set in the workspace's environment, which is the team's.
+  - **Whether a member is signed in** is asked of their own folder (`loginEnv` in the runner). With a key in the runner's
+    environment, Claude Code, Codex and Kimi Code answer yes for a folder nobody signed in.
   - A team's own runner from before `no-machine-login/v1` may still use a login made in the machine's terminal in some of these
     ways until it has updated. One a member made from Orbit it does not use, unless it is Grok's and the runner itself was
     started with a `GROK_HOME`.

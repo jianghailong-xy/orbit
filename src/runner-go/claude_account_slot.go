@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -28,6 +27,7 @@ var claudeAccountKind = accountSlotKind{
 	varName:        "CLAUDE_CONFIG_DIR",
 	dirName:        "claude-accounts",
 	resolveDefault: effectiveClaudeConfigDir,
+	standIns:       claudeLoginStandIns,
 	loginStatus:    claudeSlotLoginStatus,
 	liveDirs:       claudeSessionAccountDirs,
 }
@@ -51,11 +51,23 @@ func effectiveClaudeConfigDir(env []string, cwd string) (string, error) {
 	return absoluteFrom(cwd, filepath.Join(home, ".claude"))
 }
 
+// claudeLoginStandIns is accountSlotKind.standIns for Claude Code: a key or token, a cloud's models switched on, and an
+// Anthropic profile or federation, which it finds in a folder of its own.
+func claudeLoginStandIns(dir string) map[string]string {
+	return map[string]string{
+		"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "", "CLAUDE_CODE_OAUTH_TOKEN": "",
+		"CLAUDE_CODE_USE_BEDROCK": "", "CLAUDE_CODE_USE_VERTEX": "", "CLAUDE_CODE_USE_FOUNDRY": "", "CLAUDE_CODE_USE_MANTLE": "",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS": "", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "",
+		"ANTHROPIC_CONFIG_DIR": dir, "ANTHROPIC_PROFILE": "", "ANTHROPIC_FEDERATION_RULE_ID": "",
+	}
+}
+
 // claudeSlotLoginStatus asks one Claude account's own login: `claude auth status`, run with that
 // account's CLAUDE_CONFIG_DIR — unless the login's stored credentials answer by themselves, which
 // they do wherever asking could start a refresh the CLI would not finish (claudeStoredSignedIn).
 func claudeSlotLoginStatus(ctx context.Context, binPath, dir string) authState {
-	return probeAuthIn(ctx, providerClaude, binPath, envWithValue(os.Environ(), "CLAUDE_CONFIG_DIR", dir))
+	kind, _ := accountSlotKindFor(providerClaude)
+	return probeAuthIn(ctx, providerClaude, binPath, kind.loginEnv(dir))
 }
 
 // claudeSessionAccountDir is the directory a session's Claude login lives in: the one its own

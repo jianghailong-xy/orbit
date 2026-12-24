@@ -74,6 +74,9 @@ type accountSlotKind struct {
 	// resolveDefault is the directory the runner's own environment resolves: Default's, and the
 	// only one the runner did not create.
 	resolveDefault func(env []string, cwd string) (string, error)
+	// standIns is what this CLI goes by when a directory holds no login, a key in its environment say, each with the value
+	// that hides it. With one of them it answers signed in for any directory (loginEnv). Nil for a CLI that has none.
+	standIns func(dir string) map[string]string
 	// loginStatus asks the CLI, in that directory's environment, whether it is signed in.
 	loginStatus func(ctx context.Context, binPath, dir string) authState
 	// usageStatus, when set, is loginStatus for a CLI whose status question also reads that account's
@@ -166,6 +169,17 @@ func defaultAccountSlot(kind accountSlotKind) (accountSlot, error) {
 		return accountSlot{}, err
 	}
 	return accountSlot{ID: accountSlotDefaultID, Dir: dir}, nil
+}
+
+// loginEnv is this process's environment for a CLI that is asked about the login in one account's directory, or signs it out.
+// An added account's is asked about with nothing that stands in for it (standIns). Default's login may well be such a one, so
+// its directory keeps them.
+func (kind accountSlotKind) loginEnv(dir string) []string {
+	env := envWithValue(os.Environ(), kind.varName, dir)
+	if def, err := defaultAccountSlot(kind); kind.standIns == nil || err != nil || def.Dir == filepath.Clean(dir) {
+		return env
+	}
+	return replaceEnv(env, kind.standIns(dir))
 }
 
 // existingPrivateAccountDir refuses what ensurePrivateDir refuses — a symbolic link, or anything

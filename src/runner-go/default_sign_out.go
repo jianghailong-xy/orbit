@@ -162,7 +162,7 @@ func signOutAdded(ctx context.Context, engine, id string) error {
 	case providerClaude:
 		return signOutClaude(ctx, claudeCredentialStoreForOS(), claudeLoginFolder{label: id, dir: dir, envDir: dir})
 	case providerCodex:
-		return signOutCodex(ctx, id, envWithValue(os.Environ(), kind.varName, dir))
+		return signOutCodex(ctx, id, kind.loginEnv(dir))
 	case providerKimi:
 		return signOutKimi(ctx, id, dir)
 	case providerCursor:
