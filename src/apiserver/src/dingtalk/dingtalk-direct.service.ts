@@ -246,12 +246,11 @@ export class DingTalkDirectService {
 
   /** Where a new session starts: the workspace chosen in Settings, or the account's only one. */
   private async workspaceFor(app: DingTalkDirectApp): Promise<{ id: string } | { refusal: string }> {
-    const usable = { ownerId: app.ownerId, ...VISIBLE_WORKSPACE };
     const chosen = app.defaultWorkspaceId === null
       ? null
-      : await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ...usable }, select: { id: true } });
+      : await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
     if (chosen) return chosen;
-    const all = await this.prisma.workspace.findMany({ where: { ...usable, enabled: true }, take: 2, select: { id: true } });
+    const all = await this.prisma.workspace.findMany({ where: { ownerId: app.ownerId, enabled: true, ...VISIBLE_WORKSPACE }, take: 2, select: { id: true } });
     if (all.length === 1) return all[0];
     return { refusal: all.length === 0 ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
   }
