@@ -25115,6 +25115,28 @@ a.evidence-decision-receipt-title:hover {
 .project-land-task-title:hover {
   color: var(--brand);
 }
+.project-land-task-stop {
+  margin-top: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--error);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-land-task-stop:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.project-land-task-error {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--error);
+}
 /* A task's newest landing attempt: the task's status and the landing's apart, the reason, the facts. */
 .land-task-status {
   font-size: 12.5px;
