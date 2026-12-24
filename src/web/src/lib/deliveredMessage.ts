@@ -23,6 +23,7 @@
  */
 
 import {
+  type ExternalMessageFrom,
   isAuthErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
@@ -31,6 +32,7 @@ import {
   wikiChatNoteLabel,
   type SessionMessageCard,
 } from '@orbit/shared';
+import { parseExternalSender } from './externalSender';
 import { parseSessionMessage } from './sessionMessage';
 import { turnTranslationOf } from './translation';
 
@@ -94,12 +96,14 @@ function echoedAttachmentIds(payload: unknown): string[] {
  * server to re-send them as that session's (docs/session-request-reply-contract.md §2.1).
  * `repliedTo` is the message they answer, when they are a Feishu reply: the server re-sends those too,
  * since a send of ours would leave the quote behind.
+ * `externalSender` is who outside Orbit wrote them (`parseExternalSender`): the server re-sends those as
+ * that person's, where a send of ours would make them the owner's.
  */
 export function lastTypedUserMessage(
   events: readonly { type: string; payload?: unknown }[],
   openingPrompt?: string | null,
   numTurns?: number,
-): { text: string; attachmentIds: string[]; sessionMessage?: SessionMessageCard; repliedTo?: string } {
+): { text: string; attachmentIds: string[]; sessionMessage?: SessionMessageCard; repliedTo?: string; externalSender?: ExternalMessageFrom } {
   // Split each candidate before deciding whether it carries text. A promoted coordinator's
   // image-only turn has a non-empty echo made solely of delivery context; choosing first and
   // splitting second would stop there and hide the older message that can actually be retried.
@@ -107,12 +111,14 @@ export function lastTypedUserMessage(
     const typed = typedText(events[i]);
     if (typed) {
       const sessionMessage = parseSessionMessage(events[i].payload);
-      const { repliedTo } = events[i].payload as { repliedTo?: unknown };
+      const { repliedTo, externalSender: sender } = events[i].payload as { repliedTo?: unknown; externalSender?: unknown };
+      const externalSender = parseExternalSender(sender);
       return {
         text: typed,
         attachmentIds: echoedAttachmentIds(events[i].payload),
         ...(sessionMessage ? { sessionMessage } : {}),
         ...(typeof repliedTo === 'string' && repliedTo.trim() ? { repliedTo } : {}),
+        ...(externalSender ? { externalSender } : {}),
       };
     }
   }

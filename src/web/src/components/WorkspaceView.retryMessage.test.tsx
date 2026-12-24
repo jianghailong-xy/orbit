@@ -287,6 +287,33 @@ describe('the Retry button on a run that a provider outage killed', { timeout: 6
     expect(vi.mocked(resumeSession).mock.calls.length).toBe(0);
   });
 
+  // Sent from here an outsider's words would go out as the account owner's; the server's re-send keeps them theirs.
+  it.each([
+    ['a Feishu group member', { source: 'FEISHU', name: 'Li Wei' }],
+    ['an invited guest', { source: 'ORBIT_GUEST', name: 'Dana Guest' }],
+  ] as const)('has the server re-send the message of %s', async (_who, externalSender) => {
+    vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: 'Deploy it', externalSender });
+    vi.mocked(getSession).mockResolvedValue({ ...SESSION, startedAt: '2026-09-17T18:32:20Z' } as never);
+    vi.mocked(resendSessionRetryMessage).mockResolvedValue({ turnId: 'turn-retry-outsider' });
+    await mount([
+      { seq: 3_001, type: 'user', payload: { text: 'Deploy it', externalSender } },
+      { seq: 3_004, type: 'assistant', payload: { text: RATE_LIMITED } },
+    ]);
+
+    await act(async () => {
+      await vi.waitFor(() => expect(retryButton()).not.toBeNull(), { timeout: 20_000, interval: 20 });
+    });
+    await act(async () => {
+      retryButton()!.click();
+    });
+    await act(async () => {
+      await vi.waitFor(() => expect(vi.mocked(resendSessionRetryMessage).mock.calls.length).toBe(1),
+        { timeout: 20_000, interval: 20 });
+    });
+    expect(vi.mocked(resendSessionRetryMessage).mock.calls[0][0]).toBe(SESSION_PUBLIC);
+    expect(vi.mocked(resumeSession).mock.calls.length).toBe(0);
+  });
+
   // A limit that killed a turn nobody sent: there are no words of the reader's to re-send, and the
   // server says so. What the card offers then is Continue — and, because the sentence is the
   // platform's rather than theirs, the card quotes it under the button it will go out from.
