@@ -854,6 +854,10 @@ type IntegrationJobCommand struct {
 	PlanStepID             string                             `json:"planStepId,omitempty"`
 	ShellStep              *IntegrationShellStepSpec          `json:"shellStep,omitempty"`
 	RequireGithubPr        bool                               `json:"requireGithubPr,omitempty"`
+	// FastCarry is set on a LAND_CANDIDATE that may carry its candidate onto a target that moved, instead of answering
+	// TARGET_MOVED for it to be checked again (landing_fast_carry.go). Sent only to a runner that declared
+	// landingFastCarryCapabilityV1.
+	FastCarry *IntegrationFastCarryOffer `json:"fastCarry,omitempty"`
 	// BaselineSha is the candidate's base commit, sent with a LANDING_STEP_SHELL. When the step's command fails, the
 	// job runs it again in the baseline view: the candidate commit still checked out, its files swapped for this
 	// commit's tree (docs/landing-agent-first-design.md §3.1). An older control plane sends none, and nothing is re-run.
@@ -890,6 +894,53 @@ type IntegrationJobCommand struct {
 	// sandboxPoll shortens the wait between asks for a provisioning sandbox for a test; zero is the package's. Never
 	// on the wire.
 	sandboxPoll time.Duration
+	// attestFastCarry has the control plane record what FastCarry made, under this claim: the transport's in a runner,
+	// a fake in a test. Nil, nothing is carried. Never on the wire.
+	attestFastCarry func(ctx context.Context, req IntegrationFastCarryAttestRequest) error
+}
+
+// IntegrationFastCarryOffer is what a LAND_CANDIDATE needs to carry its candidate onto a target that moved
+// (docs/design/parallel-landing-queue.md §1.2).
+type IntegrationFastCarryOffer struct {
+	// BaseSha is the target commit the candidate was checked on. The repository's rules are read from it, and what the
+	// candidate and the target each changed is measured from it.
+	BaseSha string `json:"baseSha"`
+	// CandidateRef is the holding ref of the candidate a carry makes.
+	CandidateRef string `json:"candidateRef"`
+}
+
+// IntegrationFastCarryAttestRequest has the control plane record a carried candidate as what this job lands, before
+// anything is pushed to the target (POST /runner/integration-jobs/:id/fast-carry-attest).
+type IntegrationFastCarryAttestRequest struct {
+	ClaimGeneration string `json:"claimGeneration"`
+	LeaseOwner      string `json:"leaseOwner"`
+	// The target commit the candidate was checked on, and the one it was carried onto.
+	FromBaseSha string `json:"fromBaseSha"`
+	ToBaseSha   string `json:"toBaseSha"`
+	// The candidate that was checked, and what it became.
+	FromCandidateCommitSha string                    `json:"fromCandidateCommitSha"`
+	FromCandidateTreeSha   string                    `json:"fromCandidateTreeSha"`
+	CandidateCommitSha     string                    `json:"candidateCommitSha"`
+	CandidateTreeSha       string                    `json:"candidateTreeSha"`
+	CandidatePatchDigest   string                    `json:"candidatePatchDigest,omitempty"`
+	Proof                  IntegrationFastCarryProof `json:"proof"`
+}
+
+// IntegrationFastCarryProof is why the carried candidate needed no new checks, in terms anybody with the repository can
+// work out again from the request's commits: which rules were read, what each side changed under them, and that the
+// candidate's change is the same on both bases (one digest stands for both).
+type IntegrationFastCarryProof struct {
+	// ScopesBlobSha is .orbit/landing-scopes.json as it was at fromBaseSha.
+	ScopesBlobSha string `json:"scopesBlobSha"`
+	// A digest is the SHA-256 of `git diff-tree -r -z --no-renames` between the two commits.
+	CandidateScopes       []string `json:"candidateScopes"`
+	CandidateFilesChanged int      `json:"candidateFilesChanged"`
+	CandidateDeltaDigest  string   `json:"candidateDeltaDigest"`
+	UpstreamScopes        []string `json:"upstreamScopes"`
+	UpstreamFilesChanged  int      `json:"upstreamFilesChanged"`
+	UpstreamDeltaDigest   string   `json:"upstreamDeltaDigest"`
+	// UpstreamPaths is the first fastCarryMaxPaths of what the target changed.
+	UpstreamPaths []string `json:"upstreamPaths"`
 }
 
 // IntegrationCandidateSourceCommit is one source commit/ref a PREPARE_CANDIDATE job merges or rebases
@@ -1143,9 +1194,10 @@ type IntegrationJobResultRequest struct {
 	FilesChanged       *int                     `json:"filesChanged,omitempty"`
 	// With PREPARE_CANDIDATE READY: repo-relative changed file paths, git diff --stat, and bounded
 	// redacted git diff --unified=3 --no-color excerpt between baseSha and candidateCommitSha.
-	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
-	DiffStat           string                   `json:"diffStat,omitempty"`
-	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
+	ChangedPaths         []string `json:"changedPaths,omitempty"`
+	DiffStat             string   `json:"diffStat,omitempty"`
+	DiffExcerpt          string   `json:"diffExcerpt,omitempty"`
+	CandidatePatchDigest string   `json:"candidatePatchDigest,omitempty"`
 	// With PREPARE_CANDIDATE, whatever its state: the command's RetiredCandidateRefs that are gone from the
 	// remote after this job, deleted now or already absent. The control plane never names them again.
 	RetiredCandidateRefsDeleted []string `json:"retiredCandidateRefsDeleted,omitempty"`

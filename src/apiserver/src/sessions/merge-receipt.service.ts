@@ -899,6 +899,11 @@ export class MergeReceiptService {
       pullRequest?: MergeReceiptPullRequest;
       /** The target push carried the owner's own token (Push as me, §5.2). */
       pushedAs?: MergeReceiptPushedAs;
+      /**
+       * A fast-carried landing candidate (parallel-landing-queue.md §3.9): the tree its checks ran on, and that tree's
+       * base. `testedTreeSha` is the tree that landed, which those checks were attested to still hold for.
+       */
+      fastCarry?: { verifiedTreeSha: string; fromBaseSha: string };
     },
   ): Promise<string[]> {
     const sourceSha = normalizeSha(args.sourceSha, 'sourceSha');
@@ -937,6 +942,7 @@ export class MergeReceiptService {
           ...(args.pushedAs ? { pushedAs: args.pushedAs.pushedAs, bypassedRules: args.pushedAs.bypassedRules } : {}),
           ...(args.testedTreeSha ? { testedTreeSha: args.testedTreeSha } : {}),
           ...(args.landedTreeSha ? { landedTreeSha: args.landedTreeSha } : {}),
+          ...(args.fastCarry ? { fastCarry: args.fastCarry } : {}),
           ...(args.mainSyncSha ? { mainSyncSha: args.mainSyncSha } : {}),
           ...(args.confirmedAutomatically ? { confirmedAutomatically: true } : {}),
           ...(args.recoveredUnknownPush ? { recoveredUnknownPush: true } : {}),

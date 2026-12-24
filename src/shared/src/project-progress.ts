@@ -215,6 +215,14 @@ export interface ProjectListActiveCandidate<Instant = string> {
   stepProgress?: { completed: number; total: number } | null;
   quiet: boolean;
   quietSeconds: number | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base. */
+  fastCarried?: boolean;
 }
 
 /** One task's current `LAND_TASK` on the project's integration view (§2.7a). */
