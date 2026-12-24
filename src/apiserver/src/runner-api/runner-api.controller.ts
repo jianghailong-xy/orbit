@@ -50,6 +50,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
 import { toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
+import { registerDingTalkReply } from '../dingtalk/dingtalk-outbox-register';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
@@ -9966,6 +9967,8 @@ export class RunnerApiController {
       // (§1.3 item 6). A worker on any replica sends it (feishu/feishu-outbox.ts).
       if ('taskOwnerId' in finalized && finalized.taskOwnerId) {
         await registerFeishuReply(this.prisma, this.logger, { sessionId, ownerId: finalized.taskOwnerId, turnId: dto.turnId });
+        // The same for a session of a DingTalk chat (docs/design/dingtalk-bot.md §6; dingtalk/dingtalk-outbox.ts sends it).
+        await registerDingTalkReply(this.prisma, this.logger, { sessionId, ownerId: finalized.taskOwnerId, turnId: dto.turnId });
       }
       // A turn of this conversation has ended, which is where anything a project still owes it is
       // handed over — including what was recorded while it was busy, and what the door that recorded

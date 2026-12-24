@@ -54,6 +54,7 @@ import { ManagedRunnerBrowserModule } from './managed-runners/browser-state';
 import { BrowserViewerModule } from './managed-runners/browser-viewer';
 import { ManagedRunnerModule } from './managed-runners/managed-runner.module';
 import { SandboxExecModule } from './managed-runners/sandbox-exec';
+import { DingTalkModule } from './dingtalk/dingtalk.module';
 import { FeishuModule } from './feishu/feishu.module';
 import { FeishuActionsModule } from './feishu/feishu-actions.module';
 import { GithubModule } from './github/github.module';
@@ -130,6 +131,8 @@ import { PreviewModule } from './preview/preview.module';
     // The sandbox exec, a WebSocket that listens only while sandboxes are on (managed-runners/sandbox-exec.ts).
     SandboxExecModule,
     ManagedRunnerBrowserModule,
+    // Each account's own DingTalk app, and the administrators' switch for them (docs/design/dingtalk-bot.md).
+    DingTalkModule,
     // Each account's own Feishu (Lark) app, and the administrators' switch for them (docs/feishu-bot-design.md).
     FeishuModule,
     FeishuActionsModule,

@@ -318,6 +318,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /admin/users/:id/identities/google': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   // The subject has no Feishu app connected: the administrator is answered that there was none to remove.
   'DELETE /admin/users/:id/feishu': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
+  // Nor a DingTalk app: the same answer.
+  'DELETE /admin/users/:id/dingtalk': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   // Outgoing email is not configured in the fixture: the administrator is answered 409 EMAIL_NOT_CONFIGURED, nothing written.
   'POST /admin/users/:id/welcome-email': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   // A Feishu group the account connected (§8.1): changed, and the spare one removed.
@@ -1419,6 +1421,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   // The default workspace of the owner's Feishu direct messages (docs/feishu-bot-design.md §7.3): the workspace is read
   // before the app, so A's is answered as one that names nothing (404) and nothing is written.
   'PATCH /integrations/feishu body defaultWorkspaceId': { request: (of) => ({ params: {}, body: { defaultWorkspaceId: of.workspaceId } }) },
+  // The same for the owner's DingTalk direct messages (docs/design/dingtalk-bot.md §5).
+  'PATCH /integrations/dingtalk body defaultWorkspaceId': { request: (of) => ({ params: {}, body: { defaultWorkspaceId: of.workspaceId } }) },
   // The workspace sessions other people start open in (§14.1, owner channel): read before the app, so A's is answered as
   // one that names nothing (404) and nothing is written. Saved as Only you, so the census opens the bot to nobody.
   'PUT /integrations/feishu/access body workspaceId': {

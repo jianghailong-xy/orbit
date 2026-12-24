@@ -82,6 +82,7 @@ must be read per authenticated door:
 | Personal access token (`orbit_pat_…`) | `NON_JUDGMENT`, as the owner REST row, but the request carries `credentialKind=PAT` | **refused whole with `OWNER_INTERACTIVE_CREDENTIAL_REQUIRED`**; a new project's first criteria, sent with `POST /projects`, are written | **refused with `OWNER_INTERACTIVE_CREDENTIAL_REQUIRED`** — the confirmation door and `start` alike | allowed with `tasks:write` | **refused whole with `OWNER_INTERACTIVE_CREDENTIAL_REQUIRED`** — `status` on `PATCH /projects/:id`, `DONE`, `CANCELLED` and `OPEN` alike, and `POST /projects/:id/done` |
 | Administrator viewing Orbit as the owner (`POST /admin/users/:id/impersonate`, `auth/impersonation.ts`) | `NON_JUDGMENT`, as the owner REST row, but the request carries `credentialKind=IMPERSONATION` | **refused with `IMPERSONATION_READ_ONLY`**: the token reads and writes nothing | **refused with `IMPERSONATION_READ_ONLY`** | **refused with `IMPERSONATION_READ_ONLY`** | **refused with `IMPERSONATION_READ_ONLY`** |
 | Feishu bot: the owner's click or message in the account's own Feishu app (`credentialKind=FEISHU`, `docs/feishu-bot-design.md` §7.2) | `NON_JUDGMENT`: not a request at all, it never passes `JwtAuthGuard`; `FeishuRouter` calls only the §7.2 allowlist (`feishu/feishu-actions.ts`), as the app's account | **refused**: no route; not on the allowlist | **refused**: no route; not on the allowlist | **refused**: no route; not on the allowlist | **refused**: no route; not on the allowlist |
+| DingTalk bot: the owner's direct message in the account's own DingTalk app (`credentialKind=DINGTALK`, `docs/design/dingtalk-bot.md` §3.3) | `NON_JUDGMENT`: not a request at all, it never passes `JwtAuthGuard`; `DingTalkRouter` calls only the methods on the list in `dingtalk/dingtalk-actions.ts`, as the app's account | **refused**: no route; not on the list | **refused**: no route; not on the list | **refused**: no route; not on the list | **refused**: no route; not on the list |
 
 The Feishu bot row is `docs/feishu-bot-design.md` §7.2 (decision 1). Both HUMAN_ONLY columns and every
 other column are refused, and so is every owner-channel action, with one exception: the owner's
@@ -96,6 +97,13 @@ deleting a runner, the MCP orchestration grant and the rest filed as `orbit_<nam
 have no action on their cards: only Open in Orbit. A click is stronger than a bearer token — Feishu makes
 it, with the clicker's open_id, over the long connection Orbit opened, and neither `JWT_SECRET`, a PAT
 nor the App Secret can forge one — but it does not prove a person is present (§7.2).
+
+The DingTalk bot row is `docs/design/dingtalk-bot.md` §3.3 and §4. The list has three methods, all of them ordinary conversation:
+start a session, send a turn, and revive an ended session with a turn. Every other column and every owner-channel action is
+refused, with no exception yet: nothing decides an approval from DingTalk, and words typed there are never read as one. Only a
+message whose `senderStaffId` is the app's `owner_staff_id` reaches any of the three; each records an `activity` row with
+`credential_kind = DINGTALK`, the sender's staff id and the message's id. That id comes from DingTalk, over the connection
+Orbit opened, and does not prove a person is present.
 
 The personal access token row is `docs/personal-access-token-design.md` §5, and it is wider than
 its three refusal cells: a token is refused on every owner-channel action, not only on these

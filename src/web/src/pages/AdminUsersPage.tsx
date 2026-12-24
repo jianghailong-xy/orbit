@@ -95,6 +95,10 @@ export const EMAIL_NOT_CONFIGURED = 'Email is not configured on this deployment'
 export const REMOVE_FEISHU_APP = 'Remove Feishu app';
 export const FEISHU_APP_REMOVED = 'Feishu app removed.';
 export const NO_FEISHU_APP = 'This account has no Feishu app.';
+/** The same for its DingTalk app. */
+export const REMOVE_DINGTALK_APP = 'Remove DingTalk app';
+export const DINGTALK_APP_REMOVED = 'DingTalk app removed.';
+export const NO_DINGTALK_APP = 'This account has no DingTalk app.';
 export const START_VIEWING = 'Start viewing';
 /** An account's Drive quota set by an administrator (docs/mocks/drive-account-quota): the menu's entry, and what saving says. */
 export const DRIVE_QUOTA = 'Drive quota…';
@@ -487,6 +491,21 @@ export function AdminUsersPage() {
       },
     });
 
+  /** Remove the account's DingTalk app, once confirmed (DELETE /admin/users/:id/dingtalk), as its Feishu app is. */
+  const askRemoveDingTalk = (u: AdminUser) =>
+    void confirm({
+      title: `Remove the DingTalk app of ${u.email}?`,
+      description:
+        "Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again.",
+      confirmText: REMOVE_DINGTALK_APP,
+      danger: true,
+      onConfirm: async () => {
+        const { removed } = await api<{ removed: boolean }>(`/admin/users/${u.id}/dingtalk`, { method: 'DELETE' });
+        if (removed) message.success(DINGTALK_APP_REMOVED, u.email);
+        else message.info(NO_DINGTALK_APP, u.email);
+      },
+    });
+
   /** Send a FAILED or SKIPPED welcome email again (docs/welcome-email-design.md §3.5): the row goes back to waiting. */
   const welcomeMut = useMutation({
     mutationFn: (u: AdminUser) => api(`/admin/users/${u.id}/welcome-email`, { method: 'POST' }),
@@ -537,6 +556,7 @@ export function AdminUsersPage() {
       ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: CLOUD_RUNNER_SIZE, onSelect: () => setRunnerSizeOf(u) }] : []),
       { key: 'wiki', label: UPDATE_WIKI_DOCS, onSelect: () => setWikiOf(u) },
       { key: 'feishu', label: REMOVE_FEISHU_APP, onSelect: () => askRemoveFeishu(u) },
+      { key: 'dingtalk', label: REMOVE_DINGTALK_APP, onSelect: () => askRemoveDingTalk(u) },
       ...(u.signInMethods?.google ? [{ key: 'unlink', label: UNLINK_GOOGLE, onSelect: () => askUnlink(u) }] : []),
       ...(u.welcomeEmail?.status === 'FAILED' || u.welcomeEmail?.status === 'SKIPPED'
         ? [
