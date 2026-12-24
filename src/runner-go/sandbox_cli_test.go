@@ -1330,3 +1330,82 @@ func TestSandboxCopyArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestSandboxExposeAndUnexposeCLI(t *testing.T) {
+	// Plan mode refuses expose and unexpose before anything is sent.
+	var reached bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		switch r.URL.Path {
+		case "/api/runner/sandboxes/sbx-1/expose":
+			_, _ = w.Write([]byte(`{"preview":{"id":"p1","sandboxId":"sbx-1","url":"https://p1.preview.invalid","port":3000,"visibility":"owner","state":"LIVE","publicUntil":null,"pendingPublicApproval":true}}`))
+		case "/api/runner/sandboxes/sbx-1/unexpose":
+			_, _ = w.Write([]byte(`{"sandboxId":"sbx-1","port":3000,"unexposed":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+	f := newGateFixture(t, "plan")
+	t.Setenv("ORBIT_SESSION_ID", "sess-1")
+	t.Setenv(envRunnerChild, "1")
+	t.Setenv(envSandbox, "on")
+	t.Setenv(envPreview, "on")
+	t.Setenv(envBgSocket, f.socket)
+	t.Setenv(envBgToken, "tok")
+
+	for _, args := range [][]string{{"sandbox", "expose", "sbx-1", "3000"}, {"sandbox", "unexpose", "sbx-1", "3000"}} {
+		err := runOrbitCLI(args, strings.NewReader(""), io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), planGateRefusalLead) {
+			t.Errorf("%v in Plan: got %v", args, err)
+		}
+	}
+	if reached {
+		t.Fatal("Plan mode sent a request to the server")
+	}
+
+	// Switch out of Plan mode and test flag parsing, pendingPublicApproval receipt, and unexpose.
+	f.setMode("default")
+	var out bytes.Buffer
+	if err := runOrbitCLI([]string{"sandbox", "expose", "sbx-1", "3000", "--name", "web", "--public", "--minutes", "60"}, strings.NewReader(""), &out, io.Discard); err != nil {
+		t.Fatalf("expose failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "pendingPublicApproval") || !strings.Contains(out.String(), "confirm a card") {
+		t.Errorf("expose human output = %q", out.String())
+	}
+
+	out.Reset()
+	if err := runOrbitCLI([]string{"sandbox", "expose", "--public", "sbx-1", "3000", "--json"}, strings.NewReader(""), &out, io.Discard); err != nil {
+		t.Fatalf("expose --json failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"pendingPublicApproval":true`) {
+		t.Errorf("expose --json output = %q", out.String())
+	}
+
+	out.Reset()
+	if err := runOrbitCLI([]string{"sandbox", "unexpose", "sbx-1", "3000", "--json"}, strings.NewReader(""), &out, io.Discard); err != nil {
+		t.Fatalf("unexpose --json failed: %v", err)
+	}
+	if !strings.Contains(out.String(), `"unexposed":true`) {
+		t.Errorf("unexpose --json output = %q", out.String())
+	}
+
+	// Invalid port or missing port fails locally.
+	for _, bad := range [][]string{
+		{"sandbox", "expose", "sbx-1"},
+		{"sandbox", "expose", "sbx-1", "80"},
+		{"sandbox", "unexpose", "sbx-1", "70000"},
+	} {
+		if err := runOrbitCLI(bad, strings.NewReader(""), io.Discard, io.Discard); err == nil {
+			t.Errorf("%v: expected error", bad)
+		}
+	}
+
+	// When ORBIT_PREVIEW is off in a session, CLI refuses before sending.
+	t.Setenv(envPreview, "off")
+	reached = false
+	if err := runOrbitCLI([]string{"sandbox", "expose", "sbx-1", "3000"}, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), previewsOffMessage) || reached {
+		t.Errorf("off preview CLI: err=%v reached=%v", err, reached)
+	}
+}

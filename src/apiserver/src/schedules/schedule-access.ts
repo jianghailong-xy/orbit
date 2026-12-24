@@ -187,6 +187,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   // Orbit Cloud sandboxes (runner-go sandbox_tools.go): a check creates and runs nothing in one.
   'mcp__orbit__sandbox_create', 'mcp__orbit__sandbox_wake', 'mcp__orbit__sandbox_list',
   'mcp__orbit__sandbox_mount', 'mcp__orbit__sandbox_unmount',
+  'mcp__orbit__sandbox_expose', 'mcp__orbit__sandbox_unexpose',
   'mcp__orbit__sandbox_extend', 'mcp__orbit__sandbox_stop', 'mcp__orbit__sandbox_delete',
 ];
 

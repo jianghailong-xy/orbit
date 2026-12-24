@@ -40,8 +40,11 @@ export const countOf = (n: number, noun: string): string => `${n} ${noun}${n ===
  * is the root's own content, which every link includes. Conversations and a wiki's Footnotes are the
  * chips to notice: they can carry command output and file contents.
  */
-export function includeChips(link: Pick<ShareLink, 'kind' | 'include'>): { label: string; warn?: true }[] {
+export function includeChips(link: Pick<ShareLink, 'kind' | 'include'> & { root?: { port?: number } }): { label: string; warn?: true }[] {
   const on = (layer: keyof ShareLink['include'], fallback: boolean) => link.include[layer] ?? fallback;
+  if (link.kind === 'PREVIEW') {
+    return [{ label: link.root?.port ? `Port ${link.root.port}` : 'Live preview' }];
+  }
   if (link.kind === 'SESSION') {
     return [{ label: 'Messages' }, ...(on('toolOutput', true) ? [{ label: 'Tool output' }] : [])];
   }

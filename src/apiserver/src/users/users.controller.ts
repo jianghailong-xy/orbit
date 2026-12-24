@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Headers,
+  Inject,
   Logger,
   NotFoundException,
   Optional,
@@ -33,6 +34,7 @@ import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withC
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import { MANAGED_RUNNER_PREVIEW_GATE, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -84,6 +86,9 @@ export class UsersController {
     // The account's sandbox switch acts here: turning it off stops what runs (docs/sandbox-design.md §3). Optional
     // for the same harnesses; the global ManagedRunnerModule provides it.
     @Optional() private readonly sandboxes?: SandboxControl,
+    // The preview switch acts here: Settings › Sandboxes lists previews only while it is on
+    // (docs/cloud-services-design.md §6). Optional for the same harnesses; the global preview gate module provides it.
+    @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly previews?: ManagedRunnerPreviewGate,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -115,7 +120,8 @@ export class UsersController {
       else if (mark.helpAskId) changedByGuide[key] = { askId: mark.helpAskId, at: mark.at, from: mark.from };
     }
     // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
-    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, changedBy, changedByGuide };
+    // Whether it serves preview routes: the previews list is drawn only while it does.
+    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, changedBy, changedByGuide };
   }
 
   /**

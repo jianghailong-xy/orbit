@@ -121,6 +121,17 @@ export function runnerMaxBelowRunning(active: number, max: number): string {
 }
 /** Beside Max Concurrent's reading: opens its dialog. */
 export const RUNNER_EDIT = 'Edit';
+export const RUNNER_LANDING_JOBS = 'Landing Jobs';
+export function runnerQueuedCount(queued: number): string {
+  return `${queued} queued`;
+}
+export const RUNNER_HOLD_MEMORY_LOW = 'Waiting for memory — low free RAM on this runner.';
+export const RUNNER_HOLD_DISK_LOW = 'Waiting for disk space — below Keep Free.';
+export const RUNNER_HOLD_UPDATING = 'Waiting — runner is draining for an update.';
+export const RUNNER_HOLD_STOPPING = 'Waiting — runner is stopping.';
+export const RUNNER_HOLD_CHECKOUT_BUSY = 'Waiting — a checkout operation is in progress.';
+export const RUNNER_HOLD_LIMIT_HELD = 'Waiting — run or batch concurrency limit reached.';
+export const RUNNER_HOLD_AT_CAPACITY = 'Waiting for a free slot.';
 export const RUNNER_DISK = 'Disk';
 export const RUNNER_KEEP_FREE = 'Keep Free';
 export const RUNNER_KEEP_FREE_OFF = 'Off';

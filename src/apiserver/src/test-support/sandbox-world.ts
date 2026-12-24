@@ -9,7 +9,7 @@ import { MacHosts } from '../managed-runners/mac-sandbox-hosts';
 import type { MacosSection } from '../managed-runners/macos-sandbox-profile';
 import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
 import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
-import { reviewSandboxPodAdmission } from '../managed-runners/managed-runner-admission.controller';
+import { reviewPolicyAdmission, reviewSandboxPodAdmission } from '../managed-runners/managed-runner-admission.controller';
 import { buildWindowsCanaryPod, sandboxPodOfName, sandboxRunPodName, sandboxUnpackPodName, WINDOWS_INIT } from '../managed-runners/managed-sandbox-pods';
 import { SandboxLifecycle } from '../managed-runners/sandbox-lifecycle';
 import { SandboxReadiness } from '../managed-runners/sandbox-readiness';
@@ -84,6 +84,10 @@ export interface FakeSupervisorStatus {
   mounts?: Array<{ id: string; state: string; memory?: { budgetBytes: number; heldBytes: number } }>;
   /** Set: `ctl unmount` exits with it and unmounts nothing. */
   unmountExitCode?: number;
+  /** When its preview forwarder last passed a connection, by who came: signed in as the owner, or the public. */
+  lastIngressAt?: { owner?: string; public?: string };
+  /** Set: `ctl expose` exits with it, says this on stderr, and opens nothing. */
+  exposeRefusal?: { exitCode: number; stderr: string };
 }
 
 export interface SandboxWorldOptions {
@@ -93,6 +97,8 @@ export interface SandboxWorldOptions {
   kvm?: boolean;
   /** The KVM Node's allocatable slots, with `kvm`. Default 8. */
   kvmSlots?: number;
+  /** The preview switch, and the NetworkPolicy webhook in front of the namespace. Default off, and none. */
+  previews?: boolean;
   /** `sandbox.macos`: its Macs are fake channels (fake-mac-channel.ts). Default none. */
   macos?: MacosSection;
   /** Another apiserver of an existing world's deployment: same profile, cluster and clock. */
@@ -157,12 +163,40 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
       return decision.allowed ? { allowed: true } : { allowed: false, message: `${decision.code}: ${decision.message}` };
     };
   }
+  if (options.previews) {
+    cluster.policyAdmission = async (request) => {
+      const decision = await reviewPolicyAdmission(db as unknown as PrismaService, profile, { enabled: true }, request);
+      return decision.allowed ? { allowed: true } : { allowed: false, message: `${decision.code}: ${decision.message}` };
+    };
+  }
   const clock = shared?.clock ?? { now: new Date('2026-12-02T10:00:00.000Z') };
   const supervisors: Map<string, Partial<FakeSupervisorStatus>> = shared?.supervisors ?? new Map();
   /** Every `ctl unmount` the manager ran, in order. */
   const unmounts: Array<{ pod: string; mountId: string }> = [];
+  /** The ports each run Pod's preview forwarder lets through, by the Pod's uid: a new run has none. */
+  const forwarders = new Map<string, Set<number>>();
+  const forwarderOf = (pod: string) => {
+    const uid = cluster.object<Pod>('pods', pod)?.metadata.uid ?? pod;
+    if (!forwarders.has(uid)) forwarders.set(uid, new Set());
+    // The supervisor's key is its run's own.
+    return { ports: forwarders.get(uid)!, pubKey: createHash('sha256').update(uid).digest('hex') };
+  };
   if (!shared) {
     cluster.onExec = (exec) => {
+      if (exec.command[2] === 'expose' || exec.command[2] === 'unexpose') {
+        const [init, ctl, verb, port, ...rest] = exec.command;
+        assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl', ...(verb === 'expose' ? ['--edge-key', sandbox.preview!.edgePublicKey] : [])]);
+        const { ports, pubKey } = forwarderOf(exec.pod);
+        const refusal = supervisors.get(exec.pod)?.exposeRefusal;
+        if (refusal) {
+          exec.stderr(refusal.stderr);
+          return exec.exit(refusal.exitCode);
+        }
+        if (verb === 'expose') ports.add(Number(port));
+        else ports.delete(Number(port));
+        exec.stdout(JSON.stringify({ port: Number(port), ...(verb === 'expose' ? { listenPort: 7421, pubKey } : { closedConnections: 0 }), ports: [...ports] }));
+        return exec.exit(0);
+      }
       if (exec.command[2] === 'unmount') {
         // The one other thing the manager runs: the unmount of a mount whose session ended.
         assert.deepEqual(exec.command.slice(0, 2), ['/.orbit/init', 'ctl']);
@@ -185,10 +219,12 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         exec.stdout(JSON.stringify({ phase: 'ready', ready: true, profile: 'win11-dev' }));
         return exec.exit(0);
       }
-      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status and unmount");
-      const { exitCode, unmountExitCode: _unmountExitCode, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
+      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status, unmount, expose and unexpose");
+      const { exitCode, unmountExitCode: _unmountExitCode, exposeRefusal: _exposeRefusal, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
       if (exitCode !== undefined) return exec.exit(exitCode);
-      exec.stdout(JSON.stringify({ ...status, probeTargets: sandbox.sandboxProbeTargets }));
+      const { ports, pubKey } = forwarderOf(exec.pod);
+      const ingress = ports.size > 0 ? { ingress: { listenPort: 7421, pubKey, ports: [...ports], activeConnections: 0 } } : {};
+      exec.stdout(JSON.stringify({ ...status, ...ingress, probeTargets: sandbox.sandboxProbeTargets }));
       exec.exit(0);
     };
   }
@@ -238,7 +274,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const macs = new MacHosts(sandbox.macos, { now, log });
   const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), windowsCanaryPod: buildWindowsCanaryPod, macs }) : null;
   const images: SandboxImageResolver = { resolve: async () => POSTGRES };
-  const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, macs, ...(readiness ? { readiness } : {}) });
+  const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, macs, previewsEnabled: options.previews ?? false, ...(readiness ? { readiness } : {}) });
   const sweep = new SandboxSweep(db, kube, lifecycle, readiness, { now, log, notifier });
 
   const account = async () => (await db.user.create({ data: { email: `sandbox-sweep-${randomUUID()}@example.invalid`, name: 'sandbox-sweep' } })).id;
@@ -278,6 +314,6 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   };
   return {
     db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, readiness, lifecycle, sweep,
-    account, session, row, drive, running, later, runPodOf, sweepNow,
+    account, session, row, drive, running, later, runPodOf, sweepNow, forwarderOf,
   };
 }

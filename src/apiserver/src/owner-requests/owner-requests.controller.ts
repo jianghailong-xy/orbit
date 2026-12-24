@@ -64,6 +64,21 @@ export class OwnerRequestsController {
       ownerRequestClient(client),
       dto.sendAsWritten,
       actingSessionHeader?.trim() || null,
+      user.credential,
+    );
+  }
+
+  @Post(':id/confirm-public-preview')
+  @PatForbidden('OWNER_INTERACTIVE')
+  @HttpCode(HttpStatus.OK)
+  confirmPublicPreview(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    return this.requests.confirmPublicPreview(
+      user.userId, id, actingSession(request.headers), user.credential, ownerRequestClient(client),
     );
   }
 

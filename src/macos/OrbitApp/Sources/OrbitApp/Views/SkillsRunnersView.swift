@@ -1141,19 +1141,24 @@ struct RunnerDetailContent: View {
     /// runs stop being sent here.
     @ViewBuilder private func capacitySection(now: Date) -> some View {
         Section {
-            // A meter: the name, `3 of 16 running` and Edit on a line, a bar of the slots
-            // taken across the row under them (online only), amber once all are. Edit opens the sheet
-            // that changes the limit.
+            // A meter: the name, `3 of 16 running` (and ` · Q queued` in amber) and Edit on a line, a
+            // two-segment bar under them (online only), amber once all are. Edit opens the sheet that
+            // changes the limit.
             let slots = RunnerPageFormat.slots(runner, now: now)
+            let landingJobs = RunnerPageFormat.landingJobs(runner, now: now)
             let limit = runner.maxConcurrent ?? 1
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(RunnerPageCopy.RUNNER_MAX_CONCURRENT)
                     Spacer(minLength: 8)
-                    Text(verbatim: slots.map { RunnerPageCopy.runnerRunningOf(active: $0.active, max: $0.max) } ?? "\(limit)")
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(Color.secondary)
-                        .monospacedDigit()
+                    if let slots {
+                        capacityValueLabel(active: slots.active, max: slots.max, queued: slots.queued)
+                    } else {
+                        Text(verbatim: "\(limit)")
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(Color.secondary)
+                            .monospacedDigit()
+                    }
                     Button(RunnerPageCopy.RUNNER_EDIT) {
                         editingMax = true
                     }
@@ -1161,10 +1166,36 @@ struct RunnerDetailContent: View {
                     .accessibilityLabel("\(RunnerPageCopy.RUNNER_EDIT) \(RunnerPageCopy.RUNNER_MAX_CONCURRENT)")
                 }
                 if let slots {
-                    RunnerGauge(fraction: slots.fraction, tint: slots.full ? RunnerInk.full : Color.accentColor, height: 7)
+                    RunnerGauge(fraction: slots.fraction,
+                                tint: slots.full ? RunnerInk.full : Color.accentColor,
+                                queuedFraction: slots.queuedFraction,
+                                height: 7)
+                    if let holdNote = slots.holdNote {
+                        Text(holdNote)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(RunnerInk.amber)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
             }
             .padding(.vertical, slots == nil ? 0 : 4)
+            if let landingJobs {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(RunnerPageCopy.RUNNER_LANDING_JOBS)
+                        Spacer(minLength: 8)
+                        capacityValueLabel(active: landingJobs.running,
+                                           max: landingJobs.maxConcurrent,
+                                           queued: landingJobs.queued)
+                    }
+                    RunnerGauge(fraction: landingJobs.fraction,
+                                tint: landingJobs.full ? RunnerInk.full : Color.accentColor,
+                                queuedFraction: landingJobs.queuedFraction,
+                                height: 7)
+                }
+                .padding(.vertical, 4)
+            }
             Picker(RunnerPageCopy.RUNNER_KEEP_FREE, selection: $keepFree) {
                 ForEach(RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb), id: \.label) { tier in
                     Text(tier.label).tag(tier.mb)
@@ -1179,13 +1210,30 @@ struct RunnerDetailContent: View {
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
+    @ViewBuilder private func capacityValueLabel(active: Int, max: Int, queued: Int) -> some View {
+        HStack(spacing: 0) {
+            Text(verbatim: RunnerPageCopy.runnerRunningOf(active: active, max: max))
+                .foregroundStyle(Color.secondary)
+            if queued > 0 {
+                Text(verbatim: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+                    .foregroundStyle(Color.secondary)
+                Text(verbatim: RunnerPageCopy.runnerQueuedCount(queued: queued))
+                    .foregroundStyle(RunnerInk.amber)
+            }
+        }
+        .font(.orbitListSubtitle)
+        .monospacedDigit()
+    }
+
     /// Max Concurrent's sheet (docs/mocks/ios-max-concurrent-sheet/02-board.png A1): content-fitted
     /// centered hero numeral flanked by circular −/+ buttons, saving automatically as it changes.
     private var maxConcurrentSheet: some View {
-        MaxConcurrentSheet(
+        let slots = RunnerPageFormat.slots(runner, now: Date())
+        return MaxConcurrentSheet(
             initialLimit: runner.maxConcurrent ?? 1,
             range: RunnerPageFormat.maxConcurrentRange(ceiling: runner.maxConcurrentCeiling),
-            activeRunning: RunnerPageFormat.slots(runner, now: Date())?.active
+            activeRunning: slots?.active,
+            queued: slots?.queued
         ) { value in
             saveMaxConcurrent(value)
         }
@@ -1920,6 +1968,7 @@ private struct EngineKeysFootView: View {
 private struct MaxConcurrentSheet: View {
     let range: ClosedRange<Int>
     let activeRunning: Int?
+    let queued: Int?
     let onCommit: (Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -1935,10 +1984,11 @@ private struct MaxConcurrentSheet: View {
     }
     #endif
 
-    init(initialLimit: Int, range: ClosedRange<Int>, activeRunning: Int?, onCommit: @escaping (Int) -> Void) {
+    init(initialLimit: Int, range: ClosedRange<Int>, activeRunning: Int?, queued: Int? = nil, onCommit: @escaping (Int) -> Void) {
         let clamped = min(range.upperBound, max(range.lowerBound, initialLimit))
         self.range = range
         self.activeRunning = activeRunning
+        self.queued = queued
         self.onCommit = onCommit
         _draft = State(initialValue: clamped)
         _lastCommitted = State(initialValue: clamped)
@@ -2013,12 +2063,25 @@ private struct MaxConcurrentSheet: View {
                 }
             }
 
-            Text(RunnerPageFormat.maxConcurrentCaption(count: draft, active: activeRunning))
-                .font(.orbitListSubtitle)
-                .foregroundStyle(Color.secondary)
-                .monospacedDigit()
-                .multilineTextAlignment(.center)
-                .padding(.top, 10)
+            HStack(spacing: 0) {
+                if let activeRunning {
+                    Text(verbatim: RunnerPageFormat.maxConcurrentCaption(count: draft, active: activeRunning))
+                        .foregroundStyle(Color.secondary)
+                    if let queued, queued > 0 {
+                        Text(verbatim: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+                            .foregroundStyle(Color.secondary)
+                        Text(verbatim: RunnerPageCopy.runnerQueuedCount(queued: queued))
+                            .foregroundStyle(RunnerInk.amber)
+                    }
+                } else {
+                    Text(verbatim: RunnerPageFormat.maxConcurrentCaption(count: draft, active: nil))
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+            .font(.orbitListSubtitle)
+            .monospacedDigit()
+            .multilineTextAlignment(.center)
+            .padding(.top, 10)
 
             if let warning {
                 Text(warning)
