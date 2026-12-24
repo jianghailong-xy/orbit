@@ -191,6 +191,46 @@ func TestSweepNeverReclaimsAResumableCheckoutHoweverTightTheDisk(t *testing.T) {
 	}
 }
 
+// A Policy Gate's checkout is a detached read of the candidate commit, which was fetched through a ref that is gone
+// by the time it runs: no branch, remote-tracking branch or tag has it. Once the control plane calls it removable, it
+// goes on a roomy disk too. One that holds a commit or a file of its own stays.
+func TestSweepReclaimsASettledPolicyGateCheckoutNoNamedRefHolds(t *testing.T) {
+	f := newGCFixture(t)
+	gate := func(session string) string {
+		candidate := mustGit(t, f.repo, "commit-tree", "-p", "HEAD", "-m", "candidate for "+session, "HEAD^{tree}")
+		job := &ClaimedSession{
+			SessionID: session, OpenedBy: openedByPolicyGate, WorkDir: f.repo,
+			Source: &SessionSource{
+				State: sourceStatePinned, Kind: sourceKindCandidateCommit,
+				Ref: candidateHoldingRefPrefix + session, RevisionSha: candidate, BaseSha: candidate,
+				RefAuthority: refAuthorityRemote, RemoteName: "origin",
+			},
+		}
+		if dir := setupWorktree(job, f.repo); dir == "" {
+			t.Fatalf("setupWorktree refused: %+v", job.SourceRefusal)
+		}
+		path := filepath.Join(worktreesDir(), session)
+		if named, err := detachedHeadHasNamedRef(path, candidate); err != nil || named {
+			t.Fatalf("no named ref may hold the candidate commit, or this proves nothing (named %v, err %v)", named, err)
+		}
+		return path
+	}
+	settled, dirty, committed := gate("gate-settled"), gate("gate-dirty"), gate("gate-committed")
+	judging := gate("gate-judging")
+	f.resumable["gate-judging"] = true
+	if err := os.WriteFile(filepath.Join(dirty, "stray.txt"), []byte("left behind\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, committed, "own.txt", "its own\n", "a commit no ref has")
+
+	gcWorktrees(f.transport, poolSupervising(), roomyDisk())
+
+	requireCheckoutReclaimed(t, settled, "a settled gate's clean checkout")
+	requireCheckoutOnDisk(t, dirty, "a gate checkout with a file of its own")
+	requireCheckoutOnDisk(t, committed, "a gate checkout with a commit of its own")
+	requireCheckoutOnDisk(t, judging, "a gate whose candidate is not settled")
+}
+
 // The existing fail-CLOSED half of the same policy: the sweep never destroys a checkout it could
 // not confirm removable, so a control plane it cannot reach freezes it entirely.
 func TestSweepRemovesNothingWhenItCannotConfirmRemovable(t *testing.T) {
