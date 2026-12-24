@@ -160,8 +160,17 @@ disk has free. Until a new volume has been measured, it has neither the budget n
 
 | Free space | What goes |
 | --- | --- |
-| Above the floor | Finished sessions' checkouts beyond the 128 most recent, then resting sessions' checkouts beyond the 64 most recent |
-| Below the floor | Every finished session's checkout (Completed, in Trash, or moved to another runner), then the checkouts below |
+| Above the floor | Finished and ended sessions' checkouts beyond the 128 most recent, then resting sessions' checkouts beyond the 64 most recent |
+| Below the floor | Every finished session's checkout (Completed, in Trash, or moved to another runner) and every ended session's, then the checkouts below |
+
+An **ended** session is over but not Completed: somebody ended or stopped it, or its run failed or finished, and no
+retry is armed. One waiting for input, interrupted, waiting for its retry, or moved to another workspace is not. Its
+checkout goes by the finished sessions' rule: `git status --porcelain` is empty and `HEAD` is on the session's own
+branch. An ignored file does not keep it, so a local `.env` or a report `.gitignore` names goes with it. Its branch, its
+fork point, uploads and conversation stay, and its next message brings the checkout back from the branch.
+
+A Policy Gate's or a landing check's checkout goes at the next sweep, whatever the disk looks like, once its candidate no
+longer needs it and nothing in it was changed.
 
 The runner then goes on to the checkouts of sessions that can still resume, oldest first, one at a time: below
 the floor until free space is back above it, and above the floor only while more than 64 of them are on disk,
@@ -276,8 +285,8 @@ to be there, so it says so and gives the command that sends the message.
 
 | Runner | Control plane | Behaviour |
 | --- | --- | --- |
-| New | Old | The answer has no `resumable` list, so no session counts as resumable and these checkouts stay. |
-| Old | New | The runner reads only `removable`, which is unchanged, and ignores the new list. |
+| New | Old | The answer has no `resumable` list, so no session counts as resumable and these checkouts stay. One with no `ended` list has ended sessions' checkouts judged as resting ones. |
+| Old | New | The runner reads only `removable`, which is unchanged, and ignores the new lists. |
 | Old, after a new runner reclaimed some | Either | At its next start the old runner makes those checkouts again, and works their fork point out from the shared checkout's `HEAD`, as it always has. On a disk too full to hold them, `git worktree add` fails and it runs that session in the shared working directory, also as it always has, so free space before rolling a runner back. |
 
 A runner from before storage budgets ignores them: on Docker it judges the host's disk against Keep Free, as
