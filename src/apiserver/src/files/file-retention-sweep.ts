@@ -13,7 +13,7 @@ const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 /** How long after a start the first sweep runs, once the process has had time to take the singleton lock. */
 const FIRST_SWEEP_DELAY_MS = 60 * 1000;
 
-/** Rows one tombstone statement writes, and blobs one sweep deletes: a backlog goes over several runs, never in one go. */
+/** Rows one statement removes, and blobs one sweep deletes: a backlog goes over several runs, never in one go. */
 const SWEEP_BATCH = 1000;
 
 /** How long one blob's delete may hold its row: a local unlink is at once, and a bucket gets as long as it takes to answer. */
@@ -48,7 +48,6 @@ export interface FileSweepResult {
   feedRowsRemoved: number;
   /** Rows given a date: those whose task was deleted, and those no date was ever written for. */
   dated: number;
-  tombstoned: number;
   /** Chunks a direct PUT left at their name unconfirmed, given a file_blob row that nothing holds. */
   adopted: number;
   /** Blobs whose bytes went. */
@@ -58,7 +57,7 @@ export interface FileSweepResult {
 }
 
 /**
- * Carries out §2.8's expiry (file-retention.ts says what the dates mean), in six steps, each of which can stop at any
+ * Lets go of bytes nothing holds any more (file-retention.ts says what holds them), in five steps, each of which can stop at any
  * instant and is carried on from by the next sweep:
  *
  *   0. A drive staging (docs/drive-technical-design.md §2.4), a write no commit has taken, is removed once
@@ -70,9 +69,7 @@ export interface FileSweepResult {
  *      names a version that is no longer there. Other rows of that task keep the date they have. An upload no evidence
  *      cites gets its date here too when none was written: one from before 0466, or from an older apiserver during a
  *      rolling upgrade.
- *   2. Every row past its date gets a tombstone (`expired_at`), and keeps everything else: its name, size, sha256, test
- *      summary and evidence. Nothing pinned, and nothing a door other than `file_upload` wrote.
- *   2b. A grant to PUT a chunk straight to its name in the bucket, whose URL closed over an hour ago and which no confirm
+ *   2. A grant to PUT a chunk straight to its name in the bucket, whose URL closed over an hour ago and which no confirm
  *      took (docs/drive-direct-s3-transfer-design.md §4.3), is settled: what its PUT left there, if the bucket vouches
  *      for it and no row has the bytes, gets a file_blob row that nothing holds, and the grant's row goes. Step 3 then
  *      marks those bytes released and step 4 deletes them after the grace period, as it does any others: this step
@@ -91,7 +88,7 @@ export interface FileSweepResult {
  * and keeps them again. A row may be copied without `store` only while it has no tombstone, and that row holds the bytes.
  *
  * On the process that holds the singleton lock (realtime/control-plane-leader.ts). Its statements take rows a decision on
- * evidence may be writing, so the tombstone skips what is locked and comes back for it on the next sweep.
+ * evidence may be writing, and re-read them once it commits.
  */
 @Injectable()
 export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestroy {
@@ -111,7 +108,7 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
   }
 
   onApplicationBootstrap(): void {
-    this.logger.log(`bytes of an expired file go ${Math.round(this.grace / (24 * 60 * 60 * 1000))} days after its tombstone`);
+    this.logger.log(`bytes of a deleted file go ${Math.round(this.grace / (24 * 60 * 60 * 1000))} days after it`);
     this.first = setTimeout(() => this.tick(), FIRST_SWEEP_DELAY_MS);
     this.timer = setInterval(() => this.tick(), SWEEP_INTERVAL_MS);
     this.first.unref();
@@ -130,9 +127,9 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
     if (this.running) return;
     this.running = this.sweep()
       .then((done) => {
-        if (done.stagingsRemoved + done.feedRowsRemoved + done.dated + done.tombstoned + done.adopted + done.deleted + done.failed > 0) {
+        if (done.stagingsRemoved + done.feedRowsRemoved + done.dated + done.adopted + done.deleted + done.failed > 0) {
           this.logger.log(
-            `removed ${done.stagingsRemoved} idle drive write(s) and ${done.feedRowsRemoved} old drive feed row(s), gave ${done.dated} file(s) a date, tombstoned ${done.tombstoned}, took in ${done.adopted} unconfirmed direct chunk(s), deleted the bytes of ${done.deleted}, and could `
+            `removed ${done.stagingsRemoved} idle drive write(s) and ${done.feedRowsRemoved} old drive feed row(s), gave ${done.dated} file(s) a date, took in ${done.adopted} unconfirmed direct chunk(s), deleted the bytes of ${done.deleted}, and could `
               + `not reach the store of ${done.failed}`,
           );
         }
@@ -148,15 +145,14 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
     const stagingsRemoved = await this.removeIdleStagings(now);
     const feedRowsRemoved = await this.pruneDriveFeed(now);
     const dated = await this.dateUndatedFiles(now);
-    const tombstoned = await this.tombstoneDue(now);
     const adopted = await this.settleDirectGrants(now);
     await this.markReleased(now);
     const { deleted, failed } = await this.deleteReleased(now);
-    return { stagingsRemoved, feedRowsRemoved, dated, tombstoned, adopted, deleted, failed };
+    return { stagingsRemoved, feedRowsRemoved, dated, adopted, deleted, failed };
   }
 
   /**
-   * Step 2b, a batch at a time. A confirm removes its grant's row, so a row here is a grant nobody confirmed; whether its
+   * Step 2, a batch at a time. A confirm removes its grant's row, so a row here is a grant nobody confirmed; whether its
    * PUT wrote anything only the bucket knows, and `FilesService.adoptAtName` asks it. The grant's row goes once that
    * is settled, and stays for the next sweep when the bucket could not be asked. A later grant for the same content has
    * a row of its own, with its own hour.
@@ -283,38 +279,8 @@ export class FileRetentionSweep implements OnApplicationBootstrap, OnModuleDestr
   }
 
   /**
-   * Step 2, a batch at a time. Locked before it is written, so that what is written is what was found due: a row evidence
-   * has just come to hold is either skipped here or read with its new date. `::timestamp` drops the zone the ISO string
-   * spells, which is UTC, as every date in these columns is. Each batch flags the stored usage of the accounts whose
-   * files it expired (drive/drive-usage-sql.ts).
-   */
-  private async tombstoneDue(now: Date): Promise<number> {
-    let total = 0;
-    for (;;) {
-      const rows = await this.prisma.$queryRaw<Array<{ owner_id: string }>>`
-        UPDATE attachment
-           SET expired_at = ${now.toISOString()}::timestamp
-         WHERE id IN (
-           SELECT id FROM attachment
-            WHERE retention = ${FILE_UPLOAD_RETENTION}
-              AND expires_at <= ${now.toISOString()}::timestamp
-              AND expired_at IS NULL
-              AND pinned_at IS NULL
-            ORDER BY expires_at
-            LIMIT ${SWEEP_BATCH}
-            FOR UPDATE SKIP LOCKED
-         )
-        RETURNING owner_id::text AS owner_id`;
-      const written = rows.length;
-      await flagDriveUsage(this.prisma, rows.map((row) => row.owner_id));
-      total += written;
-      if (written < SWEEP_BATCH) return total;
-    }
-  }
-
-  /**
-   * Step 3. The grace period starts when a sweep first finds nothing holding the bytes, which is the sweep that tombstoned
-   * the last row naming them, or the first after the last such row was deleted, whichever way that happened.
+   * Step 3. The grace period starts when a sweep first finds nothing holding the bytes: the first after the last row naming
+   * them got its tombstone or was deleted, whichever way that happened.
    */
   private async markReleased(now: Date): Promise<void> {
     await this.prisma.fileBlob.updateMany({
