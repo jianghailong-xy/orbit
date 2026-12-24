@@ -21,8 +21,8 @@ Official docs are at `https://open.dingtalk.com/document/<path>.md`. "SDK" is `d
 
 | # | Fact | Source | Consequence |
 |---|---|---|---|
-| F1 | A standard-edition org gets **10,000 API calls a month, shared by all its internal apps**. Token and contacts calls are exempt; bot sends and cards are not on the exempt list | `development/how-to-process-api-throttling-on-the-dingtalk-server`, `development/basic-interfaces-such-as-log-off-and-address-book` | Sends are a budget Orbit cannot measure, since other apps spend it too |
-| F2 | Over the quota, **inbound messages arrive without their text**, with error code 20001. Upgrading or buying an add-on ends it | `development/develop-stream-mode-push-server`, `development/robot-message-type` | The bot is down in both directions, and can recover mid-month |
+| F1 | A standard-edition org gets **10,000 API calls a month, shared by all its internal apps**. Token and contacts calls are exempt; bot sends and cards are not on the exempt list, yet none had counted 15 hours later in S0 (§7.1) | `development/how-to-process-api-throttling-on-the-dingtalk-server`, `development/basic-interfaces-such-as-log-off-and-address-book` | Sends are treated as a budget Orbit cannot measure, since other apps spend it too |
+| F2 | "Webhook and Stream usage" is a counter of its own; it counts inbound messages and was unlimited in S0 (§7.1). Where it has a limit, over it **inbound messages arrive without their text**, with error code 20001. Upgrading or buying an add-on ends it | `development/develop-stream-mode-push-server`, `development/robot-message-type` | The bot is down in both directions, and can recover mid-month |
 | F3 | On the standard edition, 20 calls a second per app per API. Per egress IP, 10,000 calls in 20 s, then **every API is refused for 5 minutes**, answered as HTML or `{"status":1111,…}`. There is also a limit per API across all of DingTalk (90002) | same as F1, `development/call-frequency-limit` | One account can cut off every account on a deployment |
 | F4 | **One Stream service per Client ID at a time** | `development/intelligent-assistant-with-interactive-card-use-tutorial`, troubleshooting | Feishu's "every replica connects" does not carry over |
 | F5 | An unacknowledged message is pushed again after 60 s, with a **new** `headers.messageId` and the same `data.msgId`. Seen **once**, with no third push in 3.5 minutes. A card click behaves the same and keeps its `eventId` | S0 (§7.1) | Deduplicate on `data.msgId`, and clicks on `eventId`. One repeat is not a delivery guarantee, and nothing is repeated that was sent while no connection was open |
@@ -201,16 +201,23 @@ and two cards appeared in the chat:
 A create for a user that does not exist also answered HTTP 200 and `success: true`; only `deliverResults[0].success` was false, with
 `errorMsg: "spaceId is illegal"`.
 
-**5. Quota: provisional.** The console's usage page has a counter for paid API calls and another for "Webhook and Stream usage".
+**5. Opening a connection and replying through `sessionWebhook` did not count.** The console's usage page has one counter for paid API
+calls and another for "Webhook and Stream usage". The owner read it three times:
 
-| Reading | Paid API calls | Webhook and Stream usage |
-|---|---|---|
-| Before 30 connection opens and 10 `sessionWebhook` replies | 0 of 10,000 | 11, unlimited |
-| About a minute after | 0 of 10,000 | 12, unlimited |
+| Reading | Paid API calls | Webhook and Stream usage | Logged since the reading before |
+|---|---|---|---|
+| 23 December, before 09:26 | 0 of 10,000 | 11, unlimited | |
+| 23 December, about 09:27 | 0 of 10,000 | 12, unlimited | 1 inbound message, 30 connection requests, 10 `sessionWebhook` replies |
+| 24 December, about 01:00 | 0 of 10,000 | 15, unlimited | 3 inbound messages, 2 connections opened, 3 `sessionWebhook` replies, 1 card, 1 click |
 
-Paid calls showed 0 although 4 plain sends and 7 cards had been delivered that day, so the page may update late or those calls
-may be free. **A later reading is pending.** The page does not name the edition; its limits of 10,000 calls and 20 concurrent
-requests are the standard edition's.
+The second counter follows inbound messages only. Its total is one lower than the 16 messages the log holds; why is not known. Messages
+sent while no connection was open (answer 6) did not raise it.
+
+The paid counter also stayed at 0 although the bot had delivered 4 plain messages and 8 cards at least 15 hours before the last
+reading. So sends did not use the quota here, but F1's documentation says they do. §6 keeps treating them as a budget, because one
+organization's page does not show that this holds everywhere.
+
+The page does not name the edition; its limits of 10,000 calls and 20 concurrent requests are the standard edition's.
 
 **6. A message and a click made while no connection is open are lost.** The connection was closed from 09:29:57 to 09:31:53. In that
 time the owner sent two messages and clicked two buttons on a card, one of each soon after the close and one of each after a prompt at
