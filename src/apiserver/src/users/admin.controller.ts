@@ -224,8 +224,8 @@ export class AdminController {
    * Disable an account, or enable it again (docs/google-sign-in-design.md §5.5). Disabling revokes
    * every refresh token it holds; its personal access tokens are kept, refused while it is disabled.
    * Enabling deletes its refresh tokens instead, so a device still holding one is told the token is
-   * unknown and signs in again, rather than tripping the reuse detection a revoked token would. Nothing
-   * the account owns is touched either way. Refused for the administrator's own account and for the
+   * unknown and signs in again, rather than tripping the reuse detection a revoked token would. Disabling
+   * also revokes every preview route immediately; enabling does not restore it. Other account data stays as it is. Refused for the administrator's own account and for the
    * last administrator not disabled. An account already as asked is answered as it is, and nothing is
    * written. Recorded in Activity as this administrator's; this server refuses or admits the account's
    * tokens at once, every other within 30 seconds.
@@ -245,8 +245,13 @@ export class AdminController {
         data: { disabledAt: dto.disabled ? new Date() : null },
       });
       if (count === 1) {
-        if (dto.disabled) await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
-        else await tx.refreshToken.deleteMany({ where: { userId: id } });
+        if (dto.disabled) {
+          await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+          await tx.managedSandboxRoute.updateMany({
+            where: { sandbox: { accountId: id }, revokedAt: null },
+            data: { revokedAt: new Date(), pendingPublicApproval: false },
+          });
+        } else await tx.refreshToken.deleteMany({ where: { userId: id } });
         await tx.activity.create({
           data: {
             actorId: admin.userId,

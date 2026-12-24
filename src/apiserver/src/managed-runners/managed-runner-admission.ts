@@ -1,4 +1,4 @@
-import type { ManagedRunnerManagementState, ManagedSandboxState, ManagedVolumePoolState } from '@prisma/client';
+import type { ManagedRunnerManagementState, ManagedSandboxKind, ManagedSandboxState, ManagedVolumePoolState } from '@prisma/client';
 
 import type { PersistentVolume, PersistentVolumeClaim, Pod } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
@@ -29,6 +29,8 @@ import {
   sandboxPvcName,
   type SandboxPodRow,
 } from './managed-sandbox-pods';
+import { policyDifference, type PolicyAdmissionRequest } from './sandbox-mount-direct';
+import { buildExposePolicy, sandboxOfExposePolicy } from './sandbox-preview';
 import { windowsProfiles } from './windows-sandbox-profile';
 
 /**
@@ -746,4 +748,48 @@ export function decidePodExecAdmission(request: PodAdmissionRequest, sandbox: Ma
     return deny('NOT_A_RUN_POD', `the sandbox manager may exec only into a sandbox's run Pod, not ${JSON.stringify(request.name ?? '')}`);
   }
   return { allowed: true, reason: 'AUTHORIZED' };
+}
+
+/** What the webhook reads from the database for an expose policy's create: the sandbox, and its routes. */
+export interface ExposePolicyRow {
+  deploymentId: string;
+  kind: ManagedSandboxKind;
+  state: ManagedSandboxState;
+  /** The account's own switch (Settings → Sandboxes, `previewsEnabled`). */
+  accountPreviews: boolean;
+  /** Its preview routes that are not revoked. */
+  routes: number;
+}
+
+/**
+ * The webhook's decision on an `expose-<sandbox id>` NetworkPolicy (docs/cloud-services-design.md §2.3), the sibling of
+ * `decideMountPeerPolicyAdmission`. From the manager: a create only for a RUNNING Linux sandbox of this deployment with
+ * a preview route (`row`), exactly as buildExposePolicy makes it; a delete only of an expose policy; nothing else. No
+ * name but an expose policy's passes here, `sandbox-egress` included, and no operation changes a policy in place.
+ */
+export function decideExposePolicyAdmission(
+  request: PolicyAdmissionRequest,
+  row: ExposePolicyRow | null,
+  policy: { namespace: string; managerUsername: string; deploymentId: string; edgeNamespace: string | null; on: boolean },
+): PodAdmissionDecision {
+  if (request.userInfo?.username !== policy.managerUsername) return { allowed: true, reason: 'NOT_MANAGED' };
+  if (request.namespace !== policy.namespace) return deny('NOT_THE_SANDBOX_NAMESPACE', `the sandbox manager writes NetworkPolicies only in ${policy.namespace}`);
+  const name = request.name || request.object?.metadata?.name || request.oldObject?.metadata?.name;
+  const sandboxId = sandboxOfExposePolicy(name);
+  if (!sandboxId) return deny('NOT_AN_EXPOSE_POLICY', `only an expose-<sandbox id> NetworkPolicy opens a preview, not ${JSON.stringify(name ?? '')}`);
+  if (request.operation === 'DELETE') return { allowed: true, reason: 'AUTHORIZED' };
+  if (request.operation !== 'CREATE') return deny('UNEXPECTED_OPERATION', `the sandbox manager may not ${request.operation} an expose policy: it replaces one`);
+  if (!policy.on || !policy.edgeNamespace) return deny('PREVIEWS_OFF', 'previews are off on this deployment');
+  if (!row || row.deploymentId !== policy.deploymentId || row.kind !== 'LINUX' || row.state !== 'RUNNING') {
+    return deny('NO_RUNNING_SANDBOX', `sandbox ${sandboxId} is no running Linux sandbox of this deployment`);
+  }
+  if (!row.accountPreviews) return deny('PREVIEWS_OFF', `previews are turned off for the account of sandbox ${sandboxId}`);
+  if (row.routes === 0) return deny('NO_LIVE_PREVIEW', `sandbox ${sandboxId} has no preview route`);
+  const object = request.object;
+  if (!object?.metadata || !object.spec) return deny('MALFORMED_REQUEST', 'a create needs the NetworkPolicy');
+  const owner = object.metadata.ownerReferences?.[0]?.uid;
+  if (!owner) return deny('NOT_OWNED_BY_THE_RUN_POD', "an expose policy is owned by the sandbox's run Pod");
+  const expected = buildExposePolicy({ namespace: policy.namespace, deploymentId: policy.deploymentId, sandboxId, runPodUid: owner, edgeNamespace: policy.edgeNamespace });
+  const differs = policyDifference(object, expected);
+  return differs ? deny('NOT_THE_EXPOSE_POLICY', `the policy is not the one the sandbox's routes make: ${differs} differ`) : { allowed: true, reason: 'AUTHORIZED' };
 }

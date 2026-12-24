@@ -1,0 +1,140 @@
+# The preview URLs listener (../README.md).
+# Render to preview.conf beside this file, which the http-level glob in gateway/nginx.conf loads:
+#
+#   sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
+#       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30421/g' \
+#       preview.conf.example > preview.conf
+
+map $http_upgrade $orbit_preview_connection {
+    default upgrade;
+    ''      close;
+}
+
+limit_req_zone $host zone=orbit_preview_per_host:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=orbit_preview_per_addr:10m rate=20r/s;
+limit_req_status 429;
+
+server {
+    access_log /var/log/nginx/access.log orbit;
+
+    listen 80;
+    server_name *.__PREVIEW_DOMAIN__;
+    include /etc/nginx/preview-listener/server/*.conf;
+
+    keepalive_timeout 120s;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    if ($http_x_orbit_gateway) {
+        return 502 "orbit gateway: upstream resolved to the gateway itself\n";
+    }
+
+    # Preview control-plane routes go straight to the apiserver — never to tenant code.
+    location ^~ /.orbit/ {
+        set $apiserver apiserver:3000;
+        include /etc/nginx/several-apiservers/first/*.conf;
+        include /etc/nginx/handover/apiserver*.conf;
+        proxy_pass http://$apiserver;
+        proxy_http_version 1.1;
+        proxy_set_header X-Orbit-Gateway 1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_set_header X-Orbit-Request-Host $http_host;
+        proxy_set_header X-Orbit-Request-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Orbit-Original-URI $request_uri;
+        proxy_hide_header X-Robots-Tag;
+        add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+    }
+
+    # Internal auth_request subrequest to apiserver /api/preview/authorize.
+    location = /_orbit_preview_authorize {
+        internal;
+        set $apiserver apiserver:3000;
+        include /etc/nginx/several-apiservers/first/*.conf;
+        include /etc/nginx/handover/apiserver*.conf;
+        proxy_pass http://$apiserver/api/preview/authorize;
+        proxy_http_version 1.1;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Orbit-Gateway 1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_set_header X-Orbit-Request-Host $http_host;
+        proxy_set_header X-Orbit-Request-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Orbit-Original-Method $request_method;
+        proxy_set_header X-Orbit-Original-URI $request_uri;
+    }
+
+    location @orbit_preview_denied {
+        if ($orbit_preview_action = "challenge") {
+            add_header Set-Cookie $orbit_preview_set_cookie always;
+            add_header Cache-Control "no-store" always;
+            add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+            add_header Referrer-Policy "no-referrer" always;
+            return 302 $orbit_preview_location;
+        }
+        if ($orbit_preview_action = "not-found") {
+            return 404;
+        }
+        if ($orbit_preview_action = "rate-limited") {
+            return 429;
+        }
+        if ($orbit_preview_action = "not-ready") {
+            return 503;
+        }
+        if ($orbit_preview_action = "stopped") {
+            rewrite ^ /.orbit/stopped last;
+        }
+        if ($orbit_preview_action = "stopped-json") {
+            rewrite ^ /.orbit/stopped?format=json last;
+        }
+        if ($orbit_preview_action = "public-warning") {
+            rewrite ^ /.orbit/public-warning last;
+        }
+        return 401;
+    }
+
+    # All other preview traffic: authorize, strip Orbit's preview cookie, and proxy to orbit-preview-edge.
+    location / {
+        limit_req zone=orbit_preview_per_host burst=60 nodelay;
+        limit_req zone=orbit_preview_per_addr burst=40 nodelay;
+
+        auth_request /_orbit_preview_authorize;
+        auth_request_set $orbit_preview_target $upstream_http_x_orbit_preview_target;
+        auth_request_set $orbit_preview_cookie $upstream_http_cookie;
+        auth_request_set $orbit_preview_action $upstream_http_x_orbit_preview_action;
+        auth_request_set $orbit_preview_location $upstream_http_x_orbit_preview_location;
+        auth_request_set $orbit_preview_set_cookie $upstream_http_set_cookie;
+        error_page 401 403 = @orbit_preview_denied;
+
+        set $preview_edge __PREVIEW_EDGE_UPSTREAM__;
+        proxy_pass http://$preview_edge$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header X-Orbit-Gateway 1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $orbit_preview_connection;
+        proxy_set_header X-Orbit-Preview-Target $orbit_preview_target;
+        proxy_set_header Cookie $orbit_preview_cookie;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        gzip off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+
+        proxy_hide_header X-Robots-Tag;
+        add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+        proxy_cookie_domain __PREVIEW_DOMAIN__ $host;
+        proxy_cookie_domain .__PREVIEW_DOMAIN__ $host;
+    }
+}

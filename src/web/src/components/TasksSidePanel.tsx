@@ -251,6 +251,15 @@ export function workspaceStepDirection(
   return dir;
 }
 
+export type RunnerQueuedHoldReason =
+  | 'runner_at_capacity'
+  | 'runner_memory_low'
+  | 'disk_below_floor'
+  | 'runner_updating'
+  | 'runner_stopping'
+  | 'checkout_busy'
+  | 'limit_held';
+
 export interface Runner {
   id: string;
   name: string;
@@ -263,6 +272,14 @@ export interface Runner {
   position?: number | null;
   // Live sessions currently occupying this runner's slots (of maxConcurrent).
   activeSessions?: number;
+  // Queued sessions waiting on this runner (including LANDING_VERIFIER + online queuedSubagentRunIds).
+  queuedSessions?: number;
+  // Why queued sessions are waiting when activeSessions < maxConcurrent (or runner_at_capacity transiently).
+  queuedHoldReason?: RunnerQueuedHoldReason | null;
+  // Relay pool for landing/integration jobs on this runner.
+  integrationJobs?: { running: number; queued: number; maxConcurrent: number } | null;
+  // Whether this runner has any active or queued sessions or landing jobs.
+  hasActiveWork?: boolean;
   // Extra fields returned by GET /runners, shown read-only on the runner detail page.
   hostname?: string | null;
   labels?: string[];

@@ -35,3 +35,32 @@ func TestSandboxEnabledDecodesOnClaimAndReclaim(t *testing.T) {
 		t.Errorf("an off claim must not carry the key: %s", out)
 	}
 }
+
+func TestPreviewEnabledDecodesOnClaimAndReclaim(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{{"on", `{"previewEnabled":true}`, true}, {"absent", `{}`, false}, {"false", `{"previewEnabled":false}`, false}} {
+		var claimed ClaimedSession
+		if err := json.Unmarshal([]byte(tc.body), &claimed); err != nil {
+			t.Fatalf("%s: claim: %v", tc.name, err)
+		}
+		var reclaimed ReclaimSession
+		if err := json.Unmarshal([]byte(tc.body), &reclaimed); err != nil {
+			t.Fatalf("%s: reclaim: %v", tc.name, err)
+		}
+		if claimed.PreviewEnabled != tc.want || reclaimed.PreviewEnabled != tc.want {
+			t.Errorf("%s: claim %v reclaim %v, want %v", tc.name, claimed.PreviewEnabled, reclaimed.PreviewEnabled, tc.want)
+		}
+	}
+	out, err := json.Marshal(ClaimedSession{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	_ = json.Unmarshal(out, &keys)
+	if _, present := keys["previewEnabled"]; present {
+		t.Errorf("an off claim must not carry previewEnabled: %s", out)
+	}
+}

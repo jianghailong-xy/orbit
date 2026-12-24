@@ -70,6 +70,7 @@ import {
 } from './project-integration-job';
 import { canonicalRepoUrl, projectBranchRef } from './project-integration-line';
 import { ProjectMergedProducer } from './project-merged.producer';
+import { ProjectOpenItemService } from './project-open-item.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -1264,6 +1265,16 @@ test('Agent-First Landing P2b: auto STAGE_TASK, J9/waitForUpstream, LANDING_WORK
     });
     assert.equal(resumedClaim.length, 1, 'lifting line-sync hold must immediately release queued STAGE_TASK jobs');
     assert.equal(resumedClaim[0]!.kind, 'STAGE_TASK');
+    // The owner's stop door ends a queued STAGE_TASK, and leaves its task DONE.
+    const openItems = new ProjectOpenItemService(db, sessions);
+    const [queuedStage] = await prisma.projectIntegrationJob.findMany({
+      where: { projectId, kind: 'STAGE_TASK', state: 'QUEUED' },
+    });
+    assert.ok(queuedStage?.taskId, 'one STAGE_TASK is still queued behind the claimed one');
+    const stopped = await openItems.stopTaskIntegrationAsOwner(ownerId, projectId, queuedStage.taskId, undefined);
+    assert.deepEqual([stopped.jobId, stopped.state], [queuedStage.id, 'CANCELLED']);
+    assert.equal((await prisma.projectIntegrationJob.findUniqueOrThrow({ where: { id: queuedStage.id } })).state, 'CANCELLED');
+    assert.equal((await prisma.task.findUniqueOrThrow({ where: { id: queuedStage.taskId } })).status, TaskStatus.DONE);
     // Touch settleDeliveredIdentityAfterFinish import reference via a no-op non-task session check.
     const noopSettle = await prisma.$transaction((tx) => settleDeliveredIdentityAfterFinish(tx, null));
     assert.equal(noopSettle, null);

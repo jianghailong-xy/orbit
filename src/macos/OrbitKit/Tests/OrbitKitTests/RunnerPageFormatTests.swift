@@ -187,6 +187,10 @@ final class RunnerPageFormatTests: XCTestCase {
 
         XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 1, active: 2), "session at once · 2 running")
         XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 4, active: 2), "sessions at once · 2 running")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 4, active: 2, queued: 0), "sessions at once · 2 running")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 4, active: 2, queued: 4),
+                       "sessions at once · 2 running · 4 queued")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 1, active: nil, queued: 4), "session at once")
         XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 1, active: nil), "session at once")
         XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 16, active: nil), "sessions at once")
 
@@ -195,6 +199,52 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertNil(RunnerPageFormat.maxConcurrentNote(limit: 2, active: 2))
         XCTAssertNil(RunnerPageFormat.maxConcurrentNote(limit: 4, active: 2))
         XCTAssertNil(RunnerPageFormat.maxConcurrentNote(limit: 1, active: nil))
+    }
+
+    func testQueuedSlotsHoldNoteAndLandingJobsFormatting() throws {
+        let held = try runner(Self.wikovaJSON, [
+            "maxConcurrent": 8,
+            "activeSessions": 2,
+            "queuedSessions": 10,
+            "queuedHoldReason": "disk_below_floor",
+            "integrationJobs": ["running": 1, "queued": 2, "maxConcurrent": 2],
+        ])
+        let heldSlots = try XCTUnwrap(RunnerPageFormat.slots(held, now: now))
+        XCTAssertEqual(heldSlots.queued, 10)
+        XCTAssertEqual(heldSlots.fraction, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(heldSlots.queuedFraction, 0.75, accuracy: 0.0001, "clamped to remaining 1 - fraction")
+        XCTAssertEqual(heldSlots.runningOfText, "2 of 8 running · 10 queued")
+        XCTAssertEqual(heldSlots.holdNote, "Waiting for disk space — below Keep Free.")
+
+        // When active >= max, holdNote is suppressed even if queued > 0.
+        let full = try runner(Self.wikovaJSON, [
+            "maxConcurrent": 8,
+            "activeSessions": 8,
+            "queuedSessions": 3,
+            "queuedHoldReason": "runner_at_capacity",
+        ])
+        let fullSlots = try XCTUnwrap(RunnerPageFormat.slots(full, now: now))
+        XCTAssertEqual(fullSlots.queuedFraction, 0, accuracy: 0.0001)
+        XCTAssertNil(fullSlots.holdNote)
+
+        // LandingJobs: shown when online and running + queued > 0.
+        let jobs = try XCTUnwrap(RunnerPageFormat.landingJobs(held, now: now))
+        XCTAssertEqual(jobs.text, "1 of 2 running · 2 queued")
+        XCTAssertEqual(jobs.fraction, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(jobs.queuedFraction, 0.5, accuracy: 0.0001)
+        XCTAssertFalse(jobs.full)
+
+        let fullJobs = try runner(Self.wikovaJSON, ["integrationJobs": ["running": 2, "queued": 2, "maxConcurrent": 2]])
+        let fj = try XCTUnwrap(RunnerPageFormat.landingJobs(fullJobs, now: now))
+        XCTAssertTrue(fj.full)
+        XCTAssertEqual(fj.fraction, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(fj.queuedFraction, 0.0, accuracy: 0.0001)
+
+        // Hidden at 0/0 or offline.
+        let idleJobs = try runner(Self.wikovaJSON, ["integrationJobs": ["running": 0, "queued": 0, "maxConcurrent": 2]])
+        XCTAssertNil(RunnerPageFormat.landingJobs(idleJobs, now: now))
+        let offline = try runner(Self.macMiniJSON, ["integrationJobs": ["running": 1, "queued": 1, "maxConcurrent": 2]])
+        XCTAssertNil(RunnerPageFormat.landingJobs(offline, now: now))
     }
 
     func testTheLocationIsTheCountryItsIPIsIn() throws {

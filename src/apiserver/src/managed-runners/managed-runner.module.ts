@@ -18,6 +18,7 @@ import {
   type ManagedRunnerRuntime,
 } from './managed-runner-runtime';
 import { MANAGED_RUNNER_DEMAND, ManagedRunnerDemandService } from './managed-runner-demand';
+import { MANAGED_RUNNER_PREVIEW_GATE, type ManagedRunnerPreviewGate } from './managed-runner-preview-gate';
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { MANAGED_RUNNER_SIGN_IN } from './managed-runner-sign-in';
 import { ManagedRunnerAdminController } from './managed-runner-admin.controller';
@@ -97,9 +98,10 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
         { token: MANAGED_RUNNER_SANDBOX_GATE, optional: true },
         { token: MANAGED_RUNNER_RUNTIME, optional: true },
         { token: SANDBOX_KUBE_CLIENT_FACTORY, optional: true },
+        { token: MANAGED_RUNNER_PREVIEW_GATE, optional: true },
       ],
-      useFactory: (prisma: PrismaService, moduleRef: ModuleRef, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient) =>
-        createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, runtime, prisma, kubeClient, notifier: sandboxSessionNotifier(moduleRef) }),
+      useFactory: (prisma: PrismaService, moduleRef: ModuleRef, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient, previewGate?: ManagedRunnerPreviewGate) =>
+        createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, previewGate, runtime, prisma, kubeClient, notifier: sandboxSessionNotifier(moduleRef) }),
     },
     SandboxWorkerHost,
     SandboxControl,

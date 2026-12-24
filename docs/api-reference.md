@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 48 |
-| `user` | 636 |
-| `admin` | 50 |
-| `runner` | 293 |
+| `public` | 49 |
+| `user` | 640 |
+| `admin` | 53 |
+| `runner` | 295 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1031** |
+| **Total** | **1041** |
 
 ## Public routes
 
@@ -128,6 +128,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/integrations/feishu/setup-sessions/poll` | body `PollFeishuSetupDto` | `FeishuSetupSessionsController.poll` |
 | `GET` | `/api/integrations/github/callback` | query `code`, `error`, `setup_action`, `state` | `GithubCallbackController.callback` |
 | `POST` | `/api/integrations/github/webhook` | — | `GithubWebhookController.receive` |
+| `GET` | `/api/preview/authorize` | query `rt` | `PreviewController.authorize` |
 | `POST` | `/api/runner/device/poll` | body `Object` | `RunnerApiController.devicePoll` |
 | `POST` | `/api/runner/device/start` | body `Object` | `RunnerApiController.deviceStart` |
 | `POST` | `/api/runner/register` | body `Object` | `RunnerApiController.register` |
@@ -341,6 +342,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/owner-requests/:id/apply` | body `ApplyOwnerRequestChangeDto`; path `id` | `OwnerRequestsController.applyChange` |
 | `POST` | `/api/owner-requests/:id/apply-landing-policy` | path `id` | `OwnerRequestsController.applyLandingPolicy` |
 | `POST` | `/api/owner-requests/:id/apply-settings` | path `id` | `OwnerRequestsController.applySettings` |
+| `POST` | `/api/owner-requests/:id/confirm-public-preview` | path `id` | `OwnerRequestsController.confirmPublicPreview` |
 | `POST` | `/api/owner-requests/:id/create-wiki` | path `id` | `OwnerRequestsController.createWiki` |
 | `POST` | `/api/owner-requests/:id/decline` | body `DeclineOwnerRequestDto`; path `id` | `OwnerRequestsController.decline` |
 | `POST` | `/api/owner-requests/:id/done` | body `CompleteOwnerRequestDto`; path `id` | `OwnerRequestsController.complete` |
@@ -351,6 +353,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/owner-requests/:id/secret/revoke` | path `id` | `OwnerRequestsController.revokeSecret` |
 | `DELETE` | `/api/pat/self` | — | `PatSelfController.revokeSelf` |
 | `GET` | `/api/pat/self` | — | `PatSelfController.self` |
+| `POST` | `/api/previews/grant` | body `PreviewGrantDto` | `PreviewController.grant` |
 | `GET` | `/api/projects` | query `status` | `ProjectsController.list` |
 | `POST` | `/api/projects` | body `CreateProjectDto` | `ProjectsController.create` |
 | `DELETE` | `/api/projects/:id` | path `id` | `ProjectsController.remove` |
@@ -516,9 +519,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sandboxes` | query `runsForSessionId` | `OwnerSandboxController.list` |
 | `POST` | `/api/sandboxes` | body `SandboxCreateDto` | `OwnerSandboxController.create` |
 | `DELETE` | `/api/sandboxes/:id` | path `id` | `OwnerSandboxController.delete` |
+| `POST` | `/api/sandboxes/:id/expose` | body `SandboxExposeDto`; path `id` | `OwnerSandboxController.expose` |
 | `POST` | `/api/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `OwnerSandboxController.extend` |
 | `GET` | `/api/sandboxes/:id/history` | path `id` | `OwnerSandboxController.history` |
 | `POST` | `/api/sandboxes/:id/stop` | path `id` | `OwnerSandboxController.stop` |
+| `POST` | `/api/sandboxes/:id/unexpose` | body `SandboxUnexposeDto`; path `id` | `OwnerSandboxController.unexpose` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
 | `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
@@ -819,7 +824,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |
 | `PATCH` | `/api/admin/providers/:id` | body `UpdateModelProviderDto`; path `id` | `AdminProvidersController.update` |
 | `GET` | `/api/admin/sandboxes` | — | `SandboxAdminController.settings` |
-| `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.setLargest` |
+| `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.set` |
+| `POST` | `/api/admin/sandboxes/accounts/:userId/previews/revoke` | path `userId` | `SandboxAdminController.revokeAccountPreviews` |
+| `GET` | `/api/admin/sandboxes/previews` | — | `SandboxAdminController.publicPreviews` |
+| `POST` | `/api/admin/sandboxes/previews/:id/revoke` | path `id` | `SandboxAdminController.revokePreview` |
 | `GET` | `/api/admin/sandboxes/usage` | — | `SandboxAdminController.usage` |
 | `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
@@ -984,10 +992,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/sandboxes` | — | `RunnerSandboxController.list` |
 | `POST` | `/api/runner/sandboxes` | body `SandboxCreateDto` | `RunnerSandboxController.create` |
 | `DELETE` | `/api/runner/sandboxes/:id` | path `id` | `RunnerSandboxController.delete` |
+| `POST` | `/api/runner/sandboxes/:id/expose` | body `SandboxExposeDto`; path `id` | `RunnerSandboxController.expose` |
 | `POST` | `/api/runner/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `RunnerSandboxController.extend` |
 | `POST` | `/api/runner/sandboxes/:id/seed/end` | body `SandboxSeedEndDto`; path `id` | `RunnerSandboxController.seedEnd` |
 | `POST` | `/api/runner/sandboxes/:id/seed/progress` | path `id` | `RunnerSandboxController.seedProgress` |
 | `POST` | `/api/runner/sandboxes/:id/stop` | path `id` | `RunnerSandboxController.stop` |
+| `POST` | `/api/runner/sandboxes/:id/unexpose` | body `SandboxUnexposeDto`; path `id` | `RunnerSandboxController.unexpose` |
 | `POST` | `/api/runner/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `RunnerSandboxController.wake` |
 | `GET` | `/api/runner/sandboxes/page` | query `cursor`, `limit`, `mine`, `query`, `state` | `RunnerSandboxController.listPage` |
 | `POST` | `/api/runner/schedule-runs/:id/stop` | path `id` | `RunnerSchedulesController.stop` |
