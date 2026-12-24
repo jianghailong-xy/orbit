@@ -257,15 +257,27 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(page, "{t('settings.sharedLinksCouldNotLoad')} {linksQ.error.message}", in: Self.sharedLinks)
         XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksCouldNotLoad), SharedLinksList.couldNotLoad)
         for (kind, key) in [
-            (ShareRootKind.session, OrbitL10n.Settings.sharedLinksKindSession),
+            (ShareLinkKind.session, OrbitL10n.Settings.sharedLinksKindSession),
             (.task, OrbitL10n.Settings.sharedLinksKindTask),
             (.project, OrbitL10n.Settings.sharedLinksKindProject),
             (.wiki, OrbitL10n.Settings.sharedLinksKindWiki),
+            (.preview, OrbitL10n.Settings.sharedLinksKindPreview),
         ] {
             assertSays(page, "'\(key)'", in: Self.sharedLinks)
             XCTAssertEqual(en.t(key), SharedLinksList.kindWord(kind))
             XCTAssertFalse(zh.t(key).isEmpty)
         }
+        // A preview's line names its port when present: "Preview · Port 3000", else "Preview".
+        assertSays(page, "t('settings.shareLayerPreviewPort', { port: String(link.root.port) })", in: Self.sharedLinks)
+        XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
+                                                           root: ShareRootSummary(id: "sb", title: "Dev", port: 3000))),
+                       "Preview · Port 3000")
+        XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
+                                                           root: ShareRootSummary(id: "sb", title: "Dev", port: 3000)), l10n: zh),
+                       "\(zh.t(OrbitL10n.Settings.sharedLinksKindPreview)) · \(zh.t(OrbitL10n.Settings.shareLayerPreviewPort, ["port": "3000"]))")
+        XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
+                                                           root: ShareRootSummary(id: "sb", title: "Dev"))),
+                       SharedLinksList.kindWord(.preview))
         // A wiki has no status: its line is the kind alone, as the web's `rootWhere` says it.
         assertSays(page, "if (link.kind === 'WIKI') return kind;", in: Self.sharedLinks)
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .wiki, token: "t",

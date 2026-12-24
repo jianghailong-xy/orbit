@@ -202,7 +202,7 @@ final class SharePanelCopyParityTests: XCTestCase {
         for (kind, block) in blocks {
             var panel = SharePanel(kind: kind)
             panel.loaded(ShareLinkRead(
-                link: ShareLink(id: "l", kind: kind, token: "t",
+                link: ShareLink(id: "l", kind: kind.linkKind, token: "t",
                                 include: ShareInclude(taskPages: true, commentsAndFiles: true, conversations: true,
                                                       toolOutput: true, footnotes: true),
                                 root: ShareRootSummary(id: "r")),

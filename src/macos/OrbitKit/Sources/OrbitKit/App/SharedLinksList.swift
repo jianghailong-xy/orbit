@@ -60,7 +60,7 @@ public enum SharedLinksList {
     /// 13-row-buttons). Only an active link has one to change: a paused one's session is in the Trash,
     /// and an ended link is gone for good.
     public static func opens(_ link: ShareLink) -> Bool {
-        link.state == .active
+        link.state == .active && link.kind != .preview
     }
 
     /// The row's ⋯, as the web names it: Settings… opens the Share panel, Turn off… asks first.
@@ -77,8 +77,12 @@ public enum SharedLinksList {
     }
 
     /// `<baseURL>/s/<token>` — the address a visitor opens, the same one the Share panel copies.
+    /// A public preview carries its own HTTPS `url`.
     public static func publicURL(_ link: ShareLink, base: URL) -> URL {
-        base.appendingPathComponent("s").appendingPathComponent(link.token)
+        if link.kind == .preview, let raw = link.root.url, let url = URL(string: raw) {
+            return url
+        }
+        return base.appendingPathComponent("s").appendingPathComponent(link.token)
     }
 
     /// "Link turned off", "3 links turned off".
@@ -109,20 +113,26 @@ public enum SharedLinksList {
             let day = (link.revokedAt ?? link.expiresAt).flatMap { SharePanelCopy.shortDate($0, l10n: l10n) }
             return "\(kind) · " + (day.map { "\(word) \($0)" } ?? word)
         case .active, .unknown:
+            if link.kind == .preview {
+                return link.root.port.map {
+                    "\(kind) · \(l10n.t(OrbitL10n.Settings.shareLayerPreviewPort, ["port": .text(String($0))]))"
+                } ?? kind
+            }
             return link.kind == .wiki ? kind : "\(kind) · \(rootStatus(link, l10n: l10n))"
         }
     }
 
-    public static func kindWord(_ kind: ShareRootKind) -> String {
+    public static func kindWord(_ kind: ShareLinkKind) -> String {
         kindWord(kind, l10n: en)
     }
 
-    public static func kindWord(_ kind: ShareRootKind, l10n: OrbitL10n) -> String {
+    public static func kindWord(_ kind: ShareLinkKind, l10n: OrbitL10n) -> String {
         switch kind {
         case .session: return l10n.t(OrbitL10n.Settings.sharedLinksKindSession)
         case .task:    return l10n.t(OrbitL10n.Settings.sharedLinksKindTask)
         case .project: return l10n.t(OrbitL10n.Settings.sharedLinksKindProject)
         case .wiki:    return l10n.t(OrbitL10n.Settings.sharedLinksKindWiki)
+        case .preview: return l10n.t(OrbitL10n.Settings.sharedLinksKindPreview)
         }
     }
 
@@ -144,6 +154,10 @@ public enum SharedLinksList {
             return label
         case .wiki:
             return ""
+        case .preview:
+            return link.root.port.map {
+                l10n.t(OrbitL10n.Settings.shareLayerPreviewPort, ["port": .text(String($0))])
+            } ?? ""
         }
     }
 
