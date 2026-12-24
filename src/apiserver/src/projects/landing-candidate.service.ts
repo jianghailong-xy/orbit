@@ -353,7 +353,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       void timeLoopTick('landing_candidate_reaper', (tick) => this.reconcileCandidateJobs(undefined, tick)
         .then(() => this.reapOrphanedPolicyGateCandidates({}, tick))
         .then(() => this.surfaceOwnerReviewsDue(undefined, tick))
-        .then(() => this.promoteQueues(tick)))
+        .then(() => this.promoteQueues(tick))
+        .then(() => this.policyGate.endSettledGateSessions()))
         .catch((error) => {
           this.logger.warn(
             `landing candidate reaper failed: ${(error as Error)?.message ?? error}`,
