@@ -25,10 +25,15 @@ extension OrbitL10n {
         public static let sidebarRailHideHint = "macos.sidebarRailHideHint"
         public static let sidebarRailSearchHint = "macos.sidebarRailSearchHint"
         public static let sidebarRailBrowse = "macos.sidebarRailBrowse"
+        public static let updateAvailable = "macos.updateAvailable"
+        public static let downloadingUpdate = "macos.downloadingUpdate"
+        public static let restartToUpdate = "macos.restartToUpdate"
+        public static let updateInstallHelp = "macos.updateInstallHelp"
+        public static let updateSeeNewVersionHelp = "macos.updateSeeNewVersionHelp"
     }
 
     static let macosEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 24)
+        var m = [String: [Node]](minimumCapacity: 29)
         fillMacosEn0(&m)
         return m
     }()
@@ -58,10 +63,15 @@ extension OrbitL10n {
         m["macos.sidebarRailHideHint"] = [.text("Hide Sidebar (⌥⌘S)")]
         m["macos.sidebarRailSearchHint"] = [.text("Search Sessions (⌘K)")]
         m["macos.sidebarRailBrowse"] = [.text("Browse "), .arg("section"), .text(" in the list.")]
+        m["macos.updateAvailable"] = [.text("Update Available")]
+        m["macos.downloadingUpdate"] = [.text("Downloading update")]
+        m["macos.restartToUpdate"] = [.text("Restart to Update")]
+        m["macos.updateInstallHelp"] = [.text("Install the update and relaunch Orbit")]
+        m["macos.updateSeeNewVersionHelp"] = [.text("See the new version of Orbit")]
     }
 
     static let macosZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 24)
+        var m = [String: [Node]](minimumCapacity: 29)
         fillMacosZhHans0(&m)
         return m
     }()
@@ -91,5 +101,10 @@ extension OrbitL10n {
         m["macos.sidebarRailHideHint"] = [.text("隐藏侧边栏 (⌥⌘S)")]
         m["macos.sidebarRailSearchHint"] = [.text("搜索会话 (⌘K)")]
         m["macos.sidebarRailBrowse"] = [.text("在列表中浏览"), .arg("section"), .text("。")]
+        m["macos.updateAvailable"] = [.text("有可用更新")]
+        m["macos.downloadingUpdate"] = [.text("正在下载更新")]
+        m["macos.restartToUpdate"] = [.text("重启以更新")]
+        m["macos.updateInstallHelp"] = [.text("安装更新并重新启动 Orbit")]
+        m["macos.updateSeeNewVersionHelp"] = [.text("查看 Orbit 的新版本")]
     }
 }

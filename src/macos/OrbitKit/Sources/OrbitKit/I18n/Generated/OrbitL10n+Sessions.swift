@@ -3032,10 +3032,95 @@ extension OrbitL10n {
         public static let folderExpand = "sessions.folderExpand"
         public static let approvalBatchWaitsOutside = "sessions.approvalBatchWaitsOutside"
         public static let repliedToHeading = "sessions.repliedToHeading"
+        public static let openItemKindCheckUnavailable = "sessions.openItemKindCheckUnavailable"
+        public static let openItemHowLostCheckout = "sessions.openItemHowLostCheckout"
+        public static let projectLeadCheckUnavailable = "sessions.projectLeadCheckUnavailable"
+        public static let failureMarkOrbitError = "sessions.failureMarkOrbitError"
+        public static let failureMarkLimitReached = "sessions.failureMarkLimitReached"
+        public static let failureMarkProviderUnavailable = "sessions.failureMarkProviderUnavailable"
+        public static let failureMarkSignInNeeded = "sessions.failureMarkSignInNeeded"
+        public static let failureMarkSetupNeeded = "sessions.failureMarkSetupNeeded"
+        public static let failureMarkMessageRefused = "sessions.failureMarkMessageRefused"
+        public static let failureMarkCheckFailed = "sessions.failureMarkCheckFailed"
+        public static let failureMarkWaitingForPrerequisite = "sessions.failureMarkWaitingForPrerequisite"
+        public static let failureActionTryNow = "sessions.failureActionTryNow"
+        public static let failureActionTurnOffAutoRetry = "sessions.failureActionTurnOffAutoRetry"
+        public static let failureActionTryAgain = "sessions.failureActionTryAgain"
+        public static let failureActionContinue = "sessions.failureActionContinue"
+        public static let failureActionChatAboutThis = "sessions.failureActionChatAboutThis"
+        public static let failureActionAutoRetry = "sessions.failureActionAutoRetry"
+        public static let failureActionSwitchAccountOrModel = "sessions.failureActionSwitchAccountOrModel"
+        public static let failureActionRetryOnModel = "sessions.failureActionRetryOnModel"
+        public static let failureActionOpenMachinesAndModels = "sessions.failureActionOpenMachinesAndModels"
+        public static let failureActionOpenTheRunner = "sessions.failureActionOpenTheRunner"
+        public static let failureActionStartItAgain = "sessions.failureActionStartItAgain"
+        public static let failureActionEditMessage = "sessions.failureActionEditMessage"
+        public static let failureActionShowDetails = "sessions.failureActionShowDetails"
+        public static let failureActionHideDetails = "sessions.failureActionHideDetails"
+        public static let failureActionViewCheckOutput = "sessions.failureActionViewCheckOutput"
+        public static let failureActionOpenThePrerequisite = "sessions.failureActionOpenThePrerequisite"
+        public static let failureDetailsCode = "sessions.failureDetailsCode"
+        public static let failureDetailsSessionId = "sessions.failureDetailsSessionId"
+        public static let failureDetailsCopy = "sessions.failureDetailsCopy"
+        public static let failureDefaultProvider = "sessions.failureDefaultProvider"
+        public static let failureDefaultProviderLower = "sessions.failureDefaultProviderLower"
+        public static let failureDefaultProviderShort = "sessions.failureDefaultProviderShort"
+        public static let failureDefaultEngine = "sessions.failureDefaultEngine"
+        public static let failureDefaultEngineLower = "sessions.failureDefaultEngineLower"
+        public static let failureDefaultEngineShort = "sessions.failureDefaultEngineShort"
+        public static let failureDefaultMachine = "sessions.failureDefaultMachine"
+        public static let failureDefaultMachineLower = "sessions.failureDefaultMachineLower"
+        public static let failureDefaultBranch = "sessions.failureDefaultBranch"
+        public static let failureDefaultLimit = "sessions.failureDefaultLimit"
+        public static let failureLimit5Hour = "sessions.failureLimit5Hour"
+        public static let failureLimitWeekly = "sessions.failureLimitWeekly"
+        public static let failureRetryingNow = "sessions.failureRetryingNow"
+        public static let failureTryingAgain = "sessions.failureTryingAgain"
+        public static let failureHarnessTitle = "sessions.failureHarnessTitle"
+        public static let failureHarnessBodyBase = "sessions.failureHarnessBodyBase"
+        public static let failureHarnessWorkRan = "sessions.failureHarnessWorkRan"
+        public static let failureHarnessNothingRan = "sessions.failureHarnessNothingRan"
+        public static let failureLimitTitle = "sessions.failureLimitTitle"
+        public static let failureLimitBodyAccount = "sessions.failureLimitBodyAccount"
+        public static let failureLimitBodyGeneric = "sessions.failureLimitBodyGeneric"
+        public static let failureLimitResets = "sessions.failureLimitResets"
+        public static let failureResetsAt = "sessions.failureResetsAt"
+        public static let failureResetsOn = "sessions.failureResetsOn"
+        public static let failureUnavailableTitle = "sessions.failureUnavailableTitle"
+        public static let failureUnavailableBody = "sessions.failureUnavailableBody"
+        public static let failureAuthSignInTitle = "sessions.failureAuthSignInTitle"
+        public static let failureAuthSignInBody = "sessions.failureAuthSignInBody"
+        public static let failureAuthAccountTitle = "sessions.failureAuthAccountTitle"
+        public static let failureAuthAccountSaid = "sessions.failureAuthAccountSaid"
+        public static let failureAuthAccountFix = "sessions.failureAuthAccountFix"
+        public static let failureAuthSignedInTitle = "sessions.failureAuthSignedInTitle"
+        public static let failureAuthSignedInTitleAccount = "sessions.failureAuthSignedInTitleAccount"
+        public static let failureAuthSignedInTitleMachine = "sessions.failureAuthSignedInTitleMachine"
+        public static let failureAuthSignedInTitleAccountMachine = "sessions.failureAuthSignedInTitleAccountMachine"
+        public static let failureAuthSignedInBodyRetrying = "sessions.failureAuthSignedInBodyRetrying"
+        public static let failureAuthSignedInBodyContinue = "sessions.failureAuthSignedInBodyContinue"
+        public static let failureAuthSignedInBodyResend = "sessions.failureAuthSignedInBodyResend"
+        public static let failureSetupTitle = "sessions.failureSetupTitle"
+        public static let failureSetupEngineNotInstalled = "sessions.failureSetupEngineNotInstalled"
+        public static let failureSetupRunnerTooOld = "sessions.failureSetupRunnerTooOld"
+        public static let failureSetupWorkDirUnusable = "sessions.failureSetupWorkDirUnusable"
+        public static let failureSetupCheckToolMissing = "sessions.failureSetupCheckToolMissing"
+        public static let failureSetupDefault = "sessions.failureSetupDefault"
+        public static let failureRequestTitle = "sessions.failureRequestTitle"
+        public static let failureRequestBody = "sessions.failureRequestBody"
+        public static let failureTaskCheckTitle = "sessions.failureTaskCheckTitle"
+        public static let failureTaskCheckBodyExited = "sessions.failureTaskCheckBodyExited"
+        public static let failureTaskCheckBodyDefault = "sessions.failureTaskCheckBodyDefault"
+        public static let failurePolicyGateTitle = "sessions.failurePolicyGateTitle"
+        public static let failurePolicyGateBody = "sessions.failurePolicyGateBody"
+        public static let failureGenericTitle = "sessions.failureGenericTitle"
+        public static let failureGenericNoReason = "sessions.failureGenericNoReason"
+        public static let failureAlertPrefix = "sessions.failureAlertPrefix"
+        public static let failureCouldNotStartAgain = "sessions.failureCouldNotStartAgain"
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3031)
+        var m = [String: [Node]](minimumCapacity: 3116)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -3067,6 +3152,7 @@ extension OrbitL10n {
         fillSessionsEn28(&m)
         fillSessionsEn29(&m)
         fillSessionsEn30(&m)
+        fillSessionsEn31(&m)
         return m
     }()
 
@@ -6121,7 +6207,7 @@ extension OrbitL10n {
         m["sessions.openItemIntegrationErrorHeadline"] = [.text("The integration job ended with "), .arg("error"), .arg("into"), .text("; the target branch did not move.")]
         m["sessions.openItemIntoTarget"] = [.text(" into "), .arg("target")]
         m["sessions.openItemAnError"] = [.text("an error")]
-        m["sessions.openItemDeliveryReviewHeadline"] = [.text("A finished delivery whose landing the coordinator decides — accept it as delivered, send it back, replace it or run its landing again. The account owner is asked only if nobody decides it in time.")]
+        m["sessions.openItemDeliveryReviewHeadline"] = [.text("A finished delivery whose landing the coordinator decides — accept it as delivered, send it back, replace it or run its landing again.")]
         m["sessions.openItemLandingOnUpstream"] = [.text("Already on "), .arg("upstream"), .text(" — a merge receipt records this work there.")]
         m["sessions.openItemLandingOnIntegration"] = [.text("On "), .arg("integration"), .text(", not yet on "), .arg("upstream"), .text(" — a merge receipt records it on the project branch.")]
         m["sessions.openItemLandingNoReceipts"] = [.text("No merge receipt for this work — Orbit cannot tell whether it has landed.")]
@@ -6192,10 +6278,98 @@ extension OrbitL10n {
         m["sessions.folderExpand"] = [.text("Expand "), .arg("name")]
         m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" waits on a task outside this batch")], "other": [.arg("count"), .text(" wait on tasks outside this batch")]])]
         m["sessions.repliedToHeading"] = [.text("Replying to")]
+        m["sessions.openItemKindCheckUnavailable"] = [.text("The check could not run")]
+        m["sessions.openItemHowLostCheckout"] = [.text("Its checkout was not ready in time, so the engine never started and the attempt was taken back")]
+        m["sessions.projectLeadCheckUnavailable"] = [.text("Handling an unavailable check")]
+        m["sessions.failureMarkOrbitError"] = [.text("Orbit error")]
+        m["sessions.failureMarkLimitReached"] = [.text("Limit reached")]
+        m["sessions.failureMarkProviderUnavailable"] = [.text("Provider unavailable")]
+        m["sessions.failureMarkSignInNeeded"] = [.text("Sign-in needed")]
+        m["sessions.failureMarkSetupNeeded"] = [.text("Setup needed")]
+        m["sessions.failureMarkMessageRefused"] = [.text("Message refused")]
+        m["sessions.failureMarkCheckFailed"] = [.text("Check failed")]
+        m["sessions.failureMarkWaitingForPrerequisite"] = [.text("Waiting for prerequisite")]
+        m["sessions.failureActionTryNow"] = [.text("Try now")]
+        m["sessions.failureActionTurnOffAutoRetry"] = [.text("Turn off auto-retry")]
+        m["sessions.failureActionTryAgain"] = [.text("Try again")]
+        m["sessions.failureActionContinue"] = [.text("Continue")]
+        m["sessions.failureActionChatAboutThis"] = [.text("Chat about this")]
+        m["sessions.failureActionAutoRetry"] = [.text("Auto-retry")]
+        m["sessions.failureActionSwitchAccountOrModel"] = [.text("Switch account or model")]
+        m["sessions.failureActionRetryOnModel"] = [.text("Retry on "), .arg("model")]
+        m["sessions.failureActionOpenMachinesAndModels"] = [.text("Open Machines & models")]
+        m["sessions.failureActionOpenTheRunner"] = [.text("Open the runner")]
+        m["sessions.failureActionStartItAgain"] = [.text("Start it again")]
+        m["sessions.failureActionEditMessage"] = [.text("Edit message")]
+        m["sessions.failureActionShowDetails"] = [.text("Show details")]
+        m["sessions.failureActionHideDetails"] = [.text("Hide details")]
+        m["sessions.failureActionViewCheckOutput"] = [.text("View check output")]
+        m["sessions.failureActionOpenThePrerequisite"] = [.text("Open the prerequisite")]
+        m["sessions.failureDetailsCode"] = [.text("Code:")]
+        m["sessions.failureDetailsSessionId"] = [.text("Session id:")]
+        m["sessions.failureDetailsCopy"] = [.text("Copy")]
+        m["sessions.failureDefaultProvider"] = [.text("The provider")]
+        m["sessions.failureDefaultProviderLower"] = [.text("the provider")]
+        m["sessions.failureDefaultProviderShort"] = [.text("provider")]
+        m["sessions.failureDefaultEngine"] = [.text("The engine")]
+        m["sessions.failureDefaultEngineLower"] = [.text("the engine")]
+        m["sessions.failureDefaultEngineShort"] = [.text("engine")]
+        m["sessions.failureDefaultMachine"] = [.text("This runner")]
+        m["sessions.failureDefaultMachineLower"] = [.text("this runner")]
+        m["sessions.failureDefaultBranch"] = [.text("The project's branch")]
+        m["sessions.failureDefaultLimit"] = [.text("Usage")]
+        m["sessions.failureLimit5Hour"] = [.text("5-hour")]
+        m["sessions.failureLimitWeekly"] = [.text("Weekly")]
+        m["sessions.failureRetryingNow"] = [.text("now")]
+        m["sessions.failureTryingAgain"] = [.text("Trying again "), .arg("retrying"), .text(".")]
+        m["sessions.failureHarnessTitle"] = [.text("Orbit hit a problem")]
+        m["sessions.failureHarnessBodyBase"] = [.text("This wasn't caused by your message or your task.")]
+        m["sessions.failureHarnessWorkRan"] = [.text("Some steps had already run. Continue picks up from there.")]
+        m["sessions.failureHarnessNothingRan"] = [.text("Nothing had run yet, so it's safe to try again.")]
+        m["sessions.failureLimitTitle"] = [.arg("limit"), .text(" limit reached")]
+        m["sessions.failureLimitBodyAccount"] = [.arg("account"), .text("'s limit on "), .arg("provider"), .text(" is used up.")]
+        m["sessions.failureLimitBodyGeneric"] = [.text("The limit on "), .arg("provider"), .text(" is used up.")]
+        m["sessions.failureLimitResets"] = [.text("It resets "), .arg("resets"), .text(".")]
+        m["sessions.failureResetsAt"] = [.text("at "), .arg("time")]
+        m["sessions.failureResetsOn"] = [.text("on "), .arg("time")]
+        m["sessions.failureUnavailableTitle"] = [.text("Provider unavailable")]
+        m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" couldn't answer. Your message didn't cause this.")]
+        m["sessions.failureAuthSignInTitle"] = [.text("Sign in to "), .arg("engine")]
+        m["sessions.failureAuthSignInBody"] = [.arg("machine"), .text("'s "), .arg("engine"), .text(" sign-in was refused. Sign in again, then retry.")]
+        m["sessions.failureAuthAccountTitle"] = [.arg("provider"), .text(" account needs attention")]
+        m["sessions.failureAuthAccountSaid"] = [.arg("provider"), .text(" said: \""), .arg("said"), .text("\".")]
+        m["sessions.failureAuthAccountFix"] = [.text("Fix it in your "), .arg("provider"), .text(" account, then retry.")]
+        m["sessions.failureAuthSignedInTitle"] = [.text("Signed in to "), .arg("engine")]
+        m["sessions.failureAuthSignedInTitleAccount"] = [.text("Signed in to "), .arg("engine"), .text(" ("), .arg("account"), .text(")")]
+        m["sessions.failureAuthSignedInTitleMachine"] = [.text("Signed in to "), .arg("engine"), .text(" on “"), .arg("machine"), .text("”")]
+        m["sessions.failureAuthSignedInTitleAccountMachine"] = [.text("Signed in to "), .arg("engine"), .text(" ("), .arg("account"), .text(") on “"), .arg("machine"), .text("”")]
+        m["sessions.failureAuthSignedInBodyRetrying"] = [.text("This runner is ready. Trying again "), .arg("retrying"), .text(".")]
+        m["sessions.failureAuthSignedInBodyContinue"] = [.text("This runner is ready — nothing to re-send, so continue where it left off.")]
+        m["sessions.failureAuthSignedInBodyResend"] = [.text("This runner is ready. Send your message again to continue.")]
+        m["sessions.failureSetupTitle"] = [.arg("machine"), .text(" isn't ready for this run")]
+    }
+
+    private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
+        m["sessions.failureSetupEngineNotInstalled"] = [.arg("engine"), .text(" isn’t installed on "), .arg("machine")]
+        m["sessions.failureSetupRunnerTooOld"] = [.text("Waiting for a newer runner")]
+        m["sessions.failureSetupWorkDirUnusable"] = [.text("The working directory on "), .arg("machine"), .text(" can’t be used")]
+        m["sessions.failureSetupCheckToolMissing"] = [.text("The task’s check needs a tool that isn’t installed on "), .arg("machine")]
+        m["sessions.failureSetupDefault"] = [.arg("machine"), .text(" couldn’t start this run")]
+        m["sessions.failureRequestTitle"] = [.arg("provider"), .text(" refused this message")]
+        m["sessions.failureRequestBody"] = [.text("Sending it again will get the same answer. Change the message and send it.")]
+        m["sessions.failureTaskCheckTitle"] = [.text("The task's check failed")]
+        m["sessions.failureTaskCheckBodyExited"] = [.text("The command exited with "), .arg("actual"), .text(". The task expects "), .arg("expected"), .text(".")]
+        m["sessions.failureTaskCheckBodyDefault"] = [.text("The command didn't exit the way the task expects.")]
+        m["sessions.failurePolicyGateTitle"] = [.text("Waiting for a prerequisite")]
+        m["sessions.failurePolicyGateBody"] = [.arg("branch"), .text(" doesn't have the work this task depends on yet. Orbit stopped the run before it started.")]
+        m["sessions.failureGenericTitle"] = [.text("This run failed")]
+        m["sessions.failureGenericNoReason"] = [.text("No reason was recorded.")]
+        m["sessions.failureAlertPrefix"] = [.text("Failed · "), .arg("title")]
+        m["sessions.failureCouldNotStartAgain"] = [.text("Couldn't start it again — "), .arg("reason"), .text(".")]
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3031)
+        var m = [String: [Node]](minimumCapacity: 3116)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -6227,6 +6401,7 @@ extension OrbitL10n {
         fillSessionsZhHans28(&m)
         fillSessionsZhHans29(&m)
         fillSessionsZhHans30(&m)
+        fillSessionsZhHans31(&m)
         return m
     }()
 
@@ -9281,7 +9456,7 @@ extension OrbitL10n {
         m["sessions.openItemIntegrationErrorHeadline"] = [.text("集成任务以 "), .arg("error"), .text(" 结束"), .arg("into"), .text("；目标分支未发生变更。")]
         m["sessions.openItemIntoTarget"] = [.text("（目标 "), .arg("target"), .text("）")]
         m["sessions.openItemAnError"] = [.text("错误")]
-        m["sessions.openItemDeliveryReviewHeadline"] = [.text("协调员需裁定已完成的交付——批准交付、退回修改、替换或重新运行落地。仅当无人及时裁定时才会询问账号所有者。")]
+        m["sessions.openItemDeliveryReviewHeadline"] = [.text("协调员需裁定已完成的交付——批准交付、退回修改、替换或重新运行落地。")]
         m["sessions.openItemLandingOnUpstream"] = [.text("已在 "), .arg("upstream"), .text(" 上——合并回执已记录此工作。")]
         m["sessions.openItemLandingOnIntegration"] = [.text("已在 "), .arg("integration"), .text(" 上，尚未进入 "), .arg("upstream"), .text("——合并回执已将其记录在项目分支上。")]
         m["sessions.openItemLandingNoReceipts"] = [.text("此工作尚无合并回执——Orbit 无法判断其是否已落地。")]
@@ -9352,5 +9527,93 @@ extension OrbitL10n {
         m["sessions.folderExpand"] = [.text("展开 "), .arg("name")]
         m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务等待批次外的任务")], "other": [.arg("count"), .text(" 个任务等待批次外的任务")]])]
         m["sessions.repliedToHeading"] = [.text("回复")]
+        m["sessions.openItemKindCheckUnavailable"] = [.text("无法运行检查")]
+        m["sessions.openItemHowLostCheckout"] = [.text("工作目录未能及时准备就绪，引擎未启动，本次尝试已收回")]
+        m["sessions.projectLeadCheckUnavailable"] = [.text("正在处理无法运行的检查")]
+        m["sessions.failureMarkOrbitError"] = [.text("Orbit 错误")]
+        m["sessions.failureMarkLimitReached"] = [.text("已达限额")]
+        m["sessions.failureMarkProviderUnavailable"] = [.text("服务商不可用")]
+        m["sessions.failureMarkSignInNeeded"] = [.text("需要登录")]
+        m["sessions.failureMarkSetupNeeded"] = [.text("需要配置")]
+        m["sessions.failureMarkMessageRefused"] = [.text("消息被拒")]
+        m["sessions.failureMarkCheckFailed"] = [.text("检查失败")]
+        m["sessions.failureMarkWaitingForPrerequisite"] = [.text("等待前置任务")]
+        m["sessions.failureActionTryNow"] = [.text("立即重试")]
+        m["sessions.failureActionTurnOffAutoRetry"] = [.text("关闭自动重试")]
+        m["sessions.failureActionTryAgain"] = [.text("重试")]
+        m["sessions.failureActionContinue"] = [.text("继续")]
+        m["sessions.failureActionChatAboutThis"] = [.text("讨论此事")]
+        m["sessions.failureActionAutoRetry"] = [.text("自动重试")]
+        m["sessions.failureActionSwitchAccountOrModel"] = [.text("切换账号或模型")]
+        m["sessions.failureActionRetryOnModel"] = [.text("改用 "), .arg("model"), .text(" 重试")]
+        m["sessions.failureActionOpenMachinesAndModels"] = [.text("打开机器与模型")]
+        m["sessions.failureActionOpenTheRunner"] = [.text("打开运行器")]
+        m["sessions.failureActionStartItAgain"] = [.text("重新启动")]
+        m["sessions.failureActionEditMessage"] = [.text("编辑消息")]
+        m["sessions.failureActionShowDetails"] = [.text("显示详情")]
+        m["sessions.failureActionHideDetails"] = [.text("隐藏详情")]
+        m["sessions.failureActionViewCheckOutput"] = [.text("查看检查输出")]
+        m["sessions.failureActionOpenThePrerequisite"] = [.text("打开前置任务")]
+        m["sessions.failureDetailsCode"] = [.text("代码：")]
+        m["sessions.failureDetailsSessionId"] = [.text("会话 ID：")]
+        m["sessions.failureDetailsCopy"] = [.text("复制")]
+        m["sessions.failureDefaultProvider"] = [.text("该服务商")]
+        m["sessions.failureDefaultProviderLower"] = [.text("该服务商")]
+        m["sessions.failureDefaultProviderShort"] = [.text("服务商")]
+        m["sessions.failureDefaultEngine"] = [.text("该引擎")]
+        m["sessions.failureDefaultEngineLower"] = [.text("该引擎")]
+        m["sessions.failureDefaultEngineShort"] = [.text("引擎")]
+        m["sessions.failureDefaultMachine"] = [.text("此运行器")]
+        m["sessions.failureDefaultMachineLower"] = [.text("此运行器")]
+        m["sessions.failureDefaultBranch"] = [.text("项目分支")]
+        m["sessions.failureDefaultLimit"] = [.text("用量")]
+        m["sessions.failureLimit5Hour"] = [.text("5 小时")]
+        m["sessions.failureLimitWeekly"] = [.text("每周")]
+        m["sessions.failureRetryingNow"] = [.text("立即")]
+        m["sessions.failureTryingAgain"] = [.text("重试时间："), .arg("retrying"), .text("。")]
+        m["sessions.failureHarnessTitle"] = [.text("Orbit 遇到问题")]
+        m["sessions.failureHarnessBodyBase"] = [.text("这并非由你的消息或任务引起。")]
+        m["sessions.failureHarnessWorkRan"] = [.text("部分步骤已经运行。点击“继续”可从断点接着执行。")]
+        m["sessions.failureHarnessNothingRan"] = [.text("尚未执行任何操作，可以放心重试。")]
+        m["sessions.failureLimitTitle"] = [.arg("limit"), .text("限额已用尽")]
+        m["sessions.failureLimitBodyAccount"] = [.arg("account"), .text(" 在 "), .arg("provider"), .text(" 上的限额已用尽。")]
+        m["sessions.failureLimitBodyGeneric"] = [.text("在 "), .arg("provider"), .text(" 上的限额已用尽。")]
+        m["sessions.failureLimitResets"] = [.text("重置时间："), .arg("resets"), .text("。")]
+        m["sessions.failureResetsAt"] = [.arg("time")]
+        m["sessions.failureResetsOn"] = [.arg("time")]
+        m["sessions.failureUnavailableTitle"] = [.text("服务商不可用")]
+        m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" 无法响应。这并非由你的消息引起。")]
+        m["sessions.failureAuthSignInTitle"] = [.text("登录 "), .arg("engine")]
+        m["sessions.failureAuthSignInBody"] = [.arg("machine"), .text(" 的 "), .arg("engine"), .text(" 登录被拒绝。请重新登录后重试。")]
+        m["sessions.failureAuthAccountTitle"] = [.arg("provider"), .text(" 账号需要处理")]
+        m["sessions.failureAuthAccountSaid"] = [.arg("provider"), .text(" 返回：“"), .arg("said"), .text("”。")]
+        m["sessions.failureAuthAccountFix"] = [.text("请在你的 "), .arg("provider"), .text(" 账号中处理后重试。")]
+        m["sessions.failureAuthSignedInTitle"] = [.text("已登录 "), .arg("engine")]
+        m["sessions.failureAuthSignedInTitleAccount"] = [.text("已登录 "), .arg("engine"), .text("（"), .arg("account"), .text("）")]
+        m["sessions.failureAuthSignedInTitleMachine"] = [.text("已在“"), .arg("machine"), .text("”上登录 "), .arg("engine")]
+        m["sessions.failureAuthSignedInTitleAccountMachine"] = [.text("已在“"), .arg("machine"), .text("”上登录 "), .arg("engine"), .text("（"), .arg("account"), .text("）")]
+        m["sessions.failureAuthSignedInBodyRetrying"] = [.text("此运行器已就绪。重试时间："), .arg("retrying"), .text("。")]
+        m["sessions.failureAuthSignedInBodyContinue"] = [.text("此运行器已就绪——无需重发消息，可从上次中断处继续。")]
+        m["sessions.failureAuthSignedInBodyResend"] = [.text("此运行器已就绪。重新发送消息即可继续。")]
+        m["sessions.failureSetupTitle"] = [.arg("machine"), .text(" 尚未就绪，无法运行")]
+    }
+
+    private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
+        m["sessions.failureSetupEngineNotInstalled"] = [.arg("machine"), .text(" 上未安装 "), .arg("engine")]
+        m["sessions.failureSetupRunnerTooOld"] = [.text("正在等待更新版本的运行器")]
+        m["sessions.failureSetupWorkDirUnusable"] = [.arg("machine"), .text(" 上的工作目录不可用")]
+        m["sessions.failureSetupCheckToolMissing"] = [.text("任务检查所需的工具未安装在 "), .arg("machine"), .text(" 上")]
+        m["sessions.failureSetupDefault"] = [.arg("machine"), .text(" 无法启动本次运行")]
+        m["sessions.failureRequestTitle"] = [.arg("provider"), .text(" 拒绝了这条消息")]
+        m["sessions.failureRequestBody"] = [.text("再次发送仍会得到相同结果。请修改消息后再发送。")]
+        m["sessions.failureTaskCheckTitle"] = [.text("任务检查失败")]
+        m["sessions.failureTaskCheckBodyExited"] = [.text("命令退出码为 "), .arg("actual"), .text("，任务预期为 "), .arg("expected"), .text("。")]
+        m["sessions.failureTaskCheckBodyDefault"] = [.text("命令未按任务预期的方式退出。")]
+        m["sessions.failurePolicyGateTitle"] = [.text("等待前置任务")]
+        m["sessions.failurePolicyGateBody"] = [.arg("branch"), .text(" 尚未包含此任务依赖的改动。Orbit 在运行启动前已将其阻止。")]
+        m["sessions.failureGenericTitle"] = [.text("本次运行失败")]
+        m["sessions.failureGenericNoReason"] = [.text("未记录原因。")]
+        m["sessions.failureAlertPrefix"] = [.text("失败 · "), .arg("title")]
+        m["sessions.failureCouldNotStartAgain"] = [.text("无法重新启动——"), .arg("reason"), .text("。")]
     }
 }

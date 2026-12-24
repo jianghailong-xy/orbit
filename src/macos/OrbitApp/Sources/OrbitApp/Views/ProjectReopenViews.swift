@@ -146,7 +146,12 @@ struct ProjectReopenCardView: View {
             .disabled(busy)
             .accessibilityIdentifier("project-reopen-reopen")
             Button {
+                #if os(macOS)
+                // The card's own form, as web's: an answer that closes the request, not a message.
+                declining = true
+                #else
                 if let onChat { onChat(request) } else { declining = true }
+                #endif
             } label: {
                 Text(ProjectReopenCopy.Words(l10n).chat).approvalActionLabel()
             }

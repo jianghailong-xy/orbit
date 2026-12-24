@@ -99,7 +99,7 @@ export const OPEN_COORDINATOR = englishT('projects.projectOpenCoordinator');
  *  `Merge to main` it used to say reads as "you cannot press this" — the opposite of what state D
  *  means, which is that the reader does not have to. */
 export const RESOLVING = englishT('projects.promoteResolving');
-/** The same press when the clock has handed the item to the reader: the `Who` row's other holder,
+/** The same press when the item is the reader's: the `Who` row's other holder,
  *  carried so that moving the sentence onto the button loses nothing. */
 export const IT_IS_YOURS = englishT('projects.promoteYours');
 /** State D's way to where its handling is shown, inside the conversation that handles it: the
@@ -512,30 +512,22 @@ function MergedRows({
 }
 
 /**
- * State D's body: why it cannot merge, and what happens when whoever has it is done — or when they
- * are not. Who has it is NOT a row here any more: it is on the press (`resolvingPress`), which is
- * the thing the reader looks at, and saying it twice was the whole of what this card got wrong.
- * The "when" still comes from the exception item, which is where the platform records whose
- * problem this is; a card without one says the reason and stops.
+ * State D's body: why it cannot merge, and what happens when whoever has it is done. Who has it is
+ * NOT a row here any more: it is on the press (`resolvingPress`), which is the thing the reader looks
+ * at, and saying it twice was the whole of what this card got wrong.
  */
 function BlockedRows({
   promotion,
-  item,
   landings,
-  now,
 }: {
   promotion: ProjectPromotionView;
-  item: ProjectOpenItemRow | null;
   /** The landings the project's own line has in flight, for WHO is in front of this merge. */
   landings: readonly ProjectLandTask[] | null;
-  now: number;
 }): JSX.Element {
   const { t, segments } = useLocale();
   const inFront = promotionBlockedBy(promotion, landings, t);
   const upstream = mainBranchName(promotion.upstreamRef);
   const failed = promotion.checks.filter((check) => !passed(check));
-  const escalatesIn =
-    item?.escalateAt != null ? Date.parse(item.escalateAt) - now : null;
   return (
     <>
       <Row k={t('sessions.subagentWhy')}>
@@ -579,11 +571,6 @@ function BlockedRows({
       {inFront ? <Row k={t('projects.mergeBlockedBy')}>{inFront}</Row> : null}
       <Row k={t('projects.promoteThenLabel')}>
         {t('projects.promoteThen', { source: shortRef(promotion.sourceRef), branch: upstream })}
-        {escalatesIn != null && escalatesIn > 0
-          ? ` · ${t('projects.promoteGoesToYouAfter', { span: spanWords(formatSpan(escalatesIn), t) })}`
-          : item?.assignee === 'COORDINATOR'
-            ? ` · ${t('projects.promoteGoesToYouLate')}`
-            : null}
       </Row>
     </>
   );
@@ -859,7 +846,7 @@ export function ProjectPromotionCard({
         ) : merging ? (
           <MergingRows promotion={promotion} now={now} />
         ) : blocked ? (
-          <BlockedRows promotion={promotion} item={item ?? null} landings={landings} now={now} />
+          <BlockedRows promotion={promotion} landings={landings} />
         ) : (
           <ReadyRows promotion={promotion} project={project} now={now} />
         )}

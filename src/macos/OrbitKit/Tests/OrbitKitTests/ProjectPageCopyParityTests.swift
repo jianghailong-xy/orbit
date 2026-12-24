@@ -199,7 +199,7 @@ final class ProjectPageCopyParityTests: XCTestCase {
         }
         try assertShared(web, ["projectActionReview", "projectActionAnswer", "projectActionResume", "projectOpenCoordinator",
                                "projectActionOpenTaskSession", "projectWhoYou", "projectCoordinator",
-                               "projectWaited", "projectGoesToYouIn", "projectDueToYou", "projectEscalatedAgo",
+                               "projectWaited", "projectEscalatedAgo",
                                "projectWakeupLast", "projectSelfStartedNoLimit", "projectSelfStartedOf",
                                "projectSelfStartedPaused"], in: Self.progress)
         assertSays(web, "REVIEW: 'projects.projectActionReview'", in: Self.progress)

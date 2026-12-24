@@ -3035,6 +3035,91 @@ object Sessions {
     const val folderExpand = "sessions.folderExpand"
     const val approvalBatchWaitsOutside = "sessions.approvalBatchWaitsOutside"
     const val repliedToHeading = "sessions.repliedToHeading"
+    const val openItemKindCheckUnavailable = "sessions.openItemKindCheckUnavailable"
+    const val openItemHowLostCheckout = "sessions.openItemHowLostCheckout"
+    const val projectLeadCheckUnavailable = "sessions.projectLeadCheckUnavailable"
+    const val failureMarkOrbitError = "sessions.failureMarkOrbitError"
+    const val failureMarkLimitReached = "sessions.failureMarkLimitReached"
+    const val failureMarkProviderUnavailable = "sessions.failureMarkProviderUnavailable"
+    const val failureMarkSignInNeeded = "sessions.failureMarkSignInNeeded"
+    const val failureMarkSetupNeeded = "sessions.failureMarkSetupNeeded"
+    const val failureMarkMessageRefused = "sessions.failureMarkMessageRefused"
+    const val failureMarkCheckFailed = "sessions.failureMarkCheckFailed"
+    const val failureMarkWaitingForPrerequisite = "sessions.failureMarkWaitingForPrerequisite"
+    const val failureActionTryNow = "sessions.failureActionTryNow"
+    const val failureActionTurnOffAutoRetry = "sessions.failureActionTurnOffAutoRetry"
+    const val failureActionTryAgain = "sessions.failureActionTryAgain"
+    const val failureActionContinue = "sessions.failureActionContinue"
+    const val failureActionChatAboutThis = "sessions.failureActionChatAboutThis"
+    const val failureActionAutoRetry = "sessions.failureActionAutoRetry"
+    const val failureActionSwitchAccountOrModel = "sessions.failureActionSwitchAccountOrModel"
+    const val failureActionRetryOnModel = "sessions.failureActionRetryOnModel"
+    const val failureActionOpenMachinesAndModels = "sessions.failureActionOpenMachinesAndModels"
+    const val failureActionOpenTheRunner = "sessions.failureActionOpenTheRunner"
+    const val failureActionStartItAgain = "sessions.failureActionStartItAgain"
+    const val failureActionEditMessage = "sessions.failureActionEditMessage"
+    const val failureActionShowDetails = "sessions.failureActionShowDetails"
+    const val failureActionHideDetails = "sessions.failureActionHideDetails"
+    const val failureActionViewCheckOutput = "sessions.failureActionViewCheckOutput"
+    const val failureActionOpenThePrerequisite = "sessions.failureActionOpenThePrerequisite"
+    const val failureDetailsCode = "sessions.failureDetailsCode"
+    const val failureDetailsSessionId = "sessions.failureDetailsSessionId"
+    const val failureDetailsCopy = "sessions.failureDetailsCopy"
+    const val failureDefaultProvider = "sessions.failureDefaultProvider"
+    const val failureDefaultProviderLower = "sessions.failureDefaultProviderLower"
+    const val failureDefaultProviderShort = "sessions.failureDefaultProviderShort"
+    const val failureDefaultEngine = "sessions.failureDefaultEngine"
+    const val failureDefaultEngineLower = "sessions.failureDefaultEngineLower"
+    const val failureDefaultEngineShort = "sessions.failureDefaultEngineShort"
+    const val failureDefaultMachine = "sessions.failureDefaultMachine"
+    const val failureDefaultMachineLower = "sessions.failureDefaultMachineLower"
+    const val failureDefaultBranch = "sessions.failureDefaultBranch"
+    const val failureDefaultLimit = "sessions.failureDefaultLimit"
+    const val failureLimit5Hour = "sessions.failureLimit5Hour"
+    const val failureLimitWeekly = "sessions.failureLimitWeekly"
+    const val failureRetryingNow = "sessions.failureRetryingNow"
+    const val failureTryingAgain = "sessions.failureTryingAgain"
+    const val failureHarnessTitle = "sessions.failureHarnessTitle"
+    const val failureHarnessBodyBase = "sessions.failureHarnessBodyBase"
+    const val failureHarnessWorkRan = "sessions.failureHarnessWorkRan"
+    const val failureHarnessNothingRan = "sessions.failureHarnessNothingRan"
+    const val failureLimitTitle = "sessions.failureLimitTitle"
+    const val failureLimitBodyAccount = "sessions.failureLimitBodyAccount"
+    const val failureLimitBodyGeneric = "sessions.failureLimitBodyGeneric"
+    const val failureLimitResets = "sessions.failureLimitResets"
+    const val failureResetsAt = "sessions.failureResetsAt"
+    const val failureResetsOn = "sessions.failureResetsOn"
+    const val failureUnavailableTitle = "sessions.failureUnavailableTitle"
+    const val failureUnavailableBody = "sessions.failureUnavailableBody"
+    const val failureAuthSignInTitle = "sessions.failureAuthSignInTitle"
+    const val failureAuthSignInBody = "sessions.failureAuthSignInBody"
+    const val failureAuthAccountTitle = "sessions.failureAuthAccountTitle"
+    const val failureAuthAccountSaid = "sessions.failureAuthAccountSaid"
+    const val failureAuthAccountFix = "sessions.failureAuthAccountFix"
+    const val failureAuthSignedInTitle = "sessions.failureAuthSignedInTitle"
+    const val failureAuthSignedInTitleAccount = "sessions.failureAuthSignedInTitleAccount"
+    const val failureAuthSignedInTitleMachine = "sessions.failureAuthSignedInTitleMachine"
+    const val failureAuthSignedInTitleAccountMachine = "sessions.failureAuthSignedInTitleAccountMachine"
+    const val failureAuthSignedInBodyRetrying = "sessions.failureAuthSignedInBodyRetrying"
+    const val failureAuthSignedInBodyContinue = "sessions.failureAuthSignedInBodyContinue"
+    const val failureAuthSignedInBodyResend = "sessions.failureAuthSignedInBodyResend"
+    const val failureSetupTitle = "sessions.failureSetupTitle"
+    const val failureSetupEngineNotInstalled = "sessions.failureSetupEngineNotInstalled"
+    const val failureSetupRunnerTooOld = "sessions.failureSetupRunnerTooOld"
+    const val failureSetupWorkDirUnusable = "sessions.failureSetupWorkDirUnusable"
+    const val failureSetupCheckToolMissing = "sessions.failureSetupCheckToolMissing"
+    const val failureSetupDefault = "sessions.failureSetupDefault"
+    const val failureRequestTitle = "sessions.failureRequestTitle"
+    const val failureRequestBody = "sessions.failureRequestBody"
+    const val failureTaskCheckTitle = "sessions.failureTaskCheckTitle"
+    const val failureTaskCheckBodyExited = "sessions.failureTaskCheckBodyExited"
+    const val failureTaskCheckBodyDefault = "sessions.failureTaskCheckBodyDefault"
+    const val failurePolicyGateTitle = "sessions.failurePolicyGateTitle"
+    const val failurePolicyGateBody = "sessions.failurePolicyGateBody"
+    const val failureGenericTitle = "sessions.failureGenericTitle"
+    const val failureGenericNoReason = "sessions.failureGenericNoReason"
+    const val failureAlertPrefix = "sessions.failureAlertPrefix"
+    const val failureCouldNotStartAgain = "sessions.failureCouldNotStartAgain"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
@@ -6088,7 +6173,7 @@ private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
     m["sessions.openItemIntegrationErrorHeadline"] = listOf(Node.Text("The integration job ended with "), Node.Arg("error"), Node.Arg("into"), Node.Text("; the target branch did not move."))
     m["sessions.openItemIntoTarget"] = listOf(Node.Text(" into "), Node.Arg("target"))
     m["sessions.openItemAnError"] = listOf(Node.Text("an error"))
-    m["sessions.openItemDeliveryReviewHeadline"] = listOf(Node.Text("A finished delivery whose landing the coordinator decides — accept it as delivered, send it back, replace it or run its landing again. The account owner is asked only if nobody decides it in time."))
+    m["sessions.openItemDeliveryReviewHeadline"] = listOf(Node.Text("A finished delivery whose landing the coordinator decides — accept it as delivered, send it back, replace it or run its landing again."))
     m["sessions.openItemLandingOnUpstream"] = listOf(Node.Text("Already on "), Node.Arg("upstream"), Node.Text(" — a merge receipt records this work there."))
     m["sessions.openItemLandingOnIntegration"] = listOf(Node.Text("On "), Node.Arg("integration"), Node.Text(", not yet on "), Node.Arg("upstream"), Node.Text(" — a merge receipt records it on the project branch."))
     m["sessions.openItemLandingNoReceipts"] = listOf(Node.Text("No merge receipt for this work — Orbit cannot tell whether it has landed."))
@@ -6159,9 +6244,97 @@ private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
     m["sessions.folderExpand"] = listOf(Node.Text("Expand "), Node.Arg("name"))
     m["sessions.approvalBatchWaitsOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" waits on a task outside this batch")), "other" to listOf(Node.Arg("count"), Node.Text(" wait on tasks outside this batch")))))
     m["sessions.repliedToHeading"] = listOf(Node.Text("Replying to"))
+    m["sessions.openItemKindCheckUnavailable"] = listOf(Node.Text("The check could not run"))
+    m["sessions.openItemHowLostCheckout"] = listOf(Node.Text("Its checkout was not ready in time, so the engine never started and the attempt was taken back"))
+    m["sessions.projectLeadCheckUnavailable"] = listOf(Node.Text("Handling an unavailable check"))
+    m["sessions.failureMarkOrbitError"] = listOf(Node.Text("Orbit error"))
+    m["sessions.failureMarkLimitReached"] = listOf(Node.Text("Limit reached"))
+    m["sessions.failureMarkProviderUnavailable"] = listOf(Node.Text("Provider unavailable"))
+    m["sessions.failureMarkSignInNeeded"] = listOf(Node.Text("Sign-in needed"))
+    m["sessions.failureMarkSetupNeeded"] = listOf(Node.Text("Setup needed"))
+    m["sessions.failureMarkMessageRefused"] = listOf(Node.Text("Message refused"))
+    m["sessions.failureMarkCheckFailed"] = listOf(Node.Text("Check failed"))
+    m["sessions.failureMarkWaitingForPrerequisite"] = listOf(Node.Text("Waiting for prerequisite"))
+    m["sessions.failureActionTryNow"] = listOf(Node.Text("Try now"))
+    m["sessions.failureActionTurnOffAutoRetry"] = listOf(Node.Text("Turn off auto-retry"))
+    m["sessions.failureActionTryAgain"] = listOf(Node.Text("Try again"))
+    m["sessions.failureActionContinue"] = listOf(Node.Text("Continue"))
+    m["sessions.failureActionChatAboutThis"] = listOf(Node.Text("Chat about this"))
+    m["sessions.failureActionAutoRetry"] = listOf(Node.Text("Auto-retry"))
+    m["sessions.failureActionSwitchAccountOrModel"] = listOf(Node.Text("Switch account or model"))
+    m["sessions.failureActionRetryOnModel"] = listOf(Node.Text("Retry on "), Node.Arg("model"))
+    m["sessions.failureActionOpenMachinesAndModels"] = listOf(Node.Text("Open Machines & models"))
+    m["sessions.failureActionOpenTheRunner"] = listOf(Node.Text("Open the runner"))
+    m["sessions.failureActionStartItAgain"] = listOf(Node.Text("Start it again"))
+    m["sessions.failureActionEditMessage"] = listOf(Node.Text("Edit message"))
+    m["sessions.failureActionShowDetails"] = listOf(Node.Text("Show details"))
+    m["sessions.failureActionHideDetails"] = listOf(Node.Text("Hide details"))
+    m["sessions.failureActionViewCheckOutput"] = listOf(Node.Text("View check output"))
+    m["sessions.failureActionOpenThePrerequisite"] = listOf(Node.Text("Open the prerequisite"))
+    m["sessions.failureDetailsCode"] = listOf(Node.Text("Code:"))
+    m["sessions.failureDetailsSessionId"] = listOf(Node.Text("Session id:"))
+    m["sessions.failureDetailsCopy"] = listOf(Node.Text("Copy"))
+    m["sessions.failureDefaultProvider"] = listOf(Node.Text("The provider"))
+    m["sessions.failureDefaultProviderLower"] = listOf(Node.Text("the provider"))
+    m["sessions.failureDefaultProviderShort"] = listOf(Node.Text("provider"))
+    m["sessions.failureDefaultEngine"] = listOf(Node.Text("The engine"))
+    m["sessions.failureDefaultEngineLower"] = listOf(Node.Text("the engine"))
+    m["sessions.failureDefaultEngineShort"] = listOf(Node.Text("engine"))
+    m["sessions.failureDefaultMachine"] = listOf(Node.Text("This runner"))
+    m["sessions.failureDefaultMachineLower"] = listOf(Node.Text("this runner"))
+    m["sessions.failureDefaultBranch"] = listOf(Node.Text("The project's branch"))
+    m["sessions.failureDefaultLimit"] = listOf(Node.Text("Usage"))
+    m["sessions.failureLimit5Hour"] = listOf(Node.Text("5-hour"))
+    m["sessions.failureLimitWeekly"] = listOf(Node.Text("Weekly"))
+    m["sessions.failureRetryingNow"] = listOf(Node.Text("now"))
+    m["sessions.failureTryingAgain"] = listOf(Node.Text("Trying again "), Node.Arg("retrying"), Node.Text("."))
+    m["sessions.failureHarnessTitle"] = listOf(Node.Text("Orbit hit a problem"))
+    m["sessions.failureHarnessBodyBase"] = listOf(Node.Text("This wasn't caused by your message or your task."))
+    m["sessions.failureHarnessWorkRan"] = listOf(Node.Text("Some steps had already run. Continue picks up from there."))
+    m["sessions.failureHarnessNothingRan"] = listOf(Node.Text("Nothing had run yet, so it's safe to try again."))
+    m["sessions.failureLimitTitle"] = listOf(Node.Arg("limit"), Node.Text(" limit reached"))
+    m["sessions.failureLimitBodyAccount"] = listOf(Node.Arg("account"), Node.Text("'s limit on "), Node.Arg("provider"), Node.Text(" is used up."))
+    m["sessions.failureLimitBodyGeneric"] = listOf(Node.Text("The limit on "), Node.Arg("provider"), Node.Text(" is used up."))
+    m["sessions.failureLimitResets"] = listOf(Node.Text("It resets "), Node.Arg("resets"), Node.Text("."))
+    m["sessions.failureResetsAt"] = listOf(Node.Text("at "), Node.Arg("time"))
+    m["sessions.failureResetsOn"] = listOf(Node.Text("on "), Node.Arg("time"))
+    m["sessions.failureUnavailableTitle"] = listOf(Node.Text("Provider unavailable"))
+    m["sessions.failureUnavailableBody"] = listOf(Node.Arg("provider"), Node.Text(" couldn't answer. Your message didn't cause this."))
+    m["sessions.failureAuthSignInTitle"] = listOf(Node.Text("Sign in to "), Node.Arg("engine"))
+    m["sessions.failureAuthSignInBody"] = listOf(Node.Arg("machine"), Node.Text("'s "), Node.Arg("engine"), Node.Text(" sign-in was refused. Sign in again, then retry."))
+    m["sessions.failureAuthAccountTitle"] = listOf(Node.Arg("provider"), Node.Text(" account needs attention"))
+    m["sessions.failureAuthAccountSaid"] = listOf(Node.Arg("provider"), Node.Text(" said: \""), Node.Arg("said"), Node.Text("\"."))
+    m["sessions.failureAuthAccountFix"] = listOf(Node.Text("Fix it in your "), Node.Arg("provider"), Node.Text(" account, then retry."))
+    m["sessions.failureAuthSignedInTitle"] = listOf(Node.Text("Signed in to "), Node.Arg("engine"))
+    m["sessions.failureAuthSignedInTitleAccount"] = listOf(Node.Text("Signed in to "), Node.Arg("engine"), Node.Text(" ("), Node.Arg("account"), Node.Text(")"))
+    m["sessions.failureAuthSignedInTitleMachine"] = listOf(Node.Text("Signed in to "), Node.Arg("engine"), Node.Text(" on “"), Node.Arg("machine"), Node.Text("”"))
+    m["sessions.failureAuthSignedInTitleAccountMachine"] = listOf(Node.Text("Signed in to "), Node.Arg("engine"), Node.Text(" ("), Node.Arg("account"), Node.Text(") on “"), Node.Arg("machine"), Node.Text("”"))
+    m["sessions.failureAuthSignedInBodyRetrying"] = listOf(Node.Text("This runner is ready. Trying again "), Node.Arg("retrying"), Node.Text("."))
+    m["sessions.failureAuthSignedInBodyContinue"] = listOf(Node.Text("This runner is ready — nothing to re-send, so continue where it left off."))
+    m["sessions.failureAuthSignedInBodyResend"] = listOf(Node.Text("This runner is ready. Send your message again to continue."))
+    m["sessions.failureSetupTitle"] = listOf(Node.Arg("machine"), Node.Text(" isn't ready for this run"))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3031) {
+private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
+    m["sessions.failureSetupEngineNotInstalled"] = listOf(Node.Arg("engine"), Node.Text(" isn’t installed on "), Node.Arg("machine"))
+    m["sessions.failureSetupRunnerTooOld"] = listOf(Node.Text("Waiting for a newer runner"))
+    m["sessions.failureSetupWorkDirUnusable"] = listOf(Node.Text("The working directory on "), Node.Arg("machine"), Node.Text(" can’t be used"))
+    m["sessions.failureSetupCheckToolMissing"] = listOf(Node.Text("The task’s check needs a tool that isn’t installed on "), Node.Arg("machine"))
+    m["sessions.failureSetupDefault"] = listOf(Node.Arg("machine"), Node.Text(" couldn’t start this run"))
+    m["sessions.failureRequestTitle"] = listOf(Node.Arg("provider"), Node.Text(" refused this message"))
+    m["sessions.failureRequestBody"] = listOf(Node.Text("Sending it again will get the same answer. Change the message and send it."))
+    m["sessions.failureTaskCheckTitle"] = listOf(Node.Text("The task's check failed"))
+    m["sessions.failureTaskCheckBodyExited"] = listOf(Node.Text("The command exited with "), Node.Arg("actual"), Node.Text(". The task expects "), Node.Arg("expected"), Node.Text("."))
+    m["sessions.failureTaskCheckBodyDefault"] = listOf(Node.Text("The command didn't exit the way the task expects."))
+    m["sessions.failurePolicyGateTitle"] = listOf(Node.Text("Waiting for a prerequisite"))
+    m["sessions.failurePolicyGateBody"] = listOf(Node.Arg("branch"), Node.Text(" doesn't have the work this task depends on yet. Orbit stopped the run before it started."))
+    m["sessions.failureGenericTitle"] = listOf(Node.Text("This run failed"))
+    m["sessions.failureGenericNoReason"] = listOf(Node.Text("No reason was recorded."))
+    m["sessions.failureAlertPrefix"] = listOf(Node.Text("Failed · "), Node.Arg("title"))
+    m["sessions.failureCouldNotStartAgain"] = listOf(Node.Text("Couldn't start it again — "), Node.Arg("reason"), Node.Text("."))
+}
+
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3116) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -6193,6 +6366,7 @@ internal val sessionsEn: Map<String, List<Node>> = buildMap(3031) {
     putSessionsEn28(this)
     putSessionsEn29(this)
     putSessionsEn30(this)
+    putSessionsEn31(this)
 }
 
 private fun putSessionsZhHans0(m: MutableMap<String, List<Node>>) {
@@ -9246,7 +9420,7 @@ private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
     m["sessions.openItemIntegrationErrorHeadline"] = listOf(Node.Text("集成任务以 "), Node.Arg("error"), Node.Text(" 结束"), Node.Arg("into"), Node.Text("；目标分支未发生变更。"))
     m["sessions.openItemIntoTarget"] = listOf(Node.Text("（目标 "), Node.Arg("target"), Node.Text("）"))
     m["sessions.openItemAnError"] = listOf(Node.Text("错误"))
-    m["sessions.openItemDeliveryReviewHeadline"] = listOf(Node.Text("协调员需裁定已完成的交付——批准交付、退回修改、替换或重新运行落地。仅当无人及时裁定时才会询问账号所有者。"))
+    m["sessions.openItemDeliveryReviewHeadline"] = listOf(Node.Text("协调员需裁定已完成的交付——批准交付、退回修改、替换或重新运行落地。"))
     m["sessions.openItemLandingOnUpstream"] = listOf(Node.Text("已在 "), Node.Arg("upstream"), Node.Text(" 上——合并回执已记录此工作。"))
     m["sessions.openItemLandingOnIntegration"] = listOf(Node.Text("已在 "), Node.Arg("integration"), Node.Text(" 上，尚未进入 "), Node.Arg("upstream"), Node.Text("——合并回执已将其记录在项目分支上。"))
     m["sessions.openItemLandingNoReceipts"] = listOf(Node.Text("此工作尚无合并回执——Orbit 无法判断其是否已落地。"))
@@ -9317,9 +9491,97 @@ private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
     m["sessions.folderExpand"] = listOf(Node.Text("展开 "), Node.Arg("name"))
     m["sessions.approvalBatchWaitsOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务等待批次外的任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务等待批次外的任务")))))
     m["sessions.repliedToHeading"] = listOf(Node.Text("回复"))
+    m["sessions.openItemKindCheckUnavailable"] = listOf(Node.Text("无法运行检查"))
+    m["sessions.openItemHowLostCheckout"] = listOf(Node.Text("工作目录未能及时准备就绪，引擎未启动，本次尝试已收回"))
+    m["sessions.projectLeadCheckUnavailable"] = listOf(Node.Text("正在处理无法运行的检查"))
+    m["sessions.failureMarkOrbitError"] = listOf(Node.Text("Orbit 错误"))
+    m["sessions.failureMarkLimitReached"] = listOf(Node.Text("已达限额"))
+    m["sessions.failureMarkProviderUnavailable"] = listOf(Node.Text("服务商不可用"))
+    m["sessions.failureMarkSignInNeeded"] = listOf(Node.Text("需要登录"))
+    m["sessions.failureMarkSetupNeeded"] = listOf(Node.Text("需要配置"))
+    m["sessions.failureMarkMessageRefused"] = listOf(Node.Text("消息被拒"))
+    m["sessions.failureMarkCheckFailed"] = listOf(Node.Text("检查失败"))
+    m["sessions.failureMarkWaitingForPrerequisite"] = listOf(Node.Text("等待前置任务"))
+    m["sessions.failureActionTryNow"] = listOf(Node.Text("立即重试"))
+    m["sessions.failureActionTurnOffAutoRetry"] = listOf(Node.Text("关闭自动重试"))
+    m["sessions.failureActionTryAgain"] = listOf(Node.Text("重试"))
+    m["sessions.failureActionContinue"] = listOf(Node.Text("继续"))
+    m["sessions.failureActionChatAboutThis"] = listOf(Node.Text("讨论此事"))
+    m["sessions.failureActionAutoRetry"] = listOf(Node.Text("自动重试"))
+    m["sessions.failureActionSwitchAccountOrModel"] = listOf(Node.Text("切换账号或模型"))
+    m["sessions.failureActionRetryOnModel"] = listOf(Node.Text("改用 "), Node.Arg("model"), Node.Text(" 重试"))
+    m["sessions.failureActionOpenMachinesAndModels"] = listOf(Node.Text("打开机器与模型"))
+    m["sessions.failureActionOpenTheRunner"] = listOf(Node.Text("打开运行器"))
+    m["sessions.failureActionStartItAgain"] = listOf(Node.Text("重新启动"))
+    m["sessions.failureActionEditMessage"] = listOf(Node.Text("编辑消息"))
+    m["sessions.failureActionShowDetails"] = listOf(Node.Text("显示详情"))
+    m["sessions.failureActionHideDetails"] = listOf(Node.Text("隐藏详情"))
+    m["sessions.failureActionViewCheckOutput"] = listOf(Node.Text("查看检查输出"))
+    m["sessions.failureActionOpenThePrerequisite"] = listOf(Node.Text("打开前置任务"))
+    m["sessions.failureDetailsCode"] = listOf(Node.Text("代码："))
+    m["sessions.failureDetailsSessionId"] = listOf(Node.Text("会话 ID："))
+    m["sessions.failureDetailsCopy"] = listOf(Node.Text("复制"))
+    m["sessions.failureDefaultProvider"] = listOf(Node.Text("该服务商"))
+    m["sessions.failureDefaultProviderLower"] = listOf(Node.Text("该服务商"))
+    m["sessions.failureDefaultProviderShort"] = listOf(Node.Text("服务商"))
+    m["sessions.failureDefaultEngine"] = listOf(Node.Text("该引擎"))
+    m["sessions.failureDefaultEngineLower"] = listOf(Node.Text("该引擎"))
+    m["sessions.failureDefaultEngineShort"] = listOf(Node.Text("引擎"))
+    m["sessions.failureDefaultMachine"] = listOf(Node.Text("此运行器"))
+    m["sessions.failureDefaultMachineLower"] = listOf(Node.Text("此运行器"))
+    m["sessions.failureDefaultBranch"] = listOf(Node.Text("项目分支"))
+    m["sessions.failureDefaultLimit"] = listOf(Node.Text("用量"))
+    m["sessions.failureLimit5Hour"] = listOf(Node.Text("5 小时"))
+    m["sessions.failureLimitWeekly"] = listOf(Node.Text("每周"))
+    m["sessions.failureRetryingNow"] = listOf(Node.Text("立即"))
+    m["sessions.failureTryingAgain"] = listOf(Node.Text("重试时间："), Node.Arg("retrying"), Node.Text("。"))
+    m["sessions.failureHarnessTitle"] = listOf(Node.Text("Orbit 遇到问题"))
+    m["sessions.failureHarnessBodyBase"] = listOf(Node.Text("这并非由你的消息或任务引起。"))
+    m["sessions.failureHarnessWorkRan"] = listOf(Node.Text("部分步骤已经运行。点击“继续”可从断点接着执行。"))
+    m["sessions.failureHarnessNothingRan"] = listOf(Node.Text("尚未执行任何操作，可以放心重试。"))
+    m["sessions.failureLimitTitle"] = listOf(Node.Arg("limit"), Node.Text("限额已用尽"))
+    m["sessions.failureLimitBodyAccount"] = listOf(Node.Arg("account"), Node.Text(" 在 "), Node.Arg("provider"), Node.Text(" 上的限额已用尽。"))
+    m["sessions.failureLimitBodyGeneric"] = listOf(Node.Text("在 "), Node.Arg("provider"), Node.Text(" 上的限额已用尽。"))
+    m["sessions.failureLimitResets"] = listOf(Node.Text("重置时间："), Node.Arg("resets"), Node.Text("。"))
+    m["sessions.failureResetsAt"] = listOf(Node.Arg("time"))
+    m["sessions.failureResetsOn"] = listOf(Node.Arg("time"))
+    m["sessions.failureUnavailableTitle"] = listOf(Node.Text("服务商不可用"))
+    m["sessions.failureUnavailableBody"] = listOf(Node.Arg("provider"), Node.Text(" 无法响应。这并非由你的消息引起。"))
+    m["sessions.failureAuthSignInTitle"] = listOf(Node.Text("登录 "), Node.Arg("engine"))
+    m["sessions.failureAuthSignInBody"] = listOf(Node.Arg("machine"), Node.Text(" 的 "), Node.Arg("engine"), Node.Text(" 登录被拒绝。请重新登录后重试。"))
+    m["sessions.failureAuthAccountTitle"] = listOf(Node.Arg("provider"), Node.Text(" 账号需要处理"))
+    m["sessions.failureAuthAccountSaid"] = listOf(Node.Arg("provider"), Node.Text(" 返回：“"), Node.Arg("said"), Node.Text("”。"))
+    m["sessions.failureAuthAccountFix"] = listOf(Node.Text("请在你的 "), Node.Arg("provider"), Node.Text(" 账号中处理后重试。"))
+    m["sessions.failureAuthSignedInTitle"] = listOf(Node.Text("已登录 "), Node.Arg("engine"))
+    m["sessions.failureAuthSignedInTitleAccount"] = listOf(Node.Text("已登录 "), Node.Arg("engine"), Node.Text("（"), Node.Arg("account"), Node.Text("）"))
+    m["sessions.failureAuthSignedInTitleMachine"] = listOf(Node.Text("已在“"), Node.Arg("machine"), Node.Text("”上登录 "), Node.Arg("engine"))
+    m["sessions.failureAuthSignedInTitleAccountMachine"] = listOf(Node.Text("已在“"), Node.Arg("machine"), Node.Text("”上登录 "), Node.Arg("engine"), Node.Text("（"), Node.Arg("account"), Node.Text("）"))
+    m["sessions.failureAuthSignedInBodyRetrying"] = listOf(Node.Text("此运行器已就绪。重试时间："), Node.Arg("retrying"), Node.Text("。"))
+    m["sessions.failureAuthSignedInBodyContinue"] = listOf(Node.Text("此运行器已就绪——无需重发消息，可从上次中断处继续。"))
+    m["sessions.failureAuthSignedInBodyResend"] = listOf(Node.Text("此运行器已就绪。重新发送消息即可继续。"))
+    m["sessions.failureSetupTitle"] = listOf(Node.Arg("machine"), Node.Text(" 尚未就绪，无法运行"))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3031) {
+private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
+    m["sessions.failureSetupEngineNotInstalled"] = listOf(Node.Arg("machine"), Node.Text(" 上未安装 "), Node.Arg("engine"))
+    m["sessions.failureSetupRunnerTooOld"] = listOf(Node.Text("正在等待更新版本的运行器"))
+    m["sessions.failureSetupWorkDirUnusable"] = listOf(Node.Arg("machine"), Node.Text(" 上的工作目录不可用"))
+    m["sessions.failureSetupCheckToolMissing"] = listOf(Node.Text("任务检查所需的工具未安装在 "), Node.Arg("machine"), Node.Text(" 上"))
+    m["sessions.failureSetupDefault"] = listOf(Node.Arg("machine"), Node.Text(" 无法启动本次运行"))
+    m["sessions.failureRequestTitle"] = listOf(Node.Arg("provider"), Node.Text(" 拒绝了这条消息"))
+    m["sessions.failureRequestBody"] = listOf(Node.Text("再次发送仍会得到相同结果。请修改消息后再发送。"))
+    m["sessions.failureTaskCheckTitle"] = listOf(Node.Text("任务检查失败"))
+    m["sessions.failureTaskCheckBodyExited"] = listOf(Node.Text("命令退出码为 "), Node.Arg("actual"), Node.Text("，任务预期为 "), Node.Arg("expected"), Node.Text("。"))
+    m["sessions.failureTaskCheckBodyDefault"] = listOf(Node.Text("命令未按任务预期的方式退出。"))
+    m["sessions.failurePolicyGateTitle"] = listOf(Node.Text("等待前置任务"))
+    m["sessions.failurePolicyGateBody"] = listOf(Node.Arg("branch"), Node.Text(" 尚未包含此任务依赖的改动。Orbit 在运行启动前已将其阻止。"))
+    m["sessions.failureGenericTitle"] = listOf(Node.Text("本次运行失败"))
+    m["sessions.failureGenericNoReason"] = listOf(Node.Text("未记录原因。"))
+    m["sessions.failureAlertPrefix"] = listOf(Node.Text("失败 · "), Node.Arg("title"))
+    m["sessions.failureCouldNotStartAgain"] = listOf(Node.Text("无法重新启动——"), Node.Arg("reason"), Node.Text("。"))
+}
+
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3116) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)
@@ -9351,4 +9613,5 @@ internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3031) {
     putSessionsZhHans28(this)
     putSessionsZhHans29(this)
     putSessionsZhHans30(this)
+    putSessionsZhHans31(this)
 }

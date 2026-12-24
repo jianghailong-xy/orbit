@@ -9,6 +9,7 @@ import { useLocale } from '../lib/locale';
 import {
   accountDiskLine,
   ephemeralStopCopy,
+  failureReason,
   historyTime,
   machineDetail,
   machineLabel,
@@ -34,7 +35,7 @@ const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
  * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image and disk,
  * the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
  * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
- * is no Delete here: Android and Windows machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
+ * is no Delete here: Android, Windows and macOS machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
  * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
@@ -205,7 +206,9 @@ function SandboxRow({
     </>
   );
   const time = timeLine(row, now, true, t, resolved);
-  const facts = [accountDiskLine(row, t), time].filter(Boolean).join(' · ');
+  // A macOS sandbox can fail for what a person has to put right (its Mac is locked): it says so here (docs/mocks/macos-sandbox, Q2).
+  const why = row.kind === 'MACOS' && row.state === 'FAILED' ? failureReason(row) : null;
+  const facts = [accountDiskLine(row, t), time, why].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
     <div

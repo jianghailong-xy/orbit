@@ -53,7 +53,7 @@ object SessionRunStart {
     private val UPGRADE_SENTENCE = Regex("requires (?:a newer |an? )?Orbit runner|update this runner first", RegexOption.IGNORE_CASE)
     private val SIGNED_OUT_SENTENCE = Regex("needs authentication|failed to authenticate|signed out|not signed in", RegexOption.IGNORE_CASE)
     private val NOT_INSTALLED_SENTENCE = Regex("isn’t installed|isn't installed|not installed", RegexOption.IGNORE_CASE)
-    private val QUEUED_WAIT_GATES = setOf("WORKSPACE_CLONING", "disk_below_floor", "runner_memory_low")
+    private val QUEUED_WAIT_GATES = setOf("WORKSPACE_CLONING", "disk_below_floor", "runner_disk_busy", "runner_memory_low")
     private const val CLONE_FAILED_GATE = "WORKSPACE_CLONE_FAILED"
 
     private val ENGINE_NAMES = mapOf(

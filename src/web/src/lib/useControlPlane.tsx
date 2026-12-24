@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient, type Query, type QueryClient, type QueryFilters } from '@tanstack/react-query';
+import { replaceEqualDeep, useQueryClient, type Query, type QueryClient, type QueryFilters } from '@tanstack/react-query';
 import { CONTROL_HINT_DRIVE_CHANGED, CONTROL_HINT_DRIVE_SYNCS, CONTROL_HINT_LIST_SCOPES, type WatchView } from '@orbit/shared';
 import { getToken } from '../api';
 import { streamReport } from './listBudget';
@@ -195,11 +195,11 @@ const tallyShare = (facts: TallyFacts): string => {
 
 /**
  * What an open page takes from a `session.updated` summary before its reads come back: why the run
- * failed, how many turns it had, the gate that holds it, and the run state those are read with —
+ * failed and that failure's class, how many turns it had, the gate that holds it, and the run state those are read with —
  * a cleared error under a run that still reads failed would be a different failure. A null clears.
  */
 const LIVE_SUMMARY_FIELDS = [
-  'error', 'numTurns', 'queuedReason',
+  'error', 'failureReason', 'numTurns', 'queuedReason',
   'status', 'runStatus', 'sessionState', 'runState', 'phase', 'released', 'lastTurnOutcome',
 ] as const;
 
@@ -210,7 +210,7 @@ function adoptSessionSummary(qc: QueryClient, sessionId: string, data: Record<st
   const facts = LIVE_SUMMARY_FIELDS.filter((field) => data[field] !== undefined).map((field) => [field, data[field]] as const);
   if (facts.length === 0) return;
   const moves = (row: CachedRow | null | undefined): boolean =>
-    row?.id === sessionId && facts.some(([field, value]) => row[field] !== value);
+    row?.id === sessionId && facts.some(([field, value]) => replaceEqualDeep(row[field], value) !== row[field]);
   const adopt = <T,>(row: T): T =>
     moves(row as CachedRow) ? { ...row, ...Object.fromEntries(facts) } : row;
   for (const query of qc.getQueryCache().findAll({

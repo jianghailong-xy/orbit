@@ -113,7 +113,7 @@ function openItem(over: Partial<ProjectOpenItemRow> = {}): ProjectOpenItemRow {
     assignee: 'OWNER', assigneeReason: 'ESCALATED', waitingSince: ago(90), escalateAt: null, escalatedAt: ago(30),
     taskId: 't1', sessionId: 's2', promotionId: null, fuseEpisodeId: null,
     delivery: { state: 'DELIVERED', sessionId: 's1', at: ago(89) },
-    actions: ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'CANCEL_TASK'],
+    actions: ['OPEN_TASK_SESSION', 'CANCEL_TASK'],
     question: null, facts: null,
     ...over,
   } as ProjectOpenItemRow;
@@ -182,14 +182,14 @@ describe('the project page in Chinese', () => {
     expect(container.querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('任务状态：1 运行中、4 就绪');
   });
 
-  it('draws an escalated item: who fixes it, and what each press costs', async () => {
-    await mountZh(<ItemAsCard projectId={PROJECT_ID} row={openItem()} now={NOW} />, '由谁来修复？');
-    expect(text()).toContain('现由你处理：协调者没有来得及处理');
-    expect(text()).toContain('它持有此事项 1 小时');
-    expect(text()).toContain('再次交给协调者');
-    expect(text()).toContain('我自己修复');
+  it('draws an owner item and what each press costs', async () => {
+    await mountZh(<ItemAsCard projectId={PROJECT_ID} row={openItem()} now={NOW} />, '任务失败');
+    expect(text()).toContain('打开任务会话');
+    expect(text()).toContain('打开任务会话以修复分支。');
     expect(text()).toContain('取消任务');
-    expect(text()).not.toMatch(/Who fixes it|Ask the coordinator|Fix it myself|FROM ORBIT/);
+    expect(text()).toContain('聊聊这个');
+    expect(text()).toContain('负责人：你 · 已等待 1 小时 30 分钟');
+    expect(text()).not.toMatch(/Open task session|Cancel task|Chat about this|FROM ORBIT/);
   });
 
   it('lists the open items', async () => {
@@ -240,6 +240,6 @@ describe('the project page’s sentences', () => {
   });
 
   it('keeps what the coordinator is told in English', () => {
-    expect(itemStandingLine(openItem(), NOW)).toBe('the owner’s now — no one acted on it for 1h');
+    expect(itemStandingLine(openItem(), NOW)).toBe('waiting on the owner for 1h 30m');
   });
 });

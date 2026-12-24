@@ -445,6 +445,7 @@ export const COORDINATOR_LEAD_COPY = {
   INTEGRATION_CHECK_FAILED: 'projects.projectLeadCheckFailed',
   INTEGRATION_ERROR: 'projects.projectLeadIntegrationError',
   TASK_FAILED: 'projects.projectLeadTaskFailed',
+  CHECK_UNAVAILABLE: 'projects.projectLeadCheckUnavailable',
   DELIVERY_REVIEW: 'projects.projectLeadDeliveryReview',
   LANDING_UNOBSERVED: 'projects.projectLeadUnobserved',
 } as const satisfies Record<CoordinatorLeadKind, MessageKey>;

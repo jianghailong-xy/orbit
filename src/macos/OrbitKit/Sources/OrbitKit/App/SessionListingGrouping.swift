@@ -60,7 +60,9 @@ extension SessionProjectGrouping {
         }
         return SessionProjectListing(
             folders: folderID == nil
-                ? listingFolderRows(pages, folders: folders, view: view, runnerOffline: runnerOffline) : [],
+                ? listingFolderRows(pages, folders: folders, view: view, runnerOffline: runnerOffline) {
+                    SessionProjectCopy.isLanding(summaryByID[$0], now: now)
+                } : [],
             projects: rows, sessions: sessions, entries: entries, marks: marks)
     }
 
@@ -89,7 +91,8 @@ extension SessionProjectGrouping {
     /// folders this workspace has. Open and All list every folder, the empty ones and one made since the
     /// page was read too; Completed only the ones the server counted.
     private static func listingFolderRows(_ pages: [SessionListingPage], folders: [SessionFolder],
-                                          view: SessionView, runnerOffline: Bool) -> [SessionFolderRow] {
+                                          view: SessionView, runnerOffline: Bool,
+                                          isLanding: (String) -> Bool) -> [SessionFolderRow] {
         let tallies = Dictionary((pages.first?.folders ?? []).map { ($0.folderId, $0) },
                                  uniquingKeysWith: { first, _ in first })
         return SessionFolderGrouping.ordered(folders).compactMap { folder in
@@ -102,8 +105,10 @@ extension SessionProjectGrouping {
             let waiting = tally.waitingCount ?? (tally.waiting && !running ? 1 : 0)
             return SessionFolderRow(
                 folder: folder, sessionCount: tally.rowCount,
-                status: WorkspaceNavigationStatusLogic.resolve(waiting: tally.needsYou, running: running,
-                                                               runnerOffline: runnerOffline),
+                status: SessionFolderGrouping.status(
+                    WorkspaceNavigationStatusLogic.resolve(waiting: tally.needsYou, running: running,
+                                                           runnerOffline: runnerOffline),
+                    landing: tally.projectIds.contains(where: isLanding), runnerOffline: runnerOffline),
                 preview: tally.preview, waiting: runnerOffline ? 0 : waiting,
                 queued: !runnerOffline && tally.queued)
         }

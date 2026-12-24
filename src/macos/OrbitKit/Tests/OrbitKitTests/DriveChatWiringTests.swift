@@ -46,6 +46,35 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertEqual(found, found.sorted(), "\(what) is no longer in the order \(literals)", line: line)
     }
 
+    // MARK: a folder a conversation names
+
+    /// The sync card's Open folder and a reply's folder link open the folder itself: pushed over a phone's
+    /// conversation, on Drive's stack on an iPad. `DriveModel.open(folder:)` alone left iOS at the drive's root.
+    func testAConversationsFolderOpensThatFolder() throws {
+        let model = code(try source("AppModel.swift"))
+        let folder = try slice(model, from: "func openDriveFolder(", to: "\n    }")
+        assertOrder(folder, ["if overConsole { return push(.driveFolder(entryID: id, name: name)) }",
+                             "selectedSection = .drive", "#if os(macOS)", "drive?.open(folder: id)", "#else",
+                             "nav.path = [.driveFolder(entryID: id, name: name)]"], "openDriveFolder")
+        let entry = try slice(model, from: "func openDriveEntry(", to: "\n    }")
+        XCTAssertTrue(entry.contains("openDriveFolder(entry.id, name: entry.name, overConsole: overConsole)"))
+        let card = code(try source("Views/Console/DriveSyncCardView.swift"))
+        XCTAssertTrue(card.contains("app.openDriveFolder(id, name: DriveLogic.folderLabel(sync.destPath), overConsole: overConsole)"))
+        XCTAssertFalse(card.contains("selectedSection"), "the card leaves the way there to the app model")
+    }
+
+    /// A drive link left in prose, a list or a table is not a card, so the text's own link handlers and the app's link
+    /// door must open it; and the path on an open sync card is a button, as it looks.
+    func testADriveLinkInTextAndTheSyncCardsPathOpen() throws {
+        let text = code(try source("Views/Console/SelectableText.swift"))
+        XCTAssertTrue(text.contains("_ = self.app?.openDriveLink(url, overConsole: self.opensOverConsole)"), "iOS")
+        XCTAssertTrue(text.contains("if let app, app.openDriveLink(url, overConsole: opensOverConsole) { return true }"), "Mac")
+        let door = code(try source("OrbitLinkCards.swift"))
+        XCTAssertTrue(door.contains("if openDriveLink(url, overConsole: overConsole) { return true }"))
+        let card = code(try source("Views/Console/DriveSyncCardView.swift"))
+        assertOrder(card, ["Button { openFolder(sync) } label: {", "Text(sync.destPath)"], "the path chip")
+    }
+
     // MARK: one chat, the Wiki's, docked on Drive
 
     /// The Drive chat is the Wiki chat's model with another origin, not a copy: its own instance on the app model,

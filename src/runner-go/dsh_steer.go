@@ -395,7 +395,7 @@ func (c *dshSteerCoordinator) deliver(resp *RunInboxResponse) {
 	c.seen[resp.TurnID] = true
 	c.mu.Unlock()
 
-	text, refs := prepareTextOnlyPrompt(c.ctx, c.t, c.job, resp, nil)
+	text, refs := prepareTextOnlyPrompt(c.ctx, c.t, c.job, resp, nil, nil)
 	if c.client == nil {
 		c.refuse(resp, refs, errDshSteerEngineGone)
 		return

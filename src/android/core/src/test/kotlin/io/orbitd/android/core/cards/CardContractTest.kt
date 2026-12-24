@@ -99,11 +99,10 @@ class CardContractTest {
 
     @Test fun exceptionUsesOnlyOfferedActionsAndMarkHandledRequiresReason() {
         val card = cardList().single { it.objectId == "x1" }
-        val request = CardRequests.build(card, CardVerb.RETRY_TASK, CardInput(triggerId = "same-gesture"))
-        assertEquals("same-gesture", Wire.json.parseToJsonElement(request.body!!.decodeToString()).jsonObject.text("triggerId"))
-        assertEquals(HttpMethod.PATCH, CardRequests.build(card, CardVerb.CANCEL_TASK).method)
+        assertEquals(listOf("projects", card.projectId!!, "integration", "jobs", card.source.text("integrationJobId")!!, "abandon"),
+            CardRequests.build(card, CardVerb.ABANDON).path)
         assertThrows(IllegalArgumentException::class.java) { CardRequests.build(card, CardVerb.MARK_HANDLED) }
-        assertThrows(IllegalArgumentException::class.java) { CardRequests.build(card.copy(actions = emptyList()), CardVerb.RETRY_TASK) }
+        assertThrows(IllegalArgumentException::class.java) { CardRequests.build(card.copy(actions = emptyList()), CardVerb.ABANDON) }
     }
 
     @Test fun transcriptProseDoesNotBecomeABusinessDecision() {

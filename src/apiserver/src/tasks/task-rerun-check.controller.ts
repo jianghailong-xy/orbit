@@ -6,7 +6,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { TaskRerunCheckService } from './task-rerun-check.service';
 
 /**
- * Re-run the check on a FAILED EXECUTABLE task (docs/task-run-sidebar-design.md, D3 = A): its acceptance command runs
+ * Re-run the check on a failed or blocked EXECUTABLE task (docs/task-run-sidebar-design.md, D3 = A): its acceptance command runs
  * once more in its latest run session, and no agent turn starts. No body: the press's identity is derived by the
  * server (`rerunCheckClientTurnId`), so a double press or a retried request queues one round.
  */

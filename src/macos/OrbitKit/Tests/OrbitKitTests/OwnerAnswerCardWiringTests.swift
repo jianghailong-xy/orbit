@@ -104,7 +104,7 @@ final class OwnerAnswerCardWiringTests: XCTestCase {
     func testTheAnsweredCardIsGreyAndItsSheetFoldsTheWords() throws {
         let cards = try source(Self.cardsPath)
         let record = try section(cards, from: "struct CoordinatorQuestionRecordView: View {",
-                                 to: "/// The exception that became the owner's without anybody asking")
+                                 to: "/// The owner's open items — a landing whose runner stopped reporting")
         let code = statements(record)
         for line in [".recordChrome(dashed: queued)", ".foregroundStyle(Color.gray)",
                      ".font(.orbitMeta).foregroundStyle(Color.green)",

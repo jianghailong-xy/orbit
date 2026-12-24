@@ -385,7 +385,7 @@
   "feishuDirectHelp": "What you can send here:\n• A new message starts a session in your default workspace. It can be text, images, files, audio or video.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.",
   "feishuDirectNotLinked": "This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.",
   "feishuDirectNoWorkspace": "You have no workspace in Orbit yet. Create one in Orbit, then send your message again.",
-  "feishuDirectStarted": "Started · {title} · {workspace}",
+  "feishuDirectStarted": "Started · {title}",
   "feishuDirectNotStarted": "Orbit didn't start a session: {reason}.",
   "feishuDirectNotSent": "Orbit didn't send this to the session: {reason}.",
   "feishuDirectWorkspaceGone": "That workspace is no longer in Orbit. Send a new message to choose another.",

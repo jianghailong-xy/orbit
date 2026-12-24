@@ -248,6 +248,7 @@ public enum SessionRunStart {
         if retryPending { return nil }
         if queuedReason == QueuedClone.cloning
             || queuedReason == QueuedDiskLow.reason
+            || queuedReason == "runner_disk_busy"
             || queuedReason == QueuedMemoryLow.reason
             || queuedReason == SessionHoldReason.accountPaused.rawValue {
             return nil

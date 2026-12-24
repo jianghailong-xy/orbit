@@ -663,8 +663,8 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         }
     }
 
-    /// The centre line the heads share: half a head's band under the panel's top edge.
-    private var headsRow: CGFloat { MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight / 2 }
+    /// The centre line the heads share: half a head's band under the room at the panel's top.
+    private var headsRow: CGFloat { MacChromeLayout.panelTop + MacChromeLayout.panelHeaderTop + MacChromeLayout.panelHeaderHeight / 2 }
 
     private func assertHeadsShareOneRow(_ open: Open, _ found: [String: WindowBarHead], dark: Bool, name: String) throws {
         let folder = try XCTUnwrap(found["orbit-ws01"], "\(name): the folder head").frame
@@ -679,7 +679,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         for (label, frame) in heads {
             XCTAssertEqual(frame.midY, headsRow, accuracy: 1, "\(name): the \(label) head is centred in its band")
             XCTAssertGreaterThanOrEqual(frame.minY, MacChromeLayout.panelTop, "\(name): the \(label) head starts inside its panel")
-            XCTAssertLessThanOrEqual(frame.maxY, MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight,
+            XCTAssertLessThanOrEqual(frame.maxY, MacChromeLayout.panelTop + MacChromeLayout.panelHeaderTop + MacChromeLayout.panelHeaderHeight,
                                      "\(name): the \(label) head ends inside its band")
         }
         let centres = heads.map { $0.1.midY }

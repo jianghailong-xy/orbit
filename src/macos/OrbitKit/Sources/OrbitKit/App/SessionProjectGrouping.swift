@@ -273,10 +273,16 @@ public enum SessionProjectGrouping {
             guard let id = filedIn(session) else { continue }
             rowsByFolder[id, default: []].insert(heldBy(session).map { "project:\($0)" } ?? session.id)
         }
+        let summaryByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let landingFolders = Set(projectIDs.filter { SessionProjectCopy.isLanding(summaryByID[$0], now: now) }
+            .compactMap { coordinatorByProject[$0]?.folderId })
         let folderListing = SessionFolderListing(
             folders: grouped.folders.map {
                 SessionFolderRow(folder: $0.folder, sessionCount: rowsByFolder[$0.folder.id]?.count ?? 0,
-                                 status: $0.status, preview: $0.preview, waiting: $0.waiting,
+                                 status: SessionFolderGrouping.status(
+                                    $0.status, landing: landingFolders.contains($0.folder.id),
+                                    runnerOffline: runnerOffline),
+                                 preview: $0.preview, waiting: $0.waiting,
                                  queued: $0.queued)
             },
             sessions: grouped.sessions)
@@ -287,7 +293,6 @@ public enum SessionProjectGrouping {
             return !knownFolders.contains(id)
         }
         let loose = sessions.filter { heldBy($0) == nil && inScope($0.folderId) }
-        let summaryByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var marks: [String: SessionProjectMark] = [:]
         for session in loose {
             guard let membership = session.projectMembership else { continue }

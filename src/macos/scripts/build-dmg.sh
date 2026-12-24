@@ -55,12 +55,15 @@ if xcrun --find actool >/dev/null 2>&1 \
 else
   echo "  (no actool: the app keeps the system accent)"
 fi
+# New versions download in the background, checked every 4 hours, so the window bar can offer "Restart to Update"
+# (MacWindowBarUpdatePill) instead of Sparkle opening its window.
 sparkle_keys=""
 if [ -n "$SU_PUBLIC_ED_KEY" ]; then
   sparkle_keys="  <key>SUFeedURL</key><string>$SU_FEED_URL</string>
   <key>SUPublicEDKey</key><string>$SU_PUBLIC_ED_KEY</string>
   <key>SUEnableAutomaticChecks</key><true/>
-  <key>SUScheduledCheckInterval</key><integer>86400</integer>"
+  <key>SUAutomaticallyUpdate</key><true/>
+  <key>SUScheduledCheckInterval</key><integer>14400</integer>"
 fi
 # Google Analytics usage events (OrbitKit UsageAnalytics): only a build given both values sends any.
 analytics_keys=""

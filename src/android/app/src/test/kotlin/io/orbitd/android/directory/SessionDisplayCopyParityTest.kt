@@ -38,15 +38,28 @@ class SessionDisplayCopyParityTest {
     }
 
     @Test fun theMarksAreTheWebsInTheWebsOrder() {
-        SessionMark.entries.forEach { mark ->
+        // The six base marks web's MARKS declares with string keys, then the eight failure marks from sessionFailureCopy —
+        // read from the golden table both share, so a drift between the two files is caught here too.
+        val golden = File(root, "src/shared/src/sessionFailureCopy.golden.json").also {
+            assertTrue("the golden failure-copy table is missing", it.isFile) }.readText()
+        val failureMarks = Regex("^    \"([A-Z_]+)\": \\{", RegexOption.MULTILINE)
+            .findAll(golden.substringAfter("\"marks\"").substringBefore("\"classMarks\"")).map { it.groupValues[1] }.toList()
+        assertEquals("the golden table's marks changed", 8, failureMarks.size)
+        SessionMark.entries.take(6).forEach { mark ->
             val line = "  ${mark.name}: { key: '${key("SessionMark.${mark.name}")}', tone: '${mark.tone.name.lowercase()}' },"
+            assertTrue("sessionDisplay.ts no longer says \"$line\"", web.contains(line))
+            assertEquals(mark.word, mark.localizedWord(en))
+            assertTrue("${mark.word} has no translation", mark.localizedWord(zh) != mark.word)
+        }
+        SessionMark.entries.drop(6).forEach { mark ->
+            val line = "  ${mark.name}: { key: SESSION_FAILURE_MARK_KEYS.${mark.name},"
             assertTrue("sessionDisplay.ts no longer says \"$line\"", web.contains(line))
             assertEquals(mark.word, mark.localizedWord(en))
             assertTrue("${mark.word} has no translation", mark.localizedWord(zh) != mark.word)
         }
         val declared = Regex("^  ([A-Z_]+): \\{ key: '", RegexOption.MULTILINE).findAll(web.substringAfter("const MARKS"))
             .map { it.groupValues[1] }.toList()
-        assertEquals(SessionMark.entries.map { it.name }, declared)
+        assertEquals(declared + failureMarks, SessionMark.entries.map { it.name })
     }
 
     @Test fun theRowIconTipsAreTheWebs() {

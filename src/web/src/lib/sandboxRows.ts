@@ -151,13 +151,14 @@ const SANDBOX_OS_KEY = {
   LINUX: { name: 'settings.sandboxesOsLinuxName', use: 'settings.sandboxesOsLinuxUse' },
   WINDOWS: { name: 'settings.sandboxesOsWindowsName', use: 'settings.sandboxesOsWindowsUse' },
   ANDROID: { name: 'settings.sandboxesOsAndroidName', use: 'settings.sandboxesOsAndroidUse' },
+  MACOS: { name: 'settings.sandboxesOsMacosName', use: 'settings.sandboxesOsMacosUse' },
 } as const satisfies Record<string, { name: Parameters<Translator['t']>[0]; use: Parameters<Translator['t']>[0] }>;
 
 /** Each type of sandbox, and what it is for in a few words (docs/mocks/sandbox-os-label), as catalog keys. */
 export const SANDBOX_OS: Partial<Record<string, (typeof SANDBOX_OS_KEY)[keyof typeof SANDBOX_OS_KEY]>> = SANDBOX_OS_KEY;
 
-/** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken. */
-export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS';
+/** Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken. */
+export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS' || row.kind === 'MACOS';
 
 /** The operating system a sandbox runs. A payload from before kinds is Linux; null for a kind this build does not know. */
 export function osName(row: Pick<SandboxView, 'kind'>, tArg: Translator['t'] = englishTranslator.t): string | null {
@@ -165,23 +166,25 @@ export function osName(row: Pick<SandboxView, 'kind'>, tArg: Translator['t'] = e
   return key ? resolveT(tArg)(key) : null;
 }
 
-/** What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image. */
+/** What a sandbox runs, after its system's name: an Android, Windows or macOS machine's profile, else its image. */
 export function machineDetail(row: SandboxView): string | null {
   return isEphemeral(row) ? row.profile || null : imageName(row);
 }
 
-/** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone". */
+/** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev". */
 export function machineLabel(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   return [osName(row, tArg), machineDetail(row)].filter(Boolean).join(' · ');
 }
 
 export const ANDROID_STOP_COPY = englishTranslator.t('settings.sandboxesAndroidStopCopy');
 export const WINDOWS_STOP_COPY = englishTranslator.t('settings.sandboxesWindowsStopCopy');
+export const MACOS_STOP_COPY = englishTranslator.t('settings.sandboxesMacosStopCopy');
 
 /** What stopping a sandbox does, in its confirmation; null for Linux, whose copy depends on the surface. */
 export function ephemeralStopCopy(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string | null {
   const t = resolveT(tArg);
   if (row.kind === 'WINDOWS') return t('settings.sandboxesWindowsStopCopy');
+  if (row.kind === 'MACOS') return t('settings.sandboxesMacosStopCopy');
   return row.kind === 'ANDROID' ? t('settings.sandboxesAndroidStopCopy') : null;
 }
 
@@ -192,12 +195,12 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
       ? t('settings.sandboxesStateStoppedDeviceDiscarded', { reason: stopReasonWord(row.stopReason, t) })
       : t('settings.sandboxesStateDeviceDiscarded');
   }
-  if (row.kind === 'WINDOWS' && row.state === 'PURGED') {
+  if ((row.kind === 'WINDOWS' || row.kind === 'MACOS') && row.state === 'PURGED') {
     return row.stopReason
       ? t('settings.sandboxesStateStoppedFilesDeleted', { reason: stopReasonWord(row.stopReason, t) })
       : t('settings.sandboxesStateFilesDeleted');
   }
-  // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its TTL kept
+  // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its TTL kept
   // (docs/windows-sandbox-design.md §D2).
   if (isEphemeral(row) && row.state === 'STOPPING' && !row.stopReason) return t('settings.sandboxesStateResetting');
   const word = t(STATE_WORD_KEY[row.state]);
@@ -289,7 +292,7 @@ export function runWhen(
 }
 
 /** What a sandbox holds, on its History row's strip: the cores and memory it asked for, and its disk ("5.8 / 40 GB"
- *  with a meter once measured, its size alone before that or once deleted); no disk for Android and Windows. */
+ *  with a meter once measured, its size alone before that or once deleted); no disk for Android, Windows and macOS. */
 export function historyResources(
   row: SandboxView,
   t: Translator['t'] = englishTranslator.t,
@@ -468,15 +471,24 @@ export function turnOffQuestion(
   running: number,
   android = 0,
   windows = 0,
+  macos = 0,
   t: Translator['t'] = englishTranslator.t,
 ): { title: string; description: string } {
-  const discarded = android + windows;
+  const discarded = android + windows + macos;
+  const machinesLine =
+    windows > 0 && macos > 0
+      ? t('settings.sandboxesTurnOffWindowsAndMacosDiscarded')
+      : windows > 0
+        ? t('settings.sandboxesTurnOffWindowsDiscarded')
+        : macos > 0
+          ? t('settings.sandboxesTurnOffMacosDiscarded')
+          : null;
   const stops =
     discarded > 0
       ? [
           t('settings.sandboxesTurnOffWillStop', { count: running }),
           android > 0 && t('settings.sandboxesTurnOffAndroidDiscarded'),
-          windows > 0 && t('settings.sandboxesTurnOffWindowsDiscarded'),
+          machinesLine,
           running > discarded && t('settings.sandboxesTurnOffLinuxKept'),
         ]
           .filter(Boolean)
@@ -504,11 +516,16 @@ export function groupRank(row: Pick<SandboxView, 'state'>): number {
   return 0;
 }
 
+/** Why a sandbox failed, without the state it failed in, nor a macOS one's reason code after it; null when nothing was kept. */
+export function failureReason(row: SandboxView): string | null {
+  return (row.failure ?? row.seedFailure ?? '').replace(row.kind === 'MACOS' ? /^(?:[A-Z_]+: )+/ : /^[A-Z_]+: /, '').trim().replace(/\.$/, '') || null;
+}
+
 /** A failed sandbox's own line: "Failed: <its failure, without the state it failed in>". */
 export function failureLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   const t = resolveT(tArg);
-  const why = (row.failure ?? row.seedFailure ?? '').replace(/^[A-Z_]+: /, '').trim();
-  return why ? t('settings.sandboxesFailedReason', { reason: why.replace(/\.$/, '') }) : t('settings.sandboxesStateFailed');
+  const why = failureReason(row);
+  return why ? t('settings.sandboxesFailedReason', { reason: why }) : t('settings.sandboxesStateFailed');
 }
 
 /** A sandbox's name on the bill: its purpose, or, for one made before create asked for a purpose, its image and the

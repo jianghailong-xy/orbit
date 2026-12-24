@@ -48,8 +48,7 @@ class CardsDeviceTest {
         ready: String? = if (kind == "attachment-only") "Review the Orbit card below." else null) {
         instrument.sendStatus(0, Bundle().apply { putString("a08_pid", Process.myPid().toString()) })
         File(output,"identity.txt").writeText("sha=${BuildConfig.SOURCE_SHA}\ndirty=${BuildConfig.SOURCE_DIRTY}\n")
-        // The journal starts empty with each journey, so a journey reads only its own requests: run-start's execute was once read
-        // beside the x1 retry the business-doors journey had sent to the same task (A15 F-12).
+        // The journal starts empty with each journey, so a journey reads only its own requests (A15 F-12).
         http("/__control", """{"reset":true,"case":"$kind","mode":"$mode"}""")
         compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
         compose.chooseServer(server)
@@ -247,61 +246,6 @@ class CardsDeviceTest {
         assertEquals(buildJsonObject { put("behavior", "allow") }, journal.objects("journal").last()["body"])
     }
 
-    @Test fun reassignedExceptionAfterSentRestoresNewActions() = exceptionAssignments("assignment-sent")
-    @Test fun reassignedExceptionAfterLostResponseRestoresNewActions() = exceptionAssignments("assignment-lost")
-
-    private fun exceptionAssignments(mode: String) = journey(mode) {
-        login("x1", mode)
-        val before = http("/__stats").objects("journal").size
-        val patches = http("/__review-corpus").objects("exceptionAssignmentChanges")
-        val send = "item:x1:RETURN_COORDINATOR"
-        val resolve = "item:x1:MARK_HANDLED"
-        press(send); await(if (mode == "assignment-lost") "The request may have reached the server" else "Request accepted")
-        compose.onNodeWithTag(send).assertIsNotEnabled()
-        compose.activityRule.scenario.recreate(); awaitTag("interaction-cards")
-        compose.waitUntil(15_000) { app.realtime.state.value.session?.fresh == true }
-        await(if (mode == "assignment-lost") "The request may have reached the server" else "Request accepted")
-        compose.onNodeWithTag(send).assertIsNotEnabled()
-        assertEquals(before + 1, http("/__stats").objects("journal").size)
-        fun assignment(index: Int) {
-            http("/__control", """{"assignment":$index,"mode":"assignment-sent"}""")
-            compose.runOnIdle { app.realtime.refreshSession() }
-            compose.waitUntil(15_000) {
-                val session = app.realtime.state.value.session
-                val items = session?.snapshot?.standing?.get("openItems") as? JsonObject
-                val rows = items?.objects(if (index % 2 == 0) "needsYou" else "withCoordinator")
-                session?.fresh == true && rows?.singleOrNull()?.text("waitingSince") == patches[index].text("waitingSince")
-            }
-        }
-        for (round in 1..2) {
-            assignment(round * 2 - 1)
-            compose.onNodeWithTag(send).assertDoesNotExist()
-            assignment(round * 2)
-            // A new assignment must be actionable, even when the previous reply was lost.
-            compose.onNodeWithTag(send).performScrollTo().assertIsEnabled()
-            compose.onNodeWithTag(resolve).assertIsEnabled()
-            assertEquals(before + round, http("/__stats").objects("journal").size)
-            capture("$mode-owner-round-$round")
-            if (round == 1) { press(send); await("Request accepted"); compose.onNodeWithTag(send).assertIsNotEnabled() }
-        }
-        // The owner's own ending asks for its reason in place, and its confirm waits for one (A08-17).
-        val confirm = "item:x1:mark-handled-confirm"
-        press(resolve)
-        compose.onNodeWithTag(confirm).assertIsNotEnabled()
-        compose.onNodeWithText("Why is it no longer open?").performScrollTo().performTextInput("Reviewed the second assignment")
-        press(confirm)
-        // Either line confirms it (A15 F-52): the re-read after the write can bring the item back closed in the frame "Request
-        // accepted" would have been drawn in, and a closed card draws only that it is no longer open. The re-read's terminal state
-        // legitimately replaces the transient confirmation; the journal below still says the resolve was written once.
-        compose.waitUntil(15_000) {
-            listOf("This exception is no longer open.", "Request accepted").any { compose.onAllNodesWithText(it, substring = true).fetchSemanticsNodes().isNotEmpty() }
-        }
-        val stats = http("/__stats")
-        assertEquals(before + 3, stats.objects("journal").size)
-        assertFalse(stats.flag("pending")); assertEquals("RESOLVED", stats.obj("final")?.text("state"))
-        assertEquals(buildJsonObject { put("note", "Reviewed the second assignment") }, stats.objects("journal").last()["body"])
-    }
-
     @Test fun dedicatedBusinessDoorsProduceSeparateRequestsAndRecordedStates() = journey("business-doors") {
         login("a3")
         val corpus = http("/__corpus")
@@ -311,7 +255,7 @@ class CardsDeviceTest {
             Triple("a5", "approval:a5", "CREATE_BATCH"), Triple("a6", "approval:a6", "CHANGE_DAG"),
             Triple("a7", "approval:a7", "RESOLVE_BLOCKER"), Triple("a8", "approval:a8", "DENY"),
             Triple("criteria", "criteria:intent1", "APPROVE_CRITERIA"),
-            Triple("q1", "item:q1", "OWNER_ANSWER"), Triple("x1", "item:x1", "RETRY_TASK"),
+            Triple("q1", "item:q1", "OWNER_ANSWER"), Triple("x1", "item:x1", "ABANDON"),
             Triple("f1", "item:f1", "RESUME"), Triple("promotion", "promotion:promotion1", "CONFIRM_MERGE"),
             Triple("start", "start:start1", "START"),
             Triple("acceptance", "acceptance:${corpus.text("projectId")}:seal1", "CONFIRM_CRITERIA"))
@@ -344,12 +288,12 @@ class CardsDeviceTest {
         compose.onNodeWithTag("card-review:title").assertTextEquals(OwnerReview.heading)
         capture("needs-you-here-review")
         closeReview()
-        // An exception that became the owner's is a door, not a question: the bar says "waiting" and brings the card into view.
+        // A silent landing is a door, not a question: the bar says "waiting" and brings the card into view.
         http("/__control", """{"case":"x1"}"""); compose.runOnIdle { app.realtime.refreshSession() }
         compose.onNodeWithTag("transcript-list").performTouchInput { swipeDown() }
         await("1 waiting below")
         compose.onNodeWithTag("waiting-capsule").performClick()
-        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("item:x1:RETRY_TASK") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("item:x1:ABANDON") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("item:x1").assertIsDisplayed()
         assertFalse(exists("card-review")); capture("needs-you-here-door")
     }

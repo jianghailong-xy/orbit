@@ -65,16 +65,17 @@ data class AccountSandbox(
     val stoppedAt: String? = null,
     /** When it was asked for: the create call, or the latest wake call. Null from an older apiserver. */
     val requestedAt: String? = null,
-    /** `LINUX`, `ANDROID` or `WINDOWS`; null from an apiserver that predates kinds, which is Linux. */
+    /** `LINUX`, `ANDROID`, `WINDOWS` or `MACOS`; null from an apiserver that predates kinds, which is Linux. */
     val kind: String? = null,
-    /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
+    /** An Android, Windows or macOS machine's profile (`api36-phone`, `win11-dev`, `macos26-dev`); null for Linux. */
     val profile: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
     val isAndroid: Boolean get() = kind == "ANDROID"
     val isWindows: Boolean get() = kind == "WINDOWS"
-    /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
-    val isEphemeral: Boolean get() = isAndroid || isWindows
+    val isMacos: Boolean get() = kind == "MACOS"
+    /** Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
+    val isEphemeral: Boolean get() = isAndroid || isWindows || isMacos
 }
 
 /** One lifecycle event from `GET /api/sandboxes/:id/history`. */
@@ -118,7 +119,7 @@ data class SandboxUsage(
     val months: List<SandboxMonthUsage> = emptyList(),
     val sandboxes: List<SandboxShare> = emptyList(),
     val days: List<SandboxDayUsage>? = null,
-    /** The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`); empty from an older apiserver. */
+    /** The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`, `MACOS`); empty from an older apiserver. */
     val kinds: List<String> = emptyList(),
 )
 
@@ -126,9 +127,10 @@ data class SandboxUsage(
 enum class SandboxOs(val titleKey: String, val useKey: String) {
     LINUX(Settings.sandboxesOsLinuxName, Settings.sandboxesOsLinuxUse),
     WINDOWS(Settings.sandboxesOsWindowsName, Settings.sandboxesOsWindowsUse),
-    ANDROID(Settings.sandboxesOsAndroidName, Settings.sandboxesOsAndroidUse);
+    ANDROID(Settings.sandboxesOsAndroidName, Settings.sandboxesOsAndroidUse),
+    MACOS(Settings.sandboxesOsMacosName, Settings.sandboxesOsMacosUse);
 
-    /** Its name ("Linux", "Windows", "Android" — the system's own name in every language). */
+    /** Its name ("Linux", "Windows", "Android", "macOS" — the system's own name in every language). */
     fun title(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(titleKey)
 
     /** What it is for ("Any container image"). */
@@ -138,7 +140,7 @@ enum class SandboxOs(val titleKey: String, val useKey: String) {
         /** A payload from before kinds is Linux; null for a kind this build does not know. */
         fun of(kind: String?): SandboxOs? = if (kind == null) LINUX else entries.firstOrNull { it.name == kind }
 
-        /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone" (web `machineLabel`). */
+        /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`). */
         internal fun label(kind: String?, detail: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
             listOfNotNull(of(kind)?.title(l10n), detail).joinToString(" · ")
     }
@@ -185,6 +187,7 @@ object AccountSandboxes {
     val STOP_DESCRIPTION: String get() = en.t(Settings.sandboxesStopLinuxDesc)
     val ANDROID_STOP_COPY: String get() = en.t(Settings.sandboxesAndroidStopCopy)
     val WINDOWS_STOP_COPY: String get() = en.t(Settings.sandboxesWindowsStopCopy)
+    val MACOS_STOP_COPY: String get() = en.t(Settings.sandboxesMacosStopCopy)
     val STOP_CONFIRM: String get() = en.t(Settings.sandboxesStop)
     val TURN_OFF_CONFIRM: String get() = en.t(Settings.sandboxesTurnOffConfirm)
     val HISTORY_BUTTON: String get() = en.t(Settings.sandboxesHistoryButton)
@@ -279,7 +282,7 @@ object AccountSandboxes {
     fun imageName(imageRef: String): String =
         imageRef.substringBefore('@').substringAfterLast('/').ifEmpty { imageRef }
 
-    /** What a sandbox runs, after its system's name: an Android or Windows machine's profile, else its image. */
+    /** What a sandbox runs, after its system's name: an Android, Windows or macOS machine's profile, else its image. */
     fun machineDetail(row: AccountSandbox): String? =
         if (row.isEphemeral) row.profile?.takeIf { it.isNotEmpty() } else imageName(row.imageRef)
 
@@ -288,6 +291,7 @@ object AccountSandboxes {
     /** What Stop's question in Settings says it does (web `BillRow`). */
     fun stopDescription(row: AccountSandbox, l10n: OrbitL10n = en): String = when (row.kind) {
         "WINDOWS" -> l10n.t(Settings.sandboxesStopEphemeralDesc, mapOf("copy" to l10n.t(Settings.sandboxesWindowsStopCopy)))
+        "MACOS" -> l10n.t(Settings.sandboxesStopEphemeralDesc, mapOf("copy" to l10n.t(Settings.sandboxesMacosStopCopy)))
         "ANDROID" -> l10n.t(Settings.sandboxesStopEphemeralDesc, mapOf("copy" to l10n.t(Settings.sandboxesAndroidStopCopy)))
         else -> l10n.t(Settings.sandboxesStopLinuxDesc)
     }
@@ -310,7 +314,7 @@ object AccountSandboxes {
         return l10n.t(Settings.sandboxesDiskOf, mapOf("used" to size, "total" to total))
     }
 
-    /** The disk as Settings says it; null for an Android or Windows machine, which keeps none. */
+    /** The disk as Settings says it; null for an Android, Windows or macOS machine, which keeps none. */
     fun accountDiskLine(row: AccountSandbox, l10n: OrbitL10n = en): String? = when {
         row.isEphemeral -> null
         row.deleted -> l10n.t(Settings.sandboxesDiskSize, mapOf("gb" to row.diskGiB))
@@ -323,12 +327,12 @@ object AccountSandboxes {
                 l10n.t(Settings.sandboxesStateStoppedDeviceDiscarded, mapOf("reason" to stopWord(it, l10n)))
             } ?: l10n.t(Settings.sandboxesStateDeviceDiscarded)
         }
-        if (row.isWindows && row.state == "PURGED") {
+        if ((row.isWindows || row.isMacos) && row.state == "PURGED") {
             return row.stopReason?.let {
                 l10n.t(Settings.sandboxesStateStoppedFilesDeleted, mapOf("reason" to stopWord(it, l10n)))
             } ?: l10n.t(Settings.sandboxesStateFilesDeleted)
         }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its time kept
         // (docs/windows-sandbox-design.md §D2).
         if (row.isEphemeral && row.state == "STOPPING" && row.stopReason == null) return l10n.t(Settings.sandboxesStateResetting)
         val word = stateWord(row.state, l10n)
@@ -438,12 +442,15 @@ object AccountSandboxes {
     }
 
     fun failureLine(row: AccountSandbox, l10n: OrbitL10n = en): String {
-        val raw = row.failure ?: row.seedFailure ?: ""
-        val stripped = raw.replace(Regex("^[A-Z_]+: "), "").trim()
-        if (stripped.isEmpty()) return l10n.t(Settings.sandboxesStateFailed)
-        val clean = stripped.removeSuffix(".")
+        val clean = failureReason(row.failure ?: row.seedFailure, row.kind)
+            ?: return l10n.t(Settings.sandboxesStateFailed)
         return l10n.t(Settings.sandboxesFailedReason, mapOf("reason" to clean))
     }
+
+    /** A failure without the state it failed in, nor a macOS one's reason code after it (web `failureReason`). */
+    internal fun failureReason(raw: String?, kind: String?): String? =
+        raw.orEmpty().replace(Regex(if (kind == "MACOS") "^(?:[A-Z_]+: )+" else "^[A-Z_]+: "), "").trim()
+            .removeSuffix(".").ifEmpty { null }
 
     fun historyTime(iso: String, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String =
         parseInstant(iso)?.let {
@@ -557,13 +564,19 @@ object AccountSandboxes {
     data class ConfirmQuestion(val title: String, val description: String)
 
     /** The question the switch asks before it turns sandboxes off: how many stop, and what is kept (web `turnOffQuestion`). */
-    fun turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0, l10n: OrbitL10n = en): ConfirmQuestion {
-        val discarded = android + windows
+    fun turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0, macos: Int = 0, l10n: OrbitL10n = en): ConfirmQuestion {
+        val discarded = android + windows + macos
+        val machinesLine = when {
+            windows > 0 && macos > 0 -> l10n.t(Settings.sandboxesTurnOffWindowsAndMacosDiscarded)
+            windows > 0 -> l10n.t(Settings.sandboxesTurnOffWindowsDiscarded)
+            macos > 0 -> l10n.t(Settings.sandboxesTurnOffMacosDiscarded)
+            else -> null
+        }
         val stops = when {
             discarded > 0 -> listOfNotNull(
                 l10n.t(Settings.sandboxesTurnOffWillStop, mapOf("count" to running)),
                 l10n.t(Settings.sandboxesTurnOffAndroidDiscarded).takeIf { android > 0 },
-                l10n.t(Settings.sandboxesTurnOffWindowsDiscarded).takeIf { windows > 0 },
+                machinesLine,
                 l10n.t(Settings.sandboxesTurnOffLinuxKept).takeIf { running > discarded },
             ).joinToString(" ")
             running == 0 -> l10n.t(Settings.sandboxesTurnOffNoRunning)

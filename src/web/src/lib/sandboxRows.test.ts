@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountSandboxView, SandboxEventView, SandboxView } from '@orbit/shared';
 import androidPayloads from '../test/sandboxAndroidPayloads.json';
+import macosPayloads from '../test/sandboxMacosPayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import linuxPayloads from '../test/sandboxPayloads.json';
 import payloads from '../test/sandboxSettingsPayloads.json';
@@ -16,6 +17,8 @@ import {
   coreHoursNumber,
   deletedLine,
   failureLine,
+  queuedPlaceLine,
+  ephemeralStopCopy,
   groupRank,
   historyLine,
   machineLabel,
@@ -391,6 +394,48 @@ describe('Windows sandbox rows from the apiserver', () => {
     );
     expect(turnOffQuestion(3, 1, 1).description).toContain(
       'Android devices are discarded. Windows sandboxes are discarded with their files and installed programs. Linux disks are kept for 30 days.',
+    );
+  });
+});
+
+describe('macOS sandbox rows from the apiserver (docs/mocks/macos-sandbox)', () => {
+  const all = [macosPayloads.runningAndQueued, macosPayloads.resettingAndStopping, macosPayloads.locked].flatMap((scene) => [...scene.active.items, ...scene.all.items]) as AccountSandboxView[];
+  const of = (state: string, stopReason: string | null = null) => all.find((row) => row.state === state && row.stopReason === stopReason)!;
+
+  it('names the profile, with no image, disk or retention', () => {
+    expect(new Set(all.map(machineLabel))).toEqual(new Set(['macOS · macos26-dev']));
+    for (const row of all) {
+      expect(accountDiskLine(row)).toBeNull();
+      expect(sandboxSizeLine(row)).toBe('4 cores · 6 GB');
+      expect(historyResources(row).disk).toBeNull();
+    }
+  });
+
+  it('says each state in the board\'s words', () => {
+    expect(queuedPlaceLine(of('QUEUED'))).toBe('Queued · position 2');
+    expect(stateLine(of('RUNNING'))).toBe('Running');
+    expect(stateLine(of('STOPPING'))).toBe('Resetting');
+    expect(stateLine(of('STOPPING', 'AGENT'))).toBe('Stopping');
+    expect(stateLine(of('PURGED', 'TTL'))).toBe('Stopped: its time ran out · Files deleted');
+    expect(stateLine(of('PURGED', 'OWNER'))).toBe('Stopped: stopped by you · Files deleted');
+    expect(stateLine(of('PURGED'))).toBe('Stopped · Files deleted');
+    expect(ephemeralStopCopy(of('RUNNING'))).toBe('Stopping this macOS sandbox deletes its files and installed programs.');
+  });
+
+  it('says why one failed without its codes, and leaves the other kinds\' failures as they were', () => {
+    const failed = of('FAILED');
+    expect(failed.failure).toMatch(/^STARTING: [A-Z_]+: /);
+    expect(failureLine(failed)).toBe('Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again');
+    expect(failureLine({ ...failed, kind: 'WINDOWS', failure: 'STARTING: BOOT_TIMEOUT: The guest did not answer.' })).toBe('Failed: BOOT_TIMEOUT: The guest did not answer');
+  });
+
+  it('joins Windows and macOS in one sentence when turning sandboxes off', () => {
+    expect(turnOffQuestion(2, 0, 0, 2).description).toBe(
+      '2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. '
+      + 'Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.',
+    );
+    expect(turnOffQuestion(4, 1, 1, 1).description).toContain(
+      'Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs. Linux disks are kept for 30 days.',
     );
   });
 });

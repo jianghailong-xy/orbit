@@ -289,8 +289,40 @@ class AccountSandboxesTest {
 
         // The switch's description: the owner's choice (W10 Q1), the same words as web's settingsIndex.ts.
         assertEquals("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this " +
-            "off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows " +
-            "sandboxes are discarded with their files and installed programs.", AccountSandboxes.ENABLE_DESCRIPTION)
+            "off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and " +
+            "macOS sandboxes are discarded with their files and installed programs.", AccountSandboxes.ENABLE_DESCRIPTION)
+    }
+
+    /** macOS sandboxes as a real apiserver answered them (sandboxMacosPayloads.json), in the words of the owner's board
+     *  (docs/mocks/macos-sandbox). */
+    @Test fun macosRowsReadAsWeb() {
+        val macos = Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxMacosPayloads.json").readText()) as JsonObject
+        fun items(scene: String, list: String) =
+            AccountSandboxes.decodeSandboxes(((macos[scene] as JsonObject)[list] as JsonObject)["items"]!!)
+        // The server keeps a queued one out of History, so it is on the active page alone.
+        val queued = items("runningAndQueued", "active").single { it.state == "QUEUED" }
+        val all = items("runningAndQueued", "all") + queued
+        assertEquals(5, all.size)
+        for (row in all) {
+            assertTrue(row.isMacos)
+            assertTrue(row.isEphemeral)
+            assertEquals("macOS · macos26-dev", AccountSandboxes.machineLabel(row))
+            assertNull(AccountSandboxes.accountDiskLine(row))
+            assertEquals("4 cores · 6 GB", AccountSandboxes.sandboxSizeLine(row))
+        }
+        assertEquals("It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.",
+            AccountSandboxes.stopDescription(all.single { it.state == "RUNNING" }))
+        assertEquals("Queued · position 2", AccountSandboxes.queuedPlaceLine(queued))
+        assertEquals(setOf("Stopped · Files deleted", "Stopped: its time ran out · Files deleted", "Stopped: stopped by you · Files deleted"),
+            all.filter { it.deleted }.map { AccountSandboxes.stateLine(it) }.toSet())
+        assertEquals(setOf("Resetting", "Stopping"), items("resettingAndStopping", "active").map { AccountSandboxes.stateLine(it) }.toSet())
+        assertEquals("Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again",
+            AccountSandboxes.failureLine(items("locked", "all").single { it.state == "FAILED" }))
+        assertEquals("2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. " +
+            "Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.",
+            AccountSandboxes.turnOffQuestion(running = 2, macos = 2).description)
+        assertTrue(AccountSandboxes.turnOffQuestion(running = 3, android = 1, windows = 1, macos = 1).description.contains(
+            "Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs."))
     }
 
     /** A payload from before kinds is Linux: its image, its disk, and the stop that keeps the disk. The capture's rows

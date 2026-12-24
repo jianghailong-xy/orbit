@@ -747,10 +747,8 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     public let doneAt: String?
     public let acceptedGaps: [AcceptedGap]
     /// The conversation that coordinates the project, if it has one — what the start card reads to
-    /// say a start opens one — and how long a problem waits on it before it reaches
-    /// the owner. Nil from a server that did not say.
+    /// say a start opens one. Nil from a server that did not say.
     public let coordinatorSessionId: String?
-    public let exceptionEscalationSeconds: Int?
     /// The settings half of the project's integration line, for the main branch the done cards name
     /// where its work landed. Nil from a server that did not say, and then they say main.
     public let integration: ProjectIntegrationSettings?
@@ -759,6 +757,8 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// Settings › Translation: the title and criteria in the owner's language, which the done cards
     /// draw (`ProjectDoneSubject.shown`). Nil with translation off and from an older server.
     public var translation: ProjectTextTranslation? = nil
+    /// The blockers still open, for the merge review's Blockers row. Empty from a server that did not say.
+    public var openBlockers: [ProjectBlocker] = []
 
     /// What the done cards read off this document.
     public var doneSubject: ProjectDoneSubject {
@@ -798,7 +798,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
                 startedAt: String? = nil, startedAtRead: Bool = false,
                 derivedDone: ProjectDerivedDone? = nil, doneBy: ProjectDoneBy? = nil,
                 doneAt: String? = nil, acceptedGaps: [AcceptedGap] = [],
-                coordinatorSessionId: String? = nil, exceptionEscalationSeconds: Int? = nil,
+                coordinatorSessionId: String? = nil,
                 integration: ProjectIntegrationSettings? = nil,
                 followUps: ProjectDoneFollowUpFields = ProjectDoneFollowUpFields()) {
         self.id = id
@@ -813,7 +813,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         self.doneAt = doneAt
         self.acceptedGaps = acceptedGaps
         self.coordinatorSessionId = coordinatorSessionId
-        self.exceptionEscalationSeconds = exceptionEscalationSeconds
         self.integration = integration
         self.followUps = followUps
     }
@@ -834,10 +833,10 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         doneAt = try? c.decodeIfPresent(String.self, forKey: .doneAt)
         acceptedGaps = ((try? c.decodeIfPresent([AcceptedGap].self, forKey: .acceptedGaps)) ?? nil) ?? []
         coordinatorSessionId = try? c.decodeIfPresent(String.self, forKey: .coordinatorSessionId)
-        exceptionEscalationSeconds = try? c.decodeIfPresent(Int.self, forKey: .exceptionEscalationSeconds)
         integration = try? c.decodeIfPresent(ProjectIntegrationSettings.self, forKey: .integration)
         followUps = (try? ProjectDoneFollowUpFields(from: decoder)) ?? ProjectDoneFollowUpFields()
         translation = (try? c.decodeIfPresent(ProjectTextTranslation.self, forKey: .translation)) ?? nil
+        openBlockers = ((try? c.decodeIfPresent(ProjectBlockers.self, forKey: .blockers)) ?? nil)?.open ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -854,15 +853,15 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(doneAt, forKey: .doneAt)
         if !acceptedGaps.isEmpty { try c.encode(acceptedGaps, forKey: .acceptedGaps) }
         try c.encodeIfPresent(coordinatorSessionId, forKey: .coordinatorSessionId)
-        try c.encodeIfPresent(exceptionEscalationSeconds, forKey: .exceptionEscalationSeconds)
         try c.encodeIfPresent(integration, forKey: .integration)
         try c.encodeIfPresent(translation, forKey: .translation)
+        if !openBlockers.isEmpty { try c.encode(ProjectBlockers(open: openBlockers), forKey: .blockers) }
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, acceptanceCriteriaItems, title, status, startedAt
+        case id, acceptanceCriteriaItems, title, status, startedAt, blockers
         case derivedDone, doneBy, doneAt, acceptedGaps
-        case coordinatorSessionId, exceptionEscalationSeconds, integration, translation
+        case coordinatorSessionId, integration, translation
         case counts = "_count"
     }
 }

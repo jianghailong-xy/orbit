@@ -12,7 +12,6 @@ import { ownerRequestAlert, type FiledOwnerRequestKind } from '../owner-requests
 import { accountNeedsActionBody } from '../providers/account-health-copy';
 import { UNCLASSIFIED_ADMISSION } from '../providers/account-health';
 import { claudeRegionPushBody } from '../runners/runner-region';
-import { coordinatorHealthAlertTitle, formatLivenessWindow } from '../projects/coordinator-health';
 import { fusePausedWhy } from '../projects/project-fuse';
 import { coordinatorEndedPush } from '../projects/project-orphan-sweep.service';
 import {
@@ -212,8 +211,11 @@ test('all push alert builders render cleanly in en and zh-Hans via @orbit/shared
   const finished = releaseFactsOf('finished work', at);
   const failed = releaseFactsOf('failed', at);
   assert.equal(settleAlert({ ...finished, retryAt: null, completedAt: null, deletedAt: null }, 'zh-Hans')?.body, '已完成');
-  assert.equal(settleAlert({ ...failed, retryAt: null, completedAt: null, deletedAt: null, error: null }, 'zh-Hans')?.body, '失败');
-  assert.equal(settleAlert({ ...failed, retryAt: null, completedAt: null, deletedAt: null, error: 'boom' }, 'zh-Hans')?.body, '失败 · boom');
+  assert.equal(settleAlert({ ...failed, retryAt: null, completedAt: null, deletedAt: null, failure: null }, 'zh-Hans')?.body, '本次运行失败');
+  assert.equal(
+    settleAlert({ ...failed, retryAt: null, completedAt: null, deletedAt: null, failure: { reason: { class: 'HARNESS', code: 'ENGINE_EXITED', said: null } } }, 'zh-Hans')?.body,
+    '失败 · Orbit 遇到问题',
+  );
   assert.equal(
     settleAlert({ ...finished, retryAt: null, completedAt: null, deletedAt: null, recapText: 'Model recap untouched' }, 'zh-Hans')?.body,
     'Model recap untouched',
@@ -256,9 +258,18 @@ test('all push alert builders render cleanly in en and zh-Hans via @orbit/shared
   assert.equal(fuse?.body, '今天已自主发起 12 轮对话——上限为 10 · Orbit');
   assert.equal(fusePausedWhy({ dimension: 'SESSIONS_OPENED', observed: 5, limit: 4, spendToday: { selfStartedTurns: 0, sessionsOpened: 5, successorRetries: 0 }, heldCount: 0 }, 'zh-Hans'), '今天已开启 5 个会话——上限为 4');
 
-  assert.equal(formatLivenessWindow(5400, 'zh-Hans'), '1 小时 30 分钟');
-  assert.equal(coordinatorHealthAlertTitle({ reason: 'COORDINATOR_RUNNER_OFFLINE', livenessWindowSeconds: 7200 }, 'zh-Hans'), '已转交给你——协调者运行器离线 >15 分钟');
-  assert.equal(coordinatorHealthAlertTitle({ reason: 'COORDINATOR_IDLE_NO_ACTIVITY', livenessWindowSeconds: 7200 }, 'zh-Hans'), '已转交给你——协调者已空闲 2 小时 无活动');
+  const leaseExpired = ownerItemAlert({
+    kind: 'LANDING_LEASE_EXPIRED',
+    assignee: 'OWNER',
+    assigneeReason: 'ESCALATED',
+    title: 'Landing timed out',
+    payload: { lastReportAt: new Date(at.getTime() - 25 * 60_000).toISOString() },
+    waitingSince: at,
+    escalatedAt: at,
+    projectTitle: 'Orbit',
+    promotion: null,
+  }, 'zh-Hans');
+  assert.equal(leaseExpired?.title, '已转交给你——运行器已 25 分钟未上报');
 
   // crossing-request-alert
   assert.equal(

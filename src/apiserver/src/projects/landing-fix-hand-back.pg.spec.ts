@@ -836,8 +836,8 @@ async function whoIsAsked(stack: Stack, w: World, taskId: string, itemId: string
   };
 }
 
-test('a sent-back task\'s conflict asks nobody while it is redone, whoever holds it, and is not handed to the owner; '
-  + 'a redo that stops puts it back in front of its holder', { skip, timeout: 240_000 }, async () => {
+test('a sent-back task\'s conflict asks nobody while it is redone, and never the owner; '
+  + 'a redo that stops leaves it with the coordinator', { skip, timeout: 240_000 }, async () => {
   const stack = await connect();
   try {
     const { w, t, item } = await handedOff(stack, 'redone');
@@ -849,24 +849,10 @@ test('a sent-back task\'s conflict asks nobody while it is redone, whoever holds
     const redo = await redoRun(stack, w, t);
     const redoing = { ...quiet, row: 'FIXING', rowSession: redo, fixedBy: redo };
     assert.deepEqual(await whoIsAsked(stack, w, t.taskId, item.id), redoing, 'its redo is running');
-    await assert.rejects(
-      stack.openItems.handOver(w.ownerId, w.projectId, item.id, { note: 'nothing to decide yet' },
-        { kind: 'SESSION', sessionId: w.coordinatorSessionId }),
-      (error: { getResponse?: () => { code?: string } }) => error.getResponse?.().code === 'OPEN_ITEM_BEING_REDONE');
-
-    // One handed over before this rule existed: the owner is not asked either.
-    await stack.db.projectOpenItem.update({
-      where: { id: item.id },
-      data: {
-        assignee: 'OWNER', assigneeReason: 'HANDED_OVER', handoverNote: 'earlier', handedOverAt: new Date(),
-        handedOverBySessionId: w.coordinatorSessionId,
-      },
-    });
-    assert.deepEqual(await whoIsAsked(stack, w, t.taskId, item.id), redoing, 'owner-held, its redo is running');
     await stack.db.session.update({ where: { id: redo }, data: { finishedAt: new Date(), endReason: 'ended' } });
     const stopped = await whoIsAsked(stack, w, t.taskId, item.id);
-    assert.deepEqual([stopped.listed, stopped.pending, stopped.badge, stopped.row], [true, true, true, 'CONFLICT'],
-      'a stopped redo is the holder\'s again');
+    assert.deepEqual([stopped.listed, stopped.pending, stopped.badge, stopped.row], [false, true, false, 'CONFLICT'],
+      'a stopped redo waits for the coordinator, listed once delivered to it, and asks the owner nothing');
   } finally {
     await stack.db.$disconnect();
   }

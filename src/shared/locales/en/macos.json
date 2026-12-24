@@ -22,5 +22,10 @@
   "sidebarRailShowHint": "Show Sidebar (⌥⌘S)",
   "sidebarRailHideHint": "Hide Sidebar (⌥⌘S)",
   "sidebarRailSearchHint": "Search Sessions (⌘K)",
-  "sidebarRailBrowse": "Browse {section} in the list."
+  "sidebarRailBrowse": "Browse {section} in the list.",
+  "updateAvailable": "Update Available",
+  "downloadingUpdate": "Downloading update",
+  "restartToUpdate": "Restart to Update",
+  "updateInstallHelp": "Install the update and relaunch Orbit",
+  "updateSeeNewVersionHelp": "See the new version of Orbit"
 }

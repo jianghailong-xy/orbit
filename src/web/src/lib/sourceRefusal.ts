@@ -1,5 +1,9 @@
-import type { SourceFixAction } from '@orbit/shared';
-import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import {
+  SOURCE_FIX_ACTION_WHY_KEYS,
+  t as englishT,
+  type createTranslator,
+  type SourceFixAction,
+} from '@orbit/shared';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -17,29 +21,10 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
  * in @orbit/shared, written into `sourceRefusalDetail` and into `task.dispatchRefusal`), and this
  * only says how to phrase what it said. A code from a newer contract than this build — or a payload
  * with no pairing at all — falls back to the fact rather than to a guess.
+ *
+ * The table is @orbit/shared's (sessionFailureCopy.ts): the failure card on every client says the same sentences.
  */
-export const SOURCE_FIX_ACTION_WHY: Readonly<Record<SourceFixAction, PlainMessageKey>> = {
-  BIND_CODEBASE: 'projects.projectRefusedBindCodebase',
-  FIX_WORKSPACE_REPO:
-    'projects.projectRefusedWorkspaceRepo',
-  RETRY_OR_FIX_CREDENTIALS: 'projects.projectRefusedCredentials',
-  CLONE_WORKSPACE_REPO: 'projects.projectRefusedNoCheckout',
-  FIX_WORKSPACE_REMOTE:
-    'projects.projectRefusedRemote',
-  FIX_REF:
-    'projects.projectRefusedRef',
-  RESTORE_COMMIT: 'projects.projectRefusedCommit',
-  SYNC_INTEGRATION_LINE:
-    'projects.projectRefusedSync',
-  ENABLE_ISOLATION: 'projects.projectRefusedIsolation',
-  UPGRADE_RUNNER: 'projects.projectRefusedOldRunner',
-  START_NEW_RUN: 'projects.projectRefusedClosedBaseline',
-  FIX_CODEBASE_CONFIG: 'projects.projectRefusedCodebaseConfig',
-  ASSIGN_ON_FORK_RUNNER:
-    'projects.projectRefusedForkRunner',
-  FORK_OUTSIDE_PROJECT:
-    'projects.projectRefusedForkOutside',
-};
+export const SOURCE_FIX_ACTION_WHY = SOURCE_FIX_ACTION_WHY_KEYS;
 
 /** The one a newer server named, or a code this build cannot phrase. */
 const SOURCE_FIX_ACTION_WHY_OTHER = 'projects.projectRefusedOther';

@@ -47,6 +47,7 @@ extension OrbitL10n {
     public func sandboxStopQuestion(_ row: SessionSandbox) -> String {
         switch row.kind {
         case "WINDOWS": return t(OrbitL10n.Settings.sandboxesWindowsStopCopy)
+        case "MACOS": return t(OrbitL10n.Settings.sandboxesMacosStopCopy)
         case "ANDROID": return t(OrbitL10n.Settings.sandboxesAndroidStopCopy)
         default: return t(OrbitL10n.Sessions.transcriptSandboxStopDesc)
         }

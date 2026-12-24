@@ -249,10 +249,11 @@ public enum OpenItemDeliveryCard {
         case .integrationCheckFailed: return l10n.t(OrbitL10n.Sessions.openItemKindCheckFailed)
         case .integrationError:       return l10n.t(OrbitL10n.Sessions.openItemKindIntegrationError)
         case .taskFailed:             return l10n.t(OrbitL10n.Sessions.openItemKindTaskFailed)
+        case .checkUnavailable:       return l10n.t(OrbitL10n.Sessions.openItemKindCheckUnavailable)
         case .promotionApproval:      return l10n.t(OrbitL10n.Sessions.openItemKindPromotionApproval)
         case .coordinatorQuestion:    return l10n.t(OrbitL10n.Sessions.openItemKindCoordinatorQuestion)
         case .fusePaused:             return l10n.t(OrbitL10n.Sessions.openItemKindFusePaused)
-        case .deliveryReview:         return l10n.t(OrbitL10n.Sessions.openItemKindDeliveryReview)
+        case .deliveryReview:         return header(l10n)
         case .landingLeaseExpired:    return header(l10n)
         case .landingUnobserved:      return header(l10n)
         case .landedWithoutConfirmation: return header(l10n)
@@ -275,6 +276,8 @@ public enum OpenItemDeliveryCard {
             return l10n.t(OrbitL10n.Sessions.openItemHowLostOffline)
         case "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED":
             return l10n.t(OrbitL10n.Sessions.openItemHowLostRuntime)
+        case "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED":
+            return l10n.t(OrbitL10n.Sessions.openItemHowLostCheckout)
         case "REPORTED_FAILED":
             return l10n.t(OrbitL10n.Sessions.openItemHowReportedFailed)
         default:

@@ -174,26 +174,18 @@ final class StartProjectTests: XCTestCase {
 
     /// Every project is Automatic (docs/mocks/all-projects-automatic ③): only what the coordinator
     /// cannot decide comes to the owner.
-    func testTheOwnerKeepsTheTasksTheyConfirmTheCriteriaAndWhatCannotBeResolved() {
+    func testTheOwnerKeepsTheTasksTheyConfirmAndTheCriteria() {
         let p10 = [StartPlanNamedTask(label: "P10", title: "本部署切换到服务端执行")]
-        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: p10,
-                                               escalationSeconds: 7_200), [
+        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: p10), [
             .init(text: "P10 · 本部署切换到服务端执行", detail: "you confirm it"),
             .init(text: "Any change to the criteria"),
-            .init(text: "Problems it can’t resolve within 2 h"),
         ])
         // Directly into main, every merge asks the owner whoever runs the project.
-        XCTAssertEqual(StartProject.comesToYou(line: .main, ownerConfirmed: [],
-                                               escalationSeconds: 1_800).map(\.text),
-                       ["Each merge into main", "Any change to the criteria",
-                        "Problems it can’t resolve within 30 min"])
+        XCTAssertEqual(StartProject.comesToYou(line: .main, ownerConfirmed: []).map(\.text),
+                       ["Each merge into main", "Any change to the criteria"])
         let many = ["A", "B", "C", "D"].map { StartPlanNamedTask(label: $0, title: "\($0) task") }
-        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: many,
-                                               escalationSeconds: 7_200).first,
+        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: many).first,
                        .init(text: "4 tasks you confirm"))
-        XCTAssertEqual(StartProject.within(seconds: 7_200), "2 h")
-        XCTAssertEqual(StartProject.within(seconds: 5_400), "2 h")
-        XCTAssertEqual(StartProject.within(seconds: 600), "10 min")
     }
 
     // MARK: the words that are built

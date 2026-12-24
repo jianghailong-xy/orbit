@@ -103,7 +103,10 @@ public enum SessionHeader {
         case .failed:
             // Not "Failed" while the server is still going to re-send it — see `retryPending`.
             if s.retryPending(now: now) { return l10n.t(OrbitL10n.Sessions.displayRetrying) }
-            return (s.error ?? "").lowercased().contains("offline")
+            // "Disconnected" is read out of the error's text only for a control plane too old to
+            // send `failureReason`: with it, the failure's class says what happened (web
+            // `sessionFailedOffline`).
+            return s.failureReason == nil && (s.error ?? "").lowercased().contains("offline")
                 ? l10n.t(OrbitL10n.Sessions.lineDisconnected) : l10n.t(OrbitL10n.Sessions.displayFailed)
         case .interrupted:
             return l10n.t(OrbitL10n.Sessions.displayInterrupted)

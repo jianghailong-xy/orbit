@@ -183,9 +183,9 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// from facts this client cannot see, and a button the door would refuse is worse than none.
     func testTheButtonFollowsTheServersOwnList() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("isPause ? ExceptionCards.resumable(row) : ExceptionCards.askable(row)"),
+        XCTAssertTrue(card.contains("if ExceptionCards.resumable(row) {"),
                       "which press this card offers is the server's answer, not this client's guess")
-        XCTAssertTrue(card.contains("guard !sending, pressable(row) else { return }"),
+        XCTAssertTrue(card.contains("guard !sending, ExceptionCards.resumable(row) else { return }"),
                       "and the press re-checks it against the row it was rendered from")
         XCTAssertFalse(card.contains(".disabled(false)"),
                        "no control may be pinned open")
@@ -227,7 +227,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// be the second rendering of one fact the browser's own head comment warns about.
     func testTheCardDrawsTheFactBlockFromTheRowsAndNotFromTheSentence() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("switch ExceptionCards.facts(row, l10n: l10n)"),
+        XCTAssertTrue(card.contains("switch ExceptionCards.facts(row, review: Self.drawsReview, l10n: l10n)"),
                       "the block is the model's rows, chosen by the payload")
         XCTAssertTrue(card.contains("case .rows(let block):") && card.contains("ForEach(block.rows"),
                       "a payload this build reads draws its rows")
@@ -366,7 +366,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
     func testTheEndingsDialogHoldsTheDoorsOwnLine() throws {
         let card = try card()
         let panel = try section(card, from: "private func markHandledPanel() -> some View {",
-                                to: "private func pressable(_ row: ProjectOpenItemRow) -> Bool {")
+                                to: "/// The ending holds the same line the door does")
         XCTAssertTrue(panel.contains("Text(cardWords.markHandledTitle)")
                       && panel.contains("Text(cardWords.markHandledBody)"),
                       "the dialog's two sentences are the browser's, through the model")
@@ -394,7 +394,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
     func testTheReasonIsRequiredBeforeAnythingIsSent() throws {
         let card = try card()
         let submit = try section(card, from: "private func markHandled() {",
-                                 to: "/// The press re-reads what the button was rendered from")
+                                 to: "/// Lift the pause")
         XCTAssertTrue(submit.contains("ExceptionCards.markHandledRequest(reason) != nil else { return }"),
                       "the field holds the door's own line: a reason the server would refuse is not "
                           + "a press, so nothing is sent and the words stay on screen")
@@ -454,104 +454,25 @@ final class ExceptionCardsWiringTests: XCTestCase {
 
     // MARK: the press goes through the doors
 
-    /// The presses are the POSTs the browser makes — the hand-back (§4.7), the resume (§6.3 F-T4)
-    /// and the ending, which the console test above reads — and the card reaches them through the
-    /// console, which re-reads afterwards.
+    /// The presses are the POSTs the browser makes — the resume (§6.3 F-T4) and the ending,
+    /// which the console test above reads — and the card reaches them through the console, which
+    /// re-reads afterwards.
     func testThePressesAreTheBrowsersOwnDoors() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("await console.resumeFuse(row)")
-                      && card.contains("await console.returnEscalatedItem(row)"),
+        XCTAssertTrue(card.contains("await console.resumeFuse(row)"),
                       "the card presses the console, which owns the credential and the re-read")
 
         let doors = try section(try source(Self.consolePath),
-                                from: "func returnEscalatedItem(",
+                                from: "func resumeFuse(",
                                 to: "/// M-T4: merge it.")
-
-        XCTAssertTrue(doors.contains("api.returnOpenItemToCoordinator(projectID: projectID,"),
-                      "the hand-back is `POST /projects/:id/open-items/:itemId/return-to-coordinator`")
         XCTAssertTrue(doors.contains("api.resumeProjectFuse(projectID: projectID, episodeID: episodeID)"),
                       "the resume is `POST /projects/:id/fuse/:episodeId/resume`, and it carries the "
                           + "episode the card was drawn from")
         XCTAssertTrue(doors.contains("await refreshRulerQuestions(force: true)"),
-                      "both re-read the item list the card is derived from, so the card cannot keep "
+                      "it re-reads the item list the card is derived from, so the card cannot keep "
                           + "offering a press it has already made")
         // A refusal is drawn where the press was made, in the notice the rest of the app uses.
-        XCTAssertTrue(doors.contains("statusMessage = \"\\(cardWords.notReturned)"),
-                      "a refused hand-back says so, in the browser's own headline")
         XCTAssertTrue(doors.contains("statusMessage = \"\\(cardWords.notResumed)"),
-                      "and so does a refused resume")
-    }
-
-    // MARK: "Who fixes it?" (board docs/mocks/owner-exception-who-fixes, D1–D4 = A)
-
-    private static let whoFixesPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/WhoFixesItCard.swift"
-
-    /// The card draws the "Who fixes it?" body exactly where `ExceptionCards.whoFixesIt` says, with
-    /// the one clock in its header (D3) — and that branch draws neither the footer nor the bordered
-    /// Chat about this (D2): every other card keeps today's layout.
-    func testTheOwnersExceptionCardDrawsWhoFixesItWhereTheModelSays() throws {
-        let card = try card()
-        XCTAssertTrue(card.contains("ExceptionCards.whoFixesIt(row)"),
-                      "which card is drawn is the model's rule, the browser's `whoFixesIt`")
-        XCTAssertTrue(card.contains("Text(ExceptionCards.whoFixesClock(whoFixes, l10n: l10n))"),
-                      "D3: the one clock, top right, in the header")
-        let branch = try section(card, from: "} else if let whoFixes {",
-                                 to: "} else if case .open(let row) = standing {")
-        XCTAssertTrue(branch.contains("WhoFixesItBody(console: console, row: whoFixes"))
-        XCTAssertTrue(branch.contains("askAgain: { press(whoFixes) }"),
-                      "Ask again is the card's own press, through the console's door")
-        XCTAssertTrue(branch.contains("makePress: { makePress($0, row: whoFixes) }"),
-                      "the server's other doors are made exactly as the card makes them")
-        XCTAssertFalse(branch.contains("ownerLine"), "D3: no footer on this card")
-        XCTAssertFalse(branch.contains("Approvals.chatAction") || branch.contains("ownerRequestChat"),
-                       "D2: no bordered Chat about this — a plain link beside Ask again, or nothing")
-    }
-
-    /// The body reads the cause in OrbitKit, fetches the status only while the item is not
-    /// askable, and draws the model's presses in the model's weights.
-    func testTheWhoFixesItBodyIsTheModelsReading() throws {
-        let body = try source(Self.whoFixesPath)
-        XCTAssertTrue(body.contains("ExceptionCards.readCoordinatorCause(row, status: askable ? nil : status,"))
-        XCTAssertTrue(body.contains("guard !askable else { return }")
-                      && body.contains("await console.readCoordinatorStatus()"),
-                      "the status is read only for a card whose coordinator cannot be asked")
-        XCTAssertTrue(body.contains("ExceptionCards.whoFixesHeading(reading.cause, l10n: l10n)"))
-        XCTAssertTrue(body.contains("ExceptionCards.coordinatorRowPresses(reading, l10n: l10n)"))
-        XCTAssertTrue(body.contains("ExceptionCards.coordinatorRowNote(row, reading,")
-                      && body.contains("escalationSeconds: console.projectEscalationSeconds,")
-                      && body.contains("l10n: l10n) {"),
-                      "Ask again's note names the project's own escalation window")
-        XCTAssertTrue(body.contains("if ExceptionCards.youLead(reading) && hasYou {"), "D4: the hand-over's order")
-        XCTAssertTrue(body.contains("ExceptionCards.fixItMyselfLeads(reading) ? .primary : .secondary"))
-        XCTAssertTrue(body.contains("if row.chat?.refusal == nil {"),
-                      "D2: the chat link only where a message can go")
-        XCTAssertTrue(body.contains("case .primary:\n            button().buttonStyle(.borderedProminent)")
-                      && body.contains("case .secondary:\n            button().buttonStyle(.bordered)"),
-                      "primary = borderedProminent, secondary = bordered, the rest plain")
-        XCTAssertTrue(body.contains("if ExceptionCards.closesByItself(row) {"))
-        XCTAssertTrue(body.contains("ExceptionCards.detailRows(row, projectName: projectName, l10n: l10n)")
-                      && body.contains("DisclosureGroup(isExpanded: $detailsOpen)"),
-                      "Details is folded")
-        XCTAssertTrue(body.contains("Text(cardWords.alreadySettled)")
-                      && body.contains("doorRow(cardWords.markHandledSettledConsequence)"))
-        XCTAssertTrue(body.contains("doorRow(cardWords.cancelTaskSettledConsequence)"),
-                      "Cancel task, under Already settled?, where the host card makes the press")
-    }
-
-    /// D1 = A: the repairs repair the coordinator only, through what the project page does — the
-    /// replace, the Change workspace sheet and its move — and the card stays where it is.
-    func testTheRepairsAreTheProjectPagesOwn() throws {
-        let body = try source(Self.whoFixesPath)
-        XCTAssertTrue(body.contains("await console.replaceProjectCoordinator(inWorkspace: workspaceID)"))
-        XCTAssertTrue(body.contains("CoordinatorChangeSheet(projectTitle: console.projectTitle,"))
-        XCTAssertTrue(body.contains("await model.moveSession(sessionID, to: target, folder: nil)"))
-        XCTAssertTrue(body.contains("model.openProjectFromConversation(projectID, overConsole: overConsole)"),
-                      "Set up a coordinator… opens the project page")
-        let console = try source(Self.consolePath)
-        let replace = try section(console, from: "func replaceProjectCoordinator(inWorkspace",
-                                  to: "/// Mark an exception as handled by hand")
-        XCTAssertTrue(replace.contains("api.replaceProjectCoordinator(projectID, workspaceID: workspaceID)"))
-        XCTAssertTrue(replace.contains("await refreshRulerQuestions(force: true)"),
-                      "and the item list is read again, so the card turns reachable in place")
+                      "a refused resume says so, in the browser's own headline")
     }
 }

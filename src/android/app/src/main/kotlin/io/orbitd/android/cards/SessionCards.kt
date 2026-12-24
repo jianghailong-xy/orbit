@@ -54,8 +54,6 @@ import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.projects.CoordinatorDoneCard
 import io.orbitd.android.projects.CoordinatorStartCard
 import io.orbitd.android.projects.StartPreview
-import io.orbitd.android.projects.ProjectApi
-import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
@@ -263,9 +261,6 @@ internal class SessionCardsEnv(
     val asked: String?,
     val focus: String?,
     val mergeCard: String?,
-    val coordinatedTitle: String?,
-    val escalationSeconds: Long?,
-    val coordinatorDoors: ProjectCoordinatorDoors,
     val coordinatedMain: String,
 )
 
@@ -280,13 +275,8 @@ internal fun rememberSessionCardsEnv(
     val focus = CardFocus.resolve(asked, allShown)
     val mergeCard = allShown.firstOrNull { it.family == CardFamily.PROMOTION && it.status != CardPreviews.stale }?.objectId
     val coordinatedProject = session.snapshot?.standing?.get("project") as? JsonObject
-    val coordinatedTitle = coordinatedProject?.text("title")
-    val escalationSeconds = (coordinatedProject?.get("exceptionEscalationSeconds") as? JsonPrimitive)?.longOrNull
-    val coordinatorDoors = remember(cards.handle) {
-        ProjectCoordinatorDoors(ProjectApi(app.session, cards.handle) { app.canWrite(cards.handle) }) { app.realtime.refreshSession() }
-    }
     val coordinatedMain = RunSettings.mainBranchName(coordinatedProject?.obj("integration")?.text("upstreamRef"))
-    return SessionCardsEnv(app, session, results, asked, focus, mergeCard, coordinatedTitle, escalationSeconds, coordinatorDoors, coordinatedMain)
+    return SessionCardsEnv(app, session, results, asked, focus, mergeCard, coordinatedMain)
 }
 
 /** One decision/request card rendered inline at its chronological moment or in the tail rail (matching iOS `DeliveredDecisionCardView`). */
@@ -342,10 +332,9 @@ internal fun SessionCardItem(
             card.key.startsWith("receipt:") && card.family == CardFamily.EVIDENCE ->
                 CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { EvidenceReceiptCard(card) }
             CoordinatorQueue.isSent(card) -> SentToCoordinatorLine(card)
-            // A08-17: an exception that became the owner's, or a pause, is its own card (iOS `OwnerItemCardView`).
+            // A08-17: a landing whose runner went silent, work that landed unconfirmed, or a pause, is its own card (iOS `OwnerItemCardView`).
             card.family == CardFamily.EXCEPTION -> ExceptionCard(card, fresh, result, env.mergeCard, open, discuss,
-                review = { promotion -> CardFocus.request(session.id, "promotion:$promotion") }, main = env.coordinatedMain,
-                projectName = env.coordinatedTitle, escalationSeconds = env.escalationSeconds, coordinator = env.coordinatorDoors, submit = submit)
+                review = { promotion -> CardFocus.request(session.id, "promotion:$promotion") }, main = env.coordinatedMain, submit = submit)
             else -> CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { BusinessCard(card, fresh, result, open, discuss, submit) }
         }
     }

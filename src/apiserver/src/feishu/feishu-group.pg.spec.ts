@@ -22,7 +22,8 @@
  *       the outside sender (FEISHU, open_id, the name Feishu gives, null when it gives none), the owner's do not; the
  *       session row carries `lastUserFromExternal` beside `lastUserText` on the list, the detail and the column, the
  *       runner's inbox hands the sender over without the open_id, the echo is stored with it, and the reply clears
- *       the row's with the text.
+ *       the row's with the text;
+ *  (11) a member's mention in the topic of an ended session revives it with that turn; one in Trash is refused.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group.pg.spec.ts
  */
@@ -486,5 +487,22 @@ test('Feishu: a connected group sends work, one topic per request', {
     const [words] = textsTo(denied.messageId);
     assert.match(words!, /^Nothing was started: the bot isn't allowed to download files yet\. .*im:message:readonly/);
     assert.equal(await db.feishuThread.count({ where: { rootMessageId: denied.messageId } }), 0);
+  });
+
+  await t.test('(11) a member\'s mention in the topic of an ended session revives it with that turn; one in Trash is refused', async () => {
+    const { sessionId, messageId: root } = started!;
+    await db.session.update({ where: { id: sessionId }, data: { turnState: null, finishedAt: new Date(), completedAt: new Date(), runtimeSessionId: randomUUID() } });
+    const m = await mention(TEAM, BOB, 'One more thing', { root });
+    const turns = () => db.conversationTurn.findMany({ where: { sessionId, clientTurnId: feishuTurnKey(X.appId, m.eventId) } });
+    assert.deepEqual((await turns()).map((turn) => [turn.content, turn.externalSenderId]), [['One more thing', BOB]], JSON.stringify(textsTo(m.messageId)));
+    const revived = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+    assert.deepEqual([revived.turnState, revived.finishedAt, revived.completedAt, revived.permissionMode], ['QUEUED', null, null, ROUTE_MODE]);
+    await again(m.eventId);
+    assert.equal((await turns()).length, 1, 'handled twice, one turn');
+    assert.deepEqual(textsTo(m.messageId), []);
+
+    await db.session.update({ where: { id: sessionId }, data: { turnState: null, finishedAt: new Date(), deletedAt: new Date() } });
+    const refused = await mention(TEAM, BOB, 'And this', { root });
+    assert.deepEqual(textsTo(refused.messageId), ["This wasn't sent to the session: the session is in Trash; restore it before sending a message."]);
   });
 });

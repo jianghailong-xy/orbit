@@ -55,6 +55,7 @@ enum ProseInk: Hashable {
     case secondary     // thinking, blockquotes
     case primary       // user bubble (system label)
     case bilingual     // bilingual original ink (web --text-3)
+    case aside         // a reason beside what it explains (web --text-2)
 }
 
 /// One laid-out paragraph inside a `SelectableText`. A leaf view (a fenced code block, a standalone
@@ -201,6 +202,7 @@ struct SelectableText: UIViewRepresentable {
         // any single render, so it must be refreshed even when the text itself hasn't changed.
         context.coordinator.attachments = attachments ?? app?.consoleRegistry?.attachments
         context.coordinator.app = app
+        context.coordinator.segments = segments
         context.coordinator.opensOverConsole = context.environment.opensPagesOverConsole
         context.coordinator.opensOverPage = context.environment.opensTasksOverPage
         context.coordinator.sessionID = sessionPreview?.sessionID
@@ -613,6 +615,8 @@ extension SelectableText {
         var measured: [CGFloat: CGSize] = [:]
         var attachments: AttachmentImageStore?
         var app: AppModel?
+        /// What the text was built from: a link's title, its file's name, is only there.
+        var segments: [ProseSegment] = []
         /// A phone's conversation: what a link in it opens is pushed over it (`opensPagesOverConsole`).
         var opensOverConsole = false
         /// A wide shell's page: a task a link names opens over it (`opensTasksOverPage`).
@@ -657,10 +661,16 @@ extension SelectableText {
                                                 overPage: self.opensOverPage)
                 }
             }
+            if DriveLogic.linkedEntryID(url.absoluteString) != nil {
+                return UIAction(title: "Open") { [weak self] _ in
+                    guard let self else { return }
+                    _ = self.app?.openDriveLink(url, overConsole: self.opensOverConsole)
+                }
+            }
             if let id = AttachmentLink.attachmentID(url) {
                 let label = Self.linkLabel(in: textView, range: textItem.range)
-                return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptDownload)) { [weak self, weak textView] _ in
-                    self?.download(id, label: label, from: textView)
+                return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptDownload)) { [weak self] _ in
+                    self?.download(id, label: label)
                 }
             }
             if let sessionID,
@@ -706,14 +716,17 @@ extension SelectableText {
             }
         }
 
-        private func download(_ id: String, label: String?, from view: UIView?) {
+        private func download(_ id: String, label: String?) {
             guard let attachments, !downloading.contains(id) else { return }
             downloading.insert(id)
+            let name = MarkdownFileRef.attachmentTitle(id, in: segments.map(\.text)) ?? label ?? "file"
             Task { [weak self] in
                 defer { self?.downloading.remove(id) }
                 // Say so rather than leaving the tap looking dead — the very complaint this handler
                 // exists to answer (offline, or an attachment the server no longer holds).
-                guard let data = await attachments.data(for: id), !data.isEmpty else {
+                guard let file = await attachments.resolveAttachmentFile(
+                    id, name: name, mime: nil, probe: !FilePreviewLogic.hasFileExtension(name)
+                ), !file.data.isEmpty else {
                     if let expired = attachments.expiry(id) {
                         if let app = self?.app { app.showToast(app.l10n.expiredLine(expired.expiredAt), tone: .neutral) }
                     } else {
@@ -721,47 +734,14 @@ extension SelectableText {
                     }
                     return
                 }
-                if let label,
-                   let preview = TextFilePreview(data: data, fileName: label),
+                let fileName = AttachmentLink.fileName(file.name, sniffing: file.data)
+                if let preview = TextFilePreview(data: file.data, fileName: fileName, mime: file.mime),
                    let openFilePreview = self?.openFilePreview {
-                    openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: label))
-                    return
-                }
-                guard let file = Self.writeToTemp(data, id: id) else {
+                    openFilePreview(TextFilePreviewTarget(preview: preview, data: file.data, title: fileName))
+                } else if !FileHandoff.deliver(file.data, named: fileName) {
                     if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptDownloadFailed), tone: .error) }
-                    return
                 }
-                Self.share(file, from: view)
             }
-        }
-
-        /// The bytes as a file the share sheet can hand to Files / Photos / another app, named so the
-        /// saved copy keeps a usable extension (the API serves attachments unnamed).
-        private static func writeToTemp(_ data: Data, id: String) -> URL? {
-            let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent(AttachmentLink.suggestedFileName(id: id, data: data))
-            do {
-                try data.write(to: file, options: .atomic)
-                return file
-            } catch {
-                return nil
-            }
-        }
-
-        /// Presented from the text view's own view controller so it works from any transcript row,
-        /// and from the topmost sheet above it (a transcript inside a presented sheet).
-        private static func share(_ file: URL, from view: UIView?) {
-            guard let view else { return }
-            var responder: UIResponder? = view
-            while let next = responder, !(next is UIViewController) { responder = next.next }
-            guard var host = responder as? UIViewController else { return }
-            while let presented = host.presentedViewController { host = presented }
-
-            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-            sheet.popoverPresentationController?.sourceView = view          // iPad anchor
-            sheet.popoverPresentationController?.sourceRect =
-                CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
-            host.present(sheet, animated: true)
         }
     }
 }
@@ -788,7 +768,7 @@ private extension ProseInk {
     var uiColor: UIColor {
         switch self {
         case .transcript: return .transcriptInk
-        case .secondary, .bilingual: return .secondaryLabel
+        case .secondary, .bilingual, .aside: return .secondaryLabel
         case .primary:    return .label
         }
     }
@@ -1976,6 +1956,7 @@ struct SelectableText: NSViewRepresentable {
     func updateNSView(_ tv: MacSelectableTextView, context: Context) {
         context.coordinator.attachments = attachments ?? app?.consoleRegistry?.attachments
         context.coordinator.app = app
+        context.coordinator.segments = segments
         context.coordinator.opensOverConsole = context.environment.opensPagesOverConsole
         context.coordinator.opensOverPage = context.environment.opensTasksOverPage
         context.coordinator.sessionID = sessionPreview?.sessionID
@@ -2556,6 +2537,8 @@ extension SelectableText {
         var measured: [CGFloat: CGSize] = [:]
         var attachments: AttachmentImageStore?
         var app: AppModel?
+        /// What the text was built from: a link's title, its file's name, is only there.
+        var segments: [ProseSegment] = []
         var opensOverConsole = false
         var opensOverPage = false
         var sessionID: String?
@@ -2593,6 +2576,7 @@ extension SelectableText {
                 app.openFromConversation(route, overConsole: opensOverConsole, overPage: opensOverPage)
                 return true
             }
+            if let app, app.openDriveLink(url, overConsole: opensOverConsole) { return true }
             if let app, app.orbitRef(for: url) != nil || app.enrollLinkCode(in: url) != nil {
                 _ = app.openOrbitLink(url, overConsole: opensOverConsole, overPage: opensOverPage)
                 return true
@@ -2606,7 +2590,7 @@ extension SelectableText {
         private func openFileLink(_ url: URL, in textView: NSTextView?, at charIndex: Int) {
             let label = Self.linkLabel(in: textView, at: charIndex)
             if let id = AttachmentLink.attachmentID(url) {
-                let name = label ?? "file"
+                let name = MarkdownFileRef.attachmentTitle(id, in: segments.map(\.text)) ?? label ?? "file"
                 if let kind = FilePreviewLogic.previewKind(name: name),
                    app?.macFilePreviewPanelAvailable == true {
                     app?.openMacFilePreview(FilePreviewRequest(
@@ -2615,7 +2599,7 @@ extension SelectableText {
                     ))
                     return
                 }
-                downloadAttachment(id, label: label)
+                downloadAttachment(id, name: name)
                 return
             }
             guard let sessionID else { return }
@@ -2644,12 +2628,14 @@ extension SelectableText {
             return clean.isEmpty ? nil : clean
         }
 
-        private func downloadAttachment(_ id: String, label: String?) {
+        private func downloadAttachment(_ id: String, name: String) {
             guard let attachments, !downloading.contains(id) else { return }
             downloading.insert(id)
             Task { [weak self] in
                 defer { self?.downloading.remove(id) }
-                guard let data = await attachments.data(for: id), !data.isEmpty else {
+                guard let file = await attachments.resolveAttachmentFile(
+                    id, name: name, mime: nil, probe: !FilePreviewLogic.hasFileExtension(name)
+                ), !file.data.isEmpty else {
                     if let expired = attachments.expiry(id) {
                         if let app = self?.app { app.showToast(app.l10n.expiredLine(expired.expiredAt), tone: .neutral) }
                     } else {
@@ -2657,12 +2643,12 @@ extension SelectableText {
                     }
                     return
                 }
-                let name = label ?? AttachmentLink.suggestedFileName(id: id, data: data)
-                if let preview = TextFilePreview(data: data, fileName: name),
+                let fileName = AttachmentLink.fileName(file.name, sniffing: file.data)
+                if let preview = TextFilePreview(data: file.data, fileName: fileName, mime: file.mime),
                    let openFilePreview = self?.openFilePreview {
-                    openFilePreview(TextFilePreviewTarget(preview: preview, data: data, title: name))
-                } else if !FileHandoff.deliver(data, named: name, app: self?.app) {
-                    if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: name, tone: .error) }
+                    openFilePreview(TextFilePreviewTarget(preview: preview, data: file.data, title: fileName))
+                } else if !FileHandoff.deliver(file.data, named: fileName, app: self?.app) {
+                    if let app = self?.app { app.showToast(app.l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: fileName, tone: .error) }
                 }
             }
         }
@@ -2696,6 +2682,7 @@ private extension ProseInk {
         case .secondary:  return .secondaryLabelColor
         case .primary:    return .labelColor
         case .bilingual:  return .orbitText3
+        case .aside:      return .orbitText2
         }
     }
 }

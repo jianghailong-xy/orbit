@@ -7,8 +7,6 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import io.orbitd.android.core.cards.number
 import io.orbitd.android.core.cards.text
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 /**
  * The start card's words (OrbitKit `StartProject`, web lib/projectStart.ts) in the reader's language. [StartProjectCopy] is these in
@@ -97,20 +95,15 @@ open class StartProjectWords(val l10n: OrbitL10n) {
     fun eachMergeInto(main: String) = t(Projects.startEachMergeInto, mapOf("main" to main))
     val criteriaChanges get() = t(Projects.startCriteriaChanges)
     fun tasksYouConfirm(count: Int) = t(Projects.startTasksYouConfirm, mapOf("count" to count.toString()))
-    fun problemsUnresolved(within: String) = t(Projects.startProblemsUnresolved, mapOf("within" to within))
-    /** An escalation window as the list says it: "30 min", "2 h". */
-    fun within(seconds: Int) = if (seconds < 3600) t(Projects.startWithinMinutes, mapOf("count" to max(1, (seconds / 60.0).roundToInt()).toString()))
-        else t(Projects.startWithinHours, mapOf("count" to (seconds / 3600.0).roundToInt().toString()))
     /** What still comes to the owner, listed (`StartProject.comesToYou`, web `startComesToYou`); the merges name the project's main
      * branch. Only a main line's merges ask the owner: an agent that pushes its own work to main ([deliveryMode] AGENT_PUSH) asks nobody
      * to merge it (§10.5 O-L2), and a request with no line decides nothing about merging. */
-    fun comesToYou(line: String?, ownerConfirmed: List<StartProjectCopy.NamedTask>, escalationSeconds: Int,
+    fun comesToYou(line: String?, ownerConfirmed: List<StartProjectCopy.NamedTask>,
         main: String = RunSettings.defaultMainBranch, deliveryMode: String? = null): List<StartProjectCopy.ComesToYouItem> {
         val confirms = if (ownerConfirmed.size > 3) listOf(StartProjectCopy.ComesToYouItem(tasksYouConfirm(ownerConfirmed.size)))
             else ownerConfirmed.map { StartProjectCopy.ComesToYouItem("${it.label} · ${it.title}", youConfirm) }
         val merges = if (line == "MAIN" && deliveryMode != "AGENT_PUSH") listOf(StartProjectCopy.ComesToYouItem(eachMergeInto(main))) else emptyList()
-        return confirms + merges + StartProjectCopy.ComesToYouItem(criteriaChanges) +
-            StartProjectCopy.ComesToYouItem(problemsUnresolved(within(escalationSeconds)))
+        return confirms + merges + StartProjectCopy.ComesToYouItem(criteriaChanges)
     }
     fun inParallel(count: Int) = t(Projects.startInParallel, mapOf("count" to count.toString()))
 

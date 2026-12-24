@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import OrbitKit
+@testable import OrbitKit
 import SwiftUI
 import XCTest
 @testable import OrbitApp
@@ -92,26 +92,25 @@ final class MacAskCardShotsTests: XCTestCase {
         let conflictFacts = OpenItemFacts(task: task, targetRef: "refs/heads/project/launch", targetSha: "9f8b79ae0797",
                                           files: ["src/login.ts", "src/session.ts"], nothingLanded: true)
         func row(_ id: String, _ kind: ProjectOpenItemKind, _ title: String, facts: OpenItemFacts? = nil,
-                 reason: ProjectOpenItemAssigneeReason = .chainLimit, episode: String? = nil,
+                 episode: String? = nil,
                  actions: [ProjectOpenItemAction], required: String, primary: ProjectOpenItemAction? = nil,
                  handledBy: [OpenItemFixTask]? = nil, handling: OpenItemHandling? = nil,
                  chat: ProjectOpenItemRow.Chat? = .init(sessionId: "S1"), outcome: OpenItemOutcome? = nil) -> ProjectOpenItemRow {
             ProjectOpenItemRow(itemId: id, kind: kind, title: title, waitingSince: Self.ago(10_800),
-                               assigneeReason: reason, escalatedAt: reason == .escalated ? Self.ago(3_600) : nil,
                                taskId: task.id, sessionId: "489fc485-949c-533a-9b56-7712a68762ef",
                                fuseEpisodeId: episode, integrationJobId: "job-1", actions: actions,
                                requiredAction: required, primaryAction: primary, handledBy: handledBy,
                                facts: facts, handling: handling, chat: chat, outcome: outcome)
         }
-        let doors: [ProjectOpenItemAction] = [.retry, .askCoordinatorAgain, .openTaskSession, .cancelTask]
+        let doors: [ProjectOpenItemAction] = [.retry, .openTaskSession, .cancelTask]
         let failed = "Task check failed: Fix the login redirect", conflict = "Merge conflict: Fix the login redirect"
         let open: [(name: String, row: ProjectOpenItemRow)] = [
             ("conflict", row("i1", .integrationConflict, conflict, facts: conflictFacts, actions: doors,
                              required: "Resolve the conflict in the task’s branch, then run the landing again.", primary: .retry)),
             ("check-failed", row("i2", .integrationCheckFailed, failed, facts: checkFacts, actions: doors,
                                  required: "Fix what the check found, then run it again.", primary: .retry)),
-            ("who-fixes", row("i3", .integrationCheckFailed, failed, facts: checkFacts, reason: .escalated, actions: doors,
-                              required: "Fix what the check found, then run it again.", primary: .askCoordinatorAgain)),
+            ("silent-landing", row("i3", .landingLeaseExpired, "A landing stopped reporting", actions: [.abandon],
+                                   required: "End the attempt, or mark it handled if you dealt with it.", primary: .abandon)),
             ("handling", row("i4", .integrationCheckFailed, failed, facts: checkFacts,
                              actions: [.openTaskSession, .cancelTask], required: "Wait for the rerun.",
                              handling: OpenItemHandling(reason: "The runner was out of disk.", startedAt: Self.ago(240),
@@ -121,11 +120,16 @@ final class MacAskCardShotsTests: XCTestCase {
                            actions: doors, required: "Wait for the repair, or take it over.",
                            handledBy: [OpenItemFixTask(taskId: "01a03f58-40bd-76ac-85c1-d9c6b29f8caa",
                                                        title: "Repair the login redirect", state: "RUNNING")])),
+            ("scope", row("i10", .deliveryReview, "Fix the login redirect",
+                          facts: OpenItemFacts(task: task, targetRef: "refs/heads/project/launch", targetSha: "9f8b79ae0797",
+                                               files: ["src/login.ts", "docs/login.md"],
+                                               review: .init(reason: "OUTSIDE_DECLARED_SCOPE", declaredPaths: ["src/login.ts"])),
+                          actions: [.openTaskSession], required: "Say whether the extra file may land.")),
             ("no-chat", row("i6", .integrationConflict, conflict, facts: conflictFacts, actions: [.openTaskSession, .cancelTask],
                             required: "Resolve the conflict in the task’s branch.",
                             chat: .init(refusal: "NO_COORDINATOR"))),
         ]
-        let pause = row("i7", .fusePaused, "The coordinator paused itself", reason: .defaultReason, episode: "e1",
+        let pause = row("i7", .fusePaused, "The coordinator paused itself", episode: "e1",
                         actions: [.resume], required: "Read what it did, then resume it.", primary: .resume)
         let settled = [
             row("i8", .integrationCheckFailed, failed, facts: checkFacts, actions: [], required: "Fix what the check found, then run it again.",
@@ -157,12 +161,14 @@ final class MacAskCardShotsTests: XCTestCase {
     func testMergeReviews() throws {
         let tasks = [PromotionTask(taskId: "t1", title: "Fix the login redirect"), PromotionTask(taskId: "t2", title: "Keep the session")]
         func view(_ id: String, _ state: PromotionState, checks: [IntegrationCheckResult] = [], conflicts: [String] = [],
-                  execution: ProjectPromotionView.Execution? = nil) -> ProjectPromotionView {
+                  execution: ProjectPromotionView.Execution? = nil, recheck: ProjectPromotionView.Recheck? = nil,
+                  merged: ProjectPromotionView.Merged? = nil) -> ProjectPromotionView {
             ProjectPromotionView(promotionId: id, state: state, sourceRef: "refs/heads/project/launch", sourceSha: "9f8b79ae0797",
                                  upstreamRef: "refs/heads/main", commitsAhead: 7, filesChanged: 12, taskIds: tasks.map(\.taskId),
                                  tasks: tasks, checks: checks, conflicts: conflicts, askedAt: Self.ago(7_200),
-                                 decidedAt: state == .blocked ? Self.ago(3_600) : nil, execution: execution,
-                                 landsTreeSha: "5c323c8aaaaa", upstreamShaChecked: "1caf45abbbbb")
+                                 decidedAt: state == .blocked ? Self.ago(3_600) : nil, merged: merged, execution: execution,
+                                 landsTreeSha: "5c323c8aaaaa", upstreamShaChecked: "1caf45abbbbb",
+                                 upstream: .init(syncedAt: Self.ago(5_400)), recheck: recheck)
         }
         func holder(_ id: String, _ assignee: ProjectOpenItemAssignee) -> ProjectOpenItemRow {
             ProjectOpenItemRow(itemId: "i-\(id)", kind: .integrationConflict, title: "Merge conflict", waitingSince: Self.ago(3_600),
@@ -172,10 +178,13 @@ final class MacAskCardShotsTests: XCTestCase {
         let files = ["src/login.ts", "src/session.ts"]
         let source = MergeSource(
             views: [view("asking", .ready, checks: passed),
-                    view("merging", .confirmed, checks: passed, execution: .init(state: "RUNNING", phase: "CHECK", startedAt: Self.ago(60))),
+                    view("merging", .rechecking, checks: passed, execution: .init(state: "RUNNING", phase: "CHECK", startedAt: Self.ago(60)),
+                         recheck: .init(upstreamMovedBy: 2, startedAt: Self.ago(130), typicalMs: 252_000)),
                     view("blocked", .blocked, conflicts: files), view("blocked-yours", .blocked, conflicts: files)],
             items: ProjectOpenItemsView(needsYou: [holder("blocked-yours", .owner)],
                                         withCoordinator: [holder("blocked", .coordinator)]))
+        let receipt = view("merged", .merged, checks: passed,
+                           merged: .init(sha: "3a4b5c6d7e8f", at: Self.ago(600), automatic: true, revert: "git revert -m 1 3a4b5c6"))
         for dark in [false, true] {
             for id in ["asking", "merging", "blocked", "blocked-yours"] {
                 let review = PromotionReviewSheet(source: source, promotionID: id, askReason: PromotionCards.askReason("main"),
@@ -184,6 +193,7 @@ final class MacAskCardShotsTests: XCTestCase {
                                                   onOpenCoordinator: id == "blocked" ? {} : nil)
                 try shootSheet("merge-review-\(id)-\(dark ? "dark" : "light")", review, dark: dark)
             }
+            try shootSheet("merge-receipt-\(dark ? "dark" : "light")", PromotionReceiptSheet(promotion: receipt), dark: dark)
         }
     }
 
@@ -342,6 +352,8 @@ private final class MergeSource: PromotionReviewSource {
     let promotionOpenItems: ProjectOpenItemsView?
     let promotionLandings: [ProjectLandTask] = []
     let criteriaMet: (met: Int, total: Int)? = (3, 5)
+    let promotionBlockers = [ProjectBlocker(id: "b1", kind: "DELIVERY_REVIEW", subjectTitle: "Keep the session", subjectType: "TASK",
+                                            subjectId: "t2", detail: .init(reason: "OUTSIDE_DECLARED_SCOPE"))]
 
     init(views: [ProjectPromotionView], items: ProjectOpenItemsView) {
         self.views = views

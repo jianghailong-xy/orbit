@@ -385,7 +385,7 @@
   "feishuDirectHelp": "你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。支持文本、图片、文件、音频和视频。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。",
   "feishuDirectNotLinked": "此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。",
   "feishuDirectNoWorkspace": "你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。",
-  "feishuDirectStarted": "已启动 · {title} · {workspace}",
+  "feishuDirectStarted": "已启动 · {title}",
   "feishuDirectNotStarted": "Orbit 未能启动会话：{reason}。",
   "feishuDirectNotSent": "Orbit 未能将此消息发送到会话：{reason}。",
   "feishuDirectWorkspaceGone": "该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。",

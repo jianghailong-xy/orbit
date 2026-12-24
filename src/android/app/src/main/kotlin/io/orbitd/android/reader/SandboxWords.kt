@@ -41,6 +41,7 @@ internal object SandboxWords {
     /** What Stop's question says it does. */
     fun stopQuestion(sandbox: SessionSandbox, l10n: OrbitL10n): String = l10n.t(when (sandbox.kind) {
         "WINDOWS" -> Settings.sandboxesWindowsStopCopy
+        "MACOS" -> Settings.sandboxesMacosStopCopy
         "ANDROID" -> Settings.sandboxesAndroidStopCopy
         else -> Sessions.transcriptSandboxStopDesc
     })

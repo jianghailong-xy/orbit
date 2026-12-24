@@ -60,6 +60,7 @@ object OpenItemDeliveryCopy {
         "REAPED_API_ERROR" -> Sessions.openItemHowReapedApiError
         "ATTEMPT_LOST_RUNNER_OFFLINE" -> Sessions.openItemHowLostOffline
         "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED" -> Sessions.openItemHowLostRuntime
+        "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED" -> Sessions.openItemHowLostCheckout
         "REPORTED_FAILED" -> Sessions.openItemHowReportedFailed
         else -> Sessions.openItemHowTaskFailed
     })

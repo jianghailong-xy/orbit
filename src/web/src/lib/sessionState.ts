@@ -6,6 +6,7 @@ import {
   t as englishT,
   type createTranslator,
   type SessionActivity,
+  type SessionFailureReason,
   type SessionHoldReason,
   type SessionPhase,
   type SessionTurnOutcome,
@@ -101,6 +102,9 @@ export interface SessionStateSource {
   sessionKind?: string | null;
   lastTurnOutcome?: string | null;
   waitingOn?: string | null;
+  /** Why the last turn failed, as a class (SessionFailureReason); null when it did not. Absent from an older control
+   *  plane, and a newer one may send a class this build does not know. */
+  failureReason?: (Omit<SessionFailureReason, 'class'> & { class: string | null }) | null;
   /** Why a HOLD is held (SESSION_HOLD_REASONS), decided by the server; see sessionHoldReasonOf. */
   holdReason?: string | null;
   /** The server's answer to "did this release finish the work" (releaseFinishedTheWork); absent from an older control plane. */
@@ -515,6 +519,11 @@ export const isSessionBusy = (session: SessionStateSource): boolean =>
 export const sessionHoldsRunnerSlot = (session: SessionStateSource): boolean =>
   sessionRunStatusOf(session) === 'RUNNING';
 
+/** Whether a failure reads as a dropped connection because its error says so. Only for a control plane too old to send
+ *  `failureReason`: with it, the failure's class says what happened and no error text is read. */
+export const sessionFailedOffline = (session: SessionStateSource): boolean =>
+  session.failureReason === undefined && typeof session.error === 'string' && session.error.toLowerCase().includes('offline');
+
 /** Human-facing copy for an ended session. The run outcome and lifecycle location stay separate. */
 export function sessionEndedBanner(
   session: SessionStateSource,
@@ -555,7 +564,7 @@ export function sessionEndedBanner(
       // useful — they can jump in now instead of waiting for the retry.
       base = sessionRetryPending(session)
         ? t('sessions.displayEndedRetrying')
-        : session.error?.toLowerCase().includes('offline')
+        : sessionFailedOffline(session)
           ? t('sessions.displayEndedInterrupted')
           : t('sessions.displayEndedFailed');
       break;

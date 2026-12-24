@@ -230,6 +230,12 @@ public enum SessionProjectCopy {
         return SessionLine(text: text, tone: running ? .running : .queued)
     }
 
+    /// Whether the project's landing is at work now, as its row's landing line says it: one queued,
+    /// silent or timed out is not. Web: `projectIsLanding`.
+    static func isLanding(_ summary: ProjectSummary?, now: Date) -> Bool {
+        landingLine(summary?.integration, now: now)?.tone == .running
+    }
+
     /// The job kinds and phases the landing line names, by catalog key; `ProjectPage.integrationJobWords`
     /// and `integrationPhaseWords` say the same words in English on the project page.
     private static func jobWord(_ kind: String?, main: String, l10n: OrbitL10n) -> String {

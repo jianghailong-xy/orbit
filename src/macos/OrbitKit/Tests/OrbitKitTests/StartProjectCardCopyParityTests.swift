@@ -95,8 +95,7 @@ final class StartProjectCardCopyParityTests: XCTestCase {
                              "startOpensCoordinator", "startPreviewSummary", "startDoneWhenHead", "startPlanHead",
                              "startPlanHeadLevels", "startAskedLine", "startExplanation", "startBarOpensCoordinator",
                              "startBarStartsNow", "startBarConfirms", "startBarSeal", "startEachMergeInto",
-                             "startTasksYouConfirm", "startProblemsUnresolved", "startWithinMinutes",
-                             "startWithinHours", "startYouConfirm", "startCriteriaChanges",
+                             "startTasksYouConfirm", "startYouConfirm", "startCriteriaChanges",
                              "startSettingsSuggestedNote", "startChangeLater", "startInParallel"])
         // The few words the card draws without a constant on the web side are still the web card's.
         let card = try flat(Self.card) + flat("src/web/src/components/StartPlanGraph.tsx")
@@ -220,22 +219,13 @@ final class StartProjectCardCopyParityTests: XCTestCase {
     func testWhatComesToTheOwnerIsSaidInTheWebsWords() throws {
         let web = try flat(Self.words)
         XCTAssertEqual(StartProject.tasksYouConfirm(Self.count), "23 tasks you confirm")
-        XCTAssertEqual(StartProject.problemsUnresolved(within: "WITHIN"), "Problems it can’t resolve within WITHIN")
         XCTAssertTrue(web.contains("`${task.label} · ${task.title}`"),
                       "the web no longer names a task the owner confirms the way this end does")
-        XCTAssertTrue(web.contains("Math.max(1, Math.round(seconds / 60))"))
-        XCTAssertTrue(web.contains("Math.round(seconds / 3600)"))
-        XCTAssertEqual(StartProject.within(seconds: 7_200), "2 h")
-        XCTAssertEqual(StartProject.within(seconds: 600), "10 min")
         XCTAssertEqual(StartProject.eachMergeIntoMain, "Each merge into main")
-        XCTAssertEqual(StartProject.within(seconds: 7_200, l10n: zh),
-                       zh.t(OrbitL10n.Projects.startWithinHours, ["count": .number(2)]))
-        let items = StartProject.comesToYou(line: .main, ownerConfirmed: [], escalationSeconds: 7_200, l10n: zh)
+        let items = StartProject.comesToYou(line: .main, ownerConfirmed: [], l10n: zh)
         XCTAssertEqual(items.map(\.text), [
             zh.t(OrbitL10n.Projects.startEachMergeInto, ["main": "main"]),
             zh.t(OrbitL10n.Projects.startCriteriaChanges),
-            zh.t(OrbitL10n.Projects.startProblemsUnresolved,
-                 ["within": .text(zh.t(OrbitL10n.Projects.startWithinHours, ["count": .number(2)]))]),
         ])
     }
 
