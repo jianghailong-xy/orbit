@@ -365,6 +365,42 @@ never locks by itself, because its display-sleep and screen-saver timers are bot
 - The host's `tar` packs extended attributes as `._` files, and the guest extracts them as ordinary files. Whatever packs a copy on a Mac should set `COPYFILE_DISABLE=1`.
 - From the lab Mac itself, the router did not answer on its own public address on the ten TCP ports tried or on UDP 53, so the filter has no extra rule for it. Another router might.
 
+### M4 results: the guest image (2026-12-25, one VM)
+
+Phase M4 of the [plan](macos-sandbox-plan.md), on the same Mac (macOS 27.3.1). The recipe is
+[`deploy/managed-runner/macos-sandbox-image`](../deploy/managed-runner/macos-sandbox-image/README.md).
+**The image is `10.66.0.3:30500/orbit/macos26-dev@sha256:74c6ac8e0d7507e6ce5d6dcde6d78411d040c9a781458482cd7125db4fbb4075`** (tag `0008e8436c`).
+
+| Step | Measured |
+| --- | --- |
+| The pinned base on the SSD: a clone of `orbit-spike-1`, then only the blocks that differ from the archive (`bgj_3fdeac754c2a`) | 362 s, 1.57 GiB written; all 94 chunks match the manifest of `sha256:f747a198…` |
+| Build: Packer, first login, second boot and its checks (`bgj_40491f121a38`) | about 3 min 20 s |
+| Push, then compare the VM with the registry's manifest (`bgj_31bcf9e9bff0`) | about 4 min; 23.2 GiB, of which 6.0 GiB is not in the image that was published before it; all 95 parts match |
+| Pull it back by digest, over the parts that the Mac already had (`bgj_1e30bbb3375c`) | all 95 parts match; 23.0 GiB of the SSD free after it |
+| The pulled image boots and its agent answers (`bgj_3c9c61a2d654`) | hello after 27 s, on a busy Mac |
+| `ssh admin@<guest>` from the Mac (`bgj_3c9c61a2d654`) | connection refused; the guest has no user `admin` |
+| Clean state and every `ctl` verb, through the driver and the network filter (`bgj_01309834f1f8`) | baked in 63 s; all eight verbs pass |
+| Sleep, screen saver and screen lock, after a restore and after a 36 h clock jump (`bgj_26af353db675`) | still off in 5 of 5 restores |
+
+What the build found:
+
+- **The base answers on ports 22 and 5900**, with Remote Login and Screen Sharing on (`bgj_3c194823d2c1`). Both refuse in the finished image.
+- **macOS does not delete its last administrator.** `dscl` answers `eDSPermissionError`, and `sysadminctl` says that it is the last admin or secure token user. With its
+  record file removed and `opendirectoryd` started again, the account is gone (`bgj_7c3073e2d61e`).
+- **macOS 26 ignores `softwareupdate --schedule off`** and drops `AutomaticCheckEnabled`. Disabling the service `com.apple.softwareupdated` works.
+- **`sysadminctl -screenLock off` early in a first login changes nothing and exits 0.** The lock stayed at 300 s (`bgj_c40acf06f949`), so the recipe repeats it until
+  the status says off.
+- **Deleting files in the guest gives their blocks back to the Mac**, so a smaller guest is a smaller image with no zeroing.
+- **A bake loses the screen's settings.** macOS files the screen saver and screen lock settings under the machine's UUID, and a bake gives its VM a new one: in the first
+  image's clean state the lock was back to "immediate" (`bgj_10ca5744d740`). Defaults for every host, in `/Library/Preferences` or in `/Library/Managed Preferences`, did
+  not carry over either (`bgj_27780ad94157`). A root daemon now sets them at every boot.
+- **A screenshot right after a clock jump can still fail,** and the screen's settings are not why. With them right, `screencapture` exited 1 on the first screenshot in 2 of 5
+  restores (`bgj_0f7b23e71055`); then 4 of 4 restores took all ten (`bgj_14558b70b9a6`). Clones that were booted, not restored, never failed. `TestLabScreenshotAfterJump`
+  tries it. The cause is open.
+- **`tart exec -i` can fail a command that worked.** Once, `ctl status` exited 1 with "close |1: file already closed" (`bgj_01309834f1f8`). By its source, Tart's guest agent
+  (0.15.0, and 0.16.0) reports an error when the end of stdin arrives just as the command exits. The driver passes `-i` even without input; leaving it out there avoids this.
+- **`tart delete` of one cached image also removed the seeded base.** Tart clears every cached digest that it did not pull itself. A base that Tart pulled stays.
+
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |
