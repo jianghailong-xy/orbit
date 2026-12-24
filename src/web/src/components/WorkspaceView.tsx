@@ -4894,9 +4894,14 @@ export function WorkspaceView({
     ? (!resolvedWorkspaceId || resolvedWorkspaceId === scopeWorkspaceId ? listingQ.data?.pages ?? NO_LISTING_PAGES : NO_LISTING_PAGES)
     : null;
   // A listing's project entries are placed by this read too, a project with no coordinator included, which no
-  // row of the list names.
-  const listingProjectIds = useMemo(() => (listingPages ?? []).flatMap((page) =>
-    page.entries.flatMap((entry) => entry.kind === 'project' ? [entry.projectId] : [])), [listingPages]);
+  // row of the list names. So are the projects in a folder open in place, whose rows this list draws too: the
+  // folder's tally names them.
+  const listingProjectIds = useMemo(() => [
+    ...(listingPages ?? []).flatMap((page) =>
+      page.entries.flatMap((entry) => entry.kind === 'project' ? [entry.projectId] : [])),
+    ...(listingPages?.[0]?.folders ?? []).flatMap((tally) =>
+      openFolders.ids.has(tally.folderId) ? tally.projectIds ?? [] : []),
+  ], [listingPages, openFolders]);
   const projectData = useSessionProjectData({
     sessions: visibleSessions, view: effectiveView, enabled: listShowsProjects(effectiveView, listByTag) && !listProjectId,
     controlLive,

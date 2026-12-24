@@ -746,6 +746,34 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(location).toBe(`/sessions/${from === 'open menu' ? LOOSE.id : BUILD.id}`));
   });
 
+  it('marks a project in an expanded folder whose member waits on you, as the folder’s page does', async () => {
+    const membership = (role: string) => ({
+      projectId: pid(970), projectTitle: 'DingTalk bot integration', projectStatus: 'OPEN', role,
+    });
+    const coordinator = row(971, 'DingTalk bot integration', {
+      folderId: RELEASE.id, projectId: pid(970), projectMembership: membership('COORDINATOR'),
+    });
+    const member = row(972, 'S3', {
+      projectId: pid(970), pendingApprovals: 1, projectMembership: membership('WORKER'),
+    });
+    rows = [LOOSE, coordinator, member, CURSOR];
+    // As the server: a project is placed only when the read names it.
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (!path.startsWith('/sessions/project-placement?')) return (base as (...args: unknown[]) => unknown)(path, ...rest);
+      const asked = new URLSearchParams(path.split('?')[1]).get('projectIds')!.split(',');
+      return Promise.resolve({ projects: asked.includes(pid(970))
+        ? [{ projectId: pid(970), coordinator, waiting: [member], sessionCount: 2 }] : [] });
+    }) as unknown as typeof apiModule.api);
+
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['DingTalk bot integration']));
+    await until(() => expect(
+      mounted().querySelector('.session-folder-preview .session-row .session-project-status.needs-you'),
+    ).toBeTruthy());
+  });
+
   it('keeps project row order and needs-you indicator stable while switching to another session in an expanded folder', async () => {
     const DEPLOY_PROJECT_ID = pid(960);
     const VM_PROJECT_ID = pid(961);
