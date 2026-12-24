@@ -60,7 +60,7 @@ test('the client tail page applies the replay fence before its LIMIT', async () 
 
   const page = await service.getEventPage('owner', SESSION, { tail: 200, maxPayload: 2048 });
 
-  assert.deepEqual(page, { events: [], hasMore: false });
+  assert.deepEqual(page, { events: [], markers: [], hasMore: false, before: null, after: null });
   assertReplayFence(captured, 'DESC');
 });
 

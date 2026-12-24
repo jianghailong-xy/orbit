@@ -7,7 +7,9 @@ import io.orbitd.android.core.cards.CardPreviews
 import io.orbitd.android.core.net.ApiResponse
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -50,6 +52,9 @@ class CardReviewCloseTest : ComposerShellTest() {
             else """{"needsYou":[{"itemId":"q1","kind":"COORDINATOR_QUESTION","assignee":"OWNER","actions":["ANSWER"],
                 "waitingSince":"2026-10-09T00:00:00.000Z","question":$asked}],"withCoordinator":[],"closedQuestions":[]}""") }
         ComposerShell.answers[answerDoor] = { ok(delivered) }
+        // The marker the server projects for the question once it is closed; the conversation has no event, so it is at its head.
+        ComposerShell.markers = listOf(Json.parseToJsonElement("""{"id":"closed_question:q1","kind":"closed_question","refId":"q1",
+            "at":"2026-10-09T00:30:00.000Z","afterSeq":"head"}""").jsonObject)
     }
     private val delivered = """{"itemId":"q1","delivery":{"sessionId":"${ComposerShell.SESSION}","turnId":"t1"}}"""
     /** How many snapshot reads have landed, and how many reads of the project's open items have gone out. */

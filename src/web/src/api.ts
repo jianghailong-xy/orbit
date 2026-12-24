@@ -26,6 +26,8 @@ import type {
   SubagentRoutingReport,
   SubagentRunUpdateResponse,
   SubagentRunView,
+  TimelineMarker,
+  TimelineMarkerPlacement,
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
@@ -431,10 +433,14 @@ export interface EventPageEvent {
 }
 
 /** A page of a session's persisted events, chronological (seq asc). `hasMore` = older
- *  events remain before this page. */
+ *  events remain before this page. `markers` carries server-projected timeline markers
+ *  for this page's time slice ("pointer-from-page, state-from-door"). */
 export interface EventPage {
   events: EventPageEvent[];
+  markers?: TimelineMarker[];
   hasMore: boolean;
+  before?: number | null;
+  after?: number | null;
 }
 
 /** Fetch a page of a session's history for tail-first lazy loading: `tail` gets the newest N
@@ -463,10 +469,18 @@ export interface TranscriptWindowPage extends EventPage {
   after: number | null;
 }
 
-/** The page around one record, and where the record resolved to: an event is itself, a turn the
- *  `user` event its message entered the transcript as, a tool call its `tool_use`. */
+/** The record or timeline target a page was read around, and where it resolved to in the transcript. */
+export interface TranscriptAroundAnchor {
+  kind: 'turn' | 'event' | 'tool_call' | 'marker' | 'timestamp';
+  id: string;
+  seq: number | null;
+  afterSeq?: TimelineMarkerPlacement;
+  at?: string;
+}
+
+/** The page around one record or timeline marker/timestamp, and where it resolved to. */
 export interface TranscriptAroundPage extends TranscriptWindowPage {
-  anchor: { kind: 'turn' | 'event' | 'tool_call'; id: string; seq: number };
+  anchor: TranscriptAroundAnchor;
 }
 
 /** The page of a session's history around one record — a turn, an event or a tool call, named by
@@ -1817,6 +1831,8 @@ export interface SharedSession {
   createdAt: string;
   /** The transcript's newest page, not all of it. */
   events: SharedEvent[];
+  /** Sanitized, read-only timeline marker summaries for this page (never commitTokens or owner controls). */
+  markers?: TimelineMarker[];
   /** Older events remain before `events` (getSharedEventPage). Absent from a server that still
    *  sends the whole transcript at once. */
   hasMore?: boolean;
@@ -2086,7 +2102,7 @@ export const getSharedWikiDoc = (token: string, slug: string): Promise<SharedWik
 export const getSharedEventPage = (
   token: string,
   opts: { before?: number; limit: number; sessionId?: string },
-): Promise<{ events: SharedEvent[]; hasMore: boolean }> => {
+): Promise<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }> => {
   const qs = new URLSearchParams();
   if (opts.before != null) qs.set('before', String(opts.before));
   qs.set('limit', String(opts.limit));
@@ -2152,7 +2168,7 @@ const guestPath = (id: string) => `/guest-sessions/${encodeURIComponent(id)}`;
 export const getGuestSession = (id: string, limit: number) =>
   api<GuestSession>(`${guestPath(id)}?limit=${limit}&maxPayload=${MAX_EVENT_PAYLOAD}`);
 export const getGuestEventPage = (id: string, opts: { before: number; limit: number }) =>
-  api<{ events: SharedEvent[]; hasMore: boolean }>(
+  api<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }>(
     `${guestPath(id)}/events?before=${opts.before}&limit=${opts.limit}&maxPayload=${MAX_EVENT_PAYLOAD}`,
   );
 export const getGuestEventsAfter = (id: string, opts: { after: number; limit: number }) =>

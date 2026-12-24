@@ -18,6 +18,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { ConflictException } from '@nestjs/common';
 import { PrismaClient, RunnerStatus } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
@@ -30,9 +31,11 @@ import {
 import { MergeReceiptService } from './merge-receipt.service';
 import { TaskCheckpointService } from '../projects/task-checkpoint.service';
 import { ConvergenceLedgerService } from '../projects/convergence-ledger.service';
-import { mergeReceiptIdempotencyKey } from './merge-receipt';
+import { MERGE_RECEIPT_LANDING_POLICY, mergeReceiptIdempotencyKey } from './merge-receipt';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { establishProjectContractForPgTest } from '../projects/project-contract-test-helper';
+import { writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
+import { openLandedWithoutConfirmationIfOwed } from '../projects/landing-observation';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -569,5 +572,259 @@ suite('merge receipts, on real PostgreSQL', async (t) => {
     assert.equal(session.mergeOperationId, operationId);
     assert.equal(session.branchMerged, null, 'the projection jumped the fence');
     assert.equal(session.mergedSourceSha, null);
+  });
+
+  await t.test('sealed PLATFORM projects refuse agent upstream MERGED receipts, keep land_tree/observation/owner unaffected, and open LANDED_WITHOUT_CONFIRMATION on project-branch projects', async () => {
+    await emptyWorld(client);
+
+    async function setupProject(
+      label: string,
+      options: {
+        deliveryMode: 'PLATFORM' | 'AGENT_PUSH';
+        integrationRef: string;
+        sealed?: boolean;
+        withUnsealedPolicy?: boolean;
+      },
+    ) {
+      const w = await world(db, label);
+      const codebase = await db.projectCodebase.create({
+        data: {
+          ownerId: w.ownerId,
+          projectId: w.projectId,
+          slot: 'primary',
+          canonicalRepoUrl: `https://git.invalid/orbit/${label}-${w.projectId}`,
+          upstreamRef: 'refs/heads/main',
+          integrationRef: options.integrationRef,
+          integrationRefSource: 'EXPLICIT',
+          deliveryMode: options.deliveryMode,
+          refAuthority: 'REMOTE',
+        },
+        select: { id: true, canonicalRepoUrl: true },
+      });
+      if (options.sealed) {
+        await db.projectLandingPolicy.create({
+          data: {
+            projectId: w.projectId,
+            ownerId: w.ownerId,
+            authority: 'AUTOMATIC',
+            policyText: 'Land through landing_submit_candidate.',
+            hardGuardrails: [],
+            policyRevision: 1,
+            confirmedAt: new Date(),
+            confirmedByUserId: w.ownerId,
+          },
+        });
+      } else if (options.withUnsealedPolicy) {
+        await db.projectLandingPolicy.create({
+          data: {
+            projectId: w.projectId,
+            ownerId: w.ownerId,
+            authority: 'ASK_OWNER',
+            policyText: 'Draft policy.',
+            hardGuardrails: [],
+            policyRevision: 1,
+            confirmedAt: null,
+            confirmedByUserId: null,
+          },
+        });
+      }
+      return { ...w, codebaseId: codebase.id, canonicalRepoUrl: codebase.canonicalRepoUrl };
+    }
+
+    // 1. Sealed PLATFORM project on a project branch: agent MERGED onto upstream (short or full ref) is refused.
+    const sealedBranch = await setupProject('sealed-branch', {
+      deliveryMode: 'PLATFORM',
+      integrationRef: 'refs/heads/project/sealed-branch',
+      sealed: true,
+    });
+    for (const targetBranch of ['main', 'refs/heads/main']) {
+      await assert.rejects(
+        receipts.record(
+          sealedBranch.ownerId,
+          sealedBranch.sessionId,
+          { result: 'MERGED', sourceSha: SRC, targetBranch, targetShaAfter: TGT_AFTER },
+          'AGENT',
+        ),
+        (error: unknown) => {
+          assert.ok(error instanceof ConflictException);
+          const body = error.getResponse() as { code?: string; message?: string };
+          assert.equal(body.code, MERGE_RECEIPT_LANDING_POLICY);
+          assert.match(body.message ?? '', /landing_submit_candidate/);
+          return true;
+        },
+      );
+    }
+    assert.equal(
+      await db.sessionMergeReceipt.count({ where: { projectId: sealedBranch.projectId } }),
+      0,
+      'refused agent MERGED writes no receipt',
+    );
+
+    // 2. Agent MERGED onto the project branch itself still succeeds and opens no LANDED_WITHOUT_CONFIRMATION.
+    const staged = await receipts.record(
+      sealedBranch.ownerId,
+      sealedBranch.sessionId,
+      { result: 'MERGED', sourceSha: SRC, targetBranch: 'project/sealed-branch', targetShaAfter: TGT_AFTER },
+      'AGENT',
+    );
+    assert.equal(staged.created, true);
+    assert.equal(
+      await db.projectOpenItem.count({
+        where: { projectId: sealedBranch.projectId, kind: 'LANDED_WITHOUT_CONFIRMATION' },
+      }),
+      0,
+    );
+
+    // 3. Agent ALREADY_MERGED targeting upstream on the sealed project-branch project succeeds
+    //    AND opens LANDED_WITHOUT_CONFIRMATION for the owner.
+    const already = await receipts.record(
+      sealedBranch.ownerId,
+      sealedBranch.sessionId,
+      { result: 'ALREADY_MERGED', sourceSha: SRC, targetBranch: 'main' },
+      'AGENT',
+    );
+    assert.equal(already.created, true);
+    const openedItems = await db.projectOpenItem.findMany({
+      where: { projectId: sealedBranch.projectId, kind: 'LANDED_WITHOUT_CONFIRMATION', state: 'OPEN' },
+      select: { taskId: true, assignee: true, dedupeKey: true },
+    });
+    assert.deepEqual(openedItems, [{
+      taskId: sealedBranch.taskId,
+      assignee: 'OWNER',
+      dedupeKey: `UL:${sealedBranch.taskId}:${already.receipt.id}`,
+    }]);
+
+    // 4. Owner (USER) MERGED targeting upstream on a sealed PLATFORM project succeeds and opens no item.
+    const sealedOwner = await setupProject('sealed-owner', {
+      deliveryMode: 'PLATFORM',
+      integrationRef: 'refs/heads/project/sealed-owner',
+      sealed: true,
+    });
+    const byOwner = await receipts.record(
+      sealedOwner.ownerId,
+      sealedOwner.sessionId,
+      { result: 'MERGED', sourceSha: SRC, targetBranch: 'main', targetShaAfter: TGT_AFTER },
+      'USER',
+    );
+    assert.equal(byOwner.created, true);
+    assert.equal(byOwner.receipt.recordedBy, 'USER');
+    assert.equal(
+      await db.projectOpenItem.count({
+        where: { projectId: sealedOwner.projectId, kind: 'LANDED_WITHOUT_CONFIRMATION' },
+      }),
+      0,
+    );
+
+    // 5. Platform observation (RUNNER, ALREADY_MERGED) targeting upstream on a sealed project-branch
+    //    project still succeeds and opens LANDED_WITHOUT_CONFIRMATION.
+    const sealedObserved = await setupProject('sealed-observed', {
+      deliveryMode: 'PLATFORM',
+      integrationRef: 'refs/heads/project/sealed-observed',
+      sealed: true,
+    });
+    const observed = await db.$transaction((tx) => MergeReceiptService.recordIn(
+      tx,
+      sealedObserved.ownerId,
+      sealedObserved.sessionId,
+      {
+        result: 'ALREADY_MERGED',
+        sourceSha: SRC,
+        targetBranch: 'main',
+        detail: { observed: true },
+      },
+      'RUNNER',
+    ));
+    assert.equal(observed.created, true);
+    assert.equal(observed.ownerItemIds.length, 1);
+
+    // 6. land_tree (`writeCandidateLandedReceiptsInTx` -> `fromIntegrationJob` with `LAND_CANDIDATE`)
+    //    still succeeds on a sealed PLATFORM project and does not owe LANDED_WITHOUT_CONFIRMATION.
+    const sealedLandTree = await setupProject('sealed-land-tree', {
+      deliveryMode: 'PLATFORM',
+      integrationRef: 'refs/heads/project/sealed-land-tree',
+      sealed: true,
+    });
+    const landJob = await db.projectIntegrationJob.create({
+      data: {
+        id: randomUUID(),
+        ownerId: sealedLandTree.ownerId,
+        projectId: sealedLandTree.projectId,
+        codebaseId: sealedLandTree.codebaseId,
+        kind: 'LAND_CANDIDATE',
+        state: 'LANDED',
+        generation: 1,
+        serialKey: `${sealedLandTree.canonicalRepoUrl}#refs/heads/main`,
+        sourceRef: 'refs/heads/orbit/candidate/test',
+        targetRef: 'refs/heads/main',
+        upstreamRef: 'refs/heads/main',
+        landedSha: TGT_AFTER,
+        testedTreeSha: BASE,
+        landedTreeSha: BASE,
+        idempotencyKey: `land-tree-test-${randomUUID()}`,
+      },
+      select: { id: true },
+    });
+    const landTreeResult = await db.$transaction(async (tx) => {
+      const written = await writeCandidateLandedReceiptsInTx(tx, {
+        candidate: {
+          id: randomUUID(),
+          ownerId: sealedLandTree.ownerId,
+          projectId: sealedLandTree.projectId,
+          codebaseId: sealedLandTree.codebaseId,
+          upstreamRef: 'refs/heads/main',
+          sourceTaskIds: [sealedLandTree.taskId],
+          sourceCommits: [{ taskId: sealedLandTree.taskId, sha: SRC, ref: 'refs/heads/orbit/25c-work' }],
+          baseSha: TGT_BEFORE,
+          candidateCommitSha: TGT_AFTER,
+          candidateTreeSha: BASE,
+          candidateRef: 'refs/heads/orbit/candidate/test',
+          createdAt: new Date(),
+        },
+        jobId: landJob.id,
+        state: 'LANDED',
+        landedSha: TGT_AFTER,
+        targetShaBefore: TGT_BEFORE,
+        testedTreeSha: BASE,
+        landedTreeSha: BASE,
+      });
+      const owed = await openLandedWithoutConfirmationIfOwed(tx, written.receiptIds[0]!);
+      return { written, owed };
+    });
+    assert.equal(landTreeResult.written.receiptIds.length, 1);
+    assert.equal(landTreeResult.owed, null, 'land_tree receipt must not owe LANDED_WITHOUT_CONFIRMATION');
+
+    // 7. Unsealed project and AGENT_PUSH sealed project remain unaffected for agent MERGED receipts.
+    const unsealed = await setupProject('unsealed-branch', {
+      deliveryMode: 'PLATFORM',
+      integrationRef: 'refs/heads/project/unsealed-branch',
+      withUnsealedPolicy: true,
+    });
+    const unsealedMerged = await receipts.record(
+      unsealed.ownerId,
+      unsealed.sessionId,
+      { result: 'MERGED', sourceSha: SRC, targetBranch: 'main', targetShaAfter: TGT_AFTER },
+      'AGENT',
+    );
+    assert.equal(unsealedMerged.created, true);
+    assert.equal(
+      await db.projectOpenItem.count({
+        where: { projectId: unsealed.projectId, kind: 'LANDED_WITHOUT_CONFIRMATION' },
+      }),
+      0,
+      'unsealed project-branch project still does not open LANDED_WITHOUT_CONFIRMATION',
+    );
+
+    const agentPushSealed = await setupProject('sealed-agent-push', {
+      deliveryMode: 'AGENT_PUSH',
+      integrationRef: 'refs/heads/main',
+      sealed: true,
+    });
+    const agentPushMerged = await receipts.record(
+      agentPushSealed.ownerId,
+      agentPushSealed.sessionId,
+      { result: 'MERGED', sourceSha: SRC, targetBranch: 'main', targetShaAfter: TGT_AFTER },
+      'AGENT',
+    );
+    assert.equal(agentPushMerged.created, true);
   });
 });

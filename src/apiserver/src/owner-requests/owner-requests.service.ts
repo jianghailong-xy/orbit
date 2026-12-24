@@ -65,6 +65,7 @@ import {
   newLandingPolicyChangePayload,
 } from './landing-policy-change';
 import { NO_DONE_RECORD, reopenRecordOfPress } from '../projects/project-done-derived';
+import { CompletionInputRouter } from '../projects/completion-input-router.service';
 import { tellCoordinatorProjectReopened } from '../projects/project-started';
 import { SessionsService } from '../sessions/sessions.service';
 import {
@@ -273,6 +274,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     /** The profile a managed runner's concurrency ceiling is read from (managed-runner-concurrency.ts): a CHANGE above
      *  it is refused when filed and clamped when applied. Absent or null (managed runners off): no ceiling. */
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
+    /** Re-wakes LANDING_WORK_READY after reopening a project with uncovered staged work (`reopenProject`). */
+    @Optional() private readonly completionInputs?: CompletionInputRouter,
   ) {}
 
   onModuleInit(): void {
@@ -861,6 +864,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         reason: { kind: 'OWNER_REOPENED_ON_REQUEST', requestId: id, plannedWork },
       }).catch((e) =>
         this.logger.warn(`coordinator not told project ${projectId} was reopened: ${(e as { message?: string })?.message ?? String(e)}`));
+    }
+    if (!answered.alreadyOpen) {
+      await this.completionInputs?.routeLandingWorkReady([projectId]).catch((e) =>
+        this.logger.warn(`LANDING_WORK_READY delivery after reopening project ${projectId} failed: ${(e as { message?: string })?.message ?? String(e)}`));
     }
     return this.get(ownerId, id);
   }

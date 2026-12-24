@@ -6,15 +6,17 @@ import XCTest
 // contribute a fixed, predictable number of rows.
 final class TranscriptRowsTests: XCTestCase {
     private func user(_ id: String, _ text: String = "hi", queued: Bool = false,
-                      at ts: String? = nil) -> UserBubble {
-        UserBubble(id: id, text: text, ts: ts, pending: false, queued: queued)
+                      at ts: String? = nil, seq: Int? = nil) -> UserBubble {
+        var b = UserBubble(id: id, text: text, ts: ts, pending: false, queued: queued)
+        b.seq = seq
+        return b
     }
 
-    /// A row of one of the five receipts, placed by the door's own clock — the shape the console
-    /// builds them in (`ConsoleModel`'s `adopt*`).
+    /// A row of one of the timeline records, placed by server-projected `afterSeq`.
     private func record(_ kind: DeliveredDecisionCard.Kind,
-                        at moment: String) -> DeliveredDecisionCard {
-        DeliveredDecisionCard(kind: kind, placement: .at(moment))
+                        afterSeq: TimelineMarkerPlacement,
+                        at moment: String? = nil) -> DeliveredDecisionCard {
+        DeliveredDecisionCard(kind: kind, placement: .afterSeq(afterSeq, at: moment))
     }
 
     private func card(_ after: String?) -> LocalStatusCard {
@@ -244,10 +246,10 @@ final class TranscriptRowsTests: XCTestCase {
                                               decidedAt: "2026-09-11T15:40:00.000Z",
                                               baseSeal: "a", resultingSeal: "b")
         let receipt = record(.criteriaDecisionReceipt(settled: settled),
-                             at: settled.decidedAt)
+                             afterSeq: .seq(1), at: settled.decidedAt)
         let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-11T15:00:00.000Z")),
-                                 .user(user("i2", at: "2026-09-11T15:50:00.000Z"))]),
+            state: state(items: [.user(user("i1", at: "2026-09-11T15:00:00.000Z", seq: 1)),
+                                 .user(user("i2", at: "2026-09-11T15:50:00.000Z", seq: 2))]),
             statusCards: [], canPageOlder: false, showWorkingIndicator: false,
             decisionCards: [decision("in-1", after: "i1"), receipt])
         XCTAssertEqual(rows.map(\.id),
@@ -255,99 +257,367 @@ final class TranscriptRowsTests: XCTestCase {
                         "i2", "transcript-bottom"])
     }
 
-    /// THE RULE OF 2026-09-22, and what this test is for. A record whose moment is older than
-    /// every loaded row is drawn at the HEAD of the window — above the load-earlier row, which
-    /// stays UNDER it because that row is the way up to the moment — and NOT at the tail. At the
-    /// tail it reads as a decision made now, and it is where the account owner found one that had
-    /// been trimmed out of the window 316 rows earlier (a frozen anchor id, an unplaceable anchor,
-    /// `trailingDecisions`: `ReceiptAnchor.Placement` has the story).
-    func testARecordOlderThanEveryLoadedRowLeadsAtTheHeadAndNotAtTheTail() {
+    /// Historical `.beforeWindow` records (`isRecord == true`) are withheld while `canPageOlder == true`
+    /// so they never pile above `.loadOlder`, and instead surface their count on `.loadOlder`. Once page 1
+    /// A `.head` marker is withheld while `canPageOlder == true`, leads on page 1 (`!canPageOlder`),
+    /// and lands after its item once placed by `.seq(...)`.
+    func testARecordOlderThanEveryLoadedRowIsWithheldWhileCanPageOlderAndLeadsWhenPage1Loaded() {
         let settled = SettledCriteriaDecision(intentId: "in-1", decision: .approve,
                                               decidedAt: "2026-09-19T04:26:49.679Z",
                                               baseSeal: "a", resultingSeal: "b")
-        let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z")),
-                                 .user(user("i2", at: "2026-09-22T09:00:00.000Z"))],
-                         oldestSeq: 42),
+        let headReceipt = record(.criteriaDecisionReceipt(settled: settled), afterSeq: .head, at: settled.decidedAt)
+        let windowItems: [TranscriptItem] = [
+            .user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 42)),
+            .user(user("i2", at: "2026-09-22T09:00:00.000Z", seq: 43)),
+        ]
+
+        // While older pages remain, do NOT pile historical records above `.loadOlder`.
+        let paged = TranscriptRows.build(
+            state: state(items: windowItems, oldestSeq: 42),
             statusCards: [], canPageOlder: true, showWorkingIndicator: false,
-            decisionCards: [record(.criteriaDecisionReceipt(settled: settled),
-                                   at: settled.decidedAt)])
-        XCTAssertEqual(rows.map(\.id),
-                       ["criteria-decision-receipt-in-1", "load-older-42", "i1", "i2",
+            decisionCards: [headReceipt])
+        XCTAssertEqual(paged.map(\.id), ["load-older-42", "i1", "i2", "transcript-bottom"])
+        XCTAssertEqual(paged.first, .loadOlder(cursor: 42, hiddenRecords: 1))
+
+        // Once page 1 is loaded (`canPageOlder == false`), `.head` records lead at the head.
+        let page1 = TranscriptRows.build(
+            state: state(items: windowItems, oldestSeq: 1),
+            statusCards: [], canPageOlder: false, showWorkingIndicator: false,
+            decisionCards: [headReceipt])
+        XCTAssertEqual(page1.map(\.id),
+                       ["criteria-decision-receipt-in-1", "i1", "i2", "transcript-bottom"])
+
+        // When older rows are paged in and the marker carries `afterSeq: 10`, it lands after `i0`.
+        let placedReceipt = record(.criteriaDecisionReceipt(settled: settled), afterSeq: .seq(10), at: settled.decidedAt)
+        let expanded = TranscriptRows.build(
+            state: state(items: [.user(user("i0", at: "2026-09-19T00:00:00.000Z", seq: 10))] + windowItems,
+                         oldestSeq: 10),
+            statusCards: [], canPageOlder: true, showWorkingIndicator: false,
+            decisionCards: [placedReceipt])
+        XCTAssertEqual(expanded.map(\.id),
+                       ["load-older-10", "i0", "criteria-decision-receipt-in-1", "i1", "i2",
                         "transcript-bottom"])
+        XCTAssertEqual(expanded.first, .loadOlder(cursor: 10, hiddenRecords: 0))
     }
 
-    /// Several records above the window read oldest-first, like the conversation they are the head
-    /// of — and the load-earlier row stays under all of them.
-    func testHeadRecordsReadOldestFirst() {
+    /// Several `.head` records read oldest-first once page 1 is loaded (`!canPageOlder`),
+    /// and are withheld with an accurate hidden count on `.loadOlder` while `canPageOlder == true`.
+    func testHeadRecordsReadOldestFirstOnPage1AndAreWithheldWhileCanPageOlder() {
         let older = SettledCriteriaDecision(intentId: "in-1", decision: .approve,
                                             decidedAt: "2026-09-19T04:26:49.679Z",
                                             baseSeal: "a", resultingSeal: "b")
         let newer = SettledCriteriaDecision(intentId: "in-2", decision: .reject,
                                             decidedAt: "2026-09-20T04:26:49.679Z",
                                             baseSeal: "c", resultingSeal: "d")
-        let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z"))], oldestSeq: 42),
-            statusCards: [], canPageOlder: true, showWorkingIndicator: false,
-            decisionCards: [record(.criteriaDecisionReceipt(settled: newer), at: newer.decidedAt),
-                            record(.criteriaDecisionReceipt(settled: older), at: older.decidedAt)])
-        XCTAssertEqual(rows.map(\.id),
-                       ["criteria-decision-receipt-in-1", "criteria-decision-receipt-in-2",
-                        "load-older-42", "i1", "transcript-bottom"])
-    }
+        let cards = [record(.criteriaDecisionReceipt(settled: newer), afterSeq: .head, at: newer.decidedAt),
+                     record(.criteriaDecisionReceipt(settled: older), afterSeq: .head, at: older.decidedAt)]
 
-    /// A stamp nothing can parse is not a licence to draw the record in the wrong place: it is not
-    /// drawn at all. (The window's head claims "older than everything here", which is a claim about
-    /// a moment — and there is none.)
-    func testARecordWhoseStampCannotBeReadIsNotDrawn() {
-        let settled = SettledCriteriaDecision(intentId: "in-1", decision: .approve,
-                                              decidedAt: "not a stamp",
-                                              baseSeal: "a", resultingSeal: "b")
-        let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z"))]),
+        let page1 = TranscriptRows.build(
+            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 1))], oldestSeq: 1),
             statusCards: [], canPageOlder: false, showWorkingIndicator: false,
-            decisionCards: [record(.criteriaDecisionReceipt(settled: settled),
-                                   at: settled.decidedAt)])
-        XCTAssertEqual(rows.map(\.id), ["i1", "transcript-bottom"])
+            decisionCards: cards)
+        XCTAssertEqual(page1.map(\.id),
+                       ["criteria-decision-receipt-in-1", "criteria-decision-receipt-in-2",
+                        "i1", "transcript-bottom"])
+
+        let paged = TranscriptRows.build(
+            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 42))], oldestSeq: 42),
+            statusCards: [], canPageOlder: true, showWorkingIndicator: false,
+            decisionCards: cards)
+        XCTAssertEqual(paged.map(\.id), ["load-older-42", "i1", "transcript-bottom"])
+        XCTAssertEqual(paged.first, .loadOlder(cursor: 42, hiddenRecords: 2))
+        XCTAssertEqual(TranscriptRows.hiddenRecordsLabel(0), nil)
+        XCTAssertEqual(TranscriptRows.hiddenRecordsLabel(1), "1 earlier record")
+        XCTAssertEqual(TranscriptRows.hiddenRecordsLabel(2), "2 earlier records")
     }
 
-    /// A record whose moment falls among the loaded rows keeps going where it happened, even with
-    /// the head of that window long gone: the placement is re-derived, not remembered.
+    /// A record placed by server `afterSeq` lands strictly after the item at or preceding that seq.
     func testARecordInsideTheWindowStaysWhereItHappened() {
         let settled = SettledCriteriaDecision(intentId: "in-1", decision: .approve,
                                               decidedAt: "2026-09-21T09:30:00.000Z",
                                               baseSeal: "a", resultingSeal: "b")
         let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z")),
-                                 .user(user("i2", at: "2026-09-21T10:00:00.000Z"))], oldestSeq: 42),
+            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 42)),
+                                 .user(user("i2", at: "2026-09-21T10:00:00.000Z", seq: 50))], oldestSeq: 42),
             statusCards: [], canPageOlder: true, showWorkingIndicator: false,
             decisionCards: [record(.criteriaDecisionReceipt(settled: settled),
-                                   at: settled.decidedAt)])
+                                   afterSeq: .seq(45), at: settled.decidedAt)])
         XCTAssertEqual(rows.map(\.id),
                        ["load-older-42", "i1", "criteria-decision-receipt-in-1", "i2",
                         "transcript-bottom"])
     }
 
-    /// Several records in one render are placed against ONE read of the rows' clocks
-    /// (`ReceiptAnchor.Clocks`), and each still lands where its own moment puts it: above the
-    /// window, between two rows, after the last.
-    func testSeveralRecordsInOneRenderEachLandWhereTheirOwnMomentPutsThem() {
-        func receipt(_ intent: String, at stamp: String) -> DeliveredDecisionCard {
+    /// Several records in one render each land strictly at their server-projected `afterSeq`:
+    /// `.head` is withheld while `canPageOlder == true` (and leads on page 1), while `.seq(...)`
+    /// markers sit strictly after their seq anchor regardless of item timestamps.
+    func testSeveralRecordsInOneRenderEachLandAtTheirServerAfterSeq() {
+        func receipt(_ intent: String, afterSeq: TimelineMarkerPlacement, at stamp: String) -> DeliveredDecisionCard {
             record(.criteriaDecisionReceipt(settled: SettledCriteriaDecision(
                 intentId: intent, decision: .approve, decidedAt: stamp,
-                baseSeal: "a", resultingSeal: "b")), at: stamp)
+                baseSeal: "a", resultingSeal: "b")), afterSeq: afterSeq, at: stamp)
         }
-        let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-21T09:00:00.000Z")),
-                                 .user(user("i2", at: "2026-09-21T10:00:00.000Z"))], oldestSeq: 42),
-            statusCards: [], canPageOlder: true, showWorkingIndicator: false,
-            decisionCards: [receipt("late", at: "2026-09-21T11:00:00.000Z"),
-                            receipt("mid", at: "2026-09-21T09:30:00.000Z"),
-                            receipt("early", at: "2026-09-20T09:00:00.000Z")])
-        XCTAssertEqual(rows.map(\.id),
-                       ["criteria-decision-receipt-early", "load-older-42", "i1",
+        let cards = [receipt("late", afterSeq: .seq(50), at: "2026-09-21T11:00:00.000Z"),
+                     receipt("mid", afterSeq: .seq(42), at: "2026-09-21T09:30:00.000Z"),
+                     receipt("early", afterSeq: .head, at: "2026-09-20T09:00:00.000Z")]
+        // Deliberately skew item timestamps to prove placement uses `afterSeq`, never timestamps.
+        let s = state(items: [.user(user("i1", at: "2030-01-01T00:00:00.000Z", seq: 42)),
+                              .user(user("i2", at: "2020-01-01T00:00:00.000Z", seq: 50))], oldestSeq: 42)
+
+        let attachedPaged = TranscriptRows.build(
+            state: s, statusCards: [], canPageOlder: true, showWorkingIndicator: false,
+            decisionCards: cards)
+        XCTAssertEqual(attachedPaged.map(\.id),
+                       ["load-older-42", "i1",
                         "criteria-decision-receipt-mid", "i2", "criteria-decision-receipt-late",
                         "transcript-bottom"])
+        XCTAssertEqual(attachedPaged.first, .loadOlder(cursor: 42, hiddenRecords: 1))
+
+        let fullHistory = TranscriptRows.build(
+            state: s, statusCards: [], canPageOlder: false, showWorkingIndicator: false,
+            decisionCards: cards)
+        XCTAssertEqual(fullHistory.map(\.id),
+                       ["criteria-decision-receipt-early", "i1",
+                        "criteria-decision-receipt-mid", "i2", "criteria-decision-receipt-late",
+                        "transcript-bottom"])
+    }
+
+    /// Head live actionable blockers are never stranded above `.loadOlder` while `canPageOlder == true`:
+    /// live ones route to the earlier-blockers fallback section at the tail (oldest first), while
+    /// settled ones are withheld and counted on `.loadOlder`.
+    func testPreWindowLiveBlockersRouteToFallbackSectionAndSettledOnesAreWithheld() {
+        let items: [TranscriptItem] = [
+            .user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 50)),
+            .user(user("i2", at: "2026-09-21T10:00:00.000Z", seq: 60)),
+        ]
+        let escalated = DeliveredDecisionCard(kind: .escalatedItem(itemID: "ex-1"),
+                                              placement: .afterSeq(.head, at: "2026-09-21T08:00:00.000Z"))
+        let fuse = DeliveredDecisionCard(kind: .fusePause(itemID: "fp-1"),
+                                         placement: .afterSeq(.head, at: "2026-09-21T08:10:00.000Z"))
+        let ownerReqLive = DeliveredDecisionCard(kind: .ownerRequest(requestID: "req-live"),
+                                                 placement: .afterSeq(.head, at: "2026-09-21T08:20:00.000Z"))
+        let ownerReqSettled = DeliveredDecisionCard(kind: .ownerRequest(requestID: "req-done"),
+                                                    placement: .afterSeq(.head, at: "2026-09-21T08:25:00.000Z"))
+        let scheduleLive = DeliveredDecisionCard(kind: .scheduleCard(requestID: "sch-live"),
+                                                 placement: .afterSeq(.head, at: "2026-09-21T08:30:00.000Z"))
+        let crossingLive = DeliveredDecisionCard(kind: .crossingBatch(batchID: "crossing-batch-1"),
+                                                 placement: .afterSeq(.head, at: "2026-09-21T08:40:00.000Z"))
+        let settledException = DeliveredDecisionCard(kind: .escalatedItem(itemID: "ex-old"),
+                                                     placement: .afterSeq(.head, at: "2026-09-21T07:50:00.000Z"))
+        let allCards = [crossingLive, ownerReqSettled, scheduleLive, ownerReqLive,
+                        settledException, fuse, escalated]
+        let liveIDs: Set<String> = [escalated.id, fuse.id, ownerReqLive.id, scheduleLive.id, crossingLive.id]
+
+        let rows = TranscriptRows.build(
+            state: state(items: items, oldestSeq: 50), statusCards: [], canPageOlder: true,
+            showWorkingIndicator: false, decisionCards: allCards, liveBlockerIDs: liveIDs)
+
+        XCTAssertEqual(rows.map(\.id), [
+            "load-older-50",
+            "i1",
+            "i2",
+            "earlier-blockers-header",
+            escalated.id,
+            fuse.id,
+            ownerReqLive.id,
+            scheduleLive.id,
+            crossingLive.id,
+            "transcript-bottom",
+        ])
+        XCTAssertEqual(rows.first, .loadOlder(cursor: 50, hiddenRecords: 2),
+                       "only the two settled head blockers count as hidden earlier records")
+        XCTAssertEqual(rows[3], .earlierBlockersHeader(count: 5))
+        XCTAssertEqual(TranscriptRows.earlierBlockersLabel(1), "Earlier · still waiting on you")
+        XCTAssertEqual(TranscriptRows.earlierBlockersLabel(5), "Earlier · 5 still waiting on you")
+
+        // Once older pages bring a blocker into the window with `afterSeq: 20`, it sits after `i0`.
+        let ownerReqInWindow = DeliveredDecisionCard(kind: .ownerRequest(requestID: "req-live"),
+                                                     placement: .afterSeq(.seq(20), at: "2026-09-21T08:20:00.000Z"))
+        let pagedIn = TranscriptRows.build(
+            state: state(items: [.user(user("i0", at: "2026-09-21T08:15:00.000Z", seq: 20))] + items, oldestSeq: 20),
+            statusCards: [], canPageOlder: true, showWorkingIndicator: false,
+            decisionCards: [escalated, ownerReqInWindow], liveBlockerIDs: liveIDs)
+        XCTAssertEqual(pagedIn.map(\.id), [
+            "load-older-20",
+            "i0",
+            ownerReqInWindow.id,
+            "i1",
+            "i2",
+            "earlier-blockers-header",
+            escalated.id,
+            "transcript-bottom",
+        ])
+
+        // Once page 1 is reached (`canPageOlder == false`), no fallback header is drawn.
+        let page1 = TranscriptRows.build(
+            state: state(items: items, oldestSeq: 1), statusCards: [], canPageOlder: false,
+            showWorkingIndicator: false, decisionCards: [escalated], liveBlockerIDs: liveIDs)
+        XCTAssertEqual(page1.map(\.id), [escalated.id, "i1", "i2", "transcript-bottom"])
+    }
+
+    /// Source-level wiring check: ConsoleView passes `detached` and `liveBlockerIDs` into both
+    /// `TranscriptRowsMemo.Key` and `TranscriptRows.build`, renders `.earlierBlockersHeader` and
+    /// hidden record count on `.loadOlder`, and ConsoleModel's `flowIndex` mirrors the placement.
+    func testAppleConsoleWiringPassesDetachedAndLiveBlockersAndAlignsFlowIndex() throws {
+        func read(_ relative: String) throws -> String {
+            var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            for _ in 0..<12 {
+                let candidate = dir.appendingPathComponent(relative)
+                if FileManager.default.fileExists(atPath: candidate.path) {
+                    return try String(contentsOf: candidate, encoding: .utf8)
+                }
+                dir.deleteLastPathComponent()
+            }
+            throw XCTSkip("repo root not found for \(relative)")
+        }
+        let view = try read("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(view.contains("let detached: Bool"))
+        XCTAssertTrue(view.contains("let liveBlockerIDs: Set<String>"))
+        XCTAssertTrue(view.contains("detached: console.detached,"))
+        XCTAssertTrue(view.contains("liveBlockerIDs: console.liveBlockerCardIDs,"))
+        XCTAssertTrue(view.contains("case .loadOlder(_, let hiddenRecords):"))
+        XCTAssertTrue(view.contains("TranscriptRows.hiddenRecordsLabel(hiddenRecords)"))
+        XCTAssertTrue(view.contains("case .earlierBlockersHeader(let count):"))
+        XCTAssertTrue(view.contains("TranscriptRows.earlierBlockersLabel(count)"))
+        XCTAssertTrue(view.contains("let scheduleChangeOpening: ScheduleChangeOpening?"))
+        XCTAssertTrue(view.contains("let scheduleRunStripID: String?"))
+        XCTAssertTrue(view.contains("scheduleChangeOpening: console.scheduleChangeOpening != nil,"))
+        XCTAssertTrue(view.contains("scheduleRunStripID: console.scheduleRun?.run.id,"))
+        XCTAssertTrue(view.contains("case .scheduleChangeOpening:"))
+        XCTAssertTrue(view.contains("case .scheduleRunStrip:"))
+
+        let model = try read("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
+        XCTAssertTrue(model.contains("var liveBlockerCardIDs: Set<String>"))
+        XCTAssertTrue(model.contains("detached: detached,"))
+        XCTAssertTrue(model.contains("scheduleChangeOpening: scheduleChangeOpening != nil,"))
+        XCTAssertTrue(model.contains("scheduleRunStripID: scheduleRun?.run.id"))
+        XCTAssertTrue(model.contains("NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices,"))
+        XCTAssertTrue(model.contains("NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,"))
+        XCTAssertFalse(model.contains("flowIndex(of:"),
+                       "waiting-capsule ordering and direction must use assembled [TranscriptRow] indices, not state.items flowIndex")
+        XCTAssertFalse(model.contains("deliver(.scheduleChangeOpening"))
+        XCTAssertFalse(model.contains("deliver(.scheduleRunStrip"))
+    }
+
+    /// Schedule prologues (`scheduleChangeOpening` and `scheduleRunStrip`) are explicit `!canPageOlder`
+    /// prologue rows beside `createdWorkspace` and `handoffReceived` (never counted in `hiddenRecords`),
+    /// while `scheduleRunReport` is gated on `!detached`.
+    func testScheduleProloguesGateOnCanPageOlderAndRunReportGatesOnDetached() {
+        let items: [TranscriptItem] = [
+            .user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 42)),
+            .user(user("i2", at: "2026-09-21T10:00:00.000Z", seq: 50)),
+        ]
+        let report = DeliveredDecisionCard(kind: .scheduleRunReport(runID: "run-1"),
+                                           placement: .afterSeq(.seq(42), at: "2026-09-21T09:30:00.000Z"))
+        let created = CreatedWorkspaceLine(workspaceID: "ws-1", name: "ws-1", machine: "mac-1",
+                                           path: "/tmp/ws-1", live: true)
+
+        // Page 1 attached: prologues lead in order beside createdWorkspace; report renders in place.
+        let page1 = TranscriptRows.build(
+            state: state(items: items, oldestSeq: 1), statusCards: [], canPageOlder: false,
+            showWorkingIndicator: false, decisionCards: [report], detached: false,
+            createdWorkspace: created, scheduleChangeOpening: true, scheduleRunStripID: "run-1")
+        XCTAssertEqual(page1.map(\.id), [
+            "created-workspace",
+            "schedule-change-opening",
+            "schedule-run-strip-run-1",
+            "i1",
+            "schedule-run-report-run-1",
+            "i2",
+            "transcript-bottom",
+        ])
+
+        // Older pages remain (`canPageOlder == true`): prologues are omitted and do NOT increment
+        // `hiddenRecords` on `.loadOlder`.
+        let paged = TranscriptRows.build(
+            state: state(items: items, oldestSeq: 42), statusCards: [], canPageOlder: true,
+            showWorkingIndicator: false, decisionCards: [report], detached: false,
+            createdWorkspace: created, scheduleChangeOpening: true, scheduleRunStripID: "run-1")
+        XCTAssertEqual(paged.map(\.id), [
+            "load-older-42",
+            "i1",
+            "schedule-run-report-run-1",
+            "i2",
+            "transcript-bottom",
+        ])
+        XCTAssertEqual(paged.first, .loadOlder(cursor: 42, hiddenRecords: 0))
+
+        // Detached middle window (`detached == true`): `scheduleRunReport` is suppressed even when
+        // its `endedAt` timestamp falls inside the loaded window (`<= newestAt`).
+        let detached = TranscriptRows.build(
+            state: state(items: items, oldestSeq: 10), statusCards: [], canPageOlder: true,
+            showWorkingIndicator: false, decisionCards: [report], detached: true,
+            scheduleChangeOpening: true, scheduleRunStripID: "run-1")
+        XCTAssertEqual(detached.map(\.id), ["load-older-10", "i1", "i2", "transcript-bottom"])
+    }
+
+    /// All 8 live open standing questions on Apple align with Web and Android at the tail in
+    /// `trailingDecisions` (below `recap`, above `approval`), and transition to `.at(decidedAt)`
+    /// timeline receipts once settled.
+    func testAllLiveOpenStandingQuestionsPlaceAtTailBelowRecapAndAboveApproval() {
+        let items: [TranscriptItem] = [
+            .user(user("i1", at: "2026-09-21T09:00:00.000Z", seq: 1)),
+            .user(user("i2", at: "2026-09-21T10:00:00.000Z", seq: 2)),
+        ]
+        let kinds: [DeliveredDecisionCard.Kind] = [
+            .criteriaDecision(intentID: "in-1"),
+            .evidenceDecision(taskID: "t-1", evidenceRevision: "2"),
+            .coordinatorQuestion(itemID: "q-1"),
+            .startProject(itemID: "st-1"),
+            .criteriaChange,
+            .acceptanceConfirmation,
+            .projectDone,
+            .promotionApproval(promotionID: "pr-1"),
+        ]
+        let liveCards = kinds.map { kind -> DeliveredDecisionCard in
+            let anchor = DeliveryAnchor.onArrival(of: kind, items: Array(items.prefix(1)))
+            XCTAssertNil(anchor, "\(kind) must trail rather than freeze onto items.last?.id")
+            return DeliveredDecisionCard(kind: kind, placement: .onArrival(afterItemID: anchor))
+        }
+        let recap = RecapCard(text: "Summary of work.", when: "10:00 AM")
+        let approval = PendingApproval(id: "ap-1", kind: .tool, toolName: "Bash", input: nil)
+        let rows = TranscriptRows.build(
+            state: state(items: items, approvals: [approval]), statusCards: [],
+            canPageOlder: false, showWorkingIndicator: false,
+            decisionCards: liveCards, recap: recap)
+        XCTAssertEqual(rows.map(\.id), [
+            "i1",
+            "i2",
+            "session-recap",
+            "criteria-decision-in-1",
+            "evidence-decision-t-1@2",
+            "question-q-1",
+            "start-project-st-1",
+            "criteria-change",
+            "acceptance-confirmation",
+            "project-done",
+            "promotion-pr-1",
+            "approval-ap-1",
+            "transcript-bottom",
+        ])
+
+        // Once settled, receipts place by server-projected `afterSeq` inside the timeline.
+        let settledCriteria = SettledCriteriaDecision(
+            intentId: "in-1", decision: .approve, decidedAt: "2026-09-21T09:30:00.000Z",
+            baseSeal: "a", resultingSeal: "b")
+        let recordedDone = DeliveredDecisionCard(kind: .projectDone,
+                                                 placement: .afterSeq(.seq(1), at: "2026-09-21T09:45:00.000Z"))
+        let settledRows = TranscriptRows.build(
+            state: state(items: items, approvals: [approval]), statusCards: [],
+            canPageOlder: false, showWorkingIndicator: false,
+            decisionCards: [
+                record(.criteriaDecisionReceipt(settled: settledCriteria), afterSeq: .seq(1), at: settledCriteria.decidedAt),
+                recordedDone,
+            ],
+            recap: recap)
+        XCTAssertEqual(settledRows.map(\.id), [
+            "i1",
+            "criteria-decision-receipt-in-1",
+            "project-done",
+            "i2",
+            "session-recap",
+            "approval-ap-1",
+            "transcript-bottom",
+        ])
     }
 
     /// The evidence half of the same rule: the record of an answer is a row of its own, id beside
@@ -358,14 +628,14 @@ final class TranscriptRowsTests: XCTestCase {
             decision: .confirm, note: nil, decidedAt: "2026-09-16T09:45:00.000Z",
             decidedByType: "USER")
         let rows = TranscriptRows.build(
-            state: state(items: [.user(user("i1", at: "2026-09-16T09:00:00.000Z")),
-                                 .user(user("i2", at: "2026-09-16T10:00:00.000Z"))]),
+            state: state(items: [.user(user("i1", at: "2026-09-16T09:00:00.000Z", seq: 1)),
+                                 .user(user("i2", at: "2026-09-16T10:00:00.000Z", seq: 2))]),
             statusCards: [], canPageOlder: false, showWorkingIndicator: false,
             decisionCards: [
                 DeliveredDecisionCard(kind: .evidenceDecision(taskID: decided.taskId,
                                                               evidenceRevision: decided.evidenceRevision),
                                       placement: .onArrival(afterItemID: "i1")),
-                record(.evidenceDecisionReceipt(decided: decided), at: decided.decidedAt),
+                record(.evidenceDecisionReceipt(decided: decided), afterSeq: .seq(1), at: decided.decidedAt),
             ])
         XCTAssertEqual(rows.map(\.id),
                        ["i1", "evidence-decision-34LMiluvx0jK63cj8arWl@2",
@@ -511,5 +781,136 @@ final class TranscriptRowsTests: XCTestCase {
         guard case .item(.toolCall(let solo)) = rows[10], solo.id == "d3" else {
             return XCTFail("expected single SubAgent to stay standalone, got \(rows[10])")
         }
+    }
+
+    func testAnchoredPermissionModeLineDoesNotSplitStepsRun() {
+        var state = TranscriptState()
+        let tool1 = ToolCard(id: "t1", name: "Bash", input: .object([:]), result: "ok",
+                             resultImages: [], status: .ok, inputSeq: 1, inputTruncated: false,
+                             resultSeq: 2, resultTruncated: false)
+        let tool2 = ToolCard(id: "t2", name: "Read", input: .object([:]), result: "ok",
+                             resultImages: [], status: .ok, inputSeq: 3, inputTruncated: false,
+                             resultSeq: 4, resultTruncated: false)
+        state.items = [.toolCall(tool1), .toolCall(tool2)]
+
+        let modeCard = DeliveredDecisionCard(
+            kind: .permissionModeLine(PermissionModeLine(
+                id: "pm-1", at: "2026-11-11T09:00:00Z", seq: 2,
+                before: "Claude stays in ", mode: "Default", after: "", gap: false)),
+            placement: .onArrival(afterItemID: "t1"))
+
+        let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
+                                        showWorkingIndicator: false, running: false,
+                                        decisionCards: [modeCard])
+        XCTAssertEqual(rows.count, 3) // .steps, .decisionCard, .transcriptBottom
+        guard case .steps(let stepItems) = rows[0] else {
+            return XCTFail("expected single unbroken .steps row, got \(rows)")
+        }
+        XCTAssertEqual(stepItems.map(\.id), ["t1", "t2"])
+        guard case .decisionCard(let card) = rows[1] else {
+            return XCTFail("expected deferred decisionCard after .steps, got \(rows)")
+        }
+        XCTAssertEqual(card.id, modeCard.id)
+    }
+
+    func testTranscriptItemClockCoversAllRemainingEventCases() {
+        var reducer = TranscriptReducer()
+        let ts1 = "2026-11-11T09:00:01Z"
+        let ts2 = "2026-11-11T09:00:02Z"
+        let ts3 = "2026-11-11T09:00:03Z"
+        let ts4 = "2026-11-11T09:00:04Z"
+        let ts5 = "2026-11-11T09:00:05Z"
+        let ts6 = "2026-11-11T09:00:06Z"
+        let ts7 = "2026-11-11T09:00:07Z"
+
+        reducer.apply(RunEvent(seq: 1, type: .interrupt, ts: ts1, payload: .object([:])))
+        reducer.apply(RunEvent(seq: 2, type: .error, ts: ts2, payload: .object(["message": .string("boom")])))
+        reducer.apply(RunEvent(seq: 3, type: .error, ts: ts3, payload: .object(["message": .string("Not logged in · Please run /login")])))
+        reducer.apply(RunEvent(seq: 4, type: .error, ts: ts4, payload: .object(["message": .string("You've hit your limit · resets 5pm (UTC)")])))
+        reducer.apply(RunEvent(seq: 5, type: .system, ts: ts5, payload: .object(["notice": .string("Switched account")])))
+        reducer.apply(RunEvent(seq: 6, type: .system, ts: ts6, payload: .object([
+            "stderr": .string("warn"),
+            "diagnostic": .object(["label": .string("startup"), "message": .string("warn")])
+        ])))
+        reducer.apply(RunEvent(seq: 7, type: .system, ts: ts7, payload: .object([
+            "noticeKind": .string(MainCheckoutNoticeItem.changedKind),
+            "notice": .string("Changed main checkout"),
+            "changed": .object(["branch": .string("main"), "files": .array([.string("a.txt")])])
+        ])))
+
+        let clocks = reducer.state.items.map(\.clock)
+        XCTAssertEqual(clocks, [ts1, ts2, ts3, ts4, ts5, ts6, ts7])
+    }
+
+    /// `TranscriptRow.tracksViewport` covers every content row and excludes sentinel/chrome rows
+    /// (`.loadOlder`, `.working`, `.bottom`).
+    func testTracksViewportCoversContentRowsAndExcludesSentinels() {
+        let userRow = TranscriptRow.item(.user(user("u1")))
+        let stepsRow = TranscriptRow.steps([.toolCall(ToolCard(id: "t1", name: "Bash", input: .null, result: nil, status: .ok))])
+        let cardRow = TranscriptRow.decisionCard(DeliveredDecisionCard(kind: .escalatedItem(itemID: "e1")))
+        let approvalRow = TranscriptRow.approval(PendingApproval(id: "a1", kind: .tool, toolName: "Bash", input: nil))
+        let recapRow = TranscriptRow.recap(RecapCard(text: "Summary", when: nil))
+
+        XCTAssertTrue(userRow.tracksViewport)
+        XCTAssertTrue(stepsRow.tracksViewport)
+        XCTAssertTrue(cardRow.tracksViewport)
+        XCTAssertTrue(approvalRow.tracksViewport)
+        XCTAssertTrue(recapRow.tracksViewport)
+        XCTAssertTrue(TranscriptRow.earlierBlockersHeader(count: 1).tracksViewport)
+
+        XCTAssertFalse(TranscriptRow.loadOlder(cursor: 10, hiddenRecords: 0).tracksViewport)
+        XCTAssertFalse(TranscriptRow.working.tracksViewport)
+        XCTAssertFalse(TranscriptRow.bottom.tracksViewport)
+    }
+
+    /// When a prepend adds older tool calls or Orbit-opened exchanges directly ahead of the old
+    /// boundary item, that item folds into `.steps` / `.exchanges` / `.agents` / `.transfer` under
+    /// the older leading id. `TranscriptRows.resolveAnchor` finds the enclosing row id so
+    /// `proxy.scrollTo` does not silently no-op.
+    func testResolveAnchorHandlesBoundaryItemsFoldedIntoStepsAgentsAndExchanges() {
+        let stepsRow = TranscriptRow.steps([
+            .toolCall(ToolCard(id: "t-old", name: "Bash", input: .null, result: nil, status: .ok)),
+            .toolCall(ToolCard(id: "t-boundary", name: "Read", input: .null, result: nil, status: .ok)),
+        ])
+        let agentsRow = TranscriptRow.agents([
+            ToolCard(id: "d-old", name: SubagentBlock.toolName, input: .null, result: nil, status: .ok),
+            ToolCard(id: "d-boundary", name: SubagentBlock.toolName, input: .null, result: nil, status: .ok),
+        ])
+        let exchangeOld = OrbitExchange(
+            id: "ex-old", ts: nil, what: "Old", reply: "ok", category: .watch, target: nil,
+            rows: [.item(.user(user("ex-old")))])
+        let exchangeBoundary = OrbitExchange(
+            id: "ex-boundary", ts: nil, what: "Boundary", reply: "ok", category: .watch, target: nil,
+            rows: [
+                .item(.user(user("ex-boundary"))),
+                .item(.assistant(AssistantBubble(id: "a-boundary", text: "done", streamingText: ""))),
+            ])
+        let exchangesRow = TranscriptRow.exchanges([exchangeOld, exchangeBoundary])
+        let plainRow = TranscriptRow.item(.user(user("u-plain")))
+        let rows: [TranscriptRow] = [stepsRow, agentsRow, exchangesRow, plainRow, .bottom]
+
+        XCTAssertEqual(TranscriptRows.resolveAnchor("u-plain", in: rows), "u-plain")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("t-boundary", in: rows), "t-old")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("d-boundary", in: rows), "d-old")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("ex-boundary", in: rows), "ex-old")
+        XCTAssertEqual(TranscriptRows.resolveAnchor("a-boundary", in: rows), "ex-old")
+        XCTAssertNil(TranscriptRows.resolveAnchor("missing-id", in: rows))
+    }
+
+    /// Multiple `.afterSeq` cards anchored to the same item tie-break by `at` chronologically even
+    /// when delivered in reverse order.
+    func testAnchoredDecisionCardsTieBreakByMomentBeforeDeliveryOrder() {
+        let items: [TranscriptItem] = [
+            .user(user("i1", at: "2026-09-22T09:00:00.000Z", seq: 1)),
+            .user(user("i2", at: "2026-09-22T10:00:00.000Z", seq: 2)),
+        ]
+        let later = DeliveredDecisionCard(kind: .escalatedItem(itemID: "later"),
+                                          placement: .afterSeq(.seq(1), at: "2026-09-22T09:40:00.000Z"))
+        let earlier = DeliveredDecisionCard(kind: .escalatedItem(itemID: "earlier"),
+                                            placement: .afterSeq(.seq(1), at: "2026-09-22T09:10:00.000Z"))
+        let rows = TranscriptRows.build(
+            state: state(items: items), statusCards: [], canPageOlder: false,
+            showWorkingIndicator: false, decisionCards: [later, earlier])
+        XCTAssertEqual(rows.map(\.id), ["i1", "open-item-earlier", "open-item-later", "i2", "transcript-bottom"])
     }
 }

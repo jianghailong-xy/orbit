@@ -117,10 +117,13 @@ final class SessionPermissionModeTests: XCTestCase {
         XCTAssertEqual(lines.map(\.mode), ["Default", "Auto"])
         XCTAssertEqual(lines.map(\.before), ["Mode set to ", "Mode set back to "])
 
-        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+        let cards = lines.map {
+            DeliveredDecisionCard(kind: .permissionModeLine($0),
+                                  placement: .afterSeq(.seq(1), at: $0.at))
+        }
         var state = TranscriptState()
         state.items = [.user(UserBubble(id: "message", text: "Hello", ts: "2026-11-22T12:00:01.000Z",
-                                        pending: false, queued: false))]
+                                        pending: false, queued: false, seq: 1))]
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: cards)
         XCTAssertEqual(rows.map(\.id), ["message", cards[0].id, cards[1].id, "transcript-bottom"])
@@ -224,7 +227,8 @@ final class SessionPermissionModeTests: XCTestCase {
     func testRefusalCardIsARecordPlacedAtTheRunnersReport() throws {
         let refusal = try XCTUnwrap(PermissionModeRefusal(event: refusalEvent()))
         let line = try XCTUnwrap(PermissionModeLine.lines([], facts: opus, actual: "default", refusals: [refusal]).first)
-        let card = DeliveredDecisionCard(kind: .permissionModeLine(line), placement: .at(line.at))
+        let card = DeliveredDecisionCard(kind: .permissionModeLine(line),
+                                         placement: .afterSeq(.seq(7), at: line.at))
         XCTAssertTrue(card.kind.isRecord)
         XCTAssertEqual(card.id, "permission-mode-refused-7")
     }
@@ -314,10 +318,13 @@ final class SessionPermissionModeTests: XCTestCase {
         XCTAssertEqual(Set(changes.map(\.rowID)).count, 4)
         let lines = PermissionModeLine.lines(changes, facts: opus, actual: "auto")
         XCTAssertEqual(lines.map(\.id), changes.map(\.rowID))
-        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+        let cards = lines.map {
+            DeliveredDecisionCard(kind: .permissionModeLine($0),
+                                  placement: .afterSeq(.seq(1), at: $0.at))
+        }
         var state = TranscriptState()
         state.items = [.user(UserBubble(id: "message", text: "Hello", ts: "2026-11-22T12:00:01.000Z",
-                                        pending: false, queued: false))]
+                                        pending: false, queued: false, seq: 1))]
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: cards)
         XCTAssertEqual(rows.map(\.id), ["message"] + cards.map(\.id) + ["transcript-bottom"])
@@ -389,5 +396,33 @@ final class SessionPermissionModeTests: XCTestCase {
     private func change(from: String?, to: String, cause: String) -> SessionPermissionModeChange {
         SessionPermissionModeChange(fromMode: from, toMode: to, cause: cause, client: nil,
                                     at: "2026-11-22T12:00:00.000Z")
+    }
+
+    func testPermissionModeLinePropagatesRefusalSeqAndPrecedingItemAnchor() {
+        let eventRefusal = PermissionModeRefusal(seq: 12, at: stamp(12), mode: "default",
+                                                 requested: "auto", reason: "rejected")
+        let detailRefusal = PermissionModeRefusal(detail: SessionPermissionModeCorrectionRefusal(
+            mode: "default", requestedMode: "auto", reason: "rejected", at: stamp(20)))
+        let lines = PermissionModeLine.lines(
+            [change(from: nil, to: "default", cause: "ENGINE_REPORT")],
+            facts: ModeFacts(intent: .auto, engine: "claude", modelHasAuto: true, modelLabel: "Opus",
+                             runsAsRoot: false, scheduled: false),
+            actual: "default",
+            refusals: [eventRefusal, detailRefusal])
+        XCTAssertEqual(lines[0].seq, 12, "the report goes with the refusal that answers it")
+        XCTAssertEqual(lines[1].seq, 12)
+        XCTAssertNil(lines[2].seq)
+
+        var u1 = UserBubble(id: "u1", text: "hi", ts: stamp(10), pending: false, queued: false)
+        u1.seq = 10
+        var u2 = UserBubble(id: "u2", text: "next", ts: stamp(15), pending: false, queued: false)
+        u2.seq = 15
+        let items: [TranscriptItem] = [
+            .user(u1),
+            .assistant(AssistantBubble(id: "a1", text: "ok", streamingText: "", seq: 11, ts: stamp(11))),
+            .user(u2),
+        ]
+        XCTAssertEqual(TranscriptRecordAnchor.precedingItemID(forSeq: 12, in: items), "a1")
+        XCTAssertNil(TranscriptRecordAnchor.precedingItemID(forSeq: 5, in: items))
     }
 }
