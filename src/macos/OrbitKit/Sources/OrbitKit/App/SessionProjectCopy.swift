@@ -119,6 +119,9 @@ public enum SessionProjectCopy {
     /// The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the
     /// lease, so not a timeout. Web: `SESSION_PROJECT_NO_WORD`.
     public static let landingNoWordFromRunner = "no word from runner"
+    /// A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner
+    /// will take it, so it is not "queued". Web: `SESSION_PROJECT_BLOCKED`.
+    public static let landingBlockedByConflict = "blocked by merge conflict"
 
     /// The project page's landing line, shortened for a row that is not redrawn every second:
     /// "Merge to main · queued · 13m", "Landing · checking · 4m · <task>". Nil when nothing is in
@@ -165,13 +168,14 @@ public enum SessionProjectCopy {
         // landing row reads the same fact with.
         let silent = job.state == "RUNNING" && (heartbeat.map { now.timeIntervalSince($0) > 600 } ?? true)
         let running = job.state == "RUNNING" && !silent
-        let state = job.state != "RUNNING" ? "queued"
+        let blocked = job.state == "QUEUED" && job.blockingReason?.code == "WAITING_MAIN_SYNC"
+        let state = blocked ? landingBlockedByConflict : job.state != "RUNNING" ? "queued"
             : silent ? landingSilentWord(minutes: heartbeat.map { Int(max(0, now.timeIntervalSince($0)) / 60) })
                 : (ProjectPage.integrationPhaseWords(main)[job.phase ?? ""] ?? "running")
         let text = [head, state,
                     ProjectAttention.elapsedLabel(job.startedAt, now: now), count > 1 ? nil : job.taskTitle]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return SessionLine(text: text, tone: running ? .running : .queued)
+        return SessionLine(text: text, tone: blocked ? .warning : running ? .running : .queued)
     }
 
     /// Whether the project's landing is at work now, as its row's landing line says it: one queued,

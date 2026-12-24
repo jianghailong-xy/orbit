@@ -299,6 +299,55 @@ class RunnerPageTest {
         assertEquals(null, RunnerPage.slots(runner(false), System.currentTimeMillis()))
     }
 
+    @Test fun queuedCapacityAndLandingJobsAreParsedAndClamped() {
+        val now = System.currentTimeMillis()
+        fun runner(active: Int, queued: Int, jobs: String = "null") = Json.parseToJsonElement("""{"online":true,"maxConcurrent":8,
+            "activeSessions":$active,"queuedSessions":$queued,"hasActiveWork":true,"integrationJobs":$jobs}""").jsonObject
+        val partial = RunnerPage.capacity(runner(2, 3, """{"running":1,"queued":2,"maxConcurrent":4}"""), now)!!
+        assertEquals(.25f, partial.runFraction)
+        assertEquals(.375f, partial.queuedFraction)
+        assertTrue(partial.hasActiveWork)
+        assertEquals(RunnerPage.LandingJobs(1, 2, 4, false), partial.landingJobs)
+        assertEquals(1f, RunnerPage.capacity(runner(8, 90, """{"running":4,"queued":0,"maxConcurrent":4}"""), now)!!.runFraction)
+        assertEquals(0f, RunnerPage.capacity(runner(8, 90), now)!!.queuedFraction)
+        assertEquals(RunnerPage.LandingJobs(4, 0, 4, true), RunnerPage.capacity(runner(0, 0,
+            """{"running":4,"queued":0,"maxConcurrent":4}"""), now)!!.landingJobs)
+        assertNull(RunnerPage.capacity(runner(0, 0), now)!!.landingJobs)
+        assertNull(RunnerPage.capacity(JsonObject(runner(0, 4).toMutableMap().apply { put("online", JsonPrimitive(false)) }), now))
+        assertEquals("4 queued", RunnerCopy.queuedCount(4))
+        assertEquals("2 running · 4 queued", RunnerCopy.dialogStatus(2, 4))
+        assertEquals("2 running", RunnerCopy.dialogStatus(2, 0))
+    }
+
+    @Test fun everyHoldReasonMatchesAndIsSuppressedAtCapacity() {
+        val reasons = mapOf(
+            "runner_memory_low" to RunnerCopy.HOLD_MEMORY_LOW, "disk_below_floor" to RunnerCopy.HOLD_DISK_LOW,
+            "runner_updating" to RunnerCopy.HOLD_UPDATING, "runner_stopping" to RunnerCopy.HOLD_STOPPING,
+            "checkout_busy" to RunnerCopy.HOLD_CHECKOUT_BUSY, "limit_held" to RunnerCopy.HOLD_LIMIT_HELD,
+            "runner_at_capacity" to RunnerCopy.HOLD_AT_CAPACITY)
+        for ((reason, expected) in reasons) {
+            fun runner(active: Int) = buildJsonObject {
+                put("online", true); put("maxConcurrent", 8); put("activeSessions", active); put("queuedSessions", 1); put("queuedHoldReason", reason)
+            }
+            assertEquals(reason, expected, RunnerPage.capacity(runner(2), System.currentTimeMillis())?.holdNote)
+            assertNull(reason, RunnerPage.capacity(runner(8), System.currentTimeMillis())?.holdNote)
+        }
+    }
+
+    @Test fun queuedCapacityCopyMatchesRunnerCopyTs() {
+        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .first { File(it, "src/web/src/lib/runnerCopy.ts").isFile }
+        val ts = File(root, "src/web/src/lib/runnerCopy.ts").readText()
+        val constants = mapOf("RUNNER_LANDING_JOBS" to RunnerCopy.LANDING_JOBS, "RUNNER_HOLD_MEMORY_LOW" to RunnerCopy.HOLD_MEMORY_LOW,
+            "RUNNER_HOLD_DISK_LOW" to RunnerCopy.HOLD_DISK_LOW, "RUNNER_HOLD_UPDATING" to RunnerCopy.HOLD_UPDATING,
+            "RUNNER_HOLD_STOPPING" to RunnerCopy.HOLD_STOPPING, "RUNNER_HOLD_CHECKOUT_BUSY" to RunnerCopy.HOLD_CHECKOUT_BUSY,
+            "RUNNER_HOLD_LIMIT_HELD" to RunnerCopy.HOLD_LIMIT_HELD, "RUNNER_HOLD_AT_CAPACITY" to RunnerCopy.HOLD_AT_CAPACITY)
+        for ((name, value) in constants) {
+            assertTrue("$name differs from runnerCopy.ts", ts.contains("export const $name = '$value';"))
+        }
+        assertTrue(ts.contains("export function runnerQueuedCount(queued: number): string {\n  return `\${queued} queued`;"))
+    }
+
     /** OrbitKit testAMachineWithNoCodingCLISignedInNamesItsCLIsAndSignsInTheFirst (rule 10 of docs/mocks/first-workspace-in-conversation/04):
      * one item, naming every CLI installed there by its own name, in the engines' order, and signing in the first. When it is raised is
      * the case file's, above. */

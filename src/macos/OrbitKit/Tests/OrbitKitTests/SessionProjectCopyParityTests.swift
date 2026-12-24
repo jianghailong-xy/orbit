@@ -177,6 +177,8 @@ final class SessionProjectCopyParityTests: XCTestCase {
                       "the row's timeout word drifted")
         XCTAssertTrue(web.contains("export const SESSION_PROJECT_NO_WORD = '\(SessionProjectCopy.landingNoWordFromRunner)';"),
                       "the row's silent word drifted")
+        XCTAssertTrue(web.contains("export const SESSION_PROJECT_BLOCKED = '\(SessionProjectCopy.landingBlockedByConflict)';"),
+                      "the row's blocked word drifted")
     }
 
     func testEveryCoordinatorLeadPhraseIsTheWebsOwn() throws {

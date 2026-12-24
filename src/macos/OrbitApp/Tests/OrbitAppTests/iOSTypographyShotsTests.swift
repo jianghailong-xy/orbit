@@ -87,6 +87,24 @@ final class iOSTypographyShotsTests: XCTestCase {
         }
     }
 
+    /// A table's file links, drive files and uploads alike, beside cells that are plain text.
+    func testRenderTableFileLinks() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            try render("ios-table-files-\(scheme == .dark ? "dark" : "light")", scheme: scheme) {
+                MarkdownView(source: """
+                | | English | Size |
+                |---|---|---:|
+                | PPTX | [talk-v5-en.pptx](orbit-drive:35K1Gjai2F4NkWN41uxfr) | 350 KB |
+                | PDF | [talk-v5-en.pdf](orbit-attachment:att-1 "talk-v5-en.pdf") | 1.2 MB |
+                | Notes | **Read** [notes.md](orbit-drive:35K1Gi0dna2k0PvXfMbC2) first | [hosts](/tmp/hosts.txt) |
+                | Site | [example.com](https://example.com) | `n/a` |
+                """)
+                .font(.orbitProse)
+                .foregroundStyle(Color.transcriptInk)
+            }
+        }
+    }
+
     private func render<V: View>(_ name: String, scheme: ColorScheme, @ViewBuilder content: () -> V) throws {
         let width: CGFloat = 393
         let root = content()

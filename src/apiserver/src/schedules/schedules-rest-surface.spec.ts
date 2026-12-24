@@ -56,6 +56,7 @@ test('(a) REST is read, control, drafts, the two presses and rename: nothing els
     'GET /schedules/:id/runs',
     'GET /schedules/chat',
     'GET /schedules/drafts',
+    'GET /schedules/runs',
     'GET /sessions/:id/schedule-cards',
     'POST /schedule-requests/:id/allow',
     'POST /schedule-requests/:id/decline',
