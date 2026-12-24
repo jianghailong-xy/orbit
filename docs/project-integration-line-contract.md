@@ -2873,7 +2873,7 @@ Projects 页多一个默认视图 **Brief**，与既有的 **All projects** 并�
 |---|---|---|
 | `BLOCKER` | `project_blocker` 中 `owner = 'USER'`、未解除的 blocker（§6.7） | Work already under way |
 | `COORDINATOR_QUESTION` | `ownerItemKind` = `COORDINATOR_QUESTION`（§5.2 `ask_owner`） | Work already under way |
-| `ESCALATED` | `ownerItemKind` = `ESCALATED`：负责人为 OWNER 且 `assignee_reason ∈ {NO_COORDINATOR, COORDINATOR_ENDED, CHAIN_LIMIT, ESCALATED, HANDED_OVER}` 的例外待办（含 `LANDING_LEASE_EXPIRED`） | Work already under way |
+| `ESCALATED` | `ownerItemKind` = `ESCALATED`：负责人为 OWNER 且 `assignee_reason ∈ {NO_COORDINATOR, COORDINATOR_ENDED, CHAIN_LIMIT, ESCALATED, HANDED_OVER}` 的待办：自修订 48 起只有 `LANDING_LEASE_EXPIRED`，外加平台 60 秒一拍还给协调会话之前的旧例外行 | Work already under way |
 | `PROMOTION_APPROVAL` | `ownerItemKind` = `PROMOTION_APPROVAL`：落地策略 Ask me 下等 owner 批准的合入 main（含 Agent-First Landing 的 `AWAITING_OWNER` 候选） | Work already under way |
 | `FUSE_PAUSED` | `ownerItemKind` = `FUSE_PAUSED`：保险丝暂停（§6.2） | Work already under way |
 | `LANDED_WITHOUT_CONFIRMATION` | `ownerItemKind` = `LANDED_WITHOUT_CONFIRMATION`（§10.7） | Work already under way |
@@ -2920,7 +2920,7 @@ Projects 页多一个默认视图 **Brief**，与既有的 **All projects** 并�
 | `COORDINATOR_QUESTION` | `PROJECT_PAGE`，`#question-<itemId>` | 项目页 `coordinator-questions` 区块的问题卡（`CoordinatorQuestionCard.tsx` 的 `id` = `question-<id>`），也在协调会话里 | 已有；Open items 行的 `ANSWER` 用的就是这个锚点（`ProjectProgressStatus.tsx` `actionHref`） |
 | `PROMOTION_APPROVAL`（Agent-First 候选，`landingCandidateId` 非空） | `PROJECT_PAGE`，`#promotion` | 项目页 `promotion` 区块的单槽候选卡（`ProjectMergeStrip.tsx` 的 `id="promotion"`） | 已有；与 `ProjectProgressStatus.tsx:431-439` 的 `REVIEW` 同一锚点 |
 | `PROMOTION_APPROVAL`（旧晋升，`promotionId` 非空） | `PROJECT_PAGE`，`#promotion-<promotionId>` | 合入 main 卡（`ProjectPromotionCard.tsx` 的 `id` = `promotion-<id>`） | 已有；两者皆空时退到 `#open-item-<itemId>` |
-| `ESCALATED` | `PROJECT_PAGE`，`#open-item-<itemId>` | 项目页 Open items 卡里该待办的卡（`ProjectProgressStatus.tsx` 的 `id` = `open-item-<id>`），门（Retry、Hand back、Open task session…）都在卡上 | 已有；页上平时画的是行，行带同一 `id`；URL 锚点指到哪一条，那一条就地换成它的卡（同一 `id` 只有一个元素） |
+| `ESCALATED` | `PROJECT_PAGE`，`#open-item-<itemId>` | 项目页 Open items 卡里该待办的卡（`ProjectProgressStatus.tsx` 的 `id` = `open-item-<id>`），`LANDING_LEASE_EXPIRED` 的门（`Abandon`、`Open landing`、`Mark as handled`）都在卡上 | 已有；页上平时画的是行，行带同一 `id`；URL 锚点指到哪一条，那一条就地换成它的卡（同一 `id` 只有一个元素） |
 | `FUSE_PAUSED` | `PROJECT_PAGE`，`#fuse-<itemId>` | Open items 卡顶的暂停卡（`ProjectProgressStatus.tsx` 的 `id` = `fuse-<id>`），Resume 在卡上 | 已有 |
 | `LANDED_WITHOUT_CONFIRMATION` | `PROJECT_PAGE`，`#open-item-<itemId>` | Open items 卡里的落地卡（`landed-card`，同一 `id` 形状），Accept 在卡上 | 已有；同上，锚点指到时由行换成卡 |
 | `DONE_REQUEST` | `PROJECT_PAGE`，`#done-request` | 项目页 Open items 的 DONE_REQUEST 行，`Review` 打开「Is this project done?」（`ProjectDoneDialog`）；协调会话尾部也有同一张卡（`SessionProjectSettlementCard`） | 行与对话框在；**锚点 `done-request` 尚无**，由 web 任务加在该行上，并在带此锚点进入时打开对话框（只是客户端改动） |
