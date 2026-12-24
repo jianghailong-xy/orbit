@@ -698,17 +698,18 @@ test('the five owner item kinds push', async () => {
       body: 'Take the slower fix? · Integration line',
     },
     {
-      what: 'an exception nobody acted on',
+      what: 'a runner that stopped reporting',
       item: openItem({
-        kind: 'TASK_FAILED',
+        kind: 'LANDING_LEASE_EXPIRED',
         assigneeReason: 'ESCALATED',
-        title: 'Task failed: Add the landing receipt',
-        payload: {},
-        escalatedAt: new Date('2026-09-13T12:00:00Z'),
+        title: 'No word from the runner: Add the landing receipt',
+        payload: { lastReportAt: '2026-09-13T12:00:00.000Z' },
+        waitingSince: new Date('2026-09-13T12:27:00Z'),
+        escalatedAt: new Date('2026-09-13T12:27:00Z'),
       }),
       kind: 'escalated-to-you',
-      title: 'Now yours — no one acted on this for 2h',
-      body: 'Task failed: Add the landing receipt · Integration line',
+      title: 'Now yours — no report from the runner for 27m',
+      body: 'No word from the runner: Add the landing receipt · Integration line',
     },
     {
       what: 'a coordinator that paused itself',
@@ -824,37 +825,10 @@ test('an item still with the coordinator does not push', async () => {
   await withCoordinator.service.notifyOwnerItem('item-1');
   assert.equal(withCoordinator.sent.length, 0);
 
-  // The same item once the clock hands it over IS the owner's, so the fixture is witnessing the
-  // assignee and not the kind.
-  const escalated = ownerItemHarness({
-    ...conflict,
-    assignee: 'OWNER',
-    assigneeReason: 'ESCALATED',
-    escalatedAt: new Date('2026-09-13T12:00:00Z'),
-  });
-  await escalated.service.notifyOwnerItem('item-1');
-  assert.equal(escalated.sent.length, 1);
-
   // And an item that was answered while this call was on its way is nobody's to be told about.
   const answered = ownerItemHarness(openItem({ state: 'RESOLVED' }));
   await answered.service.notifyOwnerItem('item-1');
   assert.equal(answered.sent.length, 0);
-});
-
-test('an escalated item says which way it became yours', async () => {
-  const headings: Array<[string, string]> = [
-    ['COORDINATOR_ENDED', 'Now yours — the coordinator conversation ended'],
-    ['CHAIN_LIMIT', 'Now yours — the 3rd failure in this chain'],
-    ['HANDED_OVER', 'Now yours — the coordinator handed it over'],
-    ['NO_COORDINATOR', 'Now yours — this project has no coordinator'],
-  ];
-  for (const [reason, title] of headings) {
-    const { service, sent } = ownerItemHarness(
-      openItem({ kind: 'TASK_FAILED', assigneeReason: reason, title: 'Task failed: Add the receipt', payload: {} }),
-    );
-    await service.notifyOwnerItem('item-1');
-    assert.equal(JSON.parse(sent[0].body).aps.alert.title, title, reason);
-  }
 });
 
 test('X-E5’s lease item tells how long the runner has been silent, not the escalation formula', async () => {
@@ -1323,39 +1297,6 @@ test('a session the owner started rings, and a session switched on rings whoever
   const askedFor = settleHarness(settledSession({ parentSessionId: 'parent-1', notifyTurnFinished: 'on' }));
   await askedFor.service.notifySessionSettled('s-1');
   assert.equal(askedFor.sent.length, 1);
-});
-
-test('an escalated item whose coordinator cannot be reached says so, not "no one acted on this"', async () => {
-  // 2026-11-15: the banner and the card said nobody acted while the card's own doors could not
-  // reach the coordinator. The push reads the project page's own answer (`readCoordinatorReach`).
-  const escalated = (session: Record<string, unknown>) => openItem({
-    kind: 'INTEGRATION_CONFLICT',
-    assigneeReason: 'ESCALATED',
-    title: 'Merge conflict: Add the landing receipt',
-    payload: {},
-    waitingSince: new Date('2026-09-13T10:00:00Z'),
-    escalatedAt: new Date('2026-09-13T12:56:00Z'),
-    project: { title: 'Integration line', coordinatorSessionId: 'coordinator', coordinatorSession: session },
-  });
-  const live = { status: 'AWAITING_INPUT', endReason: null, completedAt: null, archivedAt: null, deletedAt: null, cancelRequestedAt: null };
-  const cases = [
-    // The reaper records the failure on the carrying turn and copies it to lastTurnOutcome (removal step R2), which is
-    // what "released by a failure" reads since the status bridge went (R7).
-    { what: 'reaped, runner away', session: { ...live, status: 'FAILED', finishedAt: new Date(), cancelRequestedAt: new Date(), lastTurnOutcome: 'FAILED' }, blocked: 'RUNNER_OFFLINE',
-      title: 'Now yours — no one acted on this for 2h 56m' },
-    { what: 'live, but no message reaches it', session: live, blocked: 'RUN_RETIRED',
-      title: 'Now yours — the coordinator can’t take messages' },
-    { what: 'reachable', session: live, blocked: null, title: 'Now yours — no one acted on this for 2h 56m' },
-  ];
-  for (const { what, session, blocked, title } of cases) {
-    const { service, sent } = ownerItemHarness(escalated(session));
-    (service as any).moduleRef = { get: () => ({ receiveBlockedReasonFor: async () => blocked }) };
-    await service.notifyOwnerItem('item-1');
-    assert.equal(sent.length, 1, what);
-    const payload = JSON.parse(sent[0].body);
-    assert.equal(payload.kind, 'escalated-to-you', what);
-    assert.equal(payload.aps.alert.title, title, what);
-  }
 });
 
 // A scheduled task's push (docs/scheduled-tasks-design.md §7.3): a failure opens the run's session, a hold the schedule, and

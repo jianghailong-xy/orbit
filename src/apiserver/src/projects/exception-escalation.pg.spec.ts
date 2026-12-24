@@ -17,7 +17,7 @@ import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from './coordinator-pg-test-safety';
-import { ProjectOpenItemEscalationService, escalatesAt } from './open-item-escalation.service';
+import { ProjectOpenItemEscalationService } from './open-item-escalation.service';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { readProjectListAttention } from './project-list-attention';
 import { readOwnerDecisionSignals } from './owner-decision-signal';
@@ -26,9 +26,8 @@ import { readOwnerDecisionSignals } from './owner-decision-signal';
  * Exception escalation retirement (owner ruling 2026-12-09, matching `EVIDENCE_UNDECIDED`):
  * coordinator exception items (`TASK_FAILED`, `INTEGRATION_*`, `DELIVERY_REVIEW`,
  * `LANDING_UNOBSERVED`) stay with `COORDINATOR` by default, carry no escalation deadline, and are
- * never escalated to `OWNER` by a clock or coordinator-health sweep. Legacy auto-escalated rows
- * are reclaimed back to `COORDINATOR / DEFAULT` by the tick backstop while deliberate coordinator
- * hand-overs (`HANDED_OVER`) remain with `OWNER`.
+ * never escalated to `OWNER`. Any the owner still holds, escalated or handed over by the retired
+ * `open_item_hand_over`, goes back to `COORDINATOR / DEFAULT` on the tick.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/exception-escalation.pg.spec.ts
  */
@@ -168,7 +167,7 @@ async function agentWork(db: PrismaClient): Promise<{ turns: number; sessions: n
   return { turns, sessions, wakes, deliveries };
 }
 
-test('coordinator exception items carry no escalation deadline and never escalate on sweep or tick',
+test('coordinator exception items carry no escalation deadline and never reach the owner on a tick',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -177,10 +176,6 @@ test('coordinator exception items carry no escalation deadline and never escalat
       assert.equal(item.assignee, 'COORDINATOR');
       assert.equal(item.assigneeReason, 'DEFAULT');
       assert.equal(item.escalateAt, null);
-
-      const [due] = await stack.db.$queryRaw<Array<{ at: Date | null }>>(Prisma.sql`
-        SELECT ${escalatesAt('item')} AS "at" FROM "project_open_item" item WHERE item."id" = ${item.id}::uuid`);
-      assert.equal(due?.at ?? null, null, 'escalatesAt returns NULL for coordinator exception items');
 
       const attention = (await readProjectListAttention(stack.prisma, w.ownerId)).get(w.projectId);
       assert.equal(attention?.coordinatorItems?.nextEscalationAt ?? null, null);
@@ -197,7 +192,6 @@ test('coordinator exception items carry no escalation deadline and never escalat
       });
 
       const workBefore = await agentWork(stack.db);
-      assert.deepEqual(await stack.escalation.sweep(), []);
       await stack.escalation.tick();
       const workAfter = await agentWork(stack.db);
 
@@ -216,7 +210,7 @@ test('coordinator exception items carry no escalation deadline and never escalat
     }
   });
 
-test('tick reclaims legacy auto-escalated OWNER rows back to COORDINATOR while preserving explicit HANDED_OVER',
+test('tick gives every owner-held exception back to the coordinator, escalated or handed over',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -243,23 +237,27 @@ test('tick reclaims legacy auto-escalated OWNER rows back to COORDINATOR while p
         where: { id: chainItem.id },
         data: { assignee: 'OWNER', assigneeReason: 'CHAIN_LIMIT', escalatedAt: null, escalateAt: null },
       });
-      await stack.openItems.handOver(w.ownerId, w.projectId, handedOverItem.id, {
-        note: 'Requires owner sign-in on build host',
-      }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
+      await stack.db.projectOpenItem.update({
+        where: { id: handedOverItem.id },
+        data: {
+          assignee: 'OWNER', assigneeReason: 'HANDED_OVER', escalateAt: null,
+          handoverNote: 'Requires owner sign-in on build host', handedOverAt: new Date(),
+          handedOverBySessionId: w.coordinatorSessionId,
+        },
+      });
 
       await stack.escalation.tick();
 
-      assert.ok(stack.badgeSyncs.includes(w.ownerId), 'reclaiming auto-escalated rows recounts the owner badge');
+      assert.ok(stack.badgeSyncs.includes(w.ownerId), 'reclaiming owner-held rows recounts the owner badge');
       const list = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.deepEqual(list.needsYou.map((r) => r.itemId), [handedOverItem.id],
-        'only the deliberate HANDED_OVER item stays in needsYou');
+      assert.deepEqual(list.needsYou, [], 'no exception is left with the owner');
       const reclaimedRows = await stack.db.projectOpenItem.findMany({
-        where: { id: { in: [escalatedItem.id, noCoordItem.id, chainItem.id] } },
+        where: { id: { in: [escalatedItem.id, noCoordItem.id, chainItem.id, handedOverItem.id] } },
         select: { id: true, assignee: true, assigneeReason: true, escalatedAt: true, escalateAt: true, payload: true },
       });
-      assert.equal(reclaimedRows.length, 3);
+      assert.equal(reclaimedRows.length, 4);
       for (const row of reclaimedRows) {
-        assert.equal(row.assignee, 'COORDINATOR', 'every auto-escalated item returned to COORDINATOR');
+        assert.equal(row.assignee, 'COORDINATOR', 'every owner-held item returned to COORDINATOR');
         assert.equal(row.assigneeReason, 'DEFAULT');
         assert.equal(row.escalatedAt, null);
         assert.equal(row.escalateAt, null);
@@ -271,12 +269,12 @@ test('tick reclaims legacy auto-escalated OWNER rows back to COORDINATOR while p
       await stack.openItems.deliverToIdleCoordinators();
       const deliveries = await stack.db.projectOpenItemDelivery.findMany({
         where: {
-          itemId: { in: [escalatedItem.id, noCoordItem.id, chainItem.id] },
+          itemId: { in: [escalatedItem.id, noCoordItem.id, chainItem.id, handedOverItem.id] },
           sessionId: w.coordinatorSessionId,
           returnedAt: null,
         },
       });
-      assert.ok(deliveries.length >= 3, 'all reclaimed items have live deliveries on the coordinator');
+      assert.ok(deliveries.length >= 4, 'all reclaimed items have live deliveries on the coordinator');
     } finally {
       await stack.db.$disconnect();
     }
