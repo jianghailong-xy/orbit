@@ -187,6 +187,8 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     return { params: { id: projectId, criterionId: (await criteriaOf(projectId))[0].id } };
   };
 
+  /** A failed landing is its project's coordinator's to run again, so the press of the one in charge is refused as well. */
+  const SKIP_CHECK = 'POST /projects/:id/tasks/:taskId/integration/skip-merge-check';
   /** Where the set has nothing M can answer, or has it once for two doors: what stands it up, and M's answer. */
   const ASKED: Readonly<Record<string, () => Promise<TenantRequest>>> = {
     'POST /tasks/:taskId/owner-confirmation': async () => {
@@ -266,12 +268,12 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
     'POST /projects/:id/landings/:candidateId/cancel': () => candidate(),
     'POST /projects/:id/landings/:candidateId/clear-injection': () => candidate({ gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'PROMPT_INJECTION' }, 'FAILED'),
     'POST /projects/:projectId/promotions/:promotionId/decline': promotion,
-    'POST /projects/:id/tasks/:taskId/integration/skip-merge-check': async () => {
+    [SKIP_CHECK]: async () => {
       const { projectId, taskId, jobId } = await landing('to land unchecked', {
         state: 'CHECK_FAILED', phase: 'CHECK', finishedAt: now, checks: [{ name: 'LANDING_CHECK', command: 'false', expectedExitCode: 0, exitCode: 1, timedOut: false }],
       });
       await db.projectOpenItem.create({ data: {
-        projectId, ownerId: teamId, kind: 'INTEGRATION_CHECK_FAILED', state: 'OPEN', assignee: 'OWNER', assigneeReason: 'DEFAULT', dedupeKey: jobId, title: 'a check failed',
+        projectId, ownerId: teamId, kind: 'INTEGRATION_CHECK_FAILED', state: 'OPEN', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT', dedupeKey: jobId, title: 'a check failed',
         payload: { jobId }, waitingSince: now, assignedAt: now, taskId,
       } });
       return { params: { id: projectId, taskId }, body: { reason: 'the check cannot run here' } };
@@ -434,7 +436,11 @@ test("a team's decisions are each made by the one they wait for, by name", { ski
       [answers.get('POST /projects/:id/integration/jobs/:jobId/abandon')!.params.jobId]);
     const wrong: Array<string | null> = [];
     for (const [route, asked] of answers) {
-      if (route in IN_CHARGE) wrong.push(await answer(m, route, asked, IN_CHARGE[route]));
+      if (route === SKIP_CHECK) {
+        const { status, json } = await send(m, route, asked);
+        const landings = await db.projectIntegrationJob.count({ where: { taskId: String(asked.params.taskId) } });
+        assert.deepEqual([status, json?.code, landings], [403, 'INTEGRATION_RETRY_OWNER_ONLY', 1], 'the coordinator\'s, and nothing is queued');
+      } else if (route in IN_CHARGE) wrong.push(await answer(m, route, asked, IN_CHARGE[route]));
       else {
         const { status, text } = await send(m, route, asked);
         if ([401, 403, 404].includes(status) || status >= 500) wrong.push(`${route}: ${status} ${text.slice(0, 300)}`);
