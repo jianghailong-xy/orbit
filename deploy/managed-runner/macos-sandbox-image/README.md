@@ -9,7 +9,8 @@ Node and Python, and `orbit-mac-agent` in the session of its only user, `orbit`.
 | `image.lock` | Every input, pinned: the base by digest, Tart, Packer, its Tart plugin and the toolchain by URL and SHA-256, and the versions the finished guest must report. |
 | `macos26-dev.pkr.hcl` | Packer: a clone of the base, booted as the base's user `admin`, with `guest-setup.sh` run in it as root. |
 | `guest-setup.sh` | The toolchain, the user `orbit` and its automatic login, the agent, software update and Spotlight off. |
-| `guest-finish.sh` | Once, as root, at orbit's first login: screen lock, screen saver and sleep off, Remote Login and Screen Sharing off, `admin` deleted. |
+| `guest-finish.sh` | Once, as root, at orbit's first login: Remote Login and Screen Sharing off, `admin` deleted. |
+| `guest-session.sh` | At every boot, as root: screen lock, screen saver and sleep off. |
 | `guest-check.sh` | The proof, run as `orbit` in the finished guest. |
 | `bake.sh` | All of it on the Mac: `build`, `check`, `push`, `verify`. |
 
@@ -34,7 +35,7 @@ $b verify macos26-dev 10.66.0.3:30500/orbit/macos26-dev@sha256:…
 
 The digest goes into the channel's `profiles.macos26-dev.digest` and the apiserver's `sandbox.macos` profile.
 
-**The registry's space.** An image is about 20 GiB there, and the registry's volume is shared with every deploy. Look at its free space before a
+**The registry's space.** An image is about 23 GiB there, and the registry's volume is shared with every deploy. Look at its free space before a
 push. Its prune keeps the three newest tags of a repository, so delete an old tag by hand once no Mac names its digest.
 
 ## What is in it, and what is not
@@ -42,12 +43,14 @@ push. Its prune keeps the three newest tags of a repository, so delete an old ta
 - **The base is pulled, not rebuilt.** Plan §7 wanted it rebuilt from Apple's restore image. That needs a full macOS disk beside the
   toolchain's, which the lab Mac has no room for, so `image.lock` pins Cirrus's published base by digest.
 - **`orbit` is not an administrator.** Its only `sudo` is `orbit-mac-agent __set-clock`, which `set-time` uses. Homebrew works without it,
-  because `orbit` owns `/opt/homebrew`; an installer package that needs root does not. Its password is random and nothing keeps it.
+  because `orbit` owns `/opt/homebrew`; an installer package that needs root does not. Its password is random, and
+  only `/etc/kcpassword`, which root alone reads, keeps it for the automatic login.
 - **No way in but Tart's guest agent.** Remote Login and Screen Sharing are off and `admin` is gone.
 - **System Integrity Protection is off,** as in Cirrus's base, whose Screen Recording grant for Tart's guest agent was written into `TCC.db`. The
   agent takes screenshots as a child of that program, so `orbit-mac-agent` has no grant of its own. Turning SIP on again takes a person in
   Recovery. The guest is a throwaway VM and `orbit` is not root, so it stays off.
-- **The screen never dims or locks,** and the machine never sleeps: a clean state is restored days later with its clock moved on.
+- **The screen never dims or locks,** and the machine never sleeps: a clean state is restored days later with its clock moved on. macOS files
+  those settings under the machine's UUID, and a bake gives its VM a new one, so the guest sets them again at each boot, within seconds of the login.
 - **Homebrew does not update itself.** `/opt/homebrew/etc/homebrew/brew.env` says so. Its version is the base's.
 
 ## Changing a pin

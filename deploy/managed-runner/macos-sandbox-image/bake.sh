@@ -94,7 +94,7 @@ case $1 in
     [[ ! -e $TART_HOME/vms/$vm ]] || { log "$vm exists"; exit 1; }
     tools
     rm -rf "$dir/payload"; mkdir -p "$dir/payload/orbit-image"
-    cp "$recipe"/{image.lock,guest-setup.sh,guest-finish.sh} "$recipe/../../../src/vm-init/cmd/orbit-mac-agent/org.orbit.mac-agent.plist" "$dir/payload/orbit-image/"
+    cp "$recipe"/{image.lock,guest-setup.sh,guest-finish.sh,guest-session.sh} "$recipe/../../../src/vm-init/cmd/orbit-mac-agent/org.orbit.mac-agent.plist" "$dir/payload/orbit-image/"
     cp "$3" "$dir/payload/orbit-image/orbit-mac-agent"
     running=$vm
     packer build -color=false -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" \
@@ -104,7 +104,8 @@ case $1 in
     for _ in $(seq 120); do tart exec "$vm" /bin/sh -c 'ls /var/db/orbit-image' | grep -qE 'finished|failed' && break; sleep 1; done
     tart exec "$vm" test -e /var/db/orbit-image/finished || { tart exec "$vm" tail -20 /var/db/orbit-image/finish.log >&2; exit 1; }
     halt
-    log "second boot, as every later one"
+    log "second boot, with a new identity, as a channel's bake gives each clean state"
+    tart set "$vm" --random-mac --random-serial
     boot "$vm"
     guest_check
     halt
@@ -112,6 +113,7 @@ case $1 in
   check)
     tools
     tart clone "$vm" "$vm-check"
+    tart set "$vm-check" --random-mac --random-serial
     boot "$vm-check"
     guest_check
     ;;

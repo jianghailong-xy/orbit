@@ -45,6 +45,8 @@ is "Spotlight, on the volume of /Users/orbit/work" "Indexing disabled." "$(mduti
 no "software update service" launchctl print system/com.apple.softwareupdated
 is "automatic updates" "0 0 0 0" "$(for k in AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall CriticalUpdateInstall; do
   defaults read /Library/Preferences/com.apple.SoftwareUpdate $k; done | xargs)"
+for _ in $(seq 60); do [[ ! -e /var/run/orbit-session ]] || break; sleep 1; done
+is "the settings of this boot" 0 "$(test -e /var/run/orbit-session; echo $?)"
 is "display, system and disk sleep" "0 0 0" "$(pmset -g custom | awk '$1 ~ /^(displaysleep|sleep|disksleep)$/ {v[$1] = $2} END {print v["displaysleep"], v["sleep"], v["disksleep"]}')"
 is "screen saver" 0 "$(defaults -currentHost read com.apple.screensaver idleTime)"
 is "screen lock" "screenLock is off" "$(sysadminctl -screenLock status 2>&1 | sed 's/.*\] //')"

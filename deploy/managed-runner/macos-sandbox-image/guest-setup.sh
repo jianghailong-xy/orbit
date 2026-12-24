@@ -65,20 +65,24 @@ done
 defaults write /Library/Preferences/com.apple.commerce AutoUpdate -bool false
 mdutil -a -i off
 
-log "the next boot's half"
-mkdir -p /var/db/orbit-image
-(umask 077; echo "$password" > /var/db/orbit-image/password)
-install -m 755 guest-finish.sh /var/db/orbit-image/finish.sh
-cat > /Library/LaunchDaemons/org.orbit.image-finish.plist <<'PLIST'
+log "the next boot's half, and every boot's"
+daemon() { # NAME SCRIPT LOG
+  cat > "/Library/LaunchDaemons/$1.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-	<key>Label</key><string>org.orbit.image-finish</string>
-	<key>ProgramArguments</key><array><string>/bin/bash</string><string>/var/db/orbit-image/finish.sh</string></array>
+	<key>Label</key><string>$1</string>
+	<key>ProgramArguments</key><array><string>/bin/bash</string><string>$2</string></array>
 	<key>RunAtLoad</key><true/>
-	<key>StandardOutPath</key><string>/var/db/orbit-image/finish.log</string>
-	<key>StandardErrorPath</key><string>/var/db/orbit-image/finish.log</string>
+	<key>StandardOutPath</key><string>$3</string>
+	<key>StandardErrorPath</key><string>$3</string>
 </dict></plist>
 PLIST
+}
+mkdir -p /var/db/orbit-image /usr/local/libexec
+install -o root -g wheel -m 755 guest-finish.sh /var/db/orbit-image/finish.sh
+install -o root -g wheel -m 755 guest-session.sh /usr/local/libexec/orbit-session
+daemon org.orbit.image-finish /var/db/orbit-image/finish.sh /var/db/orbit-image/finish.log
+daemon org.orbit.session /usr/local/libexec/orbit-session /var/log/orbit-session.log
 cd / && rm -rf /private/tmp/orbit-image
 sync
