@@ -41,6 +41,8 @@ admits:
   the switch is on, and only exactly as the apiserver builds it: that sandbox's run Pod as owner and selector, TCP
   7420, and the runner the mounting session is on, read from the database;
 - a delete of a `mount-peer-` policy;
+- a create or a delete of a sandbox preview's `expose-<sandbox id>`, under the like bounds
+  ([../preview/README.md](../preview/README.md));
 - nothing else: no update, no other name (`sandbox-egress` included), no other namespace.
 
 ## Turn it on
@@ -102,7 +104,8 @@ Bound the rights before granting them, and grant them before the switch:
 
 Set `mountDirect` to false (or take it out) and restart the apiservers: no grant is made from then on, and the
 webhook refuses the manager's creates. A direct stream already running goes on until its connection ends, then
-falls back to the relay. Then delete the kit, the switch first:
+falls back to the relay. Then delete the kit, the switch first (keep the Role and the webhook while previews are on:
+they bound those policies too):
 
 ```sh
 kubectl -n orbit-cloud delete networkpolicy runner-mount-direct

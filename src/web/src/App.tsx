@@ -85,6 +85,7 @@ import { HelpHomePage } from './pages/help/HelpHomePage';
 import { HelpArticlePage } from './pages/help/HelpArticlePage';
 import { HelpCategoryPage, HelpPlaceholderPage } from './pages/help/HelpCategoryPage';
 import { HelpQuestionPage, HelpQuestionsPage } from './pages/help/HelpQuestionsPage';
+import { PreviewOpenPage } from './pages/PreviewOpenPage';
 
 // Backward-compat: old links nested a session under its runner with raw UUIDs
 // (`/workspaces/<uuid>/sessions/<uuid>`). Redirect them to the flat short URL.
@@ -388,6 +389,8 @@ export function App() {
           in first, and an address that is none of them is said not to exist. */}
       <Route element={authed ? <Outlet /> : <LoginRedirect />}>
         <>
+          {/* The preview handshake keeps its signed host and state through login, then leaves Orbit for the preview origin. */}
+          <Route path="preview/open" element={<DocView><PreviewOpenPage /></DocView>} />
           {/* The app shell hosts one routed view at a time. The default landing is the first
               workspace's session list — the bare root resolves it via <DefaultLanding>, and login
               redirects to it too; the task list lives at "/tasks". Each view wraps itself in its

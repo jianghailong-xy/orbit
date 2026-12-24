@@ -100,6 +100,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'createdBySessionId',
   'runsForSessionId',
   'createdByRunnerId',
+  // `managed_sandbox_route_auth_code.route_id` (2379): the preview route a sign-in code is for. An address, as `sandboxId`.
+  'routeId',
   'id',
   'ownerId',
   'userId',

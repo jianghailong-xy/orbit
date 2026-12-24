@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountSandboxPage, AccountSandboxView, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
+import previewPayloads from '../../test/sandboxPreviewPayloads.json';
 import androidPayloads from '../../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../../test/sandboxQueuePayloads.json';
 import macosPayloads from '../../test/sandboxMacosPayloads.json';
@@ -27,9 +28,12 @@ vi.mock('../../api', async (importOriginal) => ({
   listAccountSandboxesPage: vi.fn(),
   sandboxUsage: vi.fn(),
   stopSandbox: vi.fn(),
+  exposeSandbox: vi.fn(),
+  unexposeSandbox: vi.fn(),
+  grantPreview: vi.fn(),
 }));
 vi.mock('../../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { api, listAccountSandboxesPage, sandboxUsage, stopSandbox } = await import('../../api');
+const { api, listAccountSandboxesPage, sandboxUsage, stopSandbox, exposeSandbox, unexposeSandbox } = await import('../../api');
 const { SandboxesSettingsPage } = await import('./SandboxesPage');
 
 const captured = payloads as unknown as {
@@ -133,6 +137,12 @@ beforeEach(() => {
     if (path === '/users/me') return me;
     if (path === '/users/me/preferences' && init?.method === 'PATCH') {
       patches.push(init.body);
+      if ('previewsEnabled' in (init.body ?? {})) {
+        me = init.body?.previewsEnabled === false
+          ? (previewPayloads.meOff as unknown as Me)
+          : (previewPayloads.meOn as unknown as Me);
+        return me;
+      }
       me = init.body?.sandboxesEnabled === false ? captured.turnedOff : captured.turnedOn;
       return me;
     }
@@ -864,6 +874,40 @@ describe('Settings → Sandboxes: the types of sandbox', () => {
       expect(row.querySelector('.sandbox-os-mark .sandbox-state-mark')!.getAttribute('data-state')).toBe('RUNNING');
       expect(text(row.querySelector('.sandbox-os-name'))).toBe('Linux');
     }
+  });
+});
+
+describe('Settings → Sandboxes: previews switch and active previews', () => {
+  it('shows Enable previews (asking before turning off) and lists active previews', async () => {
+    me = previewPayloads.me as unknown as Me;
+    mockAccountPages(previewPayloads.accountPage.items as unknown as AccountSandboxView[]);
+    vi.mocked(exposeSandbox).mockResolvedValue(previewPayloads.exposePublic as never);
+    vi.mocked(unexposeSandbox).mockResolvedValue(previewPayloads.unexposeReply as never);
+
+    await mount();
+
+    const previewsSwitch = container.querySelector<HTMLElement>('[role="switch"][aria-label="Enable previews"]')!;
+    expect(previewsSwitch).toBeTruthy();
+    expect(previewsSwitch.getAttribute('aria-checked')).toBe('true');
+
+    // Turning off asks first via Popconfirm
+    await click(previewsSwitch);
+    expect(popup()?.textContent).toContain('Turn off sandbox previews?');
+    await click(button(popup()!, 'Turn off'));
+    expect(patches).toContainEqual({ previewsEnabled: false });
+
+    const previewRows = [...container.querySelectorAll<HTMLElement>('.sandbox-account-preview-row')];
+    expect(previewRows).toHaveLength(2);
+    expect(previewRows[0].textContent).toContain('Port 3000');
+    expect(previewRows[0].textContent).toContain('Only you');
+    expect(previewRows[1].textContent).toContain('Port 8080');
+    expect(previewRows[1].textContent).toMatch(/Public until /);
+
+    await click(button(previewRows[0], 'Make public'));
+    expect(exposeSandbox).toHaveBeenCalledWith(previewPayloads.accountPage.items[0].id, { port: 3000, visibility: 'public' });
+
+    await click(button(previewRows[0], 'Remove'));
+    expect(unexposeSandbox).toHaveBeenCalledWith(previewPayloads.accountPage.items[0].id, { port: 3000 });
   });
 });
 

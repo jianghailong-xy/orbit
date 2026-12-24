@@ -4146,6 +4146,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
       '2420_managed_sandbox_kind_macos',
       '2421_managed_sandbox_macos_profile',
+      // 2422 adds `managed_sandbox_route` and `managed_sandbox_route_auth_code`, two new tables, and one enum type. No row
+      // is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2422_managed_sandbox_route',
+      // 2423 adds two nullable columns to `managed_sandbox_route`, and names nothing else.
+      '2423_managed_sandbox_route_peer_key',
+      // 2424 adds a default-false sandbox setting, widens owner_request kind/payload checks for PUBLIC_PREVIEW, and adds
+      // its partial pending index. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2424_public_preview_controls',
       // 2440 creates four tables keyed to dingtalk_app and adds nullable columns to dingtalk_app and
       // dingtalk_inbound_event. 2441 admits DINGTALK in three closed CHECKs: "session".opened_by, "activity".credential_kind
       // and "approval".decided_credential_kind; 2442 validates them. 2443 and 2444 replace one partial index
