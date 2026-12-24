@@ -15,7 +15,7 @@ import {
   type DriveTransferKind,
 } from '../../lib/driveTransfer';
 import { driveIdFromHref } from './DriveFileCard';
-import { DriveViewer, isViewableDriveEntry, viewerOriginOf, type ViewerOrigin } from './DriveViewer';
+import { DriveViewer, viewerOriginOf, type ViewerOrigin } from './DriveViewer';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
 
 /** Rows a long transfer shows before "Show all". */
@@ -31,8 +31,8 @@ const WORDS = {
 const baseName = (p: string) => p.split('/').pop() || p;
 
 /**
- * A link to a file the transfer put in Drive: a previewable file opens in the viewer right over the session (so closing
- * it stays in the session); `preview={false}` ("Show in Drive") and non-previewable files open Drive directly.
+ * A link to a file the transfer put in Drive: a file opens in the viewer right over the session (so closing
+ * it stays in the session); `preview={false}` ("Show in Drive") opens Drive directly.
  */
 function DriveEntryLink({ link, children, preview = true }: { link?: string; children: ReactNode; preview?: boolean }) {
   const client = useQueryClient();
@@ -47,7 +47,7 @@ function DriveEntryLink({ link, children, preview = true }: { link?: string; chi
     const origin = viewerOriginOf(event.currentTarget);
     try {
       const entry = await client.fetchQuery(driveEntryQuery(id));
-      if (preview && entry && !entry.trashedAt && isViewableDriveEntry(entry)) {
+      if (preview && entry && !entry.trashedAt && entry.kind === 'FILE') {
         setViewer({ file: entry, origin });
         return;
       }

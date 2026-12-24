@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 639 |
+| `user` | 640 |
 | `admin` | 53 |
 | `runner` | 295 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1040** |
+| **Total** | **1041** |
 
 ## Public routes
 
@@ -548,6 +548,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/schedules/chat` | body `SchedulePageChatDto` | `SchedulesController.openPageChat` |
 | `GET` | `/api/schedules/drafts` | — | `SchedulesController.drafts` |
 | `POST` | `/api/schedules/drafts` | body `ScheduleDraftDto` | `SchedulesController.draft` |
+| `GET` | `/api/schedules/runs` | query `before`, `limit`, `workspaceId` | `SchedulesController.pastRuns` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
