@@ -2436,12 +2436,19 @@ type RunFinalizeResponse struct {
 // checkout (Completed / in Trash / no longer a session); any id absent must be kept.
 // Resumable is the other half: the kept sessions that are at rest here, with the branch their
 // next message comes back on. An older control plane omits it, and nothing is resumable then.
+// Ended is the kept sessions that are over here, ended or finished with no retry armed: gcResumableCheckouts takes
+// their checkouts before those of sessions somebody is waiting on, and by the same rule, since a message can still
+// resume them. Branch is empty for one that has none. An older control plane omits it too.
 type WorktreesRemovableResponse struct {
 	Removable []string `json:"removable"`
 	Resumable []struct {
 		ID     string `json:"id"`
 		Branch string `json:"branch"`
 	} `json:"resumable,omitempty"`
+	Ended []struct {
+		ID     string `json:"id"`
+		Branch string `json:"branch"`
+	} `json:"ended,omitempty"`
 }
 
 type Manifest struct {

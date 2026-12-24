@@ -131,6 +131,11 @@ describe('schedulePastDays', () => {
       ['PAST', 'Tuesday', 'Nov 11'],
       ['PAST', 'Yesterday', 'Thu, Nov 13'],
     ]);
+    expect(days.map((d) => [d.name, d.runs, d.failed, d.gap])).toEqual([
+      ['Fri, Nov 7', '1 run', null, 'No runs Nov 8 to Nov 10'],
+      ['Tuesday, Nov 11', '1 run', null, 'No runs on Wed, Nov 12'],
+      ['Yesterday, Thu, Nov 13', '3 runs', '1 failed', null],
+    ]);
     expect(days[2]!.items.map((i) => i.kind === 'RUN' && [i.schedule.title, i.run.state])).toEqual([
       ['A', 'FAILED'], ['A', 'NO_CHANGE'], ['B', 'NO_CHANGE'],
     ]);

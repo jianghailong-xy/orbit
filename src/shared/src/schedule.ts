@@ -117,11 +117,16 @@ export const SCHEDULE_COPY = {
   page: {
     title: 'projects.schedulePageTitle',
     allWorkspaces: 'projects.schedulePageAllWorkspaces',
-    /** The days above Today, opened by scrolling up past it or by this button (schedulePastDays). */
+    /** The days above Today, one a scroll up from the top (schedulePastDays): the hint names the day it would bring. */
     earlierDays: 'projects.schedulePageEarlierDays',
     loadingEarlier: 'projects.schedulePageLoadingEarlier',
     noEarlier: 'projects.schedulePageNoEarlier',
     earlierFailed: 'projects.schedulePageEarlierFailed',
+    dayRuns: { one: 'projects.schedulePageDayRunsOne', other: 'projects.schedulePageDayRunsOther' },
+    dayFailed: 'projects.schedulePageDayFailed',
+    noRunsOn: 'projects.schedulePageNoRunsOn',
+    noRunsBetween: 'projects.schedulePageNoRunsBetween',
+    showingDay: 'projects.schedulePageShowingDay',
     backToToday: 'projects.schedulePageBackToToday',
   },
   groups: {
@@ -2316,35 +2321,65 @@ export function scheduleTodayStart(now: Date, timezone: string): Date {
   return new Date((start + (today.dayNumber - there.dayNumber) * 1440 - minutes(there.time)) * 60_000);
 }
 
+/** A day above Today, with the words its hint, its announcement and the empty days after it take. */
+export interface SchedulePastDay extends ScheduleTimelineGroup {
+  /** "Yesterday, Thu, Nov 13": the day in a sentence. */
+  name: string;
+  /** "6 runs". */
+  runs: string;
+  /** "1 failed"; null when none did. */
+  failed: string | null;
+  /** "No runs on Sun, Nov 9": the days without one between this day and the next one listed, or today. */
+  gap: string | null;
+}
+
 /**
- * The days above Today, oldest first: every ended run planned on each, in time order. Unlike Today's list a schedule
- * shows all its runs of a day, since a past day is a record. "Yesterday" and the rest of the last week go by name with
- * their date beside it; an older day by its date.
+ * The days above Today that had runs, oldest first: every ended run planned on each, in time order. Unlike Today's list
+ * a schedule shows all its runs of a day, since a past day is a record. "Yesterday" and the rest of the last week go by
+ * name with their date beside it; an older day by its date.
  */
 export function schedulePastDays(input: {
   schedules: ScheduleListRow[];
   runs: ScheduleRunView[];
   now: Date;
   timezone: string;
-}, t: TranslateFn = englishT): ScheduleTimelineGroup[] {
+}, t: TranslateFn = englishT): SchedulePastDay[] {
   const { now, timezone } = input;
   const today = localParts(now, timezone).dayNumber;
   const byId = new Map(input.schedules.map((s) => [s.id, s]));
   const days = new Map<number, Array<ScheduleTimelineItem & { at: string }>>();
+  const failures = new Map<number, number>();
   for (const run of input.runs) {
     const schedule = byId.get(run.scheduleId);
     const day = localParts(new Date(run.plannedAt), timezone).dayNumber;
     if (!schedule || day >= today || IN_PROGRESS.includes(run.state) || NO_ROW.includes(run.state)) continue;
     days.set(day, [...(days.get(day) ?? []), { kind: 'RUN', schedule, run, at: run.plannedAt }]);
+    if (run.state === 'FAILED') failures.set(day, (failures.get(day) ?? 0) + 1);
   }
-  return [...days.keys()].sort((a, b) => a - b).map((day) => {
+  // A calendar day is the same in every zone once it is a number.
+  const dateOf = (day: number) => new Date(day * 86_400_000);
+  const listed = [...days.keys()].sort((a, b) => a - b);
+  return listed.map((day, i) => {
     const items = days.get(day)!.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    const at = new Date(items[0]!.at);
     const back = today - day;
-    const dated = scheduleDayWithWeekdayText(at, timezone, t);
-    if (back === 1) return { key: 'PAST', title: t(C.dates.yesterday), subtitle: dated, items };
-    if (back < 7) return { key: 'PAST', title: t(C.weekdays[localParts(at, timezone).weekday]), subtitle: scheduleDateText(at, timezone, t), items };
-    return { key: 'PAST', title: dated, subtitle: null, items };
+    const dated = scheduleDayWithWeekdayText(dateOf(day), 'UTC', t);
+    const [title, subtitle] = back === 1 ? [t(C.dates.yesterday), dated]
+      : back < 7 ? [t(C.weekdays[localParts(dateOf(day), 'UTC').weekday]), scheduleDateText(dateOf(day), 'UTC', t)]
+        : [dated, null];
+    const until = (listed[i + 1] ?? today) - 1;
+    const failed = failures.get(day) ?? 0;
+    return {
+      key: 'PAST',
+      title,
+      subtitle,
+      items,
+      name: [title, subtitle].filter(Boolean).join(', '),
+      runs: t(items.length === 1 ? C.page.dayRuns.one : C.page.dayRuns.other, { count: String(items.length) }),
+      failed: failed ? t(C.page.dayFailed, { count: String(failed) }) : null,
+      gap: until === day ? null
+        : until === day + 1 ? t(C.page.noRunsOn, { day: scheduleDayWithWeekdayText(dateOf(until), 'UTC', t) })
+          : t(C.page.noRunsBetween, { from: scheduleDateText(dateOf(day + 1), 'UTC', t), to: scheduleDateText(dateOf(until), 'UTC', t) }),
+    };
   });
 }
 

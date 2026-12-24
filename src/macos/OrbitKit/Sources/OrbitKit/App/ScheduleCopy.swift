@@ -39,6 +39,12 @@ public enum ScheduleCopy {
         public static let loadingEarlier = OrbitL10n.Projects.schedulePageLoadingEarlier
         public static let noEarlier = OrbitL10n.Projects.schedulePageNoEarlier
         public static let earlierFailed = OrbitL10n.Projects.schedulePageEarlierFailed
+        public static let dayRunsOne = OrbitL10n.Projects.schedulePageDayRunsOne
+        public static let dayRunsOther = OrbitL10n.Projects.schedulePageDayRunsOther
+        public static let dayFailed = OrbitL10n.Projects.schedulePageDayFailed
+        public static let noRunsOn = OrbitL10n.Projects.schedulePageNoRunsOn
+        public static let noRunsBetween = OrbitL10n.Projects.schedulePageNoRunsBetween
+        public static let showingDay = OrbitL10n.Projects.schedulePageShowingDay
         public static let backToToday = OrbitL10n.Projects.schedulePageBackToToday
     }
     public static let groups: [String: String] = [
@@ -458,6 +464,12 @@ public enum ScheduleCopy {
         "page.loadingEarlier": ScheduleCopy.Page.loadingEarlier,
         "page.noEarlier": ScheduleCopy.Page.noEarlier,
         "page.earlierFailed": ScheduleCopy.Page.earlierFailed,
+        "page.dayRuns.one": ScheduleCopy.Page.dayRunsOne,
+        "page.dayRuns.other": ScheduleCopy.Page.dayRunsOther,
+        "page.dayFailed": ScheduleCopy.Page.dayFailed,
+        "page.noRunsOn": ScheduleCopy.Page.noRunsOn,
+        "page.noRunsBetween": ScheduleCopy.Page.noRunsBetween,
+        "page.showingDay": ScheduleCopy.Page.showingDay,
         "page.backToToday": ScheduleCopy.Page.backToToday,
         "groups.TODAY": ScheduleCopy.groups["TODAY"]!,
         "groups.TOMORROW": ScheduleCopy.groups["TOMORROW"]!,
