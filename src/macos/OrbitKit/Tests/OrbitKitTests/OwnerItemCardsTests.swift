@@ -411,7 +411,7 @@ final class OwnerItemCardsTests: XCTestCase {
         XCTAssertEqual(PromotionCards.resolvingLine(held, now: now), "Coordinator is resolving it · 12m")
         XCTAssertTrue(PromotionCards.resolvingSpins(held))
         XCTAssertFalse(PromotionCards.resolvingIsYours(held))
-        // The clock handed it over: the same press, the other holder, and nothing turning over
+        // An item listed as the owner's: the same press, the other holder, and nothing turning over
         // work that is waiting on the reader.
         let mine = ProjectOpenItemRow(itemId: "item-1", kind: .integrationConflict,
                                       title: "Merge conflict", waitingSince: "2026-09-13T12:00:00Z",

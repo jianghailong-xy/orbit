@@ -123,7 +123,7 @@ export interface RunnerObjects {
   completedSessionId: string;
   deletedSessionId: string;
   archivedSessionId: string;
-  /** Open items of the project assigned to its coordinator: one to resolve, one to hand over. */
+  /** Open items of the project's coordinator: one to resolve, and one an older runner asks to hand over. */
   coordinatorItemId: string;
   handOverItemId: string;
   /**
@@ -706,10 +706,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   },
   'POST /runner/projects/:id/open-items/:itemId/hand-over': {
     as: RUNNER,
-    request: (of, mine) => ({
+    request: (of) => ({
       params: { id: of.projectId, itemId: of.runner.handOverItemId },
-      headers: calling(mine.runner.coordinatorSessionId),
-      body: { note: 'the census' },
     }),
     nested: ['itemId'],
   },
@@ -1091,10 +1089,6 @@ const coordinatorRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenan
   'POST /runner/projects/:id/done-requests': (mine) => ({ params: { id: mine.projectId }, body: { judgment: 'Done.', gaps: [] } }),
   'POST /runner/projects/:id/open-items/:itemId/resolve': (mine) => ({
     params: { id: mine.projectId, itemId: mine.runner.coordinatorItemId },
-    body: { note: 'the census' },
-  }),
-  'POST /runner/projects/:id/open-items/:itemId/hand-over': (mine) => ({
-    params: { id: mine.projectId, itemId: mine.runner.handOverItemId },
     body: { note: 'the census' },
   }),
   'POST /runner/projects/:id/tasks/:taskId/integration/retry': (mine) => ({

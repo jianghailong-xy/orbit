@@ -1089,27 +1089,19 @@ public enum ProjectPage {
         row.assignee == .coordinator ? "Coordinator" : "You"
     }
 
-    /// How long an item has waited, and — while it is the coordinator's — when it becomes yours.
+    /// How long an item has waited, or when it escalated to the owner.
     public static func waitingLabel(_ row: ProjectOpenItemRow, now: Date) -> String {
         let since = RelativeTime.parse(row.waitingSince) ?? now
         let waited = RelativeTime.span(now.timeIntervalSince(since))
-        if row.assignee == .coordinator {
-            guard let escalateAt = row.escalateAt.flatMap(RelativeTime.parse) else {
-                return "waiting \(waited)"
-            }
-            let left = escalateAt.timeIntervalSince(now)
-            return left > 0
-                ? "\(waited) · goes to you in \(RelativeTime.span(left))"
-                : "\(waited) · due to come to you"
-        }
-        if let escalatedAt = row.escalatedAt, let ago = RelativeTime.ago(escalatedAt, now: now) {
+        if row.assignee == .owner, let escalatedAt = row.escalatedAt,
+           let ago = RelativeTime.ago(escalatedAt, now: now) {
             return "escalated \(ago)"
         }
         return "waiting \(waited)"
     }
 
-    /// The presses a row may lead with, in the web's words. The write actions (Retry, Cancel task,
-    /// Ask the coordinator again) live on the item's card in the coordinator conversation.
+    /// The presses a row may lead with, in the web's words. The write actions (Retry, Cancel task)
+    /// live on the item's card in the coordinator conversation.
     public static func actionLabel(_ action: ProjectOpenItemAction) -> String? {
         switch action {
         case .review: return "Review"

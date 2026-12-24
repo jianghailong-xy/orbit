@@ -96,8 +96,7 @@ function headline(card: Delivery): string | null {
   }
   if (card.kind === 'DELIVERY_REVIEW') {
     return 'A finished delivery whose landing the coordinator decides — accept it as delivered, '
-      + 'send it back, replace it or run its landing again. The account owner is asked only if '
-      + 'nobody decides it in time.';
+      + 'send it back, replace it or run its landing again.';
   }
   return null;
 }

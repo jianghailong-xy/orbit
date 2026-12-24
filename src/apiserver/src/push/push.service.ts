@@ -28,13 +28,10 @@ import { readOwnerItemSessionIds, readOwnerRequestSessionIds } from '../projects
 import {
   SESSION_ENDING_SELECT,
   conversationIsOver,
-  coordinatorUnreachable,
   openItemsBeingRedone,
   openItemsNoLongerOwed,
-  readCoordinatorReach,
   type SessionEnding,
 } from '../projects/project-open-item';
-import { deadMansSwitchOf } from '../projects/coordinator-health';
 import { agentAlert } from './agent-alert';
 import { badgeDiff, BadgeState } from './badge-diff';
 import { ownerItemAlert } from './owner-item-alert';
@@ -1049,24 +1046,6 @@ export class PushService {
   }
 
   /**
-   * Whether the owner item's project has no coordinator to turn to as the push is sent — the same
-   * reading the project page draws the card from (`readCoordinatorReach`), so the banner and the
-   * card it opens name the same cause. Without the sessions service (a test module that never
-   * wired one) it answers false, and the banner says what it always said.
-   */
-  private async coordinatorUnreachableFor(
-    ownerId: string,
-    project: { coordinatorSessionId: string | null; coordinatorSession: SessionEnding | null } | null,
-  ): Promise<boolean> {
-    if (!project) return false;
-    if (!this.moduleRef) return false;
-    // Loaded where it is used, as the run-notify turn above does: the sessions module imports this one.
-    const { SessionsService } = await import('../sessions/sessions.service.js');
-    const sessions = this.moduleRef.get(SessionsService, { strict: false });
-    return coordinatorUnreachable(await readCoordinatorReach(sessions, ownerId, project));
-  }
-
-  /**
    * Tell the account owner that one of the four things only they can answer is waiting
    * (`docs/project-integration-line-contract.md` §7.6 V12).
    *
@@ -1109,7 +1088,6 @@ export class PushService {
             select: {
               title: true,
               coordinatorSessionId: true,
-              coordinatorSession: { select: { ...SESSION_ENDING_SELECT, retryAt: true } },
             },
           },
         },
@@ -1124,7 +1102,6 @@ export class PushService {
         ...item,
         projectTitle: item.project?.title ?? null,
         promotion: await this.promotionFor(item.promotionId),
-        coordinatorUnreachable: await this.coordinatorUnreachableFor(item.ownerId, item.project),
       };
       let alert = ownerItemAlert(input);
       if (!alert) return;
@@ -1141,7 +1118,6 @@ export class PushService {
         }
       }
 
-      const dms = deadMansSwitchOf(item.payload);
       const body = JSON.stringify({
         aps: {
           alert: { title: alert.title, body: alert.body },
@@ -1165,15 +1141,11 @@ export class PushService {
         ...(item.project?.coordinatorSessionId ? { sessionID: item.project.coordinatorSessionId } : {}),
         projectID: item.projectId,
         openItemID: itemId,
-        ...(dms ? {
-          coordinatorHealthReason: dms.reason,
-          coordinatorHealthDetail: dms.detail,
-        } : {}),
       });
 
-      // Collapse on the item: an item can be pushed twice — handed to the owner and then escalated
-      // again, or re-announced by a replica that raced — and APNs replaces the delivered banner
-      // instead of stacking a second one about the same waiting thing.
+      // Collapse on the item: an item can be pushed twice, re-announced by a replica that raced, and
+      // APNs replaces the delivered banner instead of stacking a second one about the same waiting
+      // thing.
       this.background(feishu && this.feishu
           ? this.feishu.post(feishu, {
             // The same grain as the banner: an item announced again updates its card (§6.2).

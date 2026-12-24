@@ -2401,7 +2401,7 @@ struct TranscriptView: View {
     }
 
     #if os(iOS)
-    /// "✓ 2 sent back to the coordinator · Show": the settled exception cards above an open one, in
+    /// "✓ 2 marked as handled · Show": the settled exception cards above an open one, in
     /// one row that opens in place (board owner-card-ios-text, D1 = A). Opened, the first card is
     /// drawn under it here and the others in their own rows.
     @ViewBuilder private func settledFoldRow(_ run: SettledExceptionFold.Run,
