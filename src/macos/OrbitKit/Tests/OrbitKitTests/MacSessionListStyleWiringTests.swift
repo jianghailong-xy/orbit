@@ -171,7 +171,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(header.contains(".foregroundStyle(OrbitTokens.Palette.text4)"), "header subtitle uses --text-4")
         XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"), "header aligns to 12pt session column gutter")
         XCTAssertTrue(header.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
-                      "header sits on the unified 44pt horizon (center_y = 30pt) level with list and conversation headers")
+                      "header is the 44pt band level with list and conversation headers")
         XCTAssertFalse(header.contains("OrbitTokens.Palette.borderSubtle"), "header has no bottom divider line, matching web")
 
         let progress = try slice(page, from: "private var progressCard: some View {", to: "private var startLine:")

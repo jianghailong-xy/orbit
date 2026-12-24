@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -86,9 +84,9 @@ func TestAcceptanceTimeoutDeclaredBudgetOutlivesTheDefault(t *testing.T) {
 	if budget != 5*time.Second {
 		t.Fatalf("declared budget = %s, want 5s", budget)
 	}
-	output, exitCode := runShellTurn(
+	output, exitCode, _ := runShellTurn(
 		context.Background(), t.TempDir(), resp.Content,
-		func(string, map[string]interface{}) {}, resp.TurnID, nil, budget, "",
+		func(string, map[string]interface{}) {}, resp.TurnID, nil, budget, "", true,
 	)
 	// The command outlives the default and fits the declaration, which under the old single
 	// hard-coded ceiling was not a state a command could be in.
@@ -170,66 +168,8 @@ func TestAcceptanceTimeoutLeavesTheInteractiveShellBudgetAlone(t *testing.T) {
 	}
 }
 
-// Negative control. Making the budget configurable changed how long a command may run and nothing
-// about what its outcome means. The owner's 0230 decision stands: a killed command reports -1, -1
-// is compared literally against the declared expectation, and every non-matching code derives
-// FAILED. Nothing typed the termination and nothing recorded why.
-func TestAcceptanceTimeoutStillReportsMinusOneAndDerivesFailed(t *testing.T) {
-	req := runAcceptanceShellTurn(t, decodeInboxTurn(t, `{
-		"turnId": "acceptance-over-budget",
-		"kind": "shell",
-		"content": "sleep 3",
-		"taskAcceptance": true,
-		"acceptanceTimeoutSeconds": 1
-	}`))
-	if req.ShellExitCode == nil || *req.ShellExitCode != -1 {
-		t.Fatalf("over-budget acceptance exit = %v, want -1", req.ShellExitCode)
-	}
-	// stSucceeded is what makes the control plane COMPARE the code. Reporting the turn as failed
-	// would make it uncomparable and leave the task pending instead of deriving FAILED.
-	if req.Status != stSucceeded || req.Subtype != "shell" {
-		t.Fatalf("over-budget acceptance turn = (%q, %q), want a succeeded shell turn",
-			req.Status, req.Subtype)
-	}
-	const declaredExpectation = 0
-	if *req.ShellExitCode == declaredExpectation {
-		t.Fatal("a killed command must not compare equal to the declared expectation")
-	}
-
-	// No typed termination came back with it: the wire still carries an exit code and output and
-	// nothing that says which KIND of ending this was.
-	encoded, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, forbidden := range []string{
-		"termination", "Termination", "timedOut", "TIMED_OUT", "CANCELLED", "SIGNALED",
-		"START_FAILED", "INFRASTRUCTURE_LOST", "admission", "attempt",
-	} {
-		if strings.Contains(string(encoded), forbidden) {
-			t.Fatalf("turn completion reintroduces typed termination (%q): %s", forbidden, encoded)
-		}
-	}
-
-	// And the documented consequence the account owner accepted is still the documented one.
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "task-completion-criteria.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, contract := range []string{
-		"Two consequences follow and are accepted",
-		"not distinguishable",
-		"The runner reports `-1` for all of them",
-	} {
-		if !strings.Contains(string(doc), contract) {
-			t.Errorf("the accepted EXECUTABLE consequences no longer say %q", contract)
-		}
-	}
-}
-
 // The budget is now the difference between a suite that fits and one that does not, so a reader
 // of the transcript has to be able to tell "killed at the ceiling" from "the tests went red".
-// Text only: same exit code, same protocol, nothing stored.
 func TestAcceptanceTimeoutIsNamedInTheTranscriptWhenItFires(t *testing.T) {
 	killed := runAcceptanceShellTurn(t, decodeInboxTurn(t, `{
 		"turnId": "acceptance-diagnostic",

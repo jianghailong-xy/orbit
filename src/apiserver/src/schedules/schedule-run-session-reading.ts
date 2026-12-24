@@ -26,7 +26,7 @@ export function releasedByFailure(fields: SessionPhaseFields): boolean {
   return fields.released && fields.lastTurnOutcome === 'FAILED' && fields.endReason === null;
 }
 
-export function runSessionReading({ fields, wakes }: SessionPhaseReading): RunSessionReading {
+export function runSessionReading({ fields, wakes }: { fields: SessionPhaseFields; wakes: boolean }): RunSessionReading {
   if (fields.released) {
     if (wakes) return 'WILL_WAKE';
     return releasedByFailure(fields) ? 'FAILED' : 'ENDED';

@@ -803,6 +803,12 @@ final class AppModel {
     func installSandboxesForTests(_ store: SandboxesModel) {
         sandboxes = store
     }
+    /// The account's own Feishu or Lark app: Settings → Feishu on the Mac.
+    private(set) var feishu: FeishuModel?
+
+    func installFeishuForTests(_ store: FeishuModel) {
+        feishu = store
+    }
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
     private(set) var sharedPools: SharedPoolsModel?
     /// The account's watches: Following, the console's Watching card, and every session's row and header.
@@ -923,6 +929,7 @@ final class AppModel {
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
+        feishu = FeishuModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
         // A managed runner set up from Machines & models brings its runner and default workspace with it.
@@ -2769,6 +2776,10 @@ final class AppModel {
         registerCreatedAgentSession(session)
         if composingAgentSession {
             nav.replaceTop(with: .console(sessionID: session.id, origin: .list))
+            #if os(macOS)
+            // The draft may have been opened over a project's column: a session outside it closes it.
+            syncProjectColumn(for: session.id)
+            #endif
         } else {
             // The draft an iPad draws at its pane's root has no frame to replace
             // (`AgentConsoleDetail.showsDraft`): its session is selected as a row's is — over a
@@ -5724,13 +5735,41 @@ final class AppModel {
     /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
     /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
     func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
-        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
-        if overConsole { return push(node) }
+        if entry.isFolder { return openDriveFolder(entry.id, name: entry.name, overConsole: overConsole) }
+        if overConsole { return push(.driveFile(entryID: entry.id)) }
         selectedSection = .drive
         #if os(macOS)
-        if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
+        drive?.reveal(entry)
         #else
-        nav.path = [node]
+        nav.path = [.driveFile(entryID: entry.id)]
+        #endif
+    }
+
+    /// A drive link inside prose, a list or a table, where it is not drawn as a card (`DriveLinkCard`), and whether
+    /// `url` was one. The link does not say whether it names a file or a folder, so the entry is read first; a phone
+    /// whose reader has moved on by the time it answers is left where it is.
+    func openDriveLink(_ url: URL, overConsole: Bool = false) -> Bool {
+        guard let id = DriveLogic.linkedEntryID(url.absoluteString), let drive else { return false }
+        let from = nav
+        Task {
+            let entry = await drive.entry(id)
+            guard nav == from else { return }
+            guard let entry else { return showToast("Couldn't open that in Drive", tone: .error) }
+            guard entry.trashedAt == nil else { return showToast(DriveLogic.cardGone(trashed: true), tone: .error) }
+            openDriveEntry(entry, overConsole: overConsole)
+        }
+        return true
+    }
+
+    /// A drive folder a conversation names — a reply's link, a sync card's Open folder — by the rule above. The phone
+    /// and the iPad show the folder on the stack; `DriveModel.open(folder:)` moves only the Mac's list.
+    func openDriveFolder(_ id: String, name: String, overConsole: Bool = false) {
+        if overConsole { return push(.driveFolder(entryID: id, name: name)) }
+        selectedSection = .drive
+        #if os(macOS)
+        drive?.open(folder: id)
+        #else
+        nav.path = [.driveFolder(entryID: id, name: name)]
         #endif
     }
 
@@ -5774,6 +5813,9 @@ final class AppModel {
         } else {
             nav.replaceTop(with: node)
         }
+        #if os(macOS)
+        if case .console(let id, _) = node { syncProjectColumn(for: id) }
+        #endif
     }
 
     /// The app's only door for navigation that arrives from *outside* it: an `orbit://` URL, a
@@ -6078,6 +6120,10 @@ final class AppModel {
                 if let folder = self.folderForOpening(resolved) {
                     self.nav.path = [.folder(folder)] + openingPath.suffix(1)
                 }
+                #if os(macOS)
+                // Opened before its record was known, which left the project's column as it was.
+                self.syncProjectColumn(for: id)
+                #endif
             } catch APIError.http(let status, _) where status == 404 {
                 guard self.apiGeneration == generation, self.api === api else { return }
                 // No session of yours: it may be one somebody shared with you. The web asks the guest

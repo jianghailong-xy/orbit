@@ -192,10 +192,6 @@ export interface StartSettingsDraft {
 /** The most tasks a project may run at once, as the door bounds it (`MAX_PROJECT_CONCURRENT_TASKS`). */
 export const START_MAX_CONCURRENT_TASKS = 100;
 
-/** The escalation window a project has when the read does not say (`project.exception_escalation_seconds`'s
- *  default). */
-const DEFAULT_ESCALATION_SECONDS = 7_200;
-
 /** The card's draft of what a suggestion says. Every project is Automatic, so a suggestion's
  *  `automatic`, from a coordinator that still sends one, is not read. */
 export function startDraftOf(
@@ -304,11 +300,9 @@ export interface StartPlanView {
   startsNow: string[];
 }
 
-/** What the project read says about who runs it: whether it has a coordinator, and how long a
- *  problem waits on one before it reaches the owner. */
+/** What the project read says about who runs it: whether it has a coordinator. */
 export interface StartProjectFacts {
   hasCoordinator: boolean;
-  escalationSeconds: number;
 }
 
 // The project page's task graph, behind the same kind of boundary the project page draws it
@@ -424,7 +418,6 @@ export function StartProjectCard({
   const comesToYou = startComesToYou({
     line: draft.line,
     ownerConfirmed: plan.ownerConfirmed,
-    escalationSeconds: facts.escalationSeconds,
     main,
     deliveryMode: agentPushes ? 'AGENT_PUSH' : 'PLATFORM',
   });
@@ -991,13 +984,12 @@ export function startPlanView(
 
 /** What the project read says about who runs it, as the card reads it. */
 export function startProjectFacts(
-  document: { coordinatorSessionId?: string | null; exceptionEscalationSeconds?: number } | null,
+  document: { coordinatorSessionId?: string | null } | null,
   asked: boolean,
 ): StartProjectFacts {
   return {
     // A coordinator asked, so there is one; otherwise the project read says.
     hasCoordinator: asked || Boolean(document?.coordinatorSessionId),
-    escalationSeconds: document?.exceptionEscalationSeconds ?? DEFAULT_ESCALATION_SECONDS,
   };
 }
 
@@ -1266,11 +1258,10 @@ function planHasDependencies(graph: Pick<ProjectDependencyGraphResponse, 'marks'
 }
 
 /** The project document, as the start card reads it: the confirmation card's, plus who runs the
- *  project and how long a problem waits on its coordinator. */
+ *  project. */
 interface StartProjectDocument extends ConfirmationProjectDocument {
   maxConcurrentTasks?: number;
   coordinatorSessionId?: string | null;
-  exceptionEscalationSeconds?: number;
 }
 
 /**

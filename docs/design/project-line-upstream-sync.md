@@ -232,13 +232,12 @@ If <upstream> is about to change these files itself, you can close this item ins
 reason). The next waiting landing then tries the sync again, and if it still conflicts, this item comes back.
 ```
 
-Doors (`open-item-doors.ts`): a new source job, `LINE_SYNC`, with two cells.
+Doors (`open-item-doors.ts`): a new source job, `LINE_SYNC`, with one cell.
 
 - CONFLICT × COORDINATOR: open the coordinator conversation, `ask_owner`, `task_create` (non-resolving: the landing
-  resolves the item), `open_item_resolve`, `open_item_hand_over`, open the landing.
-- CONFLICT × OWNER: ask the coordinator again, `task_create`, `open_item_resolve`, open the landing.
+  resolves the item), `open_item_resolve`, open the landing. The item is never the owner's, so there is no OWNER cell.
 
-The cells hold no `task_reopen`, `task_comment`, task cancel or `integration_retry`: there is no task to act on.
+The cell holds no `task_reopen`, `task_comment`, task cancel or `integration_retry`: there is no task to act on.
 `sourceJobForOpenItem` maps a task-less `INTEGRATION_CONFLICT` whose phase is `MAIN_SYNC` to `LINE_SYNC`.
 
 ### 4.2 The conflicted landing is held, not failed

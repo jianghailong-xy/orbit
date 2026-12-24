@@ -143,7 +143,7 @@ test('routeTaskRun: an Antigravity model agy rejects at startup is replaced off 
   assert.deepEqual([route().provider, route().model, route().level], ['antigravity', neon, 'L'], 'the stale catalog first picks Neon');
 
   assert.equal(replacementOf({
-    status: 'FAILED', taskId: 't1', startsTaskWork: true, runSource: 'MANUAL', failureKind: 'CAPACITY', error,
+    status: 'FAILED', taskId: 't1', startsTaskWork: true, runSource: 'MANUAL', failureKind: 'CAPACITY', failureCode: null, error,
     accountHealthEffect: 'COOLDOWN', admissionFailure: true, retryAt: null,
   }), 'REPLACE');
   const unavailable = entry({

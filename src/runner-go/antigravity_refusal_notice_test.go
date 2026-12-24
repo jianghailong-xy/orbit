@@ -201,8 +201,8 @@ func TestAntigravityACPMarksTheGuardsRefusal(t *testing.T) {
 		h.start(h.job("s-declined", "auto", ""))
 		h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t1", Content: "hi"}
 		h.answerTrust(h.nextCard(t).id, ApprovalDecisionResponse{Status: "DENIED"})
-		if c := h.nextCompletion(10 * time.Second); c.Status != stFailed {
-			t.Fatalf("turn = %+v, want it failed", c)
+		if c := h.nextCompletion(10 * time.Second); c.Status != stFailed || c.FailureCode != failureCodeWorkDirUnusable {
+			t.Fatalf("turn = %+v, want it failed with the refusal's code", c)
 		}
 		if got := marked(h); len(got) != 1 || got[0] != "" {
 			t.Fatalf("marked errors = %q, want one unmarked", got)

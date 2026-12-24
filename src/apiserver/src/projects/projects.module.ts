@@ -37,8 +37,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
   imports: [
     SessionsModule,
     ManagedRunnerBrowserModule,
-    // For the escalation clock below: an item it hands to the owner is one of the four their phone
-    // is told about (§7.6 V12).
+    // For the open items that are the owner's from birth: their phone is told about them (§7.6 V12).
     PushModule,
     // An abandoned landing's owner token is retired by the one instance that handed it out.
     PushAsMeModule,
