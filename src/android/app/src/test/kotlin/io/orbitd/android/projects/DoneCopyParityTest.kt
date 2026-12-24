@@ -41,6 +41,7 @@ class DoneCopyParityTest {
         assertEquals(DoneCopy.LANDING_RAN_WITHOUT_BRANCH, ProjectDone.landingReasonLabel("NO_BRANCH"))
         assertEquals(DoneCopy.LANDING_NO_CODE_TO_LAND, ProjectDone.landingReasonLabel("CODELESS"))
         assertTrue(web.contains("export const DONE_CHECK_UNLANDED = '${ProjectDone.checkUnlanded}';"))
+        assertTrue(web.contains("export const DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE = '${ProjectDone.checkOnProjectBranchNoMerge}';"))
         assertTrue(web.contains("export const DONE_CARD_FINDINGS_HEADING = '${ProjectDone.findingsHeading}';"))
     }
 }

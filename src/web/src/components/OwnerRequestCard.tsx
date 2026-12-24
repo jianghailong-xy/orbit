@@ -17,7 +17,7 @@ import { answerRefusedUntranslated } from '../lib/translation';
 import { copyText } from '../lib/clipboard';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { rehypeReferenceGaps } from '../lib/markdownLinks';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
+import { placeTimelineMarker, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import {
   BROWSER_SIGN_IN_COPY,
   CHANGE_COPY,
@@ -1160,7 +1160,7 @@ function ConversationRequest({ request, onChat }: { request: OwnerRequest; onCha
  */
 export function useSessionOwnerRequestInserts(
   sessionId: string | null | undefined,
-  events: ReadonlyArray<{ seq: number; ts?: string }>,
+  placement: TimelinePlacementInput,
   onChat?: ChatAbout,
 ): TranscriptInsert[] {
   const open = useQuery({ ...ownerRequestsQuery('open'), enabled: Boolean(sessionId) });
@@ -1174,17 +1174,25 @@ export function useSessionOwnerRequestInserts(
     // Oldest first — the read is newest first — so two filed between the same two events read in the order they were asked.
     const asked = [...byId.values()].sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
     return asked.flatMap((request) => {
-      const anchor = decisionReceiptAnchor(events, request.createdAt);
+      const live = request.state === 'PENDING';
+      const anchor = placeTimelineMarker(
+        placement,
+        'owner_request',
+        request.id,
+        { at: request.createdAt, historical: false, live },
+      );
       return anchor === null
         ? []
         : [{
             anchor,
             moment: request.createdAt,
+            live,
             key: `owner-request:${request.id}`,
+            needsReader: live,
             element: <ConversationRequest request={request} onChat={onChat} />,
           }];
     });
-  }, [sessionId, events, open.data, all.data, onChat]);
+  }, [sessionId, placement, open.data, all.data, onChat]);
 }
 
 /** One of this session's requests still waiting on its card, for the pinned strip to point at. */
@@ -1193,6 +1201,7 @@ export interface OwnerRequestPointer {
   /** The card's own title. */
   title: string;
   ageSeconds: number | null;
+  createdAt?: string;
 }
 
 /**
@@ -1216,6 +1225,7 @@ export function useSessionOwnerRequestPointers(sessionId: string | null | undefi
         id: request.id,
         title: request.title,
         ageSeconds: Math.max(0, Math.floor((now - Date.parse(request.createdAt)) / 1000)),
+        createdAt: request.createdAt,
       }));
   }, [sessionId, open.data, snoozes]);
 }

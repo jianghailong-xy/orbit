@@ -29,7 +29,7 @@ import { RefusedAnswerFoot, useOwnerCardTranslation } from './TranslationParts';
 import { api } from '../api';
 import { AttachmentResolverContext } from '../lib/attachmentResolver';
 import { answerRefusedUntranslated } from '../lib/translation';
-import { decisionReceiptAnchor, type ReceiptPlacement } from '../lib/decisionReceipt';
+import { placeTimelineMarker, type ReceiptPlacement, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { markdownToPlainText } from '../lib/markdownText';
@@ -713,13 +713,18 @@ export interface ClosedQuestionRow {
  *  the same row, in this order, and read top-down in the order they happened. */
 export function closedQuestionRows(
   items: ProjectOpenItemsView | null | undefined,
-  events: ReadonlyArray<{ seq: number; ts?: string }>,
+  placementInput: TimelinePlacementInput,
   createdAt?: string | null,
 ): ClosedQuestionRow[] {
   return [...(items?.closedQuestions ?? [])]
     .sort((a, b) => Date.parse(a.resolvedAt) - Date.parse(b.resolvedAt))
     .flatMap((record) => {
-      const placement = decisionReceiptAnchor(events, record.resolvedAt, createdAt);
+      const placement = placeTimelineMarker(
+        placementInput,
+        'closed_question',
+        record.itemId,
+        { at: record.resolvedAt, historical: true, createdAt },
+      );
       return placement === null ? [] : [{ record, placement }];
     });
 }

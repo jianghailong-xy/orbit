@@ -137,6 +137,7 @@ import {
   deriveBackgroundShells,
   deriveSessionFilingState,
   deriveSessionLifecycleState,
+  type EventSearchHit,
   type EventSearchResponse,
   fastModeAvailable,
   type RunnerModelCatalog,
@@ -365,7 +366,11 @@ import {
   type NormalizedSearchQuery,
   stripEmphasis,
 } from './search-query';
-import { replayableEventSql } from '../common/system-noise';
+import {
+  isNoiseSystemEvent,
+  NON_REPLAYABLE_EVENT_TYPES,
+  replayableEventSql,
+} from '../common/system-noise';
 import {
   SERVICE_TOKEN_CONCURRENCY,
   SPAWN_TREE_OUTSTANDING,
@@ -428,13 +433,23 @@ import {
 import {
   pageAround,
   type PageRow,
+  parseAroundTarget,
   toPageEvent,
   type TranscriptAnchor,
   transcriptAnchorSql,
-  transcriptRecordOf,
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
+import {
+  collectSearchableTimelineMarkers,
+  matchTimelineMarkers,
+  placeMarkerInWindow,
+  projectSessionTimelineMarkers,
+  projectViewerTimelineMarkers,
+  resolveTimelineMarkerTarget,
+  TIMELINE_SESSION_SELECT,
+  toTimelineSessionContext,
+} from './timeline-markers';
 import { readSessionTurns } from './session-turns';
 import { ownerSentColumns } from './session-owner-last-sent';
 import {
@@ -6700,20 +6715,28 @@ export class SessionsService {
    * ones over getSharedEventsAfter.
    */
   async getSharedTranscript(sessionId: string, opts: { limit?: number; maxPayload?: number } = {}) {
-    const head = await this.sharedHead(sessionId);
+    const { head, context } = await this.sharedHeadWithContext(sessionId);
     // A share is another historical transcript reader, so it observes the same replay contract as
     // the authenticated page/SSE paths. In particular, do not expose live-only rows accidentally
     // persisted by an older API during a rolling deployment (or spend a public response on their
     // repeated foreground-shell snapshots). The page query is the owner's own (eventPage).
     const { events, hasMore } = await this.eventPage(sessionId, opts);
-    return { ...head, events, hasMore };
+    const before = hasMore && events.length > 0 ? events[0]!.seq : null;
+    const markers = await projectViewerTimelineMarkers(this.prisma, context, {
+      events,
+      before,
+      after: null,
+      nextEventTs: null,
+    });
+    return { ...head, events, markers, hasMore };
   }
 
   /**
    * What a shared session has added since `after`, a seq its public page already holds, and how it
    * stands now: the root's header fields with the events just newer than that seq, oldest first,
-   * and `after` the cursor to the rest, null once they reach the newest. A page following a live
-   * session asks this every few seconds, so one read both grows its tail and redraws its state.
+   * sanitized timeline markers for the window, and `after` the cursor to the rest, null once they
+   * reach the newest. A page following a live session asks this every few seconds, so one read
+   * both grows its tail and redraws its state.
    *
    * The header is read first. A run that ends between the two reads is then still running in this
    * answer, and the page asks once more; read the other way round, the answer could say the run is
@@ -6723,8 +6746,46 @@ export class SessionsService {
     sessionId: string,
     opts: { after: number; limit?: number; maxPayload?: number },
   ) {
-    const head = await this.sharedHead(sessionId);
-    return { ...head, ...(await this.eventPageAfter(sessionId, opts)) };
+    const { head, context } = await this.sharedHeadWithContext(sessionId);
+    const newer = await this.eventPageAfterWithNext(sessionId, opts);
+    let markers: Awaited<ReturnType<typeof projectViewerTimelineMarkers>> = [];
+    if (this.prisma.runEvent?.findMany) {
+      const priorRows = await this.prisma.runEvent.findMany({
+        where: {
+          sessionId,
+          seq: { lte: Math.trunc(opts.after) },
+          type: { notIn: [...NON_REPLAYABLE_EVENT_TYPES] },
+        },
+        orderBy: { seq: 'desc' },
+        take: 20,
+        select: { seq: true, type: true, payload: true, createdAt: true },
+      });
+      const priorRow = priorRows.find((row) => !isNoiseSystemEvent(row)) ?? null;
+      if (newer.events.length > 0) {
+        const before = priorRow ? newer.events[0]!.seq : null;
+        markers = await projectViewerTimelineMarkers(this.prisma, context, {
+          events: newer.events,
+          before,
+          after: newer.after,
+          nextEventTs: newer.nextEventTs,
+        });
+      } else if (priorRow && newer.after === null) {
+        markers = await projectViewerTimelineMarkers(this.prisma, context, {
+          events: [{ seq: priorRow.seq, type: priorRow.type, payload: priorRow.payload, ts: priorRow.createdAt }],
+          before: priorRow.seq,
+          after: null,
+          nextEventTs: null,
+        });
+      } else if (!priorRow) {
+        markers = await projectViewerTimelineMarkers(this.prisma, context, {
+          events: [],
+          before: null,
+          after: newer.after,
+          nextEventTs: newer.nextEventTs,
+        });
+      }
+    }
+    return { ...head, events: newer.events, markers, after: newer.after };
   }
 
   /**
@@ -6748,16 +6809,19 @@ export class SessionsService {
   /** A shared session's header — what its public page says of it above the transcript — and nothing
    *  else about it (see getSharedTranscript). A trashed session is the link's 404. */
   async sharedHead(sessionId: string) {
+    return (await this.sharedHeadWithContext(sessionId)).head;
+  }
+
+  private async sharedHeadWithContext(sessionId: string) {
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, deletedAt: null },
       select: {
         ...LEGACY_STATUS_SELECT,
-        id: true,
+        ...TIMELINE_SESSION_SELECT,
         title: true,
         completedAt: true,
         archivedAt: true,
         deletedAt: true,
-        createdAt: true,
         workspace: { select: { name: true } },
       },
     });
@@ -6776,21 +6840,24 @@ export class SessionsService {
     const background = await readOneSessionBackgroundFields(this.prisma, session.id);
     const phase = await readOneSessionPhaseFields(this.prisma, session.id);
     return {
-      waitingOnOwner,
-      title: session.title,
-      workspaceName: session.workspace?.name ?? null,
-      status: stateful.status,
-      activity: background?.activity ?? null,
-      runningBgCount: background?.runningBgCount ?? 0,
-      runStatus: stateful.runStatus,
-      sessionState: stateful.sessionState,
-      runState: stateful.runState,
-      lifecycleState: stateful.lifecycleState,
-      filingState: stateful.filingState,
-      ...phase,
-      // The class and code only: the provider's own words can name the owner's account, as the error can.
-      ...(phase?.failureReason ? { failureReason: { ...phase.failureReason, said: null } } : {}),
-      createdAt: session.createdAt,
+      head: {
+        waitingOnOwner,
+        title: session.title,
+        workspaceName: session.workspace?.name ?? null,
+        status: stateful.status,
+        activity: background?.activity ?? null,
+        runningBgCount: background?.runningBgCount ?? 0,
+        runStatus: stateful.runStatus,
+        sessionState: stateful.sessionState,
+        runState: stateful.runState,
+        lifecycleState: stateful.lifecycleState,
+        filingState: stateful.filingState,
+        ...phase,
+        // The class and code only: the provider's own words can name the owner's account, as the error can.
+        ...(phase?.failureReason ? { failureReason: { ...phase.failureReason, said: null } } : {}),
+        createdAt: session.createdAt,
+      },
+      context: toTimelineSessionContext(session.ownerId ?? '', session),
     };
   }
 
@@ -6842,13 +6909,43 @@ export class SessionsService {
   }
 
   /** getEventPage for a share link's session: an older page of the shared transcript
-   *  (`before`/`limit`), or its tail when `before` is absent. Same query, cap and truncation as the
-   *  owner's page. */
+   *  (`before`/`limit`), or its tail when `before` is absent, with sanitized viewer timeline
+   *  markers for the page's time slice. Same query, cap and truncation as the owner's page. */
   async getSharedEventPage(
     sessionId: string,
     opts: { before?: number; limit?: number; maxPayload?: number },
   ) {
-    return this.eventPage(sessionId, opts);
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, deletedAt: null },
+      select: TIMELINE_SESSION_SELECT,
+    });
+    if (!session) throw linkNotFound();
+    const { events, hasMore } = await this.eventPage(sessionId, opts);
+    const before = hasMore && events.length > 0 ? events[0]!.seq : null;
+    let nextEventTs: Date | null = null;
+    let after: number | null = null;
+    if (typeof opts.before === 'number' && Number.isFinite(opts.before)) {
+      const boundSeq = events.length > 0 ? events[events.length - 1]!.seq : Math.trunc(opts.before) - 1;
+      const [nextRow] = await this.prisma.$queryRaw<{ seq: number; createdAt: Date }[]>`
+        SELECT seq, created_at AS "createdAt"
+        FROM run_event
+        WHERE session_id = ${sessionId}::uuid
+          AND seq > ${boundSeq}
+          AND ${replayableEventSql}
+        ORDER BY seq ASC
+        LIMIT 1
+      `;
+      if (nextRow) {
+        nextEventTs = nextRow.createdAt;
+        after = events.length > 0 ? events[events.length - 1]!.seq : null;
+      }
+    }
+    const markers = await projectViewerTimelineMarkers(
+      this.prisma,
+      toTimelineSessionContext(session.ownerId ?? '', session),
+      { events, before, after, nextEventTs },
+    );
+    return { events, markers, hasMore };
   }
 
   /**
@@ -6905,23 +7002,44 @@ export class SessionsService {
     userId: string,
     id: string,
     opts: { tail?: number; before?: number; limit?: number; maxPayload?: number },
-  ): Promise<{
-    events: {
-      seq: number;
-      type: string;
-      payload: unknown;
-      turnId: string | null;
-      ts: Date;
-      truncated?: true;
-    }[];
-    hasMore: boolean;
-  }> {
+  ): Promise<TranscriptPage> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
-      select: { id: true },
+      select: TIMELINE_SESSION_SELECT,
     });
     if (!session) throw new NotFoundException('session not found');
-    return this.eventPage(id, opts);
+    const { events, hasMore } = await this.eventPage(id, opts);
+    const before = hasMore && events.length > 0 ? events[0]!.seq : null;
+    let nextEventTs: Date | null = null;
+    let after: number | null = null;
+    if (typeof opts.before === 'number' && Number.isFinite(opts.before)) {
+      const boundSeq = events.length > 0 ? events[events.length - 1]!.seq : Math.trunc(opts.before) - 1;
+      const [nextRow] = await this.prisma.$queryRaw<{ seq: number; createdAt: Date }[]>`
+        SELECT seq, created_at AS "createdAt"
+        FROM run_event
+        WHERE session_id = ${id}::uuid
+          AND seq > ${boundSeq}
+          AND ${replayableEventSql}
+        ORDER BY seq ASC
+        LIMIT 1
+      `;
+      if (nextRow) {
+        nextEventTs = nextRow.createdAt;
+        after = events.length > 0 ? events[events.length - 1]!.seq : null;
+      }
+    }
+    const markers = await projectSessionTimelineMarkers(
+      this.prisma,
+      toTimelineSessionContext(userId, session),
+      { events, before, after, nextEventTs },
+    );
+    return {
+      events,
+      markers,
+      hasMore,
+      before,
+      after,
+    };
   }
 
   /** getEventPage's query, for a session the caller has already resolved — by owner there, by
@@ -6969,32 +7087,130 @@ export class SessionsService {
   }
 
   /**
-   * The page of a session's transcript around ONE record — a conversation turn, a run event or a
-   * tool call — for a link that names it (a wiki footnote's location link; see transcript-around.ts).
-   * `limit` events centred on the record, the anchor saying which seq it sits at, and a cursor each
-   * way: `before` for the ordinary `before=` read, `after` for the `after=` read below — so a client
-   * shows the record at once and pages out from it until it meets the tail it streams live.
+   * The page of a session's transcript around ONE target — a conversation turn, a run event, a
+   * tool call, a server-projected timeline marker (`<kind>:<refId>`), or an ISO 8601 timestamp.
+   * `limit` events centred on the target, the anchor saying where it resolved to, server-projected
+   * `markers` for the page's time slice, and a cursor each way: `before` and `after`.
    *
-   * Everything that is not the caller's record in the caller's session is the same 404: another
-   * owner's session, a record of another session (and so of another owner), a record the transcript
-   * shows nothing of. The answer cannot tell anybody whether somebody else's record exists.
+   * Everything that is not the caller's record/marker in the caller's session is the same 404:
+   * another owner's session, a record or marker of another session (and so of another owner), a
+   * record the transcript shows nothing of, or a pre-handoff historical marker.
    */
   async getEventPageAround(
     userId: string,
     id: string,
     opts: { around: string; limit?: number; maxPayload?: number },
   ): Promise<TranscriptPage & { anchor: TranscriptAnchor }> {
-    const record = transcriptRecordOf(opts.around);
+    const target = parseAroundTarget(opts.around);
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
-      select: { id: true },
+      select: TIMELINE_SESSION_SELECT,
     });
     if (!session) throw new NotFoundException('session not found');
+    const context = toTimelineSessionContext(userId, session);
+    const take = Math.min(Math.max(Math.trunc(opts.limit ?? 200), 1), 500);
+
+    if (target.kind === 'marker' || target.kind === 'timestamp') {
+      let targetTs: Date;
+      let exactSeq: number | undefined;
+      let resolvedMarkerId: string | null = null;
+      if (target.kind === 'marker') {
+        const marker = await resolveTimelineMarkerTarget(this.prisma, context, target.markerId);
+        if (!marker) throw new NotFoundException('marker not found in this session');
+        targetTs = marker.at;
+        exactSeq = marker.exactSeq;
+        resolvedMarkerId = marker.id;
+      } else {
+        targetTs = target.at;
+      }
+
+      const anchorSeq = exactSeq ?? (await this.prisma.$queryRaw<{ seq: number }[]>`
+        SELECT seq
+        FROM run_event
+        WHERE session_id = ${id}::uuid
+          AND created_at <= (${targetTs}::timestamptz AT TIME ZONE 'UTC')
+          AND ${replayableEventSql}
+        ORDER BY seq DESC
+        LIMIT 1
+      `)[0]?.seq ?? null;
+
+      let events: ReturnType<typeof toPageEvent>[];
+      let before: number | null;
+      let after: number | null;
+      let nextEventTs: Date | null;
+
+      if (anchorSeq !== null) {
+        const [older, newer] = await Promise.all([
+          this.prisma.$queryRaw<PageRow[]>`
+            SELECT seq, type, payload, turn_id AS "turnId", created_at AS "createdAt"
+            FROM run_event
+            WHERE session_id = ${id}::uuid
+              AND seq < ${anchorSeq}
+              AND ${replayableEventSql}
+            ORDER BY seq DESC
+            LIMIT ${take + 1}
+          `,
+          this.prisma.$queryRaw<PageRow[]>`
+            SELECT seq, type, payload, turn_id AS "turnId", created_at AS "createdAt"
+            FROM run_event
+            WHERE session_id = ${id}::uuid
+              AND seq >= ${anchorSeq}
+              AND ${replayableEventSql}
+            ORDER BY seq ASC
+            LIMIT ${take + 1}
+          `,
+        ]);
+        const sliced = pageAround(older, newer, take);
+        events = sliced.events.map((e) => toPageEvent(e, opts.maxPayload));
+        before = sliced.before;
+        after = sliced.after;
+        nextEventTs = sliced.nextAfter?.createdAt ?? null;
+      } else {
+        // Target sits before the very first event (or session has no events yet): open page 1 (`before: null`).
+        const rows = await this.prisma.$queryRaw<PageRow[]>`
+          SELECT seq, type, payload, turn_id AS "turnId", created_at AS "createdAt"
+          FROM run_event
+          WHERE session_id = ${id}::uuid
+            AND ${replayableEventSql}
+          ORDER BY seq ASC
+          LIMIT ${take + 1}
+        `;
+        const hasNewer = rows.length > take;
+        const kept = hasNewer ? rows.slice(0, take) : rows;
+        events = kept.map((e) => toPageEvent(e, opts.maxPayload));
+        before = null;
+        after = hasNewer && kept.length > 0 ? kept[kept.length - 1]!.seq : null;
+        nextEventTs = hasNewer ? (rows[take]?.createdAt ?? null) : null;
+      }
+
+      const window = { events, before, after, nextEventTs };
+      const markers = await projectSessionTimelineMarkers(this.prisma, context, window);
+      const placedMarker = resolvedMarkerId ? markers.find((m) => m.id === resolvedMarkerId) : undefined;
+      const afterSeq = placedMarker?.afterSeq ?? placeMarkerInWindow(targetTs, window, exactSeq) ?? (before === null ? 'head' : anchorSeq ?? 'head');
+      const atIso = targetTs.toISOString();
+      return {
+        anchor: {
+          kind: target.kind,
+          id: resolvedMarkerId ?? atIso,
+          seq: typeof afterSeq === 'number' ? afterSeq : null,
+          afterSeq,
+          at: atIso,
+        },
+        events,
+        markers,
+        hasMore: before !== null,
+        before,
+        after,
+      };
+    }
+
+    const record = target.kind === 'uuid'
+      ? { id: target.id, toolUseId: null }
+      : { id: null, toolUseId: target.toolUseId };
     const [found] = await this.prisma.$queryRaw<{ kind: TranscriptRecordKind; seq: number | null }[]>(
       transcriptAnchorSql(id, record),
     );
     if (!found || found.seq === null) throw new NotFoundException('record not found in this session');
-    const take = Math.min(Math.max(Math.trunc(opts.limit ?? 200), 1), 500);
     // Each side read one row past the whole page, so pageAround can hand one side's unused room to
     // the other and still tell whether rows remain beyond what it kept.
     const [older, newer] = await Promise.all([
@@ -7018,9 +7234,17 @@ export class SessionsService {
       `,
     ]);
     const page = pageAround(older, newer, take);
+    const events = page.events.map((e) => toPageEvent(e, opts.maxPayload));
+    const markers = await projectSessionTimelineMarkers(this.prisma, context, {
+      events,
+      before: page.before,
+      after: page.after,
+      nextEventTs: page.nextAfter?.createdAt ?? null,
+    });
     return {
       anchor: { kind: found.kind, id: found.kind === 'tool_call' ? record.toolUseId! : record.id!, seq: found.seq },
-      events: page.events.map((e) => toPageEvent(e, opts.maxPayload)),
+      events,
+      markers,
       hasMore: page.before !== null,
       before: page.before,
       after: page.after,
@@ -7039,12 +7263,12 @@ export class SessionsService {
   ): Promise<TranscriptPage> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
-      select: { id: true },
+      select: TIMELINE_SESSION_SELECT,
     });
     if (!session) throw new NotFoundException('session not found');
     const after = Math.trunc(opts.after);
     const [newer, older] = await Promise.all([
-      this.eventPageAfter(id, opts),
+      this.eventPageAfterWithNext(id, opts),
       this.prisma.$queryRaw<{ found: boolean }[]>`
         SELECT EXISTS (
           SELECT 1 FROM run_event
@@ -7055,10 +7279,17 @@ export class SessionsService {
       `,
     ]);
     const hasOlder = older[0]?.found === true;
+    const before = hasOlder ? (newer.events[0]?.seq ?? after + 1) : null;
+    const markers = await projectSessionTimelineMarkers(
+      this.prisma,
+      toTimelineSessionContext(userId, session),
+      { events: newer.events, before, after: newer.after, nextEventTs: newer.nextEventTs },
+    );
     return {
       events: newer.events,
+      markers,
       hasMore: hasOlder,
-      before: hasOlder ? (newer.events[0]?.seq ?? after + 1) : null,
+      before,
       after: newer.after,
     };
   }
@@ -7070,6 +7301,14 @@ export class SessionsService {
     id: string,
     opts: { after: number; limit?: number; maxPayload?: number },
   ): Promise<Pick<TranscriptPage, 'events' | 'after'>> {
+    const { events, after } = await this.eventPageAfterWithNext(id, opts);
+    return { events, after };
+  }
+
+  private async eventPageAfterWithNext(
+    id: string,
+    opts: { after: number; limit?: number; maxPayload?: number },
+  ): Promise<Pick<TranscriptPage, 'events' | 'after'> & { nextEventTs: Date | null }> {
     const take = Math.min(Math.max(Math.trunc(opts.limit ?? 200), 1), 500);
     const rows = await this.prisma.$queryRaw<PageRow[]>`
       SELECT seq, type, payload, turn_id AS "turnId", created_at AS "createdAt"
@@ -7085,6 +7324,7 @@ export class SessionsService {
     return {
       events: events.map((e) => toPageEvent(e, opts.maxPayload)),
       after: hasNewer ? events[events.length - 1].seq : null,
+      nextEventTs: hasNewer ? (rows[take]?.createdAt ?? null) : null,
     };
   }
 
@@ -7112,7 +7352,7 @@ export class SessionsService {
   ): Promise<EventSearchResponse> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
-      select: { id: true },
+      select: TIMELINE_SESSION_SELECT,
     });
     if (!session) throw new NotFoundException('session not found');
     // Both sides lose `*` and backticks (see the column below), so the query is stripped with the
@@ -7121,31 +7361,97 @@ export class SessionsService {
     const norm = normalizeSearchQuery(stripEmphasis(q ?? ''));
     if (!norm) return { q: '', total: 0, hits: [] };
     const take = Math.min(Math.max(Math.trunc(limit ?? 100), 1), 200);
+    const context = toTimelineSessionContext(userId, session);
     let matched = norm;
-    let rows = await this.eventRows(id, norm, take);
-    if (rows.length === 0) {
+    let [rows, allMarkers] = await Promise.all([
+      this.eventRows(id, norm, take),
+      collectSearchableTimelineMarkers(this.prisma, context),
+    ]);
+    let matchedMarkers = matchTimelineMarkers(allMarkers, norm);
+    if (rows.length === 0 && matchedMarkers.length === 0) {
       const wide = broaden(norm);
       if (wide) {
         matched = wide;
         rows = await this.eventRows(id, wide, take);
+        matchedMarkers = matchTimelineMarkers(allMarkers, wide);
       }
     }
     // A short page is its own total — the LIMIT didn't cut anything, so there is nothing to count.
     // Only a full page needs asking, and then only up to a ceiling (see `eventTotal`).
-    const counted = rows.length < take ? { total: rows.length } : await this.eventTotal(id, matched);
+    const eventCounted = rows.length < take ? { total: rows.length } : await this.eventTotal(id, matched);
+
+    const eventHits: EventSearchHit[] = rows.map((r) => ({
+      seq: r.seq,
+      type: r.type,
+      toolName: r.toolName ?? null,
+      ts: r.ts,
+      // Collapsed for the same reason the palette collapses: a window cut out of a markdown
+      // body or a JSON blob is full of newlines and would render as an accordion.
+      snippet: (r.snippet ?? '').replace(/\s+/g, ' ').trim(),
+    }));
+
+    const markerCandidates = [...matchedMarkers]
+      .sort((a, b) => b.marker.at.getTime() - a.marker.at.getTime() || b.marker.id.localeCompare(a.marker.id))
+      .slice(0, take);
+
+    let markerHits: EventSearchHit[] = [];
+    if (markerCandidates.length > 0) {
+      const needAnchor = markerCandidates.filter((item) => item.marker.exactSeq === undefined);
+      const anchorByIdx = new Map<number, number>();
+      if (needAnchor.length > 0) {
+        const timestamps = needAnchor.map((item) => item.marker.at.toISOString());
+        const anchored = await this.prisma.$queryRaw<Array<{ idx: number; seq: number | null }>>`
+          SELECT t.idx::int AS "idx", e.seq AS "seq"
+          FROM unnest(${timestamps}::timestamptz[]) WITH ORDINALITY AS t(at_ts, idx)
+          LEFT JOIN LATERAL (
+            SELECT re.seq
+            FROM run_event re
+            WHERE re.session_id = ${id}::uuid
+              AND re.created_at <= (t.at_ts AT TIME ZONE 'UTC')
+              AND ${replayableEventSql}
+            ORDER BY re.seq DESC
+            LIMIT 1
+          ) e ON true
+        `;
+        for (const row of anchored) {
+          anchorByIdx.set(row.idx - 1, row.seq ?? 0);
+        }
+      }
+      let anchorCursor = 0;
+      markerHits = markerCandidates.map((item) => {
+        const seq = item.marker.exactSeq !== undefined
+          ? item.marker.exactSeq
+          : (anchorByIdx.get(anchorCursor++) ?? 0);
+        return {
+          seq,
+          type: 'marker',
+          toolName: null,
+          ts: item.marker.at,
+          snippet: item.snippet,
+          around: item.marker.id,
+          markerId: item.marker.id,
+          markerKind: item.marker.kind,
+        };
+      });
+    }
+
+    const hits = markerHits.length === 0
+      ? eventHits
+      : [...eventHits, ...markerHits]
+          .sort((a, b) => {
+            const ta = a.ts instanceof Date ? a.ts.getTime() : Date.parse(String(a.ts));
+            const tb = b.ts instanceof Date ? b.ts.getTime() : Date.parse(String(b.ts));
+            if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return tb - ta;
+            if (a.seq !== b.seq) return b.seq - a.seq;
+            return (b.markerId ?? '').localeCompare(a.markerId ?? '');
+          })
+          .slice(0, take);
 
     return {
       q: norm.raw,
-      ...counted,
-      hits: rows.map((r) => ({
-        seq: r.seq,
-        type: r.type,
-        toolName: r.toolName ?? null,
-        ts: r.ts,
-        // Collapsed for the same reason the palette collapses: a window cut out of a markdown
-        // body or a JSON blob is full of newlines and would render as an accordion.
-        snippet: (r.snippet ?? '').replace(/\s+/g, ' ').trim(),
-      })),
+      total: eventCounted.total + matchedMarkers.length,
+      ...(eventCounted.totalCapped ? { totalCapped: true } : {}),
+      hits,
     };
   }
 
@@ -10839,14 +11145,21 @@ export class SessionsService {
     // — the API server has no repository, and a gate that guessed there would be refusing on a
     // value it invented. Those two are decided by the runner against `requiredSourceSha`, and by
     // the receipt writer when a caller claims a landing and names the commit it landed.
+    const effectiveTargetBranch =
+      target ?? (options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? '' : '');
     const gate = await mergeDispatchGate(tx, {
       ownerId,
       sessionId: id,
       taskId: session.taskId,
       targetBranch: target ?? session.mergeTarget ?? '',
+      effectiveTargetBranch,
+      requestedBy: options.requestedBy,
     });
     if (gate.decision === 'ALREADY_LANDED' && !options.recoveryAction) {
       return { outcome: { alreadyLanded: gate }, operationId: null, queuedOn: null };
+    }
+    if (gate.decision === 'MERGE_REFUSED_LANDING_POLICY') {
+      throw new ConflictException({ code: gate.decision, message: gate.detail });
     }
     if (gate.decision !== 'ALLOWED' && gate.decision !== 'ALREADY_LANDED' && options.recoveryAction !== 'sync-local') {
       throw new ConflictException(`${gate.decision}: ${gate.detail}`);

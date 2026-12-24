@@ -60,6 +60,7 @@ object ProjectDone {
     const val escalatedMeta = "all criteria met · coordinator hasn’t closed it"
     const val ownerCheckMeta = "owner close-out check"
     const val checkOnProjectBranchGroup = "{criteria} are on the project branch, not on {main} yet"
+    const val checkOnProjectBranchNoMerge = "Recording it done does not merge this work into main."
     const val receipt = "You recorded this project done"
     const val gapsAccepted = "gaps accepted"
     const val seeWhatAccepted = "See what you accepted"
