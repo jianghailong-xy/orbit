@@ -64,8 +64,8 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'state', 'state_deadline_at', 'stop_reason', 'stopped_at', 'stops_at', 'ttl_minutes',
       // The no-room queue (2215, §16.9).
       'queue_empty_refused_at', 'queued_at', 'queued_from', 'queued_ms', 'requested_at',
-      // Why a queued sandbox waits (2223, §16.11).
-      'queue_cause',
+      // Why a queued sandbox waits (2223, §16.11), and team allowance holds and run actor attribution (2433).
+      'allowance_hold', 'queue_cause', 'run_actor_id',
     ].sort());
     assert.deepEqual(of('managed_sandbox_exec'), [
       'attached_count', 'command_id', 'ended_at', 'exit_code', 'heartbeat_at', 'id', 'mount_end_reason', 'mount_holder', 'mount_memory_budget_bytes',
@@ -73,7 +73,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     ].sort());
     assert.deepEqual(of('managed_sandbox_event'), ['at', 'detail', 'id', 'kind', 'purge_reason', 'queue_cause', 'queue_outcome', 'sandbox_id', 'session_id', 'stop_reason', 'waited_ms']);
     assert.deepEqual(of('managed_sandbox_queue'), ['deployment_id', 'pass_by', 'pass_lease_until', 'retry_at']);
-    assert.deepEqual(of('managed_sandbox_run'), ['cpu', 'ended_at', 'id', 'sandbox_id', 'started_at']);
+    assert.deepEqual(of('managed_sandbox_run'), ['actor_id', 'cpu', 'ended_at', 'id', 'sandbox_id', 'started_at']);
     const enums = (await sql.query<{ typname: string; labels: string[] }>(
       `SELECT t.typname, array_agg(e.enumlabel::text ORDER BY e.enumsortorder) AS labels FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
         WHERE t.typname LIKE 'managed_sandbox%' GROUP BY t.typname`)).rows;

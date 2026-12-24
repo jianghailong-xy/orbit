@@ -637,6 +637,8 @@ model Account {
   plan                AccountPlan @default(FREE)
   // The seats paid for; TEAM only.
   seats               Int?
+  // Monthly overage spend cap in USD cents, set only by an OWNER (PRO or TEAM; 2433).
+  spendCapCents       Int?        @map("spend_cap_cents")
   // The account's own Drive quota, set by an administrator (on `user` from 1970 until 2342). Neither set: the instance
   // default, ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
   driveQuotaBytes     BigInt?     @map("drive_quota_bytes")
@@ -777,6 +779,8 @@ model AccountMember {
   // Both null until the member answers, and again once they leave (2391).
   pushAsMeAnswer     PushAsMeAnswer? @map("push_as_me_answer")
   pushAsMeAnsweredAt DateTime?       @map("push_as_me_answered_at") @db.Timestamptz(3)
+  // Optional monthly sandbox core-hours cap for this member, set by an OWNER; cleared when they leave (2433).
+  sandboxCoreHoursCap Float?         @map("sandbox_core_hours_cap")
   /// Their own runners they added to this team (2410).
   addedRunners AddedRunner[]
   /// What they signed in on this team's runners (2431).
@@ -3713,6 +3717,8 @@ model LlmUsage {
   id                       String   @id @default(uuid(7)) @db.Uuid
   sessionId                String   @map("session_id") @db.Uuid
   session                  Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// The person whose turn or session spent these tokens (history, no foreign key; 2433).
+  actorId                  String?  @map("actor_id") @db.Uuid
   model                    String
   inputTokens              BigInt   @default(0) @map("input_tokens")
   outputTokens             BigInt   @default(0) @map("output_tokens")
@@ -4306,6 +4312,8 @@ model DriveStaging {
   /// For `MOUNT` and `TOOL`: the runner, and for a managed runner the generation, that opened it.
   runnerId     String?   @map("runner_id") @db.Uuid
   generation   Int?
+  /// Who opened the upload or staged write (history, no foreign key; 2433).
+  actorId      String?   @map("actor_id") @db.Uuid
   /// For `OWNER_UPLOAD`: where it will land.
   parentId     String?   @map("parent_id") @db.Uuid
   name         String?
@@ -4427,6 +4435,7 @@ model DriveTrashGroup {
   actorKind      String    @map("actor_kind")
   actorSessionId String?   @map("actor_session_id") @db.Uuid
   actorRunnerId  String?   @map("actor_runner_id") @db.Uuid
+  actorId        String?   @map("actor_id") @db.Uuid
   itemCount      Int       @default(0) @map("item_count")
   sizeBytes      BigInt    @default(0) @map("size_bytes")
   /// A folder's marking into this group is still under way, a batch per transaction (§1.4); partial index
@@ -4467,6 +4476,7 @@ model DriveEntry {
   lastWriterKind      String    @map("last_writer_kind")
   lastWriterSessionId String?   @map("last_writer_session_id") @db.Uuid
   lastWriterRunnerId  String?   @map("last_writer_runner_id") @db.Uuid
+  actorId             String?   @map("actor_id") @db.Uuid
   lastWrittenAt       DateTime  @default(now()) @map("last_written_at") @db.Timestamptz(3)
   trashedAt           DateTime? @map("trashed_at") @db.Timestamptz(3)
   trashGroupId        String?   @map("trash_group_id") @db.Uuid
@@ -4504,6 +4514,7 @@ model DriveVersion {
   writerKind      String    @map("writer_kind")
   writerSessionId String?   @map("writer_session_id") @db.Uuid
   writerRunnerId  String?   @map("writer_runner_id") @db.Uuid
+  actorId         String?   @map("actor_id") @db.Uuid
   replacedAt      DateTime? @map("replaced_at") @db.Timestamptz(3)
   trashGroupId    String?   @map("trash_group_id") @db.Uuid
   trashGroup      DriveTrashGroup? @relation(fields: [trashGroupId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "drive_version_trash_group_fkey")
@@ -4698,6 +4709,7 @@ model DriveMove {
   actorKind      String   @map("actor_kind")
   actorSessionId String?  @map("actor_session_id") @db.Uuid
   actorRunnerId  String?  @map("actor_runner_id") @db.Uuid
+  actorId        String?  @map("actor_id") @db.Uuid
   at             DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([ownerId, at], map: "drive_move_owner_at_idx")
@@ -12599,6 +12611,8 @@ model ManagedSandbox {
   /// Attribution only.
   createdByRunnerId     String?                    @map("created_by_runner_id") @db.Uuid
   createdByRunner       Runner?                    @relation(fields: [createdByRunnerId], references: [id], onDelete: SetNull)
+  /// Who started or last woke the current run, copied onto ManagedSandboxRun.actorId (history, no foreign key; 2433).
+  runActorId            String?                    @map("run_actor_id") @db.Uuid
   /// The deployment whose sweep owns this row's objects (matched by label on PVCs and Pods).
   deploymentId          String                     @map("deployment_id")
   /// What it is for, in one short sentence from whoever created it (§5): trimmed, never blank. Null on a sandbox made
@@ -12671,6 +12685,8 @@ model ManagedSandbox {
   queuedMs              Int                        @default(0) @map("queued_ms")
   /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
   queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
+  /// Why it is held by its account's or member's allowance ('RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP'); null unless QUEUED (2433).
+  allowanceHold         String?                    @map("allowance_hold")
   /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
   /// cleared by any other outcome.
   queueEmptyRefusedAt   DateTime?                  @map("queue_empty_refused_at") @db.Timestamptz(3)
@@ -12798,6 +12814,8 @@ model ManagedSandboxRun {
   id        String         @id @default(uuid(7)) @db.Uuid
   sandboxId String         @map("sandbox_id") @db.Uuid
   sandbox   ManagedSandbox @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  /// Who started or woke this run (history, no foreign key; 2433).
+  actorId   String?        @map("actor_id") @db.Uuid
   cpu       Int
   startedAt DateTime       @map("started_at") @db.Timestamptz(3)
   endedAt   DateTime?      @map("ended_at") @db.Timestamptz(3)

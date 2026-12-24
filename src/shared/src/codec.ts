@@ -100,6 +100,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'createdBySessionId',
   'runsForSessionId',
   'createdByRunnerId',
+  'runActorId',
   'id',
   'ownerId',
   'userId',

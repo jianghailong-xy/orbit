@@ -4231,7 +4231,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2431_runner_login',
       // 2432 adds two columns to `managed_runner`, which of its account's machines a row is and the member it is assigned to,
       // and replaces two unique indexes. No row is rewritten, and no `task` or ledger table is touched.
-      '2432_team_cloud_machines'],
+      '2432_team_cloud_machines',
+      // 2433 adds nullable spend/member caps, sandbox allowance hold and per-actor attribution columns across account,
+      // account_member, drive_*, usage and managed_sandbox*, with three NOT VALID + VALIDATE CHECKs. Pure catalog addition;
+      // no row is written, and no `task`, `project_acceptance_*` or DONE fence object is touched.
+      '2433_team_seats_and_usage'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
