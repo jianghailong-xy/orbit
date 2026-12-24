@@ -4060,6 +4060,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
+      // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
+      // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
+      '2322_acceptance_end_reason',
+      // 2324 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
+      // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
+      // function or DONE fence is named. Written as 2316, renumbered once main held 2318.
+      '2324_failure_code',
       // 2328 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
       '2328_help_ask_origin',
       // 2329 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data
@@ -4097,6 +4105,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
       '2354_landing_candidate_queued_by',
+      // 2355 adds the candidate state QUEUED_TO_LAND with its queue columns, CHECKs and index, counts it as active in
+      // the 2274 index and in project_codebase_integration_lock() (2235's body, one state added), adds the nullable
+      // `project_integration_job.claimed_work_dir`, and moves the candidates queued already into the new state. No
+      // `task`, `session`, ledger table or preserved trigger/function is named, so it is not another writer of the
+      // DONE fence.
+      '2355_landing_candidate_queued_to_land',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
@@ -4104,7 +4118,34 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
       // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
       // main's 2375 when the project line synced main in.
-      '2376_session_machine_move'],
+      '2376_session_machine_move',
+      // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2377_session_seed_from_record',
+      // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
+      // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2378_feishu_quoted_message',
+      // 2380 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
+      // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
+      // preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2380_landing_candidate_fast_carry',
+      // 2381 adds nullable `candidate_patch_digest` and durable owner approval columns on `project_landing_candidate`
+      // with two-step CHECK constraints (FK-free `approved_by_user_id`). Catalog only: no row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2381_landing_candidate_durable_approval',
+      // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
+      // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
+      // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
+      // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2392_landing_leftovers_cleanup',
+      // 2402 clears `attachment`.expired_at on agents' files that had expired and still have their bytes, and flags their
+      // accounts' drive_usage. It writes nothing of a task or its evidence.
+      '2402_files_do_not_expire',
+      // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
+      // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
+      // row is written, and no preserved relation, trigger, function or DONE fence is named.
+      '2420_managed_sandbox_kind_macos',
+      '2421_managed_sandbox_macos_profile'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

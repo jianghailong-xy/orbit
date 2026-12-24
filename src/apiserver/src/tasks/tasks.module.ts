@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CoordinatorJudgmentModule } from '../projects/coordinator-judgment.module';
 import { ProjectAttributionModule } from '../projects/project-attribution.module';
 import { ProjectHandoffModule } from '../projects/project-handoff.module';
+import { ProjectsModule } from '../projects/projects.module';
 import { SessionsModule } from '../sessions/sessions.module';
 import { PushModule } from '../push/push.module';
 import { ConditionsModule } from '../conditions/conditions.module';
@@ -43,6 +44,9 @@ import { SubagentRoutingReportService } from './subagent-routing-report.service'
     // claim map, and this module already carries the warning about what a duplicated provider
     // does to a sweep (see the `exports` note below).
     TaskListsModule,
+    // For the one LandingCandidateService, which cancels the candidates carrying a task that was reopened, cancelled,
+    // deleted or moved. ProjectsModule does not import this module.
+    ProjectsModule,
   ],
   controllers: [
     TasksController,

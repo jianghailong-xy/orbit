@@ -473,12 +473,8 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         }
     }
 
-    /** The entries a query finds in the space on screen. */
-    suspend fun search(query: String): List<WikiSearchHit> {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        return client.search(trimmed, current.currentSpace?.id).hits.orEmpty()
-    }
+    /** What a query finds in the space on screen: its documents' sections and its entries. */
+    suspend fun search(query: String): WikiSearchResponse = client.search(query.trim(), current.currentSpace?.id)
 
     /** `wiki.changed` arrived, or the stream reconnected: re-read what is loaded, once for a burst, never two at once. */
     fun nudge() { nudges.trySend(Unit) }

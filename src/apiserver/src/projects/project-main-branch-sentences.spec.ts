@@ -26,13 +26,13 @@ function itemRow(shape: Record<string, unknown>, mainBranch?: string | null): De
 /** Each open item whose next step says a merge reaches main: its row, then its sentence before. */
 const NEXT_STEPS: Array<[string, Record<string, unknown>, string, string]> = [
   [
-    'the owner’s failed check of the merge',
+    'a failed check of the merge',
     {
-      kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', taskId: null, promotionId: 'promotion',
+      kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', taskId: null, promotionId: 'promotion',
       payload: { jobKind: 'CHECK_PROMOTION', failureClass: 'CHECK_FAILED' }, state: 'OPEN',
     },
-    'Nothing on the project branch reaches main until this check passes — re-run it or ask the coordinator to fix it.',
-    'Nothing on the project branch reaches master until this check passes — re-run it or ask the coordinator to fix it.',
+    'The project branch cannot reach main until this integration is repaired — re-run it or ask the coordinator to fix it.',
+    'The project branch cannot reach master until this integration is repaired — re-run it or ask the coordinator to fix it.',
   ],
   [
     'a merge approval',
@@ -59,18 +59,9 @@ const NEXT_STEPS: Array<[string, Record<string, unknown>, string, string]> = [
     'The project branch cannot reach master until this check finishes — re-run it with a reason or ask the coordinator to fix it.',
   ],
   [
-    'the owner’s check of the merge that timed out',
-    {
-      kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', taskId: null, promotionId: 'promotion',
-      payload: { jobKind: 'CHECK_PROMOTION', failureClass: 'CHECK_TIMED_OUT' }, state: 'OPEN', askable: true,
-    },
-    'The project branch cannot reach main until this check finishes — re-run it with a reason or ask the coordinator to fix it.',
-    'The project branch cannot reach master until this check finishes — re-run it with a reason or ask the coordinator to fix it.',
-  ],
-  [
     'the merge itself failing',
     {
-      kind: 'INTEGRATION_ERROR', assignee: 'OWNER', taskId: null, promotionId: 'promotion',
+      kind: 'INTEGRATION_ERROR', assignee: 'COORDINATOR', taskId: null, promotionId: 'promotion',
       payload: { jobKind: 'LAND_PROMOTION', failureClass: 'ERROR' }, state: 'OPEN',
     },
     'The project branch cannot reach main until this integration is repaired — re-run it or ask the coordinator to fix it.',

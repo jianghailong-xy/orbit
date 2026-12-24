@@ -50,13 +50,32 @@ final class AccountPauseTests: XCTestCase {
         XCTAssertEqual(claude.state, .available)
     }
 
-    func testHoursMustMapToWholeMinutesWithinOneWeek() {
-        XCTAssertEqual(AccountPause.minutes(hours: "2"), 120)
-        XCTAssertEqual(AccountPause.minutes(hours: " 0.5 "), 30)
-        XCTAssertEqual(AccountPause.minutes(hours: "168"), 10080)
-        for invalid in ["", "0", "-1", "169", "nan", "inf", "0.001", "0.123", "abc"] {
-            XCTAssertNil(AccountPause.minutes(hours: invalid), invalid)
-        }
+    private let now = Date(timeIntervalSince1970: 1_790_000_000)
+    private func row(_ label: String, resetsIn hours: Double?) -> PlanUsageRow {
+        let iso = hours.map { ISO8601DateFormatter().string(from: now.addingTimeInterval($0 * 3600)) }
+        return PlanUsageRow(key: label, label: label, groupLabel: nil,
+                            window: PlanUsageWindow(utilization: 50, resetsAt: iso))
+    }
+
+    func testAPauseWaitsForTheWeeklyResetItCanReach() {
+        // The weekly one, although the 5-hour window resets later.
+        XCTAssertEqual(AccountPause.reset([row("5-hour limit", resetsIn: 4), row("Weekly · all models", resetsIn: 2)], now: now)?.label,
+                       "Weekly · all models")
+        // Of two weekly ones, the last to reset.
+        XCTAssertEqual(AccountPause.reset([row("Weekly · all models", resetsIn: 40), row("Weekly · Opus", resetsIn: 50)], now: now)?.label,
+                       "Weekly · Opus")
+        // Without a weekly one a pause can wait for, whichever it can: a month is out of its reach.
+        XCTAssertEqual(AccountPause.reset([row("5h limit", resetsIn: 4), row("Monthly limit", resetsIn: 400)], now: now)?.label, "5h limit")
+        XCTAssertNil(AccountPause.reset([row("Weekly limit", resetsIn: -1), row("Monthly limit", resetsIn: 169), row("5h limit", resetsIn: nil)], now: now))
+        XCTAssertNil(AccountPause.reset([], now: now))
+    }
+
+    func testAPauseUntilATimeIsWholeMinutesWithinOneWeek() {
+        XCTAssertEqual(AccountPause.minutes(until: now.addingTimeInterval(3600), now: now), 60)
+        XCTAssertEqual(AccountPause.minutes(until: now.addingTimeInterval(3601), now: now), 61, "never before the time")
+        XCTAssertEqual(AccountPause.minutes(until: now.addingTimeInterval(168 * 3600), now: now), 10080)
+        XCTAssertNil(AccountPause.minutes(until: now, now: now))
+        XCTAssertNil(AccountPause.minutes(until: now.addingTimeInterval(168 * 3600 + 1), now: now))
     }
 
     func testPausedPoolMembersAreExcludedFromAvailabilityAndNext() throws {

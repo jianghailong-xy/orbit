@@ -351,6 +351,12 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
     assert.equal(turn.externalSenderSource, 'ORBIT_GUEST');
     assert.equal(turn.externalSenderName, guest.name);
     assert.equal(await db.activity.count({ where: { type: GUEST_TURN_ACTIVITY, actorId: owner.id, payload: { path: ['sessionId'], equals: sessionId } } }), 1);
+
+    // The same request again, its first answer lost: the turn that revived the session, and nothing more.
+    const again = ok(await api('POST', `/guest-sessions/${sessionId}/turns`, guestLogin, { clientTurnId, content: 'one more thing' }), 'the repeat');
+    assert.equal(again.json.turnId, sent.json.turnId);
+    assert.equal(again.json.revived, false, 'the repeat revived nothing');
+    assert.equal(await db.activity.count({ where: { type: GUEST_TURN_ACTIVITY, actorId: owner.id, payload: { path: ['sessionId'], equals: sessionId } } }), 1);
   });
 
   await t.test('(3) a guest retries and sends as written their own held message; anyone else’s is 404', async () => {

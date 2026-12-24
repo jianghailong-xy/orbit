@@ -193,6 +193,31 @@ export const INLINE_LANDING_COPY = {
   AGENT_BADGE: 'AGENT',
   GITHUB_BADGE: 'GITHUB',
   REUSED_BADGE: 'REUSED',
+  FAST_CARRIED_BADGE: 'Fast-carried',
+  QUEUED_TO_LAND: 'Queued to land',
+  QUEUED_TO_LAND_POS: (pos?: number | null, priority?: boolean): string =>
+    pos != null && pos > 0
+      ? (priority ? `Queued to land (#${pos} · priority)` : `Queued to land (#${pos})`)
+      : 'Queued to land',
+  APPROVED_QUEUED_POS: (pos?: number | null): string =>
+    pos != null && pos > 0 ? `Approved · Queued (#${pos})` : 'Approved · Queued',
+  QUEUED_WAITING_SUBTITLE: (branch: string = DEFAULT_MAIN_BRANCH): string =>
+    `Waiting for another landing on ${branch} to finish.`,
+  APPROVED_QUEUED_SUBTITLE: (branch: string = DEFAULT_MAIN_BRANCH): string =>
+    `Approved — waiting for another landing on ${branch} to finish.`,
+  QUEUED_PRIORITY_SUBTITLE: (branch: string = DEFAULT_MAIN_BRANCH): string =>
+    `Caught up with ${branch} — next in line to land.`,
+  FAST_CARRIED_ONTO: (branch: string = DEFAULT_MAIN_BRANCH, fromBase7?: string | null, toBase7?: string | null): string =>
+    fromBase7 && toBase7
+      ? `Fast-carried onto ${branch} · rebased ${fromBase7} → ${toBase7}`
+      : `Fast-carried onto ${branch}`,
+  FAST_CARRIED_RATIONALE: "Upstream changes were disjoint from this candidate's scope; 0 extra checks needed.",
+  FAST_CARRIED_STEP_DETAIL: (origBase7: string): string =>
+    `Carried from verified receipt on ${origBase7}`,
+  APPROVAL_CARRIED: (digest8?: string | null): string =>
+    digest8
+      ? `Owner approval carried · patch unchanged (${digest8})`
+      : 'Owner approval carried · patch unchanged',
   SANDBOX_BADGE: 'Sandbox',
   SANDBOX_CPU: (cpu: number): string => `${cpu} CPU`,
   SANDBOX_TITLE_DEFAULT: 'Runs in a fresh Orbit sandbox (default image).',
@@ -361,6 +386,11 @@ export function activeCandidateStageSummary(
       break;
     case 'JUDGING':
       stage = 'Reviewing results';
+      break;
+    case 'QUEUED_TO_LAND':
+      stage = candidate.queuePosition != null && candidate.queuePosition > 0
+        ? `Queued to land (#${candidate.queuePosition})`
+        : 'Queued to land';
       break;
     case 'LANDING':
       stage = 'Landing';
@@ -617,7 +647,8 @@ export const COMPACT_LANDING_COPY = {
 export function candidateStagePills(candidate: ProjectLandingCandidateDto): CandidateStagePill[] {
   const steps = currentPlanSteps(candidate);
   const totalSteps = steps.length;
-  const doneSteps = steps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'PREEXISTING').length;
+  const doneSteps = steps.filter((s) =>
+    s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'FAST_CARRIED' || s.status === 'PREEXISTING').length;
   const verifyLabel = totalSteps > 0
     ? `${INLINE_LANDING_COPY.STAGES.VERIFY} ${doneSteps}/${totalSteps}`
     : INLINE_LANDING_COPY.STAGES.VERIFY;
@@ -678,6 +709,14 @@ export function candidateStagePills(candidate: ProjectLandingCandidateDto): Cand
         candidate.approvalQueued
           ? { key: 'land', label: INLINE_LANDING_COPY.STAGES.LAND, state: 'pending' }
           : { key: 'land', label: INLINE_LANDING_COPY.STAGES.APPROVE, state: 'awaiting' },
+      ];
+    case 'QUEUED_TO_LAND':
+      return [
+        { key: 'prepare', label: INLINE_LANDING_COPY.STAGES.PREPARE, state: 'done' },
+        { key: 'plan', label: INLINE_LANDING_COPY.STAGES.PLAN, state: 'done' },
+        { key: 'verify', label: verifyLabel, state: 'done' },
+        { key: 'judge', label: judgeLabel, state: 'done' },
+        { key: 'land', label: INLINE_LANDING_COPY.STAGES.LAND, state: 'pending' },
       ];
     case 'LANDING':
     case 'PULL_REQUEST':
@@ -976,12 +1015,15 @@ export function activeLandingsPollInterval(
 /** What the approve door answers (`LandingCandidateService.approveCandidate`): a receipt, not the candidate. */
 export interface ApproveLandingCandidateReceipt {
   candidateId: string;
-  state: 'LANDING' | 'AWAITING_OWNER';
+  state: 'LANDING' | 'QUEUED_TO_LAND' | 'AWAITING_OWNER';
   landJobId: string | null;
   candidateTreeSha: string;
   policyRevision: number;
   /** Set when another landing holds the line (J1): the approval is recorded and lands when it frees. */
   approvalQueued?: true;
+  queuedToLandAt?: string | null;
+  queuePosition?: number | null;
+  queueLength?: number | null;
 }
 
 export function approveLandingCandidate(

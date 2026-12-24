@@ -96,6 +96,19 @@ function makeStack(prisma: PrismaClient) {
     undefined,
     push,
   );
+  // The relay ends the PREPARE_CANDIDATE job before it calls this. So does the fixture: a job left RUNNING holds
+  // one of the runner's two fast-lane slots.
+  const onPrepareCompleted = candidates.onPrepareCompleted.bind(candidates);
+  candidates.onPrepareCompleted = async (input) => {
+    const { landingId } = await prisma.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: input.candidateId }, select: { landingId: true },
+    });
+    await prisma.projectIntegrationJob.updateMany({
+      where: { landingId, kind: 'PREPARE_CANDIDATE' },
+      data: { state: input.outcome === 'FAILED' ? 'ERROR' : input.outcome, finishedAt: new Date() },
+    });
+    return onPrepareCompleted(input);
+  };
   const api = new RunnerApiController(
     db,
     queue,

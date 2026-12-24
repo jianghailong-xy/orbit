@@ -359,6 +359,7 @@ object InlineLandingCalls {
             LandingCandidateStates.VERIFYING -> 2 to null
             LandingCandidateStates.JUDGING -> 3 to null
             LandingCandidateStates.AWAITING_OWNER,
+            LandingCandidateStates.QUEUED_TO_LAND,
             LandingCandidateStates.LANDING,
             LandingCandidateStates.PULL_REQUEST -> 4 to null
             LandingCandidateStates.LANDED -> 5 to null
@@ -388,7 +389,9 @@ object InlineLandingCalls {
             LandingStageChip(
                 "land",
                 finalLabel,
-                if (candidate.isAwaitingOwner && candidate.approvalQueued) LandingStageState.PENDING else stage(4, activeIndex, failedAt),
+                if ((candidate.isAwaitingOwner && candidate.approvalQueued) || candidate.isQueuedToLand) {
+                    LandingStageState.PENDING
+                } else stage(4, activeIndex, failedAt),
             ),
         )
     }
@@ -426,6 +429,13 @@ object InlineLandingCalls {
             candidate.isLanded -> compactReceiptSummary(candidate).ifEmpty { null }?.let { LandingChatLine.Plain(it) }
                 ?: tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedEqualsLanded(it)) }
                 ?: LandingChatLine.Plain(LandingCandidateCopy.gatePassed)
+            candidate.isQueuedToLand -> LandingChatLine.Plain(
+                when {
+                    candidate.queuedBy == "OWNER" -> LandingCandidateCopy.approvedQueuedSubtitle(candidate.targetBranch)
+                    candidate.isCatchUp -> LandingCandidateCopy.queuedPrioritySubtitle(candidate.targetBranch)
+                    else -> LandingCandidateCopy.queuedWaitingSubtitle(candidate.targetBranch)
+                },
+            )
             candidate.isAwaitingOwner -> treeSeal(candidate)?.let { LandingChatLine.Verified(it) }
                 ?: LandingChatLine.Plain(LandingCandidateCopy.awaitingYourApproval)
             candidate.isFailed -> steps.firstOrNull { it.isFailed }?.let { step ->
@@ -492,6 +502,7 @@ object InlineLandingCalls {
         val screenshotCount = agents.sumOf { it.evidenceFileIds.size }
         val skipped = candidate.plan?.explicitlySkipped.orEmpty()
         return buildList {
+            if (candidate.fastCarried) add(LandingCandidateCopy.fastCarriedOnto(candidate.targetBranch))
             if (shells.isNotEmpty()) {
                 val mark = if (shells.all { it.isPassed }) "✓ " else ""
                 add("$mark${shells.size} Shell")

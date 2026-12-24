@@ -78,6 +78,14 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
     );
     expect(INLINE_LANDING_COPY.ALL_CHECKS_VERIFIED(3, '8a4f2c1')).toBe('All 3 checks verified on tree 8a4f2c1');
     expect(INLINE_LANDING_COPY.NOTHING_PUSHED('main')).toBe('nothing pushed to main');
+    expect(INLINE_LANDING_COPY.QUEUED_TO_LAND_POS(2)).toBe('Queued to land (#2)');
+    expect(INLINE_LANDING_COPY.QUEUED_TO_LAND_POS(1, true)).toBe('Queued to land (#1 · priority)');
+    expect(INLINE_LANDING_COPY.APPROVED_QUEUED_POS(3)).toBe('Approved · Queued (#3)');
+    expect(INLINE_LANDING_COPY.FAST_CARRIED_ONTO('main', '1111111', '2222222')).toBe(
+      'Fast-carried onto main · rebased 1111111 → 2222222',
+    );
+    expect(INLINE_LANDING_COPY.FAST_CARRIED_STEP_DETAIL('1111111')).toBe('Carried from verified receipt on 1111111');
+    expect(INLINE_LANDING_COPY.APPROVAL_CARRIED('abcdef12')).toBe('Owner approval carried · patch unchanged (abcdef12)');
   });
 
   it('locks the shared no-result and decision literals across Web, OrbitKit, and Android', () => {

@@ -294,6 +294,8 @@ public enum OwnerRequests {
         "You can enter a key again once \(runner) confirms the earlier one is gone."
     }
     public static func deliveryFailed(_ runner: String) -> String { "The key did not reach \(runner)" }
+    /// Under it, where the runner left no note of its own.
+    public static let enterItAgain = "Enter it again."
 
     /// The secret the owner is typing: held by the card's own state only, never stored, never in a
     /// URL, and emptied the moment it is handed to the request (design §7.2).

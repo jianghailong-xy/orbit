@@ -22,7 +22,7 @@ import AppKit
 struct WikiHomeActions {
     var openEntry: (String) -> Void = { _ in }
     var pickSpace: (String) -> Void = { _ in }
-    var search: (String) async -> [WikiSearchHit] = { _ in [] }
+    var search: (String) async -> WikiSearchResponse? = { _ in nil }
     /// The space's Wiki settings: the gear in the bar (mock 12 ①) and Manage spaces.
     var openSettings: () -> Void = {}
     /// New wiki…, the head picker's item under the spaces: the Create wiki form.
@@ -35,6 +35,8 @@ struct WikiHomeActions {
     var openShare: () -> Void = {}
     /// A document's page (mock 24), from its row, or from a folded row's titles.
     var openDoc: (String) -> Void = { _ in }
+    /// A document's page at one of its sections, from a search result.
+    var openSection: (String, String) -> Void = { _, _ in }
     /// A topic's article, before a plan is confirmed.
     var openArticle: (String) -> Void = { _ in }
     /// Browse by category and the A–Z index, at the foot (mock 31 ①).
@@ -84,9 +86,7 @@ struct WikiHomePage: View {
     var besideContents = false
     var actions = WikiHomeActions()
 
-    @State private var query = ""
-    @State private var hits: [WikiSearchHit] = []
-    @State private var searched = ""
+    @State private var search = WikiSearchRun()
     /// The page's own header carries the title; the bar takes it once the header scrolls away, which
     /// is the system's large title collapsing into the bar.
     @State private var headerOnScreen = true
@@ -103,8 +103,6 @@ struct WikiHomePage: View {
         false
         #endif
     }
-
-    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// The bands that ride under the head on the page's own background, the way the web's frame draws them
     /// over the home: the line and the search. The rest are the home's cards.
@@ -136,8 +134,8 @@ struct WikiHomePage: View {
                     self.band(band)
                 }
             }
-            if searching {
-                results
+            if search.active {
+                WikiSearchResults(run: search, openEntry: actions.openEntry, openSection: actions.openSection)
             } else {
                 ForEach(WikiLogic.HomeBand.allCases.filter { !Self.underHead.contains($0) }, id: \.self) { band in
                     self.band(band)
@@ -180,20 +178,7 @@ struct WikiHomePage: View {
                 }
             }
         }
-        .task(id: query) {
-            let text = query
-            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
-                hits = []
-                searched = ""
-                return
-            }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            let found = await actions.search(text)
-            guard !Task.isCancelled else { return }
-            hits = found
-            searched = text
-        }
+        .task(id: search.key) { await search.run(actions.search) }
     }
 
     // MARK: header
@@ -256,7 +241,7 @@ struct WikiHomePage: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            TextField(WikiCopy.searchPlaceholder, text: $query)
+            TextField(WikiCopy.searchPlaceholder, text: $search.query)
                 .textFieldStyle(.plain)
                 .font(.orbitControl)
                 .autocorrectionDisabled()
@@ -264,9 +249,9 @@ struct WikiHomePage: View {
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
                 #endif
-            if !query.isEmpty {
+            if !search.query.isEmpty {
                 Button {
-                    query = ""
+                    search.query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -493,26 +478,6 @@ struct WikiHomePage: View {
             .imageScale(.small)
             .buttonStyle(.borderless)
             .wikiHomeOnBackground()
-        }
-    }
-
-    // MARK: search
-
-    @ViewBuilder private var results: some View {
-        Section {
-            if hits.isEmpty && searched == query && !query.isEmpty {
-                ContentUnavailableView.search(text: query)
-                    .listRowSeparator(.hidden)
-            } else {
-                ForEach(hits) { hit in
-                    Button { actions.openEntry(hit.id) } label: {
-                        WikiRowLabel(title: hit.title ?? hit.id,
-                                     detail: [hit.kind.map(WikiCopy.kindLabel) ?? "", hit.summary ?? ""]
-                                        .filter { !$0.isEmpty }.joined(separator: " · "))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
         }
     }
 }
@@ -1031,7 +996,7 @@ struct WikiBandRows {
 /// A band's row: a title (struck through once agents no longer get it) with a time on its right,
 /// and a secondary line under it — the session list's compact row — with Activity's dot before the
 /// title when it has one.
-private struct WikiRowLabel: View {
+struct WikiRowLabel: View {
     let title: String
     var time: String? = nil
     var detail: String? = nil

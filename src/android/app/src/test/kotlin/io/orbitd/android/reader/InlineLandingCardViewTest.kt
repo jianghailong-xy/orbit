@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
@@ -322,10 +323,14 @@ class InlineLandingCardViewTest {
             )
         }
 
-    private fun picture() = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    private fun picture(name: String): LandingEvidencePicture {
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        val png = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return LandingEvidencePicture(bitmap.asImageBitmap(), name, "image/png", png)
+    }
 
     /** Every file loads as a picture, so a tile that is missing was left out by the card, not by the loader. */
-    private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { LandingEvidencePicture(picture(), "$it.png") }
+    private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { picture("$it.png") }
 
     private fun show(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, load: (suspend (String) -> LandingEvidencePicture?)? = everyFileAPicture) {
         compose.runOnUiThread {
@@ -401,7 +406,7 @@ class InlineLandingCardViewTest {
         // Only "shot-*" files are stored pictures; "notes-*" are text, and "shot-2" is stored under no name.
         show(candidate, hasCoordinator = true) { id ->
             asked += id
-            if (id.startsWith("shot")) LandingEvidencePicture(picture(), if (id == "shot-1") "menu-bar.png" else "") else null
+            if (id.startsWith("shot")) picture(if (id == "shot-1") "menu-bar.png" else "") else null
         }
         val tag = "inline-landing:cand-ui-1:evidence"
         compose.onNodeWithTag(tag).assertExists()
@@ -419,6 +424,15 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:preview").assertExists()
         compose.onNodeWithTag("$tag:preview:position").assertTextEquals("1 / 2")
         compose.onNodeWithTag("$tag:preview:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
+        // Tapping the picture opens the viewer that zooms, on that picture; closing it leaves the preview open.
+        compose.onNodeWithTag("$tag:preview:image:0").assertHasClickAction().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription("menu-bar.png") and hasAnyAncestor(hasTestTag("image-viewer"))).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("image-viewer").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("image-viewer").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:preview").assertExists()
         compose.onNodeWithTag("$tag:preview:done").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("$tag:preview").assertDoesNotExist()
@@ -774,5 +788,46 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag(tag).performClick()
         compose.waitForIdle()
         assertTrue(revealed)
+    }
+
+    @Test fun queuedToLandAndFastCarriedRenderQueuePositionAndReceiptCopy() {
+        val fastStep = sampleSteps(allPassed = true)[0].copy(
+            id = "fc1",
+            status = LandingPlanStepStatuses.FAST_CARRIED,
+            originalReceiptBaseSha = "1111111222222233333333444444445555555566",
+        )
+        val base = sampleCandidate(LandingCandidateStates.QUEUED_TO_LAND, allPassed = true, verdict = "PASS")
+        val queued = base.copy(
+            queuedToLandAt = "2026-12-22T12:00:00Z",
+            queuePosition = 2,
+            queueLength = 3,
+            queuedBy = "OWNER",
+            fastCarried = true,
+            fastCarryFromBaseSha = "1111111222222233333333444444445555555566",
+            baseSha = "aaaaaaabbbbbbbcccccccddddddddeeeeeeeffff",
+            candidatePatchDigest = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+            approvalCarried = true,
+            plan = base.plan!!.copy(steps = listOf(fastStep)),
+        )
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(candidate = queued, now = now)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:status").assertTextEquals("Approved · Queued (#2)")
+        compose.onNodeWithTag("$tag:fast-carried").assertTextContains("Fast-carried onto main · rebased 1111111 → aaaaaaa", substring = true)
+        compose.onNodeWithTag("$tag:queued-banner").assertTextEquals("Approved — waiting for another landing on main to finish.")
+        compose.onNodeWithTag("$tag:approval-carried").assertTextEquals("Owner approval carried · patch unchanged (abcdef01)")
+        compose.onNodeWithTag("$tag:stages:verify").assertTextEquals("✓ Verify 1/1")
+        compose.onNodeWithTag("$tag:stages:land").assertTextEquals("○ Land")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
     }
 }

@@ -46,6 +46,16 @@ func agySubagentRefusedNotice(c subagentChild, err error) map[string]interface{}
 	}
 }
 
+// agyRefusalCode is the code (failure_code.go) a turn or session the guard refused fails with, "" for any other error:
+// the owner fixes the checkout or the mode, so the failure is the set-up's and is not counted against a task. A
+// checkout that could not be inspected carries none: that is transient, and is sent again.
+func agyRefusalCode(err error) string {
+	if errors.As(err, new(agyConfigRefusal)) {
+		return failureCodeWorkDirUnusable
+	}
+	return ""
+}
+
 // agyRefusalFields is what marks an error event as the guard's refusal, for the server to read. Empty for any other.
 func agyRefusalFields(err error) map[string]interface{} {
 	var refusal agyConfigRefusal

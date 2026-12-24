@@ -552,8 +552,8 @@ final class WikiArticlesCopyParityTests: XCTestCase {
     /// shells' detail pane, and every press through the section's own stack.
     func testThePagesAreWiredToTheStack() throws {
         let home = try native("Views/WikiView.swift")
-        let page = try slice(home, from: "struct WikiHomePage: View {", to: "private struct WikiRowLabel: View {")
-        let toolbar = try slice(page, from: ".toolbar {", to: ".task(id: query) {")
+        let page = try slice(home, from: "struct WikiHomePage: View {", to: "struct WikiRowLabel: View {")
+        let toolbar = try slice(page, from: ".toolbar {", to: ".task(id: search.key) {")
         assertOrder(toolbar, ["Button(action: actions.openContents)", "Image(systemName: \"list.bullet\")",
                               ".accessibilityLabel(WikiArticleCopy.contents)", "Button(action: actions.openSettings)"],
                     "the home's bar: Contents, then Settings")

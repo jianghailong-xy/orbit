@@ -6,7 +6,10 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/files/file-retention.pg.spec.ts
  *
- *   (1) an upload no evidence cites expires 14 days after it was uploaded, to the millisecond, and keeps its row;
+ * Files do not expire (2402). Where a case below says one does, `sweepAt` wrote the tombstone on its date, as a delete in
+ * Settings would: what the cases hold is what the dates are, and what follows a tombstone.
+ *
+ *   (1) an upload no evidence cites has a date 14 days after it was uploaded, to the millisecond, and keeps its row;
  *   (2) its bytes outlast the tombstone by the grace period, to the millisecond, and then go, with the row left whole;
  *   (3) the grace period is seven days, and never less than a retained Postgres backup reaches back, read from the same two
  *       settings the backup sidecar keeps backups by;
@@ -42,6 +45,10 @@
  *       sweep has dated and tombstoned its rows, though a pin outlasts the task as it outlasts any date;
  *  (26) what one of usage's rows counts, file by file: each content once with what holds it, and a delete that takes every
  *       row of a content as expiry would, refused while evidence or a session holds it; and none of it another account's.
+ *
+ *  (28) the sweep expires nothing, however long past its date, and no client is told a date; a session in Trash is let go
+ *       once the date of what evidence cited has passed;
+ *  (29) 2402 brings back what had expired and still has its bytes, and leaves a delete from Settings and bytes that went.
  *
  * Not destructive: every row belongs to users this run creates. Each case uses bytes of its own, because a sweep looks at
  * every row in the database.
@@ -110,8 +117,21 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
   const config = filesConfigFrom({ ORBIT_DRIVE_DIR: dir });
   const files = new FilesService(db as never, config);
   const sweep = new FileRetentionSweep(db as never, files);
-  /** The real sweep, told the time. */
-  const sweepAt = (now: Date) => sweep.sweep(now);
+  /**
+   * A tombstone on every upload whose date has passed and that nothing pins. No sweep writes one any more (case 28): a delete
+   * in Settings does, and rows from before 2402 have one. Written here so that the cases can put it at a moment of their own.
+   */
+  const tombstoneDue = (now: Date) => sql.query(
+    "UPDATE attachment SET expired_at = $1::timestamp WHERE retention = 'file_upload' AND expires_at <= $1::timestamp AND expired_at IS NULL AND pinned_at IS NULL",
+    [now.toISOString().slice(0, -1)],
+  );
+  /** The real sweep, told the time, with every file that is due given its tombstone once the sweep has dated it. */
+  const sweepAt = async (now: Date) => {
+    const first = await sweep.sweep(now);
+    await tombstoneDue(now);
+    const second = await sweep.sweep(now);
+    return { ...second, deleted: first.deleted + second.deleted };
+  };
 
   const accountOf = async (name: string) => {
     const ownerId = randomUUID();
@@ -233,7 +253,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     return now;
   };
 
-  await t.test('(1) an upload no evidence cites expires 14 days after it was uploaded', async () => {
+  await t.test('(1) an upload no evidence cites has a date 14 days after it was uploaded', async () => {
     const session = await sessionOf('a conversation');
     const file = await kept(session);
     const before = await row(file.id);
@@ -296,6 +316,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     const file = await kept(session);
     const longer = new FileRetentionSweep(db as never, new FilesService(db as never, filesConfigFrom({ ORBIT_DRIVE_DIR: dir, ORBIT_BASE_BACKUP_KEEP: '10' })));
     const tombstone = (await row(file.id)).expiresAt!;
+    await tombstoneDue(tombstone);
     await longer.sweep(tombstone);
     const released = (await blob(file.sha256)).releasedAt!;
     await longer.sweep(later(released, GRACE));
@@ -713,23 +734,6 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     assert.equal(input.status, 400, input.text.slice(0, 300));
     assert.match(input.text, /expired file cannot be a task input/);
 
-    // A citation in flight holds its rows, and the sweep goes round it: it does not wait, and it does not stamp a row that
-    // may be about to have no date at all. Once the citation is in, there is nothing due to stamp.
-    const racing = await workOf('citing while the sweep runs');
-    const inFlight = await kept(racing.runId);
-    const dueAt = (await row(inFlight.id)).expiresAt!;
-    await sql.query('BEGIN');
-    await sql.query('SELECT id FROM attachment WHERE id = $1 FOR UPDATE', [inFlight.id]);
-    try {
-      await sweepAt(dueAt);
-    } finally {
-      await sql.query('ROLLBACK');
-    }
-    assert.equal((await row(inFlight.id)).expiredAt, null, 'it went round the locked row');
-    await cite(racing, inFlight.publicId);
-    await sweepAt(dueAt);
-    assert.equal((await row(inFlight.id)).expiredAt, null, 'and next time the row is no longer due');
-
     // Nor can a message send one again, or a retry carry a copy of it: a copy holds the bytes it names.
     const resent = await call(api, 'POST', `/api/sessions/${b62(work.runId)}/turns`, owner.bearer, {
       content: 'again', clientTurnId: randomUUID(), attachmentIds: [file.publicId],
@@ -905,7 +909,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
       assert.equal(answer.status, status, answer.text.slice(0, 300));
       return answer.json;
     };
-    type Listed = { id: string; fileName: string; sizeBytes: number; source: string; heldBy: string | null; expiresAt: string | null; pinnedAt: string | null; alsoIn: number; taskTitle: string | null; createdAt: string };
+    type Listed = { id: string; fileName: string; sizeBytes: number; source: string; heldBy: string | null; pinnedAt: string | null; alsoIn: number; taskTitle: string | null; createdAt: string };
     const byName = (files: Listed[]) => Object.fromEntries(files.map((file) => [file.fileName, file]));
 
     const ofProject = await list(`projects/${b62(project)}/files`);
@@ -916,9 +920,8 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     assert.equal(ofProject.nextCursor, null);
     const shown = byName(ofProject.files);
     assert.deepEqual([shown['big.txt'].source, shown['big.txt'].heldBy, shown['big.txt'].alsoIn], ['upload', null, 2], 'the same bytes, kept twice more');
-    assert.notEqual(shown['big.txt'].expiresAt, null);
     assert.equal(shown['big.txt'].taskTitle, 'task a');
-    assert.deepEqual([shown['cited.txt'].heldBy, shown['cited.txt'].expiresAt], ['EVIDENCE', null], 'evidence holds it');
+    assert.equal(shown['cited.txt'].heldBy, 'EVIDENCE', 'evidence holds it');
     assert.deepEqual([shown['reply.txt'].source, shown['reply.txt'].heldBy], ['conversation', 'CONVERSATION']);
     assert.deepEqual([shown['spec.txt'].source, shown['spec.txt'].heldBy], ['task-input', null]);
     const newest = (await list(`projects/${b62(project)}/files?order=newest`)).files.map((file: Listed) => Date.parse(file.createdAt));
@@ -1416,5 +1419,58 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
       assert.deepEqual(goneLocal.bytesDeletedAt, end);
       assert.deepEqual(goneLocal.offHostPruneAt, later(end, GRACE), `${label}: a local blob's off-host date is the same either way`);
     }
+  });
+
+  await t.test('(28) the sweep expires nothing, and a date that has passed only lets a session leave Trash', async () => {
+    const session = await sessionOf('a conversation');
+    const loose = await kept(session);
+    const work = await workOf('sent back long ago');
+    const cited = await kept(work.runId);
+    const version = await cite(work, cited.publicId);
+    await decide(work, version.revision, 'SEND_BACK');
+    const decades = later(new Date(), 3650 * DAY);
+    await sweep.sweep(decades);
+    await sweep.sweep(later(decades, GRACE));
+    for (const file of [loose, cited]) {
+      assert.equal((await row(file.id)).expiredAt, null, 'no tombstone, ten years past its date');
+      assert.ok(onDisk(file.sha256), 'and its bytes stay');
+    }
+    const described = await call(api, 'GET', `/api/runner/sessions/${b62(session)}/files/${loose.publicId}`, owner.token);
+    assert.equal(described.json.expiresAt, null, 'and nobody is told a date');
+
+    await toTrash(work.runId);
+    await purgeTrash();
+    assert.equal(await sessionStays(work.runId), true, 'its 30 days from the send-back are ahead');
+    await db.attachment.update({ where: { id: cited.id }, data: { expiresAt: later(new Date(), -1000) } });
+    const note = await call(api, 'GET', `/api/sessions/${b62(work.runId)}`, owner.bearer);
+    assert.equal(note.json.trashHold, null, 'behind it, nothing holds the session');
+    await purgeTrash();
+    assert.equal(await sessionStays(work.runId), false, 'and it goes, with no tombstone needed');
+  });
+
+  await t.test('(29) 2402 brings back what had expired and still has its bytes, and nothing else', async () => {
+    const who = await accountOf('brought back');
+    const session = await sessionOf('a conversation', undefined, who);
+    const [expired, removed, went] = [
+      await kept(session, undefined, 'expired.txt', who), await kept(session, undefined, 'removed.txt', who), await kept(session, undefined, 'went.txt', who),
+    ];
+    const past = later(new Date(), -2 * DAY);
+    await db.attachment.updateMany({ where: { id: { in: [expired.id, went.id] } }, data: { expiresAt: past, expiredAt: later(past, 1000) } });
+    await db.attachment.update({ where: { id: removed.id }, data: { expiredAt: past } });
+    await db.fileBlob.update({ where: { sha256: went.sha256 }, data: { bytesDeletedAt: past } });
+    await sweep.sweep(new Date());
+    assert.ok((await blob(expired.sha256)).releasedAt, 'on its way out');
+    await db.driveUsage.updateMany({ where: { ownerId: who.ownerId }, data: { stale: false } });
+
+    await sql.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/2402_files_do_not_expire/migration.sql'), 'utf8'));
+    const back = await row(expired.id);
+    assert.equal(back.expiredAt, null);
+    assert.ok(back.expiresAt! > later(new Date(), DAY / 2), 'dated ahead, out of reach of an older apiserver\'s sweep');
+    assert.ok((await row(removed.id)).expiredAt, 'a delete from Settings stays');
+    assert.ok((await row(went.id)).expiredAt, 'and so does a file whose bytes went');
+    assert.equal((await db.driveUsage.findUniqueOrThrow({ where: { ownerId: who.ownerId } })).stale, true, 'its account is counted again');
+    await sweep.sweep(later(new Date(), 3650 * DAY));
+    assert.equal((await blob(expired.sha256)).releasedAt, null);
+    assert.equal((await bytesOf(expired, session, who)).text, expired.content);
   });
 });

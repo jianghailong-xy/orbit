@@ -1,4 +1,5 @@
 import { ClockCircleOutlined, LoadingOutlined, MessageOutlined } from '@ant-design/icons';
+import { SESSION_FAILURE_MARKS, type SessionFailureMark, type SessionFailureMarkIcon } from '@orbit/shared';
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import {
   SESSION_MARKS,
@@ -66,7 +67,14 @@ export function SessionStateGlyph({ state, size = 16 }: { state: SessionDisplayS
   );
 }
 
-const MARK_ICON: Record<SessionMark, ReactNode> = {
+const CLOCK = (
+  <>
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M8 5v3.2l2.2 1.3" />
+  </>
+);
+
+const MARK_ICON: Record<Exclude<SessionMark, SessionFailureMark>, ReactNode> = {
   NEEDS_YOU: (
     <path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7V2.8a1 1 0 0 1 2 0V8M9.5 7.2V3.8a1 1 0 0 1 2 0v5.4c0 2.6-1.6 4.3-4 4.3-1.7 0-2.6-.8-3.6-2.3L2.6 8.6a1 1 0 0 1 1.6-1.1l1.3 1.5" />
   ),
@@ -83,6 +91,17 @@ const MARK_ICON: Record<SessionMark, ReactNode> = {
   // A plug pulled apart: the runner is not answering, the work is still there.
   RUNNER_UNREACHABLE: <path d="M2.5 13.5l2.2-2.2M13.5 2.5l-2.2 2.2M4.2 9.3l2.5 2.5 1.6-1.6-2.5-2.5zM11.8 6.7L9.3 4.2 7.7 5.8l2.5 2.5z" />,
 };
+
+/** A failure's mark by what its class asks (sessionFailureCopy): the x, the hand, or a clock for one that is a wait. */
+const FAILURE_ICON: Record<SessionFailureMarkIcon, ReactNode> = {
+  x: MARK_ICON.FAILED,
+  hand: MARK_ICON.NEEDS_YOU,
+  clock: CLOCK,
+};
+const markIcon = (mark: SessionMark): ReactNode =>
+  mark in SESSION_FAILURE_MARKS
+    ? FAILURE_ICON[SESSION_FAILURE_MARKS[mark as SessionFailureMark].icon]
+    : MARK_ICON[mark as keyof typeof MARK_ICON];
 
 const ROW_ICON: Record<SessionRowIcon, ReactNode> = {
   FAILED: MARK_ICON.FAILED,
@@ -240,8 +259,8 @@ export function SessionMarkChips({ marks, max }: { marks: readonly SessionMark[]
     <span className="session-marks">
       {shown.map((mark) => (
         <span key={mark} className={`session-mark tone-${SESSION_MARKS[mark].tone}`} data-mark={mark}>
-          {svg(MARK_ICON[mark], 11)}
-          {SESSION_MARKS[mark].word}
+          {svg(markIcon(mark), 11)}
+          <span className="session-mark-word">{SESSION_MARKS[mark].word}</span>
         </span>
       ))}
       {more > 0 && <span className="session-mark is-more">+{more}</span>}

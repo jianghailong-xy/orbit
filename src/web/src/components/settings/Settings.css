@@ -1162,6 +1162,17 @@
 .machine-workspace-row:hover .settings-row-title {
   color: var(--brand);
 }
+/* The folder on the name's line, or under it where the two don't fit. */
+.machine-workspace-row .settings-row-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
+.machine-workspace-row .settings-row-description {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
 .machine-workdir {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
@@ -1188,9 +1199,36 @@
   font-size: 12px;
   color: var(--text-3);
 }
+.machine-about-value small::before {
+  content: '· ';
+}
 .machine-about-value small.warn {
   color: var(--warning);
   font-weight: 500;
+}
+@media (max-width: 700px) {
+  .machine-workspace-row .settings-row-text {
+    display: block;
+  }
+  .machine-workspace-row .settings-row-description {
+    margin-top: 2px;
+  }
+  /* The release that waits takes a line of its own, across the row. */
+  .machine-section-about .settings-row:has(small.next) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .machine-section-about .settings-row:has(small.next) :is(.settings-row-control, .machine-about-value) {
+    display: contents;
+  }
+  .machine-about-value small.next {
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+  .machine-about-value small.next::before {
+    content: none;
+  }
 }
 
 /* Workspaces (board-5): a workspace's own page. */
@@ -1336,10 +1374,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.storage-file-pin {
-  font-size: 12px;
-  color: var(--brand);
 }
 .storage-file-facts {
   margin-top: 2px;
@@ -1603,6 +1637,10 @@
 }
 .sandbox-account-failure {
   color: var(--error);
+}
+/* Why a macOS one failed is read whole: a person may have to unlock the Mac (docs/mocks/macos-sandbox). */
+.sandbox-trouble-row[data-sandbox-kind='MACOS'][data-sandbox-state='FAILED'] .sandbox-account-facts {
+  white-space: normal;
 }
 .sandbox-account-facts a {
   color: inherit;

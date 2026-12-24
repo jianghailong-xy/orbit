@@ -801,6 +801,100 @@ func TestAntigravityACPHeldTurnEndsOnInterrupt(t *testing.T) {
 	}
 }
 
+// A session moved here by handoff whose first turn is held for the trust card: nothing of the handoff is spent while the
+// card is open, and it leads the first prompt agy is really sent, once — the held turn's own once it is trusted or moved
+// to Bypass, the next turn's when the held one was declined or interrupted.
+func TestAntigravityACPHeldTurnCarriesTheHandoffOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// end is how the held turn's wait ends, and status what it completes with.
+		end    func(h *agyACPHarness, card string, record AgyHookTrust)
+		status string
+	}{
+		{"trusted", func(h *agyACPHarness, card string, record AgyHookTrust) {
+			h.answerTrust(card, ApprovalDecisionResponse{Status: "ALLOWED", AgyHookTrust: &record})
+		}, stSucceeded},
+		{"moved to Bypass", func(h *agyACPHarness, card string, _ AgyHookTrust) {
+			h.answerTrust(card, ApprovalDecisionResponse{Status: "DENIED", UseBypass: true})
+		}, stSucceeded},
+		{"declined", func(h *agyACPHarness, card string, _ AgyHookTrust) {
+			h.answerTrust(card, ApprovalDecisionResponse{Status: "DENIED"})
+		}, stFailed},
+		{"interrupted", func(h *agyACPHarness, _ string, _ AgyHookTrust) {
+			h.inbox <- RunInboxResponse{TurnID: "int-1", Kind: "interrupt"}
+		}, stInterrupted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, rec := newFakeAgyACPHarness(t)
+			_, _, record := writeTrustableHooks(t, h.execDir)
+			h.stored = []StoredEvent{
+				ev(1, evUser, map[string]interface{}{"text": "the code word is cobalt-77"}),
+				ev(2, evAssistant, map[string]interface{}{"text": "Noted."}),
+			}
+			job := h.job("s-trust-moved", "auto", "old-conv")
+			job.MaxSeq = 2
+			job.SeedFromRecord = &SessionHandoffSeed{Workspace: "ws-origin"}
+			h.start(job)
+
+			// carrier is the turn whose prompt the handoff should lead.
+			carrier := "t1"
+			h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t1", Content: "say t1"}
+			card := h.nextCard(t)
+			requireHeld(t, h, rec)
+			tc.end(h, card.id, record)
+			if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != tc.status {
+				t.Fatalf("held turn = %+v, want t1 %s", c, tc.status)
+			}
+			if tc.status != stSucceeded {
+				if n := fakeAgyPrompts(t, rec); n != 0 {
+					t.Fatalf("agy was sent %d prompts for a turn nobody released", n)
+				}
+				carrier = "t2"
+				h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t2", Content: "say t2"}
+				h.answerTrust(h.nextCard(t).id, ApprovalDecisionResponse{Status: "ALLOWED", AgyHookTrust: &record})
+				if c := h.nextCompletion(10 * time.Second); c.TurnID != "t2" || c.Status != stSucceeded {
+					t.Fatalf("turn after the held one = %+v, want t2 succeeded", c)
+				}
+			}
+			h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t3", Content: "say t3"}
+			if c := h.nextCompletion(10 * time.Second); c.TurnID != "t3" || c.Status != stSucceeded {
+				t.Fatalf("last turn = %+v, want t3 succeeded", c)
+			}
+
+			prompts := fakeAgyPromptTexts(t, rec)
+			if len(prompts) != 2 || !strings.HasPrefix(prompts[0], "Note from Orbit:") ||
+				!strings.Contains(prompts[0], "cobalt-77") || !strings.HasSuffix(prompts[0], "say "+carrier) || prompts[1] != "say t3" {
+				t.Fatalf("prompts = %q, want the handoff leading %s's and t3's plain", prompts, carrier)
+			}
+			var handoffs []string
+			for _, ev := range h.snapshotEvents() {
+				if ev.kind == evSystem && ev.payload["subtype"] == sessionHandoffSubtype {
+					handoffs = append(handoffs, ev.turnID+" "+firstString(ev.payload, "sessionId"))
+				}
+			}
+			if !slices.Equal(handoffs, []string{carrier + " agy-fake-session"}) {
+				t.Fatalf("session_handoff events = %q, want one, on %s", handoffs, carrier)
+			}
+		})
+	}
+}
+
+// fakeAgyPromptTexts is the text of every prompt the scripted agy was sent, in order.
+func fakeAgyPromptTexts(t *testing.T, rec string) []string {
+	t.Helper()
+	var texts []string
+	for _, line := range strings.Split(strings.TrimSpace(string(mustReadFile(t, filepath.Join(rec, "prompt-params.jsonl")))), "\n") {
+		var params struct {
+			Prompt []struct{ Text string }
+		}
+		if err := json.Unmarshal([]byte(line), &params); err != nil || len(params.Prompt) != 1 {
+			t.Fatalf("recorded prompt %q: %v", line, err)
+		}
+		texts = append(texts, params.Prompt[0].Text)
+	}
+	return texts
+}
+
 // Mid-turn: a tool call of a session running on trusted hooks ends, and the program they run is no longer the one
 // approved. agy is stopped before its next tool call can run it, and the turn fails in the guard's words.
 func TestAntigravityACPStopsWhenATrustedHooksProgramChangesMidTurn(t *testing.T) {
@@ -852,7 +946,7 @@ func requireStoppedMidTurn(t *testing.T, execDir, hooksPath, script string, reco
 	}
 	tool("tc-2", "completed")
 	if !strings.Contains(d.configBroken, hooksPath+" defines hooks") || d.client != nil ||
-		len(completed) != 1 || completed[0].Status != stFailed || completed[0].Error != d.configBroken {
+		len(completed) != 1 || completed[0].Status != stFailed || completed[0].Error != d.configBroken || completed[0].FailureCode != failureCodeWorkDirUnusable {
 		t.Fatalf("configBroken=%q client=%v completions=%+v, want agy stopped and t1 failed with the refusal", d.configBroken, d.client, completed)
 	}
 }

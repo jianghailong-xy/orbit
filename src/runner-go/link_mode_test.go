@@ -436,10 +436,11 @@ func TestLinkDaemonRoutesAreTheControllersGuardedRoutes(t *testing.T) {
 	// release report (session-release/v1, docs/session-three-state-plan.md step 6.1), and since 2026-11-25 the slot
 	// return (docs/runner-update-drain-design.md §7.3), and since 2026-12-01 the reply-file wake
 	// (reply_attachments.go requestReplyFileSelfFix), and since 2026-12-12 a sandboxed landing step's sandbox
-	// (landing_step_sandbox.go), and since 2026-12-18 the guide's machine checks' answer (guide_probe.go); less
-	// /complete, since the cleanup after the cut-over.
-	if n := len(guarded) + len(open); n != 63 {
-		t.Errorf("the controller has %d routes; 63 since the guide's machine checks", n)
+	// (landing_step_sandbox.go), since 2026-12-18 the acceptance tool preflight (acceptance_preflight.go) and the
+	// guide's machine checks' answer (guide_probe.go), and since 2026-12-22 the record of a carried landing candidate
+	// (landing_fast_carry.go); less /complete, since the cleanup after the cut-over.
+	if n := len(guarded) + len(open); n != 65 {
+		t.Errorf("the controller has %d routes; 65 since the acceptance tool preflight, the guide's machine checks and a carried landing candidate", n)
 	}
 }
 
