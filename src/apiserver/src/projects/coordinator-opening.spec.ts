@@ -206,10 +206,11 @@ test('the coordinator is told it judges task completion, and when the owner is n
     // open, being handled, until its result is in.
     assert.match(form, /use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is still confirmed by the account owner or by Orbit/);
     assert.match(form, /ask with ask_owner, giving at least two options/);
-    assert.match(form, /handed to the account owner with open_item_hand_over, with an explanation/);
-    // Revision 13 (§4.6, §4.4 X-D4 5): an item the coordinator took up stays its own, what needs the
+    assert.match(form, /What only the account owner can do in person \(their device, account or keys\) is asked of them with request_owner_action/);
+    assert.doesNotMatch(form, /open_item_hand_over/);
+    // Revision 48 (§4.6, §4.4 X-D4 5): an open item stays the coordinator's own, what needs the
     // owner is asked, and a landed fix brings the item back to be closed or rerun.
-    assert.match(form, /Once you take up an open item it stays yours,\s*and the platform does not hand it to the account owner because time ran out/);
+    assert.match(form, /An open item stays yours: it is never handed to the account owner/);
     assert.match(form, /anything that needs the account owner’s decision while you handle an item is asked with ask_owner too, and the item stays with you/);
     assert.match(form, /After a fix task attached to an open item lands, the platform delivers the item again/);
     assert.doesNotMatch(form, /leaves it unhandled for longer than the project’s/);
@@ -299,19 +300,19 @@ test('unsealed coordinator instructions remain byte-identical to origin/main', (
 
   assert.equal(
     sha256(buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false)),
-    '3413660833a708f873ae8df9008334985f9b6b2a65851cbefd840f2e288da3e4',
+    '4fc24bd9e0dfa3669ab2fbb6b107ebef00bf3c0a4581d8bafcd06442bfe7ad44',
   );
   assert.equal(
     sha256(buildCoordinatorDeliveryInstructions(PROJECT_ID, false)),
-    'f8c482c7f1069400d190d38c52ee1aca002c545c821c0ed8f45411c80d81523a',
+    '07bf0f69d5e02875859560ff96795fc59ab819815d96a0be0e74aa18646d8727',
   );
   assert.equal(
     sha256(buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, true)),
-    '6997eb5cd814a0c3a6d18bd35ca8b71f7b3539e24a79b24b93e07250bff8723c',
+    '4fa99987208482896910e3be0ffbae407c7b6214609a9f58386d7d057a499bd1',
   );
   assert.equal(
     sha256(buildCoordinatorDeliveryInstructions(PROJECT_ID, true)),
-    '7b6135cbdf7c51064ebb94cda6d15c166b0e5e4b81702c092e882da084bb4c8d',
+    'e2848b37351d446b16d36b76e764669146bfac46145553baa60d29fc7c1fef0c',
   );
   assert.equal(
     buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, false, false, false),

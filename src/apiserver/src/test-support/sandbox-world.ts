@@ -5,6 +5,8 @@ import { RunStatus } from '@orbit/shared';
 import { RunnerStatus, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
 
 import type { Pod, SandboxKubeClient } from '../managed-runners/kube-client';
+import { MacHosts } from '../managed-runners/mac-sandbox-hosts';
+import type { MacosSection } from '../managed-runners/macos-sandbox-profile';
 import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
 import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
 import { reviewSandboxPodAdmission } from '../managed-runners/managed-runner-admission.controller';
@@ -91,6 +93,8 @@ export interface SandboxWorldOptions {
   kvm?: boolean;
   /** The KVM Node's allocatable slots, with `kvm`. Default 8. */
   kvmSlots?: number;
+  /** `sandbox.macos`: its Macs are fake channels (fake-mac-channel.ts). Default none. */
+  macos?: MacosSection;
   /** Another apiserver of an existing world's deployment: same profile, cluster and clock. */
   sameDeploymentAs?: SharedDeployment;
 }
@@ -144,6 +148,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     sandbox.android = testAndroidProfile();
     sandbox.windows = testWindowsProfile();
   }
+  if (options.macos) sandbox.macos = options.macos;
   const enabled = options.enabled ?? true;
   const cluster = shared?.cluster ?? new FakeKubeCluster(sandbox.context.namespace);
   if (!shared) {
@@ -230,9 +235,10 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const told: Array<{ accountId: string; sessionId: string; key: string; text: string }> = [];
   const notifier: SandboxNotifier = { tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }) };
   const now = () => clock.now;
-  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), windowsCanaryPod: buildWindowsCanaryPod }) : null;
+  const macs = new MacHosts(sandbox.macos, { now, log });
+  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), windowsCanaryPod: buildWindowsCanaryPod, macs }) : null;
   const images: SandboxImageResolver = { resolve: async () => POSTGRES };
-  const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, ...(readiness ? { readiness } : {}) });
+  const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, macs, ...(readiness ? { readiness } : {}) });
   const sweep = new SandboxSweep(db, kube, lifecycle, readiness, { now, log, notifier });
 
   const account = async () => (await db.user.create({ data: { email: `sandbox-sweep-${randomUUID()}@example.invalid`, name: 'sandbox-sweep' } })).id;

@@ -2079,12 +2079,26 @@ internal object RunnerPage {
             ?.let { "${RunnerCopy.deviceLastOnline(ago(it, nowMs))} ${RunnerCopy.DEVICE_NAME_TAKEN_DETAIL}" }
             ?: RunnerCopy.DEVICE_NAME_TAKEN_DETAIL
 
-    /** AccountPause.minutes: 1 minute to 168 hours, in whole minutes. */
-    fun pauseMinutes(hours: String): Int? {
-        val value = hours.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 168 } ?: return null
-        val minutes = value * 60
-        if (minutes < 1 || kotlin.math.abs(Math.round(minutes) - minutes) >= 0.000001) return null
-        return Math.round(minutes).toInt()
+    /** AccountPause.presets, in minutes: the pauses offered beside the quota's reset and a time of the reader's own. */
+    val PAUSE_PRESETS = listOf(60 to "1 hour", 8 * 60 to "8 hours", 24 * 60 to "1 day", 3 * 24 * 60 to "3 days")
+
+    /** The longest pause the server takes: 7 days. */
+    const val PAUSE_MAX_MINUTES = 7 * 24 * 60
+
+    /** AccountPause.minutes(until:): whole minutes, never ending before [at]; null when that is past or more than 7 days away. */
+    fun pauseMinutesUntil(at: Long, nowMs: Long): Int? =
+        Math.ceil((at - nowMs) / 60_000.0).takeIf { it >= 1 && it <= PAUSE_MAX_MINUTES }?.toInt()
+
+    /** When an account's quota resets, and the window that does. */
+    data class PauseReset(val label: String, val at: Long)
+
+    /** AccountPause.reset: the weekly window's reset, else any other's, that a pause can reach. Of several, the last — the
+     * quota is whole again only then. */
+    fun pauseReset(rows: List<UsageRow>, nowMs: Long): PauseReset? {
+        val known = rows.mapNotNull { row ->
+            isoMs(row.window.str("resetsAt"))?.takeIf { pauseMinutesUntil(it, nowMs) != null }?.let { PauseReset(row.label, it) }
+        }
+        return known.filter { it.label.contains("weekly", ignoreCase = true) }.ifEmpty { known }.maxByOrNull { it.at }
     }
 
     fun isPaused(until: String?, nowMs: Long) = isoMs(until)?.let { it > nowMs } == true

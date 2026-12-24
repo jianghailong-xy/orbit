@@ -174,16 +174,6 @@ async function refusal(run: () => Promise<unknown>): Promise<{ code?: string; st
   };
 }
 
-async function handItemToOwner(stack: Stack, itemId: string): Promise<void> {
-  const row = await stack.db.projectOpenItem.findUniqueOrThrow({
-    where: { id: itemId },
-    select: { ownerId: true, projectId: true, project: { select: { coordinatorSessionId: true } } },
-  });
-  await stack.openItems.handOver(row.ownerId, row.projectId, itemId, {
-    note: 'Handed to owner in fix-link spec',
-  }, { kind: 'SESSION', sessionId: row.project.coordinatorSessionId! });
-}
-
 async function ageItem(stack: Stack, itemId: string, ms: number): Promise<void> {
   const interval = Prisma.sql`${`${ms} milliseconds`}::interval`;
   await stack.db.$executeRaw(Prisma.sql`
@@ -239,10 +229,10 @@ test('fix links validate every authority and are visible as handledBy', { skip, 
     }));
     assert.equal(wrongKind.code, 'FIXES_OPEN_ITEM_KIND_REFUSED');
 
-    // Hand the item to the owner so the owner can close it, then verify linking a closed item is refused.
-    await handItemToOwner(stack, item.id);
+    // The coordinator closes the item, then linking a closed item is refused.
     const closed = await stack.openItems.resolveOpenItem(
-      w.ownerId, w.projectId, item.id, { note: 'closed before fixing' }, { kind: 'OWNER' },
+      w.ownerId, w.projectId, item.id, { note: 'closed before fixing' },
+      { kind: 'SESSION', sessionId: w.coordinatorSessionId },
     );
     assert.equal(closed.state, 'RESOLVED');
     const closedRefusal = await refusal(() => stack.tasks.create(w.ownerId, {
@@ -306,7 +296,6 @@ test('a live fix has no escalation deadline, then one quiet window after it ends
       }, undefined, w.coordinatorSessionId);
       await stack.db.task.update({ where: { id: fix.id }, data: { status: PrismaTaskStatus.IN_PROGRESS } });
       await ageItem(stack, item.id, 3 * 60 * 60 * 1_000);
-      assert.deepEqual(await stack.escalation.sweep(), [], 'an in-progress fix suppresses the clock');
       const liveRead = await stack.openItems.list(w.ownerId, w.projectId);
       assert.equal(liveRead.withCoordinator.find((row) => row.itemId === item.id)?.escalateAt, null,
         'the reader agrees that an in-flight fix has no deadline');
@@ -315,7 +304,7 @@ test('a live fix has no escalation deadline, then one quiet window after it ends
       await stack.db.task.update({ where: { id: fix.id }, data: { status: PrismaTaskStatus.CANCELLED } });
       await stack.db.$executeRaw(Prisma.sql`
         UPDATE "task" SET "updated_at" = now() - interval '3 hours' WHERE "id" = ${fix.id}::uuid`);
-      assert.deepEqual(await stack.escalation.sweep(), []);
+      await stack.escalation.tick();
       assert.equal((await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: item.id } })).assignee, 'COORDINATOR');
     } finally {
       await stack.db.$disconnect();
@@ -356,7 +345,7 @@ test('a taken delivery holds the item for its coordinator with or without an ans
         data: { deliveredAt: new Date(), answeredAt: new Date(), status: 'ANSWERED' },
       });
 
-      const escalated = (await stack.escalation.sweep()).map((row) => row.itemId);
+      const escalated = (await stack.escalation.reclaimOwnerHeld()).map((row) => row.itemId);
       assert.ok(!escalated.includes(taken.id), 'the coordinator that answered the delivery keeps the item');
       assert.ok(!escalated.includes(unanswered.id),
         'taking the ITEM is enough: it needs no answer or generic chat to retain custody');

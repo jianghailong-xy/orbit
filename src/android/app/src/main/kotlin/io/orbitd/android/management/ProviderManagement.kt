@@ -249,7 +249,7 @@ private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, pause: su
                         }
                     }
                     AccountHealthProviderLine(api, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, "Pool account · This pool") { minutes -> pause(member, minutes) }
+                    AccountPauseControls(member.label, member.pausedUntil, "Pool account · This pool", member.planUsage?.let(::usageRows).orEmpty()) { minutes -> pause(member, minutes) }
                 }
             }
         }
@@ -329,12 +329,14 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                         signInAgain = { sheet = PoolSheet.SignIn(login) }, signOut = { signingOut = login })
                     AccountHealthLoginLine(api, pool.id, member.id)
                     AccountPauseControls(member.label, member.pausedUntil, if (page.people) "Pool account · Paused for everyone in this pool" else "Pool account · This pool",
+                        windows = member.planUsage?.let(::usageRows).orEmpty(),
                         canManage = canSignOut) { minutes -> pause(member, minutes) }
                 } else if (key != null && access != null) {
                     PoolKeyRow(key, access, member.next, page.tagged, replace = { sheet = PoolSheet.Replace(key) }, remove = { removingKey = key },
                         switch = { press(null) { api.patch("$accessPath/keys/${key.text("id")}", buildJsonObject { put("enabled", key.bool("enabled") != true) }) } })
                     AccountHealthProviderLine(api, member.id)
                     AccountPauseControls(member.label, member.pausedUntil, if (page.people) "Pool account · Paused for everyone in this pool" else "Pool account · This pool",
+                        windows = member.planUsage?.let(::usageRows).orEmpty(),
                         canManage = PoolPage.canRemove(key, access)) { minutes -> pause(member, minutes) }
                 }
             }

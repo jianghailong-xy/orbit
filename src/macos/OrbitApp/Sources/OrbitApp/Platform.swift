@@ -615,6 +615,7 @@ private struct WebWindowChrome: NSViewRepresentable {
         private var configuredWindowID: ObjectIdentifier?
         private weak var cachedSplit: NSSplitView?
         private weak var observedTitlebarView: NSView?
+        private weak var observedCloseButton: NSButton?
         private let windowObservers = ObserverBag()
         private let titlebarObservers = ObserverBag()
         private var lastReportedFullScreen: Bool?
@@ -628,6 +629,12 @@ private struct WebWindowChrome: NSViewRepresentable {
             apply()
             // The split view and titlebar subviews are put in the window in the same pass; reach them once they are.
             DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        /// Asked for by `positionTrafficLights` when a move did not take; runs before the frame is drawn.
+        override func layout() {
+            super.layout()
+            if let window, window === configuredWindow { positionTrafficLights(in: window) }
         }
 
         func apply() {
@@ -796,19 +803,23 @@ private struct WebWindowChrome: NSViewRepresentable {
             ])
         }
 
-        private func installTitlebarObserver(for titlebarView: NSView, window: NSWindow) {
-            guard observedTitlebarView !== titlebarView else { return }
+        /// Watches the buttons as well as the titlebar: AppKit lays the titlebar out again without resizing it (folding
+        /// the sidebar does), which puts the buttons back at its own spot. Hearing that move re-anchors them before the
+        /// frame is drawn.
+        private func installTitlebarObserver(for titlebarView: NSView, buttons: [NSButton], window: NSWindow) {
+            guard observedTitlebarView !== titlebarView || observedCloseButton !== buttons[0] else { return }
             observedTitlebarView = titlebarView
-            titlebarView.postsFrameChangedNotifications = true
+            observedCloseButton = buttons[0]
             let nc = NotificationCenter.default
-            titlebarObservers.replace(with: [
-                nc.addObserver(forName: NSView.frameDidChangeNotification, object: titlebarView, queue: .main) { [weak self, weak window] _ in
+            titlebarObservers.replace(with: ([titlebarView] + buttons).map { view in
+                view.postsFrameChangedNotifications = true
+                return nc.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self, weak window] _ in
                     MainActor.assumeIsolated {
                         guard let window else { return }
                         self?.positionTrafficLights(in: window)
                     }
                 }
-            ])
+            })
         }
 
         /// Centres the three standard window buttons on `(x = 20, 40, 60; center_y = 30pt)` in windowed mode.
@@ -825,7 +836,7 @@ private struct WebWindowChrome: NSViewRepresentable {
                 window.standardWindowButton(.zoomButton)
             ].compactMap { $0 }
             guard buttons.count == 3, let superview = buttons[0].superview else { return }
-            installTitlebarObserver(for: superview, window: window)
+            installTitlebarObserver(for: superview, buttons: buttons, window: window)
             guard superview.bounds.height >= 40 else { return }
             for (index, button) in buttons.enumerated() {
                 let centerX = Self.trafficLightCenterX + CGFloat(index) * Self.trafficLightSpacing
@@ -837,6 +848,8 @@ private struct WebWindowChrome: NSViewRepresentable {
                 let origin = CGPoint(x: x, y: y.rounded())
                 if button.frame.origin != origin {
                     button.setFrameOrigin(origin)
+                    // AppKit ignores a move made while it is still placing that same button; `layout()` makes it after.
+                    if button.frame.origin != origin { needsLayout = true }
                 }
             }
         }

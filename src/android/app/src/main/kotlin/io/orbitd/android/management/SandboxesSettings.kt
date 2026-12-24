@@ -422,6 +422,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
             stopping.size,
             android = stopping.count { it.isAndroid },
             windows = stopping.count { it.isWindows },
+            macos = stopping.count { it.isMacos },
         )
         AlertDialog(
             onDismissRequest = { askingTurnOff = false },
@@ -614,7 +615,7 @@ private fun ActiveSandboxRow(
             ) {
                 ResourceMetric("CPU", res.cpu, Modifier.weight(1f))
                 ResourceMetric("Memory", res.memory, Modifier.weight(1f))
-                // An Android or Windows machine keeps no disk (web: no Disk meter).
+                // An Android, Windows or macOS machine keeps no disk (web: no Disk meter).
                 if (!row.isEphemeral) Column(Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Disk", style = MaterialTheme.typography.labelSmall, color = Ink.muted)

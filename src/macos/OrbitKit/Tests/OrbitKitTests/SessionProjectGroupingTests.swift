@@ -72,6 +72,25 @@ final class SessionProjectGroupingTests: XCTestCase {
                                        contentSessions: content, watching: watching, line: line)
     }
 
+    /// A landing is no session: the folder its project is filed in runs with it, while the row's landing
+    /// line says it is at work.
+    func testAFolderRunsWhileAProjectFiledInItIsLanding() {
+        let folders = [folder("f1", "Release"), folder("f2", "Tasks")]
+        func statuses(_ state: String, approvals: Int = 0, offline: Bool = false) -> [WorkspaceNavigationStatus] {
+            let job = ProjectIntegrationInFlight(state: state, startedAt: ago(1), kind: "LANDING_STEP_SHELL",
+                                                 phase: "FETCH", heartbeatAt: ago(0), liveness: "LIVE")
+            let landing = ProjectSummary(id: "p1", title: "Project summary", buckets: ProjectBuckets(),
+                                         integration: ProjectListIntegration(line: .projectBranch, ref: "project/one",
+                                                                             activeJobCount: 3, inFlight: job))
+            return listing([coordinator(folder: "f1", approvals: approvals), session("worker", folder: "f2")],
+                           offline: offline, projects: [landing], folders: folders).folders.map(\.status)
+        }
+        XCTAssertEqual(statuses("RUNNING"), [.running, .idle])
+        XCTAssertEqual(statuses("QUEUED"), [.idle, .idle])
+        XCTAssertEqual(statuses("RUNNING", approvals: 1), [.needsYou(1), .idle])
+        XCTAssertEqual(statuses("RUNNING", offline: true), [.idle, .idle])
+    }
+
     /// Design §4.3 (owner 2026-11-07): a DONE or CANCELLED project's row leads its menu with Complete,
     /// in Open only; an OPEN project's row has no completion.
     func testOnlyAFinishedProjectInOpenOffersComplete() {

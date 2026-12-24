@@ -357,17 +357,14 @@ function recordingPush(): { push: object; told: Array<{ method: string; args: un
   return { push, told };
 }
 
-/** The tick as production runs it: reconcile, sweep (with its pushes), then the lease alarm. */
+/** The tick as production runs it: reconcile, the reclaim, then the lease alarm with its pushes. */
 async function tick(
   stack: Stack,
   clock: ProjectOpenItemEscalationService,
   push: object,
 ): Promise<void> {
   await clock.reconcile();
-  const escalated = await clock.sweep();
-  for (const item of escalated) {
-    await (push as { notifyOwnerItem: (id: string) => Promise<void> }).notifyOwnerItem(item.itemId);
-  }
+  await clock.reclaimOwnerHeld();
   const opened = await clock.openLeaseExpiredItems();
   for (const item of opened) {
     await (push as { notifyOwnerItem: (id: string) => Promise<void> }).notifyOwnerItem(item.itemId);
@@ -1143,16 +1140,9 @@ test('X-E5: the lease-expired item, its edges, its backstop and what it does not
       where: { id: stored.taskId! }, select: { title: true },
     })).title : null, 'the card names the task whose landing stopped');
 
-    // The owner closes it by hand (HANDLED), and return-to-coordinator refuses it: it is never
-    // delivered to a conversation (X-D7).
-    await assert.rejects(
-      stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item!.id),
-      (error: { getStatus?: () => number; getResponse?: () => { code?: string } }) => {
-        assert.equal(error.getStatus?.(), 409);
-        assert.equal(error.getResponse?.().code, 'OPEN_ITEM_NOT_RETURNABLE');
-        return true;
-      },
-    );
+    // The reclaim leaves it alone, since it is the owner's by design and never delivered to a
+    // conversation (X-D7), and the owner closes it by hand (HANDLED).
+    assert.deepEqual((await clock.reclaimOwnerHeld()).filter((one) => one.projectId === w.projectId), []);
     await stack.openItems.resolveOpenItem(w.ownerId, w.projectId, item!.id,
       { note: 'the runner is gone and the work was landed by hand' }, { kind: 'OWNER' });
     const [handled] = await leaseItems(stack, w.projectId);

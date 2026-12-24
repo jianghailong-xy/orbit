@@ -154,7 +154,7 @@ func TestOpenCodeConfigMergesPromptPermissionsAndMCP(t *testing.T) {
 			AllowedTools:       []string{"Read", "Bash(git status:*)"},
 			DisallowedTools:    []string{"WebFetch", "mcp__docs__search"},
 			MaxTurns:           &maxTurns,
-			Env:                map[string]string{"OPENCODE_CONFIG_CONTENT": `{"theme":"orbit-dark","share":"auto","instructions":["/existing/instructions.md"],"mcp":{"remote":{"type":"remote","url":"https://example.test/mcp"}}}`},
+			Env:                map[string]string{"OPENCODE_CONFIG_CONTENT": `{"theme":"orbit-dark","share":"auto","snapshot":true,"instructions":["/existing/instructions.md"],"mcp":{"remote":{"type":"remote","url":"https://example.test/mcp"}}}`},
 			McpConfig: map[string]interface{}{
 				"local": map[string]interface{}{"command": "node", "args": []interface{}{"server.js"}, "env": map[string]interface{}{"TOKEN": "x"}},
 			},
@@ -176,6 +176,9 @@ func TestOpenCodeConfigMergesPromptPermissionsAndMCP(t *testing.T) {
 	}
 	if config["share"] != "disabled" {
 		t.Fatalf("OpenCode sharing was not disabled: %#v", config["share"])
+	}
+	if config["snapshot"] != false {
+		t.Fatalf("OpenCode's workspace snapshot was not disabled: %#v", config["snapshot"])
 	}
 	if config["lsp"] != false || config["formatter"] != false {
 		t.Fatalf("guarded config must disable implicit executors: %#v", config)
@@ -1648,8 +1651,12 @@ func TestOpenCodeSeededMove(t *testing.T) {
 		t.Fatalf("opencode runs = %d, want 2", len(runs))
 	}
 	first := runs[0]
-	if first.Session != "" || !hasArgValue(first.Args, "--title", "Moved") {
+	// OpenCode 2's private server creates the conversation before `run`, which then names it.
+	if first.Session == "" || first.Session == "ses_old" {
 		t.Fatalf("seeded claim did not start a new conversation: %v", first.Args)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(stateDir, "sessions.jsonl")); strings.Count(string(raw), `"title":"Moved"`) != 1 {
+		t.Errorf("conversations created = %s, want one titled Moved", raw)
 	}
 	for _, want := range []string{openCodeSeededFact, `"old-ws"`, "orbit/old", "<moved-session-record>"} {
 		if !strings.Contains(first.Prompt, want) {
@@ -1660,7 +1667,7 @@ func TestOpenCodeSeededMove(t *testing.T) {
 		t.Errorf("first prompt is not the record up to the claim, then the message:\n%s", first.Prompt)
 	}
 	opened := run.completions[0].RuntimeSessionID
-	if opened == "" || opened == "ses_old" || runs[1].Session != opened || runs[1].Prompt != "Thanks" {
+	if opened != first.Session || runs[1].Session != opened || runs[1].Prompt != "Thanks" {
 		t.Errorf("second turn = session %q prompt %q, want %q continued with the message alone", runs[1].Session, runs[1].Prompt, opened)
 	}
 	if got := run.handoffs(); !slices.Equal(got, []string{opened}) || run.job.SeedFromRecord != nil {

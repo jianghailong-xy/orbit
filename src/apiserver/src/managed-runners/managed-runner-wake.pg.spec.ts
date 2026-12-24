@@ -539,9 +539,11 @@ test('managed runners wake on demand and sleep through the real application', {
     assert.equal(claimed.json.code, 'ACCOUNT_DISABLED');
     const pvc = cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', o.mapping.pvcName)!;
     cluster.stopPod(managedPodName(runnerId));
-    const asleep = await until('SLEEPING', async () => {
+    // The pass that commits SLEEPING gives its lease back a moment later, in a write of its own: the row compared
+    // below is the one that write leaves.
+    const asleep = await until('SLEEPING, its lease released', async () => {
       const m = await mappingOf(o.userId);
-      return m.managementState === 'SLEEPING' ? m : null;
+      return m.managementState === 'SLEEPING' && m.leaseHolder === null ? m : null;
     });
     assert.equal(asleep.generation, 2, 'the drained generation is retired');
     assert.equal(asleep.desiredState, 'SLEEPING');
@@ -612,9 +614,9 @@ test('managed runners wake on demand and sleep through the real application', {
     assert.equal(wordOf((await db.session.findUniqueOrThrow({ where: { id: scheduled } }))), 'PENDING', 'the wakeup\'s turn waits for its runner');
     // The watch's delivery, by the application's own workers.
     await until('the watch delivery', async () => wordOf((await db.session.findUniqueOrThrow({ where: { id: observer } }))) === 'PENDING', 60_000);
-    // Auto retry: armed and due, 45 minutes after its run failed. Not waited for as a managed runner
-    // coming back: it gives up the ordinary way, spending nothing.
-    await sql.query(`UPDATE "session" SET retry_at = now() - interval '1 second', finished_at = now() - interval '45 minutes' WHERE id = $1`, [retried]);
+    // Auto retry: armed and due, 75 minutes after its run failed. Not waited for as a managed runner
+    // coming back: it gives up past the 60 minutes a silent managed runner is given, spending nothing.
+    await sql.query(`UPDATE "session" SET retry_at = now() - interval '1 second', finished_at = now() - interval '75 minutes' WHERE id = $1`, [retried]);
     await app!.get(AutoRetryService).sweep();
     const gaveUp = await db.session.findUniqueOrThrow({ where: { id: retried } });
     assert.equal(gaveUp.retryAt, null);
