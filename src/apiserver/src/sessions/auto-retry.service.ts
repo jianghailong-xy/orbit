@@ -23,6 +23,7 @@ import {
   runFailureIs,
   withEnginePlanUsage,
   type PlanUsage,
+  type ExternalMessageFrom,
   type SessionMessageCard,
   type TranslationLanguage,
 } from '@orbit/shared';
@@ -43,7 +44,7 @@ import { autoRetryEligibleWhere, NOT_DISPATCH_HELD, NOT_IN_CANCELLED_PROJECT } f
 import { MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
 import { SessionsService, type SessionResumeAnswer } from './sessions.service';
 import { isBackgroundWakeTurn } from '../runner-api/background-job-wake';
-import { readSessionMessageCard } from './session-message';
+import { externalTurnSenderOf, readSessionMessageCard, type ExternalTurnSender } from './session-message';
 import {
   attachHeldReplies,
   hasHeldSessionReplies,
@@ -166,6 +167,8 @@ interface ResendMessage {
   orbit?: true;
   /** The message a Feishu reply was made to (`conversation_turn.quoted_message`): the re-send answers it still. */
   quotedMessage?: string;
+  /** Who outside Orbit wrote those words (`conversation_turn.external_sender_*`): the re-send is still theirs. */
+  externalSender?: ExternalTurnSender;
   sessionReplies?: true;
   /** The key of a failed confirmation-review or return turn, which is re-sent as itself. */
   confirmationReviewTurn?: string;
@@ -1180,6 +1183,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     sessionMessage?: SessionMessageCard;
     /** The message these words answer, when they are a Feishu reply: a client has the server re-send those. */
     repliedTo?: string;
+    /** Who outside Orbit wrote these words: a client has the server re-send those too, since its own send is the owner's. */
+    externalSender?: ExternalMessageFrom;
     nothingToResend?: true;
   }> {
     const session = await this.prisma.session.findFirst({
@@ -1220,6 +1225,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         turnId,
         ...withAttachments,
         ...(message.quotedMessage ? { repliedTo: message.quotedMessage } : {}),
+        ...(message.externalSender
+          ? { externalSender: { source: message.externalSender.source, name: message.externalSender.name } }
+          : {}),
         ...(nothingToResend ? { nothingToResend: true as const } : {}),
       };
     }
@@ -1405,7 +1413,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    * keeps its sender — without it the recipient reads it as the account owner's — and the request it
    * was moves onto the new turn (`moveSessionRequestToTurn`), so the block the engine reads asks for a
    * reply and the card names the request. A Feishu reply keeps the message it was made to
-   * (`quotedMessage`). Nothing else is passed: this is the platform's re-send,
+   * (`quotedMessage`), and a message somebody outside Orbit wrote keeps its sender (`externalSender`) —
+   * without it the agent is not told the words are not the owner's. Nothing else is passed: this is the platform's re-send,
    * charged neither against that pair's hourly limit nor as a steer. (Both callers do hand `resume` a
    * `participateSendTransaction` — the slot those charges ride in for the session-to-session doors — but
    * theirs only reads the session and refuses: the sweep's claim, the card's failure. It writes nothing.)
@@ -1424,7 +1433,12 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           moveSessionRequestToTurn(tx, sessionId, carriedBy, turn.id),
       };
     }
-    if (!message.senderSessionId) return message.quotedMessage ? { quotedMessage: message.quotedMessage } : undefined;
+    if (!message.senderSessionId) {
+      return {
+        ...(message.quotedMessage ? { quotedMessage: message.quotedMessage } : {}),
+        ...(message.externalSender ? { externalSender: message.externalSender } : {}),
+      };
+    }
     const carriedBy = message.turnId;
     return {
       senderSessionId: message.senderSessionId,
@@ -1685,12 +1699,14 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     // The turn THAT message came from, never merely the session's latest turn: pairing these words
     // with a later turn's images would re-send a message the user never wrote.
     const attachmentsOf = chosenDurable?.id ?? (chosen ? chosen.turnId : seeded?.id ?? null);
-    const quotedMessage = attachmentsOf
-      ? (await this.prisma.conversationTurn.findFirst({
+    const sentAs = attachmentsOf
+      ? await this.prisma.conversationTurn.findFirst({
           where: { id: attachmentsOf, sessionId },
-          select: { quotedMessage: true },
-        }))?.quotedMessage
+          select: { quotedMessage: true, externalSenderSource: true, externalSenderId: true, externalSenderName: true },
+        })
       : null;
+    const quotedMessage = sentAs?.quotedMessage;
+    const externalSender = externalTurnSenderOf(sentAs);
     return {
       content,
       displayPrompt,
@@ -1706,6 +1722,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       turnId: chosenDurable?.id ?? null,
       ...(translated ? { translated } : {}),
       ...(quotedMessage ? { quotedMessage } : {}),
+      ...(externalSender ? { externalSender } : {}),
       ...(orbit || updateCut !== undefined ? { orbit: true as const } : {}),
     };
   }
