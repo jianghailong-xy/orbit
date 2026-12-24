@@ -478,7 +478,7 @@ func TestLabVerbs(t *testing.T) {
 		t.Logf("guest address %s", ip)
 	})
 	t.Run("set-time", func(t *testing.T) {
-		if out, err := l.shell(labVM, "sudo date -u 010203042026 && date -u", nil); err != nil {
+		if out, err := l.shell(labVM, "sudo -n "+AgentPath+" __set-clock 2026-01-02T03:04:00Z && date -u", nil); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 		_, wrong, err := l.status(ctx, labVM)
@@ -498,6 +498,33 @@ func TestLabVerbs(t *testing.T) {
 		t.Errorf("the clean state changed from %s to %s", before, after)
 	} else {
 		t.Logf("clean state unchanged: %s", after)
+	}
+}
+
+// TestLabAwake moves a restored guest's clock on by a day and a half, as a clean state that old does, and expects the
+// screen neither to sleep nor to lock.
+func TestLabAwake(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	m := l.create()
+	settings := "pmset -g custom | awk '$1 ~ /^(displaysleep|sleep|disksleep)$/ {print $1, $2}' | sort | xargs; " +
+		"defaults -currentHost read com.apple.screensaver idleTime; sysadminctl -screenLock status 2>&1 | sed 's/.*] //'"
+	const want = "disksleep 0 displaysleep 0 sleep 0\n0\nscreenLock is off"
+	if got := sh(t, m, settings); got != want {
+		t.Errorf("after the restore: %q", got)
+	}
+	l.mustShell(labVM, "sudo -n "+AgentPath+" __set-clock "+time.Now().Add(36*time.Hour).UTC().Format(time.RFC3339), nil)
+	for i := 0; i < 10; i++ {
+		png, err := m.Screenshot(ctx)
+		if err != nil {
+			t.Fatalf("screenshot %d after the jump: %v", i, err)
+		}
+		if i == 9 {
+			_ = os.WriteFile(filepath.Join(l.dir, "awake.png"), png, 0o600)
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if got := sh(t, m, settings+"; stat -f %Su /dev/console"); got != want+"\norbit" {
+		t.Errorf("after the jump: %q", got)
 	}
 }
 
