@@ -277,7 +277,7 @@ func TestOpenCodeKeepsItsDataApartFromWhatAMemberSetUp(t *testing.T) {
 			t.Errorf("%s, orbit resume looks in %s, want %s", tc.name, got, tc.want)
 		}
 	}
-	if info, err := os.Stat(apart); err != nil || info.Mode().Perm() != machineHomePerm {
+	if info, err := os.Stat(apart); err != nil || (modeBitsMeanAccess && info.Mode().Perm() != machineHomePerm) {
 		t.Errorf("that folder is %v (%v), want one of the runner's alone", info, err)
 	}
 }
