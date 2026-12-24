@@ -38,8 +38,8 @@ final class SettingsMacNav {
 /// Settings, or one of its machines, is open. "Back to Orbit", the title, a search field, the account's identity row
 /// (web `settings-nav-profile`, main 12fb613cb4 / 339c200e31), then Personal, Resources, Integrations and Machines.
 /// Machines lists This Mac and then each machine; a machine is a page inside Settings. Then Providers (API keys, Account
-/// pools, Model routing) and Workspaces, one row per workspace, as the web's. Two web entries are not listed, because
-/// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
+/// pools, Model routing) and Workspaces, one row per workspace, as the web's. One web entry is not listed, because
+/// OrbitKit has no calls for it: Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
     let nav: SettingsMacNav
@@ -91,7 +91,7 @@ struct SettingsMacSidebar: View {
                         ($0 != .storage || model.drive?.shown == true)
                             && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
                     })
-                    group("Integrations", pages: [.github])
+                    group("Integrations", pages: [.feishu, .github])
                     machinesGroup
                     providersGroup
                     workspacesGroup
@@ -562,7 +562,7 @@ struct SettingsMacContent: View {
     }
 
     /// The Settings pages drawn with the web's line heights (`settingsMacWebLineHeights`).
-    private static let webLineHeightPages: Set<SettingsMacPage> = [.general, .profile, .github, .accessTokens]
+    private static let webLineHeightPages: Set<SettingsMacPage> = [.general, .profile, .feishu, .github, .accessTokens]
 
     /// The width the page is centred at.
     private var columnWidth: CGFloat {
@@ -586,6 +586,7 @@ struct SettingsMacContent: View {
         case .sharedLinks: SettingsMacSharedLinksPage()
         case .accessTokens: SettingsMacAccessTokensPage()
         case .secrets: SettingsMacSecretsPage().teamAdminOnly()
+        case .feishu: SettingsMacFeishuPage()
         case .github: SettingsMacGithubPage()
         case .apiKeys: SettingsMacKeysPage().teamAdminOnly()
         case .pools: SettingsMacPoolsPage().teamAdminOnly()

@@ -30,7 +30,7 @@ export const P43A_IDS = {
   accessibilityList: id('4351'), uiWave: id('4352'), releaseList: id('4353'),
   docsSite: id('4361'), releaseBot: id('4362'),
   blockerScope: id('4371'), blockerConflict: id('4372'), blockerProvider: id('4373'), blockerResolved: id('4374'),
-  failedItem: id('4381'), conflictItem: id('4382'), doneItem: id('4383'),
+  silentItem: id('4381'), conflictItem: id('4382'), doneItem: id('4383'),
   runTask: id('4391'), queueTask: id('4392'), readyTask: id('4393'), retryTask: id('4394'), blockedTask: id('4395'), doneTask: id('4396'),
   shareLink: id('4397'), delivered: id('4398'), blockedDelivery: id('4399'), deadDelivery: id('4400'),
 };
@@ -221,18 +221,19 @@ const coordinatorStatus = (kind) => {
 };
 
 const f0 = { task: null, targetRef: null, targetSha: null, files: [], nothingLanded: false, check: null, branchUnchanged: false, errorCode: null, failure: null };
-/** GET …/open-items: a failed task escalated to the reader, a conflict with the coordinator, and the
+/** GET …/open-items: a landing whose runner stopped reporting, the reader's, a conflict with the coordinator, and the
  *  coordinator's question whether the project is done (the header's Ready to close). */
 const openItems = (doneRequest) => ({
-  needsYou: [{ itemId: P43A_IDS.failedItem, kind: 'TASK_FAILED', title: 'Task failed: Swap the date picker',
-    detailLine: 'The acceptance command disagreed with what the task declared · exit 1, expected 0 · attempt 3 of 3 in this chain',
-    assignee: 'OWNER', assigneeReason: 'ESCALATED', waitingSince: at(-126 * MIN), escalateAt: at(-6 * MIN), escalatedAt: at(-6 * MIN),
+  needsYou: [{ itemId: P43A_IDS.silentItem, kind: 'LANDING_LEASE_EXPIRED', title: 'No word from the runner: Swap the date picker',
+    detailLine: 'No report from runner workstation since 2026-09-28 11:27 UTC.',
+    assignee: 'OWNER', assigneeReason: 'ESCALATED', waitingSince: at(-6 * MIN), escalateAt: null, escalatedAt: at(-6 * MIN),
     taskId: P43A_IDS.datePicker, sessionId: SESSION, promotionId: null, fuseEpisodeId: null, delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
-    actions: ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'CANCEL_TASK'], question: null,
-    facts: { ...f0, task: { id: P43A_IDS.datePicker, title: 'Swap the date picker' }, failure: { how: 'ACCEPTANCE_EXIT_MISMATCH', exitCode: 1, expectedExitCode: 0, attempt: 3, limit: 3 } } }],
+    integrationJobId: id('4384'), actions: ['ABANDON'], primaryAction: 'ABANDON', question: null, facts: null,
+    lease: { jobKind: 'LAND_TASK', generation: 1, phase: 'CHECK', step: null, claimGeneration: 1, round: 1, checkCount: 1, runner: 'workstation',
+      lastReportAt: at(-33 * MIN), leaseExpiredAt: at(-28 * MIN), progressProtocol: 'v2', pushReported: false } }],
   withCoordinator: [{ itemId: P43A_IDS.conflictItem, kind: 'INTEGRATION_CONFLICT', title: 'Merge conflict: Retire legacy tokens',
     detailLine: '2 files conflict with project/ui-migration · nothing landed', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT',
-    waitingSince: at(-18 * MIN), escalateAt: at(102 * MIN), escalatedAt: null, taskId: P43A_IDS.legacyTokens, sessionId: SESSION, promotionId: null, fuseEpisodeId: null,
+    waitingSince: at(-18 * MIN), escalateAt: null, escalatedAt: null, taskId: P43A_IDS.legacyTokens, sessionId: SESSION, promotionId: null, fuseEpisodeId: null,
     delivery: { state: 'DELIVERED', sessionId: SESSION, at: at(-17 * MIN) }, actions: ['OPEN_COORDINATOR', 'OPEN_TASK_SESSION', 'RETRY', 'CANCEL_TASK'], question: null,
     facts: { ...f0, targetRef: 'project/ui-migration', files: ['src/web/src/components/ui/Button.tsx', 'src/web/src/components/ui/Menu.tsx'], nothingLanded: true } }],
   settled: [], startRequest: null,

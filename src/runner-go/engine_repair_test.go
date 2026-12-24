@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -92,17 +93,10 @@ func (r *npmEngineRegistry) serve(w http.ResponseWriter, req *http.Request) {
 		if !r.available(v) {
 			continue
 		}
-		sha := sha512.Sum512(tgz)
-		sum := sha1.Sum(tgz)
-		m := map[string]any{}
-		if err := json.Unmarshal(npmTarballManifest(tgz), &m); err != nil {
+		m, err := npmPublished(tgz, r.srv.URL+"/tarballs/"+v+".tgz")
+		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
-		}
-		m["dist"] = map[string]string{
-			"tarball":   r.srv.URL + "/tarballs/" + v + ".tgz",
-			"integrity": "sha512-" + base64.StdEncoding.EncodeToString(sha[:]),
-			"shasum":    hex.EncodeToString(sum[:]),
 		}
 		versions[v] = m
 	}
@@ -111,6 +105,22 @@ func (r *npmEngineRegistry) serve(w http.ResponseWriter, req *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"name": npmTestPkg, "dist-tags": map[string]string{"latest": "2.0.0"}, "versions": versions,
 	})
+}
+
+// npmPublished is what a registry says of one version: its package.json, and where its tarball is.
+func npmPublished(tgz []byte, url string) (map[string]any, error) {
+	sha := sha512.Sum512(tgz)
+	sum := sha1.Sum(tgz)
+	m := map[string]any{}
+	if err := json.Unmarshal(npmTarballManifest(tgz), &m); err != nil {
+		return nil, err
+	}
+	m["dist"] = map[string]string{
+		"tarball":   url,
+		"integrity": "sha512-" + base64.StdEncoding.EncodeToString(sha[:]),
+		"shasum":    hex.EncodeToString(sum[:]),
+	}
+	return m, nil
 }
 
 func (r *npmEngineRegistry) available(v string) bool {
@@ -279,6 +289,114 @@ func TestNpmEngineUpdateThatCannotBeRepairedIsReportedBroken(t *testing.T) {
 	b, _ := json.Marshal(health)
 	if !strings.Contains(string(b), `"broken":true`) {
 		t.Fatalf("heartbeat engine = %s, want broken on the wire", b)
+	}
+}
+
+// OpenCode's step from 1 to 2 is another package under the same command, so what a broken one is repaired to is not one
+// package at two versions. Real npm, and a registry with both: 1.19.6 removes opencode-ai and installs @opencode/cli,
+// whose platform package is not up yet. Reinstalling that cannot help, so OpenCode 1 goes back over it, and the next
+// pass, with the platform package up, gets to OpenCode 2. npm's own prefix is another one throughout.
+func TestOpenCodeMajorUpgradeThatCannotStartIsPutBack(t *testing.T) {
+	npm, err := exec.LookPath("npm")
+	if err != nil {
+		t.Skip("needs npm")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("there the runner updates an npm install with npm itself (windowsNpmUpdate)")
+	}
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	packages := map[string][]byte{
+		"opencode-ai@1.19.6": npmTarball(t, map[string]string{
+			"package.json": `{"name":"opencode-ai","version":"1.19.6","bin":{"opencode":"bin/opencode.js"}}`,
+			"bin/opencode.js": `#!/usr/bin/env node
+if (process.argv[2] === "--version") { console.log("1.19.6"); process.exit(0); }
+if (process.argv.slice(2).join(" ") !== "upgrade --major") { console.log("skipped: 1.19.6 is already installed"); process.exit(0); }
+const npm = (...args) => require("child_process").spawnSync("npm", args, { stdio: "inherit" }).status;
+if (npm("uninstall", "-g", "opencode-ai") === 0) npm("install", "-g", "@opencode/cli");
+`}),
+		"@opencode/cli@2.6.4": npmTarball(t, map[string]string{
+			"package.json": `{"name":"@opencode/cli","version":"2.6.4","bin":{"opencode":"bin/opencode.js","opencode2":"bin/opencode.js"},` +
+				`"optionalDependencies":{"@opencode/cli-plat":"2.6.4"}}`,
+			"bin/opencode.js": `#!/usr/bin/env node
+require.resolve("@opencode/cli-plat/package.json");
+console.log("opencode v2.6.4");
+`}),
+		"@opencode/cli-plat@2.6.4": npmTarball(t, map[string]string{
+			"package.json": `{"name":"@opencode/cli-plat","version":"2.6.4"}`}),
+	}
+	var platformUp atomic.Bool
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		id, isTarball := strings.CutPrefix(req.URL.Path, "/tarballs/")
+		for name, tgz := range packages {
+			at := strings.LastIndex(name, "@")
+			if strings.HasPrefix(name, "@opencode/cli-plat@") && !platformUp.Load() {
+				continue
+			}
+			if isTarball && id == name {
+				_, _ = w.Write(tgz)
+				return
+			}
+			if !isTarball && req.URL.Path == "/"+name[:at] {
+				m, err := npmPublished(tgz, srv.URL+"/tarballs/"+name)
+				if err != nil {
+					t.Error(err)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"name": name[:at], "dist-tags": map[string]string{"latest": name[at+1:]}, "versions": map[string]any{name[at+1:]: m},
+				})
+				return
+			}
+		}
+		http.NotFound(w, req)
+	}))
+	t.Cleanup(srv.Close)
+
+	prefix, npmrc := t.TempDir(), filepath.Join(t.TempDir(), "npmrc")
+	if err := os.WriteFile(npmrc, []byte("prefix="+t.TempDir()+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	npmEnv := []envVar{
+		{"npm_config_registry", srv.URL + "/"},
+		{"npm_config_cache", filepath.Join(t.TempDir(), "cache")},
+		{"npm_config_userconfig", npmrc},
+		{"npm_config_update_notifier", "false"},
+		{"npm_config_fund", "false"},
+		{"npm_config_audit", "false"},
+	}
+	install := exec.Command(npm, "install", "-g", "--prefix", prefix, "opencode-ai@1.19.6")
+	install.Env = os.Environ()
+	for _, v := range npmEnv {
+		install.Env = append(install.Env, v.K+"="+v.V)
+	}
+	if out, err := install.CombinedOutput(); err != nil {
+		t.Fatalf("installing OpenCode 1.19.6: %v\n%s", err, out)
+	}
+	bin := filepath.Join(prefix, "bin", "opencode")
+	servicePath := filepath.Dir(bin) + string(os.PathListSeparator) + filepath.Dir(npm) + string(os.PathListSeparator) + os.Getenv("PATH")
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("2.6.4")) }))
+	t.Cleanup(feed.Close)
+	spec, _ := specFor(providerOpenCode)
+	spec.latestURL, spec.latestField = feed.URL, ""
+
+	rec, line := updateEngine(context.Background(), spec, servicePath, npmEnv)
+	if v := engineVersion(bin); v != "1.19.6" || rec.Status != updateFailed || rec.Broken {
+		t.Fatalf("version %q, record %+v, want OpenCode 1.19.6 put back and the update failed", v, rec)
+	}
+	for _, want := range []string{"`opencode upgrade --major` exited 0 but", "reinstalling 2.6.4 did not make it start",
+		"put 1.19.6 back with `npm install -g --prefix " + prefix, "--force opencode-ai@1.19.6`"} {
+		if !strings.Contains(rec.Message, want) {
+			t.Fatalf("message = %q, want %q", rec.Message, want)
+		}
+	}
+	if !strings.Contains(line, "rolled back to 1.19.6") {
+		t.Fatalf("line = %q, want the rollback", line)
+	}
+
+	platformUp.Store(true)
+	rec, line = updateEngine(context.Background(), spec, servicePath, npmEnv)
+	if v := engineVersion(bin); v != "opencode v2.6.4" || rec.Status != updateUpdated || line != "OpenCode updated 1.19.6 → 2.6.4" {
+		t.Fatalf("version %q, record %+v, line %q, want the next pass on OpenCode 2", v, rec, line)
 	}
 }
 

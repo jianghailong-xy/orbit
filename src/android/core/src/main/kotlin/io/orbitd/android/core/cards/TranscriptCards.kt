@@ -47,6 +47,7 @@ object OpenItemDeliveryCopy {
         "REAPED_API_ERROR" -> "The run stopped on an API or sign-in error and was reaped"
         "ATTEMPT_LOST_RUNNER_OFFLINE" -> "Its runner went offline and the attempt was taken back"
         "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED" -> "Its runtime never started and the attempt was taken back"
+        "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED" -> "Its checkout was not ready in time, so the engine never started and the attempt was taken back"
         "REPORTED_FAILED" -> "Somebody filed it as failed"
         else -> "The task failed"
     }

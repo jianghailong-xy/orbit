@@ -12,7 +12,7 @@ import {
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
-import { RunStatus } from '@orbit/shared';
+import { RunStatus, uuidToBase62 } from '@orbit/shared';
 import { BadRequestException } from '@nestjs/common';
 import { Client } from 'pg';
 
@@ -53,7 +53,8 @@ import {
 import { ensureLandingSession, openCandidateLanding } from './landing-session';
 import { ProjectOpenItemEscalationService } from './open-item-escalation.service';
 import { configureProjectIntegration } from './project-integration-line';
-import { IntegrationSkipChecked, ProjectOpenItemService } from './project-open-item.service';
+import { INTEGRATION_SKIP_CHECK_TOOL_NAME } from './project-integration-skip-check';
+import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectIntegrationRetryController } from './project-integration-retry.controller';
 import { ProjectHandoffService } from './project-handoff.service';
 import { ProjectPromotionService } from './project-promotion.service';
@@ -572,20 +573,11 @@ test('one task segment collects the DONE, integration_retry, the owner rerun, th
       const second = await claimLanding(stack, w, 'lease-2');
       assert.equal(second.jobId, retried.jobId);
       assert.equal((await subjectOfJob(stack.db, second.jobId)).landing.id, landing.id, 'generation 2 is the same segment');
-      assert.equal((await report(stack, w, second, RED)).accepted, true);
 
-      // The owner's rerun door (0380). It answers an item that is the owner's, so the coordinator
-      // hands the newest failure over first — the same edge the owner card is drawn on.
-      const ownerItem = await stack.db.projectOpenItem.findFirstOrThrow({
-        where: { taskId: task.taskId, state: 'OPEN', kind: 'INTEGRATION_CHECK_FAILED' },
-        orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
-        select: { id: true },
-      });
-      await stack.openItems.handOver(
-        w.ownerId, w.projectId, ownerItem.id,
-        { note: 'the owner decides whether this runs again' },
-        { kind: 'SESSION', sessionId: w.coordinatorSessionId },
-      );
+      // The owner's rerun door (0380): it runs again an attempt whose runner stopped reporting.
+      await stack.db.$executeRaw(Prisma.sql`
+        UPDATE "project_integration_job" SET "heartbeat_at" = now() - interval '11 minutes'
+         WHERE "id" = ${second.jobId}::uuid`);
       await stack.ownerRetry.retryIntegration(
         { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@landing.invalid` }, w.projectId, task.taskId,
         { reason: REASON },
@@ -595,11 +587,21 @@ test('one task segment collects the DONE, integration_retry, the owner rerun, th
       assert.equal((await report(stack, w, third, RED)).accepted, true);
 
       // `integration_skip_merge_check` — the generation whose merge check did not run.
-      const skipped = await stack.ownerRetry.skipIntegrationMergeCheck(
-        { ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@landing.invalid` },
-        w.projectId, task.taskId,
-        { reason: 'the check cannot run on this machine' },
-      ) as IntegrationSkipChecked;
+      const approval = await stack.db.approval.create({
+        data: {
+          sessionId: w.coordinatorSessionId,
+          toolName: INTEGRATION_SKIP_CHECK_TOOL_NAME,
+          input: { projectId: uuidToBase62(w.projectId), taskId: uuidToBase62(task.taskId) },
+          status: 'ALLOWED',
+          decidedById: w.ownerId,
+          decidedAt: new Date(),
+        },
+        select: { id: true },
+      });
+      const skipped = await stack.openItems.skipIntegrationMergeCheck(
+        w.ownerId, w.projectId, task.taskId,
+        { reason: 'the check cannot run on this machine', approvalId: approval.id }, w.coordinatorSessionId,
+      );
       const skippedSubject = await subjectOfJob(stack.db, skipped.jobId);
       assert.equal(skippedSubject.job.state, 'QUEUED', 'the skip is queued, not claimed yet');
       assert.equal(skippedSubject.job.skipMergeCheck, true);

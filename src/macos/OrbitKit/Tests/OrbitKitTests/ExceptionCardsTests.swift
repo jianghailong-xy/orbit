@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// THE EXCEPTION CARD — the item that became the owner's without anybody asking, and the pause only
-/// they can lift (contract §7.5 mock 5's right column, §6.3 F-T4 mock 6 ①).
+/// THE EXCEPTION CARD — the owner's open items, and the pause only they can lift (contract §7.5,
+/// §6.3 F-T4 mock 6 ①).
 ///
 /// Why this card has a test at all: the server counts these items on the project's coordinator
 /// conversation, so the session list, the console header and the needs-you banner all say somebody
@@ -77,15 +77,22 @@ final class ExceptionCardsTests: XCTestCase {
 
     private struct Fixture {
         var itemId = "01a0bb0b-b3fb-744c-b9a6-2fd68b4420b4"
-        var kind: ProjectOpenItemKind = .taskFailed
-        var title = "Task failed: P5.1 实现游戏 Route Handlers、鉴权与玩家视图协议"
-        var detailLine = "the run ended with exit code 1"
-        /// 2026-09-19T19:01:41.497Z — the wait that ran into the escalation (§4.7).
+        var kind: ProjectOpenItemKind = .landingLeaseExpired {
+            // A project's exceptions are its coordinator's, never the owner's.
+            didSet {
+                guard [.taskFailed, .integrationConflict, .integrationCheckFailed, .integrationError,
+                       .deliveryReview, .landingUnobserved].contains(kind) else { return }
+                assignee = .coordinator
+                assigneeReason = .defaultReason
+                escalatedAt = nil
+            }
+        }
+        var title = "A landing stopped reporting"
+        var detailLine = "the runner has not reported since 19:01"
         var waitingSince = "2026-09-19T19:01:41.497Z"
         var assignee: ProjectOpenItemAssignee = .owner
         var assigneeReason: ProjectOpenItemAssigneeReason = .escalated
         var escalateAt: String?
-        /// 19:01:41 → 21:02:23 is two hours and forty-two seconds, which the span floors to `2h`.
         var escalatedAt: String? = "2026-09-19T21:02:23.903Z"
         var taskId: String? = "01a03f58-40bd-76ac-85c1-d9c6b29f8ca9"
         var sessionId: String? = "489fc485-949c-533a-9b56-7712a68762ef"
@@ -94,7 +101,7 @@ final class ExceptionCardsTests: XCTestCase {
         var fuseEpisodeId: String?
         /// Where the item is on its way to the coordinator: the address `Open coordinator` reaches.
         var delivery: ProjectOpenItemRow.Delivery?
-        var actions: [ProjectOpenItemAction] = [.askCoordinatorAgain, .openTaskSession, .cancelTask]
+        var actions: [ProjectOpenItemAction] = [.abandon, .openLanding]
         /// The server's one sentence about what has to happen next (T9), nil for an older server.
         var requiredAction: String?
         /// The door the server says the card leads with (T9).
@@ -104,12 +111,9 @@ final class ExceptionCardsTests: XCTestCase {
         var question: CoordinatorQuestion?
         /// What the item's payload holds, as the read serves it (§7.5). Nil for an older item.
         var facts: OpenItemFacts?
-        /// The server's reading that the coordinator can be neither asked nor messaged now.
-        var coordinatorUnreachable = false
-        /// The landing the item is about (`OPEN_LANDING`).
-        var landingSessionId: String?
-        /// The coordinator's words when it handed the item over on purpose.
-        var handoverNote: String?
+        /// The landing the item is about (`OPEN_LANDING`), and its job (`ABANDON`).
+        var landingSessionId: String? = "landing-1"
+        var integrationJobId: String? = "job-1"
         /// "Chat about this": where a message about it would go, or why it cannot.
         var chat: ProjectOpenItemRow.Chat?
 
@@ -120,11 +124,11 @@ final class ExceptionCardsTests: XCTestCase {
                                escalatedAt: escalatedAt, taskId: taskId, sessionId: sessionId,
                                promotionId: promotionId,
                                fuseEpisodeId: fuseEpisodeId, delivery: delivery,
-                               landingSessionId: landingSessionId, actions: actions,
+                               landingSessionId: landingSessionId,
+                               integrationJobId: integrationJobId, actions: actions,
                                requiredAction: requiredAction, primaryAction: primaryAction,
                                handledBy: handledBy, question: question, facts: facts,
-                               coordinatorUnreachable: coordinatorUnreachable,
-                               handoverNote: handoverNote, chat: chat)
+                               chat: chat)
         }
     }
 
@@ -140,13 +144,12 @@ final class ExceptionCardsTests: XCTestCase {
 
     // MARK: the words are the browser's
 
-    func testTheProvenanceMarkAndTheTwoPressesAreTheBrowsersWords() throws {
+    func testTheProvenanceMarkAndResumeAreTheBrowsersWords() throws {
         let web = try webSource()
         XCTAssertEqual(ExceptionCards.provenance, try declaration(web, "FROM_ORBIT"))
         XCTAssertEqual(ExceptionCards.provenanceTitle, try declaration(web, "FROM_ORBIT_TITLE"))
-        // The presses are keys in `ACTION_LABEL`, not exported consts — read as the browser writes
-        // them, and asserted against what this client draws.
-        try require(web, "ASK_COORDINATOR_AGAIN: '\(ExceptionCards.askCoordinatorAgain)'")
+        // The press is a key in `ACTION_LABEL`, not an exported const — read as the browser writes
+        // it, and asserted against what this client draws.
         try require(web, "RESUME: '\(ExceptionCards.resume)'")
     }
 
@@ -156,8 +159,7 @@ final class ExceptionCardsTests: XCTestCase {
         for (name, words) in [("HANDLED_TAG", ExceptionCards.handledTag), ("SUPERSEDED_TAG", ExceptionCards.supersededTag),
                               ("CANCEL_TASK_MODAL_TITLE", ExceptionCards.cancelTaskTitle),
                               ("CANCEL_TASK_MODAL_OK", ExceptionCards.cancelTaskOK),
-                              ("CANCEL_TASK_MODAL_BODY", ExceptionCards.cancelTaskBody),
-                              ("CANCEL_TASK_SETTLED_CONSEQUENCE", ExceptionCards.cancelTaskSettledConsequence)] {
+                              ("CANCEL_TASK_MODAL_BODY", ExceptionCards.cancelTaskBody)] {
             XCTAssertEqual(words, try declaration(web, name))
         }
         for words in [ExceptionCards.taskNotCancelled, ExceptionCards.seeTheNewItem, "Handled by the coordinator · ",
@@ -217,45 +219,16 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertTrue(context.contains(escalated.detailLine))
         XCTAssertTrue(context.contains(escalated.itemId),
                       "the id is the address the coordinator acts on")
-        XCTAssertTrue(context.contains("no one acted on it for 2h"),
-                      "how it became the owner's, in the web's own words")
+        XCTAssertTrue(context.contains("waiting on the owner for 1d 16h"),
+                      "whose it is and for how long, in the web's own words")
 
         let pause = row { $0.kind = .fusePaused; $0.assigneeReason = .defaultReason
                           $0.escalatedAt = nil }
         let paused = ExceptionCards.chatContext(projectTitle: nil, row: pause, isPause: true,
                                                now: now)
         XCTAssertTrue(paused.contains("the coordinator stopped itself"))
-        XCTAssertFalse(paused.contains("no one acted on it"),
-                       "a pause did not escalate, and saying it did would be a lie about why it "
-                          + "is the owner's")
         XCTAssertFalse(paused.contains(" in “"),
                        "a session with no project names none rather than an empty one")
-    }
-
-    /// §7.5's five headings, taken from the switch arms themselves rather than from a phrase a
-    /// comment could satisfy: the browser's sentence for each reason, and this client's, are the
-    /// same one.
-    func testTheEscalationHeadingsAreTheBrowsersSentences() throws {
-        let web = try webSource()
-        // Board owner-exception-who-fixes, D3 = A: the reachable heading carries no number — the
-        // card's one clock is the total wait at its top right, and the coordinator's time is in
-        // Details.
-        XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .escalated }, now: now),
-                       try declaration(web, "ESCALATED_REACHABLE_HEADING"))
-        XCTAssertNil(ExceptionCards.escalatedReachableHeading.rangeOfCharacter(from: .decimalDigits))
-        XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .coordinatorEnded }, now: now),
-                       try declaration(web, "COORDINATOR_ENDED_HEADING"))
-        XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .chainLimit }, now: now),
-                       try require(web, "Now yours — the 3rd failure in this chain"))
-        XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .handedOver }, now: now),
-                       try declaration(web, "HANDED_OVER_HEADING"))
-        // …and no wait in it either: the clock is the card's, top right.
-        XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .noCoordinator }, now: now),
-                       try declaration(web, "NO_COORDINATOR_HEADING"))
-        XCTAssertEqual(ExceptionCards.noCoordinatorHeading, "Now yours — this project has no coordinator")
-        // The browser's own fallback for a row whose escalated instant it does not have.
-        try require(web, "'a while'")
-        XCTAssertEqual(ExceptionCards.waitedBeforeEscalation(row { $0.escalatedAt = nil }), "a while")
     }
 
     /// The two headers say what the needs-you banner says about the same fact: a person who presses
@@ -309,7 +282,7 @@ final class ExceptionCardsTests: XCTestCase {
 
     // MARK: what the card says
 
-    /// An item that was the owner's from the start has no heading — it is not an escalation — so the
+    /// An item that was the owner's from the start has no heading of its own, so the
     /// card opens with the item's own title rather than a sentence this build made up.
     func testNoHeadingForAnItemThatWasAlwaysTheOwnersAndTheHeadingSlotNeverOpensBlank() {
         let pause = row { $0.kind = .fusePaused; $0.assigneeReason = .defaultReason
@@ -323,90 +296,29 @@ final class ExceptionCardsTests: XCTestCase {
 
         let escalated = row()
         XCTAssertEqual(ExceptionCards.headingLine(escalated, now: now),
-                       "Now yours — the coordinator didn’t get to it")
+                       "Now yours — no report from the runner")
         XCTAssertEqual(ExceptionCards.subject(escalated, now: now), escalated.title)
     }
 
-    /// 2026-11-15: an escalated card said "no one acted on this" over doors and a chat that could not
-    /// reach the coordinator. With the server reading it unreachable, the heading says so — the
-    /// browser's own sentence — and with it reachable the heading is what it was.
-    func testAnEscalatedItemWhoseCoordinatorCannotBeReachedSaysSo() throws {
-        let web = try webSource()
-        let unreachable = row {
-            $0.coordinatorUnreachable = true
-            $0.actions = [.openTaskSession, .cancelTask]
-        }
-        XCTAssertEqual(ExceptionCards.heading(unreachable, now: now),
-                       try require(web, "Now yours — the coordinator can’t take messages"))
-        XCTAssertEqual(ExceptionCards.heading(unreachable, now: now),
-                       ExceptionCards.escalatedUnreachableHeading)
-        XCTAssertEqual(ExceptionCards.heading(row(), now: now), "Now yours — the coordinator didn’t get to it")
-
-        let decoded = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
-            {"itemId":"i","kind":"INTEGRATION_CONFLICT","title":"Merge conflict: t","assignee":"OWNER",
-             "assigneeReason":"ESCALATED","waitingSince":"2026-09-19T19:01:41.497Z",
-             "escalatedAt":"2026-09-19T21:02:23.903Z","actions":["OPEN_TASK_SESSION"],
-             "coordinatorUnreachable":true}
-            """.utf8))
-        XCTAssertTrue(decoded.coordinatorUnreachable)
-        let older = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
-            {"itemId":"i","kind":"INTEGRATION_CONFLICT","title":"Merge conflict: t","assignee":"OWNER",
-             "assigneeReason":"ESCALATED","waitingSince":"2026-09-19T19:01:41.497Z","actions":[]}
-            """.utf8))
-        XCTAssertFalse(older.coordinatorUnreachable, "a server that predates the field reads as reachable")
-    }
-
-    /// How long the coordinator had it, from the two instants — never from the project's setting,
-    /// which can be changed afterwards and would then make this sentence lie about what happened.
-    func testWaitedBeforeEscalation() {
-        XCTAssertEqual(ExceptionCards.waitedBeforeEscalation(row()), "2h")
-        // A clock that ran backwards — or a stored row meeting a setting changed under it — floors
-        // at zero rather than printing a negative span.
-        XCTAssertEqual(ExceptionCards.waitedBeforeEscalation(row {
-            $0.escalatedAt = "2026-09-19T18:00:00Z"
-        }), "1s")
-    }
-
-    /// The footer and the wait, in the browser's `ownerLine` and `formatSpan` words — including the
-    /// clause an ESCALATED row adds: when the clock handed it over. Without it the line said only
-    /// that the item had been waiting, which the heading above it already said (the browser's own
-    /// fix, `ownerLine`).
+    /// The footer and the wait, in the browser's `ownerLine` and `formatSpan` words.
     func testTheFooterAndTheWait() throws {
-        // The fixture escalated 2h after it opened (19:01:41 → 21:02:23), which is what the new
-        // clause counts from — the wait the coordinator had, not the wait since.
-        XCTAssertEqual(ExceptionCards.ownerLine(row(), now: now),
-                       "Owner: you · waiting 1d 16h · came to the owner at 2h")
+        XCTAssertEqual(ExceptionCards.ownerLine(row(), now: now), "Owner: you · waiting 1d 16h")
         // Two days and sixteen hours would floor to `2d 16h` only past the second day: the span
         // says the smaller of the two numbers, and both clients have to floor the same way.
         XCTAssertEqual(ExceptionCards.waited(row { $0.waitingSince = "2026-09-19T12:00:00Z" },
                                              now: now), "2d")
-        // An item that never escalated says the wait and stops: there is no instant to name, and
-        // the browser's own arm is the same `escalatedAt == null` test.
-        XCTAssertEqual(ExceptionCards.ownerLine(row { $0.escalatedAt = nil
-                                                      $0.waitingSince = "2026-09-21T11:45:00Z" },
+        XCTAssertEqual(ExceptionCards.ownerLine(row { $0.waitingSince = "2026-09-21T11:45:00Z" },
                                                now: now), "Owner: you · waiting 15m")
-        // …and one the clock moved this morning says so, however long it has waited since: the
-        // clause counts the wait the COORDINATOR had (11:45 → 11:58), not the wait since.
-        XCTAssertEqual(ExceptionCards.ownerLine(row { $0.waitingSince = "2026-09-21T11:45:00Z"
-                                                      $0.escalatedAt = "2026-09-21T11:58:00Z" },
-                                               now: now),
-                       "Owner: you · waiting 15m · came to the owner at 13m")
-        // The browser's own template, so neither the separator nor the sentence can be reworded
-        // here alone.
-        let web = try webSource()
-        try require(web, "\(ExceptionCards.cameToOwnerAt)${waitedBeforeEscalation(row)}")
+        // The browser's own template, so the line cannot be reworded here alone.
+        try require(try webSource(), "`\(ExceptionCards.ownerPrefix) · ${waited}`")
     }
 
     // MARK: what the card offers
 
     /// A press is drawn exactly when the server listed the door. That is the whole rule: the
-    /// listing is computed from facts the client cannot see — is there a live coordinator
-    /// conversation, is there an episode — and a button the door would refuse is worse than none.
+    /// listing is computed from facts the client cannot see — is there an episode — and a
+    /// button the door would refuse is worse than none.
     func testThePressesFollowTheServersOwnList() {
-        XCTAssertTrue(ExceptionCards.askable(row()))
-        XCTAssertFalse(ExceptionCards.askable(row { $0.actions = [.openTaskSession, .cancelTask] }),
-                       "no conversation to hand it to — the server lists no ASK_COORDINATOR_AGAIN")
-
         XCTAssertTrue(ExceptionCards.resumable(row { $0.fuseEpisodeId = "ep"
                                                      $0.actions = [.resume] }))
         XCTAssertFalse(ExceptionCards.resumable(row { $0.fuseEpisodeId = nil
@@ -422,28 +334,26 @@ final class ExceptionCardsTests: XCTestCase {
     /// on, and the `delivery` block it deliberately ignores.
     func testTheRowDecodesTheFieldsTheCardDraws() throws {
         let json = """
-        {"itemId":"01a0bb0b","kind":"TASK_FAILED",
-         "title":"Task failed: P5.1 实现游戏 Route Handlers",
-         "detailLine":"the run ended with exit code 1",
+        {"itemId":"01a0bb0b","kind":"LANDING_LEASE_EXPIRED",
+         "title":"A landing stopped reporting",
+         "detailLine":"the runner has not reported since 19:01",
          "assignee":"OWNER","assigneeReason":"ESCALATED",
          "waitingSince":"2026-09-19T19:01:41.497Z","escalateAt":null,
          "escalatedAt":"2026-09-19T21:02:23.903Z",
          "taskId":"01a03f58","sessionId":"489fc485","promotionId":null,"fuseEpisodeId":null,
          "delivery":{"state":"NOT_REQUIRED","sessionId":null,"at":null},
-         "actions":["ASK_COORDINATOR_AGAIN","OPEN_TASK_SESSION","CANCEL_TASK"],
+         "actions":["ABANDON","OPEN_LANDING"],
          "question":null}
         """
         let decoded = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data(json.utf8))
-        XCTAssertEqual(decoded.kind, .taskFailed)
+        XCTAssertEqual(decoded.kind, .landingLeaseExpired)
         XCTAssertEqual(decoded.assignee, .owner)
         XCTAssertEqual(decoded.assigneeReason, .escalated)
-        XCTAssertTrue(decoded.assigneeReason.isEscalation)
         XCTAssertEqual(decoded.escalatedAt, "2026-09-19T21:02:23.903Z")
-        XCTAssertEqual(decoded.actions, [.askCoordinatorAgain, .openTaskSession, .cancelTask])
-        XCTAssertTrue(ExceptionCards.askable(decoded))
+        XCTAssertEqual(decoded.actions, [.abandon, .openLanding])
         XCTAssertNil(decoded.question)
         XCTAssertEqual(ExceptionCards.heading(decoded, now: now),
-                       "Now yours — the coordinator didn’t get to it")
+                       "Now yours — no report from the runner")
     }
 
     /// An action or a reason this build has never heard of is decoded rather than failing the read
@@ -459,9 +369,7 @@ final class ExceptionCardsTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.kind, .unknown)
         XCTAssertEqual(decoded.assigneeReason, .unknown)
-        XCTAssertFalse(decoded.assigneeReason.isEscalation)
         XCTAssertEqual(decoded.actions, [.unknown])
-        XCTAssertFalse(ExceptionCards.askable(decoded))
         XCTAssertFalse(ExceptionCards.resumable(decoded))
         XCTAssertEqual(ExceptionCards.headingLine(decoded, now: now), "t")
     }
@@ -477,19 +385,11 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(decoded.assignee, .unknown)
         XCTAssertEqual(decoded.assigneeReason, .unknown)
         XCTAssertTrue(decoded.actions.isEmpty)
-        XCTAssertFalse(ExceptionCards.askable(decoded))
         XCTAssertEqual(ExceptionCards.ownerLine(decoded, now: now), "Owner: you · waiting 1d 16h")
     }
 
-    /// The two receipts the card draws, off the doors' own answers (§4.7, §6.3 F-T4).
-    func testTheDoorAnswersDecode() throws {
-        let returned = try JSONDecoder().decode(OpenItemReturned.self, from: Data("""
-        {"itemId":"01a0bb0b","assignee":"COORDINATOR",
-         "waitingSince":"2026-09-21T12:00:00.000Z","escalateAt":"2026-09-21T18:00:00.000Z"}
-        """.utf8))
-        XCTAssertEqual(returned.assignee, .coordinator)
-        XCTAssertNotNil(returned.escalateAt)
-
+    /// The receipt the pause draws, off the door's own answer (§6.3 F-T4).
+    func testTheDoorAnswerDecodes() throws {
         // Only the instant is read: the door also answers the held work it released, and the card
         // has no use for it — the item list says the pause is gone by no longer carrying it.
         let resumed = try JSONDecoder().decode(FuseResumed.self, from: Data("""
@@ -507,11 +407,11 @@ final class ExceptionCardsTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
         {"itemId":"01a0bb0b","kind":"INTEGRATION_CHECK_FAILED",
          "title":"Checks failed on the combined tree: 核实 ScheduleWakeup 是否随 warm 回收丢失",
-         "detailLine":"the merge check exited 1", "assignee":"OWNER","assigneeReason":"ESCALATED",
-         "waitingSince":"2026-09-19T19:01:41.497Z","escalatedAt":"2026-09-19T21:02:23.903Z",
+         "detailLine":"the merge check exited 1", "assignee":"COORDINATOR","assigneeReason":"DEFAULT",
+         "waitingSince":"2026-09-19T19:01:41.497Z","escalatedAt":null,
          "taskId":"01a03f58","sessionId":"489fc485","promotionId":null,"fuseEpisodeId":null,
          "delivery":{"state":"NOT_REQUIRED","sessionId":null,"at":null},
-         "actions":["ASK_COORDINATOR_AGAIN","OPEN_TASK_SESSION","CANCEL_TASK"],"question":null,
+         "actions":["OPEN_TASK_SESSION","CANCEL_TASK"],"question":null,
          "facts":{"task":{"id":"01a03f58","title":"核实 ScheduleWakeup 是否随 warm 回收丢失"},
                   "targetRef":"project/bg-jobs","targetSha":"b70a4461c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
                   "files":[],"nothingLanded":false,
@@ -590,10 +490,10 @@ final class ExceptionCardsTests: XCTestCase {
     func testAConflictDrawsTheFilesAndWhetherTheTargetMoved() throws {
         let decoded = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
         {"itemId":"01a0bb0b","kind":"INTEGRATION_CONFLICT","title":"Merge conflict",
-         "detailLine":"git refused the merge into project/bg-jobs","assignee":"OWNER",
-         "assigneeReason":"ESCALATED","waitingSince":"2026-09-19T19:01:41.497Z",
-         "escalatedAt":"2026-09-19T21:02:23.903Z","taskId":"01a03f58","sessionId":"489fc485",
-         "actions":["ASK_COORDINATOR_AGAIN","OPEN_TASK_SESSION","CANCEL_TASK"],
+         "detailLine":"git refused the merge into project/bg-jobs","assignee":"COORDINATOR",
+         "assigneeReason":"DEFAULT","waitingSince":"2026-09-19T19:01:41.497Z",
+         "escalatedAt":null,"taskId":"01a03f58","sessionId":"489fc485",
+         "actions":["OPEN_TASK_SESSION","CANCEL_TASK"],
          "facts":{"task":{"id":"01a03f58","title":"runner 托管作业支持「事件发生时叫醒会话」"},
                   "targetRef":"project/bg-jobs","targetSha":"b70a4461c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
                   "files":["src/runner-go/session_pool.go","background.go","mcp.go"],
@@ -622,8 +522,7 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(quietly.rows, [ExceptionCards.FactRow(label: "Into", value: "project/bg-jobs at b70a446")])
     }
 
-    /// A failed task's two rows: why the attempt failed and where its chain stands (§4.5) — the
-    /// second of which is what says whether this is still the coordinator's to retry.
+    /// A failed task's two rows: why the attempt failed and where its chain stands (§4.5).
     func testAFailedTaskDrawsWhyAndWhereItsChainStands() {
         let failure = OpenItemFacts.Failure(how: "ACCEPTANCE_EXIT_MISMATCH", exitCode: 1,
                                             expectedExitCode: 0, attempt: 2, limit: 3)
@@ -632,23 +531,14 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(block.rows, [
             ExceptionCards.FactRow(label: "How", value: "the acceptance command exited 1 (expected 0)"),
             ExceptionCards.FactRow(label: "Retries",
-                                   value: "attempt 2 of 3 in this chain — the 3rd failure goes "
-                                       + "straight to the owner"),
+                                   value: "attempt 2 of 3 in this chain"),
         ])
-        // The last failure of a chain is the owner's rather than the coordinator's, and the row says
-        // which of the two it is looking at.
-        let last = OpenItemFacts.Failure(how: "RUN_FAILED", attempt: 3, limit: 3)
-        XCTAssertEqual(ExceptionCards.chainStanding(last),
-                       "attempt 3 of 3 in this chain — this one is the owner's")
         // An unknown reason is still a sentence rather than a blank, and one with no exit code
         // quotes none — the browser's own two fallbacks.
         XCTAssertEqual(ExceptionCards.howFailed(OpenItemFacts.Failure(how: "SOMETHING_NEW")),
                        "the task failed")
         XCTAssertEqual(ExceptionCards.howFailed(OpenItemFacts.Failure(how: "RUN_FAILED")),
                        "a turn of the run failed")
-        XCTAssertEqual(ExceptionCards.ordinal(1), "1st")
-        XCTAssertEqual(ExceptionCards.ordinal(11), "11th")
-        XCTAssertEqual(ExceptionCards.ordinal(22), "22nd")
         // The counts are the payload's: a row that guessed "attempt 1 of 3" would be describing a
         // chain nobody read, so a payload without them draws no such row.
         XCTAssertNil(ExceptionCards.chainStanding(OpenItemFacts.Failure(how: "RUN_FAILED")))
@@ -715,15 +605,10 @@ final class ExceptionCardsTests: XCTestCase {
         try require(web, "'somebody filed it as failed'")
         try require(web, "?? 'the task failed'")
         try require(web, "`attempt ${failure.attempt} of ${failure.limit} in this chain`")
-        try require(web, "— this one is the owner's")
-        try require(web, "failure goes straight to the owner")
         try require(web, "`exit ${check.exitCode}`")
         try require(web, "`Show ${hidden} more lines`")
         try require(web, "'Show less'")
         try require(web, "const CHECK_TAIL_LINES = \(ExceptionCards.CheckTail.foldedLines)")
-        // The browser's own ordinal, which the mock uses for the failure that stops being the
-        // coordinator's.
-        try require(web, "['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'")
     }
 
     /// (c) The three weights of the action row (mock 7 方案 B), door by door: the press this kind of
@@ -736,11 +621,9 @@ final class ExceptionCardsTests: XCTestCase {
         let coordinator: [ProjectOpenItemAction] = [.openCoordinator, .openTaskSession, .retry,
                                                     .cancelTask]
         func served(_ kind: ProjectOpenItemKind,
-                    _ actions: [ProjectOpenItemAction],
-                    assignee: ProjectOpenItemAssignee = .coordinator)
+                    _ actions: [ProjectOpenItemAction])
             -> [(ProjectOpenItemAction, ExceptionCards.PressTier)] {
-            let row = row { $0.kind = kind; $0.actions = actions; $0.assignee = assignee
-                            $0.assigneeReason = assignee == .owner ? .escalated : .defaultReason
+            let row = row { $0.kind = kind; $0.actions = actions
                             // A live coordinator conversation to look in on: the address
                             // `Open coordinator` reaches, without which it is not drawn at all.
                             $0.delivery = .init(state: "DELIVERED", sessionId: "489fc485") }
@@ -764,29 +647,20 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(error.map { $0.0 }, [.openTaskSession, .retry, .openCoordinator, .cancelTask])
         XCTAssertEqual(error.map { $0.1 }, [.primary, .secondary, .link, .link])
 
-        // The owner's card: the work is not theirs to run again, so the way back to the coordinator
-        // leads and the run sits beside it (mock 7, 方案 B's fourth card).
-        let owner = served(.taskFailed, [.askCoordinatorAgain, .openTaskSession, .cancelTask],
-                           assignee: .owner)
-        XCTAssertEqual(owner.map { $0.0 }, [.askCoordinatorAgain, .openTaskSession, .cancelTask])
-        XCTAssertEqual(owner.map { $0.1 }, [.primary, .secondary, .link])
         // A door the row carries no address for is not drawn at all — never drawn and refused.
         let unaddressed = row { $0.kind = .taskFailed; $0.taskId = nil; $0.sessionId = nil
-                                $0.assignee = .owner
-                                $0.actions = [.askCoordinatorAgain, .openTaskSession, .retry,
-                                              .cancelTask] }
-        XCTAssertEqual(ExceptionCards.drawn(unaddressed), [.askCoordinatorAgain],
-                       "the two task doors need a task, and ASK_COORDINATOR_AGAIN needs only the item")
-        XCTAssertEqual(ExceptionCards.presses(unaddressed).map(\.tier), [.primary])
+                                $0.actions = [.openTaskSession, .retry, .cancelTask, .observe] }
+        XCTAssertEqual(ExceptionCards.drawn(unaddressed), [.observe],
+                       "the task doors need a task, and OBSERVE needs only the item")
         // An action this build cannot name is not a press, and never becomes one.
-        let unknown = row { $0.actions = [.unknown, .askCoordinatorAgain] }
-        XCTAssertEqual(ExceptionCards.drawn(unknown), [.askCoordinatorAgain])
+        let unknown = row { $0.actions = [.unknown, .openTaskSession] }
+        XCTAssertEqual(ExceptionCards.drawn(unknown), [.openTaskSession])
 
         // The words the two cards share, and the mock's own shape for them.
         let web = try webSource()
         try require(web, "OPEN_TASK_SESSION: '\(ExceptionCards.openTaskSession)'")
         try require(web, "const LEADING_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([")
-        for action in ["OPEN_TASK_SESSION", "RETRY", "ASK_COORDINATOR_AGAIN"] {
+        for action in ["OPEN_TASK_SESSION", "RETRY"] {
             try require(web, "'\(action)',")
         }
         try require(web, "INTEGRATION_CONFLICT: 'OPEN_TASK_SESSION'")
@@ -885,8 +759,7 @@ final class ExceptionCardsTests: XCTestCase {
                               (.answer, "ANSWER"), (.resume, "RESUME"),
                               (.openCoordinator, "OPEN_COORDINATOR"),
                               (.openTaskSession, "OPEN_TASK_SESSION"), (.retry, "RETRY"),
-                              (.cancelTask, "CANCEL_TASK"),
-                              (.askCoordinatorAgain, "ASK_COORDINATOR_AGAIN")] {
+                              (.cancelTask, "CANCEL_TASK")] {
             // A RETRY wears three sets of words and the map holds the landing-retry ones; the
             // sample below is an integration row, which is the row that wears them. The other two
             // — the candidate's re-check and the failed task's run-again — are asserted where
@@ -900,11 +773,10 @@ final class ExceptionCardsTests: XCTestCase {
         // A door the browser's map has no label for is not drawn at all — and an action this build
         // has never heard of is not a door.
         XCTAssertNil(ExceptionCards.actionLabel(row(), .unknown))
-        XCTAssertEqual(ExceptionCards.drawn(row { $0.actions = [.unknown, .askCoordinatorAgain] }),
-                       [.askCoordinatorAgain])
+        XCTAssertEqual(ExceptionCards.drawn(row { $0.actions = [.unknown, .openTaskSession] }),
+                       [.openTaskSession])
 
         let conflict = row { $0.kind = .integrationConflict
-                             $0.assignee = .coordinator; $0.assigneeReason = .defaultReason
                              $0.actions = [.openCoordinator, .openTaskSession, .retry, .cancelTask]
                              $0.delivery = .init(state: "DELIVERED", sessionId: "s") }
         let doors = ExceptionCards.presses(conflict)
@@ -936,8 +808,8 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.presses(kindLed).map(\.action).first, .openTaskSession)
         // A `primaryAction` the row does not list is not drawn into one: the card never offers a
         // press the server did not serve.
-        let unlisted = row { $0.actions = [.askCoordinatorAgain]; $0.primaryAction = .retry }
-        XCTAssertEqual(ExceptionCards.presses(unlisted).map(\.action), [.askCoordinatorAgain])
+        let unlisted = row { $0.actions = [.openTaskSession]; $0.primaryAction = .retry }
+        XCTAssertEqual(ExceptionCards.presses(unlisted).map(\.action), [.openTaskSession])
     }
 
     /// A RETRY on a row that names a merge candidate is the RERUN of that candidate's check — the
@@ -951,7 +823,7 @@ final class ExceptionCardsTests: XCTestCase {
                              $0.promotionId = "01a0bb0b-b3fb-744c-b9a6-2fd68b4420b4"
                              $0.taskId = nil; $0.sessionId = nil
                              $0.requiredAction = "Nothing reaches main until this check passes."
-                             $0.actions = [.askCoordinatorAgain, .retry] }
+                             $0.actions = [.retry] }
         let press = try XCTUnwrap(ExceptionCards.presses(promoted).first { $0.action == .retry })
         XCTAssertEqual(press.label, ExceptionCards.rerunCheck)
         XCTAssertEqual(press.consequence, ExceptionCards.promotionRetryConsequence)
@@ -980,7 +852,7 @@ final class ExceptionCardsTests: XCTestCase {
     /// both words are the browser's.
     func testARunAgainOnAFailedTaskIsSaidSo() throws {
         let failed = row { $0.kind = .taskFailed
-                           $0.actions = [.askCoordinatorAgain, .openTaskSession, .retry] }
+                           $0.actions = [.openTaskSession, .retry] }
         let press = try XCTUnwrap(ExceptionCards.presses(failed).first { $0.action == .retry })
         XCTAssertEqual(press.consequence, ExceptionCards.taskRunAgainConsequence)
         // The landing-retry line belongs to the integration rows: those have a landing to queue
@@ -1003,37 +875,32 @@ final class ExceptionCardsTests: XCTestCase {
     func testReviewIsDrawnOnlyWhereTheMergeCardIs() {
         let promoted = row { $0.kind = .integrationError
                              $0.promotionId = "pr-1"
-                             $0.actions = [.review, .askCoordinatorAgain] }
-        XCTAssertEqual(ExceptionCards.drawn(promoted, mergeCard: "pr-1"), [.review, .askCoordinatorAgain])
-        XCTAssertEqual(ExceptionCards.drawn(promoted, mergeCard: "pr-other"), [.askCoordinatorAgain])
-        XCTAssertEqual(ExceptionCards.drawn(promoted), [.askCoordinatorAgain],
+                             $0.actions = [.review, .openTaskSession] }
+        XCTAssertEqual(ExceptionCards.drawn(promoted, mergeCard: "pr-1"), [.review, .openTaskSession])
+        XCTAssertEqual(ExceptionCards.drawn(promoted, mergeCard: "pr-other"), [.openTaskSession])
+        XCTAssertEqual(ExceptionCards.drawn(promoted), [.openTaskSession],
                        "nil is `the card is not here`, never `do not filter`")
         // …and it takes the card's weights like any other door: `Review` is not one of the leading
-        // actions (mock 7), so the hand-back leads and the review follows it — but it IS drawn,
+        // actions (mock 7), so the way onto the work leads and the review follows it — but it IS drawn,
         // which is the press that used to fall into the card's default and never appear.
         let presses = ExceptionCards.presses(promoted, mergeCard: "pr-1")
-        XCTAssertEqual(presses.map(\.action), [.askCoordinatorAgain, .review])
+        XCTAssertEqual(presses.map(\.action), [.openTaskSession, .review])
         XCTAssertEqual(presses.map(\.tier), [.primary, .link])
     }
 
-    /// (d) The owner's own ending (§4.7, mock 7 方案 B): offered only where the item is theirs and
-    /// its kind is one the door closes by hand, drawn last and quietest, and never sent without a
+    /// (d) The owner's own ending (§4.7, mock 7 方案 B): offered only on a silent landing that is
+    /// theirs, drawn last and quietest, and never sent without a
     /// reason — the door requires one.
     func testTheOwnersEndingIsOfferedLastAndNeverSentWithoutAReason() throws {
         XCTAssertTrue(ExceptionCards.markable(row()))
         // An item the coordinator is still carrying is the coordinator's to close (§4.7).
         XCTAssertFalse(ExceptionCards.markable(row { $0.assignee = .coordinator
                                                       $0.assigneeReason = .defaultReason }))
-        // The three kinds with doors of their own: a question is answered, a merge is decided, a
-        // pause is resumed — the server's `HAND_CLOSABLE_RESOLUTIONS` refuses all three.
+        // Every other kind has a press of its own, or is the coordinator's to end.
         for kind: ProjectOpenItemKind in [.coordinatorQuestion, .promotionApproval, .fusePaused,
-                                          .unknown] {
+                                          .landedWithoutConfirmation, .unknown] {
             XCTAssertFalse(ExceptionCards.markable(row { $0.kind = kind }),
                            "\(kind.rawValue) is not closed by hand")
-        }
-        for kind: ProjectOpenItemKind in [.integrationConflict, .integrationCheckFailed,
-                                          .integrationError, .taskFailed] {
-            XCTAssertTrue(ExceptionCards.markable(row { $0.kind = kind }))
         }
 
         // The reason is required: empty is not a press at all, and what travels is the trimmed one.
@@ -1048,10 +915,7 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertTrue(ExceptionCards.presses(unlisted).isEmpty,
                       "the row's own list decides the doors: none listed is none drawn")
         XCTAssertTrue(ExceptionCards.markable(unlisted),
-                      "and the ending is drawn from the KIND rather than from that list, which is "
-                      + "why a project whose work was landed by hand had no press at all")
-        XCTAssertEqual(ExceptionCards.presses(row()).last?.tier, .link,
-                       "the doors the server lists end the row; the ending comes after them")
+                      "and the ending is drawn from the KIND rather than from that list")
 
         // Every word of it is the browser's, including the two sentences the dialog is about.
         let web = try webSource()
@@ -1065,12 +929,6 @@ final class ExceptionCardsTests: XCTestCase {
         // It is a door of the map like any other, with the same one line under it saying what it
         // ends — the line the card draws from the model, not from a constant in the view.
         try require(web, "MARK_HANDLED: '\(ExceptionCards.markHandledConsequence)'")
-        // And the same four kinds the browser closes by hand, in the same set the server's own door
-        // names.
-        for kind in ["INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED", "INTEGRATION_ERROR",
-                     "TASK_FAILED"] {
-            try require(web, "'\(kind)',")
-        }
         // The door and its receipt, as the wire serves them.
         let resolved = try JSONDecoder().decode(OpenItemResolved.self, from: Data("""
         {"itemId":"01a0bb0b","state":"RESOLVED","resolution":"HANDLED"}
@@ -1078,268 +936,31 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(resolved.resolution, "HANDLED")
     }
 
-    // MARK: - "Who fixes it?" (board docs/mocks/owner-exception-who-fixes, D1–D4 = A)
-
-    /// Board ②'s escalated merge conflict, the web test's `conflict()`: 3h 1m waiting, 2h 56m of it
-    /// with the coordinator, nine files, a landing, a coordinator that can be asked again.
-    private static let files = [
-        "src/webhooks/sender.ts", "src/webhooks/sender.test.ts", "src/webhooks/retry-policy.ts",
-        "src/queue/backoff.ts", "src/queue/backoff.test.ts", "src/config/defaults.ts",
-        "docs/webhooks.md", "package.json", "package-lock.json",
-    ]
-
-    private func conflict(_ overrides: (inout Fixture) -> Void = { _ in }) -> ProjectOpenItemRow {
-        row {
-            $0.kind = .integrationConflict
-            $0.title = "Merge conflict: Retry failed webhook deliveries"
-            $0.detailLine = "9 files conflict with project/35aK2xQm"
-            $0.assigneeReason = .escalated
-            $0.waitingSince = "2026-09-21T08:59:00Z"
-            $0.escalatedAt = "2026-09-21T11:55:00Z"
-            $0.landingSessionId = "35aLanding00000000001"
-            $0.actions = [.askCoordinatorAgain, .openTaskSession, .openLanding, .cancelTask]
-            $0.facts = OpenItemFacts(
-                task: .init(id: "35aTask00000000000001", title: "Retry failed webhook deliveries"),
-                targetRef: "refs/heads/project/35aK2xQm8LrT0vHcE1pZq",
-                targetSha: "9f3c2e1aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5",
-                files: Self.files)
-            $0.chat = .init(sessionId: "35aCoord0000000000001", stage: "WITH_OWNER", refusal: nil)
-            $0.coordinatorUnreachable = false
-            overrides(&$0)
+    /// An exception is its coordinator's: a row an older server still hands to the owner decodes,
+    /// and offers neither the way back to the coordinator nor the owner's own ending.
+    func testAnExceptionRowOffersNeitherAskAgainNorMarkAsHandled() throws {
+        func decoded(_ kind: String) throws -> ProjectOpenItemRow {
+            try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
+                {"itemId":"i","kind":"\(kind)","title":"t","detailLine":"d","assignee":"OWNER",
+                 "assigneeReason":"HANDED_OVER","waitingSince":"2026-09-19T19:01:41.497Z",
+                 "escalatedAt":"2026-09-19T21:02:23.903Z","taskId":"t1",
+                 "actions":["ASK_COORDINATOR_AGAIN","OPEN_TASK_SESSION"],
+                 "primaryAction":"ASK_COORDINATOR_AGAIN",
+                 "coordinatorUnreachable":true,"handoverNote":"n"}
+                """.utf8))
         }
-    }
-
-    /// The web test's `UNREACHABLE`: no Ask again, the server's reading, and a chat that cannot go.
-    private func unreachable(_ overrides: (inout Fixture) -> Void = { _ in }) -> ProjectOpenItemRow {
-        conflict {
-            $0.actions = [.openTaskSession, .openLanding, .cancelTask]
-            $0.coordinatorUnreachable = true
-            $0.chat = .init(sessionId: "35aCoord0000000000001", stage: "WITH_OWNER",
-                            refusal: "COORDINATOR_UNAVAILABLE")
-            overrides(&$0)
+        for kind in ["TASK_FAILED", "INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED",
+                     "INTEGRATION_ERROR", "DELIVERY_REVIEW", "LANDING_UNOBSERVED"] {
+            let row = try decoded(kind)
+            XCTAssertEqual(row.kind.rawValue, kind)
+            XCTAssertEqual(ExceptionCards.presses(row).map(\.action), [.openTaskSession], kind)
+            XCTAssertFalse(ExceptionCards.markable(row), kind)
+            XCTAssertEqual(ExceptionCards.headingLine(row, now: now), "t", kind)
         }
+        XCTAssertTrue(ExceptionCards.markable(try decoded("LANDING_LEASE_EXPIRED")))
     }
 
-    /// The web test's `status()`: the coordinator status the project page reads.
-    private func status(_ state: ProjectCoordinationState, refusalDetail: String? = nil,
-                        completed: Bool = false) -> ProjectCoordinatorStatus {
-        let never = state == .neverOpened
-        return ProjectCoordinatorStatus(
-            projectId: "35aK2xQm8LrT0vHcE1pZq", state: state,
-            coordination: .init(
-                sessionId: never ? nil : "35aCoord0000000000001",
-                session: state == .live
-                    ? .init(id: "35aCoord0000000000001", title: "Coordinator",
-                            lifecycleState: completed ? .completed : .open)
-                    : nil,
-                workspaceId: never ? nil : "35aWorkspace0000000001",
-                workspaceName: never ? nil : "mac-mini"),
-            openability: .init(canOpen: state != .unavailable,
-                               refusalCode: state == .unavailable ? "COORDINATOR_UNAVAILABLE" : nil,
-                               refusalDetail: refusalDetail))
-    }
-
-    /// One row of board part 6 — the web test's `PART_6` — read the way the card reads it: the
-    /// heading, the coordinator row's sentence, its presses in order, and which one is primary.
-    private func assertPart6(_ cause: CoordinatorCause, row: ProjectOpenItemRow,
-                             status: ProjectCoordinatorStatus?,
-                             workspace: CoordinatorWorkspaceFacts? = nil,
-                             heading: String, sentence: String, presses: [String], leads: String?,
-                             file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(ExceptionCards.whoFixesIt(row), "drawn as the Who fixes it? card", file: file, line: line)
-        let reading = ExceptionCards.readCoordinatorCause(row, status: status, workspace: workspace)
-        XCTAssertEqual(reading.cause, cause, file: file, line: line)
-        XCTAssertEqual(ExceptionCards.whoFixesHeading(reading.cause), heading, file: file, line: line)
-        XCTAssertEqual(ExceptionCards.coordinatorRowSentence(row, reading), sentence, file: file, line: line)
-        let drawn = ExceptionCards.coordinatorRowPresses(reading)
-        XCTAssertEqual(drawn.map(\.label), presses, file: file, line: line)
-        XCTAssertEqual(drawn.first { $0.tier == .primary }?.label, leads, file: file, line: line)
-    }
-
-    func testPart6WorkspaceDisabled() {
-        assertPart6(.workspaceDisabled, row: unreachable(), status: status(.live),
-                    workspace: CoordinatorWorkspaceFacts(enabled: false, runnerId: "r1"),
-                    heading: "Now yours — the coordinator can’t take messages",
-                    sentence: "Its workspace mac-mini is disabled, so it can’t take messages.",
-                    presses: ["Enable mac-mini", "Change workspace…"], leads: "Enable mac-mini")
-        // UNAVAILABLE's own refusal detail reads the same.
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(
-            unreachable(), status: status(.unavailable, refusalDetail: "WORKSPACE_DISABLED")).cause,
-                       .workspaceDisabled)
-        // Change workspace… is the link beside the fix, not a second button.
-        XCTAssertEqual(ExceptionCards.coordinatorRowPresses(
-            CoordinatorReading(cause: .workspaceDisabled, workspaceId: "w", workspaceName: "mac-mini")).last,
-                       .changeWorkspace(.link))
-    }
-
-    func testPart6WorkspaceTrashed() {
-        assertPart6(.workspaceTrashed, row: unreachable(),
-                    status: status(.unavailable, refusalDetail: "WORKSPACE_TRASHED"),
-                    heading: "Now yours — the coordinator can’t take messages",
-                    sentence: "Its workspace mac-mini is in Trash, so it can’t take messages.",
-                    presses: ["Restore mac-mini", "Change workspace…"], leads: "Restore mac-mini")
-    }
-
-    func testPart6WorkspaceUnbound() {
-        assertPart6(.workspaceUnbound, row: unreachable(),
-                    status: status(.unavailable, refusalDetail: "WORKSPACE_UNBOUND"),
-                    heading: "Now yours — the coordinator can’t take messages",
-                    sentence: "Its workspace mac-mini isn’t bound to a runner.",
-                    presses: ["Bind mac-mini to a runner", "Change workspace…"],
-                    leads: "Bind mac-mini to a runner")
-        // A LIVE coordinator whose workspace lost its runner reads the same, off the workspace.
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(
-            unreachable(), status: status(.live),
-            workspace: CoordinatorWorkspaceFacts(enabled: true, runnerId: nil)).cause, .workspaceUnbound)
-    }
-
-    func testPart6RunnerDown() {
-        assertPart6(.runnerDown, row: unreachable(), status: status(.live),
-                    workspace: CoordinatorWorkspaceFacts(enabled: true, runnerId: "r1"),
-                    heading: "Now yours — the coordinator can’t take messages",
-                    sentence: "Its runner is offline. Ask again comes back here as soon as it is.",
-                    presses: ["Change workspace…"], leads: nil)
-        XCTAssertEqual(ExceptionCards.coordinatorRowPresses(CoordinatorReading(cause: .runnerDown)),
-                       [.changeWorkspace(.secondary)])
-        XCTAssertNil(ExceptionCards.coordinatorRowNote(unreachable(), CoordinatorReading(cause: .runnerDown)),
-                     "a run that is only down has no note: the sentence already says Ask again comes back")
-    }
-
-    func testPart6CoordinatorEnded() {
-        assertPart6(.coordinatorEnded, row: unreachable { $0.assigneeReason = .coordinatorEnded },
-                    status: status(.live, completed: true),
-                    heading: "Now yours — the coordinator conversation ended",
-                    sentence: "Its conversation was completed.",
-                    presses: ["Start a new coordinator"], leads: "Start a new coordinator")
-        // TRASHED, and an UNAVAILABLE that is not about the workspace, are the same ending.
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(unreachable(), status: status(.trashed)).cause,
-                       .coordinatorEnded)
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(unreachable(), status: status(.unavailable)).cause,
-                       .coordinatorEnded)
-    }
-
-    func testPart6NoCoordinator() {
-        assertPart6(.noCoordinator,
-                    row: unreachable {
-                        $0.assigneeReason = .noCoordinator
-                        $0.chat = .init(sessionId: nil, stage: "WITH_OWNER", refusal: "NO_COORDINATOR")
-                    },
-                    status: status(.neverOpened),
-                    heading: "Now yours — this project has no coordinator",
-                    sentence: "This project isn’t coordinated.",
-                    presses: ["Set up a coordinator…"], leads: "Set up a coordinator…")
-    }
-
-    func testPart6Escalated() {
-        assertPart6(.escalated, row: conflict(), status: nil,
-                    heading: "Now yours — the coordinator didn’t get to it",
-                    sentence: "Reachable. It had this for 2h 56m and didn’t get to it.",
-                    presses: ["Ask the coordinator again", "or Chat about this first"],
-                    leads: "Ask the coordinator again")
-    }
-
-    func testPart6HandedOver() {
-        assertPart6(.handedOver,
-                    row: conflict {
-                        $0.assigneeReason = .handedOver
-                        $0.handoverNote = "The conflict is in your retry policy"
-                    },
-                    status: nil,
-                    heading: "Now yours — the coordinator handed it over",
-                    sentence: "It handed this to you on purpose.",
-                    presses: ["Ask the coordinator again", "or Chat about this first"], leads: nil)
-        // With no note it still says it was on purpose.
-        XCTAssertEqual(ExceptionCards.coordinatorRowSentence(conflict { $0.assigneeReason = .handedOver },
-                                                             CoordinatorReading(cause: .handedOver)),
-                       "It handed this to you on purpose.")
-    }
-
-    /// The workspace's name is drawn in bold inside the sentence; a sentence without a name is
-    /// drawn whole, and never claims a workspace it has not read.
-    func testTheWorkspaceNameIsBoldAndNeverClaimedUnread() throws {
-        let reading = CoordinatorReading(cause: .workspaceDisabled, workspaceId: "w", workspaceName: "mac-mini")
-        let said = ExceptionCards.coordinatorRowSentence(conflict(), reading)
-        let parts = try XCTUnwrap(ExceptionCards.boldWorkspace(said, name: reading.workspaceName))
-        XCTAssertEqual(parts.before, "Its workspace ")
-        XCTAssertEqual(parts.name, "mac-mini")
-        XCTAssertEqual(parts.after, " is disabled, so it can’t take messages.")
-        XCTAssertEqual(parts.before + parts.name + parts.after, said)
-
-        let noName = CoordinatorReading(cause: .workspaceDisabled)
-        XCTAssertEqual(ExceptionCards.coordinatorRowSentence(conflict(), noName),
-                       "Its workspace is disabled, so it can’t take messages.")
-        XCTAssertEqual(ExceptionCards.coordinatorRowPresses(noName), [.changeWorkspace(.secondary)])
-        XCTAssertNil(ExceptionCards.boldWorkspace("Its workspace is disabled.", name: nil))
-    }
-
-    /// Without a status read yet, the row alone decides (the web's same three answers).
-    func testWithoutAStatusTheRowDecides() {
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(unreachable()).cause, .runnerDown)
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(
-            unreachable { $0.assigneeReason = .coordinatorEnded }).cause, .coordinatorEnded)
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(
-            unreachable { $0.coordinatorUnreachable = false }).cause, .coordinatorEnded)
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(
-            unreachable { $0.assigneeReason = .noCoordinator }).cause, .noCoordinator)
-        XCTAssertEqual(ExceptionCards.readCoordinatorCause(
-            unreachable { $0.chat = .init(refusal: "NO_COORDINATOR") }).cause, .noCoordinator)
-    }
-
-    /// Which items the card draws: the owner's escalations, hand-overs and ended or missing
-    /// coordinators of the five kinds — not a chain's 3rd failure, an item that was always the
-    /// owner's, the coordinator's own, or a silent landing claim.
-    func testWhichItemsAreDrawnAsWhoFixesIt() {
-        for kind: ProjectOpenItemKind in [.integrationConflict, .integrationCheckFailed, .integrationError,
-                                          .taskFailed, .deliveryReview] {
-            XCTAssertTrue(ExceptionCards.whoFixesIt(conflict { $0.kind = kind }), kind.rawValue)
-        }
-        XCTAssertFalse(ExceptionCards.whoFixesIt(conflict { $0.assigneeReason = .chainLimit }))
-        XCTAssertFalse(ExceptionCards.whoFixesIt(conflict { $0.assigneeReason = .defaultReason }))
-        XCTAssertFalse(ExceptionCards.whoFixesIt(conflict { $0.assignee = .coordinator }))
-        XCTAssertFalse(ExceptionCards.whoFixesIt(conflict { $0.kind = .landingLeaseExpired }))
-        XCTAssertFalse(ExceptionCards.whoFixesIt(conflict { $0.kind = .fusePaused }))
-    }
-
-    // MARK: D1–D4 = A
-
-    /// D1: a repair press repairs the coordinator only — Ask again is not drawn until it is back,
-    /// and the note says what to press then. Once the server reads it askable the same card is the
-    /// reachable one, whatever the status read said.
-    func testD1ARepairOnlyRepairsTheCoordinator() {
-        let disabled = ExceptionCards.readCoordinatorCause(
-            unreachable(), status: status(.live), workspace: CoordinatorWorkspaceFacts(enabled: false))
-        XCTAssertFalse(ExceptionCards.coordinatorRowPresses(disabled).contains(.askAgain(.primary)))
-        XCTAssertFalse(ExceptionCards.coordinatorRowPresses(disabled).contains(.askAgain(.secondary)))
-        XCTAssertEqual(ExceptionCards.coordinatorRowNote(unreachable(), disabled), ExceptionCards.askAgainOnceBack)
-        for cause: CoordinatorCause in [.workspaceTrashed, .workspaceUnbound, .coordinatorEnded, .noCoordinator] {
-            XCTAssertEqual(ExceptionCards.coordinatorRowNote(unreachable(), CoordinatorReading(cause: cause)),
-                           ExceptionCards.askAgainOnceBack, cause.rawValue)
-        }
-        let back = ExceptionCards.readCoordinatorCause(
-            conflict(), status: status(.live), workspace: CoordinatorWorkspaceFacts(enabled: false))
-        XCTAssertEqual(back.cause, .escalated)
-        XCTAssertEqual(ExceptionCards.coordinatorRowPresses(back).first, .askAgain(.primary))
-        XCTAssertEqual(ExceptionCards.coordinatorRowNote(conflict(), back),
-                       ExceptionCards.actionConsequence(conflict(), .askCoordinatorAgain))
-    }
-
-    /// D2: no chat at all where the coordinator cannot be reached; "or Chat about this first" as a
-    /// link beside Ask again where it can.
-    func testD2ChatOnlyWhereAMessageCanGo() {
-        for cause: CoordinatorCause in [.workspaceDisabled, .workspaceTrashed, .workspaceUnbound, .runnerDown,
-                                        .coordinatorEnded, .noCoordinator] {
-            XCTAssertFalse(ExceptionCards.coordinatorRowPresses(
-                CoordinatorReading(cause: cause, workspaceName: "mac-mini")).contains(.chatFirst), cause.rawValue)
-        }
-        let reachable = ExceptionCards.coordinatorRowPresses(CoordinatorReading(cause: .escalated))
-        XCTAssertEqual(reachable, [.askAgain(.primary), .chatFirst])
-        XCTAssertEqual(reachable.map(\.label), ["Ask the coordinator again", "or Chat about this first"])
-        XCTAssertEqual(CoordinatorRowPress.chatFirst.tier, .link)
-    }
-
-    /// The Branch row in Details says what the server wrote for the job the check failed in: a
-    /// task's landing keeps the task's sentence; a promotion of the project branch, or of one task's
-    /// branch, says that branch did not move and nothing reached main, and never that it passed alone.
+    /// The branch row of a failed check is the server's sentence for the job the check failed in.
     func testTheBranchRowIsTheServersSentenceForTheJobTheCheckFailedIn() throws {
         let project = "unchanged — the project branch did not move, and nothing reached main"
         let candidate = "unchanged — this task’s branch did not move, and nothing on it reached main"
@@ -1347,20 +968,20 @@ final class ExceptionCardsTests: XCTestCase {
             let item = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
             {"itemId":"01a0bb0c","kind":"INTEGRATION_CHECK_FAILED",
              "title":"Checks failed on the combined tree: merging the project branch into main",
-             "detailLine":"", "assignee":"OWNER","assigneeReason":"ESCALATED",
-             "waitingSince":"2026-09-21T08:59:00Z","escalatedAt":"2026-09-21T11:55:00Z",
+             "detailLine":"", "assignee":"COORDINATOR","assigneeReason":"DEFAULT",
+             "waitingSince":"2026-09-21T08:59:00Z","escalatedAt":null,
              "taskId":\(task ? "\"35aTask00000000000001\"" : "null"),"sessionId":null,
              "promotionId":\(task ? "null" : "\"35aPromo0000000000001\""),"fuseEpisodeId":null,
              "delivery":{"state":"NOT_REQUIRED","sessionId":null,"at":null},
-             "actions":["ASK_COORDINATOR_AGAIN"],"question":null,
+             "actions":[],"question":null,
              "facts":{"task":null,"targetRef":null,"targetSha":null,"files":[],"nothingLanded":false,
                       "check":{"name":"MERGE_CHECK","command":"npm test","expectedExitCode":0,"exitCode":null,
                                "timedOut":true,"durationMs":14400000,"outputTail":""},
                       "branchUnchanged":\(unchanged)\(line.map { ",\"branchLine\":\"\($0)\"" } ?? ""),
                       "errorCode":null,"failure":null}}
             """.utf8))
-            return ExceptionCards.detailRows(item, projectName: "Checkout v2")
-                .first { $0.label == ExceptionCards.branchLabel }?.value
+            guard case .rows(let block) = ExceptionCards.facts(item) else { return nil }
+            return block.rows.first { $0.label == ExceptionCards.branchLabel }?.value
         }
         XCTAssertEqual(try branch(project), project)
         XCTAssertEqual(try branch(candidate), candidate)
@@ -1372,215 +993,18 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertNil(try branch(nil, unchanged: false))
     }
 
-    /// D3: one clock — the total wait from `waitingSince` — and no number in the heading; how long
-    /// the coordinator had it is in Details as "Came to you".
-    func testD3OneClock() {
-        let item = conflict()
-        XCTAssertEqual(ExceptionCards.whoFixesClock(item, now: now), "waiting 3h 1m")
-        for cause in CoordinatorCause.allCases {
-            XCTAssertNil(ExceptionCards.whoFixesHeading(cause).rangeOfCharacter(from: .decimalDigits),
-                         cause.rawValue)
-        }
-        let came = ExceptionCards.detailRows(item, projectName: "Checkout v2")
-            .first { $0.label == ExceptionCards.cameToYouLabel }
-        XCTAssertEqual(came?.value, "after 2h 56m with the coordinator")
-        XCTAssertNil(ExceptionCards.cameToYouLine(conflict { $0.escalatedAt = nil }))
-    }
-
-    /// D4: a hand-over leads with "You · Fix it myself" (primary) and Ask again drops to the second
-    /// weight; an escalation still leads with Ask again, and Fix it myself is bordered.
-    func testD4AHandOverLeadsWithYou() {
-        let handed = CoordinatorReading(cause: .handedOver)
-        XCTAssertTrue(ExceptionCards.youLead(handed))
-        XCTAssertTrue(ExceptionCards.fixItMyselfLeads(handed))
-        XCTAssertEqual(ExceptionCards.coordinatorRowPresses(handed).first, .askAgain(.secondary))
-
-        let escalated = CoordinatorReading(cause: .escalated)
-        XCTAssertFalse(ExceptionCards.youLead(escalated))
-        XCTAssertFalse(ExceptionCards.fixItMyselfLeads(escalated))
-        XCTAssertEqual(ExceptionCards.coordinatorRowPresses(escalated).first, .askAgain(.primary))
-
-        // A run that is only down leaves nothing primary in the coordinator row, so Fix it myself
-        // leads — while the row order stays the coordinator's first.
-        let down = CoordinatorReading(cause: .runnerDown)
-        XCTAssertTrue(ExceptionCards.fixItMyselfLeads(down))
-        XCTAssertFalse(ExceptionCards.youLead(down))
-        for cause: CoordinatorCause in [.workspaceDisabled, .coordinatorEnded, .noCoordinator] {
-            XCTAssertFalse(ExceptionCards.fixItMyselfLeads(CoordinatorReading(cause: cause)), cause.rawValue)
-        }
-    }
-
-    // MARK: the card around them
-
-    func testTheSublineAndTheYouRowsConsequence() {
-        XCTAssertEqual(ExceptionCards.whoFixesSubline(conflict(), projectName: "Checkout v2"),
-                       "Merge conflict · Retry failed webhook deliveries → Checkout v2")
-        XCTAssertEqual(ExceptionCards.whoFixesSubline(conflict(), projectName: nil),
-                       "Merge conflict · Retry failed webhook deliveries")
-        XCTAssertEqual(ExceptionCards.whoFixesSubline(conflict { $0.facts = nil }, projectName: "Checkout v2"),
-                       "Merge conflict")
-        XCTAssertEqual(ExceptionCards.fixItMyselfConsequence(conflict()),
-                       "Opens the task session. Fix the conflict there and push to the task branch.")
-        XCTAssertEqual(ExceptionCards.fixItMyselfConsequence(conflict { $0.kind = .integrationCheckFailed }),
-                       "Opens the task session. Fix the check there and push to the task branch.")
-        XCTAssertEqual(ExceptionCards.fixItMyselfConsequence(conflict { $0.kind = .taskFailed }),
-                       "Opens the task session.")
-        // The You row's other doors are the server's own, minus the ones this card places itself.
-        XCTAssertTrue(ExceptionCards.youDoors(conflict()).isEmpty,
-                      "Ask again, the task session, the landing and Cancel task each have their own place")
-        let failed = conflict { $0.kind = .taskFailed; $0.actions = [.openTaskSession, .retry, .cancelTask] }
-        XCTAssertEqual(ExceptionCards.youDoors(failed).map(\.action), [.retry])
-        XCTAssertEqual(ExceptionCards.youDoors(failed).map(\.tier), [.secondary])
-    }
-
-    /// The green line replaces "After a fix", and only where a fix pushed to a task branch closes
-    /// the item: an integration item with a task, not a candidate's check.
-    func testClosesByItselfOnlyOnAnIntegrationItemWithATaskBranch() {
-        for kind: ProjectOpenItemKind in [.integrationConflict, .integrationCheckFailed, .integrationError] {
-            XCTAssertTrue(ExceptionCards.closesByItself(conflict { $0.kind = kind }), kind.rawValue)
-        }
-        XCTAssertFalse(ExceptionCards.closesByItself(conflict { $0.kind = .taskFailed }))
-        XCTAssertFalse(ExceptionCards.closesByItself(conflict { $0.kind = .deliveryReview }))
-        XCTAssertFalse(ExceptionCards.closesByItself(conflict {
-            $0.kind = .integrationCheckFailed; $0.taskId = nil; $0.promotionId = "35aPromo0000000000001"
-        }))
-        XCTAssertFalse(ExceptionCards.closesByItself(conflict { $0.taskId = nil }))
-        XCTAssertFalse(ExceptionCards.detailRows(conflict(), projectName: "Checkout v2")
-            .contains { $0.label == ExceptionCards.afterAFixLabel })
-    }
-
-    /// Details: folded to "Details · 9 files · Open landing"; opened, Into names the project's branch
-    /// with its long id cut short, five files and "and 4 more", and no Task row (it is the subline).
-    func testDetailsCapTheFilesAndFoldTheFacts() throws {
-        let item = conflict()
-        XCTAssertEqual(ExceptionCards.detailsSummary(item, landing: true), "Details · 9 files · Open landing")
-        XCTAssertEqual(ExceptionCards.detailsSummary(item, landing: false), "Details · 9 files")
-        XCTAssertEqual(ExceptionCards.detailsSummary(conflict { $0.facts = OpenItemFacts(files: ["a"]) },
-                                                     landing: false), "Details · 1 file")
-        let rows = ExceptionCards.detailRows(item, projectName: "Checkout v2")
-        XCTAssertFalse(rows.contains { $0.label == ExceptionCards.taskLabel })
-        let into = try XCTUnwrap(rows.first { $0.label == ExceptionCards.intoLabel })
-        XCTAssertEqual(into.value, "Checkout v2’s branch project/35aK2xQm… at 9f3c2e1")
-        let files = try XCTUnwrap(rows.first { $0.label == "Files (9)" })
-        XCTAssertEqual(files.value,
-                       "src/webhooks/sender.ts · src/webhooks/sender.test.ts · src/webhooks/retry-policy.ts · "
-                       + "src/queue/backoff.ts · src/queue/backoff.test.ts and 4 more")
-        XCTAssertFalse(files.value.contains("src/config/defaults.ts"))
-        XCTAssertEqual(files.runs.first?.face, .mono)
-        // Five or fewer: no "and N more".
-        let five = ExceptionCards.detailRows(conflict {
-            $0.facts = OpenItemFacts(files: Array(Self.files.prefix(5)))
-        }, projectName: nil)
-        XCTAssertEqual(five.first { $0.label == "Files (5)" }?.value.contains("more"), false)
-        XCTAssertEqual(ExceptionCards.detailRef("refs/heads/main"), "main")
-    }
-
-    /// The row carries the coordinator's hand-over note and the chat's reach off the wire.
-    func testTheRowDecodesTheHandOverNoteAndTheChat() throws {
+    /// The row carries the chat's reach off the wire.
+    func testTheRowDecodesTheChat() throws {
         let decoded = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
-            {"itemId":"i","kind":"INTEGRATION_CONFLICT","title":"t","assignee":"OWNER",
-             "assigneeReason":"HANDED_OVER","waitingSince":"2026-09-19T19:01:41.497Z","actions":[],
-             "handoverNote":"The conflict is in your retry policy",
+            {"itemId":"i","kind":"LANDING_LEASE_EXPIRED","title":"t","assignee":"OWNER",
+             "assigneeReason":"ESCALATED","waitingSince":"2026-09-19T19:01:41.497Z","actions":[],
              "chat":{"sessionId":null,"stage":"WITH_OWNER","refusal":"NO_COORDINATOR"}}
             """.utf8))
-        XCTAssertEqual(decoded.handoverNote, "The conflict is in your retry policy")
         XCTAssertEqual(decoded.chat?.refusal, "NO_COORDINATOR")
         XCTAssertNil(decoded.chat?.sessionId)
         let older = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data("""
-            {"itemId":"i","kind":"INTEGRATION_CONFLICT","title":"t","waitingSince":"2026-09-19T19:01:41.497Z"}
+            {"itemId":"i","kind":"LANDING_LEASE_EXPIRED","title":"t","waitingSince":"2026-09-19T19:01:41.497Z"}
             """.utf8))
-        XCTAssertNil(older.handoverNote)
         XCTAssertNil(older.chat)
-    }
-
-    // MARK: the words are the browser's
-
-    private func coordinatorWorkspaceSource() throws -> String {
-        try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/coordinatorWorkspace.ts"),
-                   encoding: .utf8)
-    }
-
-    func testTheWhoFixesItWordsAreTheBrowsers() throws {
-        let web = try webSource()
-        XCTAssertEqual(ExceptionCards.whoFixesItLabel, try declaration(web, "WHO_FIXES_IT"))
-        XCTAssertEqual(ExceptionCards.whoFixesCoordinator, try declaration(web, "WHO_FIXES_COORDINATOR"))
-        XCTAssertEqual(ExceptionCards.whoFixesYou, try declaration(web, "WHO_FIXES_YOU"))
-        XCTAssertEqual(ExceptionCards.fixItMyself, try declaration(web, "FIX_IT_MYSELF"))
-        XCTAssertEqual(ExceptionCards.startNewCoordinator, try declaration(web, "START_NEW_COORDINATOR"))
-        XCTAssertEqual(ExceptionCards.setUpCoordinator, try declaration(web, "SET_UP_COORDINATOR"))
-        XCTAssertEqual(ExceptionCards.chatFirstLink, try declaration(web, "CHAT_FIRST_LINK"))
-        XCTAssertEqual(ExceptionCards.askAgainOnceBack, try declaration(web, "ASK_AGAIN_ONCE_BACK"))
-        XCTAssertEqual(ExceptionCards.runnerDownSentence, try declaration(web, "RUNNER_DOWN_SENTENCE"))
-        XCTAssertEqual(ExceptionCards.coordinatorEndedSentence, try declaration(web, "COORDINATOR_ENDED_SENTENCE"))
-        XCTAssertEqual(ExceptionCards.noCoordinatorSentence, try declaration(web, "NO_COORDINATOR_SENTENCE"))
-        XCTAssertEqual(ExceptionCards.handedOverSentence, try declaration(web, "HANDED_OVER_SENTENCE"))
-        XCTAssertEqual(ExceptionCards.handoverNoteCaption, try declaration(web, "HANDOVER_NOTE_CAPTION"))
-        XCTAssertEqual(ExceptionCards.closesByItselfLine, try declaration(web, "CLOSES_BY_ITSELF"))
-        XCTAssertEqual(ExceptionCards.alreadySettled, try declaration(web, "ALREADY_SETTLED"))
-        XCTAssertEqual(ExceptionCards.markHandledSettledConsequence,
-                       try declaration(web, "MARK_HANDLED_SETTLED_CONSEQUENCE"))
-        XCTAssertEqual(ExceptionCards.detailsLabel, try declaration(web, "DETAILS_LABEL"))
-        try require(web, "const DETAIL_FILES_SHOWN = \(ExceptionCards.detailFilesShown);")
-        // The headings, by name.
-        XCTAssertEqual(ExceptionCards.escalatedUnreachableHeading,
-                       try declaration(web, "ESCALATED_UNREACHABLE_HEADING"))
-        XCTAssertEqual(ExceptionCards.escalatedReachableHeading, try declaration(web, "ESCALATED_REACHABLE_HEADING"))
-        XCTAssertEqual(ExceptionCards.coordinatorEndedHeading, try declaration(web, "COORDINATOR_ENDED_HEADING"))
-        XCTAssertEqual(ExceptionCards.handedOverHeading, try declaration(web, "HANDED_OVER_HEADING"))
-        XCTAssertEqual(ExceptionCards.noCoordinatorHeading, try declaration(web, "NO_COORDINATOR_HEADING"))
-        // The two maps, entry by entry.
-        for (kind, word) in ExceptionCards.whoFixesKind {
-            try require(web, "\(kind.rawValue): '\(word)',")
-        }
-        try require(web, "INTEGRATION_CONFLICT: '\(ExceptionCards.fixItMyselfConflict)',")
-        try require(web, "INTEGRATION_CHECK_FAILED: '\(ExceptionCards.fixItMyselfCheck)',")
-        try require(web, "DEFAULT: '\(ExceptionCards.fixItMyselfDefault)',")
-        // The composed sentences, in the browser's own templates.
-        try require(web, "`${its} is disabled, so it can’t take messages.`")
-        try require(web, "`${its} is in Trash, so it can’t take messages.`")
-        try require(web, "`${its} isn’t bound to a runner.`")
-        try require(web, "`Its workspace ${reading.workspaceName}`")
-        try require(web, "`Reachable. It had this for ${waitedBeforeEscalation(row)} and didn’t get to it.`")
-        try require(web, "`after ${waitedBeforeEscalation(row)} with the coordinator`")
-        try require(web, "`waiting ${formatSpan(waitedMs(row, now))}`")
-        try require(web, "`${kind} · ${task} → ${projectName}`")
-        try require(web, "label=\"\(ExceptionCards.cameToYouLabel)\"")
-        try require(web, "` and ${facts.files.length - DETAIL_FILES_SHOWN} more`")
-        try require(web, "`${folded.projectName}’s branch `")
-        try require(web, "`${name.slice(0, 16)}…`")
-        // COORDINATOR_FIX_LABEL, in `lib/coordinatorWorkspace.ts`.
-        let workspace = try coordinatorWorkspaceSource()
-        try require(workspace, "export const COORDINATOR_FIX_LABEL")
-        try require(workspace, "WORKSPACE_DISABLED: (workspace: string) => `Enable ${workspace}`,")
-        try require(workspace, "WORKSPACE_TRASHED: (workspace: string) => `Restore ${workspace}`,")
-        try require(workspace, "WORKSPACE_UNBOUND: (workspace: string) => `Bind ${workspace} to a runner`,")
-        XCTAssertEqual(ExceptionCards.coordinatorFixLabel(.workspaceDisabled, workspace: "w"), "Enable w")
-        XCTAssertEqual(ExceptionCards.coordinatorFixLabel(.workspaceTrashed, workspace: "w"), "Restore w")
-        XCTAssertEqual(ExceptionCards.coordinatorFixLabel(.workspaceUnbound, workspace: "w"), "Bind w to a runner")
-        XCTAssertNil(ExceptionCards.coordinatorFixLabel(.runnerDown, workspace: "w"))
-        try require(workspace, "button: '\(CoordinatorChangeCopy.button)'")
-    }
-
-    /// Ask again's note names the project's escalation window, as the browser's
-    /// `askAgainFreshClock` does; without a window it keeps the plain consequence.
-    func testAskAgainsNoteNamesTheProjectsWindow() throws {
-        let escalated = CoordinatorReading(cause: .escalated)
-        let handed = CoordinatorReading(cause: .handedOver)
-        XCTAssertEqual(ExceptionCards.coordinatorRowNote(conflict(), escalated, escalationSeconds: 7_200),
-                       "It goes back to the coordinator with a fresh 2h clock.")
-        XCTAssertEqual(ExceptionCards.coordinatorRowNote(conflict(), handed, escalationSeconds: 5_400),
-                       "It goes back to the coordinator with a fresh 1h 30m clock.")
-        XCTAssertEqual(ExceptionCards.coordinatorRowNote(conflict(), escalated, escalationSeconds: nil),
-                       ExceptionCards.actionConsequence(conflict(), .askCoordinatorAgain))
-        XCTAssertEqual(ExceptionCards.coordinatorRowNote(conflict(), escalated, escalationSeconds: 0),
-                       ExceptionCards.actionConsequence(conflict(), .askCoordinatorAgain))
-        // The window does not reach the other causes' notes.
-        XCTAssertEqual(ExceptionCards.coordinatorRowNote(unreachable(), CoordinatorReading(cause: .coordinatorEnded),
-                                                         escalationSeconds: 7_200),
-                       ExceptionCards.askAgainOnceBack)
-        XCTAssertNil(ExceptionCards.coordinatorRowNote(unreachable(), CoordinatorReading(cause: .runnerDown),
-                                                       escalationSeconds: 7_200))
-        let web = try webSource()
-        try require(web, "`It goes back to the coordinator with a fresh ${formatSpan(escalationSeconds * 1000)} clock.`")
     }
 }

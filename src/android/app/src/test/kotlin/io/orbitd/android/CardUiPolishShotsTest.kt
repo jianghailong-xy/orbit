@@ -74,10 +74,10 @@ class CardUiPolishShotsTest {
         bitmap.recycle()
     }
 
-    /** The web test's item (`ProjectProgressStatus.test.tsx`, "a coordinator item with a live repair"), as the owner's own. */
+    /** The web test's item (`ProjectProgressStatus.test.tsx`, "a coordinator item with a live repair"), on a kind of the owner's own. */
     private fun item(repairState: String) = buildJsonObject {
-        put("itemId", "01a0bb0b-b3fb-744c-b9a6-2fd68b4420b4"); put("kind", "INTEGRATION_CONFLICT")
-        put("title", "Merge conflict: Regenerate the API reference"); put("detailLine", "1 file conflicts with main")
+        put("itemId", "01a0bb0b-b3fb-744c-b9a6-2fd68b4420b4"); put("kind", "LANDING_LEASE_EXPIRED")
+        put("title", "No word from the runner: Regenerate the API reference"); put("detailLine", "no report from the runner")
         put("assignee", "OWNER"); put("assigneeReason", "DEFAULT"); put("waitingSince", Instant.now().minusSeconds(14 * 60).toString())
         put("escalatedAt", JsonNull); put("taskId", "01a03f58-40bd-76ac-85c1-d9c6b29f8ca9"); put("sessionId", JsonNull)
         put("promotionId", "pr1"); put("fuseEpisodeId", JsonNull); put("landingSessionId", "34Y7Utvsd47A14DjMzIzE"); put("integrationJobId", JsonNull)
@@ -130,7 +130,7 @@ class CardUiPolishShotsTest {
         val event = RunEvent("user", 3, buildJsonObject {
             put("text", "From Orbit · project item delivered.\n\nOpen item 01a0bb0b-b3fb-744c-b9a6-2fd68b4420b4 (INTEGRATION_CONFLICT): git refused " +
                 "the merge into refs/heads/main; the target branch did not move. The platform will not retry it by itself. Resolve it with " +
-                "open_item_resolve or hand it over with open_item_hand_over.")
+                "open_item_resolve once it is dealt with.")
             put("openItemDelivery", payload)
         }, "turn-1", ts = Instant.now().minusSeconds(180).toString())
         show { CompositionLocalProvider(LocalRevealItemCard provides reveal) { TranscriptCardView(transcriptCards(event).single(), {}, event) } }

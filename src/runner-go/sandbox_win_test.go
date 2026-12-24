@@ -322,7 +322,7 @@ func TestWindowsSandboxCreateFlags(t *testing.T) {
 		{map[string]any{"kind": "windows", "image": "orbit-sandbox"}, sandboxWindowsFixedMessage},
 		{map[string]any{"kind": "windows", "mount": mountRO}, sandboxWindowsMountMessage},
 		{map[string]any{"kind": "windows", "mountLocal": []any{"node_modules"}}, sandboxWindowsMountMessage},
-		{map[string]any{"kind": "macos"}, "kind must be linux, android or windows"},
+		{map[string]any{"kind": "beos"}, "kind must be linux, android, windows or macos"},
 	} {
 		tc.args["purpose"] = "Check the Electron window"
 		if _, _, _, err := sandboxRequest("sandbox_create", tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -361,14 +361,14 @@ func TestWindowsSandboxCreateFlags(t *testing.T) {
 	})
 	create := tools[0]
 	props := create["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
-	if got := strings.Join(props["kind"].(map[string]any)["enum"].([]string), ","); got != "linux,android,windows" {
+	if got := strings.Join(props["kind"].(map[string]any)["enum"].([]string), ","); got != "linux,android,windows,macos" {
 		t.Errorf("kind enum = %s", got)
 	}
-	if got := strings.Join(props["profile"].(map[string]any)["enum"].([]string), ","); got != "api36-phone,api36-tablet,win11-dev" {
+	if got := strings.Join(props["profile"].(map[string]any)["enum"].([]string), ","); got != "api36-phone,api36-tablet,win11-dev,macos26-dev" {
 		t.Errorf("profile enum = %s", got)
 	}
 	out := create["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
-	if got := strings.Join(out["kind"].(map[string]any)["enum"].([]string), ","); got != "LINUX,ANDROID,WINDOWS" {
+	if got := strings.Join(out["kind"].(map[string]any)["enum"].([]string), ","); got != "LINUX,ANDROID,WINDOWS,MACOS" {
 		t.Errorf("output kind enum = %s", got)
 	}
 	desc := create["description"].(string)

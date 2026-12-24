@@ -20,7 +20,6 @@ import { stillUnanswered } from './criteria-pending-decisions';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { branchName, mainBranchOf } from './project-criterion-landing';
 import { openItemsBeingRedone, openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
-import { deadMansSwitchOf } from './coordinator-health';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
 import { FILED_BY_A_SESSION, filedBySession } from '../owner-requests/owner-request-origin';
@@ -510,7 +509,6 @@ async function readOwnerItemSignals(
       kind: 'OWNER_ITEM' as const,
       items: [],
     };
-    const dms = deadMansSwitchOf(row.payload);
     signal.count += 1;
     signal.items?.push({
       itemId: row.id,
@@ -521,10 +519,6 @@ async function readOwnerItemSignals(
       // the short reason beside an escalated item in the session list.
       need: ownerItemNeed(row.kind),
       mainBranch: mainBranchOf(row.project.codebases[0]),
-      ...(dms ? {
-        coordinatorHealthReason: dms.reason,
-        coordinatorHealthDetail: dms.detail,
-      } : {}),
     });
     bySession.set(sessionId, signal);
   }

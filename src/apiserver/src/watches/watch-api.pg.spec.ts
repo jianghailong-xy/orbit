@@ -1003,7 +1003,8 @@ test('a watch carries where each target stands, as its own list says it', { skip
   assert.deepEqual(created.get(busy), { status: 'OPEN', running: true, queued: false }, 'a run going');
   assert.deepEqual(created.get(waiting), { status: 'OPEN', running: false, queued: true }, 'a run queued');
   assert.deepEqual(created.get(done), { status: 'DONE', running: false, queued: false }, 'its own status');
-  const held = { released: false, lastTurnOutcome: null, holdReason: null, endReason: null, workFinished: false };
+  // failureReason as GET /sessions carries it on each row (contracts/session-state `listRow`): null, as none failed.
+  const held = { released: false, lastTurnOutcome: null, holdReason: null, endReason: null, workFinished: false, failureReason: null };
   const liveStanding = { status: 'RUNNING', running: true, queued: false, phase: 'RUNNING', waitingOn: null, ...held };
   const bySession = standing(overSessions.targets);
   assert.deepEqual(

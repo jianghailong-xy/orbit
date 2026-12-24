@@ -82,7 +82,7 @@ data class StartCriterion(val ordinal: Int, val text: String)
 @Composable
 internal fun StartProjectCard(
     projectId: String, projectTitle: String, asked: Boolean, askedAgo: String?, request: StartProjectCopy.Request,
-    criteria: List<StartCriterion>, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean, escalationSeconds: Int,
+    criteria: List<StartCriterion>, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean,
     draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, standing: StartProjectCopy.Standing,
     enabled: Boolean, starting: Boolean, error: String?, tag: String, startTag: String,
     onStart: () -> Unit, onViewTasks: () -> Unit, onChatAbout: (() -> Unit)? = null, chatEnabled: Boolean = true,
@@ -116,7 +116,7 @@ internal fun StartProjectCard(
             }
             if (wide) HorizontalDivider()
             val decision: @Composable ColumnScope.() -> Unit = {
-                StartDecision(projectId, asked, request, criteria, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, recorded, tag,
+                StartDecision(projectId, asked, request, criteria, plan, hasCoordinator, draft, onDraft, editable, recorded, tag,
                     branches, lastChoice, translationFoot)
             }
             val outcome = remember(graph, planWidth, layout) { StartProjectCopy.planOutcome(graph, planWidth, layout) }
@@ -215,7 +215,7 @@ private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: S
 /** Zone B: the coordinator's own words, what done is, and how it runs. */
 @Composable
 private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request: StartProjectCopy.Request, criteria: List<StartCriterion>,
-    plan: StartProjectCopy.PlanView, hasCoordinator: Boolean, escalationSeconds: Int, draft: StartProjectCopy.Draft,
+    plan: StartProjectCopy.PlanView, hasCoordinator: Boolean, draft: StartProjectCopy.Draft,
     onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, recorded: Boolean, tag: String, branches: ProjectMainBranch.Branches?,
     lastChoice: ProjectMainBranch.LastChoice?, translationFoot: (@Composable () -> Unit)?) {
     var criteriaOpen by remember { mutableStateOf(false) }
@@ -248,7 +248,7 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
         if (draft.landingPolicy != null) {
             StartLandingPolicySettings(draft.landingPolicy, plan, hasCoordinator, draft, onDraft, editable, tag, branches, lastChoice)
         } else {
-            StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
+            StartSettings(projectId, request, plan, hasCoordinator, draft, onDraft, editable, tag, branches, lastChoice)
         }
         Text(StartProjectCopy.howItRunsNote(asked), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
@@ -273,7 +273,7 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
  * (board docs/mocks/all-projects-automatic ③: no switch, every project is Automatic). */
 @Composable
 private fun StartSettings(projectId: String, request: StartProjectCopy.Request, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean,
-    escalationSeconds: Int, draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, tag: String,
+    draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, tag: String,
     branches: ProjectMainBranch.Branches?, lastChoice: ProjectMainBranch.LastChoice?) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val main = draft.main
@@ -291,7 +291,7 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                         Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = muted)
                         Text(StartProjectCopy.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.bodySmall, color = muted)
                     }
-                    ComesToYou(StartProjectCopy.comesToYou(draft.line, plan.ownerConfirmed, escalationSeconds, main,
+                    ComesToYou(StartProjectCopy.comesToYou(draft.line, plan.ownerConfirmed, main,
                         RunSettings.delivery(draft.line, draft.deliveryMode)), tag)
                 }
                 StartProjectCopy.SettingRow.NO_LINE -> NoLineRow(tag)
@@ -488,7 +488,6 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
             StartProjectCard(card.projectId.orEmpty(), doc.text("title").orEmpty(), asked = true,
                 askedAgo = ProjectTime.ago(card.source.text("waitingSince"), Instant.now()), request = request, criteria = criteria,
                 plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)), hasCoordinator = true,
-                escalationSeconds = doc.number("exceptionEscalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
                 draft = draft, onDraft = { edited = it }, standing = standing,
                 enabled = fresh && CardVerb.START in card.actions && !result.uncertain && !result.settled, starting = result.busy, error = error,
                 tag = card.key, startTag = "${card.key}:${CardVerb.START.name}",
