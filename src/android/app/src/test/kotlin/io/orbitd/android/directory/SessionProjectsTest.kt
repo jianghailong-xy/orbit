@@ -555,6 +555,16 @@ class SessionProjectsTest {
     private fun integration(count: Int, job: JsonObject? = null) = buildJsonObject {
         put("line", "MAIN"); put("ref", "main"); put("activeJobCount", count); job?.let { put("inFlight", it) } }
     private fun queued(count: Int = 1) = integration(count, inFlight("QUEUED", ago(13), "LAND_PROMOTION"))
+
+    /** A landing is no session: the folder its project is filed in runs with it, while the row's landing line says it is at work. */
+    @Test fun aFolderRunsWhileAProjectFiledInItIsLanding() {
+        val folders = listOf(folder("f1", "Release"), folder("f2", "Tasks"))
+        val sessions = listOf(coordinator(folder = "f1"), session("worker", folder = "f2"))
+        fun landing(integration: JsonObject?) = listing(sessions, folders = folders, projects = listOf(project(integration = integration))).landingFolders
+        assertEquals(setOf("f1"), landing(integration(3, inFlight("RUNNING", ago(1), "LANDING_STEP_SHELL", phase = "FETCH", heartbeatAt = ago(0)))))
+        assertEquals(emptySet<String>(), landing(queued()))
+        assertEquals(emptySet<String>(), landing(null))
+    }
     private fun landingNow() { now = Instant.parse("2026-10-05T11:24:00Z") }
     private fun row(sessions: List<DirectorySession>, summary: JsonObject) = listing(sessions, projects = listOf(summary)).projects.firstOrNull()
     private fun landingProject(integration: JsonObject?, held: JsonObject? = null) = project(held, integration, "Project one", Triple(12, 0, 15))

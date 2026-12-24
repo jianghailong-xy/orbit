@@ -64,4 +64,16 @@ public struct MarkdownFileRef: Equatable, Sendable {
             return Match(range: whole, ref: ref)
         }
     }
+
+    /// The original filename a link to attachment `id` keeps in its Markdown title. A link drawn as
+    /// text (one in a list item) has lost its title by the time it is tapped, so the Markdown it was
+    /// drawn from is read again. Nil when no link to `id` has a title.
+    public static func attachmentTitle(_ id: String, in texts: [String]) -> String? {
+        for text in texts where text.contains(id) {
+            for match in matches(in: text) where AttachmentLink.attachmentID(source: match.ref.href) == id {
+                if let name = match.ref.name, !name.isEmpty { return name }
+            }
+        }
+        return nil
+    }
 }

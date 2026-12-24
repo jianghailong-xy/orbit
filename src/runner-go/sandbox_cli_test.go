@@ -823,8 +823,20 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 			t.Errorf("%v: %v", tc.args, err)
 			continue
 		}
-		if len(got) != 1 || got[0].method != tc.method || got[0].path != tc.path || got[0].body != tc.body {
-			t.Errorf("%v sent %+v, want %s %s %s", tc.args, got, tc.method, tc.path, tc.body)
+		want := []sent{{tc.method, tc.path, tc.body}}
+		if tc.args[0] == "wake" {
+			// A wake reads the sandbox's kind first, so a macOS or Windows sandbox is refused here.
+			want = append([]sent{{"GET", "/api/runner/sandboxes/page", ""}}, want...)
+		}
+		if len(got) != len(want) {
+			t.Errorf("%v sent %+v, want %+v", tc.args, got, want)
+			continue
+		}
+		for i := range want {
+			if got[i].method != want[i].method || got[i].path != want[i].path || got[i].body != want[i].body {
+				t.Errorf("%v sent %+v, want %+v", tc.args, got, want)
+				break
+			}
 		}
 	}
 	for _, args := range [][]string{{"wake"}, {"extend", "sbx-1", "--image", "x"}, {"create", "--purpose", "Try a seed", "--seed", "everything"}, {"list", "sbx-1"},

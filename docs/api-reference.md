@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 49 |
 | `user` | 640 |
 | `admin` | 53 |
-| `runner` | 293 |
+| `runner` | 294 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1039** |
+| **Total** | **1040** |
 
 ## Public routes
 
@@ -1021,6 +1021,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions` | body `Object` | `RunnerSessionsController.createSession` |
 | `DELETE` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.deleteSession` |
 | `GET` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.getSession` |
+| `POST` | `/api/runner/sessions/:id/acceptance-preflight` | body `AcceptancePreflightDto`; path `id` | `RunnerApiController.acceptancePreflight` |
 | `POST` | `/api/runner/sessions/:id/activate-leases` | body `Object`; path `id` | `RunnerApiController.activateLeases` |
 | `POST` | `/api/runner/sessions/:id/approvals` | body `Object`; path `id` | `RunnerApiController.createApproval` |
 | `GET` | `/api/runner/sessions/:id/approvals/:approvalId` | path `approvalId`, `id` | `RunnerApiController.pollApproval` |

@@ -111,6 +111,16 @@ func TestSandboxToolsCallTheRoutes(t *testing.T) {
 			t.Errorf("%s: %s", c.tool, sandboxResultText(result))
 			continue
 		}
+		if c.tool == "sandbox_wake" {
+			if len(hits) != 2 || hits[0].method != "GET" || hits[0].path != "/api/runner/sandboxes/page" || hits[1].method != c.method || hits[1].path != c.path || hits[1].session != "sess-1" {
+				t.Errorf("%s: hits %+v, want GET /api/runner/sandboxes/page then %s %s for sess-1", c.tool, hits, c.method, c.path)
+				continue
+			}
+			if c.body != "" && strings.TrimSpace(hits[1].body) != c.body {
+				t.Errorf("%s: body %q, want %q", c.tool, hits[1].body, c.body)
+			}
+			continue
+		}
 		if len(hits) != 1 || hits[0].method != c.method || hits[0].path != c.path || hits[0].session != "sess-1" {
 			t.Errorf("%s: hits %+v, want %s %s for sess-1", c.tool, hits, c.method, c.path)
 			continue

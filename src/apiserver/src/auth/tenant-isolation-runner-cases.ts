@@ -431,6 +431,10 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       },
     }),
   },
+  'POST /runner/sessions/:id/acceptance-preflight': {
+    as: RUNNER,
+    request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { missing: ['census-tool'] } }),
+  },
   'POST /runner/sessions/:id/subagents': {
     as: RUNNER,
     request: (of) => ({

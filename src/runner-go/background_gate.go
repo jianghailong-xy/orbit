@@ -121,6 +121,9 @@ func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
 		if spec.SandboxKind == sandboxKindWindows {
 			cwd = `C:\work`
 		}
+		if spec.SandboxKind == sandboxKindMacos {
+			cwd = macosWorkDir
+		}
 		input := map[string]interface{}{
 			"command": spec.Command,
 			"cwd":     cwd,

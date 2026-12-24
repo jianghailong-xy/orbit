@@ -6,6 +6,7 @@
  */
 
 import type { SessionPhaseFields } from './session-phase';
+import type { SessionFailureFields } from './sessionFailureReason';
 
 /** The newest predicate grammar this build serves. */
 export const WATCH_PREDICATE_VERSION = 4;
@@ -302,12 +303,13 @@ export interface WatchTargetStatusView {
 }
 
 /**
- * A SESSION target's standing as its own row reads it (`SessionPhaseFields`), so the strip words it as the
+ * A SESSION target's standing as its own row reads it (`SessionPhaseFields`, and `failureReason` as the list row
+ * carries it), so the strip words it as the
  * session list does (board docs/mocks/session-display-three-states) and never says "Waiting for your
  * reply" over a session a wake will resume. Absent on a TASK target and from an older server, which a
  * client words by `status` alone.
  */
-export interface WatchSessionTargetStatusView extends WatchTargetStatusView, Partial<SessionPhaseFields> {}
+export interface WatchSessionTargetStatusView extends WatchTargetStatusView, Partial<SessionPhaseFields>, Partial<SessionFailureFields> {}
 
 export type WatchDeliveryState = 'PENDING' | 'IN_FLIGHT' | 'DELIVERED' | 'DEAD_LETTER';
 export const WATCH_DELIVERY_STATES: readonly WatchDeliveryState[] = ['PENDING', 'IN_FLIGHT', 'DELIVERED', 'DEAD_LETTER'];

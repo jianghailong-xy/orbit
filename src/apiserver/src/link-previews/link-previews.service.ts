@@ -171,6 +171,7 @@ export class LinkPreviewsService {
           waitingOn: row.waitingOn,
           holdReason: row.holdReason,
           workFinished: row.workFinished,
+          failureReason: row.failureReason,
           pendingApprovals: row.pendingApprovals,
           waitingKind: row.waitingKind,
           runningBgCount: row.runningBgCount,
