@@ -342,7 +342,7 @@ async function quoting(h: Harness, f: Fixture): Promise<void> {
 
 /** The one message queued again keeps its quote: as a waiting card, in the engine's text, and on the stored echo. */
 async function assertResentWithQuote(h: Harness, f: Fixture): Promise<void> {
-  const resent = (await h.sessions.listQueuedTurns(f.ownerId, f.sessionId)).filter((row) => row.turnId !== f.turnId);
+  const resent = (await h.sessions.listQueuedTurns(f.ownerId, f.sessionId, 'active')).filter((row) => row.turnId !== f.turnId);
   assert.equal(resent.length, 1, 'the message is queued again, once');
   await claimed(h, f.sessionId);
   const lease = await leaseOf(h, f.sessionId);
