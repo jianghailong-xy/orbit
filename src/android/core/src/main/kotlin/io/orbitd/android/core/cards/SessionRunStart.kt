@@ -41,6 +41,7 @@ object SessionRunStart {
         "BASE_SHA_UNAVAILABLE" to "RESTORE_COMMIT",
         "DEPENDENCY_BASE_NOT_LANDED" to "SYNC_INTEGRATION_LINE",
         "WORKTREE_REQUIRED" to "ENABLE_ISOLATION",
+        "CHECKOUT_FAILED" to "FIX_RUNNER_CHECKOUT",
         "SOURCE_PROTOCOL_UNSUPPORTED" to "UPGRADE_RUNNER",
         "SOURCE_PIN_IMMUTABLE" to "START_NEW_RUN",
         "CODEBASE_AUTHORITY_INVALID" to "FIX_CODEBASE_CONFIG",
@@ -182,6 +183,7 @@ object SessionRunStart {
             "SYNC_INTEGRATION_LINE" -> Projects.runStartSyncLineWhy to Projects.runStartSyncLineBody
             "RESTORE_COMMIT" -> Projects.runStartRestoreCommitWhy to Projects.runStartRestoreCommitBody
             "ENABLE_ISOLATION" -> Projects.runStartIsolationWhy to Projects.runStartIsolationBody
+            "FIX_RUNNER_CHECKOUT" -> Projects.runStartRunnerCheckoutWhy to Projects.runStartRunnerCheckoutBody
             "BIND_CODEBASE" -> Projects.runStartBindWhy to Projects.runStartBindBody
             "FIX_WORKSPACE_REPO" -> Projects.runStartWrongRepoWhy to Projects.runStartWrongRepoBody
             "RETRY_OR_FIX_CREDENTIALS" -> Projects.runStartCredentialsWhy to Projects.runStartCredentialsBody
@@ -207,6 +209,7 @@ object SessionRunStart {
     }
     private val NEXT_STEPS = mapOf(
         "RESTORE_COMMIT" to Projects.taskRefusalRestoreCommit, "ENABLE_ISOLATION" to Projects.taskRefusalEnableIsolation,
+        "FIX_RUNNER_CHECKOUT" to Projects.taskRefusalRunnerCheckout,
         "RETRY_OR_FIX_CREDENTIALS" to Projects.taskRefusalCredentials, "CLONE_WORKSPACE_REPO" to Projects.taskRefusalCloneRepo,
         "FIX_WORKSPACE_REMOTE" to Projects.taskRefusalFixRemote, "BIND_CODEBASE" to Projects.taskRefusalBindCodebase,
         "FIX_WORKSPACE_REPO" to Projects.taskRefusalFixRepo, "UPGRADE_RUNNER" to Projects.taskRefusalUpgradeRunner,

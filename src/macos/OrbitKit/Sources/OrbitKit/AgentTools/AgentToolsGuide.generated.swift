@@ -912,6 +912,7 @@ let agentToolsGuideJSON = #"""
         "runner_engine_install",
         "runner_engine_install_status",
         "runner_list",
+        "runner_worktree_reclaim",
         "session_await",
         "session_complete",
         "session_create",

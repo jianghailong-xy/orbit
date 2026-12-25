@@ -67,6 +67,7 @@ function targetPath(target: Extract<BriefTarget, { surface: 'PROJECT_PAGE' }>): 
  */
 export function ProjectsBrief({
   projects,
+  matchingProjectIds,
   checkedAt,
   refreshFailed,
   onRetry,
@@ -75,8 +76,10 @@ export function ProjectsBrief({
   restPath,
   onOpenCoordinator,
 }: {
-  /** The OPEN projects, as GET /projects served them (and as the search box narrowed them). */
+  /** All loaded OPEN projects, as GET /projects served them. */
   projects: readonly BriefListProject[];
+  /** When a search is active, the matching project ids that remain listed; undefined shows all. */
+  matchingProjectIds?: ReadonlySet<string>;
   /** When the list was last read successfully (epoch ms). */
   checkedAt: number;
   refreshFailed: boolean;
@@ -165,6 +168,7 @@ export function ProjectsBrief({
   return (
     <BriefBody
       input={input}
+      matchingProjectIds={matchingProjectIds}
       phone={phone}
       onRetry={retry}
       restPath={restPath}
@@ -179,12 +183,14 @@ export function ProjectsBrief({
  */
 export function BriefBody({
   input,
+  matchingProjectIds,
   phone,
   onRetry,
   restPath,
   onOpenCoordinator,
 }: {
   input: BriefInput;
+  matchingProjectIds?: ReadonlySet<string>;
   phone: boolean;
   onRetry: () => void;
   restPath: (rest: BriefRest) => string;
@@ -212,16 +218,29 @@ export function BriefBody({
   const titleOf = new Map(briefProjects.map((project) => [project.id, project.title]));
   const nowIso = input.now;
   const view = briefView(input, t);
-  // A chip narrows the groups to one kind; the headline, the chips' counts and the closing line
-  // still speak for everything.
+  // A chip or search narrows the listed rows; the headline, the zero state, the chips' counts
+  // and (unless search hides waiting items) the closing line still speak for all open projects.
   const kind = view.chips && view.chips.some((each) => each.kind === chip) ? chip : 'ALL';
-  const shownProjects = kind === 'ALL'
+  const hiddenBySearch = matchingProjectIds
     ? briefProjects
-    : briefProjects.map((project) => ({
+        .filter((project) => !matchingProjectIds.has(project.id))
+        .reduce((sum, project) => sum + project.items.length, 0)
+    : 0;
+  const visibleProjects = matchingProjectIds
+    ? briefProjects.filter((project) => matchingProjectIds.has(project.id))
+    : briefProjects;
+  const shownProjects = kind === 'ALL'
+    ? visibleProjects
+    : visibleProjects.map((project) => ({
         ...project,
         items: project.items.filter((item) => item.kind === kind),
       }));
-  const groups = kind === 'ALL' ? view.groups : briefView({ ...input, projects: shownProjects }, t).groups;
+  const groups = kind === 'ALL' && !matchingProjectIds
+    ? view.groups
+    : briefView({ ...input, projects: shownProjects }, t).groups;
+  const closing = !view.stale && hiddenBySearch > 0
+    ? t('projects.briefClosingHiddenBySearch', { count: hiddenBySearch })
+    : view.closing;
 
   const rowsOf = (group: BriefGroup, capped: BriefRow[]): BriefRow[] => {
     if (expanded.has(group)) return briefRowsUncapped(shownProjects, group, nowIso, t);
@@ -270,6 +289,14 @@ export function BriefBody({
         </div>
       ) : null}
 
+      {groups.length === 0 && hiddenBySearch > 0 ? (
+        <p className="projects-brief-search-empty">
+          {kind === 'ALL'
+            ? t('projects.briefSearchEmptyAll')
+            : t('projects.briefSearchEmptyKind')}
+        </p>
+      ) : null}
+
       {groups.map((group) => {
         const rows = rowsOf(group.group, group.rows);
         const allShown = expanded.has(group.group);
@@ -311,7 +338,7 @@ export function BriefBody({
         </nav>
       ) : null}
       <div className="projects-brief-closing">
-        <span>{view.closing}</span>
+        <span>{closing}</span>
         <span className="projects-brief-checked">{view.checked}</span>
       </div>
     </section>

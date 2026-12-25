@@ -160,6 +160,7 @@ public enum SessionRunStart {
         "BASE_SHA_UNAVAILABLE": "RESTORE_COMMIT",
         "DEPENDENCY_BASE_NOT_LANDED": "SYNC_INTEGRATION_LINE",
         "WORKTREE_REQUIRED": "ENABLE_ISOLATION",
+        "CHECKOUT_FAILED": "FIX_RUNNER_CHECKOUT",
         "SOURCE_PROTOCOL_UNSUPPORTED": "UPGRADE_RUNNER",
         "SOURCE_PIN_IMMUTABLE": "START_NEW_RUN",
         "CODEBASE_AUTHORITY_INVALID": "FIX_CODEBASE_CONFIG",
@@ -380,6 +381,8 @@ public enum SessionRunStart {
             return say(P.runStartRestoreCommitWhy, P.runStartRestoreCommitBody)
         case "ENABLE_ISOLATION":
             return say(P.runStartIsolationWhy, P.runStartIsolationBody)
+        case "FIX_RUNNER_CHECKOUT":
+            return say(P.runStartRunnerCheckoutWhy, P.runStartRunnerCheckoutBody)
         case "BIND_CODEBASE":
             return say(P.runStartBindWhy, P.runStartBindBody)
         case "FIX_WORKSPACE_REPO":
@@ -422,6 +425,7 @@ public enum SessionRunStart {
             return ref.map { l10n.t(P.taskRefusalFixRef, ["ref": .text($0)]) } ?? l10n.t(P.taskRefusalFixRefUnnamed)
         case "RESTORE_COMMIT": return l10n.t(P.taskRefusalRestoreCommit)
         case "ENABLE_ISOLATION": return l10n.t(P.taskRefusalEnableIsolation)
+        case "FIX_RUNNER_CHECKOUT": return l10n.t(P.taskRefusalRunnerCheckout)
         case "RETRY_OR_FIX_CREDENTIALS": return l10n.t(P.taskRefusalCredentials)
         case "CLONE_WORKSPACE_REPO": return l10n.t(P.taskRefusalCloneRepo)
         case "FIX_WORKSPACE_REMOTE": return l10n.t(P.taskRefusalFixRemote)

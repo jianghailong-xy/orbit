@@ -26900,6 +26900,10 @@ a.evidence-decision-receipt-title:hover {
   color: var(--brand);
   text-decoration: none;
 }
+.projects-brief-search-empty {
+  margin: 14px 6px;
+  color: var(--text-3);
+}
 .projects-brief-closing {
   display: flex;
   justify-content: space-between;

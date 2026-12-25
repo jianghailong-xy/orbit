@@ -43,6 +43,8 @@ export function dispatchRefusalNextStep(
       return t('projects.taskRefusalRestoreCommit');
     case 'ENABLE_ISOLATION':
       return t('projects.taskRefusalEnableIsolation');
+    case 'FIX_RUNNER_CHECKOUT':
+      return t('projects.taskRefusalRunnerCheckout');
     case 'RETRY_OR_FIX_CREDENTIALS':
       return t('projects.taskRefusalCredentials');
     case 'CLONE_WORKSPACE_REPO':

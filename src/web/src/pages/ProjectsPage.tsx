@@ -647,7 +647,8 @@ export function ProjectsPage() {
 
       {brief && projects.data !== undefined ? (
         <ProjectsBrief
-          projects={matches}
+          projects={projects.data}
+          matchingProjectIds={search.trim() ? new Set(matches.map((p) => p.id)) : undefined}
           checkedAt={projects.dataUpdatedAt}
           refreshFailed={projects.isError}
           onRetry={() => projects.refetch()}
