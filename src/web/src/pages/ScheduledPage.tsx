@@ -94,6 +94,7 @@ import {
   type ScheduleWaitingTask,
 } from '../lib/conditions';
 import { GaugeIcon, runFindingFacts, scheduleErrorText, ScheduleCreateCardView } from '../components/ScheduleCards';
+import { ArrowDownOutlined } from '@ant-design/icons';
 import { Button } from '../components/ui/Button';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
@@ -816,7 +817,9 @@ export function ScheduledPage(): JSX.Element {
           )}
         </div>
         {pull.away ? (
-          <Button size="small" className="sched-back-today" onClick={pull.fold}>{C.page.backToToday}</Button>
+          <button type="button" className="scroll-to-bottom sched-back-today" aria-label={C.page.backToToday} onClick={pull.fold}>
+            <ArrowDownOutlined />
+          </button>
         ) : null}
       </div>
       {/* One right-hand column: while the chat holds it the selected row rides in its composer as a chip instead. */}

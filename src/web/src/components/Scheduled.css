@@ -54,7 +54,8 @@
 /* Its margins are its own, so its height is all it adds. */
 .sched-past-day { display: flow-root; }
 .sched-past-gap { margin: 10px 4px 0; font-size: 12.5px; color: var(--text-3); }
-.sched-back-today { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); box-shadow: 0 4px 14px rgb(0 0 0 / 14%); }
+/* The conversation's scroll-to-bottom button (index.css), without its room for the composer's fade. */
+.scroll-to-bottom.sched-back-today { bottom: 16px; }
 .sched-group > h2 small { color: var(--text-3); font-weight: 400; font-size: 13px; }
 .sched-group[data-group='PAUSED'] > h2 { color: var(--text-3); }
 
@@ -282,7 +283,7 @@
   .sched-inspector { width: auto; border-left: 0; border-top: 1px solid var(--border); }
   .sched-resizer { display: none; }
   /* The page scrolls here, not the list. */
-  .sched-back-today { position: fixed; z-index: 2; }
+  .scroll-to-bottom.sched-back-today { position: fixed; z-index: 2; }
 }
 
 /* ---- A run's session where the run did not get under way (board scheduled-run-not-started ②③④) ---- */
