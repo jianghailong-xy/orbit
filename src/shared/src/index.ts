@@ -25,6 +25,7 @@ export * from './owner-confirmation';
 export * from './owner-confirmation-review';
 export * from './planUsage';
 export * from './project-progress';
+export * from './projects-brief';
 export * from './project-done';
 export * from './project-start';
 export * from './coordinator-handoff';

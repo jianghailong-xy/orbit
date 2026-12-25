@@ -56,7 +56,10 @@ import {
   ProjectsToolbar,
   type ProjectFilter,
   type OpenProjectView,
+  type ProjectsTab,
 } from '../components/ProjectsToolbar';
+import { ProjectsBrief } from '../components/ProjectsBrief';
+import { briefRestOf, type BriefRest } from '../lib/projectsBrief';
 import { encodeId, routeId } from '../lib/idCodec';
 import { LANDING_FIX_COPY } from '../lib/landingFix';
 import { NOT_STARTED, START_PROJECT_INTENT, projectStarted } from '../lib/projectStart';
@@ -295,14 +298,30 @@ export function matchesOpenProjectView(
   return true;
 }
 
-/** Browser route for one visible collection. Open/All is the clean default; every narrowing is
+/** Which view of the OPEN projects the URL asks for. The Brief is the clean default; Running and
+ *  Ready are narrowings of All projects, so either one names All projects too. */
+export function projectsTabFromParams(params: URLSearchParams): ProjectsTab {
+  if (params.get('tab') === 'all') return 'ALL';
+  return projectOpenViewFromParam(params.get('view')) === 'ALL' ? 'BRIEF' : 'ALL';
+}
+
+/** The Brief's rest-line filter on All projects. Unknown values fail to no filter. */
+export function projectsRestFromParam(value: string | null): BriefRest | null {
+  return value === 'moved' || value === 'quiet' ? value : null;
+}
+
+/** Browser route for one visible collection. Open's Brief is the clean default; every narrowing is
  *  explicit so refresh, shared links and a trip through project detail preserve it. */
 export function projectsRoutePath(
   filter: ProjectFilter,
   openView: OpenProjectView = 'ALL',
+  tab: ProjectsTab = 'BRIEF',
+  rest: BriefRest | null = null,
 ): string {
   if (filter !== 'OPEN') return `/projects?status=${filter}`;
-  return openView === 'ALL' ? '/projects' : `/projects?view=${openView}`;
+  if (openView !== 'ALL') return `/projects?view=${openView}`;
+  if (tab === 'BRIEF') return '/projects';
+  return rest ? `/projects?tab=all&rest=${rest}` : '/projects?tab=all';
 }
 
 /** Only list routes this page itself can have written are accepted from navigation state. */
@@ -310,6 +329,9 @@ export function projectsReturnPath(state: unknown): string {
   const candidate = (state as { projectsReturnTo?: unknown } | null)?.projectsReturnTo;
   const allowed = [
     projectsRoutePath('OPEN'),
+    projectsRoutePath('OPEN', 'ALL', 'ALL'),
+    projectsRoutePath('OPEN', 'ALL', 'ALL', 'moved'),
+    projectsRoutePath('OPEN', 'ALL', 'ALL', 'quiet'),
     projectsRoutePath('OPEN', 'RUNNING'),
     projectsRoutePath('OPEN', 'READY'),
     projectsRoutePath('DONE'),
@@ -407,11 +429,20 @@ export function ProjectsPage() {
   const openView = filter === 'OPEN'
     ? projectOpenViewFromParam(statusParams.get('view'))
     : 'ALL';
+  // Brief or All projects, for the OPEN scope only; History is always a list.
+  const tab = projectsTabFromParams(statusParams);
+  const brief = filter === 'OPEN' && tab === 'BRIEF';
+  // The Brief's rest line opens All projects narrowed to one half of it.
+  const rest = filter === 'OPEN' && tab === 'ALL' && openView === 'ALL'
+    ? projectsRestFromParam(statusParams.get('rest'))
+    : null;
   const setFilter = (nextFilter: ProjectFilter) => {
     setStatusParams(
       (previous) => {
         const next = new URLSearchParams(previous);
         next.delete('view');
+        next.delete('tab');
+        next.delete('rest');
         if (nextFilter === 'OPEN') next.delete('status');
         else next.set('status', nextFilter);
         return next;
@@ -424,8 +455,28 @@ export function ProjectsPage() {
       (previous) => {
         const next = new URLSearchParams(previous);
         next.delete('status');
-        if (nextView === 'ALL') next.delete('view');
-        else next.set('view', nextView);
+        next.delete('rest');
+        if (nextView === 'ALL') {
+          next.delete('view');
+          next.set('tab', 'all');
+        } else {
+          next.set('view', nextView);
+          next.delete('tab');
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  const setTab = (nextTab: ProjectsTab) => {
+    setStatusParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('status');
+        next.delete('view');
+        next.delete('rest');
+        if (nextTab === 'ALL') next.set('tab', 'all');
+        else next.delete('tab');
         return next;
       },
       { replace: true },
@@ -461,12 +512,6 @@ export function ProjectsPage() {
   // Search first, then the operational scope, then attention routing. A quiet running project is
   // still selected by Running, but projectAttentionSections can correctly put it under Needs
   // attention inside that result instead of making its execution fact disappear.
-  const visibleMatches = useMemo(
-    () => filter === 'OPEN'
-      ? matches.filter((project) => matchesOpenProjectView(project, openView))
-      : matches,
-    [filter, matches, openView],
-  );
   // ONE instant for the whole render, rather than one clock read per row: badges and lane
   // classification cannot disagree at a day boundary. Advance it only AFTER a successful
   // projects refresh, so a network failure freezes the age instead of turning stale evidence
@@ -475,6 +520,14 @@ export function ProjectsPage() {
   useEffect(() => {
     if (projects.dataUpdatedAt > 0) setNow(Date.now());
   }, [projects.dataUpdatedAt]);
+  const visibleMatches = useMemo(
+    () => filter === 'OPEN'
+      ? matches.filter((project) =>
+          matchesOpenProjectView(project, openView)
+          && (rest === null || briefRestOf(project, now) === rest))
+      : matches,
+    [filter, matches, openView, rest, now],
+  );
   // Classification and badges share the same instant. The lanes are deliberately recomputed on
   // every render: crossing the one-day quiet threshold changes not just a chip but WHERE the row
   // belongs, and memoising only on the payload would leave those two surfaces disagreeing.
@@ -505,6 +558,21 @@ export function ProjectsPage() {
     filter,
     search,
   );
+  const toast = useToast();
+  // A Brief row's coordinator door: the same resolve-or-create POST every other door sends.
+  const openCoordinatorFromBrief = (projectId: string, intent: string | null) => {
+    openProjectCoordinator(projectId).then(
+      (result) => navigate(
+        intent
+          ? coordinatorIntentPath(result.sessionId, intent)
+          : coordinatorSessionPath(result.sessionId),
+      ),
+      (error: unknown) => toast.error(
+        "Couldn't open the coordinator conversation",
+        error instanceof Error ? error.message : undefined,
+      ),
+    );
+  };
   const onNewProject = () => {
     // BootGate normally leaves both lists warm. If a direct render reaches this page before they
     // settle, hand the decision back to DefaultLanding, which waits and follows this same chain.
@@ -556,9 +624,23 @@ export function ProjectsPage() {
         runningCount={projects.data === undefined ? undefined : runningCount}
         readyCount={projects.data === undefined ? undefined : readyCount}
         onNewProject={onNewProject}
+        tab={tab}
+        onTabChange={setTab}
+        openCount={filter === 'OPEN' ? projects.data?.length : undefined}
       />
 
-      {projects.isLoading ? (
+      {brief && projects.data !== undefined ? (
+        <ProjectsBrief
+          projects={matches}
+          checkedAt={projects.dataUpdatedAt}
+          refreshFailed={projects.isError}
+          onRetry={() => projects.refetch()}
+          phone={phone}
+          refreshMs={PROJECTS_REFRESH_MS}
+          restPath={(half) => projectsRoutePath('OPEN', 'ALL', 'ALL', half)}
+          onOpenCoordinator={openCoordinatorFromBrief}
+        />
+      ) : projects.isLoading ? (
         <div style={{ padding: 48, textAlign: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
@@ -592,8 +674,8 @@ export function ProjectsPage() {
                 setSearch('');
                 return;
               }
-              if (filter !== 'OPEN') setFilter('OPEN');
-              else setOpenView('ALL');
+              // Both name the list of open projects, which is All projects, not the Brief.
+              setOpenView('ALL');
             }}
           >
             {search.trim()
@@ -604,6 +686,19 @@ export function ProjectsPage() {
           </Button>
         </Empty>
       ) : (
+        <>
+        {rest ? (
+          <div className="projects-rest-filter">
+            <span>
+              {rest === 'moved'
+                ? 'Projects that moved today, with nothing waiting on you'
+                : 'Projects quiet for a day or more, with nothing waiting on you'}
+            </span>
+            <Button size="small" variant="text" onClick={() => setOpenView('ALL')}>
+              Show all open projects
+            </Button>
+          </div>
+        ) : null}
         <ProjectSections
           sections={displayedSections}
           renderProject={(p) => {
@@ -631,7 +726,7 @@ export function ProjectsPage() {
                     every other link in the app is built with (see encodeId). */}
                 <Link
                   to={`/projects/${encodeURIComponent(encodeId(p.id))}`}
-                  state={{ projectsReturnTo: projectsRoutePath(filter, openView) }}
+                  state={{ projectsReturnTo: projectsRoutePath(filter, openView, 'ALL', rest) }}
                   className="project-row-link"
                 >
                   <div className="project-row-main">
@@ -678,6 +773,7 @@ export function ProjectsPage() {
             );
           }}
         />
+        </>
       )}
     </div>
   );
@@ -1046,6 +1142,38 @@ export function projectMenuItems(
   return items;
 }
 
+/**
+ * Scroll to the card a link's `#fragment` names once it is drawn (the Brief's rows link to
+ * `#blocker-<id>`, `#question-<id>`, `#promotion`, …): the router does not scroll to a fragment, and
+ * the card usually arrives after the page's reads. Gives up after ten seconds.
+ */
+function useRevealAnchor(hash: string, key: string): void {
+  useEffect(() => {
+    let anchor: string;
+    try {
+      anchor = decodeURIComponent(hash.slice(1));
+    } catch {
+      return;
+    }
+    if (!anchor) return;
+    const reveal = (): boolean => {
+      const el = document.getElementById(anchor);
+      el?.scrollIntoView?.({ block: 'center' });
+      return el != null;
+    };
+    if (reveal()) return;
+    const observer = new MutationObserver(() => {
+      if (reveal()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const giveUp = setTimeout(() => observer.disconnect(), 10_000);
+    return () => {
+      observer.disconnect();
+      clearTimeout(giveUp);
+    };
+  }, [hash, key]);
+}
+
 /** Detail for one project: what it's for, how anyone would know it got there, and where its tasks
  *  stand — down to a row per top-level task, and from there down to whichever levels the reader
  *  opens. Every row stays read-only; the writes on the page are the project's own — its status,
@@ -1103,6 +1231,17 @@ export function ProjectDetailPage() {
   const [doneDialogOpen, setDoneDialogOpen] = useState(false);
   const [statusPress, setStatusPress] = useState<ProjectStatusPress | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Whether "Review" on the done request opens the dialog here (the Open items row's own condition).
+  const doneReviewable = Boolean(p && p.status === 'OPEN' && p.derivedDone && 'counts' in p.derivedDone);
+  useRevealAnchor(location.hash, location.key);
+  // A Brief DONE row lands on `#done-request` (contract §13.5): the same dialog the row's Review opens.
+  const doneAnchorOpenedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (location.hash !== '#done-request' || !doneReviewable) return;
+    if (doneAnchorOpenedFor.current === location.key) return;
+    doneAnchorOpenedFor.current = location.key;
+    setDoneDialogOpen(true);
+  }, [location.hash, location.key, doneReviewable]);
 
   return (
     // 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
@@ -1246,8 +1385,9 @@ export function ProjectDetailPage() {
               started={p.status === 'OPEN' ? started : null}
               onReviewStart={() => reviewStart.mutate()}
               reviewingStart={reviewStart.isPending}
-              onReviewDone={p.status === 'OPEN' && p.derivedDone && 'counts' in p.derivedDone ? () => setDoneDialogOpen(true) : undefined}
+              onReviewDone={doneReviewable ? () => setDoneDialogOpen(true) : undefined}
               sayWhenEmpty
+              anchor={location.hash.slice(1)}
             />
           </ProjectPageBlock>
           {doneDialogOpen ? (
