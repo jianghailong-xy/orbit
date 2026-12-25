@@ -38,6 +38,7 @@ type worktreeReclaimCandidate struct {
 	name        string
 	branch      string
 	removable   bool
+	ended       bool
 	resumable   bool
 	includeIdle bool
 }
@@ -104,10 +105,20 @@ func reclaimWorktreesOnDemand(t *Transport, pool *sessionPool, sweeper *worktree
 		for _, session := range judgement.Resumable {
 			resumable[session.ID] = session.Branch
 		}
+		ended := make(map[string]string, len(judgement.Ended))
+		for _, session := range judgement.Ended {
+			if session.Branch != "" {
+				ended[session.ID] = session.Branch
+			}
+		}
 		for _, name := range batch {
 			branch, canResume := resumable[name]
+			endedBranch, isEnded := ended[name]
+			if isEnded {
+				branch = endedBranch
+			}
 			candidate := worktreeReclaimCandidate{
-				name: name, branch: branch, removable: removable[name], resumable: canResume, includeIdle: cmd.IncludeIdle,
+				name: name, branch: branch, removable: removable[name], ended: isEnded, resumable: canResume, includeIdle: cmd.IncludeIdle,
 			}
 			reclaimed, skip := reclaimWorktreeCandidateOnDemand(t, pool, root, storage, candidate)
 			if reclaimed {
@@ -129,10 +140,10 @@ func reclaimWorktreeCandidateOnDemand(t *Transport, pool *sessionPool, root stri
 	if worktreeReclaimCandidateActive(pool, c) {
 		return false, worktreeReclaimSkipReason{reason: "active", detail: "a supervisor, turn, resident engine, job, or worktree operation owns this checkout"}
 	}
-	if !c.removable && !c.resumable {
+	if !c.removable && !c.ended && !c.resumable {
 		return false, worktreeReclaimSkipReason{reason: "not-eligible", detail: "the control plane did not mark this checkout ended or resumable"}
 	}
-	if c.resumable && !c.includeIdle {
+	if c.resumable && !c.ended && !c.removable && !c.includeIdle {
 		return false, worktreeReclaimSkipReason{reason: "resumable-kept", detail: "idle resumable checkout kept; request includeIdle to reclaim it"}
 	}
 	release, ok := pool.holdCheckoutForSweep(c.name)
@@ -143,7 +154,7 @@ func reclaimWorktreeCandidateOnDemand(t *Transport, pool *sessionPool, root stri
 	if worktreeReclaimCandidateActive(pool, c) {
 		return false, worktreeReclaimSkipReason{reason: "active", detail: "the checkout became active before reclamation"}
 	}
-	if c.resumable {
+	if !c.removable && (c.resumable || c.ended) {
 		path := filepath.Join(root, c.name)
 		occupied, err := occupiedCheckouts(root)
 		if err != nil {
@@ -175,8 +186,8 @@ func worktreeReclaimCandidateActive(pool *sessionPool, c worktreeReclaimCandidat
 	if pool.checkoutDriven(c.name) {
 		return true
 	}
-	// A cold supervisor is safe to reclaim only when the control plane says the session is resumable.
-	return !c.resumable && pool.ids()[c.name]
+	// A cold supervisor is safe to reclaim only when the control plane says the session is resumable or ended.
+	return !(c.resumable || c.ended) && pool.ids()[c.name]
 }
 
 func reclaimEndedCheckoutOnDemand(pool *sessionPool, root, name string, storage *checkoutStorage) (bool, worktreeReclaimSkipReason) {

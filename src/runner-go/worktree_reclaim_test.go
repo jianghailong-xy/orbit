@@ -18,6 +18,8 @@ func TestWorktreeReclaimOnDemandReportsReclaimedAndSkipped(t *testing.T) {
 	idle := f.checkout(t, "sess-idle")
 	ended := f.checkout(t, "sess-ended")
 	f.set(func() { f.answers["sess-ended"] = "ended" })
+	removable := f.checkout(t, "sess-removable")
+	f.set(func() { delete(f.answers, "sess-removable") })
 	dirty := f.checkout(t, "sess-dirty")
 	f.set(func() { f.answers["sess-dirty"] = "ended" })
 	writeUnder(t, dirty, "uncommitted.txt", "keep me\n")
@@ -40,8 +42,8 @@ func TestWorktreeReclaimOnDemandReportsReclaimedAndSkipped(t *testing.T) {
 	if result.Status != "done" || result.OperationID != "op-reclaim-report" {
 		t.Fatalf("unexpected result header: %+v", result)
 	}
-	if !slices.Equal(result.Reclaimed, []string{"sess-ended", "sess-idle"}) || result.ReclaimedCount != 2 {
-		t.Fatalf("reclaimed = %v (count %d), want the ended and idle checkouts", result.Reclaimed, result.ReclaimedCount)
+	if !slices.Equal(result.Reclaimed, []string{"sess-ended", "sess-idle", "sess-removable"}) || result.ReclaimedCount != 3 {
+		t.Fatalf("reclaimed = %v (count %d), want the ended, idle, and removable checkouts", result.Reclaimed, result.ReclaimedCount)
 	}
 	wantReasons := map[string]string{
 		"sess-active":   "active",
@@ -62,6 +64,7 @@ func TestWorktreeReclaimOnDemandReportsReclaimedAndSkipped(t *testing.T) {
 	}
 	requireCheckoutReclaimed(t, idle, "clean idle checkout reclaimed above the floor")
 	requireCheckoutReclaimed(t, ended, "clean ended checkout reclaimed above the floor")
+	requireCheckoutReclaimed(t, removable, "clean removable checkout reclaimed above the floor")
 	for _, path := range []string{dirty, unpushed, active} {
 		requireCheckoutOnDisk(t, path, "unsafe checkout preserved")
 	}
@@ -71,8 +74,14 @@ func TestWorktreeReclaimOnDemandReportsReclaimedAndSkipped(t *testing.T) {
 	if _, err := git(f.repo, "rev-parse", "--verify", absentRefName("sess-idle")); err != nil {
 		t.Fatalf("idle checkout did not get its absent ref: %v", err)
 	}
-	if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName("sess-ended")); err == nil {
-		t.Fatal("ended checkout's base ref was kept after reclamation")
+	if _, err := git(f.repo, "rev-parse", "--verify", absentRefName("sess-ended")); err != nil {
+		t.Fatalf("ended checkout did not get its absent ref: %v", err)
+	}
+	if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName("sess-ended")); err != nil {
+		t.Fatalf("ended checkout's base ref was dropped after reclamation: %v", err)
+	}
+	if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName("sess-removable")); err == nil {
+		t.Fatal("removable checkout's base ref was kept after reclamation")
 	}
 	if result.FreeBytesBefore == nil || *result.FreeBytesBefore != 1234 || result.FreeBytesAfter == nil || *result.FreeBytesAfter != 1234 {
 		t.Fatalf("free bytes were not reported: before=%v after=%v", result.FreeBytesBefore, result.FreeBytesAfter)
@@ -99,6 +108,46 @@ func TestWorktreeReclaimOnDemandRequiresIncludeIdle(t *testing.T) {
 		t.Fatalf("with includeIdle: %+v", reclaimed)
 	}
 	requireCheckoutReclaimed(t, path, "idle checkout explicitly included")
+	waitForAsyncWorktreeDeletes()
+}
+
+func TestWorktreeReclaimOnDemandReclaimsEndedWithoutIncludeIdle(t *testing.T) {
+	f := newResumableFixture(t)
+	resumablePath := f.checkout(t, "sess-resumable")
+	endedPath := f.checkout(t, "sess-ended")
+	f.set(func() { f.answers["sess-ended"] = "ended" })
+	endedForGoodPath := f.checkout(t, "sess-ended-for-good")
+	f.set(func() { f.answers["sess-ended-for-good"] = "ended for good" })
+	f.pool.register(&ClaimedSession{
+		SessionID: "sess-ended-for-good",
+		Branch:    "orbit/sess-ended-for-good",
+		WT:        &Worktree{Path: endedForGoodPath, Branch: "orbit/sess-ended-for-good", RepoDir: f.repo, Session: "sess-ended-for-good"},
+	}, func() {}, false)
+
+	result := reclaimWorktreesOnDemand(f.transport, f.pool, &worktreeSweeper{}, &checkoutStorage{}, WorktreeReclaimCommand{
+		OperationID: "op-ended-no-idle",
+		IncludeIdle: false,
+	})
+	if result.Status != "done" {
+		t.Fatalf("unexpected status: %+v", result)
+	}
+	if !slices.Equal(result.Reclaimed, []string{"sess-ended", "sess-ended-for-good"}) || result.ReclaimedCount != 2 {
+		t.Fatalf("reclaimed = %v (count %d), want both ended checkouts", result.Reclaimed, result.ReclaimedCount)
+	}
+	if result.SkippedCount != 1 || result.Skipped[0].ID != "sess-resumable" || result.Skipped[0].Reason != "resumable-kept" {
+		t.Fatalf("skipped = %+v, want sess-resumable kept with resumable-kept", result.Skipped)
+	}
+	requireCheckoutReclaimed(t, endedPath, "clean ended checkout reclaimed without includeIdle")
+	requireCheckoutReclaimed(t, endedForGoodPath, "clean ended-for-good checkout reclaimed without includeIdle")
+	requireCheckoutOnDisk(t, resumablePath, "idle resumable checkout kept without includeIdle")
+	for _, id := range []string{"sess-ended", "sess-ended-for-good"} {
+		if _, err := git(f.repo, "rev-parse", "--verify", absentRefName(id)); err != nil {
+			t.Fatalf("%s did not get its absent ref: %v", id, err)
+		}
+		if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName(id)); err != nil {
+			t.Fatalf("%s base ref was dropped after reclamation: %v", id, err)
+		}
+	}
 	waitForAsyncWorktreeDeletes()
 }
 
