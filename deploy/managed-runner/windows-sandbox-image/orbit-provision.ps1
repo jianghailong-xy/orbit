@@ -232,8 +232,8 @@ Step 'restore-time tasks off' {
     $left = @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $found -and $_.State -ne 'Disabled' })
     if ($left) { throw "Still enabled: $(($left | ForEach-Object { $_.TaskPath + $_.TaskName }) -join ', ')." }
     # Passing here is not enough: in the 2026-12-19 bake this check passed, yet a guest restored from the image had
-    # PcaPatchDbTask, RegisterDeviceAccountChange and RegisterUserDevice enabled. The capture reads this list and
-    # checks it again just before its snapshot (bake.go's tasksOffScript).
+    # PcaPatchDbTask, RegisterDeviceAccountChange and RegisterUserDevice enabled. The capture reads this list,
+    # disables again what is back on, and checks it just before its snapshot (bake.go's tasksOffScript).
     [IO.File]::WriteAllLines('C:\orbit\tasks-off.txt', [string[]]$found, (New-Object Text.UTF8Encoding $false))
     "$($found.Count) tasks disabled ($($denied.Count) through SYSTEM), listed in C:\orbit\tasks-off.txt."
 }
