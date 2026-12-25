@@ -172,13 +172,23 @@ describe('SHELL step sandbox: the planning prompt', () => {
 
   test('available: the tree, copy or mount, open network and owner review are said', () => {
     const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true }));
-    assert.match(prompt, /## Where SHELL Steps Run/);
-    assert.match(prompt, /candidate commit's tree\. Nothing is installed/);
+    assert.match(prompt, /## Where Steps Can Run/);
+    assert.match(prompt, /only the candidate commit's tree: the project's dependencies and the host's caches are not there/);
     assert.match(prompt, /`"copy"` \(default\): the tree is copied to \/work .* at most 4 GiB/);
     assert.match(prompt, /`"mount"`: the runner's checkout of the candidate is served read-write at \/mnt\/worktree/);
     assert.match(prompt, /cannot be mapped into memory/);
     assert.match(prompt, /not an isolation boundary/);
     assert.match(prompt, /custom `image` puts the plan before the owner/);
+  });
+
+  test('available: what each place is, with no advice on which to choose', () => {
+    const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true }));
+    const section = prompt.split('## Where Steps Can Run')[1].split('\n## ')[0];
+    assert.match(section, /available for this account/);
+    assert.match(section, /default image has Go, Node\.js/);
+    assert.match(section, /AGENT_CHECK step's verifier can create .*Linux; an Android emulator .*Windows 11 .*macOS/);
+    assert.match(section, /SHELL step's `sandbox` is Linux only/);
+    assert.doesNotMatch(section, /use it when|keep the host|best for|hard guardrail/i);
   });
 
   test('unavailable: the reason, and not to use it', () => {
@@ -189,6 +199,6 @@ describe('SHELL step sandbox: the planning prompt', () => {
   });
 
   test('not read: nothing is said', () => {
-    assert.doesNotMatch(renderPolicyGatePlanningPrompt(bundle(null)), /Where SHELL Steps Run/);
+    assert.doesNotMatch(renderPolicyGatePlanningPrompt(bundle(null)), /Where Steps Can Run/);
   });
 });

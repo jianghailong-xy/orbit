@@ -580,7 +580,7 @@ function renderPlanningPrompt(
   }
 
   const meta = [
-    ...renderShellPlacementSection(bundle.shellSandbox ?? null),
+    ...renderStepPlacementSection(bundle.shellSandbox ?? null),
     ...FAILING_STEP_JUDGING_SECTION,
     ...TARGET_MOVED_SECTION,
     '',
@@ -674,22 +674,26 @@ export const TARGET_MOVED_SECTION: readonly string[] = [
   '- Set `scopeWidenedToAll: true` when what this plan proves depends on more than that file says, such as a check over the whole repository. Every move then sends the candidate through its checks again. It can only add checks, never take one away.',
 ];
 
-/** Where a `SHELL` step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox. */
-function renderShellPlacementSection(sandbox: PolicyGateContextBundle['shellSandbox'] | null): string[] {
+/**
+ * Where a step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox.
+ * They say what each place is and has, not when to choose it: that is the planner's call.
+ */
+function renderStepPlacementSection(sandbox: PolicyGateContextBundle['shellSandbox'] | null): string[] {
   if (!sandbox) return [];
   return [
     '',
-    '## Where SHELL Steps Run',
-    '- Default: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.',
+    '## Where Steps Can Run',
+    '- A SHELL step without `sandbox`: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.',
     sandbox.available
-      ? '- With `sandbox: {}` (optional `image`, `cpu` 0.5-4, `tree`): in a fresh Linux Orbit Sandbox per attempt, holding only the candidate commit\'s tree. Nothing is installed and no host cache is there: the command installs what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner. Use it when the host lacks a toolchain, service or root the check needs; otherwise keep the host. Hard guardrails always run on the host.'
-      : `- Sandboxes are unavailable for this account (${sandbox.reason}): do not give a SHELL step \`sandbox\`.`,
+      ? '- A SHELL step with `sandbox: {}` (optional `image`, `cpu` 0.5-4, `tree`), available for this account: in a fresh Linux Orbit Sandbox per attempt, a separate machine with its own CPU, memory and disk (memory and disk follow `cpu`), where the command runs as root. The default image has Go, Node.js with npm, Python 3, a C/C++ toolchain, git, PostgreSQL and Redis (installed, not started). It holds only the candidate commit\'s tree: the project\'s dependencies and the host\'s caches are not there, and the command can install what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner.'
+      : `- Sandboxes are unavailable for this account (${sandbox.reason}): do not give a SHELL step \`sandbox\` or plan an AGENT_CHECK that needs one.`,
     ...(sandbox.available
       ? [
-        '- How the tree reaches /work, `tree` (choose per step):',
-        '  - `"copy"` (default): the tree is copied to /work before the command starts, at most 4 GiB, and the image needs git. Every read is then at local disk speed: best for a small or medium repository, or a check that reads most files many times (builds, full test suites).',
-        '  - `"mount"`: the runner\'s checkout of the candidate is served read-write at /mnt/worktree over a FUSE mount, and the command runs there. Nothing is copied first; each file is fetched the first time it is opened, so first reads are slower. Best for a large repository (several GiB, or over the copy limit) and a check that reads a small part of it. Files on the mount cannot be mapped into memory, so binaries, shared libraries, caches and build outputs belong in $TMPDIR or the home directory, not on the mount; scripts can run from it.',
+        '- How the tree reaches the sandbox, `tree` (per step):',
+        '  - `"copy"` (default): the tree is copied to /work before the command starts, at most 4 GiB, and the image needs git. Every read is then at local disk speed.',
+        '  - `"mount"`: the runner\'s checkout of the candidate is served read-write at /mnt/worktree over a FUSE mount, and the command runs there. Nothing is copied first; each file is fetched the first time it is opened, so first reads are slower. Files on the mount cannot be mapped into memory, so binaries, shared libraries, caches and build outputs belong in $TMPDIR or the home directory, not on the mount; scripts can run from it.',
         '- Either way the step fails if the command changes a tracked file.',
+        '- An AGENT_CHECK step\'s verifier can create Orbit Sandboxes itself (`sandbox_create`), of any kind this server has ready: Linux; an Android emulator (phone or tablet) for APKs; a Windows 11 machine for Windows tests, native builds and desktop apps; a macOS machine for Swift builds. A SHELL step\'s `sandbox` is Linux only.',
       ]
       : []),
   ];
