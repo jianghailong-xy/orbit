@@ -1035,11 +1035,35 @@ final class LandingPolicyTests: XCTestCase {
             catchUpFromId: PublicID.toPublic(originUUID))
         XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUp, in: items), "toolu_submit_origin")
 
+        // Caught up twice: its parent has no call of its own, the one before that does.
+        let caughtUpTwice = ProjectLandingCandidate(
+            id: "0196b800-0000-7000-8000-00000000eeee",
+            projectId: "p1",
+            upstreamRef: "refs/heads/main",
+            state: .awaitingOwner,
+            catchUpFromId: caughtUp.id)
+        XCTAssertNil(LandingCandidateCall.mountedItemID(for: caughtUpTwice, in: items))
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUpTwice, ancestors: [originUUID], in: items),
+                       "toolu_submit_origin")
+
         let unanchored = ProjectLandingCandidate(id: "0196b800-0000-7000-8000-00000000dddd",
                                                  projectId: "p1",
                                                  upstreamRef: "refs/heads/main",
                                                  state: .awaitingOwner)
         XCTAssertNil(LandingCandidateCall.mountedItemID(for: unanchored, in: items))
+    }
+
+    /// A landing that caught up with main is a new candidate: the call's card draws it, not "moved on".
+    func testACallsCardDrawsTheCatchUpThatTookItsPlace() throws {
+        let json = #"{"projectId":"p1","candidates":[{"id":"c1","projectId":"p1","upstreamRef":"refs/heads/main","state":"SUPERSEDED"}],"latestInLineage":{"id":"c3","projectId":"p1","upstreamRef":"refs/heads/main","state":"AWAITING_OWNER","catchUpFromId":"c2","catchUpAttempt":2}}"#
+        let resp = try JSONDecoder().decode(ProjectLandingsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(resp.shown(for: "c1")?.id, "c3")
+
+        let alone = ProjectLandingsResponse(projectId: "p1", candidates: resp.candidates)
+        XCTAssertEqual(alone.shown(for: "c1")?.id, "c1")
+
+        let card = try appSource("Views/Console/InlineLandingCandidateCardView.swift")
+        XCTAssertTrue(card.contains("resp.shown(for: call.candidateId)"))
     }
 
     /// The server clips a tool result to 2,048 characters, which cuts the receipt of a twelve-task landing.

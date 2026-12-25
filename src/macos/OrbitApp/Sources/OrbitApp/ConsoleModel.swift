@@ -6651,6 +6651,9 @@ final class ConsoleModel {
     /// `openItems.awaitingLandingCandidate` so the nav-bar waiting capsule works even while the
     /// `landing_submit_candidate` row is off-screen.
     private(set) var awaitingLandingCandidate: ProjectLandingCandidate?
+    /// The candidates before `awaitingLandingCandidate`'s own `catchUpFromId`, nearest first: after
+    /// several catch-ups the call that hosts its card names only the first of them.
+    private var awaitingLandingAncestors: [String] = []
     /// The merge this project is asking its owner to confirm (§3.6). Two nils, and they mean
     /// different things: the property is nil while unread, and the read answers nil when this
     /// project is asking nothing — which is the ordinary case and draws no card.
@@ -7134,7 +7137,21 @@ final class ConsoleModel {
     /// when one is waiting on the owner and its call is inside the loaded transcript window.
     private var mountedAwaitingLandingItemID: String? {
         guard let awaiting = awaitingLandingCandidate, OwnerReviewLanding.waitsOnOwner(awaiting) else { return nil }
-        return LandingCandidateCall.mountedItemID(for: awaiting, in: state.items)
+        return LandingCandidateCall.mountedItemID(for: awaiting, ancestors: awaitingLandingAncestors, in: state.items)
+    }
+
+    /// Walk back from a candidate that caught up more than once to the one its call submitted. A read
+    /// that fails ends the walk there; the next refresh walks again.
+    private func landingAncestors(of candidate: ProjectLandingCandidate, projectID: String) async -> [String] {
+        guard candidate.catchUpAttempt > 1, var cursor = candidate.catchUpFromId else { return [] }
+        var ancestors: [String] = []
+        for _ in 1..<min(candidate.catchUpAttempt, 32) {
+            guard let parent = try? await api.projectLandingCandidates(projectID, candidateId: cursor)
+                .candidates.first?.catchUpFromId else { break }
+            ancestors.append(parent)
+            cursor = parent
+        }
+        return ancestors
     }
 
     /// All mounted `landing_submit_candidate` item IDs currently waiting on the owner: reported by
@@ -7300,6 +7317,9 @@ final class ConsoleModel {
             let nextAwaiting = items.awaitingLandingCandidate.flatMap {
                 OwnerReviewLanding.waitsOnOwner($0) ? $0 : nil
             }
+            var ancestors: [String] = []
+            if let nextAwaiting { ancestors = await landingAncestors(of: nextAwaiting, projectID: projectID) }
+            awaitingLandingAncestors = ancestors
             awaitingLandingCandidate = nextAwaiting
             if nextAwaiting == nil {
                 // Server reports no owner-awaiting candidate: clear any stale off-screen reports
