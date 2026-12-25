@@ -140,6 +140,18 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.equal(challenge.headers.get('set-cookie'), authorization.cookie);
   });
 
+  await t.test('a service cutover sends 503 and Retry-After, including a gateway-compatible denial', async () => {
+    authorization = { kind: 'RETRY', retryAfter: 5 };
+    const direct = await call('GET', '/api/preview/authorize');
+    assert.equal(direct.status, 503);
+    assert.equal(direct.headers.get('retry-after'), '5');
+    assert.equal(direct.headers.get('cache-control'), 'no-store');
+    const gateway = await call('GET', '/api/preview/authorize?authRequest=1');
+    assert.equal(gateway.status, 403);
+    assert.equal(gateway.headers.get('x-orbit-preview-action'), 'not-ready');
+    assert.equal(gateway.headers.get('retry-after'), '5');
+  });
+
   await t.test('a stopped auth_request signals /.orbit/stopped, which serves HTML or JSON', async () => {
     authorization = { kind: 'STOPPED', ...stopped, navigation: true };
     const navAuth = await call('GET', '/api/preview/authorize', { headers: { accept: 'text/html' } });

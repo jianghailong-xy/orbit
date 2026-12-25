@@ -477,6 +477,9 @@ func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 	} else if !s.previewOn {
 		tools = withoutPreviewTools(tools)
 	}
+	if !s.servicesOn {
+		tools = withoutServiceTools(tools)
+	}
 	// schedule_run_report is a scheduled run's own (schedule_tools.go).
 	if !s.scheduleRun {
 		tools = withoutScheduleRunReport(tools)

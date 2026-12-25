@@ -398,6 +398,10 @@ model User {
   managedRunner    ManagedRunner?
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
+  /// Its Orbit Cloud hosted services (migration 2445; docs/cloud-services-design.md §1, §4.2).
+  managedServices  ManagedService[]
+  /// Write-only encrypted secrets owned by this account for its hosted services (migration 2445; §3.4).
+  managedServiceSecrets ManagedServiceSecret[]
   /// Single-use preview auth codes granted to it (migration 2379; docs/cloud-services-design.md §3.1).
   managedSandboxRouteAuthCodes ManagedSandboxRouteAuthCode[]
 
@@ -3055,6 +3059,9 @@ model Session {
   managedSandboxEvents     ManagedSandboxEvent[]
   /// Preview routes this session created (migration 2379; docs/cloud-services-design.md §4.1).
   createdManagedSandboxRoutes ManagedSandboxRoute[] @relation("ManagedSandboxRouteCreatedBy")
+  /// Hosted services and releases this session created (migration 2445; docs/cloud-services-design.md §4.2).
+  createdManagedServices        ManagedService[]        @relation("ManagedServiceCreatedBy")
+  createdManagedServiceReleases ManagedServiceRelease[] @relation("ManagedServiceReleaseCreatedBy")
   // The auto-retry sweeper's only query: armed retries that have come due.
   @@index([retryAt])
   // What a folder delete's ON DELETE SET NULL looks its sessions up by.
@@ -12686,17 +12693,20 @@ enum ManagedSandboxRouteVisibility {
   @@map("managed_sandbox_route_visibility")
 }
 
-/// One HTTPS preview route exposing a port of a running Linux sandbox (docs/cloud-services-design.md
-/// §4.1; migration 2379). The row lives while its sandbox is kept and serves traffic only while the
-/// sandbox is RUNNING; purging or deleting the sandbox cascades. `host` is the single-label
-/// hostname under PREVIEW_DOMAIN. `pendingPublicApproval` marks a runner-requested PUBLIC route
-/// waiting on the owner's card; `revokedAt` ends serving at once. `peerPublicKey` is the Ed25519 key
-/// (hex) the run Pod's supervisor answered `ctl expose` with, and `peerRunStartedAt` the
-/// `runStartedAt` of the run it is of: a key of an earlier run opens nothing (migration 2380).
+/// One HTTPS route exposing a port of either a running Linux sandbox (Phase 1, migration 2379) or a
+/// hosted service (Phase 2, migration 2445; docs/cloud-services-design.md §2.3, §4). Exactly one of
+/// `sandboxId` or `serviceId` is set (`managed_sandbox_route_target_chk`, kept in migration 2445).
+/// `host` is the single-label hostname under PREVIEW_DOMAIN, globally unique across both kinds.
+/// `pendingPublicApproval` marks a runner-requested PUBLIC route waiting on the owner's card;
+/// `revokedAt` ends serving at once. `peerPublicKey` is the Ed25519 key (hex) the run Pod's
+/// supervisor answered with, and `peerRunStartedAt` the `runStartedAt` of the run it is of: a key
+/// of an earlier run opens nothing (migration 2380).
 model ManagedSandboxRoute {
   id                    String                         @id @default(uuid(7)) @db.Uuid
-  sandboxId             String                         @map("sandbox_id") @db.Uuid
-  sandbox               ManagedSandbox                 @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  sandboxId             String?                        @map("sandbox_id") @db.Uuid
+  sandbox               ManagedSandbox?                @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  serviceId             String?                        @map("service_id") @db.Uuid
+  service               ManagedService?                @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   port                  Int
   host                  String
   visibility            ManagedSandboxRouteVisibility  @default(OWNER)
@@ -12712,12 +12722,14 @@ model ManagedSandboxRoute {
   authCodes             ManagedSandboxRouteAuthCode[]
 
   @@unique([sandboxId, port], map: "managed_sandbox_route_sandbox_port_key")
+  @@unique([serviceId], map: "managed_sandbox_route_service_key")
   @@unique([host], map: "managed_sandbox_route_host_key")
   @@index([sandboxId])
+  @@index([serviceId])
   @@map("managed_sandbox_route")
 }
 
-/// A single-use owner-auth handshake code for a preview route (docs/cloud-services-design.md §3.1;
+/// A single-use owner-auth handshake code for a preview or service route (docs/cloud-services-design.md §3.1;
 /// migration 2379). Only its SHA-256 hash is stored; `consumedAt` marks a code that has been
 /// redeemed, and expired rows are swept.
 model ManagedSandboxRouteAuthCode {
@@ -12736,4 +12748,179 @@ model ManagedSandboxRouteAuthCode {
   @@index([routeId])
   @@index([expiresAt])
   @@map("managed_sandbox_route_auth_code")
+}
+
+/// Lifecycle state of an Orbit Cloud hosted service (docs/cloud-services-design.md §4.2, §6; migration 2445).
+enum ManagedServiceState {
+  AWAITING_SECRETS
+  PROVISIONING
+  DEPLOYING
+  RUNNING
+  STOPPING
+  STOPPED
+  CRASH_LOOP
+  QUEUED
+  FAILED
+  DELETED
+
+  @@map("managed_service_state")
+}
+
+/// How a hosted service release's filesystem is populated (docs/cloud-services-design.md §4.2; migration 2445).
+enum ManagedServiceSourceKind {
+  SANDBOX
+  IMAGE
+
+  @@map("managed_service_source_kind")
+}
+
+/// Lifecycle state of one hosted service release (migration 2445).
+enum ManagedServiceReleaseState {
+  PENDING
+  DEPLOYING
+  LIVE
+  SUPERSEDED
+  FAILED
+
+  @@map("managed_service_release_state")
+}
+
+/// Why a hosted service stopped (migration 2445).
+enum ManagedServiceStopReason {
+  OWNER
+  AGENT
+  ADMIN
+  CRASH_LOOP
+  ACCOUNT_DISABLED
+  ACCOUNT_DELETED
+  TURNED_OFF_IN_SETTINGS
+  SWITCHED_OFF
+
+  @@map("managed_service_stop_reason")
+}
+
+/// A long-lived Orbit Cloud hosted service (docs/cloud-services-design.md §1, §4.2, §4.3; migration 2445).
+/// Runs in `orbit-cloud-services` on a single chrooted PVC (`svc-<id>`) with recreate cutover (C6),
+/// outliving the session that created it. Deleting an account with services is refused (Restrict).
+/// Active service names are unique per account (`managed_service_account_name_active_key` partial
+/// unique index WHERE `deleted_at IS NULL`, kept in migration 2445).
+model ManagedService {
+  id                   String                     @id @default(uuid(7)) @db.Uuid
+  accountId            String                     @map("account_id") @db.Uuid
+  account              User                       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  deploymentId         String                     @map("deployment_id")
+  name                 String
+  purpose              String?
+  state                ManagedServiceState        @default(PROVISIONING)
+  queuedFrom           ManagedServiceState?       @map("queued_from")
+  queuedAt             DateTime?                  @map("queued_at") @db.Timestamptz(3)
+  pvcName              String                     @map("pvc_name")
+  podName              String?                    @map("pod_name")
+  podUid               String?                    @map("pod_uid")
+  sourceKind           ManagedServiceSourceKind   @map("source_kind")
+  sourceSandboxId      String?                    @map("source_sandbox_id") @db.Uuid
+  imageRef             String?                    @map("image_ref")
+  imageDigest          String?                    @map("image_digest")
+  command              String
+  port                 Int
+  healthPath           String?                    @map("health_path")
+  requiredSecrets      String[]                   @default([]) @map("required_secrets")
+  /// Requested CPU in millicores (e.g. 250 = 0.25 core).
+  cpu                  Int
+  memoryMiB            Int                        @map("memory_mib")
+  diskGiB              Int                        @map("disk_gib")
+  reservedCpu          Int                        @default(0) @map("reserved_cpu")
+  reservedMemoryMiB    Int                        @default(0) @map("reserved_memory_mib")
+  reservedEphemeralMiB Int                        @default(0) @map("reserved_ephemeral_mib")
+  reservedDiskGiB      Int                        @default(0) @map("reserved_disk_gib")
+  reservedPods         Int                        @default(0) @map("reserved_pods")
+  reservedAttachments  Int                        @default(0) @map("reserved_attachments")
+  currentReleaseId     String?                    @map("current_release_id") @db.Uuid
+  runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
+  lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
+  podFailureTimes      DateTime[]                 @default([]) @map("pod_failure_times") @db.Timestamptz(3)
+  crashCount           Int                        @default(0) @map("crash_count")
+  crashWindowStartedAt DateTime?                  @map("crash_window_started_at") @db.Timestamptz(3)
+  stopReason           ManagedServiceStopReason?  @map("stop_reason")
+  stoppedAt            DateTime?                  @map("stopped_at") @db.Timestamptz(3)
+  failure              String?
+  stateDeadlineAt      DateTime?                  @map("state_deadline_at") @db.Timestamptz(3)
+  createdBySessionId   String?                    @map("created_by_session_id") @db.Uuid
+  createdBySession     Session?                   @relation("ManagedServiceCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt            DateTime?                  @map("deleted_at") @db.Timestamptz(3)
+  releases             ManagedServiceRelease[]
+  secrets              ManagedServiceSecret[]
+  runs                 ManagedServiceRun[]
+  routes               ManagedSandboxRoute[]
+
+  @@unique([deploymentId, pvcName], map: "managed_service_pvc_key")
+  @@index([accountId, state])
+  @@index([deploymentId, state])
+  @@map("managed_service")
+}
+
+/// One deploy/release of a hosted service (docs/cloud-services-design.md §1, §4.2; migration 2445).
+model ManagedServiceRelease {
+  id                 String                     @id @default(uuid(7)) @db.Uuid
+  serviceId          String                     @map("service_id") @db.Uuid
+  service            ManagedService             @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  sequence           Int
+  state              ManagedServiceReleaseState @default(PENDING)
+  sourceKind         ManagedServiceSourceKind   @map("source_kind")
+  sourceSandboxId    String?                    @map("source_sandbox_id") @db.Uuid
+  imageRef           String?                    @map("image_ref")
+  imageDigest        String?                    @map("image_digest")
+  command            String
+  port               Int
+  healthPath         String?                    @map("health_path")
+  failure            String?
+  createdBySessionId String?                    @map("created_by_session_id") @db.Uuid
+  createdBySession   Session?                   @relation("ManagedServiceReleaseCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  startedAt          DateTime?                  @map("started_at") @db.Timestamptz(3)
+  filesystemReadyAt  DateTime?                  @map("filesystem_ready_at") @db.Timestamptz(3)
+  liveAt             DateTime?                  @map("live_at") @db.Timestamptz(3)
+  endedAt            DateTime?                  @map("ended_at") @db.Timestamptz(3)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([serviceId, sequence], map: "managed_service_release_seq_key")
+  @@index([serviceId, createdAt])
+  @@map("managed_service_release")
+}
+
+/// A write-only secret of a hosted service (docs/cloud-services-design.md §3.4; migration 2445).
+/// `name` matches `^[A-Z][A-Z0-9_]{0,63}$` (`managed_service_secret_name_chk`). `valueEnc` holds
+/// AES-256-GCM ciphertext (`iv:tag:ct`) under HKDF-SHA-256 (`orbit:service-secret:v1`) with AAD
+/// binding `(id, serviceId, ownerId)`. Plaintext is never returned by any API and never written to
+/// a Pod spec, Kubernetes Secret, or PVC.
+model ManagedServiceSecret {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  serviceId String         @map("service_id") @db.Uuid
+  service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  ownerId   String         @map("owner_id") @db.Uuid
+  owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String
+  valueEnc  String         @map("value_enc")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([serviceId, name], map: "managed_service_secret_name_key")
+  @@index([ownerId])
+  @@map("managed_service_secret")
+}
+
+/// One running interval of a hosted service for core-hour metering (docs/cloud-services-design.md
+/// §4.3; migration 2445), mirroring `ManagedSandboxRun`. `cpu` is in millicores; `endedAt` is null
+/// while the service is running.
+model ManagedServiceRun {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  serviceId String         @map("service_id") @db.Uuid
+  service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  cpu       Int
+  startedAt DateTime       @map("started_at") @db.Timestamptz(3)
+  endedAt   DateTime?      @map("ended_at") @db.Timestamptz(3)
+
+  @@index([serviceId, startedAt])
+  @@map("managed_service_run")
 }

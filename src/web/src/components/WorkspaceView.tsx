@@ -5543,6 +5543,19 @@ export function WorkspaceView({
     });
   }, [selectedId, selected?.workspace?.id, columnProjectId, selectedProjectId]);
 
+  // The remembered session when the list does not hold it as a row of its own: one filed in a folder, or past
+  // the pages read. Its own read says whether it is still Open here. Not while the list is narrowed to a tag, and
+  // not in the frame before the scope catches up with a switch, when it is the last workspace's.
+  const remembered = scopeWorkspaceId && scopeWorkspaceId === resolvedWorkspaceId
+    ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
+  const rememberedUnlisted = !!remembered && !tagFilter && !listedSessions.some((s) => s.id === remembered.sessionId);
+  const rememberedQ = useQuery({
+    ...sessionQuery(remembered?.sessionId),
+    enabled: rememberedUnlisted && !openProjectId && !isMobile && !selectedId && !composingRoute && drawnAsOpen(view),
+  });
+  const rememberedDetail = rememberedUnlisted && rememberedQ.data?.workspace?.id === scopeWorkspaceId
+    && sessionLifecycleStateOf(rememberedQ.data) === 'OPEN' ? rememberedQ.data : null;
+
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open
   // for this workspace (remembered above) — reopening where they left off — and fall back to the
@@ -5573,9 +5586,12 @@ export function WorkspaceView({
       navigate(sessionItemPath(arrived.session), { replace: true });
       return;
     }
-    const remembered = scopeWorkspaceId ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
-    const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? listedSessions[0];
+    if (rememberedUnlisted && rememberedQ.isFetching) return;
+    const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? rememberedDetail ?? listedSessions[0];
     if (!target) return;
+    // The address brought the list back on the page it was left on, so a session that page does not list
+    // leaves it there (the placing effect after `listedSessions`).
+    if (target === rememberedDetail) placedSessionId.current = target.id;
     // The column it had beside it comes back with it; a project row's coordinator opens its column, as the
     // row's click and the arrow keys onto it do (owner 2026-11-14).
     const columnProject = (target.id === remembered?.sessionId ? remembered.projectId : null)
@@ -5597,6 +5613,10 @@ export function WorkspaceView({
     listedCoordinatorProjects,
     folderListing,
     scopeWorkspaceId,
+    remembered,
+    rememberedUnlisted,
+    rememberedQ.isFetching,
+    rememberedDetail,
     navigate,
     sessionItemPath,
   ]);
@@ -9229,6 +9249,8 @@ export function WorkspaceView({
   // shows its empty/compose state. A non-open row leaves the conversation untouched.
   const leaveIfOpen = (id: string): void => {
     if (id !== selectedId) return;
+    // Left for good: the landing must not reopen it from a read made before it went.
+    if (scopeWorkspaceId) lastSessionByWorkspace.delete(scopeWorkspaceId);
     const inFolder = openFolderSessionsOf(id);
     if (inFolder) {
       const fIdx = inFolder.findIndex((s) => s.id === id);
@@ -9586,6 +9608,7 @@ export function WorkspaceView({
     }
     // The open conversation among them: on to the nearest row that stays, as leaveIfOpen does for one.
     if (selectedId && ids.includes(selectedId)) {
+      if (scopeWorkspaceId) lastSessionByWorkspace.delete(scopeWorkspaceId);
       const idx = orderedSessions.findIndex((s: any) => s.id === selectedId);
       const stays = (s: any) => !ids.includes(s.id);
       const next = orderedSessions.slice(idx + 1).find(stays) ?? orderedSessions.slice(0, Math.max(idx, 0)).reverse().find(stays);
@@ -11340,7 +11363,8 @@ export function WorkspaceView({
     [neverStarted, events],
   );
   const windowHoldsRetryWords =
-    !!echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn;
+    !!echoedRetry.text && !echoedRetry.sessionMessage && !echoedRetry.repliedTo && !echoedRetry.externalSender &&
+    !failureAfterAnswer && !neverStartedAfterEndedTurn;
   const openTranscriptRepair = useMemo(
     () => hasOpenTranscriptRepairCard(transcriptEvents, selectedRuntime),
     [transcriptEvents, selectedRuntime],
@@ -11414,7 +11438,14 @@ export function WorkspaceView({
   const nothingToResend = !retryIsTheReaders && !!serverRetry?.nothingToResend;
   // Read off the same bubble as the words, or off the server's answer when the window held none or
   // held somebody else's — the route and the words must never come from two different messages.
-  const retryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
+  // A Feishu reply takes the server's route too: `send` cannot carry the message it answers. So does a message
+  // somebody outside Orbit wrote, which `send` would make the owner's — and, until the server has answered, the
+  // opening prompt, which may be one.
+  const retryFromSession = retryIsTheReaders
+    ? undefined
+    : serverRetry
+      ? (serverRetry.sessionMessage ?? serverRetry.repliedTo ?? serverRetry.externalSender)
+      : openingPromptFallback || undefined;
   const retryAttachmentRefs: readonly TurnAttachmentRef[] = useMemo(() => {
     if (retryIsTheReaders) return echoedAttachmentRefs;
     if (nothingToResend) return [];
@@ -12688,7 +12719,7 @@ export function WorkspaceView({
   // promise: the window's words only while they are the reader's own to send. Another session's go
   // to the server's chooser, and are quoted — and routed — only as the server answered them.
   const authRetryText = autoRetryText;
-  const authRetryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
+  const authRetryFromSession = retryFromSession;
   // The account the session is on, while its runner reports it signed out: the card names it and signs
   // that one in. Signing in the runner's own login instead left the session where it was. Once the
   // session is on a signed-in account (Orbit moves one on Automatic), the card is as it was before.

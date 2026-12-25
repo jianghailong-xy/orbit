@@ -49,14 +49,14 @@ export class SandboxAdminController {
   async publicPreviews() {
     const now = new Date();
     const routes = await this.prisma.managedSandboxRoute.findMany({
-      where: { visibility: 'PUBLIC', publicUntil: { gt: now }, revokedAt: null },
+      where: { sandboxId: { not: null }, visibility: 'PUBLIC', publicUntil: { gt: now }, revokedAt: null },
       include: { sandbox: { select: { accountId: true, account: { select: { email: true } } } } },
       orderBy: [{ publicUntil: 'asc' }, { id: 'asc' }],
     });
     return {
-      previews: routes.map((route) => ({
+      previews: routes.filter((route) => route.sandbox !== null).map((route) => ({
         id: route.id, sandboxId: route.sandboxId, host: route.host, port: route.port,
-        publicUntil: route.publicUntil, userId: route.sandbox.accountId, ownerEmail: route.sandbox.account.email,
+        publicUntil: route.publicUntil, userId: route.sandbox!.accountId, ownerEmail: route.sandbox!.account.email,
       })),
     };
   }

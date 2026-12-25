@@ -935,6 +935,23 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   'POST /runner/sandboxes/:id/seed/end':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:319 (seedingSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  // ── hosted services (docs/cloud-services-design.md §5.2): the census apiserver runs with the services switch off ──
+  'GET /runner/services/:id':
+    "read by (id, the runner's owner, deploymentId) and nothing else, so another account's id answers 404 (managed-runners/service-control.ts:292); service-control.pg.spec.ts sends another account's service",
+  'GET /runner/services/:id/logs':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/deploy':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/restart':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/stop':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/start':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'DELETE /runner/services/:id':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/secret-requests':
+    "read by (id, the runner's owner, deploymentId) and nothing else, so another account's id answers 404 before filing any owner request (managed-runners/service-control.ts:388); service-control.pg.spec.ts sends another account's service",
   // Revision 42 (§12.7): a task's own work session reading its task's landing. The census's runner fixture has no
   // landing subject with a work session of its task, so A's own request could not be answered by the route here.
   'GET /runner/landings/:id':
@@ -1868,6 +1885,43 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession), and then the session the sandbox runs for, else 403 SANDBOX_SEED_REFUSED (managed-runners/sandbox-control.ts:279, seedingSandbox); sandbox-control.pg.spec.ts sends another account's session, another runner's session and another session of the account",
   'POST /runner/sandboxes/:id/seed/end header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession), and then the session the sandbox runs for, else 403 SANDBOX_SEED_REFUSED (managed-runners/sandbox-control.ts:279, seedingSandbox); sandbox-control.pg.spec.ts sends another account's session, another runner's session and another session of the account",
+  // ── hosted services (docs/cloud-services-design.md §5.2): session and approval headers/fields ────────────────────
+  'POST /runner/services header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206); service-control.pg.spec.ts sends another account's session and another runner's session",
+  'POST /runner/services body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) so another account's or session's card is refused 403 SERVICE_APPROVAL_REQUIRED (managed-runners/service-approval.ts:264)",
+  'POST /runner/services body from.sandboxId':
+    "looked up strictly by (id, accountId = caller.accountId, deploymentId, kind = LINUX, state = RUNNING) in ServiceLifecycle.sourceSandbox so another account's sandbox answers 404 (managed-runners/service-lifecycle.ts:587)",
+  'GET /runner/services header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts when provided, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'GET /runner/services/:id header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts when provided, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'GET /runner/services/:id/logs header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts when provided, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/deploy header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/deploy body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/deploy body from.sandboxId':
+    "looked up strictly by (id, accountId = caller.accountId, deploymentId, kind = LINUX, state = RUNNING) in ServiceLifecycle.sourceSandbox so another account's sandbox answers 404 (managed-runners/service-lifecycle.ts:587)",
+  'POST /runner/services/:id/restart header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/restart body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/stop header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/stop body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/start header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/start body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'DELETE /runner/services/:id header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'DELETE /runner/services/:id body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/secret-requests header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
   // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
   'GET /runner/sessions/reclaim query after':
     "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "

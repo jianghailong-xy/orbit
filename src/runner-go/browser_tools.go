@@ -116,6 +116,9 @@ func browserOpAbsent(op *operation) bool {
 		}
 		return !sandboxCLIOffered()
 	}
+	if op != nil && op.Object == objectService {
+		return !serviceCLIOffered()
+	}
 	if op == nil || op.Object != objectBrowser {
 		return false
 	}

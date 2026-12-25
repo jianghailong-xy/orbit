@@ -3641,6 +3641,10 @@ func buildCLICapabilities(executable string) cliCapabilitiesDocument {
 			specs = append(specs, spec)
 		}
 	}
+	// The hosted service commands behind ORBIT_SERVICES in a session (service_tools.go).
+	if serviceCLIOffered() {
+		specs = append(specs, serviceCLICapabilities...)
+	}
 	// The guide reads the catalogue and asks the server nothing, so every process is offered it.
 	specs = append(specs, guideCLICapabilities...)
 	if includeOrchestration {

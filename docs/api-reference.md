@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 646 |
+| `user` | 659 |
 | `admin` | 57 |
-| `runner` | 295 |
+| `runner` | 305 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1051** |
+| **Total** | **1074** |
 
 ## Public routes
 
@@ -128,7 +128,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/integrations/feishu/setup-sessions/poll` | body `PollFeishuSetupDto` | `FeishuSetupSessionsController.poll` |
 | `GET` | `/api/integrations/github/callback` | query `code`, `error`, `setup_action`, `state` | `GithubCallbackController.callback` |
 | `POST` | `/api/integrations/github/webhook` | — | `GithubWebhookController.receive` |
-| `GET` | `/api/preview/authorize` | query `rt` | `PreviewController.authorize` |
+| `GET` | `/api/preview/authorize` | query `authRequest`, `rt` | `PreviewController.authorize` |
 | `POST` | `/api/runner/device/poll` | body `Object` | `RunnerApiController.devicePoll` |
 | `POST` | `/api/runner/device/start` | body `Object` | `RunnerApiController.deviceStart` |
 | `POST` | `/api/runner/register` | body `Object` | `RunnerApiController.register` |
@@ -555,6 +555,19 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/schedules/drafts` | — | `SchedulesController.drafts` |
 | `POST` | `/api/schedules/drafts` | body `ScheduleDraftDto` | `SchedulesController.draft` |
 | `GET` | `/api/schedules/runs` | query `before`, `limit`, `workspaceId` | `SchedulesController.pastRuns` |
+| `GET` | `/api/services` | — | `OwnerServiceController.list` |
+| `POST` | `/api/services` | body `ServiceCreateDto` | `OwnerServiceController.create` |
+| `DELETE` | `/api/services/:id` | path `id` | `OwnerServiceController.delete` |
+| `GET` | `/api/services/:id` | path `id` | `OwnerServiceController.get` |
+| `POST` | `/api/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `OwnerServiceController.deploy` |
+| `GET` | `/api/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
+| `POST` | `/api/services/:id/restart` | path `id` | `OwnerServiceController.restart` |
+| `GET` | `/api/services/:id/secrets` | path `id` | `OwnerServiceController.listSecrets` |
+| `DELETE` | `/api/services/:id/secrets/:name` | path `id`, `name` | `OwnerServiceController.deleteSecret` |
+| `PUT` | `/api/services/:id/secrets/:name` | body `ServicePutSecretDto`; path `id`, `name` | `OwnerServiceController.putSecret` |
+| `POST` | `/api/services/:id/start` | path `id` | `OwnerServiceController.start` |
+| `POST` | `/api/services/:id/stop` | path `id` | `OwnerServiceController.stop` |
+| `POST` | `/api/services/:id/visibility` | body `ServiceVisibilityDto`; path `id` | `OwnerServiceController.setVisibility` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
@@ -1027,6 +1040,16 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/service-tokens` | — | `RunnerServiceTokensController.list` |
 | `POST` | `/api/runner/service-tokens` | body `Object` | `RunnerServiceTokensController.mint` |
 | `DELETE` | `/api/runner/service-tokens/:id` | path `id` | `RunnerServiceTokensController.revoke` |
+| `GET` | `/api/runner/services` | — | `RunnerServiceController.list` |
+| `POST` | `/api/runner/services` | body `ServiceCreateDto` | `RunnerServiceController.create` |
+| `DELETE` | `/api/runner/services/:id` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.delete` |
+| `GET` | `/api/runner/services/:id` | path `id` | `RunnerServiceController.get` |
+| `POST` | `/api/runner/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `RunnerServiceController.deploy` |
+| `GET` | `/api/runner/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `RunnerServiceController.logs` |
+| `POST` | `/api/runner/services/:id/restart` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.restart` |
+| `POST` | `/api/runner/services/:id/secret-requests` | body `ServiceSecretRequestDto`; path `id` | `RunnerServiceController.requestSecrets` |
+| `POST` | `/api/runner/services/:id/start` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.start` |
+| `POST` | `/api/runner/services/:id/stop` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.stop` |
 | `POST` | `/api/runner/session-requests/:id/reply` | body `Object`; path `id` | `RunnerSessionsController.replyToRequest` |
 | `GET` | `/api/runner/sessions` | query `folderId`, `parentSessionId`, `status` | `RunnerSessionsController.listSessions` |
 | `POST` | `/api/runner/sessions` | body `Object` | `RunnerSessionsController.createSession` |
