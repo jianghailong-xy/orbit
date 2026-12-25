@@ -201,6 +201,107 @@ func TestRescanDiscardsSavedSweepRead(t *testing.T) {
 	}
 }
 
+func TestRescanAfterCommitPreservesSweepDifferences(t *testing.T) {
+	root := t.TempDir()
+	for _, prefix := range []string{"f", "z"} {
+		for i := range 30 {
+			put(t, root, fmt.Sprintf("%s%02d", prefix, i), "contents")
+		}
+	}
+	put(t, root, "new/inner", "inner")
+	d := daemon(t, Config{Root: root})
+	d.ask(OpTree, RequestBody{}, OK)
+	d.pingUntil(func() bool {
+		d.s.mu.Lock()
+		defer d.s.mu.Unlock()
+		return len(d.s.settleDue) == 0
+	})
+
+	d.s.viewMu.Lock()
+	d.s.mu.Lock()
+	d.s.dropLocked("new")
+	rootState := d.s.dirs[""]
+	delete(rootState.children, "new")
+	for _, prefix := range []string{"f", "z"} {
+		for i := range 30 {
+			rootState.children[fmt.Sprintf("%s%02d", prefix, i)] ^= 0xff
+		}
+	}
+	rootState.children["ghost"] = 1
+	d.s.mu.Unlock()
+	d.s.viewMu.Unlock()
+	d.events = nil
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	var calls atomic.Int32
+	var entered atomic.Bool
+	d.s.testWalkEntry = func() {
+		if calls.Add(1) != 62 || !entered.CompareAndSwap(false, true) {
+			return
+		}
+		close(started)
+		<-release
+	}
+	beforeGen := d.s.rescanGen.Load()
+	d.s.startScan(false)
+	d.s.kick()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("sweep did not reach the new directory")
+	}
+
+	d.s.mu.Lock()
+	d.s.wantRescan = true
+	d.s.mu.Unlock()
+	d.s.kick()
+	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 43}})
+	if d.until(MsgTypePong).Body.(*PingBody).Clock != 43 {
+		t.Fatal("unexpected PONG")
+	}
+	if d.s.rescanGen.Load() == beforeGen {
+		t.Fatal("PING drain did not start the requested rescan")
+	}
+	release <- struct{}{}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		trusted := false
+		for _, m := range d.events {
+			if b, ok := m.Body.(*TrustBody); ok && len(b.Path) == 0 && b.On {
+				trusted = true
+			}
+		}
+		if trusted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("rescan did not restore root trust")
+		}
+		d.ping()
+	}
+	got := changes(d.events)
+	missing := 0
+	for _, prefix := range []string{"f", "z"} {
+		for i := range 30 {
+			if item, ok := got[fmt.Sprintf("%s%02d", prefix, i)]; !ok || item.Kind != EntryServed {
+				missing++
+			}
+		}
+	}
+	if missing != 0 {
+		t.Fatalf("root trusted again with %d of 60 changed files never sent", missing)
+	}
+	if ghost, ok := got["ghost"]; !ok || ghost.Kind != changeGone {
+		t.Fatal("the deletion of ghost was never sent")
+	}
+	if inner, ok := got["new/inner"]; !ok || inner.Kind != EntryServed {
+		t.Fatal("new/inner was never sent")
+	}
+}
+
 func TestDroppedDirectoryDoesNotResumeSavedRead(t *testing.T) {
 	root := t.TempDir()
 	put(t, root, "dir/a", "a")

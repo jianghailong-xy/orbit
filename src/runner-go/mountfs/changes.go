@@ -858,8 +858,8 @@ func (s *Server) refresh(d *dir, pkey string, comps Path, flags int, b *batch, b
 }
 
 // expandFrom sends a new directory's subtree (§6.3.8), breadth-first. What does not fit in this
-// drain's budget, or remains when a refresh interrupts it, is declared untrusted and sent later.
-func (s *Server) expandFrom(start Path, b *batch, budget *int, interruptible bool) Errno {
+// drain's budget, or remains when a refresh or rescan interrupts it, is declared untrusted and sent later.
+func (s *Server) expandFrom(start Path, b *batch, budget *int, interruptible bool) {
 	queue := []Path{start}
 	for len(queue) > 0 {
 		comps := queue[0]
@@ -869,19 +869,15 @@ func (s *Server) expandFrom(start Path, b *batch, budget *int, interruptible boo
 			continue
 		}
 		subdirs, e := s.expandOne(comps, b, budget, interruptible)
-		if e == ESTALE {
-			return e
-		}
-		if e == EINTR {
+		if e == EINTR || e == ESTALE {
 			s.deferExpansion(comps, b)
 			for _, rest := range queue {
 				s.deferExpansion(rest, b)
 			}
-			return OK
+			return
 		}
 		queue = append(queue, subdirs...)
 	}
-	return OK
 }
 
 func (s *Server) deferExpansion(comps Path, b *batch) {
@@ -905,7 +901,6 @@ func (s *Server) expandOne(comps Path, b *batch, budget *int, interruptible bool
 	}
 	defer d.close()
 	key := keyOf(comps)
-	gen := s.rescanGen.Load()
 	b.flush()
 	if !s.prepare(key, d) {
 		return nil, OK
@@ -932,9 +927,6 @@ func (s *Server) expandOne(comps Path, b *batch, budget *int, interruptible bool
 			subdirs = append(subdirs, p)
 		}
 	}
-	if interruptible && s.rescanGen.Load() != gen {
-		return nil, ESTALE
-	}
 	return subdirs, OK
 }
 
@@ -959,16 +951,10 @@ func (s *Server) expandWaiting() {
 	budget := s.tune.inline
 	subdirs, e := s.expandOne(comps, b, &budget, true)
 	for _, sub := range subdirs {
-		if e = s.expandFrom(sub, b, &budget, true); e != OK {
-			break
-		}
+		s.expandFrom(sub, b, &budget, true)
 	}
 	if e != OK {
-		if e == ESTALE {
-			b.items, b.bytes = nil, 0
-		} else {
-			b.flush()
-		}
+		b.flush()
 		s.mu.Lock()
 		s.expandQ = append([]string{key}, s.expandQ...)
 		s.mu.Unlock()
@@ -1039,7 +1025,6 @@ func (s *Server) scanStep() {
 	comps := splitKey(key)
 	s.lockChangeView()
 	defer s.viewMu.Unlock()
-	gen := s.rescanGen.Load()
 	d, e := s.root.walk(comps)
 	if e != OK {
 		return // gone: its own directory's step, or its event, says so
@@ -1079,10 +1064,6 @@ func (s *Server) scanStep() {
 	}
 	seen := make(map[string]bool, len(now))
 	for _, l := range now {
-		if s.rescanGen.Load() != gen {
-			b.items, b.bytes = nil, 0
-			return
-		}
 		seen[l.name] = true
 		p := childPath(comps, l.name)
 		isDir := l.v.kind == viewServed && l.v.st.typ == ObjTypeDir
@@ -1102,15 +1083,8 @@ func (s *Server) scanStep() {
 		}
 		s.mu.Unlock()
 		if sub == nil && !waiting {
-			if e := s.expandFrom(p, b, &budget, true); e == ESTALE {
-				b.items, b.bytes = nil, 0
-				return
-			}
+			s.expandFrom(p, b, &budget, true)
 		}
-	}
-	if s.rescanGen.Load() != gen {
-		b.items, b.bytes = nil, 0
-		return
 	}
 	for name := range old {
 		if !seen[name] {
