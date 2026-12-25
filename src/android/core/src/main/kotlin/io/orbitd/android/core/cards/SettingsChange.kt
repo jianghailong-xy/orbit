@@ -80,6 +80,7 @@ object SettingsFromConversation {
         row("cardFreeTaskCreates", Settings.cardFreeTaskCreates, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionOrchestration),
         row("sandboxesEnabled", Settings.sandboxes, SANDBOXES_PAGE, Settings.pageSandboxes, null),
         row("previewsEnabled", Settings.previews, SANDBOXES_PAGE, Settings.pageSandboxes, null),
+        row("servicesEnabled", Settings.services, SANDBOXES_PAGE, Settings.pageSandboxes, null),
     )
 
     /** The keys with no row of their own in Settings, by title. */

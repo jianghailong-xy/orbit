@@ -815,6 +815,8 @@ export interface MessageParams {
   "settings.sandboxesDescription": undefined;
   "settings.previews": undefined;
   "settings.previewsDescription": undefined;
+  "settings.services": undefined;
+  "settings.servicesDescription": undefined;
   "settings.storedFiles": undefined;
   "settings.storedFilesDescription": undefined;
   "settings.subtitleGeneral": undefined;

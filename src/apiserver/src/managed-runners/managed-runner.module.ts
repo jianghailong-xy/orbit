@@ -34,6 +34,12 @@ import { SandboxControl } from './sandbox-control';
 import { OwnerSandboxController, RunnerSandboxController, SandboxesAvailableGuard } from './sandbox.controller';
 import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost, sandboxSessionNotifier } from './sandbox-worker';
 
+import { MANAGED_RUNNER_SERVICES_GATE, type ManagedRunnerServicesGate } from './managed-runner-services-gate';
+import { ServiceControl, ServicesAvailableGuard } from './service-control';
+import { OwnerServiceController, RunnerServiceController } from './service.controller';
+import { createServiceLifecycle, SERVICE_LIFECYCLE, ServiceSweepHost } from './service-sweep';
+import type { SandboxRuntime } from './sandbox-worker';
+
 /**
  * Managed runners (docs/managed-runner-design.md). The runtime — profile, run backend (the Kubernetes
  * client under KubernetesBackend, or the restricted Docker channel's client under DockerBackend),
@@ -55,7 +61,7 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
  */
 @Global()
 @Module({
-  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController],
+  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController],
   providers: [
     ManagedRunnerEnabledGuard,
     ManagedRunnerAdmissionGuard,
@@ -104,10 +110,23 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
         createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, previewGate, runtime, prisma, kubeClient, notifier: sandboxSessionNotifier(moduleRef) }),
     },
     SandboxWorkerHost,
+    {
+      provide: SERVICE_LIFECYCLE,
+      inject: [
+        PrismaService, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, ConfigService, ModuleRef,
+        { token: MANAGED_RUNNER_SERVICES_GATE, optional: true },
+      ],
+      useFactory: (prisma: PrismaService, runtime: ManagedRunnerRuntime | null, sandboxes: SandboxRuntime | null,
+        config: ConfigService, moduleRef: ModuleRef, gate?: ManagedRunnerServicesGate) =>
+        createServiceLifecycle(prisma, runtime, sandboxes, gate?.enabled ?? false, config.get<string>('ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST'), moduleRef),
+    },
+    ServiceSweepHost,
+    ServiceControl,
+    ServicesAvailableGuard,
     SandboxControl,
     SandboxAdminSettingsService,
     SandboxesAvailableGuard,
   ],
-  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, APISERVER_RUNNER_IMAGE, SandboxControl],
+  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, SERVICE_LIFECYCLE, APISERVER_RUNNER_IMAGE, SandboxControl, ServiceControl],
 })
 export class ManagedRunnerModule {}

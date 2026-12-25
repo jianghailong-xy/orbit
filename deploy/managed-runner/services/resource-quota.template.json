@@ -1,0 +1,27 @@
+{
+  "apiVersion": "v1",
+  "kind": "ResourceQuota",
+  "metadata": {
+    "name": "service-budget",
+    "namespace": "orbit-cloud-services",
+    "labels": {
+      "app.kubernetes.io/name": "orbit-service"
+    },
+    "annotations": {
+      "orbit.dev/totals": "The only place the hosted services' totals exist. The cluster operator sets every value here directly; Orbit neither writes nor reads this object, and no profile field templates it. Owner O3 ruling (2026-12-24, 35KKCstJHYJAMtNNGrUcq): requests.cpu 2, requests.memory 12Gi, limits.memory 12Gi, pods 16, persistentvolumeclaims 32, requests.storage 128Gi, requests.ephemeral-storage 16Gi, limits.ephemeral-storage 16Gi; max 3 services per account; initial eligibility ADMIN_AND_ALLOWLIST."
+    }
+  },
+  "spec": {
+    "hard": {
+      "requests.cpu": "__QUOTA_CPU__",
+      "requests.memory": "__QUOTA_MEMORY__",
+      "limits.memory": "__QUOTA_MEMORY_LIMIT__",
+      "requests.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
+      "limits.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
+      "requests.storage": "__QUOTA_STORAGE__",
+      "sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage": "__QUOTA_STORAGE__",
+      "pods": "__QUOTA_PODS__",
+      "persistentvolumeclaims": "__QUOTA_PVCS__"
+    }
+  }
+}

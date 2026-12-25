@@ -122,6 +122,7 @@ public enum SettingsFromConversation {
             row("cardFreeTaskCreates", Settings.cardFreeTaskCreates, .general, Settings.pageGeneral, Settings.sectionOrchestration),
             row("sandboxesEnabled", Settings.sandboxes, .sandboxes, Settings.pageSandboxes, nil),
             row("previewsEnabled", Settings.previews, .sandboxes, Settings.pageSandboxes, nil),
+            row("servicesEnabled", Settings.services, .sandboxes, Settings.pageSandboxes, nil),
             row("acceptBetaUpdates", Settings.betaUpdates, .general, Settings.pageGeneral, Settings.updates),
         ])
     }()

@@ -50,6 +50,7 @@ import { ManagedRunnerGateModule } from './managed-runners/managed-runner-gate';
 import { ManagedRunnerBrowserGateModule } from './managed-runners/managed-runner-browser-gate';
 import { ManagedRunnerSandboxGateModule } from './managed-runners/managed-runner-sandbox-gate';
 import { ManagedRunnerPreviewGateModule } from './managed-runners/managed-runner-preview-gate';
+import { ManagedRunnerServicesGateModule } from './managed-runners/managed-runner-services-gate';
 import { ManagedRunnerBrowserModule } from './managed-runners/browser-state';
 import { BrowserViewerModule } from './managed-runners/browser-viewer';
 import { ManagedRunnerModule } from './managed-runners/managed-runner.module';
@@ -126,6 +127,8 @@ import { PreviewModule } from './preview/preview.module';
     ManagedRunnerSandboxGateModule,
     // The preview switch over the sandbox switch (docs/cloud-services-design.md §7.2, milestone P1).
     ManagedRunnerPreviewGateModule,
+    // The hosted services switch over the sandbox switch (docs/cloud-services-design.md §5, milestone S1).
+    ManagedRunnerServicesGateModule,
     // The browser's viewer, a WebSocket that listens only while that switch is on (managed-runners/browser-viewer.ts).
     BrowserViewerModule,
     // The sandbox exec, a WebSocket that listens only while sandboxes are on (managed-runners/sandbox-exec.ts).

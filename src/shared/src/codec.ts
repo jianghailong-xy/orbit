@@ -831,6 +831,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'sourceEntryId',
   'targetEntryId',
   'destParentId',
+  // Orbit Cloud hosted services (migration 2445, docs/cloud-services-design.md §1, §4.2): a hosted service,
+  // the sandbox a release was promoted from, and the service's current release. Addresses routes and tools
+  // accept and return; never a fence.
+  'serviceId',
+  'sourceSandboxId',
+  'currentReleaseId',
 ]);
 
 /** `@db.Uuid` columns that are NOT public ids. They are opaque lease/fence tokens: the runner

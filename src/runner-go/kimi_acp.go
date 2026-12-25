@@ -618,6 +618,7 @@ func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDi
 		envBrowser+"="+browserEnv(job.BrowserEnabled),
 		envSandbox+"="+sandboxEnv(job.SandboxEnabled),
 		envPreview+"="+previewEnv(job.PreviewEnabled),
+		envServices+"="+servicesEnv(job.ServicesEnabled),
 		envWorkflows+"="+workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun+"="+scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt+"=0",

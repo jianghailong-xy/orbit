@@ -57,6 +57,7 @@ describe('settings tier census', () => {
       'cardFreeTaskCreates',
       'sandboxesEnabled',
       'previewsEnabled',
+      'servicesEnabled',
     ]);
     expect(SETTING_TIERS.theme).toBe(1);
     expect(SETTING_TIERS.uiLanguage).toBe(1);
@@ -121,6 +122,8 @@ describe('direction rules (design §3.2)', () => {
     ['sandboxesEnabled', false, true, true],
     ['previewsEnabled', true, false, false],
     ['previewsEnabled', false, true, true],
+    ['servicesEnabled', true, false, false],
+    ['servicesEnabled', false, true, true],
   ];
   for (const [key, from, to, widens] of rows) {
     it(`${key} ${JSON.stringify(from)} → ${JSON.stringify(to)} ${widens ? 'widens' : 'narrows'}`, () => {
@@ -144,6 +147,7 @@ describe('direction rules (design §3.2)', () => {
     expect(settingValueInForce('cardFreeTaskCreates', {})).toBe(8);
     expect(settingValueInForce('sandboxesEnabled', {})).toBe(true);
     expect(settingValueInForce('previewsEnabled', {})).toBe(true);
+    expect(settingValueInForce('servicesEnabled', {})).toBe(true);
     expect(settingValueInForce('cardFreeTaskCreates', { cardFreeTaskCreates: 0 })).toBe(0);
   });
 });
