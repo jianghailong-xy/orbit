@@ -7077,17 +7077,17 @@ body.dragging-session-global {
   line-height: 18px;
 }
 /* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
-   opens it, the rest of the row still opens its page. Its box is 32px, reaching left to the row's edge
-   (owner 2026-12-21: 24px was easy to miss), with the triangle centred where a session row's icon is. Its rows
-   are the list's own session and project rows, moved in so their icon sits under the folder's and their title
-   under its name. */
+   opens it, the rest of the row still opens its page. Its box is 32px wide and the row's height, reaching left to
+   the row's edge (owner 2026-12-21: 24px was easy to miss; 2026-12-25: so was 32px of the row's 44), with the
+   triangle centred where a session row's icon is. Its rows are the list's own session and project rows, moved in
+   so their icon sits under the folder's and their title under its name. */
 .session-folder-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
+  align-self: stretch;
   width: 32px;
-  height: 32px;
   margin-left: -8px;
   margin-right: -8px;
   padding: 0;
@@ -7097,14 +7097,17 @@ body.dragging-session-global {
   font-size: 9px;
   cursor: pointer;
 }
-/* The 32px box is the target; what hover and focus draw is a 20px box around the triangle, so the light stays small. */
+/* The whole box is the target; what hover and focus draw is a 28px box around the triangle. */
 button.session-folder-toggle {
   position: relative;
 }
 button.session-folder-toggle::before {
   content: '';
   position: absolute;
-  inset: 6px;
+  top: calc(50% - 14px);
+  left: 2px;
+  width: 28px;
+  height: 28px;
   border-radius: 5px;
 }
 .session-folder-toggle .anticon {
