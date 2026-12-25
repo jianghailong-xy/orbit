@@ -169,6 +169,13 @@ func TestMacosSandboxSeedPlacement(t *testing.T) {
 		}
 		return 0, string(out)
 	}
+	// macos26-dev's work directory, which holds the image's Spotlight marker.
+	if err := os.Mkdir(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".metadata_never_index"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if code, out := place(); code != 0 {
 		t.Fatalf("placement exited %d: %s", code, out)
 	}
