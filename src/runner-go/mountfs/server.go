@@ -199,9 +199,12 @@ type Server struct {
 	// viewWaiting counts requests waiting for viewMu's read side; the change loop's exclusive holds
 	// let them in between two paths (yieldView) rather than at the end of a chunk.
 	viewWaiting atomic.Int32
-	listMu      sync.Mutex // one listing is put together at a time
+	// A waiting dirty refresh interrupts optional walks at their next entry boundary.
+	refreshWaiting atomic.Int32
+	listMu         sync.Mutex // one listing is put together at a time
 
-	walkAt time.Time // the change loop's own: when its walk debt is paid
+	walkAt        time.Time // the change loop's own: when its walk debt is paid
+	testWalkEntry func()
 
 	mu      sync.Mutex
 	outCond *sync.Cond
@@ -1441,7 +1444,7 @@ func (s *Server) loop() {
 				keys, flags = s.takeDirty()
 				inlineBudget = s.tune.inline
 			}
-			if maintenance == nil && len(keys) > 0 {
+			if len(keys) > 0 {
 				keys = s.refreshPass(keys, flags, &inlineBudget)
 			}
 			if len(keys) == 0 {
@@ -1523,7 +1526,7 @@ func (s *Server) loop() {
 			if asked && len(keys) == 0 {
 				soon(lastDrain.Add(drainEvery))
 			}
-			if maintenance == nil && (more || len(keys) > 0) {
+			if more || len(keys) > 0 {
 				soon(now)
 			}
 			if maintenance == nil && !asked && walkWork {

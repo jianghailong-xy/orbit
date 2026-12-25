@@ -343,8 +343,9 @@ type listed struct {
 
 // loadDir reads a tracked directory in full and makes it the runner's record of that directory:
 // each entry by §6.7.2's steps, served or "listed, refused", and what is hidden left out. It
-// returns the entries and the record it replaced. The caller holds the view.
-func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint64, visited int, e Errno) {
+// returns the entries and the record it replaced. The caller holds the view. An interruptible
+// caller gets EINTR before a partial listing changes its record when a watcher refresh needs the view.
+func (s *Server) loadDir(key string, d *dir, interruptible bool) (now []listed, old map[string]uint64, visited int, e Errno) {
 	names, e := d.names(s.tune.listingCap)
 	if e != OK {
 		return nil, nil, s.tune.listingCap + 1, e
@@ -353,7 +354,13 @@ func (s *Server) loadDir(key string, d *dir) (now []listed, old map[string]uint6
 	fresh := make(map[string]uint64, len(names))
 	now = make([]listed, 0, len(names))
 	for _, name := range names {
+		if interruptible && s.testWalkEntry != nil {
+			s.testWalkEntry()
+		}
 		v := s.look(d, dcanon, name)
+		if interruptible && s.refreshWaiting.Load() > 0 {
+			return nil, nil, len(names) + 1, EINTR
+		}
 		switch v.kind {
 		case viewServed, viewRefused:
 			digest := s.digestOf(v)
@@ -449,7 +456,7 @@ func (s *Server) opTree(ctx context.Context, epoch uint64, m *Message) {
 			}
 			key := keyOf(comps)
 			if s.prepare(key, d) {
-				now, _, visited, e := s.loadDir(key, d)
+				now, _, visited, e := s.loadDir(key, d, false)
 				if e != OK {
 					s.mu.Lock()
 					s.untrustLocked(key, comps, 1) // over the listing cap (§4): LISTDIR answers EFBIG
@@ -636,7 +643,9 @@ func (s *Server) refreshPass(keys []string, flags map[string]int, budget *int) [
 		return keys
 	}
 	n := min(len(keys), refreshChunk)
+	s.refreshWaiting.Add(1)
 	s.lockChangeView()
+	s.refreshWaiting.Add(-1)
 	b := &batch{s: s}
 	var held *dir
 	heldKey := "\x00"
@@ -731,14 +740,14 @@ func (s *Server) refresh(d *dir, pkey string, comps Path, flags int, b *batch, b
 	s.mu.Unlock()
 	b.add(s.itemOf(comps, v, isFile && flags&evContents != 0))
 	if isDir && cur == nil && !waiting {
-		s.expandFrom(comps, b, budget)
+		s.expandFrom(comps, b, budget, false)
 	}
 }
 
 // expandFrom sends a new directory's subtree (§6.3.8), breadth-first. What does not fit in this
 // drain's budget is declared untrusted and sent when the walk budget allows: the daemon asks the
 // runner about it until then, so a large tree on the runner cannot hold a PONG back.
-func (s *Server) expandFrom(start Path, b *batch, budget *int) {
+func (s *Server) expandFrom(start Path, b *batch, budget *int, interruptible bool) Errno {
 	queue := []Path{start}
 	for len(queue) > 0 {
 		comps := queue[0]
@@ -755,29 +764,37 @@ func (s *Server) expandFrom(start Path, b *batch, budget *int) {
 			s.mu.Unlock()
 			continue
 		}
-		queue = append(queue, s.expandOne(comps, b, budget)...)
+		subdirs, e := s.expandOne(comps, b, budget, interruptible)
+		if e != OK {
+			return e
+		}
+		queue = append(queue, subdirs...)
 	}
+	return OK
 }
 
 // expandOne watches one new directory, lists it and sends its entries; it returns the directories
 // found inside.
-func (s *Server) expandOne(comps Path, b *batch, budget *int) []Path {
+func (s *Server) expandOne(comps Path, b *batch, budget *int, interruptible bool) ([]Path, Errno) {
 	d, e := s.root.walk(comps)
 	if e != OK {
-		return nil // gone again: its directory's event says so
+		return nil, OK // gone again: its directory's event says so
 	}
 	defer d.close()
 	key := keyOf(comps)
 	b.flush()
 	if !s.prepare(key, d) {
-		return nil
+		return nil, OK
 	}
-	now, _, visited, e := s.loadDir(key, d)
+	now, _, visited, e := s.loadDir(key, d, interruptible)
+	if e == EINTR {
+		return nil, e
+	}
 	if e != OK {
 		s.mu.Lock()
 		s.untrustLocked(key, comps, 1)
 		s.mu.Unlock()
-		return nil
+		return nil, OK
 	}
 	*budget -= len(now) + 1
 	s.walkDebt(visited, false)
@@ -790,7 +807,7 @@ func (s *Server) expandOne(comps Path, b *batch, budget *int) []Path {
 			subdirs = append(subdirs, p)
 		}
 	}
-	return subdirs
+	return subdirs, OK
 }
 
 // expandWaiting sends one directory that waited for the walk budget, then trusts it again.
@@ -812,9 +829,18 @@ func (s *Server) expandWaiting() {
 	defer s.viewMu.Unlock()
 	b := &batch{s: s}
 	budget := s.tune.inline
-	subdirs := s.expandOne(comps, b, &budget)
+	subdirs, e := s.expandOne(comps, b, &budget, true)
 	for _, sub := range subdirs {
-		s.expandFrom(sub, b, &budget)
+		if e = s.expandFrom(sub, b, &budget, true); e != OK {
+			break
+		}
+	}
+	if e != OK {
+		b.flush()
+		s.mu.Lock()
+		s.expandQ = append([]string{key}, s.expandQ...)
+		s.mu.Unlock()
+		return
 	}
 	b.flush()
 	s.mu.Lock()
@@ -887,7 +913,18 @@ func (s *Server) scanStep() {
 		return
 	}
 	b := &batch{s: s}
-	now, old, visited, e := s.loadDir(key, d)
+	requeue := func() {
+		s.mu.Lock()
+		if s.scan == job {
+			job.queue = append([]string{key}, job.queue...)
+		}
+		s.mu.Unlock()
+	}
+	now, old, visited, e := s.loadDir(key, d, true)
+	if e == EINTR {
+		requeue()
+		return
+	}
 	if e != OK {
 		s.mu.Lock()
 		s.untrustLocked(key, comps, 1)
@@ -920,7 +957,11 @@ func (s *Server) scanStep() {
 		}
 		s.mu.Unlock()
 		if sub == nil && !waiting {
-			s.expandFrom(p, b, &budget)
+			if e := s.expandFrom(p, b, &budget, true); e != OK {
+				b.flush()
+				requeue()
+				return
+			}
 		}
 	}
 	for name := range old {
@@ -1053,12 +1094,11 @@ func (s *Server) lockChangeView() {
 	s.stats.sample(&s.stats.viewWait, time.Since(start))
 }
 
-// yieldView lets requests waiting for the view in between two paths of one of the change loop's
-// exclusive holds (fuse-optimization plan A4e): a settle pass or a refresh chunk otherwise holds a
-// mutation for as many paths as it has. What was looked at so far is queued first, so each path's
-// CHANGE still precedes anything a request answers after it.
+// yieldView lets requests and dirty refreshes waiting for the view in between two paths of one of
+// the change loop's exclusive holds. What was looked at so far is queued first, so each path's
+// CHANGE still precedes anything answered after it.
 func (s *Server) yieldView(b *batch) {
-	if s.viewWaiting.Load() == 0 {
+	if s.viewWaiting.Load() == 0 && s.refreshWaiting.Load() == 0 {
 		return
 	}
 	b.flush()

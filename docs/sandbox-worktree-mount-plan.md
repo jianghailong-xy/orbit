@@ -1189,7 +1189,12 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   A sweep, subtree expansion under TRUST off, or settled-generation re-read may still be in progress
   when the runner queues PONG. None supplies a missing watcher change for that drain. An unsettled
   generation still prevents contents caching, and an untrusted subtree still requires round trips.
-  Dirty paths from the drain are refreshed before PONG, even when that requires waiting for a walk.
+  Dirty paths from the drain are refreshed before PONG without waiting for an optional walk to finish.
+  A waiting refresh interrupts a scan or deferred expansion at its next entry boundary: the partial
+  directory listing is discarded and requeued, and any changes already gathered are queued before the
+  view is released. Settlement yields between independent paths. This stays sound because every dirty
+  path of the PING's own drain is still read again and its CHANGE queued before PONG; an interrupted
+  optional pass supplies none of those changes and reads its partial directory again after the refresh.
   The daemon answers from its tree and contents only within **750 ms** of the newest P it holds a PONG for. Past that
   (a stream stalled, slow or lost), each such request waits until a PONG brings the view back within 750 ms, or the
   reattach (§6.5), or `EIO` at L (§6.4.5). On a working stream the newest answered P is at most the 250 ms between
