@@ -113,6 +113,165 @@ func TestInterruptedScanExpansionPreservesChanges(t *testing.T) {
 	}
 }
 
+func TestRescanDiscardsSavedSweepRead(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	for i := range 30 {
+		name := fmt.Sprintf("f%02d", i)
+		put(t, root, name, "old")
+		mustOK(t, os.Link(filepath.Join(root, name), filepath.Join(outside, name)))
+	}
+	put(t, root, "seed", "old")
+	d := daemon(t, Config{Root: root})
+	d.ask(OpTree, RequestBody{}, OK)
+	d.pingUntil(func() bool {
+		d.s.mu.Lock()
+		defer d.s.mu.Unlock()
+		return len(d.s.settleDue) == 0
+	})
+	d.events = nil
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	var calls atomic.Int32
+	var entered atomic.Bool
+	d.s.testWalkEntry = func() {
+		if calls.Add(1) != 30 || !entered.CompareAndSwap(false, true) {
+			return
+		}
+		close(started)
+		for d.s.refreshWaiting.Load() == 0 {
+			select {
+			case <-release:
+				return
+			default:
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+	d.s.startScan(false)
+	d.s.kick()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("sweep did not reach its saved-read boundary")
+	}
+
+	for i := range 30 {
+		name := fmt.Sprintf("f%02d", i)
+		mustOK(t, os.WriteFile(filepath.Join(outside, name), []byte("new-contents"), 0644))
+	}
+	d.s.mu.Lock()
+	d.s.wantRescan = true
+	d.s.dirty["seed"] = evSeen
+	d.s.mu.Unlock()
+	d.s.kick()
+	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 43}})
+	if d.until(MsgTypePong).Body.(*PingBody).Clock != 43 {
+		t.Fatal("unexpected PONG")
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		trusted := false
+		for _, m := range d.events {
+			if b, ok := m.Body.(*TrustBody); ok && len(b.Path) == 0 && b.On {
+				trusted = true
+			}
+		}
+		if trusted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("rescan did not restore root trust")
+		}
+		d.ping()
+	}
+	got := changes(d.events)
+	missing := 0
+	for i := range 30 {
+		name := fmt.Sprintf("f%02d", i)
+		if item, ok := got[name]; !ok || item.Kind != EntryServed || item.Gen.Size != uint64(len("new-contents")) {
+			missing++
+		}
+	}
+	if missing != 0 {
+		t.Fatalf("rescan trusted the root again with %d of 30 changed files never sent", missing)
+	}
+}
+
+func TestDroppedDirectoryDoesNotResumeSavedRead(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "dir/a", "a")
+	put(t, root, "dir/b", "b")
+	d := daemon(t, Config{Root: root})
+	d.ask(OpTree, RequestBody{}, OK)
+	d.ping()
+
+	d.s.viewMu.Lock()
+	defer d.s.viewMu.Unlock()
+	d.s.mu.Lock()
+	oldState := d.s.dirs["dir"]
+	oldState.read = &walkRead{
+		id: oldState.id, gen: d.s.rescanGen.Load(), names: []string{"a"}, next: 1,
+		entries: map[string]listed{"sentinel": {name: "sentinel"}},
+	}
+	d.s.dropLocked("dir")
+	d.s.mu.Unlock()
+
+	handle, e := d.s.root.walk(Path{"dir"})
+	if e != OK {
+		t.Fatal(e)
+	}
+	defer handle.close()
+	if !d.s.prepare("dir", handle) {
+		t.Fatal("directory was not prepared again")
+	}
+	d.s.mu.Lock()
+	newState := d.s.dirs["dir"]
+	d.s.mu.Unlock()
+	if newState == oldState || newState.id != oldState.id || newState.read != nil {
+		t.Fatal("re-prepared directory retained its old saved read")
+	}
+	now, _, _, e := d.s.loadWalkDir("dir", handle)
+	if e != OK || len(now) != 2 || now[0].name != "a" || now[1].name != "b" {
+		t.Fatalf("dropped directory resumed stale entries: %+v, %v", now, e)
+	}
+}
+
+func TestSettlementReconcilesSavedRead(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "file", "contents")
+	d := daemon(t, Config{Root: root})
+	d.ask(OpTree, RequestBody{}, OK)
+	d.pingUntil(func() bool {
+		d.s.mu.Lock()
+		defer d.s.mu.Unlock()
+		return len(d.s.settleDue) == 0
+	})
+
+	d.s.mu.Lock()
+	state := d.s.dirs[""]
+	state.read = &walkRead{
+		id: state.id, gen: d.s.rescanGen.Load(),
+		entries: map[string]listed{"file": {name: "file", digest: 1}},
+	}
+	due := d.s.clk.now().UnixNano()
+	d.s.settleDue["file"] = due
+	d.s.settleQ = append(d.s.settleQ, settleItem{key: "file", due: due})
+	d.s.mu.Unlock()
+	d.s.settleDueNow()
+
+	d.s.mu.Lock()
+	saved := state.read.entries["file"]
+	published := state.children["file"]
+	d.s.mu.Unlock()
+	if saved.digest == 1 || saved.digest != published {
+		t.Fatalf("settlement left an older saved view: saved=%d published=%d", saved.digest, published)
+	}
+}
+
 func startContinuousTouches(t *testing.T, path string) {
 	t.Helper()
 	stop := make(chan struct{})

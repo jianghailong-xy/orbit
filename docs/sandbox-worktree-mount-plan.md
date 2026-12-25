@@ -1192,9 +1192,12 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   Dirty paths from the drain are refreshed before PONG without waiting for an optional walk to finish.
   A waiting refresh interrupts a scan or deferred expansion at its next entry boundary. The directory
   read saves its next unread position and charges the entries read to the walk budget, so the retry
-  resumes with new progress instead of restarting under continuous changes. A refresh that ran while
-  the read was paused replaces the saved view of every name it refreshed; the resumed read therefore
-  cannot publish an older view of that name. Settlement yields between independent paths.
+  resumes with new progress instead of restarting under continuous changes. Starting or restarting a
+  rescan advances a generation: older saved reads are discarded and read afresh, and an active pass
+  from the old generation aborts without publishing its partial listing. A saved read belongs to its
+  tracked directory state, so dropping the directory discards the read and the same inode returning
+  later cannot revive it. A refresh or settlement that ran while the read was paused replaces the
+  saved view of every name it refreshed; the resumed read therefore cannot publish an older view. Settlement yields between independent paths.
   If interruption leaves a newly served directory's subtree unexpanded, that directory and the
   remaining queued subtrees are marked TRUST off and queued for later expansion. The completed scan
   still sends every later difference and deletion before TRUST on. This stays sound because every
