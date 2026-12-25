@@ -1084,6 +1084,29 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' and no line of its history (managed-runners/sandbox-control.ts:342 (history)); sandbox-usage.pg.spec.ts reads another account's sandbox both ways round, and sandbox-settings-wire.pg.spec.ts sends another account's sandbox at a web login over HTTP",
   'DELETE /sandboxes/:id':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  // ── hosted services (docs/cloud-services-design.md §5.2): the census apiserver runs with the services switch off ──
+  'GET /services/:id':
+    "read by (id, the caller's account, deploymentId) and nothing else, so another account's id answers 404 before anything is read (managed-runners/service-control.ts:292); service-control.pg.spec.ts sends another account's service to every route",
+  'GET /services/:id/logs':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before any Pod exec runs (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/deploy':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/restart':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/stop':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/start':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'DELETE /services/:id':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/visibility':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:442); service-control.pg.spec.ts sends another account's service",
+  'GET /services/:id/secrets':
+    "read by (id, the caller's account, deploymentId) and returns write-only metadata only, so another account's id answers 404 (managed-runners/service-control.ts:409); service-control.pg.spec.ts sends another account's service",
+  'PUT /services/:id/secrets/:name':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:420); service-control.pg.spec.ts sends another account's service",
+  'DELETE /services/:id/secrets/:name':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:431); service-control.pg.spec.ts sends another account's service",
   // ── Drive's /documents alias, where its case spends a spare (DRIVE_SPARE_SPENDING_ALIASES) ─────────────────────
   ...Object.fromEntries(Object.entries(DRIVE_SPARE_SPENDING_ALIASES).map(([route, scoped]) => [route,
     `the same handler as ${route.replace(' /documents/', ' /drive/')}, whose case above holds it across accounts: `

@@ -811,6 +811,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		BrowserEnabled:     r.BrowserEnabled,
 		SandboxEnabled:     r.SandboxEnabled,
 		PreviewEnabled:     r.PreviewEnabled,
+		ServicesEnabled:    r.ServicesEnabled,
 		WorkflowsDisabled:  r.WorkflowsDisabled,
 		ScheduleRun:        r.ScheduleRun,
 		OpenedBy:           r.OpenedBy,

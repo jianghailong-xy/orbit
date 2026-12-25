@@ -11363,7 +11363,8 @@ export function WorkspaceView({
     [neverStarted, events],
   );
   const windowHoldsRetryWords =
-    !!echoedRetry.text && !echoedRetry.sessionMessage && !failureAfterAnswer && !neverStartedAfterEndedTurn;
+    !!echoedRetry.text && !echoedRetry.sessionMessage && !echoedRetry.repliedTo && !echoedRetry.externalSender &&
+    !failureAfterAnswer && !neverStartedAfterEndedTurn;
   const openTranscriptRepair = useMemo(
     () => hasOpenTranscriptRepairCard(transcriptEvents, selectedRuntime),
     [transcriptEvents, selectedRuntime],
@@ -11437,7 +11438,14 @@ export function WorkspaceView({
   const nothingToResend = !retryIsTheReaders && !!serverRetry?.nothingToResend;
   // Read off the same bubble as the words, or off the server's answer when the window held none or
   // held somebody else's — the route and the words must never come from two different messages.
-  const retryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
+  // A Feishu reply takes the server's route too: `send` cannot carry the message it answers. So does a message
+  // somebody outside Orbit wrote, which `send` would make the owner's — and, until the server has answered, the
+  // opening prompt, which may be one.
+  const retryFromSession = retryIsTheReaders
+    ? undefined
+    : serverRetry
+      ? (serverRetry.sessionMessage ?? serverRetry.repliedTo ?? serverRetry.externalSender)
+      : openingPromptFallback || undefined;
   const retryAttachmentRefs: readonly TurnAttachmentRef[] = useMemo(() => {
     if (retryIsTheReaders) return echoedAttachmentRefs;
     if (nothingToResend) return [];
@@ -12711,7 +12719,7 @@ export function WorkspaceView({
   // promise: the window's words only while they are the reader's own to send. Another session's go
   // to the server's chooser, and are quoted — and routed — only as the server answered them.
   const authRetryText = autoRetryText;
-  const authRetryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
+  const authRetryFromSession = retryFromSession;
   // The account the session is on, while its runner reports it signed out: the card names it and signs
   // that one in. Signing in the runner's own login instead left the session where it was. Once the
   // session is on a signed-in account (Orbit moves one on Automatic), the card is as it was before.

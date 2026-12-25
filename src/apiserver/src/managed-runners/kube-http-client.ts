@@ -570,6 +570,18 @@ export function sandboxKubeClientFromProfile(profile: ManagedRunnerProfile, deps
   });
 }
 
+/** The dedicated service manager uses the same transport with its own namespace and credential. */
+export function serviceKubeClientFromProfile(profile: ManagedRunnerProfile, deps: KubeClientDependencies = {}): SandboxKubeClient {
+  const context = profile.services?.context;
+  if (!context) throw new Error('the managed runner profile has no services section');
+  return sandboxKubeClient({
+    ...kubeconfigAccess(context, deps.readFile),
+    namespace: context.namespace,
+    requestTimeoutMs: profile.lifecycle.requestTimeoutSeconds * 1000,
+    transport: deps.transport,
+  });
+}
+
 /** The sandbox namespace's client: PVCs and Pods over the transport, `pods/exec` over a WebSocket. */
 export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNamespace'>): SandboxKubeClient {
   const base = new KubeHttpClient(options);
