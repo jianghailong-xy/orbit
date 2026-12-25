@@ -3,6 +3,7 @@ import { Prisma, TaskStatus } from '@prisma/client';
 import { CRITERIA_WEAKENING_EFFECT_CLASS } from '../projects/criteria-weakening-intent';
 import { stillUnanswered } from '../projects/criteria-pending-decisions';
 import { DONE_REQUEST_KIND } from '../projects/project-done-request';
+import { readDerivedProjectDoneReading } from '../projects/project-done-derived';
 import { LOOKS_FINISHED_DELIVERY, projectsToRecordAsDone } from '../projects/project-looks-finished';
 import { standardSetsAwaitingConfirmation } from '../projects/standard-set-awaiting-confirmation';
 import { readWaitingOwnerConfirmations } from '../tasks/owner-confirmation-read';
@@ -210,6 +211,13 @@ export async function readOwnerCards(
       for (const projectId of due.keys()) {
         const delivery = deliveries.find((row) => row.projectId === projectId);
         if (!delivery) continue;
+        const reading = await readDerivedProjectDoneReading(tx, ownerId, projectId);
+        const hasUnlanded = reading.derived.criteria.some(
+          (criterion) =>
+            criterion.landing !== 'LANDED'
+            && criterion.landingReason !== 'CODELESS'
+            && criterion.landingReason !== 'NOTHING_TO_LAND',
+        );
         cards.push({
           key: `record-as-done:${projectId}:${delivery.id}`,
           kind: 'RECORD_AS_DONE',
@@ -218,7 +226,9 @@ export async function readOwnerCards(
           taskId: null,
           subjectId: projectId,
           title: projectTitle.get(projectId) ?? 'Orbit',
-          body: 'This project looks finished · Record it as done?',
+          body: hasUnlanded
+            ? 'This project looks finished, but work is not on main · Recording it done does not merge it.'
+            : 'This project looks finished · Record it as done?',
         });
       }
     }

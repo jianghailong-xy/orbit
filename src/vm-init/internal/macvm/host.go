@@ -102,10 +102,14 @@ func (h *Host) checkDisk() error {
 
 func gib(b uint64) float64 { return float64(b) / (1 << 30) }
 
-// ask runs one of the host's own ctl verbs and decodes its JSON answer into v.
+// ask runs one of the host's own ctl verbs and decodes its JSON answer into v. A nil stdin is no input.
 func (h *Host) ask(ctx context.Context, name string, stdin []byte, v any, args ...string) error {
 	out, errw := limited{max: maxAnswer}, tail{max: logTail}
-	code, err := h.Driver.Exec(ctx, name, args, Stdio{In: bytes.NewReader(stdin), Out: &out, Err: &errw})
+	stdio := Stdio{Out: &out, Err: &errw}
+	if stdin != nil {
+		stdio.In = bytes.NewReader(stdin)
+	}
+	code, err := h.Driver.Exec(ctx, name, args, stdio)
 	if err != nil {
 		return err
 	}

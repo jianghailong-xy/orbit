@@ -285,7 +285,7 @@ base backups and archived WAL to `./data/pg-archive`.
   protects them. See [Attachment files](postgres-backup-restore.md#attachment-files).
 - The sidecar reads the target before mirroring, and refuses one holding another cluster's archive, with the reason in
   its log, rather than replace it: [The off-host mirror](postgres-backup-restore.md#the-off-host-mirror).
-- Files agents keep with `file_upload` expire, which is what stops `./data/files` growing without end:
+- Files do not expire, so `./data/files` grows with use until sessions or files are deleted:
   [File retention and quota](#file-retention-and-quota).
 - Uploads pass through `./data/files/tmp`, with either store. A process killed during one leaves its file there. Each
   apiserver start removes regular files there that have not been written for a day, so that file stays on disk until the
@@ -301,27 +301,21 @@ base backups and archived WAL to `./data/pg-archive`.
 
 ### File retention and quota
 
-Orbit deletes the bytes of files agents upload with `file_upload`, on these dates. Reply images, your own uploads and task
-attachments are not touched: they stay as long as their session or task.
+Files do not expire. What agents upload with `file_upload` stays, like reply images, your own uploads and task attachments,
+until its session is deleted for good or someone deletes the file under Settings → Storage. So `./data/files`, or the bucket,
+grows with use: watch its disk.
 
-| A file agents uploaded | Expires |
-| --- | --- |
-| No evidence cites it | 14 days after the upload |
-| Cited by evidence still waiting for a decision | Does not expire |
-| Cited by a version that was sent back or replaced | 30 days after that |
-| Cited by a confirmed version | When the task is deleted, or 14 days after the upload if that is later |
-| Pinned (`file_pin`, `PUT /api/attachments/:id/pin`) | Does not expire |
+Deleting a file in Settings writes a tombstone and keeps its name, size, sha256 and test summary, so evidence stays complete
+and its cards show a placeholder. A file evidence holds cannot be deleted there until that evidence is sent back or replaced.
+The bytes go a grace period later, once no row holds them: max(7 days, `ORBIT_BASE_BACKUP_INTERVAL` ×
+(`ORBIT_BASE_BACKUP_KEEP` + 1)). The apiserver reads those two values for this, so set them where the sidecar reads them, in
+`.env`, and recreate both services when they change. The sweep that deletes them runs on one apiserver about once an hour, and
+says what it did in the apiserver's log.
 
-Where several apply, the latest wins. Expiring writes a tombstone and keeps the file's name, size, sha256 and test summary, so
-evidence stays complete and its cards show an expired placeholder. The bytes go a grace period later, once no row holds them:
-max(7 days, `ORBIT_BASE_BACKUP_INTERVAL` × (`ORBIT_BASE_BACKUP_KEEP` + 1)). The apiserver reads those two values for this, so
-set them where the sidecar reads them, in `.env`, and recreate both services when they change. Pinning a file in its grace
-period brings it back. The sweep runs on one apiserver about once an hour, and says what it did in the apiserver's log.
-
-A session in Trash stays there past its 30 days while one of its files is pinned, or is cited by evidence and has not expired,
-even with a date ahead of it. Everything else in the session stays with it, including its transcript. Its other files still
-expire on their own dates, and a pin still holds the file after its task is deleted. Once nothing holds it, the hourly purge
-takes the session and its rows, an expired file's included, though that file's bytes still have their grace period.
+A session in Trash stays there past its 30 days while one of its files is pinned (`file_pin`,
+`PUT /api/attachments/:id/pin`) or held by evidence: a version still waiting for a decision, a confirmed one, or one sent back
+or replaced less than 30 days ago. Everything else in the session stays with it, including its transcript. Once nothing holds
+it, the hourly purge takes the session and its rows, and the bytes follow after their grace period.
 
 Deleting a session from Trash by hand takes its files with it, pinned or cited. Whichever way a row goes, evidence that cited it
 keeps only the sha256 it recorded, and its card shows an expired placeholder: the name and test summary went with the row.
@@ -2069,6 +2063,8 @@ window, one turn's tool approvals ring the owner's phone once, and an agent's `n
 - **The wiki's sweeps**: one, every minute, expires the pending wiki operations whose time is up, and one deletes the
   wikis in Trash that are due.
 - **The Feishu purges**: of the inbox's and the outbox's rows settled 7 days ago, and of the expired setup sessions.
+- **DingTalk's connections**: every connected DingTalk app's one Stream connection, and the purge of the inbox's and the outbox's rows
+  settled 7 days ago. The next leader opens the connections again when this one stops.
 
 - **Which one.** The one that holds a PostgreSQL advisory lock, on a connection of its own. Its log says
   `now runs the reaper, the task sweep and the auto-retry sweep`, and it runs every job above. The others ask for the

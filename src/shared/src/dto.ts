@@ -37,6 +37,7 @@ import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { SessionFailureFields } from './sessionFailureReason';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { TimelineMarkerKind } from './timelineMarkers';
 import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
@@ -1264,6 +1265,29 @@ export interface RunnerDrainWaiting {
    *  reboot), not for a release: its update phase is neither `draining` nor `restarting`. The clients
    *  then say "is stopping" and offer neither Later nor Update Now. Absent from an older server. */
   stopping?: boolean;
+}
+
+/**
+ * Why queued session/SubAgent work on a runner is currently held, in priority order.
+ * Returned as `queuedHoldReason` on GET /api/runners and GET /api/runners/:id (null when nothing is queued).
+ */
+export type RunnerQueuedHoldReason =
+  | 'runner_memory_low'
+  | 'disk_below_floor'
+  | 'runner_updating'
+  | 'runner_stopping'
+  | 'checkout_busy'
+  | 'limit_held'
+  | 'runner_at_capacity';
+
+/**
+ * Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+ * Returned as `integrationJobs` on GET /api/runners and GET /api/runners/:id.
+ */
+export interface RunnerIntegrationJobs {
+  running: number;
+  queued: number;
+  maxConcurrent: number;
 }
 
 /** Why a queued session waits on its runner's self-update (queuedReason 'runner_updating'): the
@@ -4204,6 +4228,11 @@ export interface ClaimedSession {
    *  managed-runner-sandbox-gate.ts). Injected as ORBIT_SANDBOX=on so `orbit mcp` and the CLI offer the sandbox tools;
    *  absent, they are not there at all. */
   sandboxEnabled?: boolean;
+  /** Present, and true, only while sandbox previews are switched on on this server
+   *  (ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on,
+   *  managed-runner-preview-gate.ts). Injected as ORBIT_PREVIEW=on so `orbit mcp` and the CLI offer the preview tools;
+   *  absent, they are not there at all. */
+  previewEnabled?: boolean;
   /** Present, and true, only when this session's Agent may not start a workflow: its Workflows switch is off, or its
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
@@ -4761,6 +4790,8 @@ export interface ReclaimSession {
   browserEnabled?: boolean;
   /** The Orbit Cloud sandboxes switched on, cf. ClaimedSession.sandboxEnabled. */
   sandboxEnabled?: boolean;
+  /** Sandbox previews switched on, cf. ClaimedSession.previewEnabled. */
+  previewEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
@@ -5215,6 +5246,11 @@ export interface WorktreesRemovableResponse {
    *  branch its next message resumes it from. Not a verdict on the checkout: a runner short of disk
    *  judges that itself. Absent from an older control plane, and a runner reads absence as none. */
   resumable?: { id: string; branch: string }[];
+  /** The queried ids that are kept but whose session is over on this runner: ended, or its run finished,
+   *  with no retry armed. Nobody is waiting on its checkout, so that goes before a waiting session's, but by the
+   *  same rule: a message can still resume it from `branch` (null when it has none), and what only the checkout
+   *  holds would be gone. Absent from an older control plane, and a runner reads absence as none. */
+  ended?: { id: string; branch: string | null }[];
 }
 
 /**
@@ -5401,12 +5437,14 @@ export interface SessionSearchResponse {
   hits: SessionSearchHit[];
 }
 
-/** One matching event from GET /sessions/:id/events/search — a place in the open transcript,
- *  which the client reaches by loading back to `seq`. */
+/** One matching event or sanitized timeline marker from GET /sessions/:id/events/search — a place
+ *  in the open transcript, reached by loading back to `seq` or jumping via `?around=<around>`. */
 export interface EventSearchHit {
+  /** Event sequence number for run_event hits, or the nearest preceding event seq (0 for head) for
+   *  timeline marker hits so clients that only read `seq` keep decoding cleanly. */
   seq: number;
-  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …),
-   *  so the row can show what kind of thing matched without re-deriving it from the snippet. */
+  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …) or
+   *  `'marker'` for a sanitized timeline marker hit. */
   type: string;
   /** The tool's name for a tool_use/tool_result hit, null otherwise. */
   toolName: string | null;
@@ -5416,6 +5454,13 @@ export interface EventSearchHit {
    *  every word. What to mark is found by the client inside the finished snippet, the same way the
    *  ⌘K palette does: collapsing shifts every position, so no offset can be carried. */
   snippet: string;
+  /** Jump target usable directly with `GET /sessions/:id/events/page?around=<around>` (set on
+   *  timeline marker hits as `<kind>:<refId>`). */
+  around?: string;
+  /** Canonical timeline marker id (`<kind>:<refId>`) when this hit matched a sanitized timeline marker. */
+  markerId?: string;
+  /** Timeline marker family when this hit matched a sanitized timeline marker. */
+  markerKind?: TimelineMarkerKind;
 }
 
 /** GET /sessions/:id/events/search — find within one session, over its whole history rather
@@ -5659,6 +5704,9 @@ export interface IntegrationJobCommand {
   baselineSha?: string;
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
+  /** LAND_CANDIDATE: may be carried onto a target that moved. Handed only to a runner that declared
+   *  LANDING_FAST_CARRY_CAPABILITY, and absent when the candidate has to be checked again on any move. */
+  fastCarry?: LandingFastCarryOffer;
 }
 
 /** One task an OBSERVE_LANDING looks for (§10.6 O-S2): its frozen delivered identity (O-L4). */
@@ -5835,6 +5883,8 @@ export interface IntegrationJobResultRequest {
   diffStat?: string | null;
   /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
   diffExcerpt?: string | null;
+  /** With PREPARE_CANDIDATE READY: canonical SHA-256 over sorted per-file normalized unified diff of base..candidate (2377). */
+  candidatePatchDigest?: string | null;
   /** With PREPARE_CANDIDATE, whatever its state: the command's `retiredCandidateRefs` gone from the remote after
    *  the job, deleted now or already absent. */
   retiredCandidateRefsDeleted?: string[];
@@ -5947,6 +5997,18 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
  * cancelled a sandbox before its first run.
  */
+/** A sandbox's HTTPS preview route (apiserver managed-runners/sandbox-preview.ts `SandboxPreviewView`). */
+export interface SandboxPreviewView {
+  id: string;
+  sandboxId: string;
+  url: string;
+  port: number;
+  visibility: 'owner' | 'public';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+}
+
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
   kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
@@ -5981,6 +6043,8 @@ export interface SandboxView {
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
   message?: string;
+  /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
+  previews?: SandboxPreviewView[];
 }
 
 /**
@@ -6085,11 +6149,25 @@ export interface SandboxAdminSettings {
   largestCpu: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
+  /** Whether owners may make a preview public. Off until an administrator turns it on. */
+  publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/sandboxes`'s body: a number of cores in steps of 0.5, or null for no limit. */
+/** `PUT /api/admin/sandboxes`'s body: the CPU limit, the public-preview switch, or both. */
 export interface SandboxAdminChange {
-  largestCpu: number | null;
+  largestCpu?: number | null;
+  publicPreviews?: boolean;
+}
+
+/** One active public preview route as Admin → Sandboxes lists it (`GET /admin/sandboxes/previews`). */
+export interface AdminPublicPreviewView {
+  id: string;
+  sandboxId: string;
+  host: string;
+  port: number;
+  publicUntil: string;
+  userId: string;
+  ownerEmail: string;
 }
 
 /**
@@ -6270,6 +6348,64 @@ export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
 /** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
 export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
 
+/**
+ * A runner that can land a checked candidate on a target that moved without touching what the candidate depends on
+ * declares this (docs/design/parallel-landing-queue.md §3.9).
+ */
+export const LANDING_FAST_CARRY_CAPABILITY = 'landing-fast-carry/v1';
+
+/** What a `LAND_CANDIDATE` needs to carry its candidate onto a target that moved. */
+export interface LandingFastCarryOffer {
+  /** The target commit the candidate was checked on. `.orbit/landing-scopes.json` is read from it and nowhere else. */
+  baseSha: string;
+  /** The holding ref for the candidate a carry makes. */
+  candidateRef: string;
+}
+
+/**
+ * Why a carried candidate needed no new checks, in terms anybody with the repository can work out again from the
+ * request's commits. A digest is the SHA-256 of `git diff-tree -r -z --no-renames` between the two commits.
+ */
+export interface LandingFastCarryRunnerProof {
+  /** `.orbit/landing-scopes.json` as it was at `fromBaseSha`. */
+  scopesBlobSha: string;
+  candidateScopes: string[];
+  candidateFilesChanged: number;
+  /** One digest for both: the change is the same on the old base and on the new one. */
+  candidateDeltaDigest: string;
+  upstreamScopes: string[];
+  upstreamFilesChanged: number;
+  upstreamDeltaDigest: string;
+  /** The first 200 paths the target changed; the count and the digest cover all of them. */
+  upstreamPaths: string[];
+}
+
+/**
+ * What `POST /runner/integration-jobs/:jobId/fast-carry-attest` is sent: a carried candidate, for the server to
+ * record as what this job lands before anything reaches the target.
+ */
+export interface LandingFastCarryAttestRequest {
+  leaseOwner: string;
+  claimGeneration: string;
+  /** The target commit the candidate was checked on, and the one it was carried onto. */
+  fromBaseSha: string;
+  toBaseSha: string;
+  /** The candidate that was checked, and what it became. */
+  fromCandidateCommitSha: string;
+  fromCandidateTreeSha: string;
+  candidateCommitSha: string;
+  candidateTreeSha: string;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of toBaseSha..candidateCommitSha (2377). */
+  candidatePatchDigest?: string;
+  proof: LandingFastCarryRunnerProof;
+}
+
+/** Its answer: the recorded candidate. Asked again with the same carry, it answers the same. */
+export interface LandingFastCarryAttestResponse {
+  candidateId: string;
+  candidateRef: string;
+}
+
 /** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
 export interface LandingStepSandboxRequest {
   leaseOwner: string;
@@ -6335,6 +6471,11 @@ export interface InspectionPlan {
   requiresOwnerReview?: {
     reason: string;
   };
+  /**
+   * Every move of the target can change what this plan proves, so this candidate is never fast-carried. It can only
+   * widen what `.orbit/landing-scopes.json` says (docs/design/parallel-landing-queue.md §3.9).
+   */
+  scopeWidenedToAll?: boolean;
 }
 
 /** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
@@ -6407,6 +6548,8 @@ export interface ProjectLandingPlanDto {
   /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;
   amendments?: ProjectLandingPlanAmendmentDto[];
+  /** POLICY_GATE for a reviewer-authored plan, FAST_CARRY_ATTESTED for the platform's copy on a fast-carried candidate (2376). */
+  origin?: 'POLICY_GATE' | 'FAST_CARRY_ATTESTED';
   createdAt: string;
   steps: ProjectLandingPlanStepDto[];
 }
@@ -6504,13 +6647,32 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while the owner's approval waits for the serial line to free (2307). */
+  /**
+   * True while the owner's approval waits for the serial line to free. Kept alongside
+   * `state: 'QUEUED_TO_LAND'` and `queuedBy: 'OWNER'` for rolling-deploy compatibility.
+   */
   approvalQueued?: boolean;
   /**
-   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
-   * line to free (2354). Absent otherwise.
+   * True when a PASS (or inherited durable approval) waits for the serial line to free.
+   * Kept alongside `state: 'QUEUED_TO_LAND'` for rolling-deploy compatibility.
    */
   landingQueued?: true;
+  /** Timestamp when this candidate first entered `QUEUED_TO_LAND` (preserved across Smart Catch-Up). */
+  queuedToLandAt?: string | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`, derived at read time. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates currently sharing `serialKey`, derived at read time. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base with 0 extra LLM turns (2376). */
+  fastCarried?: boolean;
+  /** The base SHA the parent candidate was verified on before fast-carry; `baseSha` is the carried target tip. */
+  fastCarryFromBaseSha?: string | null;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of `baseSha..candidateCommitSha` (2377). */
+  candidatePatchDigest?: string | null;
+  /** True when a durable owner approval carried automatically from an ancestor candidate (2377). */
+  approvalCarried?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

@@ -134,9 +134,8 @@ func (s *server) relay(c net.Conn, buf []byte, req wire.Request) {
 			}
 			switch p[0] {
 			case wire.KindStdin:
-				if st.Write(ctx, wire.KindStdin, p[1:]) != nil {
-					return
-				}
+				// It fails when the call has ended, whose exit record is still to go out: only the client's going cancels.
+				_ = st.Write(ctx, wire.KindStdin, p[1:])
 			case wire.KindControl:
 				var m wire.Control
 				if json.Unmarshal(p[1:], &m) == nil && m.Resize != nil {

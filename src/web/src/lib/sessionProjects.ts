@@ -231,6 +231,9 @@ export const SESSION_PROJECT_TIMED_OUT = 'timed out';
 /** The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the lease,
  *  so not a timeout. OrbitKit: `SessionProjectCopy.landingNoWordFromRunner`. */
 export const SESSION_PROJECT_NO_WORD = 'no word from runner';
+/** A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner will
+ *  take it, so it is not "queued". OrbitKit: `SessionProjectCopy.landingBlockedByConflict`. */
+export const SESSION_PROJECT_BLOCKED = 'blocked by merge conflict';
 
 /** The project page's landing line, shortened for a row that is not redrawn every second:
  *  "Merge to main · queued · 13m", "Landing · checking · 4m · <task>". Null when nothing is in
@@ -319,6 +322,15 @@ export function sessionProjectLandingLine(
           text: ['Merge check', 'reviewing results', elapsed].filter(Boolean).join(' · '),
           tone: 'running',
         };
+      case 'QUEUED_TO_LAND': {
+        const queuedLabel = candidate.queuePosition != null && candidate.queuePosition > 0
+          ? `queued (#${candidate.queuePosition})`
+          : 'queued';
+        return {
+          text: [`Merge to ${branch}`, queuedLabel, elapsed].filter(Boolean).join(' · '),
+          tone: 'queued',
+        };
+      }
       case 'LANDING':
         return {
           text: [`Merge to ${branch}`, 'landing', elapsed].filter(Boolean).join(' · '),
@@ -367,13 +379,14 @@ export function sessionProjectLandingLine(
   // verdict about the work.
   const silent = job.state === 'RUNNING' && (!reported || now - heartbeat > INTEGRATION_CLAIM_STALE_MS);
   const running = job.state === 'RUNNING' && !silent;
-  const state = job.state !== 'RUNNING' ? 'queued'
+  const blocked = job.state === 'QUEUED' && job.blockingReason?.code === 'WAITING_MAIN_SYNC';
+  const state = blocked ? SESSION_PROJECT_BLOCKED : job.state !== 'RUNNING' ? 'queued'
     : silent ? landingSilentWord(reported ? Math.max(0, Math.floor((now - heartbeat) / 60_000)) : null)
       : (job.phase && jobPhases(main)[job.phase as keyof typeof JOB_PHASES]) || 'running';
   return {
     text: [head, state, elapsedLabel(job.startedAt, now),
       count > 1 ? null : job.taskTitle].filter(Boolean).join(' · '),
-    tone: running ? 'running' : 'queued',
+    tone: blocked ? 'warning' : running ? 'running' : 'queued',
   };
 }
 

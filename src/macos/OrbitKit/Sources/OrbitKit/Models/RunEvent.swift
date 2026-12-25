@@ -63,30 +63,52 @@ public struct RunEvent: Codable, Equatable, Sendable {
 /// `anchor`.
 public struct EventPage: Decodable, Sendable {
     public let events: [RunEvent]
+    public let markers: [TimelineMarker]
     public let hasMore: Bool
     public let before: Int?
     public let after: Int?
     public let anchor: TranscriptAnchor?
-    public init(events: [RunEvent], hasMore: Bool, before: Int? = nil, after: Int? = nil,
-                anchor: TranscriptAnchor? = nil) {
+
+    enum CodingKeys: String, CodingKey { case events, markers, hasMore, before, after, anchor }
+
+    public init(events: [RunEvent], markers: [TimelineMarker] = [], hasMore: Bool,
+                before: Int? = nil, after: Int? = nil, anchor: TranscriptAnchor? = nil) {
         self.events = events
+        self.markers = markers
         self.hasMore = hasMore
         self.before = before
         self.after = after
         self.anchor = anchor
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.events = (try? c.decode([RunEvent].self, forKey: .events)) ?? []
+        self.markers = (try? c.decodeIfPresent([TimelineMarker].self, forKey: .markers)) ?? []
+        self.hasMore = (try? c.decode(Bool.self, forKey: .hasMore)) ?? false
+        self.before = try? c.decodeIfPresent(Int.self, forKey: .before)
+        self.after = try? c.decodeIfPresent(Int.self, forKey: .after)
+        self.anchor = try? c.decodeIfPresent(TranscriptAnchor.self, forKey: .anchor)
+    }
 }
 
-/// The record a page was read around, and the seq it sits at: an event is itself, a turn the `user`
-/// event its message entered the transcript as, a tool call its `tool_use`. `kind` is `turn`, `event`
-/// or `tool_call`; `id` is the record's public id.
+/// The record, marker, or timestamp a page was read around, and where it sits in the transcript:
+/// an event is itself, a turn the `user` event its message entered the transcript as, a tool call
+/// its `tool_use`, a `marker` its `<kind>:<refId>`, and a `timestamp` its ISO instant.
+/// `seq` may be `nil` when `afterSeq` is `.head`.
 public struct TranscriptAnchor: Decodable, Equatable, Sendable {
     public let kind: String
     public let id: String
-    public let seq: Int
-    public init(kind: String, id: String, seq: Int) {
+    public let seq: Int?
+    public let afterSeq: TimelineMarkerPlacement?
+    public let at: String?
+
+    public init(kind: String, id: String, seq: Int?,
+                afterSeq: TimelineMarkerPlacement? = nil, at: String? = nil) {
         self.kind = kind
         self.id = id
         self.seq = seq
+        self.afterSeq = afterSeq
+        self.at = at
     }
 }

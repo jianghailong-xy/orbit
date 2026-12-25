@@ -871,17 +871,24 @@ final class ConsoleModel {
     /// inspect user bubbles, tool calls, or queues survive streaming deltas untouched.
     @ObservationIgnored private var structuralStateRevision = 0
     @ObservationIgnored private var pendingDeltaOnlyPublish = false
-    /// The rows' clocks for the `state` published at `stateRevision` (`ReceiptAnchor.Clocks`). The
-    /// console's body places records on every update — `TranscriptRows.build` and the needs-you bar
-    /// both — and reading every row's clock again for each was the idle console's main cost; a
-    /// published state's clocks never change, so they are read once per publish.
-    @ObservationIgnored private var clocksCache: (revision: Int, clocks: ReceiptAnchor.Clocks)?
-    var receiptClocks: ReceiptAnchor.Clocks {
-        if let cached = clocksCache, cached.revision == stateRevision { return cached.clocks }
-        let clocks = ReceiptAnchor.Clocks(state.items)
-        clocksCache = (stateRevision, clocks)
-        return clocks
+    /// Indexed server-projected `TimelineMarker`s for the `state` published at `stateRevision`.
+    /// Rebuilt at most once per published snapshot.
+    @ObservationIgnored private var markerIndexCache: (revision: Int, index: TimelineMarkerIndex)?
+    var markerIndex: TimelineMarkerIndex {
+        if let cached = markerIndexCache, cached.revision == stateRevision { return cached.index }
+        let index = TimelineMarkerIndex(state.markers)
+        markerIndexCache = (stateRevision, index)
+        return index
     }
+    /// Local live-tail placements (strictly by `maxSeq`, never timestamp-joined) for timeline
+    /// cards minted locally or arriving live at the tail (`!detached`) after the initial page load
+    /// and before the next `/events/page` reload. Cleared on page replacement (`applyRecordPage` /
+    /// `jumpToLatest`), and always superseded when `state.markers` carries the server marker.
+    private var liveTailPlacements: [String: (placement: TimelineMarkerPlacement, at: String?)] = [:]
+    /// True once at least one `/events/page` (`tail` or `around=`) has populated the window.
+    private var initialPageLoaded = false
+    /// Marker id awaiting control-plane hydration after a `?around=<markerId>` jump landed.
+    private var pendingMarkerFocusID: String?
     /// Which sign-in cards and account switches the conversation has moved past, read once per
     /// published `state` like the clocks above: every row of the transcript asks.
     @ObservationIgnored private var settlementCache: (revision: Int, settlement: TranscriptSettlement)?
@@ -967,17 +974,25 @@ final class ConsoleModel {
     private(set) var permissionModeUpdating = false
     private var actualPermissionMode: String?
     private var actualPermissionModeAt: String?
+    /// The newest mode changes reported by `GET /sessions/:id` (used for the composer's Mode
+    /// capsule and merged with server-projected `permission_mode_change` page markers).
     private var permissionModeChanges: [SessionPermissionModeChange] = []
-    /// The corrections Claude refused, oldest first: system events of the conversation, not mode changes, so
-    /// they are read off the events this console loads (`noteModeRefusals`).
+    /// The corrections Claude refused, oldest first: live system events merged with server-projected
+    /// `permission_mode_refusal` page markers (`noteModeRefusals`).
     private var permissionModeRefusals: [PermissionModeRefusal] = []
     /// The detail's word on the refusal that still stands, whether or not its event is loaded (a long session pages it out).
     private var detailModeRefusal: SessionPermissionModeCorrectionRefusal?
-    /// The changes held as far back as the transcript is loaded: the detail's newest and the older pages read as it pages
-    /// back (`ModeChangeHistory`). `permissionModeChanges` is its list.
-    @ObservationIgnored private var modeHistory = ModeChangeHistory()
-    @ObservationIgnored private var loadingOlderModes = false
     private var permissionIntentUpdatedAt: String?
+
+    /// Mode changes across all loaded pages (`state.markers`) merged with the detail's newest.
+    private var effectivePermissionModeChanges: [SessionPermissionModeChange] {
+        markerIndex.permissionModeChanges(merging: permissionModeChanges)
+    }
+
+    /// Mode refusals across all loaded pages (`state.markers`) merged with live stream events.
+    private var effectivePermissionModeRefusals: [PermissionModeRefusal] {
+        markerIndex.permissionModeRefusals(merging: permissionModeRefusals)
+    }
 
     /// A scheduled task's run (`runSource` SCHEDULE), which Claude Code always runs in Auto.
     private var isScheduleRun = false
@@ -1001,7 +1016,8 @@ final class ConsoleModel {
 
     /// The composer's Mode capsule at `now` (web `modeCapsule`): the mode running, with any gap from the intent.
     func modeCapsule(now: Date = Date()) -> ModeCapsule {
-        ModeCapsule(facts: modeFacts, actual: isDraft ? nil : actualPermissionMode, latest: permissionModeChanges.last,
+        ModeCapsule(facts: modeFacts, actual: isDraft ? nil : actualPermissionMode,
+                    latest: effectivePermissionModeChanges.last,
                     pickedAt: modePickedAt, refusal: standingRefusal, now: now)
     }
 
@@ -1015,17 +1031,37 @@ final class ConsoleModel {
         permissionModeRefusals = (permissionModeRefusals + fresh).sorted { $0.seq < $1.seq }
     }
 
-    /// The transcript's mode-change lines (web `modeChangeInserts`), each placed at its moment.
+    /// The transcript's mode-change lines (web `modeChangeInserts`), placed strictly by server
+    /// `TimelineMarker.afterSeq` (with exact event `seq` for live stream refusals and live-tail
+    /// placement for mode changes arriving live before the next page fetch).
     var permissionModeCards: [DeliveredDecisionCard] {
-        PermissionModeLine.lines(permissionModeChanges, facts: modeFacts, actual: actualPermissionMode,
-                                 refusals: permissionModeRefusals)
-            .map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+        let index = markerIndex
+        let changes = effectivePermissionModeChanges
+        let refusals = effectivePermissionModeRefusals
+        return PermissionModeLine.lines(changes, facts: modeFacts, actual: actualPermissionMode,
+                                        refusals: refusals)
+            .compactMap { line in
+                let kind = DeliveredDecisionCard.Kind.permissionModeLine(line)
+                if let seq = line.seq, seq > 0 {
+                    return DeliveredDecisionCard(kind: kind,
+                                                 placement: .afterSeq(.seq(seq), at: line.at))
+                }
+                if let marker = index.marker(for: kind) {
+                    return DeliveredDecisionCard(kind: kind,
+                                                 placement: .afterSeq(marker.afterSeq, at: marker.at))
+                }
+                if !detached, let live = liveTailPlacements[line.id] {
+                    return DeliveredDecisionCard(kind: kind,
+                                                 placement: .afterSeq(live.placement, at: live.at ?? line.at))
+                }
+                return nil
+            }
     }
 
     /// The refusal that is the gap the mode control shows now, if one is.
     private var standingRefusal: PermissionModeRefusal? {
-        PermissionModeRefusal.standing(loaded: permissionModeRefusals, detail: detailModeRefusal,
-                                       latest: permissionModeChanges.last, actual: actualPermissionMode)
+        PermissionModeRefusal.standing(loaded: effectivePermissionModeRefusals, detail: detailModeRefusal,
+                                       latest: effectivePermissionModeChanges.last, actual: actualPermissionMode)
     }
     /// True once the user picks a Mode themselves. Only an edited pick is remembered as the account
     /// default (web parity — `modeWasEdited`): the untouched seed is the app floor, and writing that
@@ -2341,9 +2377,10 @@ final class ConsoleModel {
             if let page = try? await api.eventPage(sessionID: sessionID, tail: Self.tailPage,
                                                    timeout: Self.pageTimeout) {
                 noteModeRefusals(page.events)
-                reducer.applyTailPage(page)   // also records the scroll-up window cursor (hasMoreOlder)
+                liveTailPlacements.removeAll()
+                reducer.applyTailPage(page)   // also records the scroll-up window cursor (hasMoreOlder) and markers
+                initialPageLoaded = true
                 publishStateNow()
-                loadOlderPermissionModesIfNeeded()
                 if sessionStatus == .failed || sessionSourceState == SessionRunStart.refusedState {
                     Task { [weak self] in await self?.refreshRetryText() }
                 }
@@ -2747,8 +2784,6 @@ final class ConsoleModel {
         // prepended — e.g. the cursor hit the start — and yanking the scroll would be wrong).
         if let anchor, reducer.state.items.first?.id != anchor { prependAnchorID = anchor }
         publishStateNow()
-        // The mode changes as old as the rows just paged in.
-        loadOlderPermissionModesIfNeeded()
     }
 
     // MARK: - a link to one record (`SessionRecordLink`; web parity: WorkspaceView's `?at=`)
@@ -2756,6 +2791,13 @@ final class ConsoleModel {
     /// The record a link asked this console to open at, not yet followed. `run()` opens on it in place
     /// of the tail; a console already streaming follows it at once (`openRecord`).
     private var pendingRecord: String?
+    /// Whether the load-earlier control is offered for this console (same OS floor as
+    /// `TranscriptView.canPageOlder` and `trimWindow()`).
+    var canPageOlder: Bool {
+        guard #available(iOS 18, macOS 15, *) else { return false }
+        return state.hasMoreOlder
+    }
+
     /// Non-nil exactly while the loaded window stops short of the tail: the `after=` cursor of the page
     /// newer than it. The live stream is held off meanwhile — what it streams belongs past the gap, not
     /// at the bottom of this window — until paging down (`loadNewer`) or jumping (`jumpToLatest`)
@@ -2805,8 +2847,15 @@ final class ConsoleModel {
             return false
         }
         let window = reducer.state
-        if let oldest = window.oldestSeq, anchor.seq >= oldest, anchor.seq <= window.maxSeq {
-            markRecord(anchor, page: page.events)
+        if anchor.kind == "marker" {
+            if let existing = markerIndex.marker(id: anchor.id),
+               let cardID = resolvedMarkerRowID(existing) {
+                markRow(cardID)
+                return true
+            }
+        } else if let anchorSeq = anchor.seq ?? anchor.afterSeq?.seqValue,
+                  let oldest = window.oldestSeq, anchorSeq >= oldest, anchorSeq <= window.maxSeq {
+            markRecord(anchor, page: page)
             return true
         }
         // Elsewhere in the history: the page becomes the window. Held off the stream first, so a read
@@ -2814,10 +2863,11 @@ final class ConsoleModel {
         newerCursor = page.after
         reconnectNow()
         noteModeRefusals(page.events)
+        liveTailPlacements.removeAll()
         reducer.applyRecordPage(page)
+        initialPageLoaded = true
         publishStateNow()
-        loadOlderPermissionModesIfNeeded()
-        markRecord(anchor, page: page.events)
+        markRecord(anchor, page: page)
         return true
     }
 
@@ -2855,19 +2905,69 @@ final class ConsoleModel {
         }
     }
 
-    /// Ask the transcript to scroll to the record's row. The row is found as the transcript draws it
-    /// (`TranscriptRows.build`), so a tool call folded into a run is reached through the run's row.
-    private func markRecord(_ anchor: TranscriptAnchor, page: [RunEvent]) {
-        let state = reducer.state
-        guard let itemID = TranscriptRecordAnchor.itemID(for: anchor, page: page, in: state.items) else { return }
+    /// Resolve the rendered row ID for a `TimelineMarker` in the current window, or nil if its
+    /// control-plane card has not yet been hydrated into `placedDecisionCards`.
+    private func resolvedMarkerRowID(_ marker: TimelineMarker) -> String? {
+        let index = markerIndex
+        if let matched = placedDecisionCards.first(where: { index.marker(for: $0.kind)?.id == marker.id }) {
+            return matched.id
+        }
+        if let matchedMode = permissionModeCards.first(where: { index.marker(for: $0.kind)?.id == marker.id }) {
+            return matchedMode.id
+        }
+        if let targetID = marker.targetCardID,
+           (placedDecisionCards + permissionModeCards).contains(where: { $0.id == targetID }) {
+            return targetID
+        }
+        return nil
+    }
+
+    /// Scroll to a concrete rendered row id (from a `?around=<markerId>` jump).
+    private func markRow(_ rowID: String) {
         highlightIsFind = false
-        revealedItemID = itemID
-        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
-                                        showWorkingIndicator: false, decisionCards: decisionCards,
-                                        conversationCreatedAt: conversationCreatedAt)
         scrollTick += 1
-        recordRequest = ScrollRequest(rowID: TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID,
-                                      tick: scrollTick)
+        recordRequest = ScrollRequest(rowID: rowID, tick: scrollTick)
+    }
+
+    /// Follow a `?around=<markerId>` jump whose control-plane card arrived after the page landed.
+    private func followPendingMarkerFocus() {
+        guard let markerID = pendingMarkerFocusID,
+              let marker = markerIndex.marker(id: markerID),
+              let cardRowID = resolvedMarkerRowID(marker) else { return }
+        pendingMarkerFocusID = nil
+        markRow(cardRowID)
+    }
+
+    /// Ask the transcript to scroll to the record, marker, or timestamp's row. The row is found as
+    /// the transcript draws it (`TranscriptRows.build`), so a tool call folded into a run is reached
+    /// through the run's row and a marker lands on its hydrated card row.
+    private func markRecord(_ anchor: TranscriptAnchor, page: EventPage) {
+        let state = reducer.state
+        if anchor.kind == "marker" {
+            let marker = markerIndex.marker(id: anchor.id) ?? page.markers.first { $0.id == anchor.id }
+            if let marker, let cardRowID = resolvedMarkerRowID(marker) {
+                pendingMarkerFocusID = nil
+                markRow(cardRowID)
+                return
+            }
+            // Control-plane card may still be hydrating: remember the marker id so it focuses once
+            // hydrated, and scroll near its seq/head immediately so the reader sees its context.
+            pendingMarkerFocusID = anchor.id
+        }
+        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: canPageOlder,
+                                        showWorkingIndicator: false,
+                                        decisionCards: placedDecisionCards + permissionModeCards,
+                                        detached: detached, liveBlockerIDs: liveBlockerCardIDs,
+                                        conversationCreatedAt: conversationCreatedAt)
+        if let itemID = TranscriptRecordAnchor.itemID(for: anchor, page: page.events, in: state.items) {
+            highlightIsFind = false
+            revealedItemID = itemID
+            scrollTick += 1
+            recordRequest = ScrollRequest(rowID: TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID,
+                                          tick: scrollTick)
+        } else if let headRow = rows.first(where: { $0.tracksViewport }) {
+            markRow(headRow.id)
+        }
     }
 
     /// Search this session's entire persisted history on the server (`GET /sessions/:id/events/search`).
@@ -2899,7 +2999,8 @@ final class ConsoleModel {
         highlightIsFind = true
         revealedItemID = itemID
         let rows = TranscriptRows.build(state: current, statusCards: localStatusCards, canPageOlder: false,
-                                        showWorkingIndicator: false, decisionCards: decisionCards,
+                                        showWorkingIndicator: false,
+                                        decisionCards: placedDecisionCards + permissionModeCards,
                                         conversationCreatedAt: conversationCreatedAt)
         let rowID = TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID
         scrollTick += 1
@@ -2913,8 +3014,10 @@ final class ConsoleModel {
         let state = reducer.state
         guard state.items.contains(where: { $0.id == toolUseID }) else { return }
         revealedItemID = toolUseID
-        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
-                                        showWorkingIndicator: false, decisionCards: decisionCards,
+        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: canPageOlder,
+                                        showWorkingIndicator: false,
+                                        decisionCards: placedDecisionCards + permissionModeCards,
+                                        detached: detached, liveBlockerIDs: liveBlockerCardIDs,
                                         conversationCreatedAt: conversationCreatedAt)
         scrollTick += 1
         recordRequest = ScrollRequest(rowID: TranscriptRecordAnchor.rowID(containing: toolUseID, in: rows) ?? toolUseID,
@@ -3545,32 +3648,22 @@ final class ConsoleModel {
             if detailModeRefusal != session.permissionModeCorrectionRefusal {
                 detailModeRefusal = session.permissionModeCorrectionRefusal
             }
-            modeHistory = modeHistory.adopt(changes, hasMore: session.permissionModeChangesHasMore == true)
-            if permissionModeChanges != modeHistory.changes {
-                permissionModeChanges = modeHistory.changes
+            let previousSeqs = Set(permissionModeChanges.compactMap(\.seq))
+            if initialPageLoaded && !detached && !previousSeqs.isEmpty {
+                let index = markerIndex
+                let tailPlacement: TimelineMarkerPlacement = state.maxSeq > 0 ? .seq(state.maxSeq) : .head
+                for change in changes {
+                    guard let seq = change.seq, !previousSeqs.contains(seq) else { continue }
+                    if index.marker(kind: .permissionModeChange, refId: String(seq)) == nil {
+                        liveTailPlacements[change.rowID] = (tailPlacement, change.at)
+                    }
+                }
             }
-            loadOlderPermissionModesIfNeeded()
+            if permissionModeChanges != changes {
+                permissionModeChanges = changes
+            }
         } else if changed {
             Task { [weak self] in await self?.refreshPermissionMode() }
-        }
-    }
-
-    /// Read the mode changes older than those held while the loaded transcript reaches back past the oldest of them, or
-    /// to the session's start (web parity: `usePermissionModeChangeHistory`). One page at a time; each one landed asks
-    /// again. A failed read is silent: the next page of the transcript asks again.
-    func loadOlderPermissionModesIfNeeded() {
-        guard !loadingOlderModes, !sessionID.isEmpty, modeHistory.needsOlder(in: reducer.state),
-              let before = modeHistory.changes.first?.seq else { return }
-        loadingOlderModes = true
-        let session = sessionID
-        Task { [weak self] in
-            let page = try? await self?.api.permissionModeChanges(sessionID: session, before: before)
-            guard let self else { return }
-            self.loadingOlderModes = false
-            guard let page else { return }
-            self.modeHistory = self.modeHistory.withOlder(before: before, page)
-            self.permissionModeChanges = self.modeHistory.changes
-            self.loadOlderPermissionModesIfNeeded()
         }
     }
 
@@ -4835,16 +4928,17 @@ final class ConsoleModel {
     /// Both halves off ONE bubble: a second walk back through the transcript could stop at a
     /// different message and re-send one message's words under another's files. So is whose they
     /// are — the sending session's card, when they are another Orbit session's (`RetryRoute`).
-    var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?) {
+    var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?, repliedTo: String?,
+                          externalSender: ExternalMessageFrom?) {
         for item in state.items.reversed() {
             if case .user(let b) = item {
                 let words = (b.translation?.original ?? b.text)
                 if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return (words, b.attachments, b.sessionMessage)
+                    return (words, b.attachments, b.sessionMessage, b.repliedTo, b.externalSender)
                 }
             }
         }
-        return ("", [], nil)
+        return ("", [], nil, nil, nil)
     }
 
     var lastUserMessageText: String { lastUserMessage.text }
@@ -4882,6 +4976,11 @@ final class ConsoleModel {
     /// Whose those words are, when the server's answer says they are another Orbit session's
     /// (`RetryMessage.sessionMessage`): what routes the Retry to the server (`RetryRoute`).
     private(set) var serverRetrySender: SessionMessage?
+    /// The message those words answer, when they are a Feishu reply (`RetryMessage.repliedTo`): the server
+    /// re-sends them too.
+    private(set) var serverRetryRepliedTo: String?
+    /// Who outside Orbit wrote those words (`RetryMessage.externalSender`): the server re-sends them too.
+    private(set) var serverRetryExternalSender: ExternalMessageFrom?
     /// …and whether the server said there is nothing at all for a re-send to carry
     /// (`RetryMessage.nothingToResend`). The card swaps its verb for a continue then, and the press
     /// sends the platform's own sentence (`AutoRetryLogic.continueMessage`) rather than any words
@@ -4897,7 +4996,9 @@ final class ConsoleModel {
                             sessionMessage: serverRetrySender,
                             nothingToResend: serverNothingToResend ? true : nil,
                             displayPrompt: serverRetryDisplayPrompt.isEmpty ? nil : serverRetryDisplayPrompt,
-                            turnId: serverRetryTurnID)
+                            turnId: serverRetryTurnID,
+                            repliedTo: serverRetryRepliedTo,
+                            externalSender: serverRetryExternalSender)
     }
 
     var undeliveredRetryBubble: UserBubble? { undeliveredRetryBubble(dismissedKey: dismissedUndeliveredKey) }
@@ -4928,6 +5029,8 @@ final class ConsoleModel {
         if serverRetryTurnID != nil { serverRetryTurnID = nil }
         if !serverRetryAttachments.isEmpty { serverRetryAttachments = [] }
         if serverRetrySender != nil { serverRetrySender = nil }
+        if serverRetryRepliedTo != nil { serverRetryRepliedTo = nil }
+        if serverRetryExternalSender != nil { serverRetryExternalSender = nil }
         if serverNothingToResend { serverNothingToResend = false }
         if dismissedUndeliveredKey != nil { dismissedUndeliveredKey = nil }
     }
@@ -4941,7 +5044,8 @@ final class ConsoleModel {
     /// the asking produces. The one exception is a message lost after a crashed turn, whose asking has a
     /// gate of its own (`failureNeedsServerRetry`).
     var retryWordsAreTheReaders: Bool {
-        !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
+        !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil && lastUserMessage.repliedTo == nil
+            && lastUserMessage.externalSender == nil
             && !state.failureFollowsAnsweredMessage
             && !(sessionStatus == .failed && state.latestUserTurnEnded)
             && !serverRetryIsLostMessage
@@ -4978,6 +5082,8 @@ final class ConsoleModel {
         serverRetryTurnID = answer?.turnId
         serverRetryAttachments = answer?.attachments ?? []
         serverRetrySender = answer?.sessionMessage
+        serverRetryRepliedTo = answer?.repliedTo
+        serverRetryExternalSender = answer?.externalSender
         serverNothingToResend = answer?.nothingToResend ?? false
     }
 
@@ -5014,7 +5120,9 @@ final class ConsoleModel {
         }
         switch RetryRoute.of(loadedText: readers ? last.text : "",
                              loadedSender: readers ? last.sessionMessage : nil,
-                             serverText: serverRetryText, serverSender: serverRetrySender) {
+                             serverText: serverRetryText, serverSender: serverRetrySender,
+                             serverRepliedTo: serverRetryRepliedTo,
+                             serverExternalSender: serverRetryExternalSender) {
         case .nothing:
             return
         case .serverResend:
@@ -6543,6 +6651,9 @@ final class ConsoleModel {
     /// `openItems.awaitingLandingCandidate` so the nav-bar waiting capsule works even while the
     /// `landing_submit_candidate` row is off-screen.
     private(set) var awaitingLandingCandidate: ProjectLandingCandidate?
+    /// The candidates before `awaitingLandingCandidate`'s own `catchUpFromId`, nearest first: after
+    /// several catch-ups the call that hosts its card names only the first of them.
+    private var awaitingLandingAncestors: [String] = []
     /// The merge this project is asking its owner to confirm (§3.6). Two nils, and they mean
     /// different things: the property is nil while unread, and the read answers nil when this
     /// project is asking nothing — which is the ordinary case and draws no card.
@@ -6720,6 +6831,58 @@ final class ConsoleModel {
     /// position got a bar and a press that scrolls. They are not questions (the owner answers them by
     /// pressing a door, not by replying), which is why the row carries the distinction rather than
     /// the bar assuming one.
+    /// Cards ready for `TranscriptRows.build`: live tail questions (`.onArrival`) pass through
+    /// directly, while server-projected timeline records and mid-stream blockers (`.afterSeq`)
+    /// take their placement strictly from `state.markers` (`TimelineMarkerIndex`) — or from
+    /// `liveTailPlacements` for items minted live at the tail after initial hydration. Cards
+    /// outside the loaded window's `state.markers` are omitted here (and reachable via `?around=`).
+    var placedDecisionCards: [DeliveredDecisionCard] {
+        let index = markerIndex
+        var out: [DeliveredDecisionCard] = []
+        out.reserveCapacity(decisionCards.count)
+        for card in decisionCards {
+            switch card.placement {
+            case .onArrival:
+                out.append(card)
+            case .afterSeq(_, let fallbackAt):
+                if let marker = index.marker(for: card.kind) {
+                    out.append(DeliveredDecisionCard(
+                        kind: card.kind,
+                        placement: .afterSeq(marker.afterSeq, at: marker.at)))
+                } else if !detached, let live = liveTailPlacements[card.id] {
+                    out.append(DeliveredDecisionCard(
+                        kind: card.kind,
+                        placement: .afterSeq(live.placement, at: live.at ?? fallbackAt)))
+                }
+            }
+        }
+        return out
+    }
+
+    /// True after the first `adoptOwnerRequests` hydration has landed, so subsequent live arrivals
+    /// at the tail can be distinguished from pre-window historical owner requests.
+    private var initialOwnerRequestsAdopted = false
+
+    /// Deliver a timeline record or mid-stream blocker whose position comes from server-projected
+    /// `TimelineMarker.afterSeq`. Only items minted locally (`recordLiveTail: true`) or arriving
+    /// as brand-new items after initial hydration while watching the live tail (`!detached`) receive
+    /// a temporary live-tail placement until the next `/events/page` read provides `marker.afterSeq`.
+    private func deliverTimeline(_ kind: DeliveredDecisionCard.Kind,
+                                 at moment: String? = nil,
+                                 allowLiveTail: Bool = false,
+                                 recordLiveTail: Bool = false) {
+        let card = DeliveredDecisionCard(kind: kind, placement: .afterSeq(.head, at: moment))
+        let isNew = !decisionCards.contains(where: { $0.id == card.id })
+        if !detached && markerIndex.marker(for: kind) == nil {
+            if recordLiveTail || (isNew && allowLiveTail && initialPageLoaded) {
+                let seq: TimelineMarkerPlacement = state.maxSeq > 0 ? .seq(state.maxSeq) : .head
+                liveTailPlacements[card.id] = (seq, moment)
+            }
+        }
+        deliver(kind, placement: .afterSeq(.head, at: moment))
+        followPendingMarkerFocus()
+    }
+
     var openBelowRows: [BelowRow] {
         let asking: [(card: DeliveredDecisionCard, row: BelowRow)] = decisionCards.compactMap { card -> (card: DeliveredDecisionCard, row: BelowRow)? in
             // One spelling for both answers, so each case below reads as the question it is: is this
@@ -6727,7 +6890,8 @@ final class ConsoleModel {
             // pressing a door (`false`)?
             func waiting(_ open: Bool, question: Bool) -> (card: DeliveredDecisionCard, row: BelowRow)? {
                 guard open else { return nil }
-                return (card, BelowRow(rowID: card.id, isQuestion: question))
+                return (card, BelowRow(rowID: card.id, isQuestion: question,
+                                       aroundTarget: TimelineMarker.markerID(for: card.kind)))
             }
             switch card.kind {
             case .criteriaDecision(let intentID):
@@ -6792,27 +6956,31 @@ final class ConsoleModel {
             case .scheduleCard(let requestID):
                 // Create or Allow on the card itself, by pressing.
                 return waiting(scheduleCard(requestID)?.isPending == true, question: false)
-            case .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport, .permissionModeLine:
+            case .scheduleRecord, .scheduleRunReport, .permissionModeLine:
                 return nil
             }
         }
-        // Oldest in the CONVERSATION first — which is not the order these were delivered in, now
-        // that a card can be placed by a moment rather than by its arrival (`flowIndex`): the
-        // press goes to the one that happened first. Ties keep the delivery order (the sort is by
-        // (place, appended-at)), so the target never depends on how the sort happened to break.
+        // Oldest in the CONVERSATION first — ordered against the assembled `[TranscriptRow]`
+        // indices rather than `state.items` indices so `.beforeWindow` cards never collapse to
+        // `-1 < item`, unrendered `.beforeConversation`/`.unplaceable`/`.afterWindow` rows are
+        // omitted, and equal positions tie-break by chronological `moment` before delivery offset.
         //
-        // Where a card sits is asked of the ones still waiting and of nothing else, against ONE read
-        // of the rows' clocks. A record is never waiting, and placing one reads every row's clock
-        // (`ReceiptAnchor.Clocks`): asked of every card, this — which the console's body reads on
-        // every update — parsed the whole window once per record, and a coordinator's nineteen
-        // records froze its console on open (the account owner's iOS report, 2026-09-23).
-        var clocks: ReceiptAnchor.Clocks?
-        let rows: [(row: BelowRow, at: Int)] = asking.map { entry in
-            (row: entry.row, at: flowIndex(of: entry.card, clocks: &clocks))
+        // Where a card sits is asked only when at least one card is still waiting, reusing the
+        // cached assembled rows so closed records are never re-placed on every update
+        // (the account owner's iOS report, 2026-09-23).
+        guard !asking.isEmpty else { return [] }
+        let (_, rowIndices) = assembledWaitingRows()
+        let candidates: [BelowRowCandidate] = asking.map { entry in
+            let moment: Date?
+            if case .afterSeq(_, let stamp) = entry.card.placement, let stamp {
+                moment = ThinkingSummary.date(stamp)
+            } else {
+                moment = nil
+            }
+            return BelowRowCandidate(row: entry.row, moment: moment)
         }
-        return rows.enumerated()
-            .sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }
-            .map(\.element.row)
+        return NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices,
+                                            canPageOlder: canPageOlder, detached: detached)
     }
 
     /// What waits on the reader in THIS conversation, for the capsule in its nav bar, or nil when
@@ -6820,63 +6988,144 @@ final class ConsoleModel {
     /// open cards, and its own approvals at the tail (`NeedsYouLogic.here`).
     ///
     /// The direction word is the one part of the line this conversation cannot answer by itself: it
-    /// is about the reader's own place, reported by the transcript (`topVisibleItemID`). Everything
-    /// else is the count and what kind of thing it points at.
+    /// is about the reader's own place, reported by the transcript (`topVisibleItemID` and
+    /// `onScreenRowIDs`). Everything else is the count and what kind of thing it points at.
     ///
     /// The landing cards waiting for the owner's Merge or Decline come after the delivered cards: each
     /// is drawn under its own `landing_submit_candidate` call, so it scrolls out of sight as an
     /// approval would not (the owner, 2026-12-16: found as quickly as an approval).
     var waitingBelow: WaitingBelow? {
         let rows = openBelowRows + waitingLandingRows
+        let firstRow = rows.first
+        let firstRowID = firstRow?.rowID ?? state.pendingApprovals.first.map { "approval-\($0.id)" }
+        let side = firstRowID.flatMap {
+            self.side(ofRow: $0, aroundTarget: firstRow?.aroundTarget)
+        }
         return NeedsYouLogic.here(rows: rows, approvalIDs: state.pendingApprovals.map(\.id),
-                                  side: rows.first.flatMap { side(ofRow: $0.rowID) })
+                                  side: side)
     }
 
-    /// Where one delivered card sits in the conversation RIGHT NOW, as an index into `state.items`:
-    /// the item it is drawn after, -1 for one older than everything loaded (drawn at the head of
-    /// the window), and one past the end for one that trails the tail.
-    ///
-    /// The same questions `TranscriptRows.build` answers when it assembles the rows, asked here for
-    /// the ORDER of the bar's rows and for which way the reader has to look. `clocks` is the rows'
-    /// clocks, read by the first card placed by a moment and reused by the rest.
-    private func flowIndex(of card: DeliveredDecisionCard,
-                           clocks: inout ReceiptAnchor.Clocks?) -> Int {
-        switch card.placement {
-        case .onArrival(let anchor):
-            guard let anchor, let at = state.items.firstIndex(where: { $0.id == anchor })
-            else { return state.items.count }
-            return at
-        case .at(let moment):
-            let read = clocks ?? receiptClocks
-            clocks = read
-            switch ReceiptAnchor.place(read, at: moment,
-                                       since: card.kind.isRecord ? conversationCreatedAt : nil) {
-            case .after(let id): return state.items.firstIndex { $0.id == id } ?? state.items.count
-            case .beforeWindow:  return -1
-            // Nothing draws this one (an unreadable stamp or one before conversation creation), so it is
-            // counted as if it were at the tail: the bar must not send the reader to a row that is
-            // not there.
-            case .beforeConversation, .unplaceable: return state.items.count
+    /// The ids of delivered decision cards that are currently live, actionable mid-stream blockers
+    /// (`escalatedItem`, `fusePause`, pending `ownerRequest`, pending `scheduleCard`, live
+    /// `crossingBatch`). Passed to `TranscriptRows.build` so pre-window live blockers route to the
+    /// reachable earlier-blockers fallback slot while settled ones are withheld above `.loadOlder`.
+    var liveBlockerCardIDs: Set<String> {
+        var ids: Set<String> = []
+        for card in decisionCards {
+            switch card.kind {
+            case .escalatedItem(let itemID), .fusePause(let itemID):
+                if ExceptionCards.isOpen(ownerItemStanding(itemID)) { ids.insert(card.id) }
+            case .ownerRequest(let requestID):
+                if pendingOwnerRequests.contains(PublicID.storageKey(requestID)) { ids.insert(card.id) }
+            case .crossingBatch(let batchID):
+                if crossingBatch(batchID)?.isLive == true { ids.insert(card.id) }
+            case .scheduleCard(let requestID):
+                if scheduleCard(requestID)?.isPending == true { ids.insert(card.id) }
+            default:
+                break
             }
         }
+        return ids
     }
 
-    /// Which way the reader has to look for one of those rows: above when the card is drawn before
-    /// the item at the top of their viewport, below when it is at or after it.
-    ///
-    /// Nil when the reader's place is unknown — nothing has reported it yet, the system is below the
-    /// floor the transcript's scroll geometry needs, or the item it named has since been trimmed out
-    /// of the window — and the bar then says the count and no direction (`NeedsYouLogic.below`).
-    private func side(ofRow rowID: String) -> ReaderSide? {
-        guard let top = topVisibleItemID,
-              let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
-        // A landing card is its call's own row, so it lies where that item does.
-        if waitingLandingRowIDs.contains(rowID) {
-            return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
+    /// Standing of every exception card in `decisionCards` (`escalatedItem` / `fusePause`),
+    /// keyed by item id. Included in `TranscriptRowsMemo.Key` so `SettledExceptionFold` recomputes
+    /// immediately whenever an exception settles locally (`ownerItemReceipts`) or remotely
+    /// (`openItems`).
+    var settledFoldSignature: [String: SettledExceptionFold.Standing] {
+        var result: [String: SettledExceptionFold.Standing] = [:]
+        for card in decisionCards {
+            switch card.kind {
+            case .escalatedItem(let itemID), .fusePause(let itemID):
+                result[itemID] = settledFoldStanding(itemID)
+            default:
+                break
+            }
         }
-        guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
-        var clocks: ReceiptAnchor.Clocks?
-        return flowIndex(of: card, clocks: &clocks) < item ? .above : .below
+        return result
+    }
+
+    private struct WaitingRowsKey: Equatable {
+        let stateRevision: Int
+        let canPageOlder: Bool
+        let detached: Bool
+        let liveBlockerIDs: Set<String>
+        let decisionCards: [DeliveredDecisionCard]
+        let permissionModeCards: [DeliveredDecisionCard]
+        let localStatusCards: [LocalStatusCard]
+        let showWorkingIndicator: Bool
+        let conversationCreatedAt: String?
+        let scheduleChangeOpening: Bool
+        let scheduleRunStripID: String?
+    }
+
+    /// Cached row order reported by `TranscriptView` for the current snapshot (includes view-only
+    /// rows such as `recap`, `handoffReceived`, and `SettledExceptionFold`).
+    @ObservationIgnored private var renderedRowsCache: (key: WaitingRowsKey, rowIDs: [String], rowIndices: [String: Int])?
+    /// Fallback cache built directly via `TranscriptRows.build` before the view reports or on the
+    /// frame a state/card change arrives ahead of `recomputeStuck`.
+    @ObservationIgnored private var assembledRowsCache: (key: WaitingRowsKey, rowIDs: [String], rowIndices: [String: Int])?
+
+    private func currentWaitingRowsKey() -> WaitingRowsKey {
+        WaitingRowsKey(
+            stateRevision: stateRevision,
+            canPageOlder: canPageOlder,
+            detached: detached,
+            liveBlockerIDs: liveBlockerCardIDs,
+            decisionCards: placedDecisionCards,
+            permissionModeCards: permissionModeCards,
+            localStatusCards: localStatusCards,
+            showWorkingIndicator: showWorkingIndicator,
+            conversationCreatedAt: conversationCreatedAt,
+            scheduleChangeOpening: scheduleChangeOpening != nil,
+            scheduleRunStripID: scheduleRun?.run.id)
+    }
+
+    /// The assembled `[TranscriptRow]` id order and index map for `openBelowRows` and `side(ofRow:)`.
+    /// Prefers `TranscriptView`'s exact rendered rows when their snapshot matches; otherwise builds
+    /// once via `TranscriptRows.build` from `placedDecisionCards`.
+    private func assembledWaitingRows() -> (rowIDs: [String], rowIndices: [String: Int]) {
+        let key = currentWaitingRowsKey()
+        if let cached = renderedRowsCache, cached.key == key {
+            return (cached.rowIDs, cached.rowIndices)
+        }
+        if let cached = assembledRowsCache, cached.key == key {
+            return (cached.rowIDs, cached.rowIndices)
+        }
+        let built = TranscriptRows.build(
+            state: state,
+            statusCards: localStatusCards,
+            canPageOlder: canPageOlder,
+            showWorkingIndicator: showWorkingIndicator,
+            running: state.status == .running,
+            decisionCards: placedDecisionCards + permissionModeCards,
+            detached: detached,
+            liveBlockerIDs: liveBlockerCardIDs,
+            conversationCreatedAt: conversationCreatedAt,
+            scheduleChangeOpening: scheduleChangeOpening != nil,
+            scheduleRunStripID: scheduleRun?.run.id)
+        let rowIDs = built.map(\.id)
+        var rowIndices: [String: Int] = [:]
+        rowIndices.reserveCapacity(rowIDs.count)
+        for (index, id) in rowIDs.enumerated() where rowIndices[id] == nil {
+            rowIndices[id] = index
+        }
+        assembledRowsCache = (key, rowIDs, rowIndices)
+        return (rowIDs, rowIndices)
+    }
+
+    /// Which way the reader has to look for one of those rows, computed from assembled
+    /// `[TranscriptRow]` indices and live on-screen visibility: `.here` when visible on screen,
+    /// `.above` when before the viewport (or pre-window via `?around=`), `.below` when after it,
+    /// or `nil` when unrendered or before the transcript has reported its viewport.
+    private func side(ofRow rowID: String, aroundTarget: String? = nil) -> ReaderSide? {
+        let (rowIDs, _) = assembledWaitingRows()
+        return NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,
+                                  topVisibleRowID: topVisibleItemID,
+                                  onScreenRowIDs: onScreenRowIDs,
+                                  aroundTarget: aroundTarget,
+                                  canPageOlder: canPageOlder,
+                                  detached: detached)
     }
 
     /// The `landing_submit_candidate` calls whose landing card waits on the owner's press
@@ -6888,7 +7137,21 @@ final class ConsoleModel {
     /// when one is waiting on the owner and its call is inside the loaded transcript window.
     private var mountedAwaitingLandingItemID: String? {
         guard let awaiting = awaitingLandingCandidate, OwnerReviewLanding.waitsOnOwner(awaiting) else { return nil }
-        return LandingCandidateCall.mountedItemID(for: awaiting, in: state.items)
+        return LandingCandidateCall.mountedItemID(for: awaiting, ancestors: awaitingLandingAncestors, in: state.items)
+    }
+
+    /// Walk back from a candidate that caught up more than once to the one its call submitted. A read
+    /// that fails ends the walk there; the next refresh walks again.
+    private func landingAncestors(of candidate: ProjectLandingCandidate, projectID: String) async -> [String] {
+        guard candidate.catchUpAttempt > 1, var cursor = candidate.catchUpFromId else { return [] }
+        var ancestors: [String] = []
+        for _ in 1..<min(candidate.catchUpAttempt, 32) {
+            guard let parent = try? await api.projectLandingCandidates(projectID, candidateId: cursor)
+                .candidates.first?.catchUpFromId else { break }
+            ancestors.append(parent)
+            cursor = parent
+        }
+        return ancestors
     }
 
     /// All mounted `landing_submit_candidate` item IDs currently waiting on the owner: reported by
@@ -6951,11 +7214,15 @@ final class ConsoleModel {
             .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
-    /// The item straddling the top edge of the reader's viewport, as `TranscriptView` reports it
-    /// (`noteTopVisible`) — the reader's own place, and the one fact the bar's direction word needs.
+    /// The content `TranscriptRow.id` at the top edge of the reader's viewport, as `TranscriptView`
+    /// reports it (`noteViewport` / `noteTopVisible`) — the reader's own place, across all content
+    /// rows (not just `.item`).
     private(set) var topVisibleItemID: String?
+    /// Content `TranscriptRow.id`s currently visible in the reader's viewport (48pt / half-height
+    /// threshold matching Web's `DecisionRail.tsx`), reported by `TranscriptView`.
+    private(set) var onScreenRowIDs: Set<String> = []
 
-    /// Tell the console which item the reader's viewport top is on.
+    /// Tell the console which content row the reader's viewport top is on.
     ///
     /// Called from the transcript's scroll tracking, which recomputes on every geometry change; the
     /// write happens only when the answer CHANGES, so scrolling a long conversation invalidates the
@@ -6963,6 +7230,26 @@ final class ConsoleModel {
     func noteTopVisible(_ itemID: String?) {
         guard topVisibleItemID != itemID else { return }
         topVisibleItemID = itemID
+    }
+
+    /// Tell the console the reader's current viewport state: top-visible row id, on-screen content
+    /// row ids, and (when available) the exact rendered `[TranscriptRow]` id order. Writes happen
+    /// only when values change so scrolling does not cause unnecessary observation invalidations.
+    func noteViewport(topRowID: String?, onScreenRowIDs nextOnScreen: Set<String>,
+                      renderedRowIDs: [String]? = nil) {
+        if topVisibleItemID != topRowID { topVisibleItemID = topRowID }
+        if onScreenRowIDs != nextOnScreen { onScreenRowIDs = nextOnScreen }
+        if let renderedRowIDs {
+            let key = currentWaitingRowsKey()
+            if renderedRowsCache?.key != key || renderedRowsCache?.rowIDs != renderedRowIDs {
+                var indices: [String: Int] = [:]
+                indices.reserveCapacity(renderedRowIDs.count)
+                for (index, id) in renderedRowIDs.enumerated() where indices[id] == nil {
+                    indices[id] = index
+                }
+                renderedRowsCache = (key, renderedRowIDs, indices)
+            }
+        }
     }
 
     /// A row the transcript has been asked to scroll to. The tick rides along so pressing the bar
@@ -7030,6 +7317,9 @@ final class ConsoleModel {
             let nextAwaiting = items.awaitingLandingCandidate.flatMap {
                 OwnerReviewLanding.waitsOnOwner($0) ? $0 : nil
             }
+            var ancestors: [String] = []
+            if let nextAwaiting { ancestors = await landingAncestors(of: nextAwaiting, projectID: projectID) }
+            awaitingLandingAncestors = ancestors
             awaitingLandingCandidate = nextAwaiting
             if nextAwaiting == nil {
                 // Server reports no owner-awaiting candidate: clear any stale off-screen reports
@@ -7051,20 +7341,21 @@ final class ConsoleModel {
             // conversation with nothing in it to press. `ExceptionCards.cards` draws the owner's
             // group only — what is still the coordinator's is work in progress, and the agent's.
             //
-            // Placed by the item's OWN moment rather than by where this device read it
-            // (`DeliveryAnchor.exception`), so the card sits where it became the owner's: read off
-            // the item, the same clock its heading counts its wait from.
+            // Placed strictly by server-projected `TimelineMarker.afterSeq` (`open_item` markers).
             for row in ExceptionCards.cards(items) {
-                deliver(row.kind == .fusePaused ? .fusePause(itemID: row.itemId)
-                                                : .escalatedItem(itemID: row.itemId),
-                        placement: DeliveryAnchor.exception(row, items: state.items))
+                deliverTimeline(row.kind == .fusePaused ? .fusePause(itemID: row.itemId)
+                                                        : .escalatedItem(itemID: row.itemId),
+                                at: ExceptionCards.moment(row),
+                                allowLiveTail: lastRulerRead > .distantPast)
             }
             #if os(macOS)
             // One whose handling has ended keeps its card, saying how, as the browser's does. The
             // phone folds its settled items instead.
             for row in ExceptionCards.settled(items) {
-                deliver(.escalatedItem(itemID: row.itemId),
-                        placement: DeliveryAnchor.exception(row, items: state.items))
+                deliverTimeline(row.kind == .fusePaused ? .fusePause(itemID: row.itemId)
+                                                        : .escalatedItem(itemID: row.itemId),
+                                at: ExceptionCards.moment(row),
+                                allowLiveTail: lastRulerRead > .distantPast)
             }
             #endif
         }
@@ -7101,15 +7392,13 @@ final class ConsoleModel {
                 // `drawRecords`).
                 if stage == .merged {
                     close(.promotionApproval(promotionID: current.promotionId))
+                } else if let blockedAt = PromotionCards.blockedAt(current) {
+                    // Blocked promotion is a server-projected `promotion_blocked` timeline marker.
+                    deliverTimeline(.promotionApproval(promotionID: current.promotionId),
+                                    at: blockedAt,
+                                    allowLiveTail: lastRulerRead > .distantPast)
                 } else {
-                    // And the candidate a check BLOCKED carries a moment of its own, which the card
-                    // is delivered at rather than at wherever this device read it
-                    // (`DeliveryAnchor.promotion`): held at the tail it sat under every later
-                    // message for as long as the block stood — the same report as the merge's, nine
-                    // hours and eleven messages later, 2026-09-24. A candidate still asking has no
-                    // moment, and that rule hands it back the ordinary arrival anchor.
-                    deliver(.promotionApproval(promotionID: current.promotionId),
-                            placement: DeliveryAnchor.promotion(current, items: state.items))
+                    deliver(.promotionApproval(promotionID: current.promotionId))
                 }
             }
         } catch {
@@ -7232,7 +7521,14 @@ final class ConsoleModel {
             }
         case .done:
             decisionCards.removeAll { $0.kind == .projectNotDone }
-            deliver(.projectDone, placement: donePlacement(live))
+            if live == nil, let subject = projectDone, ProjectDone.recorded(subject, record: doneRecord),
+               let at = doneRecord?.doneAt ?? subject.doneAt {
+                deliverTimeline(.projectDone, at: at,
+                                allowLiveTail: lastRulerRead > .distantPast,
+                                recordLiveTail: doneRecord != nil)
+            } else {
+                deliver(.projectDone)
+            }
         }
     }
 
@@ -7241,16 +7537,6 @@ final class ConsoleModel {
     private var doneCardAsking: Bool {
         guard let subject = projectDone, !ProjectDone.recorded(subject, record: doneRecord) else { return false }
         return doneRequestRow != nil || openItems?.recordAsDone != nil || sessionWaitingKind == .recordAsDone
-    }
-
-    /// Where the done card goes when it arrives: a request — the question — where it arrived, like
-    /// the start card; a project already recorded done, where that happened (`DeliveryAnchor`).
-    private func donePlacement(_ live: ProjectOpenItemRow?) -> DeliveredDecisionCard.Placement {
-        if live == nil, let subject = projectDone, ProjectDone.recorded(subject, record: doneRecord),
-           let at = doneRecord?.doneAt ?? subject.doneAt, ThinkingSummary.date(at) != nil {
-            return .at(at)
-        }
-        return .onArrival(afterItemID: DeliveryAnchor.onArrival(of: .projectDone, items: state.items))
     }
 
     func readProjectDoneCheck() async throws -> ProjectDoneCheck? {
@@ -7456,15 +7742,26 @@ final class ConsoleModel {
     /// while pending, one line once ended. Which are still pending is kept for the needs-you bar.
     func adoptOwnerRequests(_ requests: [OwnerRequest]) {
         pendingOwnerRequests = Set(requests.filter { $0.state == .pending }.map { PublicID.storageKey($0.id) })
+        let allowLiveTail = initialOwnerRequestsAdopted
         for request in requests {
-            deliver(.ownerRequest(requestID: request.id), placement: .at(request.createdAt))
+            deliverTimeline(.ownerRequest(requestID: request.id),
+                            at: request.createdAt,
+                            allowLiveTail: allowLiveTail)
         }
+        initialOwnerRequestsAdopted = true
         // The press that named one of these waited for exactly this read; re-issue it now that
-        // its row is drawn, so the transcript that is listening scrolls.
-        if let request = ownerRequestRequest,
-           decisionCards.contains(where: { $0.id == request.rowID }) {
-            scrollTick += 1
-            ownerRequestRequest = ScrollRequest(rowID: request.rowID, tick: scrollTick)
+        // its row is drawn, or jump via `?around=` when the request lies outside the loaded window.
+        if let request = ownerRequestRequest {
+            if placedDecisionCards.contains(where: { $0.id == request.rowID }) {
+                scrollTick += 1
+                ownerRequestRequest = ScrollRequest(rowID: request.rowID, tick: scrollTick)
+            } else if (canPageOlder || detached),
+                      let matched = requests.first(where: {
+                          DeliveredDecisionCard(kind: .ownerRequest(requestID: $0.id)).id == request.rowID
+                      }) {
+                ownerRequestRequest = nil
+                openRecord(TimelineMarker.id(kind: .ownerRequest, refId: PublicID.toPublic(matched.id)))
+            }
         }
         followPendingWaitingCard()
     }
@@ -7518,15 +7815,10 @@ final class ConsoleModel {
         let read = try? await api.sessionScheduleCards(sessionID: sessionID)
         if let read {
             if scheduleCards != read { scheduleCards = read }
-            // A change conversation opens with Orbit's message, before the person's first words (§8.2): the
-            // strip naming the schedule and the opening, at the head of the transcript. Placed at the
-            // conversation's creation, which precedes every row; without it there is no moment to place it
-            // by yet, and the next read (a reconnect, the minute) delivers it.
+            // A change conversation opens with Orbit's message, before the person's first words (§8.2):
+            // rendered as an explicit `!canPageOlder` prologue row in `TranscriptRows`.
             if let change = read.change {
                 if scheduleChangeOpening != change { scheduleChangeOpening = change }
-                if let createdAt = conversationCreatedAt {
-                    deliver(.scheduleChangeOpening, placement: .at(createdAt))
-                }
             }
             var said: [(at: String, kind: DeliveredDecisionCard.Kind)] = []
             for card in read.cards {
@@ -7537,9 +7829,10 @@ final class ConsoleModel {
                              kind: DeliveredDecisionCard.Kind.scheduleRecord(scheduleID: record.scheduleId,
                                                                              revision: record.revision)))
             }
+            let allowLiveTail = lastScheduleRead > .distantPast
             let order: (String) -> Date = { RelativeTime.parse($0) ?? Date.distantPast }
             for item in said.sorted(by: { order($0.at) < order($1.at) }) {
-                deliver(item.kind, placement: .at(item.at))
+                deliverTimeline(item.kind, at: item.at, allowLiveTail: allowLiveTail)
             }
         }
         if let run = read?.run {
@@ -7554,9 +7847,9 @@ final class ConsoleModel {
         guard let detail = try? await api.schedule(run.scheduleId) else { return }
         scheduleRun = (detail.schedule, run)
         scheduleRunDetail = detail
-        deliver(.scheduleRunStrip(runID: run.id), placement: .at(run.plannedAt))
         if let ended = run.endedAt, ScheduleDisplay.runEnded(run.state) {
-            deliver(.scheduleRunReport(runID: run.id), placement: .at(ended))
+            deliverTimeline(.scheduleRunReport(runID: run.id), at: ended,
+                            allowLiveTail: lastScheduleRead > .distantPast)
         }
     }
 
@@ -7587,9 +7880,9 @@ final class ConsoleModel {
         guard let found else { return }
         scheduleRun = (found.0, found.1)
         scheduleRunDetail = try? await api.schedule(found.0.id)
-        deliver(.scheduleRunStrip(runID: found.1.id), placement: .at(found.1.plannedAt))
         if let ended = found.1.endedAt, ScheduleDisplay.runEnded(found.1.state) {
-            deliver(.scheduleRunReport(runID: found.1.id), placement: .at(ended))
+            deliverTimeline(.scheduleRunReport(runID: found.1.id), at: ended,
+                            allowLiveTail: lastScheduleRead > .distantPast)
         }
     }
 
@@ -7650,18 +7943,20 @@ final class ConsoleModel {
     /// Adopt a handoffs read: remember which batches were seen waiting, and put one card per batch
     /// where its first row was asked.
     private func adoptCrossings(_ rows: [ProjectCrossing]) {
+        let hadPrevious = crossings != nil
         crossings = rows
         for batch in crossingBatches {
             if batch.isLive { crossingBatchesSeenLive.insert(batch.id) }
-            deliver(.crossingBatch(batchID: batch.id), placement: .at(batch.moment))
+            deliverTimeline(.crossingBatch(batchID: batch.id), at: batch.moment,
+                            allowLiveTail: hadPrevious)
         }
     }
 
     /// Adopt a `GET /sessions/:id/task-moves` read: the batches this conversation draws as the
     /// asking session (and, before the handoffs read lands, as the target's coordinator). Each is
-    /// delivered where its first move was asked, under the same card id the project read uses, so
-    /// the two reads cannot draw two cards for one batch.
+    /// placed strictly by server-projected `crossing_batch` marker `afterSeq`.
     private func adoptTaskMoveBatches(_ reads: [TaskMoveBatch]) {
+        let allowLiveTail = lastTaskMovesRead > .distantPast
         var next: [String: CrossingBatch] = [:]
         for read in reads {
             let inTarget = read.drawnAs.contains("TARGET_COORDINATOR")
@@ -7676,7 +7971,8 @@ final class ConsoleModel {
         sessionMoveBatches = next
         for batch in next.values {
             if batch.isLive { crossingBatchesSeenLive.insert(batch.id) }
-            deliver(.crossingBatch(batchID: batch.id), placement: .at(batch.moment))
+            deliverTimeline(.crossingBatch(batchID: batch.id), at: batch.moment,
+                            allowLiveTail: allowLiveTail)
         }
     }
 
@@ -7736,8 +8032,19 @@ final class ConsoleModel {
     private func deliver(_ kind: DeliveredDecisionCard.Kind,
                          placement: DeliveredDecisionCard.Placement) {
         let card = DeliveredDecisionCard(kind: kind, placement: placement)
-        guard !closedCards.contains(card.id), !decisionCards.contains(where: { $0.id == card.id })
-        else { return }
+        guard !closedCards.contains(card.id) else { return }
+        if let idx = decisionCards.firstIndex(where: { $0.id == card.id }) {
+            let existing = decisionCards[idx].placement
+            if existing != placement {
+                switch (existing, placement) {
+                case (.onArrival(.some), .onArrival(.some)):
+                    break
+                default:
+                    decisionCards[idx] = card
+                }
+            }
+            return
+        }
         decisionCards.append(card)
         // A card arriving by a read of its own — an owner request comes from the account's list, not
         // from a publish or the ruler's read — may be the one a project row's tap is waiting for.
@@ -7766,134 +8073,109 @@ final class ConsoleModel {
         let receipts = CriteriaDecisions.receipts(queue: queue)
         let answered = Set(receipts.map(\.settled.intentId))
         guard !answered.isEmpty else { return }
+        let hadOpenQuestion = Set(decisionCards.compactMap { card -> String? in
+            if case .criteriaDecision(let id) = card.kind { return id }
+            return nil
+        })
         decisionCards.removeAll { card in
             guard case .criteriaDecision(let intentID) = card.kind else { return false }
             return answered.contains(intentID)
         }
+        let allowLiveTail = lastRulerRead > .distantPast
         for receipt in receipts where !decisionCards.contains(where: { $0.id == receipt.id }) {
-            decisionCards.append(DeliveredDecisionCard(
-                kind: .criteriaDecisionReceipt(settled: receipt.settled),
-                placement: .at(receipt.moment)))
+            deliverTimeline(.criteriaDecisionReceipt(settled: receipt.settled),
+                            at: receipt.moment,
+                            allowLiveTail: allowLiveTail,
+                            recordLiveTail: hadOpenQuestion.contains(receipt.settled.intentId))
         }
     }
 
-    /// The same, for the revisions THIS session has already answered — evidence decisions, whose
-    /// read publishes them scoped to the deciding session (`decided`).
-    ///
-    /// One adoption per refresh, anchored once and never re-aimed, and the question card of each
-    /// answered revision is let go of: the receipt says which way it went, which is the thing a
-    /// dimmed card could not say. A revision the read does not name keeps its card.
     private func adoptEvidenceReceipts(_ queue: EvidenceDecisionQueue) {
         let receipts = EvidenceDecisions.receipts(queue: queue)
         let answered = Set(receipts.map { "\($0.decided.taskId)@\($0.decided.evidenceRevision)" })
         guard !answered.isEmpty else { return }
+        let hadOpenQuestion = Set(decisionCards.compactMap { card -> String? in
+            if case .evidenceDecision(let taskID, let rev) = card.kind { return "\(taskID)@\(rev)" }
+            return nil
+        })
         decisionCards.removeAll { card in
             guard case .evidenceDecision(let taskID, let evidenceRevision) = card.kind else {
                 return false
             }
             return answered.contains("\(taskID)@\(evidenceRevision)")
         }
+        let allowLiveTail = lastRulerRead > .distantPast
         for receipt in receipts where !decisionCards.contains(where: { $0.id == receipt.id }) {
-            decisionCards.append(DeliveredDecisionCard(
-                kind: .evidenceDecisionReceipt(decided: receipt.decided),
-                placement: .at(receipt.moment)))
+            let key = "\(receipt.decided.taskId)@\(receipt.decided.evidenceRevision)"
+            deliverTimeline(.evidenceDecisionReceipt(decided: receipt.decided),
+                            at: receipt.moment,
+                            allowLiveTail: allowLiveTail,
+                            recordLiveTail: hadOpenQuestion.contains(key))
         }
     }
 
-    /// The same, for the one confirmation a project has: the answer this read publishes is drawn as
-    /// a record where it was made — who signed it, and which seal — instead of as the line a press
-    /// used to leave, which lasted exactly as long as this console did.
-    ///
-    /// The question card is NOT dropped here, unlike the answered proposal's. The record says which
-    /// way ITS answer went, and for a confirmation made at another end that is the card's own
-    /// business to say: it goes stale in place, with the reason above its dead button, rather than
-    /// vanishing mid-read. A press made HERE has already closed the card, so nothing is left to
-    /// take away — this only adds.
     private func adoptAcceptanceReceipt() {
         guard let receipt = AcceptanceConfirmations.receipt(standing: acceptanceConfirmation)
         else { return }
         guard !closedCards.contains(receipt.id) else { return }
-        // One record, the newest — the one the read publishes, as the browser draws it. A later
-        // confirmation (the new criteria confirmed after the start) takes the older record's place
-        // at its own moment, rather than being left undrawn behind it.
         if let drawn = decisionCards.firstIndex(where: { $0.id == receipt.id }) {
             guard case .acceptanceConfirmationReceipt(let confirmed) = decisionCards[drawn].kind,
                   confirmed != receipt.confirmation else { return }
             decisionCards.remove(at: drawn)
         }
-        decisionCards.append(DeliveredDecisionCard(
-            kind: .acceptanceConfirmationReceipt(confirmed: receipt.confirmation),
-            placement: .at(receipt.moment)))
+        deliverTimeline(.acceptanceConfirmationReceipt(confirmed: receipt.confirmation),
+                        at: receipt.moment,
+                        allowLiveTail: lastRulerRead > .distantPast,
+                        recordLiveTail: confirmedHereDigest == receipt.confirmation.criteriaDigest)
     }
 
-    /// The same, for the decisions this session's runs have already recorded: each drawn where it
-    /// was DECIDED, off the door's own clock (`OwnerConfirmations.receipts`).
-    ///
-    /// These used to be delivered as cards, which placed them where this DEVICE read the answer —
-    /// the same place as the decision only on the console that was there to see it. Everywhere else
-    /// it stacked the history under the newest row: the account owner's iOS screenshot, 2026-09-20,
-    /// three `Decision recorded` cards at the bottom of a conversation that had run for a day after
-    /// them. The question card is untouched by this — its arrival is somebody else's clock, which is
-    /// what `DeliveryAnchor` says — and so is a decision the read stops publishing: a row already
-    /// adopted keeps its place, for `adoptReceipts`' reason.
     private func adoptOwnerReceipts(_ read: OwnerConfirmationView) {
+        let allowLiveTail = lastOwnerRead > .distantPast
         for receipt in OwnerConfirmations.receipts(read, sessionID: sessionID) {
             guard !closedCards.contains(receipt.id),
                   !decisionCards.contains(where: { $0.id == receipt.id }) else { continue }
-            decisionCards.append(DeliveredDecisionCard(
-                kind: .ownerDecisionReceipt(taskID: receipt.taskId, decisionID: receipt.decided.id),
-                placement: .at(receipt.moment)))
+            deliverTimeline(.ownerDecisionReceipt(taskID: receipt.taskId, decisionID: receipt.decided.id),
+                            at: receipt.moment,
+                            allowLiveTail: allowLiveTail)
         }
     }
 
-    /// The same, for the merges this project has already made: each drawn where it HAPPENED, off the
-    /// merge's own clock (`PromotionCards.receipts`).
-    ///
-    /// This is the fifth of the five records placed that way, and the last to be: the merge's receipt
-    /// was drawn by the card strip off the candidate on offer, so it sat at the bottom of the pane
-    /// for the life of the project — and once the branch was offered again, the same strip described
-    /// a different merge in the same place. The card that ASKED for a merge is let go of by the read
-    /// that says it merged (`refreshRulerQuestions`), which is where the strip stops drawing it; what
-    /// is adopted here is the record that replaces it. A merge whose moment is older than everything
-    /// loaded, but since conversation creation, leads at the HEAD of the window
-    /// — see `ReceiptAnchor.Placement`.
     private func adoptPromotionReceipts(_ merged: [ProjectPromotionView]) {
         mergedPromotions = merged
+        let allowLiveTail = lastRulerRead > .distantPast
         for receipt in PromotionCards.receipts(merged: merged) {
             guard !closedCards.contains(receipt.id),
                   !decisionCards.contains(where: { $0.id == receipt.id }) else { continue }
-            decisionCards.append(DeliveredDecisionCard(
-                kind: .promotionReceipt(promotion: receipt.promotion),
-                placement: .at(receipt.moment)))
+            deliverTimeline(.promotionReceipt(promotion: receipt.promotion),
+                            at: receipt.moment,
+                            allowLiveTail: allowLiveTail)
         }
     }
 
-    /// The same, for the questions this project's coordinator asked that have ended — answered,
-    /// here or at another end, or withdrawn (§5.2 R10, R12): each drawn as the record it became, at
-    /// the moment it ended (`CoordinatorQuestions.receipts`), and its question card let go of. The
-    /// record is what the in-memory "Answered" line could not be: there after a relaunch, and on a
-    /// device that never saw the question open.
     private func adoptQuestionRecords(_ items: ProjectOpenItemsView) {
         for receipt in CoordinatorQuestions.receipts(items) {
             adoptQuestionRecord(receipt.record)
         }
     }
 
-    /// One record in, the question it ended out. A record already drawn is replaced only when the
-    /// read says something new about it — the copy this console drew from its own press until the
-    /// read came back, or an answer that has since reached a coordinator — and it keeps its place:
-    /// the moment it ended does not move. One the read stops carrying (it serves the newest fifty)
-    /// keeps its row, for `adoptReceipts`' reason.
     private func adoptQuestionRecord(_ record: ProjectClosedQuestion) {
+        let hadOpenQuestion = decisionCards.contains { $0.kind == .coordinatorQuestion(itemID: record.itemId) }
         decisionCards.removeAll { $0.kind == .coordinatorQuestion(itemID: record.itemId) }
         let receipt = CoordinatorQuestions.Receipt(record: record)
-        let card = DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: record),
-                                         placement: .at(receipt.moment))
+        let kind = DeliveredDecisionCard.Kind.coordinatorQuestionRecord(record: record)
+        let card = DeliveredDecisionCard(kind: kind, placement: .afterSeq(.head, at: receipt.moment))
+        if !detached && markerIndex.marker(for: kind) == nil {
+            if hadOpenQuestion || questionsAnsweredHere.contains(record.itemId) || (lastRulerRead > .distantPast && initialPageLoaded) {
+                let seq: TimelineMarkerPlacement = state.maxSeq > 0 ? .seq(state.maxSeq) : .head
+                liveTailPlacements[card.id] = (seq, receipt.moment)
+            }
+        }
         if let drawn = decisionCards.firstIndex(where: { $0.id == receipt.id }) {
             if decisionCards[drawn] != card { decisionCards[drawn] = card }
         } else {
             decisionCards.append(card)
         }
+        followPendingMarkerFocus()
     }
 
     /// The record one question became, once it has ended — the row this conversation draws for it,
@@ -7991,8 +8273,9 @@ final class ConsoleModel {
             // §8 B6): in place, where this console drew the card while it waited, or — on a device
             // that never saw it waiting — at the moment it was sent back.
             for returned in OwnerConfirmations.reviewerReturnsIn(read, sessionID: sessionID) {
-                deliver(.ownerConfirmation(taskID: taskID, requestID: returned.requestId),
-                        placement: .at(returned.review.returned?.recordedAt ?? returned.requestedAt))
+                deliverTimeline(.ownerConfirmation(taskID: taskID, requestID: returned.requestId),
+                                at: returned.review.returned?.recordedAt ?? returned.requestedAt,
+                                allowLiveTail: lastOwnerRead > .distantPast)
             }
             // The receipts this conversation has recorded — from the read rather than from the
             // press, so a reload or another device shows them too. Each is drawn where it was
@@ -8391,10 +8674,14 @@ final class ConsoleModel {
     /// Point this conversation at one owner request's row. The door holds only the request's id;
     /// the row is `owner-request-<key>`, the same address the transcript draws.
     func focus(ownerRequestID: String) {
+        let publicID = PublicID.toPublic(ownerRequestID)
+        let rowID = DeliveredDecisionCard(kind: .ownerRequest(requestID: publicID)).id
+        if !placedDecisionCards.contains(where: { $0.id == rowID }) && (canPageOlder || detached) {
+            openRecord(TimelineMarker.id(kind: .ownerRequest, refId: publicID))
+            return
+        }
         scrollTick += 1
-        ownerRequestRequest = ScrollRequest(
-            rowID: DeliveredDecisionCard(kind: .ownerRequest(requestID: PublicID.toPublic(ownerRequestID))).id,
-            tick: scrollTick)
+        ownerRequestRequest = ScrollRequest(rowID: rowID, tick: scrollTick)
     }
 
     /// The transcript followed (or dropped) the pending owner-request press.
@@ -8452,14 +8739,19 @@ final class ConsoleModel {
             pendingWaitingCardAt = nil
             return
         }
-        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
-                                        showWorkingIndicator: false, decisionCards: decisionCards,
+        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: canPageOlder,
+                                        showWorkingIndicator: false,
+                                        decisionCards: placedDecisionCards + permissionModeCards,
+                                        detached: detached, liveBlockerIDs: liveBlockerCardIDs,
                                         conversationCreatedAt: conversationCreatedAt)
-        guard let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows + waitingLandingRows)
-        else { return }
-        pendingWaitingCardAt = nil
-        scrollTick += 1
-        cardRequest = ScrollRequest(rowID: rowID, tick: scrollTick)
+        if let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows + waitingLandingRows) {
+            pendingWaitingCardAt = nil
+            scrollTick += 1
+            cardRequest = ScrollRequest(rowID: rowID, tick: scrollTick)
+        } else if let offWindowTarget = openBelowRows.first?.aroundTarget {
+            pendingWaitingCardAt = nil
+            openRecord(offWindowTarget)
+        }
     }
 
     /// The transcript placed the reader at the card: consume the request, so a transcript appearing
@@ -8488,6 +8780,15 @@ final class ConsoleModel {
         }
         guard let item = pendingOwnerItem, let rowID = rowID(forOwnerItem: item) else { return }
         pendingOwnerItem = nil
+        if !placedDecisionCards.contains(where: { $0.id == rowID }) && (canPageOlder || detached) {
+            switch item.kind {
+            case .escalated, .landedWithoutConfirmation, .fusePaused:
+                openRecord(TimelineMarker.id(kind: .openItem, refId: PublicID.toPublic(item.itemId)))
+                return
+            default:
+                break
+            }
+        }
         requestScroll(to: rowID)
     }
 
@@ -8640,7 +8941,9 @@ final class ConsoleModel {
             let last = lastUserMessage
             switch RetryRoute.of(loadedText: readers ? last.text : "",
                                  loadedSender: readers ? last.sessionMessage : nil,
-                                 serverText: serverRetryText, serverSender: serverRetrySender) {
+                                 serverText: serverRetryText, serverSender: serverRetrySender,
+                                 serverRepliedTo: serverRetryRepliedTo,
+                                 serverExternalSender: serverRetryExternalSender) {
             case .nothing:
                 await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
             case .serverResend, .send:
@@ -8822,6 +9125,10 @@ final class ConsoleModel {
             default: return false
             }
         }) else { return false }
+        if !placedDecisionCards.contains(where: { $0.id == card.id }) && (canPageOlder || detached) {
+            openRecord(TimelineMarker.id(kind: .openItem, refId: PublicID.toPublic(itemID)))
+            return true
+        }
         requestScroll(to: card.id)
         return true
     }

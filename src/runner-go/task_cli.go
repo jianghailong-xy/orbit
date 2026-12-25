@@ -3634,7 +3634,16 @@ func buildCLICapabilities(executable string) cliCapabilitiesDocument {
 	}
 	// The sandbox commands behind their own switch in a session, and always in the owner's own shell (S17).
 	if sandboxCLIOffered() {
-		specs = append(specs, sandboxCLICapabilities...)
+		for _, spec := range sandboxCLICapabilities {
+			if sandboxPreviewToolNames[spec.Tool] && !previewCLIOffered() {
+				continue
+			}
+			specs = append(specs, spec)
+		}
+	}
+	// The hosted service commands behind ORBIT_SERVICES in a session (service_tools.go).
+	if serviceCLIOffered() {
+		specs = append(specs, serviceCLICapabilities...)
 	}
 	// The guide reads the catalogue and asks the server nothing, so every process is offered it.
 	specs = append(specs, guideCLICapabilities...)

@@ -105,6 +105,17 @@ export const SCHEDULE_COPY = {
   page: {
     title: 'Scheduled',
     allWorkspaces: 'All workspaces',
+    /** The days above Today, one a scroll up from the top (schedulePastDays): the hint names the day it would bring. */
+    earlierDays: 'Earlier days',
+    loadingEarlier: 'Loading the day before…',
+    noEarlier: 'No earlier runs',
+    earlierFailed: 'The day before could not be loaded. Try again',
+    dayRuns: { one: '{count} run', other: '{count} runs' },
+    dayFailed: '{count} failed',
+    noRunsOn: 'No runs on {day}',
+    noRunsBetween: 'No runs {from} to {to}',
+    showingDay: 'Showing {day}: {runs}',
+    backToToday: 'Back to Today',
   },
   groups: {
     TODAY: 'Today',
@@ -1121,6 +1132,15 @@ export interface ScheduleRunsResponse {
   runs: ScheduleRunView[];
 }
 
+/** `GET /api/schedules/runs?workspaceId=&limit=&before=`: ended runs of every schedule, newest first. */
+export interface SchedulePastRunsResponse {
+  /** The schedules the runs are of, ended ones among them. */
+  schedules: ScheduleView[];
+  runs: ScheduleTimelineRun[];
+  /** The next page's `before`; null at the end. */
+  nextBefore: string | null;
+}
+
 /** `POST /api/schedules/:id/run` and `POST /api/schedule-runs/:id/stop`. */
 export interface ScheduleRunAnswer {
   run: ScheduleRunView;
@@ -1973,7 +1993,7 @@ export function scheduleLastRunLine(
 // The timeline
 // ---------------------------------------------------------------------------------------------------------------
 
-export type ScheduleTimelineGroupKey = 'TODAY' | 'TOMORROW' | 'DAY' | 'LATER' | 'PAUSED';
+export type ScheduleTimelineGroupKey = 'PAST' | 'TODAY' | 'TOMORROW' | 'DAY' | 'LATER' | 'PAUSED';
 
 export type ScheduleTimelineItem =
   | { kind: 'SCHEDULE'; schedule: ScheduleListRow; at: string | null }
@@ -2118,6 +2138,79 @@ export function scheduleTimeline(input: {
     });
   }
   return groups;
+}
+
+/** Midnight at the start of the viewer's today, which the first read of the earlier days asks for runs before. */
+export function scheduleTodayStart(now: Date, timezone: string): Date {
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const today = localParts(now, timezone);
+  const minute = Math.floor(now.getTime() / 60_000);
+  const start = minute - minutes(today.time);
+  // On a day the clock changed, that is an hour off: move by what the zone's own clock reads there.
+  const there = localParts(new Date(start * 60_000), timezone);
+  return new Date((start + (today.dayNumber - there.dayNumber) * 1440 - minutes(there.time)) * 60_000);
+}
+
+/** A day above Today, with the words its hint, its announcement and the empty days after it take. */
+export interface SchedulePastDay extends ScheduleTimelineGroup {
+  /** "Yesterday, Thu, Nov 13": the day in a sentence. */
+  name: string;
+  /** "6 runs". */
+  runs: string;
+  /** "1 failed"; null when none did. */
+  failed: string | null;
+  /** "No runs on Sun, Nov 9": the days without one between this day and the next one listed, or today. */
+  gap: string | null;
+}
+
+/**
+ * The days above Today that had runs, oldest first: every ended run planned on each, in time order. Unlike Today's list
+ * a schedule shows all its runs of a day, since a past day is a record. "Yesterday" and the rest of the last week go by
+ * name with their date beside it; an older day by its date.
+ */
+export function schedulePastDays(input: {
+  schedules: ScheduleListRow[];
+  runs: ScheduleRunView[];
+  now: Date;
+  timezone: string;
+}): SchedulePastDay[] {
+  const { now, timezone } = input;
+  const today = localParts(now, timezone).dayNumber;
+  const byId = new Map(input.schedules.map((s) => [s.id, s]));
+  const days = new Map<number, Array<ScheduleTimelineItem & { at: string }>>();
+  const failures = new Map<number, number>();
+  for (const run of input.runs) {
+    const schedule = byId.get(run.scheduleId);
+    const day = localParts(new Date(run.plannedAt), timezone).dayNumber;
+    if (!schedule || day >= today || IN_PROGRESS.includes(run.state) || NO_ROW.includes(run.state)) continue;
+    days.set(day, [...(days.get(day) ?? []), { kind: 'RUN', schedule, run, at: run.plannedAt }]);
+    if (run.state === 'FAILED') failures.set(day, (failures.get(day) ?? 0) + 1);
+  }
+  // A calendar day is the same in every zone once it is a number.
+  const dateOf = (day: number) => new Date(day * 86_400_000);
+  const listed = [...days.keys()].sort((a, b) => a - b);
+  return listed.map((day, i) => {
+    const items = days.get(day)!.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const back = today - day;
+    const dated = scheduleDayWithWeekdayText(dateOf(day), 'UTC');
+    const [title, subtitle] = back === 1 ? [C.dates.yesterday, dated]
+      : back < 7 ? [C.weekdays[localParts(dateOf(day), 'UTC').weekday], scheduleDateText(dateOf(day), 'UTC')]
+        : [dated, null];
+    const until = (listed[i + 1] ?? today) - 1;
+    const failed = failures.get(day) ?? 0;
+    return {
+      key: 'PAST',
+      title,
+      subtitle,
+      items,
+      name: [title, subtitle].filter(Boolean).join(', '),
+      runs: scheduleFill(items.length === 1 ? C.page.dayRuns.one : C.page.dayRuns.other, { count: items.length }),
+      failed: failed ? scheduleFill(C.page.dayFailed, { count: failed }) : null,
+      gap: until === day ? null
+        : until === day + 1 ? scheduleFill(C.page.noRunsOn, { day: scheduleDayWithWeekdayText(dateOf(until), 'UTC') })
+          : scheduleFill(C.page.noRunsBetween, { from: scheduleDateText(dateOf(day + 1), 'UTC'), to: scheduleDateText(dateOf(until), 'UTC') }),
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

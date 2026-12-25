@@ -365,6 +365,93 @@ never locks by itself, because its display-sleep and screen-saver timers are bot
 - The host's `tar` packs extended attributes as `._` files, and the guest extracts them as ordinary files. Whatever packs a copy on a Mac should set `COPYFILE_DISABLE=1`.
 - From the lab Mac itself, the router did not answer on its own public address on the ten TCP ports tried or on UDP 53, so the filter has no extra rule for it. Another router might.
 
+### M4 results: the guest image (2026-12-25, one VM)
+
+Phase M4 of the [plan](macos-sandbox-plan.md), on the same Mac (macOS 27.3.1). The recipe is
+[`deploy/managed-runner/macos-sandbox-image`](../deploy/managed-runner/macos-sandbox-image/README.md).
+**The image is `10.66.0.3:30500/orbit/macos26-dev@sha256:74c6ac8e0d7507e6ce5d6dcde6d78411d040c9a781458482cd7125db4fbb4075`** (tag `0008e8436c`).
+
+| Step | Measured |
+| --- | --- |
+| The pinned base on the SSD: a clone of `orbit-spike-1`, then only the blocks that differ from the archive (`bgj_3fdeac754c2a`) | 362 s, 1.57 GiB written; all 94 chunks match the manifest of `sha256:f747a198…` |
+| Build: Packer, first login, second boot and its checks (`bgj_40491f121a38`) | about 3 min 20 s |
+| Push, then compare the VM with the registry's manifest (`bgj_31bcf9e9bff0`) | about 4 min; 23.2 GiB, of which 6.0 GiB is not in the image that was published before it; all 95 parts match |
+| Pull it back by digest, over the parts that the Mac already had (`bgj_1e30bbb3375c`) | all 95 parts match; 23.0 GiB of the SSD free after it |
+| The pulled image boots and its agent answers (`bgj_3c9c61a2d654`) | hello after 27 s, on a busy Mac |
+| `ssh admin@<guest>` from the Mac (`bgj_3c9c61a2d654`) | connection refused; the guest has no user `admin` |
+| Clean state and every `ctl` verb, through the driver and the network filter (`bgj_01309834f1f8`) | baked in 63 s; all eight verbs pass |
+| Sleep, screen saver and screen lock, after a restore and after a 36 h clock jump (`bgj_26af353db675`) | still off in 5 of 5 restores |
+
+What the build found:
+
+- **The base answers on ports 22 and 5900**, with Remote Login and Screen Sharing on (`bgj_3c194823d2c1`). Both refuse in the finished image.
+- **macOS does not delete its last administrator.** `dscl` answers `eDSPermissionError`, and `sysadminctl` says that it is the last admin or secure token user. With its
+  record file removed and `opendirectoryd` started again, the account is gone (`bgj_7c3073e2d61e`).
+- **macOS 26 ignores `softwareupdate --schedule off`** and drops `AutomaticCheckEnabled`. Disabling the service `com.apple.softwareupdated` works.
+- **`sysadminctl -screenLock off` early in a first login changes nothing and exits 0.** The lock stayed at 300 s (`bgj_c40acf06f949`), so the recipe repeats it until
+  the status says off.
+- **Deleting files in the guest gives their blocks back to the Mac**, so a smaller guest is a smaller image with no zeroing.
+- **A bake loses the screen's settings.** macOS files the screen saver and screen lock settings under the machine's UUID, and a bake gives its VM a new one: in the first
+  image's clean state the lock was back to "immediate" (`bgj_10ca5744d740`). Defaults for every host, in `/Library/Preferences` or in `/Library/Managed Preferences`, did
+  not carry over either (`bgj_27780ad94157`). A root daemon now sets them at every boot.
+- **A screenshot right after a clock jump can still fail,** and the screen's settings are not why. With them right, `screencapture` exited 1 on the first screenshot in 2 of 5
+  restores (`bgj_0f7b23e71055`); then 4 of 4 restores took all ten (`bgj_14558b70b9a6`). Clones that were booted, not restored, never failed. `TestLabScreenshotAfterJump`
+  tries it. The cause is open.
+- **`tart exec -i` can fail a command that worked.** Once, `ctl status` exited 1 with "close |1: file already closed" (`bgj_01309834f1f8`). The driver no longer does this; see M4b.
+- **`tart delete` of one cached image also removed the seeded base.** Tart clears every cached digest that it did not pull itself. A base that Tart pulled stays.
+
+### M4b results: a command's end and its stdin (2026-12-25, one VM)
+
+By its source, Tart's guest agent answers with an error in place of the command's exit code when it cannot pass stdin on, and any of it that arrives after the command
+has exited is such a case. In 0.15.0, which the image has, that is both the end of stdin (`close |1: file already closed`) and data (`write |1: broken pipe`); 0.16.0 forgives
+the data only. Every call with input can meet it, because `run`, `attach`, `tar-in` and `check-network` may all exit before their input ends. The driver now avoids it:
+
+- **A call without input has no `-i`**, so its stdin is `/dev/null` in the guest. That includes the driver's own `status` and `set-time`, which used to pass an empty input.
+- **A call with input runs under `/bin/sh` in the guest,** which marks the command's end on stderr, reads what is left of stdin, and exits with the command's code. The driver
+  takes the mark out and ends stdin when it sees it, so the end always finds a reader. No error text is matched and nothing runs twice.
+
+| On one restored guest | Driver before (`bgj_f72cb90fb05e`) | Driver now (`bgj_ac76ca4153a3`) |
+| --- | --- | --- |
+| 200 × `status` | 200 right, about 41 ms each | 200 right, about 42 ms each |
+| 220 calls with input that ends at once, never ends, or is read | All right | All right |
+| 50 × `run` that exits 7 with 4 MiB of input unread | **All 50 exit 1, "broken pipe"** | 29 exit 7; `ctl` itself answers 255 to 21 |
+
+The close race is rare: it did not come up in the lab with the driver before, and a unit test shows it instead. Six creates in a row worked, each guest without the file and the process that
+the one before had left, and the clean state kept its SHA-256 (`bgj_ac76ca4153a3`).
+
+**Fixed in the code, waiting for a new image: `ctl` could miss the end of a command while its client still sent input.** This was a second race, in our own code and not in Tart: it also
+happened on Linux, without a VM. The call ended with 255 and no exit record, which says that the command's state is unknown; `attach` still gave the code. The record was lost in three places:
+
+- **In `ctl`.** The agent closes the call's socket when the command has ended. `ctl`'s next write to it failed, and `ctl` took that for a client that went and closed before it read the exit
+  record. A failed write now only stops the relay of stdin.
+- **In `serve`.** Its own failed write to the ended call cancelled the output. Now only the client's going does.
+- **In the agent's channel (`internal/mux`).** The agent could give credit for stdin just after it had sent the exit record. The other end takes any frame after the last one as a broken
+  protocol, and the record could go with the connection. No credit follows the end now.
+
+`TestEndWhileTheClientStillSends` runs and attaches to commands that end while their client still sends 4 MiB, and `TestClientThatGoes` shows that a client that really went is still
+noticed. All three are in `orbit-mac-agent`, so **the present `macos26-dev` image still has the race**; the next one ends it, and has not been tried in a macOS guest yet.
+
+The Windows sandbox had the same race in its supervisor and `ctl`, and the same late credit in `orbit-win-agent`, where it is worse: the supervisor ends the whole machine for it
+(`AGENT_PROTOCOL`). The code is fixed there too, and needs a new supervisor image and a new Windows guest image.
+
+### M9a results: every create is clean, through the whole stack (2026-12-25, one VM)
+
+Phase M9 of the [plan](macos-sandbox-plan.md), on the same Mac, with the published image. A throwaway stack from the project branch: the apiserver, link gateway and
+runner on the HPC host, and the channel on the Mac. Every command was a session's `bg_run {sandbox}`. No Kubernetes was behind the apiserver, and macOS sandboxes worked without it.
+
+| Check | Result |
+| --- | --- |
+| The channel bakes the clean state from the image already in Tart's cache (`bgj_db83ad259950`) | 59 s |
+| 4 creates in a row. Each left marker files in four directories, a background process and a launchd job, seen by a later command; the next create had none of them (`bgj_82dc66ecb040`) | Pass. 7.6–10.6 s from the request to `RUNNING` |
+| `orbit sandbox reset` of the fourth, checked the same way (same job) | Pass, 8.1 s |
+| SHA-256 of the clean VM's state, disk, configuration and NVRAM, before and after (same job) | Identical |
+| `--seed checkout`, then `swift build` of `src/macos/OrbitKit` (`bgj_5f8868d80dcd`) | Pass, exit 0. Build 81.64 s; create and seed 23.2 s |
+
+Two defects kept this from working before, each fixed with a test:
+
+- **The channel could not bake from a registry with a port** (`bgj_16efad196d4a`). Tart names the cache directory `10.66.0.3%3A30500`, and the driver looked for the colon.
+- **Every seeded create failed with "/Users/orbit/work is not empty"** (`bgj_357acee988e8`). The image puts `.metadata_never_index` there. The runner now removes that file before it clones.
+
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |

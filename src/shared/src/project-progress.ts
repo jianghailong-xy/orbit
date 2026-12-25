@@ -215,6 +215,14 @@ export interface ProjectListActiveCandidate<Instant = string> {
   stepProgress?: { completed: number; total: number } | null;
   quiet: boolean;
   quietSeconds: number | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base. */
+  fastCarried?: boolean;
 }
 
 /** One task's current `LAND_TASK` on the project's integration view (§2.7a). */
@@ -2261,7 +2269,7 @@ export type SessionWaitingKind =
  * that asked for them and on the target project's coordinator (`taskMoves`). A group is one
  * session's moves from one project into another; the row counts groups but says the moves.
  */
-export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE';
+export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE' | 'PUBLIC_PREVIEW';
 
 /** One open owner request on the session that asked it, oldest first. */
 export interface SessionOwnerRequest<Instant = string> {
@@ -2296,6 +2304,7 @@ export const OWNER_REQUEST_ROW_WORDS: Readonly<Record<SessionOwnerRequestKind, s
   CONFIRM: 'Confirm for you',
   // An agent asking for a wiki (4424f65ed): the card's own action, "Create wiki".
   WIKI_CREATE: 'Create wiki',
+  PUBLIC_PREVIEW: 'Public preview',
 };
 
 /** The row's word for `moves` waiting task moves. */

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -196,6 +198,136 @@ func TestDetachAttachAndKill(t *testing.T) {
 	if code, _, errs := g.ctl(nil, "kill", "0123456789abcdef"); code != ctl.ExitRefused || !strings.Contains(errs, "no command") {
 		t.Errorf("killing an unknown command: code %d, %q", code, errs)
 	}
+}
+
+// flood is 4 MiB of stdin records: far more than the sockets and the credit between a client and a command hold, so a
+// client that sends it is still sending when a command that does not read it ends.
+func flood() string {
+	return strings.Repeat(record(wire.KindStdin, strings.Repeat("x", 32<<10)), 128)
+}
+
+// A call whose command ends while its client still sends stdin gives the command's own exit code and exit record.
+func TestEndWhileTheClientStillSends(t *testing.T) {
+	g := newGuest(t)
+	const calls = 50
+	// It ends once the first of its input has come.
+	start := runRecord(wire.RunRequest{Argv: []string{"/bin/sh", "-c", "head -c 1 >/dev/null; echo out; exit 7"}})
+	check := func(t *testing.T, call func() (int, string)) {
+		lost := 0
+		for i := 0; i < calls; i++ {
+			code, out := call()
+			if s := parse(t, out); code != 7 || s.stdout != "out\n" || s.exit == nil || *s.exit.Code != 7 {
+				lost++
+				if lost == 1 {
+					t.Logf("the first one lost: code %d, %+v", code, s)
+				}
+			}
+		}
+		if lost > 0 {
+			t.Errorf("%d of %d calls lost the command's end", lost, calls)
+		}
+		t.Logf("%d of %d calls gave the command's end", calls-lost, calls)
+	}
+	t.Run("run", func(t *testing.T) {
+		check(t, func() (int, string) {
+			code, out, _ := g.ctl(held(t, start+flood()), "run", "--frames")
+			return code, out
+		})
+	})
+	t.Run("attach", func(t *testing.T) {
+		check(t, func() (int, string) {
+			_, out, _ := g.ctl(strings.NewReader(start), "run", "--frames") // this client goes once it has started
+			s := parse(t, out)
+			if s.started == nil {
+				t.Fatalf("the command did not start: %q", out)
+			}
+			code, out, _ := g.ctl(held(t, flood()), "attach", "--frames", s.started.ID, "0")
+			return code, out
+		})
+	})
+}
+
+// A client that goes, however it goes, detaches at once and leaves its command running for a later attach.
+func TestClientThatGoes(t *testing.T) {
+	g := newGuest(t)
+	start := runRecord(wire.RunRequest{Argv: []string{"/bin/sh", "-c", "echo out; read line; exit 7"}})
+	for _, c := range []struct {
+		name string
+		call func(t *testing.T) string // its output, once the client has gone
+	}{
+		{"its stdin ends", func(t *testing.T) string {
+			code, out, _ := g.ctl(strings.NewReader(start), "run", "--frames")
+			if code != ctl.ExitLost {
+				t.Errorf("ctl exits %d", code)
+			}
+			return out
+		}},
+		{"its stdout is closed", func(t *testing.T) string {
+			out := &closedAfter{n: 1}
+			if code := ctl.Mac(g.socket).Main([]string{"run", "--frames"}, held(t, start), out, io.Discard); code != ctl.ExitLost {
+				t.Errorf("ctl exits %d", code)
+			}
+			return out.String()
+		}},
+		{"ctl dies", func(t *testing.T) string {
+			nc, err := net.Dial("unix", g.socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer nc.Close()
+			conn := &ctl.Stream{Conn: nc}
+			if _, err := conn.Write(ctl.Encode(wire.Request{Op: "run", Argv: []string{"/bin/sh", "-c", "echo out; read line; exit 7"}})); err != nil {
+				t.Fatal(err)
+			}
+			p, err := ctl.ReadPacket(conn, make([]byte, ctl.MaxPacket+1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return record(p[0], string(p[1:]))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := parse(t, c.call(t))
+			if s.started == nil || s.exit != nil {
+				t.Fatalf("the client that went got %+v", s)
+			}
+			for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				_, out, _ := g.ctl(nil, "status")
+				var st agent.Status
+				if err := json.Unmarshal([]byte(out), &st); err != nil {
+					t.Fatal(err)
+				}
+				i := slices.IndexFunc(st.Commands, func(c agent.CommandStatus) bool { return c.ID == s.started.ID })
+				if i < 0 || st.Commands[i].State != "running" {
+					t.Fatalf("the command did not stay: %s", out)
+				}
+				if st.Commands[i].Attached == 0 {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatalf("serve did not notice that the client went: %s", out)
+				}
+			}
+			code, out, _ := g.ctl(held(t, record(wire.KindStdin, "go\n")), "attach", "--frames", s.started.ID, "0")
+			if a := parse(t, out); code != 7 || a.stdout != "out\n" || a.exit == nil || *a.exit.Code != 7 {
+				t.Fatalf("a later attach: code %d, %+v", code, a)
+			}
+		})
+	}
+}
+
+// closedAfter is a client's stdout that is closed after n writes.
+type closedAfter struct {
+	bytes.Buffer
+	n int
+}
+
+func (c *closedAfter) Write(p []byte) (int, error) {
+	if c.n == 0 {
+		return 0, io.ErrClosedPipe
+	}
+	c.n--
+	return c.Buffer.Write(p)
 }
 
 func TestCopies(t *testing.T) {

@@ -412,10 +412,34 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// The newer beta the account's Beta updates holds this self-managed runner back from
     /// (docs/runner-beta-updates-design.md, "What the owner sees"). Nil when nothing is held back, and from an older server.
     public var betaHeld: RunnerBetaHeld? = nil
+    /// Number of queued session turns (including LANDING_VERIFIER and online queued subagent runs).
+    /// Nil from an older server.
+    public var queuedSessions: Int? = nil
+    /// Why queued work on this runner is currently held (e.g. `runner_memory_low`, `disk_below_floor`),
+    /// or nil when nothing is queued or from an older server.
+    public var queuedHoldReason: String? = nil
+    /// Integration / Landing Job pool usage on this runner. Nil from an older server.
+    public var integrationJobs: RunnerIntegrationJobs? = nil
+    /// Whether this runner currently has active or queued work (active sessions, queued turns, or landing jobs).
+    /// Nil from an older server.
+    public var hasActiveWork: Bool? = nil
 
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
+    }
+}
+
+/// Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+public struct RunnerIntegrationJobs: Codable, Equatable, Sendable {
+    public let running: Int
+    public let queued: Int
+    public let maxConcurrent: Int
+
+    public init(running: Int, queued: Int, maxConcurrent: Int) {
+        self.running = running
+        self.queued = queued
+        self.maxConcurrent = maxConcurrent
     }
 }
 
@@ -1789,6 +1813,10 @@ public struct RetryMessage: Codable, Equatable, Sendable {
     /// apiserver session-message.ts): the Retry then asks the server to re-send them
     /// (`APIClient.resendRetryMessage`, `RetryRoute`). Nil for the owner's own words.
     public let sessionMessage: SessionMessage?
+    /// The message these words answer, when they are a Feishu reply: only the server's re-send keeps it (`RetryRoute`).
+    public let repliedTo: String?
+    /// Who outside Orbit wrote these words: only the server's re-send keeps them that person's (`RetryRoute`).
+    public let externalSender: ExternalMessageFrom?
     /// Nothing of anybody's waits to go out — not the owner's words, and not a reply or
     /// confirmation turn the sweep re-sends on its own (`AutoRetryService.retryMessage`). The card
     /// swaps its verb for the platform's continue (`AutoRetryLogic.continueMessage`): sent by hand
@@ -1802,10 +1830,13 @@ public struct RetryMessage: Codable, Equatable, Sendable {
     public var effectiveDisplayPrompt: String { displayPrompt ?? text }
     public init(text: String, attachments: [TurnAttachment]? = nil,
                 sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil,
-                displayPrompt: String? = nil, turnId: String? = nil) {
+                displayPrompt: String? = nil, turnId: String? = nil, repliedTo: String? = nil,
+                externalSender: ExternalMessageFrom? = nil) {
         self.text = text
         self.attachments = attachments
         self.sessionMessage = sessionMessage
+        self.repliedTo = repliedTo
+        self.externalSender = externalSender
         self.nothingToResend = nothingToResend
         self.displayPrompt = displayPrompt
         self.turnId = turnId

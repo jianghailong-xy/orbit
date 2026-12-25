@@ -409,20 +409,11 @@ public final class APIClient: @unchecked Sendable {
         return try await get("sessions/\(sessionID)/events/page", query: q, timeout: timeout)
     }
 
-    /// The session's permission-mode changes recorded just before the one numbered `before` (its `seq`), oldest first:
-    /// the page older than the newest ones its detail carries, read as the transcript pages back (web parity:
-    /// `getSessionPermissionModeChanges`).
-    public func permissionModeChanges(sessionID: String, before: Int,
-                                      limit: Int? = nil) async throws -> SessionPermissionModeChangePage {
-        var q = [URLQueryItem(name: "before", value: String(before))]
-        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
-        return try await get("sessions/\(sessionID)/permission-mode-changes", query: q)
-    }
-
-    /// The page of a session's history around one record — a turn, an event or a tool call, by its
-    /// id in either spelling — for a link that opens the session at that record (`SessionRecordLink`).
-    /// The page names the `anchor` the record resolved to and carries a cursor each way. A record that
-    /// is not this session's is a 404. Web parity: `getSessionEventPageAround`.
+    /// The page of a session's history around one target — a turn, event, tool call, server
+    /// `TimelineMarker` id (`<kind>:<refId>`), or ISO 8601 timestamp — for a link or pre-window
+    /// waiting-capsule jump (`SessionRecordLink`, `TimelineMarker`). The page carries `markers`
+    /// projected for its time slice, names the `anchor` the target resolved to, and carries cursors
+    /// each way. A target not in this session is a 404. Web parity: `getSessionEventPageAround`.
     public func eventPageAround(sessionID: String, record: String, limit: Int? = nil,
                                 timeout: TimeInterval? = nil) async throws -> EventPage {
         var q = [URLQueryItem(name: "around", value: record)]
@@ -773,7 +764,7 @@ public final class APIClient: @unchecked Sendable {
     /// links, of every kind this build draws: a server lists only the kinds a client names, so a
     /// build that predates a kind is never handed one it cannot decode. Web parity: `listShareLinks`.
     public func shareLinks() async throws -> [ShareLink] {
-        let kinds = ShareRootKind.allCases.map(\.rawValue).joined(separator: ",")
+        let kinds = ShareLinkKind.allCases.map(\.rawValue).joined(separator: ",")
         let list: ShareLinkList = try await get("share-links", query: [URLQueryItem(name: "kind", value: kinds)])
         return list.links
     }

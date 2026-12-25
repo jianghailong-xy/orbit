@@ -495,7 +495,7 @@ class WikiWatchDeviceTest {
         val listed = journal().filter { it.string("method") == "GET" && it.string("path").substringBefore('?') == "/api/share-links" }
         File(output, "a12f-shared-links-requests.txt").writeText(listed.joinToString("\n") { it.string("path") } + "\n")
         assertTrue(listed.isNotEmpty())
-        listed.forEach { assertEquals("kind=SESSION,TASK,PROJECT,WIKI", java.net.URLDecoder.decode(it.string("path").substringAfter('?', ""), "UTF-8")) }
+        listed.forEach { assertEquals("kind=SESSION,TASK,PROJECT,WIKI,PREVIEW", java.net.URLDecoder.decode(it.string("path").substringAfter('?', ""), "UTF-8")) }
     }
 
     /** The globe's own pixels as the device draws them: how many are the theme's green, written down beside the captures. */

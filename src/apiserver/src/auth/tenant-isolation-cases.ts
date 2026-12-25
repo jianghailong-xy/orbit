@@ -318,6 +318,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /admin/users/:id/identities/google': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   // The subject has no Feishu app connected: the administrator is answered that there was none to remove.
   'DELETE /admin/users/:id/feishu': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
+  // Nor a DingTalk app: the same answer.
+  'DELETE /admin/users/:id/dingtalk': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   // Outgoing email is not configured in the fixture: the administrator is answered 409 EMAIL_NOT_CONFIGURED, nothing written.
   'POST /admin/users/:id/welcome-email': { request: (of) => ({ params: { id: of.adminSubjectId } }) },
   // A Feishu group the account connected (§8.1): changed, and the spare one removed.
@@ -1061,16 +1063,47 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
   'GET /admin/sandboxes/usage/:userId':
     "an administrator reading another account is the route's purpose, and only an ADMIN reaches it: SandboxAdminController is behind SandboxesAvailableGuard, JwtAuthGuard and AdminRoleGuard (managed-runners/sandbox-admin.controller.ts:25), so a member is refused 403 before the handler; it only reads that account's usage and writes nothing",
+  'POST /admin/sandboxes/previews/:id/revoke':
+    'an administrator revoking any route is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; the id is written by primary key and a member is refused before the handler (managed-runners/sandbox-admin.controller.ts:25)',
+  'POST /admin/sandboxes/accounts/:userId/previews/revoke':
+    'an administrator revoking another account\'s routes is the route\'s purpose, and only an ADMIN reaches it through AdminRoleGuard; a member is refused before the named account is read (managed-runners/sandbox-admin.controller.ts:25)',
   'POST /sandboxes/:id/wake':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'POST /sandboxes/:id/extend':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:284 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'POST /sandboxes/:id/expose':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-preview.ts:323 (owned)); sandbox-control.pg.spec.ts sends another account's sandbox to both routes, at the owner's web login, and reads no route written",
+  'POST /sandboxes/:id/unexpose':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-preview.ts:323 (owned)); sandbox-control.pg.spec.ts sends another account's sandbox to both routes, at the owner's web login, and reads no route written",
   'POST /sandboxes/:id/stop':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'GET /sandboxes/:id/history':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' and no line of its history (managed-runners/sandbox-control.ts:342 (history)); sandbox-usage.pg.spec.ts reads another account's sandbox both ways round, and sandbox-settings-wire.pg.spec.ts sends another account's sandbox at a web login over HTTP",
   'DELETE /sandboxes/:id':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  // ── hosted services (docs/cloud-services-design.md §5.2): the census apiserver runs with the services switch off ──
+  'GET /services/:id':
+    "read by (id, the caller's account, deploymentId) and nothing else, so another account's id answers 404 before anything is read (managed-runners/service-control.ts:292); service-control.pg.spec.ts sends another account's service to every route",
+  'GET /services/:id/logs':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before any Pod exec runs (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/deploy':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/restart':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/stop':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/start':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'DELETE /services/:id':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/visibility':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:442); service-control.pg.spec.ts sends another account's service",
+  'GET /services/:id/secrets':
+    "read by (id, the caller's account, deploymentId) and returns write-only metadata only, so another account's id answers 404 (managed-runners/service-control.ts:409); service-control.pg.spec.ts sends another account's service",
+  'PUT /services/:id/secrets/:name':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:420); service-control.pg.spec.ts sends another account's service",
+  'DELETE /services/:id/secrets/:name':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:431); service-control.pg.spec.ts sends another account's service",
   // ── Drive's /documents alias, where its case spends a spare (DRIVE_SPARE_SPENDING_ALIASES) ─────────────────────
   ...Object.fromEntries(Object.entries(DRIVE_SPARE_SPENDING_ALIASES).map(([route, scoped]) => [route,
     `the same handler as ${route.replace(' /documents/', ' /drive/')}, whose case above holds it across accounts: `
@@ -1217,6 +1250,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the request is read by (id, the caller) and nothing else, so another account\'s id answers 404 (owner-requests/owner-requests.service.ts:193); owner-requests.pg.spec.ts (f) sends it',
   'POST /owner-requests/:id/done':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270); owner-requests.pg.spec.ts (f) sends it',
+  'POST /owner-requests/:id/confirm-public-preview':
+    'the request is locked by (id, the caller) and must be a PUBLIC_PREVIEW of that owner; the route UPDATE is also fenced to a sandbox of the same caller, so another account\'s card is 404 and writes neither card nor route (owner-requests/owner-requests.service.ts:1324)',
   'POST /owner-requests/:id/secret':
     'the request is read FOR UPDATE by (id, the caller) and nothing else, 404 for another account\'s id, and the grant takes its runner and session from that row, never from the body (owner-requests/owner-secrets.service.ts:249); owner-secrets.pg.spec.ts (h) sends it',
   'POST /owner-requests/:id/secret/cancel':
@@ -1409,6 +1444,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   // The default workspace of the owner's Feishu direct messages (docs/feishu-bot-design.md §7.3): the workspace is read
   // before the app, so A's is answered as one that names nothing (404) and nothing is written.
   'PATCH /integrations/feishu body defaultWorkspaceId': { request: (of) => ({ params: {}, body: { defaultWorkspaceId: of.workspaceId } }) },
+  // The same for the owner's DingTalk direct messages (docs/design/dingtalk-bot.md §5).
+  'PATCH /integrations/dingtalk body defaultWorkspaceId': { request: (of) => ({ params: {}, body: { defaultWorkspaceId: of.workspaceId } }) },
   // The workspace sessions other people start open in (§14.1, owner channel): read before the app, so A's is answered as
   // one that names nothing (404) and nothing is written. Saved as Only you, so the census opens the bot to nobody.
   'PUT /integrations/feishu/access body workspaceId': {
@@ -1866,6 +1903,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /schedules query workspaceId':
     "a filter on the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:71)",
+  'GET /schedules/runs query workspaceId':
+    "a filter on the runs of the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:244 (pastRuns)); schedule-doors.pg.spec.ts sends another account's",
   'GET /sandboxes query runsForSessionId':
     "a filter on the caller's own sandboxes (accountId, then runsForSessionId), so another account's session id answers the empty list an id that names nothing does (managed-runners/sandbox-control.ts:275 (list)); sandbox-control.pg.spec.ts sends another account's session at the owner's web login",
   'POST /schedules/drafts body workspaceId':

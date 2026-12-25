@@ -153,6 +153,15 @@ describe('the pending card', () => {
     expect(host.querySelector('.owner-request-resolved')?.textContent).toContain('Confirmed');
   });
 
+  it('PUBLIC_PREVIEW: Make public uses the dedicated owner-LOGIN confirmation door', async () => {
+    apiMock.mockImplementation(async () => request({ kind: 'PUBLIC_PREVIEW', state: 'DONE', resolvedByUserId: 'me', resolvedAt: new Date(NOW).toISOString() }) as never);
+    await mount(<OwnerRequestCard now={NOW} request={request({ kind: 'PUBLIC_PREVIEW', title: 'Make preview port 3000 public?' })} />);
+    expect(host.textContent).toContain('PUBLIC PREVIEW');
+    await press(button('Make public'));
+    expect(apiMock).toHaveBeenCalledWith('/owner-requests/req1/confirm-public-preview', { method: 'POST', body: {} });
+    expect(host.querySelector('.owner-request-resolved')?.textContent).toContain('Public preview approved');
+  });
+
   it('DECLINE needs a reason, and posts it to the decline door', async () => {
     apiMock.mockImplementation(async () => request({ state: 'DECLINED', resolutionNote: 'not now', resolvedByUserId: 'me', resolvedAt: new Date(NOW).toISOString() }) as never);
     await mount(<OwnerRequestCard now={NOW} request={request()} />);

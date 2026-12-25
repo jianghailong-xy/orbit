@@ -854,6 +854,10 @@ type IntegrationJobCommand struct {
 	PlanStepID             string                             `json:"planStepId,omitempty"`
 	ShellStep              *IntegrationShellStepSpec          `json:"shellStep,omitempty"`
 	RequireGithubPr        bool                               `json:"requireGithubPr,omitempty"`
+	// FastCarry is set on a LAND_CANDIDATE that may carry its candidate onto a target that moved, instead of answering
+	// TARGET_MOVED for it to be checked again (landing_fast_carry.go). Sent only to a runner that declared
+	// landingFastCarryCapabilityV1.
+	FastCarry *IntegrationFastCarryOffer `json:"fastCarry,omitempty"`
 	// BaselineSha is the candidate's base commit, sent with a LANDING_STEP_SHELL. When the step's command fails, the
 	// job runs it again in the baseline view: the candidate commit still checked out, its files swapped for this
 	// commit's tree (docs/landing-agent-first-design.md §3.1). An older control plane sends none, and nothing is re-run.
@@ -890,6 +894,53 @@ type IntegrationJobCommand struct {
 	// sandboxPoll shortens the wait between asks for a provisioning sandbox for a test; zero is the package's. Never
 	// on the wire.
 	sandboxPoll time.Duration
+	// attestFastCarry has the control plane record what FastCarry made, under this claim: the transport's in a runner,
+	// a fake in a test. Nil, nothing is carried. Never on the wire.
+	attestFastCarry func(ctx context.Context, req IntegrationFastCarryAttestRequest) error
+}
+
+// IntegrationFastCarryOffer is what a LAND_CANDIDATE needs to carry its candidate onto a target that moved
+// (docs/design/parallel-landing-queue.md §1.2).
+type IntegrationFastCarryOffer struct {
+	// BaseSha is the target commit the candidate was checked on. The repository's rules are read from it, and what the
+	// candidate and the target each changed is measured from it.
+	BaseSha string `json:"baseSha"`
+	// CandidateRef is the holding ref of the candidate a carry makes.
+	CandidateRef string `json:"candidateRef"`
+}
+
+// IntegrationFastCarryAttestRequest has the control plane record a carried candidate as what this job lands, before
+// anything is pushed to the target (POST /runner/integration-jobs/:id/fast-carry-attest).
+type IntegrationFastCarryAttestRequest struct {
+	ClaimGeneration string `json:"claimGeneration"`
+	LeaseOwner      string `json:"leaseOwner"`
+	// The target commit the candidate was checked on, and the one it was carried onto.
+	FromBaseSha string `json:"fromBaseSha"`
+	ToBaseSha   string `json:"toBaseSha"`
+	// The candidate that was checked, and what it became.
+	FromCandidateCommitSha string                    `json:"fromCandidateCommitSha"`
+	FromCandidateTreeSha   string                    `json:"fromCandidateTreeSha"`
+	CandidateCommitSha     string                    `json:"candidateCommitSha"`
+	CandidateTreeSha       string                    `json:"candidateTreeSha"`
+	CandidatePatchDigest   string                    `json:"candidatePatchDigest,omitempty"`
+	Proof                  IntegrationFastCarryProof `json:"proof"`
+}
+
+// IntegrationFastCarryProof is why the carried candidate needed no new checks, in terms anybody with the repository can
+// work out again from the request's commits: which rules were read, what each side changed under them, and that the
+// candidate's change is the same on both bases (one digest stands for both).
+type IntegrationFastCarryProof struct {
+	// ScopesBlobSha is .orbit/landing-scopes.json as it was at fromBaseSha.
+	ScopesBlobSha string `json:"scopesBlobSha"`
+	// A digest is the SHA-256 of `git diff-tree -r -z --no-renames` between the two commits.
+	CandidateScopes       []string `json:"candidateScopes"`
+	CandidateFilesChanged int      `json:"candidateFilesChanged"`
+	CandidateDeltaDigest  string   `json:"candidateDeltaDigest"`
+	UpstreamScopes        []string `json:"upstreamScopes"`
+	UpstreamFilesChanged  int      `json:"upstreamFilesChanged"`
+	UpstreamDeltaDigest   string   `json:"upstreamDeltaDigest"`
+	// UpstreamPaths is the first fastCarryMaxPaths of what the target changed.
+	UpstreamPaths []string `json:"upstreamPaths"`
 }
 
 // IntegrationCandidateSourceCommit is one source commit/ref a PREPARE_CANDIDATE job merges or rebases
@@ -1143,9 +1194,10 @@ type IntegrationJobResultRequest struct {
 	FilesChanged       *int                     `json:"filesChanged,omitempty"`
 	// With PREPARE_CANDIDATE READY: repo-relative changed file paths, git diff --stat, and bounded
 	// redacted git diff --unified=3 --no-color excerpt between baseSha and candidateCommitSha.
-	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
-	DiffStat           string                   `json:"diffStat,omitempty"`
-	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
+	ChangedPaths         []string `json:"changedPaths,omitempty"`
+	DiffStat             string   `json:"diffStat,omitempty"`
+	DiffExcerpt          string   `json:"diffExcerpt,omitempty"`
+	CandidatePatchDigest string   `json:"candidatePatchDigest,omitempty"`
 	// With PREPARE_CANDIDATE, whatever its state: the command's RetiredCandidateRefs that are gone from the
 	// remote after this job, deleted now or already absent. The control plane never names them again.
 	RetiredCandidateRefsDeleted []string `json:"retiredCandidateRefsDeleted,omitempty"`
@@ -1841,6 +1893,14 @@ type ClaimedSession struct {
 	// ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend); the tools that act on it
 	// come with the sandbox tasks. Absent means off: absent tools.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled is set while sandbox previews are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on); the tools that act on it
+	// come with the preview tasks. Absent means off: absent tools.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
+	// ServicesEnabled is set while Orbit Cloud hosted services are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_SERVICES_ENABLED, with the sandbox switch on); injected as ORBIT_SERVICES=on,
+	// which offers the ten service_* tools and `orbit service` (service_tools.go). Absent means off: absent tools.
+	ServicesEnabled bool `json:"servicesEnabled,omitempty"`
 	// WorkflowsDisabled is set when the session's Agent may not start a workflow: its Workflows switch is off, or its
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
@@ -2127,6 +2187,10 @@ type ReclaimSession struct {
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
 	// SandboxEnabled, cf. ClaimedSession.SandboxEnabled, said on reclaim for the same reason.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled, cf. ClaimedSession.PreviewEnabled, said on reclaim for the same reason.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
+	// ServicesEnabled, cf. ClaimedSession.ServicesEnabled, said on reclaim for the same reason.
+	ServicesEnabled bool `json:"servicesEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
@@ -2378,12 +2442,19 @@ type RunFinalizeResponse struct {
 // checkout (Completed / in Trash / no longer a session); any id absent must be kept.
 // Resumable is the other half: the kept sessions that are at rest here, with the branch their
 // next message comes back on. An older control plane omits it, and nothing is resumable then.
+// Ended is the kept sessions that are over here, ended or finished with no retry armed: gcResumableCheckouts takes
+// their checkouts before those of sessions somebody is waiting on, and by the same rule, since a message can still
+// resume them. Branch is empty for one that has none. An older control plane omits it too.
 type WorktreesRemovableResponse struct {
 	Removable []string `json:"removable"`
 	Resumable []struct {
 		ID     string `json:"id"`
 		Branch string `json:"branch"`
 	} `json:"resumable,omitempty"`
+	Ended []struct {
+		ID     string `json:"id"`
+		Branch string `json:"branch"`
+	} `json:"ended,omitempty"`
 }
 
 type Manifest struct {

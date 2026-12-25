@@ -37,6 +37,7 @@ import {
   Query,
   Req,
   Res,
+  ServiceUnavailableException,
   StreamableFile,
   UploadedFile as UploadedFileParam,
   UnauthorizedException,
@@ -49,6 +50,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
 import { toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
+import { registerDingTalkReply } from '../dingtalk/dingtalk-outbox-register';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
@@ -121,6 +123,8 @@ import {
   IntegrationJobOutputResponse,
   IntegrationJobProgressRequest,
   IntegrationJobReleaseRequest,
+  LandingFastCarryAttestRequest,
+  LandingFastCarryAttestResponse,
   LandingStepSandboxRequest,
   LandingStepSandboxResponse,
   IntegrationJobReleaseResponse,
@@ -180,6 +184,7 @@ import {
   type RunReleaseRequest,
   SESSION_RELEASE_V1,
   SessionDiffResultRequest,
+  LEGACY_END_REASONS,
   SessionEndReason,
   SessionMergeResultRequest,
   SourcePinRequest,
@@ -674,6 +679,11 @@ import { clampManagedConcurrency, managedConcurrencyCeiling } from '../managed-r
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
+import { MANAGED_RUNNER_PREVIEW_GATE, previewClaimFields, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
+import { MANAGED_RUNNER_SERVICES_GATE, servicesClaimFields, type ManagedRunnerServicesGate } from '../managed-runners/managed-runner-services-gate';
+import { SERVICE_APPROVAL_TOOL_NAMES, serviceCardInput } from '../managed-runners/service-approval';
+import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
+import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import {
   managedRunnerHeartbeat,
   sanitizeManagedWorkload,
@@ -1256,6 +1266,25 @@ function restsResumableOn(
   if (turn === 'QUEUED' || turn === 'IN_FLIGHT') return false;
   const { resumeBlockedReason: blocked } = deriveSessionCapabilities({ ...session, assignedRunner: null });
   return blocked === null || blocked === 'NOT_TERMINAL' || blocked === 'RUNNER_OFFLINE';
+}
+/** The end reasons of a session put aside rather than ended: moved to another workspace, or parked by an older server. */
+const PUT_ASIDE_END_REASONS: readonly string[] = [SessionEndReason.MOVED, ...LEGACY_END_REASONS];
+/**
+ * Whether a session is over on this runner: released, by an explicit end or by the end of its run, with no retry armed to
+ * go on by itself. Nobody is waiting on its checkout, though a message can still resume it. AWAITING_INPUT and
+ * INTERRUPTED are held, not released, and are never this. A gate session answers to its candidate instead.
+ */
+function endedOn(
+  runnerId: string,
+  session: {
+    assignedRunnerId: string | null; finishedAt: Date | null; retryAt: Date | null; endReason: string | null; openedBy: string;
+  },
+): boolean {
+  return session.assignedRunnerId === runnerId
+    && isReleased(session)
+    && session.retryAt === null
+    && !PUT_ASIDE_END_REASONS.includes(session.endReason ?? '')
+    && session.openedBy !== 'POLICY_GATE';
 }
 const RUNNER_CAPABILITIES_HEADER = 'x-orbit-runner-capabilities';
 // Distinct from the named-capability header above: this one advertises which built-in
@@ -1905,6 +1934,21 @@ export class RunnerApiController {
   @Optional()
   @Inject(SandboxControl)
   private readonly sandboxControl?: SandboxControl;
+
+  /** The preview switch, said on every reclaim as on a claim (previewClaimFields). Property-injected for the same reason. */
+  @Optional()
+  @Inject(MANAGED_RUNNER_PREVIEW_GATE)
+  private readonly previewGate?: ManagedRunnerPreviewGate;
+
+  /** The hosted services switch, said on every reclaim as on a claim (servicesClaimFields). Property-injected for the same reason. */
+  @Optional()
+  @Inject(MANAGED_RUNNER_SERVICES_GATE)
+  private readonly servicesGate?: ManagedRunnerServicesGate;
+
+  /** Hosted service lifecycle, used to verify and build server-side service confirmation cards (service-approval.ts). */
+  @Optional()
+  @Inject(SERVICE_LIFECYCLE)
+  private readonly serviceLifecycle?: ServiceLifecycle | null;
 
   private readonly files: FilesService;
 
@@ -3489,6 +3533,28 @@ export class RunnerApiController {
   ): Promise<LandingStepSandboxResponse> {
     try {
       return await landingStepSandboxForClaim(this.prisma, this.sandboxControl, { jobId, runnerId: runner.id, ownerId: runner.ownerId, body });
+    } catch (error) {
+      throw integrationJobHttpError(error);
+    }
+  }
+
+  /**
+   * The candidate a `LAND_CANDIDATE` claim carried onto its moved target, recorded before it is pushed there
+   * (parallel-landing-queue.md §3.9). Fenced on (leaseOwner, claimGeneration) as a progress report is, with the same
+   * 409 STALE_CLAIM / ALREADY_FINAL and 404; 409 FAST_CARRY_REFUSED when the candidate may not be carried, which the
+   * runner answers by reporting TARGET_MOVED. Asked again for the same carry it answers the same.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('integration-jobs/:jobId/fast-carry-attest')
+  @HttpCode(200)
+  async integrationJobFastCarryAttest(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('jobId', PublicIdPipe) jobId: string,
+    @Body() body: LandingFastCarryAttestRequest,
+  ): Promise<LandingFastCarryAttestResponse> {
+    if (!this.landingCandidates) throw new ServiceUnavailableException('landing candidates are not available');
+    try {
+      return await this.landingCandidates.attestFastCarry({ jobId, runnerId: runner.id, ownerId: runner.ownerId, body });
     } catch (error) {
       throw integrationJobHttpError(error);
     }
@@ -5379,6 +5445,10 @@ export class RunnerApiController {
         ...browserClaimFields(this.browserGate),
         // And the sandbox switch, on the same rule (managed-runner-sandbox-gate.ts).
         ...sandboxClaimFields(this.sandboxGate),
+        // And the preview switch, on the same rule (managed-runner-preview-gate.ts).
+        ...previewClaimFields(this.previewGate),
+        // And the hosted services switch, on the same rule (managed-runner-services-gate.ts).
+        ...servicesClaimFields(this.servicesGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
         ...workflowClaimFields(workspace),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.
@@ -7197,21 +7267,33 @@ export class RunnerApiController {
           if (!sparseCoordinatorContext) {
             // Rolling-upgrade and runtimes without a reliable compaction signal retain the old
             // behaviour. Repetition is expensive, but losing a coordinator's boundary is worse.
+            const policySealed = sessionContext.coordinatorForProject
+              ? (await tx.projectLandingPolicy?.findUnique({
+                  where: { projectId: sessionContext.coordinatorForProject.id },
+                  select: { confirmedAt: true },
+                }))?.confirmedAt != null
+              : false;
             content = appendCoordinatorDeliveryContext(
               content,
               sessionContext.prompt,
               sessionContext.titleBeforeProjectManagement,
               sessionContext.coordinatorForProject,
               modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
+              policySealed,
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
             const { id: projectId, owner } = sessionContext.coordinatorForProject;
             const modelRouting = modelRoutingEnabled(owner);
+            const policySealed = (await tx.projectLandingPolicy?.findUnique({
+              where: { projectId },
+              select: { confirmedAt: true },
+            }))?.confirmedAt != null;
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
               sessionContext.coordinatorContextEpoch,
               modelRouting,
+              policySealed,
             );
             if (sessionContext.coordinatorContextAckKey !== contextKey) {
               // A dedicated project-page coordinator's initial turn already IS the canonical
@@ -7223,9 +7305,9 @@ export class RunnerApiController {
                 !runtimeStarted
                 && t.clientTurnId === `initial-${sessionId}`
                 && sessionContext.titleBeforeProjectManagement == null
-                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting);
+                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting, policySealed);
               if (!openingAlreadyPresent) {
-                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting);
+                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting, policySealed);
               }
               if (t.coordinatorContextKey !== contextKey) {
                 await tx.conversationTurn.updateMany({
@@ -7688,6 +7770,9 @@ export class RunnerApiController {
     // So does browser_clear_logins' card, and the clear goes through only against it (runner-browser-clear-approval.ts).
     const clearing = await browserClearCardInput(this.prisma, this.browserGate, ownerId, toolName);
     if (clearing) return clearing as unknown as Prisma.InputJsonValue;
+    // Hosted service confirmation cards: server-verified facts and salted write digest (service-approval.ts).
+    const serviceCard = await serviceCardInput(this.prisma, this.serviceLifecycle, { ownerId, ...asker }, toolName, input);
+    if (serviceCard) return serviceCard as unknown as Prisma.InputJsonValue;
     // So does a workspace write's, and the write goes through only against it (runner-workspace-approval.ts).
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(toolName)) {
       const write = toolName === WORKSPACE_UPDATE_APPROVAL_TOOL_NAME && input.machineAction !== undefined
@@ -7767,6 +7852,8 @@ export class RunnerApiController {
     if (DELETE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
     // And clearing the browser's saved logins: the clear route refuses a card no person answered.
     if (dto.toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME) return false;
+    // Hosted service mutations (create, delete, and mode-gated deploy/restart/stop/start) always need a person's yes.
+    if (SERVICE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
     // The same for a workspace write: each one is its own question, about values no rule has read.
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
     // And trusting a hooks.json: only the owner's own press on that card writes the approval (agy-hook-trust.ts).
@@ -8328,6 +8415,10 @@ export class RunnerApiController {
           kind: true,
           clientTurnId: true,
           content: true,
+          quotedMessage: true,
+          externalSenderSource: true,
+          externalSenderId: true,
+          externalSenderName: true,
           sendIntent: true,
           targetTurnId: true,
           leaseGeneration: true,
@@ -8339,6 +8430,13 @@ export class RunnerApiController {
       // acknowledgement. Recompute from current state under the Session lock: a late completion
       // from an old process, a pre-compaction turn, a re-bound project or an older instruction
       // body cannot acknowledge the context needed now.
+      const policySealed =
+        current.coordinatorForProject && current.inboxLeaseGeneration
+          ? (await tx.projectLandingPolicy?.findUnique({
+              where: { projectId: current.coordinatorForProject.id },
+              select: { confirmedAt: true },
+            }))?.confirmedAt != null
+          : false;
       const expectedCoordinatorContextKey =
         current.coordinatorForProject && current.inboxLeaseGeneration
           ? buildCoordinatorDeliveryContextKey(
@@ -8346,6 +8444,7 @@ export class RunnerApiController {
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
               modelRoutingEnabled(current.coordinatorForProject.owner),
+              policySealed,
             )
           : null;
       const acknowledgedCoordinatorContextKey =
@@ -9933,6 +10032,8 @@ export class RunnerApiController {
       // (§1.3 item 6). A worker on any replica sends it (feishu/feishu-outbox.ts).
       if ('taskOwnerId' in finalized && finalized.taskOwnerId) {
         await registerFeishuReply(this.prisma, this.logger, { sessionId, ownerId: finalized.taskOwnerId, turnId: dto.turnId });
+        // The same for a session of a DingTalk chat (docs/design/dingtalk-bot.md §6; dingtalk/dingtalk-outbox.ts sends it).
+        await registerDingTalkReply(this.prisma, this.logger, { sessionId, ownerId: finalized.taskOwnerId, turnId: dto.turnId });
       }
       // A turn of this conversation has ended, which is where anything a project still owes it is
       // handed over — including what was recorded while it was busy, and what the door that recorded
@@ -12293,7 +12394,13 @@ export class RunnerApiController {
    *  next message brings them back through a new checkout of the branch named beside them. All it
    *  says is that; a runner short of disk decides from the checkout itself whether one of them can go
    *  (docs/runner-troubleshooting.md). A runner that predates it reads `removable` alone, which
-   *  this does not change. */
+   *  this does not change.
+   *
+   *  `ended` is a third, also about sessions that are kept: the ones that are over (endedOn), whose checkouts go
+   *  before those of sessions somebody is waiting on, and by the same rule. They are not `removable`, because
+   *  nobody marked them Completed: that answer frees a checkout with whatever git ignores in it, and the uploads,
+   *  SubAgent records and transcripts a later message would need. One that a message would resume is in `resumable`
+   *  as well, which is all a runner that predates `ended` reads. */
   @UseGuards(RunnerAuthGuard)
   @Post('sessions/worktrees-removable')
   async worktreesRemovable(
@@ -12329,6 +12436,8 @@ export class RunnerApiController {
             assignedRunnerId: true,
             branch: true,
             openedBy: true,
+            endReason: true,
+            retryAt: true,
           },
         })
       : [];
@@ -12370,6 +12479,7 @@ export class RunnerApiController {
       resumable: keptRows.flatMap((r) =>
         r.branch != null && restsResumableOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [],
       ),
+      ended: keptRows.flatMap((r) => (endedOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [])),
     };
   }
 

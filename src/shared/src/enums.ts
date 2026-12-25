@@ -560,6 +560,7 @@ export const PROJECT_LANDING_CANDIDATE_STATES = [
   'VERIFYING',
   'JUDGING',
   'AWAITING_OWNER',
+  'QUEUED_TO_LAND',
   'LANDING',
   'PULL_REQUEST',
   'LANDED',
@@ -614,6 +615,11 @@ export const LANDING_PLAN_STEP_STATUSES = [
   'PREEXISTING',
   /** Replaced by the reviewer's plan amendment: kept as history, never counted. */
   'AMENDED',
+  /**
+   * Held for the candidate this one was fast-carried from, and the platform attested that it still does
+   * (docs/design/parallel-landing-queue.md §3.9). Only the platform writes it. A candidate DTO shows it as REUSED.
+   */
+  'FAST_CARRIED',
 ] as const;
 export type LandingPlanStepStatus = (typeof LANDING_PLAN_STEP_STATUSES)[number];
 

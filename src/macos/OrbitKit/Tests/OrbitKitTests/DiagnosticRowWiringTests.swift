@@ -45,7 +45,7 @@ final class DiagnosticRowWiringTests: XCTestCase {
     func testTheTranscriptDrawsANoticeAndADiagnosticApart() throws {
         let item = try section(try source(Self.console), from: "struct TranscriptItemView: View {",
                                to: "private func steerControls(")
-        let notice = try section(item, from: "case .notice(let id, let message, _):", to: "case .diagnostic(let notice):")
+        let notice = try section(item, from: "case .notice(let id, let message, _, _):", to: "case .diagnostic(let notice):")
         XCTAssertTrue(notice.contains(#"Label(message, systemImage: "exclamationmark.triangle.fill")"#)
                       && notice.contains(": Color.orange)"),
                       "a notice keeps the warning tone on its whole line")

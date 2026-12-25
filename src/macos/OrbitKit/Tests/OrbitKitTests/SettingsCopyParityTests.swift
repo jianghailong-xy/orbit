@@ -202,8 +202,17 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(page, "<SettingsHeader title=\"\(SharedLinksList.title)\" description=\"\(SharedLinksList.subtitle)\"",
                    in: Self.sharedLinks)
         assertSays(page, "\(SharedLinksList.couldNotLoad) {linksQ.error.message}", in: Self.sharedLinks)
-        assertSays(page, "{ SESSION: '\(SharedLinksList.kindWord(.session))', TASK: '\(SharedLinksList.kindWord(.task))', PROJECT: '\(SharedLinksList.kindWord(.project))', WIKI: '\(SharedLinksList.kindWord(.wiki))' }",
+        assertSays(page, "{ SESSION: '\(SharedLinksList.kindWord(.session))', TASK: '\(SharedLinksList.kindWord(.task))', PROJECT: '\(SharedLinksList.kindWord(.project))', WIKI: '\(SharedLinksList.kindWord(.wiki))', PREVIEW: '\(SharedLinksList.kindWord(.preview))', }",
                    in: Self.sharedLinks)
+        // A preview's line names its port when present: "Preview · Port 3000", else "Preview".
+        assertSays(page, "if (link.kind === 'PREVIEW') return link.root.port ? `${kind} · Port ${link.root.port}` : kind;",
+                   in: Self.sharedLinks)
+        XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
+                                                           root: ShareRootSummary(id: "sb", title: "Dev", port: 3000))),
+                       "Preview · Port 3000")
+        XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
+                                                           root: ShareRootSummary(id: "sb", title: "Dev"))),
+                       SharedLinksList.kindWord(.preview))
         // A wiki has no status: its line is the kind alone, as the web's `rootWhere` says it.
         assertSays(page, "if (link.kind === 'WIKI') return kind;", in: Self.sharedLinks)
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .wiki, token: "t",
