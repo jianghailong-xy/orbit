@@ -202,7 +202,7 @@ describe('SHELL step sandbox: the planning prompt', () => {
     assert.match(section, /available for this account/);
     assert.match(section, /default image has Go, Node\.js/);
     assert.match(section, /AGENT_CHECK step's verifier can create .*Linux; Windows 11.*; an Android emulator .*; macOS/);
-    assert.match(section, /`sandbox: \{ "kind": "macos" \}`.* no Xcode, iOS SDK or Simulator/);
+    assert.match(section, /`sandbox: \{ "kind": "macos" \}`.* no Xcode, XCTest, iOS SDK or Simulator/);
     assert.match(section, /`sandbox: \{ "kind": "windows" \}`.* PowerShell 7 .*C:\\work/);
     assert.doesNotMatch(section, /use it when|keep the host|best for|hard guardrail/i);
   });
