@@ -159,6 +159,18 @@ class WorktreeBarTest {
         compose.onNodeWithText("Merged into develop").assertIsDisplayed()
     }
 
+    @Test fun aTypedBranchThatDoesNotExistYetIsOfferedAndMergedInto() {
+        show()
+        compose.onNodeWithContentDescription("Choose a branch to merge into").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("release/3.0")
+        compose.onNodeWithText("If it doesn’t exist yet, merging creates it from main.").assertIsDisplayed()
+        compose.onNodeWithText("Use “release/3.0”").performClick()
+        assertTrue("a pick only re-points the button", sent("sessions", id, "merge").isEmpty())
+        compose.onNodeWithText("Merge to release/3.0").performClick()
+        compose.waitUntil(5_000) { sent("sessions", id, "merge").isNotEmpty() }
+        assertEquals("release/3.0", body(sent("sessions", id, "merge").single()).string("targetBranch"))
+    }
+
     /** On a phone the branch and its summary share what Merge leaves (iOS's HStack): both truncate, neither vanishes. */
     @Test @Config(qualifiers = "w360dp-h640dp") @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun onAPhoneTheBranchAndItsSummaryShareTheRow() {

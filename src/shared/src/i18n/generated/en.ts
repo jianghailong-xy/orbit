@@ -10574,7 +10574,6 @@ export const messages: Messages = {
   "projects.worktreeCopyFailureReason": [["text","Copy failure reason"]],
   "projects.worktreeCopyGitOutput": [["text","Copy git output"]],
   "projects.worktreeMergeTo": [["text","Merge to "],["arg","target"]],
-  "projects.worktreeSearchBranches": [["text","Search branches"]],
   "projects.worktreeMergeIntoTitle": [["text","Merge into"]],
   "projects.worktreeShowGitOutput": [["text","Show git output"]],
   "projects.worktreeHideGitOutput": [["text","Hide git output"]],

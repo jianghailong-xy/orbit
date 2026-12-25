@@ -10575,7 +10575,6 @@ export interface MessageParams {
   "projects.worktreeCopyFailureReason": undefined;
   "projects.worktreeCopyGitOutput": undefined;
   "projects.worktreeMergeTo": { target: string };
-  "projects.worktreeSearchBranches": undefined;
   "projects.worktreeMergeIntoTitle": undefined;
   "projects.worktreeShowGitOutput": undefined;
   "projects.worktreeHideGitOutput": undefined;

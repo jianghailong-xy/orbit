@@ -10574,7 +10574,6 @@ export const messages: Messages = {
   "projects.worktreeCopyFailureReason": [["text","复制失败原因"]],
   "projects.worktreeCopyGitOutput": [["text","复制 git 输出"]],
   "projects.worktreeMergeTo": [["text","合并到 "],["arg","target"]],
-  "projects.worktreeSearchBranches": [["text","搜索分支"]],
   "projects.worktreeMergeIntoTitle": [["text","合并到"]],
   "projects.worktreeShowGitOutput": [["text","显示 git 输出"]],
   "projects.worktreeHideGitOutput": [["text","隐藏 git 输出"]],
