@@ -452,6 +452,44 @@ Two defects kept this from working before, each fixed with a test:
 - **The channel could not bake from a registry with a port** (`bgj_16efad196d4a`). Tart names the cache directory `10.66.0.3%3A30500`, and the driver looked for the colon.
 - **Every seeded create failed with "/Users/orbit/work is not empty"** (`bgj_357acee988e8`). The image puts `.metadata_never_index` there. The runner now removes that file before it clones.
 
+### M1c results: two macOS VMs at once and a third refused (2026-12-25)
+
+Phase M1 (b) of the [plan](macos-sandbox-plan.md), on the same 16 GiB Mac (macOS 27.3.1), in an isolated `~/orbit-macvm/m1c` Tart home, with each VM behind its own `orbit-mac-netfilter`.
+Preflight (`bgj_d9c90ba47897`, `bgj_19c132dd93d3`): console unlocked (`IOConsoleLocked` false), 37.29 GiB free on `/`, no other VM or filter running.
+
+**Two clones of one clean state cannot both restore at once** (`bgj_34af72e96dbc`, logs in `bgj_b4431baee9c7`). With `clone-a` and `clone-b` cloned from the same `state.vzvmsave` (keeping its MAC address and machine identifier):
+
+- `clone-a` restored (`restoring VM state from a snapshot... resuming VM...`) and answered `exec` with the clean state's agent instance `9afe7f4c4aa342e4`.
+- `clone-b` **did not restore**. Tart detected the duplicate MAC address, logged:
+  ```text
+  There is already a running VM with the same MAC address!
+  Resetting VM to assign a new MAC address...
+  ```
+  and cold-booted `clone-b` instead, answering `exec` ~37 s later with a new agent instance `9a38c0e69d9c199b`. Because `macvm.Host` proves a restore by matching the agent's `instance` ID, a second slot from the same clean state would fail with `RESTORE_FAILED`.
+
+**Arrangement the plan must use:** **one `clean` state per slot**, each baked with its own MAC address and machine identifier (`profiles.<name>.clean` in `orbit-mac-channel`, one per slot).
+
+**Two separate clean states running at once, and a third refused** (`bgj_4bc6bfedd573`). Baked `clean-1` (`b2:90:74:84:f3:63`, agent instance `862471f4e75efbde`, `state.vzvmsave` 1.6 GiB) and `clean-2` (`96:8a:fd:3f:50:fc`, agent instance `8947b74c37030d36`, `state.vzvmsave` 1.8 GiB) behind `orbit-mac-netfilter`, then restored `slot-1` from `clean-1` and `slot-2` from `clean-2` at the same time:
+
+| Check | Result |
+| --- | --- |
+| `slot-1` and `slot-2` restore to `exec` | Both answered `exec` at iteration 2 (~1 s) with their own baked agent instances (`862471f4e75efbde` and `8947b74c37030d36`) |
+| Distinct MACs and separation | `slot-1` (`b2:90:74:84:f3:63`, `192.168.64.2`, `HTTP/2 200` to `one.one.one.one`) had `/tmp/m1c-slot-1` only; `slot-2` (`96:8a:fd:3f:50:fc`) had `/tmp/m1c-slot-2` only |
+| Third VM in the same `TART_HOME` (`slot-3`) | Tart refused immediately: `The number of VMs exceeds the system limit (other running VMs: slot-2, slot-1)` |
+| Third VM in an isolated `TART_HOME` (`slot-3b`) | Virtualization.framework refused: `Error Domain=VZErrorDomain Code=6 "The maximum supported number of active virtual machines has been reached." UserInfo={NSLocalizedFailure=The number of virtual machines exceeds the limit., NSLocalizedFailureReason=The maximum supported number of active virtual machines has been reached.}` |
+| `slot-1` and `slot-2` after the third VM was refused | Both still answered `exec` with their marker files and agent instances intact |
+
+**Host memory and swap** (16 GiB Mac, 16 KiB pages, `bgj_4bc6bfedd573`):
+
+| Stage | Disk free | Swap used / total | Pages free | Active / Inactive / Wired | Compressor (occupied) |
+| --- | --- | --- | --- | --- | --- |
+| Before | 32.18 GiB | 2949.00M / 4096.00M | 109,613 | 276,854 / 304,643 / 215,505 | 108,215 (1.65 GiB) |
+| One VM (`slot-1`) | 32.17 GiB | 2933.00M / 4096.00M | 21,486 | 267,163 / 261,599 / 225,612 | 237,043 (3.62 GiB) |
+| Two VMs (`slot-1` + `slot-2`) | 32.07 GiB | 2933.00M / 4096.00M | 1,292 | 197,870 / 196,452 / 223,775 | 394,310 (6.02 GiB) |
+| After cleanup | 36.21 GiB | 2937.38M / 4096.00M | 429,221 | 121,204 / 125,564 / 194,091 | 143,424 (2.19 GiB) |
+
+**End state** (`bgj_0d59f06c8012`): no VM or filter running, `~/orbit-macvm/m1c` removed, 36 GiB free on `/`, `System-wide memory free percentage: 64%`, and both protected `state.vzvmsave` files (`orbit-screenshot-58fa-clean` and `kept-clean`) verified unchanged at SHA-256 `7d10bad13efa9a3d4743328e68c946e09cf6ac783d5ab2b06215eb169c3fe68c`.
+
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |
