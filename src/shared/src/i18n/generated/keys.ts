@@ -8126,7 +8126,10 @@ export interface MessageParams {
   "projects.taskRunsWith": undefined;
   "projects.taskAssignee": undefined;
   "projects.taskSuggested": undefined;
+  "projects.taskHintRunsOn": { engine: string };
   "projects.taskCoordinatorReason": { reason: string };
+  "projects.taskRunStaysOnEngine": { runNumber: string; currentEngine: string; targetEngine: string };
+  "projects.taskRunPausedOnEngine": { runNumber: string; currentEngine: string; targetEngine: string };
   "projects.taskAssigneeEngine": { engine: string };
   "projects.taskAssigneeOwn": undefined;
   "projects.taskEngineDefaultOf": { provider: string };

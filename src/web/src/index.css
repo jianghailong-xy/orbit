@@ -19127,6 +19127,9 @@ a.evidence-decision-receipt-title:hover {
   line-height: 1.45;
   color: var(--text-3);
 }
+.tdp-field-note.is-engine {
+  color: var(--text-2);
+}
 .tdp-hint-value {
   display: inline-flex;
   align-items: center;

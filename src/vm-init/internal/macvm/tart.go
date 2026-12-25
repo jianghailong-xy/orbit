@@ -5,6 +5,7 @@ package macvm
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -296,11 +297,62 @@ func (t *Tart) Pull(ctx context.Context, repository, digest, name string, insecu
 	return err
 }
 
+// untilStdinEnds runs a command with input. Tart's guest agent (0.15.0) fails a command that exits before the agent has
+// passed on the end of its stdin, whatever the command's own code. So this shell marks the command's end on stderr, where
+// Exec sees it and ends stdin, and exits with the command's code only after that end has arrived.
+const untilStdinEnds = `"$@"; code=$?; printf %s "$0" >&2; /bin/cat >/dev/null; exit $code`
+
+// endMark passes on what is written to it without the mark, and calls end when that comes.
+type endMark struct {
+	w    io.Writer
+	mark []byte
+	end  func()
+	held []byte // may be the mark's beginning
+}
+
+func (m *endMark) Write(p []byte) (int, error) {
+	b := append(m.held, p...)
+	if before, after, found := bytes.Cut(b, m.mark); found {
+		m.end()
+		b = append(before, after...)
+	}
+	keep := min(len(b), len(m.mark)-1)
+	for !bytes.HasPrefix(m.mark, b[len(b)-keep:]) {
+		keep--
+	}
+	m.held = bytes.Clone(b[len(b)-keep:])
+	if len(b) > keep {
+		if _, err := m.w.Write(b[:len(b)-keep]); err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
+}
+
+func (m *endMark) flush() {
+	if len(m.held) > 0 {
+		_, _ = m.w.Write(m.held)
+	}
+}
+
 func (t *Tart) Exec(ctx context.Context, name string, args []string, stdio Stdio) (int, error) {
 	if _, err := t.dir(name); err != nil {
 		return 0, err
 	}
-	cmd := t.command(ctx, t.execBin, append([]string{"exec", "-i", name, AgentPath, "ctl"}, args...)...)
+	args = append([]string{AgentPath, "ctl"}, args...)
+	if stdio.In == nil {
+		args = append([]string{"exec", name}, args...)
+	} else {
+		mark := "orbit-ended-" + rand.Text()
+		args = append([]string{"exec", "-i", name, "/bin/sh", "-c", untilStdinEnds, mark}, args...)
+		stderr := &endMark{w: stdio.Err, mark: []byte(mark)}
+		if stdio.Err == nil {
+			stderr.w = io.Discard
+		}
+		defer stderr.flush()
+		stdio.Err = stderr
+	}
+	cmd := t.command(ctx, t.execBin, args...)
 	cmd.Stdout, cmd.Stderr = stdio.Out, stdio.Err
 	cmd.WaitDelay = execDrain
 	if stdio.In != nil {
@@ -309,6 +361,7 @@ func (t *Tart) Exec(ctx context.Context, name string, args []string, stdio Stdio
 		if err != nil {
 			return 0, err
 		}
+		stdio.Err.(*endMark).end = func() { in.Close() }
 		go func() {
 			_, _ = io.Copy(in, stdio.In)
 			in.Close()

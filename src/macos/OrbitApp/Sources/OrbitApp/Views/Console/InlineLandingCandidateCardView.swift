@@ -195,8 +195,8 @@ struct InlineLandingCandidateCardView: View {
         var loadedCoordinator = false
         while !Task.isCancelled {
             if let resp = try? await api.projectLandingCandidates(call.projectId, candidateId: call.candidateId) {
-                if let match = call.candidateId.flatMap({ id in resp.candidates.first(where: { $0.id == id }) })
-                    ?? resp.candidates.first {
+                // A landing that caught up with main goes on as a new candidate: this card draws that one.
+                if let match = resp.shown(for: call.candidateId) {
                     let verifyingWithoutResult = !match.state.isTerminal && match.state != .awaitingOwner
                         && match.plan?.steps.contains(where: InlineLandingCopy.stepLeftWithoutResult) == true
                     let coordinatorHeld = match.state == .awaitingOwner && match.reviewHolder == .coordinator

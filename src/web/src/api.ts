@@ -2340,6 +2340,8 @@ export type ModelHintLevel = 'S' | 'M' | 'L' | 'XL';
  *  no tier table or no runner has reported its models. */
 export interface ModelHintOption {
   level: ModelHintLevel;
+  /** The engine the model runs on. Absent from older servers. */
+  engine?: string | null;
   provider: string | null;
   model: string | null;
   label: string | null;

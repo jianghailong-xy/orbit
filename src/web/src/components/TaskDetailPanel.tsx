@@ -103,6 +103,7 @@ import {
 } from '../lib/taskDependencyGraph';
 import {
   isSessionBusy,
+  sessionReleasedOf,
   sessionRunStateOf,
   sessionWaitingOnOf,
   type SessionRunState,
@@ -1223,6 +1224,8 @@ export function TaskDetailPanel({
     ],
     [modelHintOptions, t],
   );
+  // The engine the suggested tier's model runs on: two engines can offer the same model.
+  const hintEngine = modelHintOptions?.find((o) => o.level === q.data?.modelHint)?.engine;
   // A run's model by the name the catalogues give it — the picker's own tiers first.
   const modelLabel = (model: string): string =>
     modelHintOptions?.find((o) => o.model === model)?.label ?? catalogModelLabel(model, runnersQ.data);
@@ -1668,6 +1671,15 @@ export function TaskDetailPanel({
   const headline = liveRunning && ['OPEN', 'IN_PROGRESS'].includes(String(task?.status ?? ''))
     ? { label: [t('common.running'), elapsedLabel(liveRun.createdAt, Date.now(), t)].filter(Boolean).join(' · '), tone: 'blue' }
     : status;
+  // The run that holds the task on another engine than the one pinned since. A run keeps its engine for life, and a
+  // new one is refused until it ends (the server's pinConflict).
+  const otherEngineRun: any = pinnedEngine
+    ? sessions.find((s: any) =>
+        s.deletedAt == null && s.startsTaskWork === true && !sessionReleasedOf(s) && isEngine(s.engine) && s.engine !== pinnedEngine) ?? null
+    : null;
+  // Paused: nothing is running, and nothing will wake it.
+  const otherEngineRunPaused = otherEngineRun != null
+    && !isSessionBusy(otherEngineRun) && otherEngineRun.waitingOn !== 'WAKE' && !otherEngineRun.runningBgCount;
   const latestModel: string | null = sessions.find((s: any) => s.model)?.model ?? null;
   // A stopped task offers no Run in its header: Reopen and Run again are in ⋯.
   const stopped = ['DONE', 'CANCELLED'].includes(String(task?.status ?? '')) && !completionOwned;
@@ -2157,6 +2169,9 @@ export function TaskDetailPanel({
                           if (level !== (q.data?.modelHint ?? null)) updateModelHint.mutate(level);
                         }}
                       />
+                      {isEngine(hintEngine) && (
+                        <span className="tdp-field-note is-engine">{t('projects.taskHintRunsOn', { engine: ENGINE_CLI_NAMES[hintEngine] })}</span>
+                      )}
                       {q.data?.modelHint && q.data.modelHintReason && (
                         <span className="tdp-field-note">{t('projects.taskCoordinatorReason', { reason: q.data.modelHintReason })}</span>
                       )}
@@ -2165,49 +2180,60 @@ export function TaskDetailPanel({
                 )}
                 <div className="tdp-field">
                   <span className="tdp-field-label">{t('sessions.listEngine')}</span>
-                  <Combobox
-                    className="tdp-assignee-select"
-                    variant="borderless"
-                    value={pinnedEngine as string | null}
-                    // Unpinned is the normal case, so say what it actually does rather than "None": the
-                    // assignee's engine — or, under a provider an older client pinned alone, that provider's.
-                    placeholder={pinnedProvider ? ENGINE_CLI_NAMES[runEngine] : t('projects.taskAssigneeEngine', { engine: ENGINE_CLI_NAMES[assigneeEngine] })}
-                    clearable
-                    loading={updateRunTarget.isPending}
-                    disabled={updateRunTarget.isPending}
-                    matchTriggerWidth={false}
-                    options={[
-                      { value: '', label: t('projects.taskAssigneeOwn') },
-                      {
-                        label: '',
-                        // Cursor CLI once a runner of the account knows it (webShowsEngine).
-                        options: ALL_ENGINES.filter((engine) => webShowsEngine(engine, runnersQ.data)).map((engine) => ({
-                          value: engine,
-                          label: ENGINE_CLI_NAMES[engine],
-                        })),
-                      },
-                    ]}
-                    renderOption={(option) =>
-                      option.value ? (
+                  <div className="tdp-field-stack">
+                    <Combobox
+                      className="tdp-assignee-select"
+                      variant="borderless"
+                      value={pinnedEngine as string | null}
+                      // Unpinned is the normal case, so say what it actually does rather than "None": the
+                      // assignee's engine — or, under a provider an older client pinned alone, that provider's.
+                      placeholder={pinnedProvider ? ENGINE_CLI_NAMES[runEngine] : t('projects.taskAssigneeEngine', { engine: ENGINE_CLI_NAMES[assigneeEngine] })}
+                      clearable
+                      loading={updateRunTarget.isPending}
+                      disabled={updateRunTarget.isPending}
+                      matchTriggerWidth={false}
+                      options={[
+                        { value: '', label: t('projects.taskAssigneeOwn') },
+                        {
+                          label: '',
+                          // Cursor CLI once a runner of the account knows it (webShowsEngine).
+                          options: ALL_ENGINES.filter((engine) => webShowsEngine(engine, runnersQ.data)).map((engine) => ({
+                            value: engine,
+                            label: ENGINE_CLI_NAMES[engine],
+                          })),
+                        },
+                      ]}
+                      renderOption={(option) =>
+                        option.value ? (
+                          <span className="tdp-pin-option">
+                            <BrandMark choice={engineTitleFor(option.value as AgentProvider)} size={16} />
+                            {option.label}
+                          </span>
+                        ) : (
+                          <span className="tdp-pin-option">
+                            {option.label}
+                            <span className="tdp-pin-detail">{ENGINE_CLI_NAMES[assigneeEngine]}</span>
+                          </span>
+                        )
+                      }
+                      renderValue={(value, option) => (
                         <span className="tdp-pin-option">
-                          <BrandMark choice={engineTitleFor(option.value as AgentProvider)} size={16} />
-                          {option.label}
+                          {isEngine(value) && <BrandMark choice={engineTitleFor(value)} size={16} />}
+                          {option?.label ?? value}
                         </span>
-                      ) : (
-                        <span className="tdp-pin-option">
-                          {option.label}
-                          <span className="tdp-pin-detail">{ENGINE_CLI_NAMES[assigneeEngine]}</span>
-                        </span>
-                      )
-                    }
-                    renderValue={(value, option) => (
-                      <span className="tdp-pin-option">
-                        {isEngine(value) && <BrandMark choice={engineTitleFor(value)} size={16} />}
-                        {option?.label ?? value}
+                      )}
+                      onValueChange={(val) => pinEngine(isEngine(val) ? val : null)}
+                    />
+                    {otherEngineRun && pinnedEngine && (
+                      <span className="tdp-field-note is-engine">
+                        {t(otherEngineRunPaused ? 'projects.taskRunPausedOnEngine' : 'projects.taskRunStaysOnEngine', {
+                          runNumber: sessions.length - sessions.indexOf(otherEngineRun),
+                          currentEngine: ENGINE_CLI_NAMES[otherEngineRun.engine as AgentProvider],
+                          targetEngine: ENGINE_CLI_NAMES[pinnedEngine],
+                        })}
                       </span>
                     )}
-                    onValueChange={(val) => pinEngine(isEngine(val) ? val : null)}
-                  />
+                  </div>
                 </div>
                 <div className="tdp-field">
                   <span className="tdp-field-label">{t('sessions.pickerProvider')}</span>
@@ -2324,9 +2350,6 @@ export function TaskDetailPanel({
                 {/* Last of the fields that can be changed, before the read-only provenance below.
                     Reads the server's own answer rather than the list-row summary, like every other
                     editable field here: the summary carries neither a schedule nor a project. */}
-                <TaskScheduleEditor taskId={taskId} runAt={q.data?.runAt} projectId={q.data?.projectId} />
-                {/* Last of the fields that can be changed. Reads the server's own answer rather than
-                    the list-row summary: the summary carries neither a schedule nor a project. */}
                 <TaskScheduleEditor taskId={taskId} runAt={q.data?.runAt} projectId={q.data?.projectId} />
                 {sessions.some((s: any) => isSessionBusy(s)) && (
                   <div className="tdp-envelope-note">{t('projects.taskChangesNextRun')}</div>
