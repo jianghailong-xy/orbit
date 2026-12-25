@@ -2,6 +2,9 @@ package io.orbitd.android.cards
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.orbitd.android.core.cards.OwnerRequests
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.string
@@ -47,8 +50,9 @@ internal fun key(id: String): String = ObjectId.canonical(id) ?: id
 internal val LocalResolutionTurns = staticCompositionLocalOf<Map<String, ResolutionProgress>> { emptyMap() }
 
 /** The card's line for one request's turn. */
-internal fun ResolutionProgress.line(at: (String) -> String?): String = when (this) {
-    is ResolutionProgress.Read -> this.at?.let(at)?.let { "${OwnerRequests.progressRead} · $it" } ?: OwnerRequests.progressRead
-    ResolutionProgress.Steered -> OwnerRequests.progressSteered
-    is ResolutionProgress.Queued -> if (sending) "${OwnerRequests.progressQueued} · ${OwnerRequests.progressSending}" else OwnerRequests.progressQueued
+internal fun ResolutionProgress.line(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN), at: (String) -> String?): String = when (this) {
+    is ResolutionProgress.Read -> listOfNotNull(l10n.t(Sessions.ownerRequestProgressRead), this.at?.let(at)).joinToString(" · ")
+    ResolutionProgress.Steered -> l10n.t(Sessions.ownerRequestProgressSteered)
+    is ResolutionProgress.Queued -> listOfNotNull(l10n.t(Sessions.ownerRequestProgressQueued),
+        if (sending) l10n.t(Sessions.ownerRequestProgressSending) else null).joinToString(" · ")
 }

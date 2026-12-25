@@ -11,6 +11,7 @@ import {
   MoreOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
+import { formatUiDate, formatUiNumber, type UiLanguage } from '@orbit/shared';
 import { SettingsCard, SettingsHeader, SettingsSection } from '../../components/settings';
 import { Button } from '../../components/ui/Button';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
@@ -26,10 +27,15 @@ import {
 } from '../../lib/queries';
 import { formatFileSize } from '../../lib/worktreeFile';
 import { evidenceExpiryDate } from '../../lib/evidenceFiles';
+import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { saveUserFile } from '../../lib/userFile';
 import { useToast } from '../../lib/toast';
 import { encodeId } from '../../lib/idCodec';
 import { weekLabel } from './StoragePage';
+
+type TranslateFn = Translator['t'];
+const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : englishTranslator.t);
+const pickLocale = (locale?: UiLanguage): UiLanguage => (locale === 'en' || locale === 'zh-Hans' ? locale : 'en');
 
 function fileIcon(type: string) {
   if (type.startsWith('image/')) return <FileImageOutlined />;
@@ -40,40 +46,56 @@ function fileIcon(type: string) {
   return <FileOutlined />;
 }
 
-const fileNameOf = (file: StoredFile): string => file.fileName ?? 'Pasted image';
+const fileNameOf = (file: StoredFile, t?: TranslateFn): string =>
+  file.fileName ?? pickT(t)('settings.storageFilesPastedImage');
 
 /** How long the file stays, in the words the evidence card uses. */
-export function storedFileKeep(file: StoredFile): string {
-  if (file.expiredAt) return `Expired ${evidenceExpiryDate(file.expiredAt)}`;
-  if (file.heldBy === 'EVIDENCE') return 'Kept by evidence';
-  if (file.heldBy === 'CONVERSATION') return 'Kept with its session';
-  return file.source === 'task-input' ? 'Kept with its task' : 'Kept with its session';
+export function storedFileKeep(file: StoredFile, t?: TranslateFn, locale?: UiLanguage): string {
+  const tr = pickT(t);
+  if (file.expiredAt) {
+    return tr('settings.storageFilesExpiredOn', {
+      date: evidenceExpiryDate(file.expiredAt, undefined, pickLocale(locale)),
+    });
+  }
+  if (file.heldBy === 'EVIDENCE') return tr('settings.storageFilesKeptByEvidence');
+  if (file.heldBy === 'CONVERSATION') return tr('settings.storageFilesKeptWithSession');
+  return file.source === 'task-input' ? tr('settings.storageFilesKeptWithTask') : tr('settings.storageFilesKeptWithSession');
 }
 
 /** Why Delete is not offered, or null where it is. */
-export function storedFileCannotDelete(file: StoredFile): string | null {
-  if (file.expiredAt) return 'It has expired already.';
-  if (file.heldBy === 'EVIDENCE') return 'Evidence cites it. It can be deleted once that evidence is sent back or replaced.';
-  if (file.heldBy === 'CONVERSATION') return 'It is part of a conversation, and goes when the session is deleted.';
+export function storedFileCannotDelete(file: StoredFile, t?: TranslateFn): string | null {
+  const tr = pickT(t);
+  if (file.expiredAt) return tr('settings.storageFilesCannotDeleteExpired');
+  if (file.heldBy === 'EVIDENCE') return tr('settings.storageFilesCannotDeleteEvidence');
+  if (file.heldBy === 'CONVERSATION') return tr('settings.storageFilesCannotDeleteConversation');
   return null;
 }
 
 /** The grey line under a file: where it is, when it came, how long it stays, and whether other places keep it too. */
-export function storedFileFacts(file: StoredFile, kind: StorageScope['kind']): string {
-  const added = `Added ${new Date(file.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-  const also = file.alsoIn > 0 ? `Also in ${file.alsoIn} other ${file.alsoIn === 1 ? 'place' : 'places'}` : null;
-  return [kind === 'tasks' ? null : file.taskTitle, file.sessionTitle, added, storedFileKeep(file), also]
+export function storedFileFacts(
+  file: StoredFile,
+  kind: StorageScope['kind'],
+  t?: TranslateFn,
+  locale?: UiLanguage,
+): string {
+  const tr = pickT(t);
+  const lang = pickLocale(locale);
+  const added = tr('settings.storageFilesAddedOn', {
+    date: formatUiDate(new Date(file.createdAt), lang, { month: 'short', day: 'numeric' }),
+  });
+  const also = file.alsoIn > 0 ? tr('settings.storageFilesAlsoIn', { count: file.alsoIn }) : null;
+  return [kind === 'tasks' ? null : file.taskTitle, file.sessionTitle, added, storedFileKeep(file, tr, lang), also]
     .filter(Boolean)
     .join(' · ');
 }
 
 /** What the delete's confirmation says it does. */
-export function storedFileDeleteDescription(file: StoredFile): string {
-  const frees = `frees ${formatFileSize(file.sizeBytes)}`;
-  const where = file.alsoIn === 0
-    ? `This ${frees}.`
-    : `It goes from here and from ${file.alsoIn === 1 ? 'the other place that keeps it' : `the ${file.alsoIn} other places that keep it`}, which ${frees}.`;
-  return `${where} Where it was shown, Orbit says it was deleted.`;
+export function storedFileDeleteDescription(file: StoredFile, t?: TranslateFn): string {
+  const tr = pickT(t);
+  const size = formatFileSize(file.sizeBytes);
+  return file.alsoIn === 0
+    ? tr('settings.storageFilesDeleteThis', { size })
+    : tr('settings.storageFilesDeleteEverywhere', { count: file.alsoIn, size });
 }
 
 function FileRow({
@@ -89,17 +111,25 @@ function FileRow({
   onDownload: (file: StoredFile) => void;
   onSession: (sessionId: string) => void;
 }) {
-  const name = fileNameOf(file);
-  const blocked = storedFileCannotDelete(file);
+  const { t, resolved } = useLocale();
+  const name = fileNameOf(file, t);
+  const blocked = storedFileCannotDelete(file, t);
   const sessionId = file.sessionId;
   const items: MenuItem[] = [
-    ...(file.expiredAt ? [] : [{ key: 'download', label: 'Download', onSelect: () => onDownload(file) }]),
-    ...(sessionId ? [{ key: 'session', label: 'Go to session', onSelect: () => onSession(sessionId) }] : []),
+    ...(file.expiredAt ? [] : [{ key: 'download', label: t('settings.storageFilesDownload'), onSelect: () => onDownload(file) }]),
+    ...(sessionId ? [{ key: 'session', label: t('settings.storageFilesGoToSession'), onSelect: () => onSession(sessionId) }] : []),
     { type: 'separator', key: 'separator' },
     {
       key: 'delete',
-      label: blocked ? <span className="storage-menu-blocked">Delete…<span className="storage-menu-why">{blocked}</span></span> : 'Delete…',
-      textValue: 'Delete',
+      label: blocked ? (
+        <span className="storage-menu-blocked">
+          {t('settings.storageFilesDeleteEllipsis')}
+          <span className="storage-menu-why">{blocked}</span>
+        </span>
+      ) : (
+        t('settings.storageFilesDeleteEllipsis')
+      ),
+      textValue: t('common.delete'),
       danger: blocked === null,
       disabled: blocked !== null,
       onSelect: () => onDelete(file),
@@ -115,14 +145,14 @@ function FileRow({
           </Tooltip>
         </div>
         {file.label && <div className="settings-row-description storage-file-label">{file.label}</div>}
-        <div className="storage-file-facts">{storedFileFacts(file, kind)}</div>
+        <div className="storage-file-facts">{storedFileFacts(file, kind, t, resolved)}</div>
       </div>
       <div className="settings-row-control storage-file-control">
         <span className="settings-storage-size">{formatFileSize(file.sizeBytes)}</span>
         <Menu
           align="end"
           items={items}
-          trigger={<Button size="small" variant="text" icon={<MoreOutlined />} aria-label={`More for ${name}`} />}
+          trigger={<Button size="small" variant="text" icon={<MoreOutlined />} aria-label={t('settings.storageFilesMoreFor', { name })} />}
         />
       </div>
     </div>
@@ -135,6 +165,7 @@ export function StorageFilesPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
+  const { t, resolved } = useLocale();
   const kind: StorageScope['kind'] = params.kind === 'tasks' || params.kind === 'weeks' ? params.kind : 'projects';
   const scope: StorageScope = { kind, id: params.id ?? '' };
   const [order, setOrder] = useState<StoredFilesOrder>('size');
@@ -142,13 +173,12 @@ export function StorageFilesPage() {
   const [confirm, holder] = useConfirm();
   const first = data?.pages[0];
   const files = data?.pages.flatMap((page) => page.files) ?? [];
-  // Everything Storage shows of these files: the list in either order, the rankings and the totals.
   const refresh = () => qc.invalidateQueries({ queryKey: ['attachments', 'usage'] });
   const remove = (file: StoredFile) => {
     void confirm({
-      title: `Delete ${fileNameOf(file)}?`,
-      description: storedFileDeleteDescription(file),
-      confirmText: 'Delete',
+      title: t('settings.storageFilesDeleteTitle', { name: fileNameOf(file, t) }),
+      description: storedFileDeleteDescription(file, t),
+      confirmText: t('common.delete'),
       danger: true,
       onConfirm: async () => {
         await deleteAttachmentEverywhere(file.id);
@@ -158,38 +188,48 @@ export function StorageFilesPage() {
   };
   const download = (file: StoredFile) => {
     fetchAttachmentObjectUrl(file.id)
-      .then((url) => saveUserFile(url, fileNameOf(file)))
-      .catch((error: Error) => toast.error("Couldn't download the file", error.message));
+      .then((url) => saveUserFile(url, fileNameOf(file, t)))
+      .catch((error: Error) => toast.error(t('settings.storageFilesDownloadFailed'), error.message));
   };
-  const title = first ? (kind === 'weeks' ? `Week of ${weekLabel(first.title)}` : first.title) : isError ? 'Storage' : '…';
+  const title = first
+    ? kind === 'weeks'
+      ? t('settings.storageFilesWeekOf', { week: weekLabel(first.title, resolved) })
+      : first.title
+    : isError
+      ? t('settings.pageStorage')
+      : '…';
   return (
     <div className="settings-page storage-files-page">
       <button type="button" className="settings-back storage-files-back" onClick={() => navigate('/settings/storage')}>
         <LeftOutlined />
-        <span>Storage</span>
+        <span>{t('settings.pageStorage')}</span>
       </button>
       <SettingsHeader
         title={title}
         description={
           first
-            ? `${formatFileSize(first.totalBytes)} · ${first.fileCount.toLocaleString('en-US')} ${first.fileCount === 1 ? 'file' : 'files'}`
+            ? t('settings.storageFilesSummary', {
+                size: formatFileSize(first.totalBytes),
+                count: first.fileCount,
+                formatted: formatUiNumber(first.fileCount, resolved),
+              })
             : isError
-              ? 'Could not read these files.'
+              ? t('settings.storageFilesLoadError')
               : undefined
         }
       />
       {first && first.fileCount > 0 && (
         <SettingsSection
-          title="Drive"
+          title={t('settings.storageFilesSectionDrive')}
           action={
             <Segmented
               size="small"
               value={order}
               onValueChange={setOrder}
-              aria-label="Order"
+              aria-label={t('settings.storageFilesOrderAria')}
               options={[
-                { value: 'size', label: 'Largest' },
-                { value: 'newest', label: 'Newest' },
+                { value: 'size', label: t('settings.storageFilesOrderLargest') },
+                { value: 'newest', label: t('settings.storageFilesOrderNewest') },
               ]}
             />
           }
@@ -209,13 +249,13 @@ export function StorageFilesPage() {
           {hasNextPage && (
             <div className="storage-files-more">
               <Button size="small" loading={isFetchingNextPage} onClick={() => void fetchNextPage()}>
-                Show more
+                {t('settings.storageFilesShowMore')}
               </Button>
             </div>
           )}
         </SettingsSection>
       )}
-      {first && first.fileCount === 0 && <p className="storage-files-empty">Nothing here is kept any more.</p>}
+      {first && first.fileCount === 0 && <p className="storage-files-empty">{t('settings.storageFilesEmpty')}</p>}
       {holder}
     </div>
   );

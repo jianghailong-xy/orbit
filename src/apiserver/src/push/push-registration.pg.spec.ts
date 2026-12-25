@@ -141,4 +141,36 @@ test('real registrations: migration preservation, rotation, account transfer, co
     await db.user.delete({ where: { id: nextOwner.userId } });
     assert.equal(await db.deviceToken.count({ where: { userId: nextOwner.userId } }), 0);
   });
+
+  await t.test('non-rotating PATCH /push/locale updates DeviceToken.locale in place without rotating Android registrationKey', async () => {
+    const reg = await ctrl.register(owner, { ...registration, token: 'fcm-locale-stable', locale: 'en' });
+    const before = await db.deviceToken.findUniqueOrThrow({ where: { id: reg.registrationKey! } });
+    assert.equal(before.locale, 'en');
+
+    const patched = await ctrl.updateLocale(owner, {
+      platform: 'android',
+      registrationKey: reg.registrationKey!,
+      locale: 'zh-Hans',
+    });
+    assert.deepEqual(patched, { ok: true, updated: true });
+    const after = await db.deviceToken.findUniqueOrThrow({ where: { id: reg.registrationKey! } });
+    assert.equal(after.id, before.id, 'Android registrationKey must not rotate');
+    assert.equal(after.token, before.token);
+    assert.equal(after.installationId, before.installationId);
+    assert.equal(after.locale, 'zh-Hans');
+
+    // iOS updates in place by (platform, token) and stays isolated to the owner.
+    await ctrl.register(owner, { token: 'apns-locale-stable', bundleId: 'io.orbitd.app', locale: 'en' });
+    const iosPatched = await ctrl.updateLocale(owner, { platform: 'ios', token: 'apns-locale-stable', locale: 'zh-Hans' });
+    assert.deepEqual(iosPatched, { ok: true, updated: true });
+    assert.equal((await db.deviceToken.findUniqueOrThrow({ where: { token: 'apns-locale-stable' } })).locale, 'zh-Hans');
+
+    // Another user cannot mutate owner's device locale.
+    const crossTenant = await ctrl.updateLocale(
+      { userId: randomUUID(), email: 'stranger@example.invalid' },
+      { platform: 'android', registrationKey: reg.registrationKey!, locale: 'en' },
+    );
+    assert.deepEqual(crossTenant, { ok: true, updated: false });
+    assert.equal((await db.deviceToken.findUniqueOrThrow({ where: { id: reg.registrationKey! } })).locale, 'zh-Hans');
+  });
 });

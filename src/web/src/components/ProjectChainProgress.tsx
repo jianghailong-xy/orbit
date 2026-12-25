@@ -5,6 +5,10 @@ import type {
   ProjectPanoramaBuckets,
   ProjectPanoramaShape,
 } from './ProjectPanoramaHeader';
+import { useLocale } from '../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 export type { ProjectPanoramaBuckets, ProjectPanoramaShape } from './ProjectPanoramaHeader';
 
@@ -147,12 +151,14 @@ export function chainSegments(position: ChainPosition, maxSegments = CHAIN_MAX_S
 }
 
 /** What a screen reader gets in place of the bar. Carries N and M, which the blocks cannot. */
-export function chainProgressLabel(position: ChainPosition): string {
+export function chainProgressLabel(position: ChainPosition, t: TranslateFn = englishT): string {
   if (position.complete) {
-    return `Chain progress: all ${position.total} of ${position.total} steps complete`;
+    return t('projects.projectChainAllLabel', { total: String(position.total) });
   }
   const remaining = position.total - position.settled;
-  return `Chain progress: step ${position.position} of ${position.total}, ${position.settled} complete, ${remaining} remaining`;
+  return t('projects.projectChainStepLabel', {
+    position: String(position.position), total: String(position.total), settled: String(position.settled), remaining: String(remaining),
+  });
 }
 
 /**
@@ -162,11 +168,12 @@ export function chainProgressLabel(position: ChainPosition): string {
  * gets no picture at all.
  */
 function ChainBar({ position }: { position: ChainPosition }) {
+  const { t } = useLocale();
   const segments = chainSegments(position);
   return (
     <div
       role="img"
-      aria-label={chainProgressLabel(position)}
+      aria-label={chainProgressLabel(position, t)}
       style={{ display: 'flex', alignItems: 'center', gap: 2, height: 13 }}
     >
       {Array.from({ length: segments.count }, (_, index) => {
@@ -218,6 +225,7 @@ export function ChainProgressStrip({
   current: { title: string } | null;
   next: { title: string } | null;
 }) {
+  const { t } = useLocale();
   if (panorama.shape.form !== 'chain' || panorama.shape.taskCount === 0) return null;
 
   const position = chainPosition(panorama.buckets, panorama.shape);
@@ -227,7 +235,7 @@ export function ChainProgressStrip({
   const next = position.complete ? null : after;
 
   return (
-    <section aria-label="Chain progress" style={{ marginBottom: 24 }}>
+    <section aria-label={t('projects.projectChainProgress')} style={{ marginBottom: 24 }}>
       <ChainBar position={position} />
       <div
         style={{
@@ -242,11 +250,11 @@ export function ChainProgressStrip({
       >
         <span>
           {position.complete ? (
-            <b>All {position.total} steps complete</b>
+            <b>{t('projects.projectChainAll', { total: String(position.total) })}</b>
           ) : (
             <>
               <b style={{ fontVariantNumeric: 'tabular-nums' }}>
-                Step {position.position} / {position.total}
+                {t('projects.projectChainStep', { position: String(position.position), total: String(position.total) })}
               </b>
               {/* The name is an annotation on the number, so it is simply absent when the ranking
                   has not answered — the position is what this strip is for and it is already
@@ -257,7 +265,7 @@ export function ChainProgressStrip({
         </span>
         {next ? (
           <span className="orbit-typography orbit-typography-secondary" style={{ fontSize: 13 }}>
-            Next → {next.title}
+            {t('projects.projectChainNext', { title: next.title })}
           </span>
         ) : null}
       </div>

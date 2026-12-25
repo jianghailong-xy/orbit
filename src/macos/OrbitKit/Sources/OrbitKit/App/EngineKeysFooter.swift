@@ -16,40 +16,44 @@ public struct EngineKeysFooter: Equatable, Sendable {
         "moonshot": "Moonshot (Kimi)", "glm": "Z.AI (GLM)", "minimax": "MiniMax", "qwen": "Qwen", "custom": "Custom",
     ]
 
-    private static func vendorName(_ key: ConfiguredProvider) -> String {
+    private static func vendorName(_ key: ConfiguredProvider, l10n: OrbitL10n) -> String {
         let vendor: String
         if let preset = key.presetSlug, !preset.isEmpty {
             vendor = preset == DshRuntime.presetSlug ? "deepseek" : preset
         } else {
             vendor = "custom"
         }
+        if vendor == "custom" { return l10n.t(OrbitL10n.Settings.providersCustom) }
         return vendorNames[vendor] ?? vendor
     }
 
-    private static func list(_ items: [String]) -> String {
-        items.count <= 1 ? (items.first ?? "") : "\(items.dropLast().joined(separator: ", ")) and \(items[items.count - 1])"
+    private static func list(_ items: [String], l10n: OrbitL10n) -> String {
+        items.count <= 1 ? (items.first ?? "") : RunnerPageCopy.runnerNamesTwo(
+            first: items.dropLast().joined(separator: RunnerPageCopy.namesComma(l10n)), second: items[items.count - 1], l10n: l10n)
     }
 
-    public static func make(keys: [ConfiguredProvider], runner: Runner) -> EngineKeysFooter {
+    public static func make(keys: [ConfiguredProvider], runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> EngineKeysFooter {
         let enabled = keys.filter { $0.enabled != false }
         guard !enabled.isEmpty else {
-            return EngineKeysFooter(tag: RunnerPageCopy.ENGINE_KEYS_OR, lead: RunnerPageCopy.ENGINE_KEYS_LEAD,
-                                    rest: RunnerPageCopy.ENGINE_KEYS_REST, button: RunnerPageCopy.ENGINE_KEYS_CONNECT,
+            return EngineKeysFooter(tag: RunnerPageCopy.engineKeysOr(l10n), lead: RunnerPageCopy.engineKeysLead(l10n),
+                                    rest: RunnerPageCopy.engineKeysRest(l10n), button: RunnerPageCopy.engineKeysConnect(l10n),
                                     hasKeys: false)
         }
         var vendors: [String] = []
-        for key in enabled where !vendors.contains(vendorName(key)) { vendors.append(vendorName(key)) }
+        for key in enabled where !vendors.contains(vendorName(key, l10n: l10n)) { vendors.append(vendorName(key, l10n: l10n)) }
         let installed = Set((runner.engines ?? []).filter { $0.installed == true }.map(\.engine))
         let runs = ProviderEngines.all
             .filter { engine in installed.contains(engine) && enabled.contains { ProviderEngines.of($0).contains(engine) } }
             .map(ProviderEngines.cliName)
         let count = enabled.count
-        let whose = "(\(vendors.joined(separator: ", ")))"
+        let whose = vendors.joined(separator: RunnerPageCopy.namesComma(l10n))
         let rest = runs.isEmpty
-            ? "\(whose) — none of the engines installed here \(count == 1 ? "runs it" : "runs them")."
-            : "\(whose) also \(count == 1 ? "runs" : "run") \(list(runs)) here."
-        return EngineKeysFooter(tag: RunnerPageCopy.ENGINE_KEYS_TAG,
-                                lead: count == 1 ? "1 API key" : "\(count) API keys", rest: rest,
-                                button: RunnerPageCopy.ENGINE_KEYS_MANAGE, hasKeys: true)
+            ? l10n.t(count == 1 ? OrbitL10n.Projects.runnerKeysNoneOne : OrbitL10n.Projects.runnerKeysNoneMany,
+                     ["vendors": .text(whose)])
+            : l10n.t(count == 1 ? OrbitL10n.Projects.runnerKeysAlsoRunOne : OrbitL10n.Projects.runnerKeysAlsoRunMany,
+                     ["vendors": .text(whose), "engines": .text(list(runs, l10n: l10n))])
+        return EngineKeysFooter(tag: RunnerPageCopy.engineKeysTag(l10n),
+                                lead: l10n.t(OrbitL10n.Projects.runnerKeysCount, ["count": .number(count)]), rest: rest,
+                                button: RunnerPageCopy.engineKeysManage(l10n), hasKeys: true)
     }
 }

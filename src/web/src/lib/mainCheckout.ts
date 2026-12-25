@@ -7,8 +7,12 @@ import {
   type MainCheckoutChangedNotice,
   type MainCheckoutRepoHealth,
   type MainCheckoutResultNotice,
+  type createTranslator,
   namePaths,
+  t as englishT,
 } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** What "Ask the agent" arms the composer with: the bar's words, and the prompt the next send carries. */
 export interface MainCheckoutAsk {
@@ -97,20 +101,27 @@ export function isMainCheckoutResult(p: unknown): p is MainCheckoutResultNotice 
   return !!n && n.noticeKind === MAIN_CHECKOUT_NOTICE_KINDS.result && !!n.result && typeof n.notice === 'string';
 }
 
-// The asks behind "Ask the agent …" (contract §9 leaves them to the client). They only arm the composer.
+// The asks behind "Ask the agent …" (contract §9 leaves them to the client). They only arm the composer. The banner is the
+// reader's, in the UI language; the prompt is the agent's, in English.
 
 /** What the armed composer's bar says, ahead of what it is about. */
-export const MAIN_CHECKOUT_ASK_PREFIX = 'About: ';
+export const mainCheckoutAskPrefix = (t: TranslateFn = englishT): string => t('projects.checkoutAskPrefix');
+export const MAIN_CHECKOUT_ASK_PREFIX = mainCheckoutAskPrefix();
 /** What the empty composer asks for while armed: the prompt alone is a whole request. */
-export const MAIN_CHECKOUT_ASK_PLACEHOLDER = 'Add anything, or send to ask as it is…';
+export const mainCheckoutAskPlaceholder = (t: TranslateFn = englishT): string => t('projects.checkoutAskPlaceholder');
+export const MAIN_CHECKOUT_ASK_PLACEHOLDER = mainCheckoutAskPlaceholder();
 
 export function askAboutChanges(
   n: Pick<MainCheckoutChangedNotice, 'root' | 'branch' | 'files' | 'fileCount' | 'truncated'>,
+  t: TranslateFn = englishT,
 ): MainCheckoutAsk {
   const where = n.branch ? `${n.root} (on ${n.branch})` : n.root;
   const count = `${n.truncated ? 'at least ' : ''}${n.fileCount} ${n.fileCount === 1 ? 'file' : 'files'}`;
   return {
-    banner: `${MAIN_CHECKOUT_ASK_PREFIX}${count} changed in the main checkout ${where}`,
+    banner: `${mainCheckoutAskPrefix(t)}${t(n.truncated ? 'projects.checkoutAskChangedAtLeast' : 'projects.checkoutAskChanged', {
+      count: n.fileCount,
+      where: n.branch ? t('projects.checkoutAskWhere', { root: n.root, branch: n.branch }) : n.root,
+    })}`,
     prompt:
       `During your last turn, ${count} changed in the main checkout ${where}, outside this session's worktree: ` +
       `${namePaths(n.files.map((f) => f.path))}. Find out where they came from and tell me whether they belong ` +
@@ -118,10 +129,12 @@ export function askAboutChanges(
   };
 }
 
-export function askCombine(r: MainCheckoutActionResult): MainCheckoutAsk {
+export function askCombine(r: MainCheckoutActionResult, t: TranslateFn = englishT): MainCheckoutAsk {
   const paths = namePaths(r.paths ?? []) || 'some files';
   return {
-    banner: `${MAIN_CHECKOUT_ASK_PREFIX}the refused move of ${paths} from the main checkout`,
+    banner: `${mainCheckoutAskPrefix(t)}${t('projects.checkoutAskMoveRefused', {
+      paths: namePaths(r.paths ?? [], t) || t('projects.checkoutAskSomeFiles'),
+    })}`,
     prompt:
       `Moving ${paths} from the main checkout ${r.root} into this worktree was refused: this worktree changes the same lines. ` +
       `Combine the main checkout's version of ${(r.paths?.length ?? 0) === 1 ? 'that file' : 'those files'} with yours here, ` +
@@ -137,11 +150,14 @@ export function rescueSessionPrompt(r: MainCheckoutActionResult): string {
   );
 }
 
-export function askRebasePush(r: MainCheckoutActionResult): MainCheckoutAsk {
+export function askRebasePush(r: MainCheckoutActionResult, t: TranslateFn = englishT): MainCheckoutAsk {
   const branch = r.branch ?? 'the branch';
   const upstream = r.upstream ?? `origin/${r.branch ?? 'main'}`;
   return {
-    banner: `${MAIN_CHECKOUT_ASK_PREFIX}the rejected push of ${branch} to ${upstream}`,
+    banner: `${mainCheckoutAskPrefix(t)}${t('projects.checkoutAskPushRejected', {
+      branch: r.branch ?? t('projects.checkoutAskTheBranch'),
+      upstream,
+    })}`,
     prompt:
       `Pushing ${branch} from the main checkout ${r.root} to ${upstream} was rejected: ${upstream} has commits it doesn't. ` +
       `Rebase ${branch} in the main checkout onto ${upstream} and push it. Never force-push.`,

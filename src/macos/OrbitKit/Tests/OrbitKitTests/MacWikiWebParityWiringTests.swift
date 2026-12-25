@@ -61,7 +61,7 @@ final class MacWikiWebParityWiringTests: XCTestCase {
                       "Activity alarm dot must come from maintenance health, not waiting count")
         XCTAssertTrue(col.contains("activeDocSection: wiki.activeDocSection"),
                       "Directory column must track and highlight the active scrolled section")
-        XCTAssertTrue(col.contains("MacWikiLiveShareButton(title: \"Shared · Live\")"),
+        XCTAssertTrue(col.contains("MacWikiLiveShareButton(title: l10n.t(OrbitL10n.Wiki.shareLiveLabel))"),
                       "Directory footer must show green Shared · Live pill when a share link is open")
 
         let picker = try slice(try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/WikiView.swift"),

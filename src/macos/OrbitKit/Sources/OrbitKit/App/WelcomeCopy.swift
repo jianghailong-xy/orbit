@@ -1,48 +1,70 @@
 import Foundation
 
 /// Every sentence of a new account's welcome card (docs/mocks/new-user-onboarding, board 02): on the
-/// managed runner's draft, on a bare machine's setup card, and for an account with no machine. Names
-/// match the web's `src/web/src/lib/welcomeCopy.ts`, and `WelcomeCopyParityTests` holds each one to it.
+/// managed runner's draft, on a bare machine's setup card, and for an account with no machine. The words are the
+/// catalog's `sessions.welcome*` keys, the ones the web's `src/web/src/lib/welcomeCopy.ts` draws
+/// (`WelcomeCopyParityTests`); names match its constants, which are the same words in English.
 public enum WelcomeCopy {
-    /// The first word of the account's name: "Welcome to Orbit, Mia". Without a name, no comma.
-    public static func welcomeTitle(name: String?) -> String {
-        let first = (name ?? "").split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
-        return first.isEmpty ? "Welcome to Orbit" : "Welcome to Orbit, \(first)"
-    }
-    public static let WELCOME_LEAD =
-        "Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone."
+    /// The card's words in the reader's language.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
 
-    public static let WELCOME_COMPUTER = "A computer to work on"
+        /// The first word of the account's name: "Welcome to Orbit, Mia". Without a name, no comma.
+        public func title(name: String?) -> String {
+            let first = (name ?? "").split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
+            return first.isEmpty ? l10n.t(OrbitL10n.Sessions.welcomeTitle)
+                : l10n.t(OrbitL10n.Sessions.welcomeTitleNamed, ["name": .text(first)])
+        }
+        public var lead: String { l10n.t(OrbitL10n.Sessions.welcomeLead) }
+        public var computer: String { l10n.t(OrbitL10n.Sessions.welcomeComputer) }
+        public var computerOwn: String { l10n.t(OrbitL10n.Sessions.welcomeComputerOwn) }
+        public var copyPrompt: String { l10n.t(OrbitL10n.Sessions.welcomeCopyPrompt) }
+        public var runYourself: String { l10n.t(OrbitL10n.Sessions.welcomeRunYourself) }
+        public var waitingConnect: String { l10n.t(OrbitL10n.Sessions.welcomeWaitingConnect) }
+        public var noBrowser: String { l10n.t(OrbitL10n.Sessions.welcomeNoBrowser) }
+        public var havingTrouble: String { l10n.t(OrbitL10n.Sessions.welcomeHavingTrouble) }
+        public var model: String { l10n.t(OrbitL10n.Sessions.welcomeModel) }
+        public var modelHelp: String { l10n.t(OrbitL10n.Sessions.welcomeModelHelp) }
+        public var afterStepOne: String { l10n.t(OrbitL10n.Sessions.welcomeAfterStepOne) }
+        public var first: String { l10n.t(OrbitL10n.Sessions.welcomeFirst) }
+        public var firstHelp: String { l10n.t(OrbitL10n.Sessions.welcomeFirstHelp) }
+        /// Each one finishes in an empty folder within minutes. Picking one only fills the composer.
+        public var examples: [String] {
+            [OrbitL10n.Sessions.welcomeExampleWeather, OrbitL10n.Sessions.welcomeExampleRepo,
+             OrbitL10n.Sessions.welcomeExamplePhotos].map { l10n.t($0) }
+        }
+        public var placeholder: String { l10n.t(OrbitL10n.Sessions.welcomePlaceholder) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static func welcomeTitle(name: String?) -> String { en.title(name: name) }
+    public static var WELCOME_LEAD: String { en.lead }
+
+    public static var WELCOME_COMPUTER: String { en.computer }
     // Step 1's two ways in (docs/mocks/add-runner-with-agent, welcome-card): the agent on that computer first, the
     // command under it.
-    public static let WELCOME_COMPUTER_OWN =
-        "Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:"
-    /// The sentence to paste into that computer's agent; `origin` is the server's, as the install command's.
+    public static var WELCOME_COMPUTER_OWN: String { en.computerOwn }
+    /// The sentence to paste into that computer's agent; `origin` is the server's, as the install command's. It is
+    /// the agent's to read, so it stays English whatever language the card is in.
     public static func welcomeAgentPrompt(origin: String) -> String {
         "Add this machine to my Orbit at \(origin). Follow \(origin)/runner-setup.md and tell me when it needs my approval."
     }
-    public static let WELCOME_COPY_PROMPT = "Copy prompt"
-    public static let WELCOME_RUN_YOURSELF = "Or run this there yourself:"
-    public static let WELCOME_WAITING_CONNECT =
-        "Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself."
-    public static let WELCOME_NO_BROWSER = "No browser on that machine? Enter its code"
-    public static let WELCOME_HAVING_TROUBLE = "Having trouble?"
+    public static var WELCOME_COPY_PROMPT: String { en.copyPrompt }
+    public static var WELCOME_RUN_YOURSELF: String { en.runYourself }
+    public static var WELCOME_WAITING_CONNECT: String { en.waitingConnect }
+    public static var WELCOME_NO_BROWSER: String { en.noBrowser }
+    public static var WELCOME_HAVING_TROUBLE: String { en.havingTrouble }
 
-    public static let WELCOME_MODEL = "A model to think with"
-    public static let WELCOME_MODEL_HELP =
-        "Sign in with your Claude or ChatGPT subscription, or use an API key. The sign-in stays on that computer."
-    public static let WELCOME_AFTER_STEP_ONE = "Opens after step 1"
+    public static var WELCOME_MODEL: String { en.model }
+    public static var WELCOME_MODEL_HELP: String { en.modelHelp }
+    public static var WELCOME_AFTER_STEP_ONE: String { en.afterStepOne }
 
-    public static let WELCOME_FIRST = "Your first message"
-    public static let WELCOME_FIRST_HELP = "Pick one to try, or write your own below."
-    /// Each one finishes in an empty folder within minutes. Picking one only fills the composer.
-    public static let WELCOME_EXAMPLES = [
-        "Build a one-page site that shows today’s weather for a city",
-        "Read github.com/owner/repo and explain how it is put together",
-        "Write a script that renames my photos by the date they were taken",
-    ]
+    public static var WELCOME_FIRST: String { en.first }
+    public static var WELCOME_FIRST_HELP: String { en.firstHelp }
+    public static var WELCOME_EXAMPLES: [String] { en.examples }
 
-    public static let WELCOME_PLACEHOLDER = "Describe a task for the agent…"
+    public static var WELCOME_PLACEHOLDER: String { en.placeholder }
 }
 
 /// The welcome card's rules (docs/mocks/new-user-onboarding, board 03), the web's `WelcomeCard.tsx`'s.

@@ -1,6 +1,7 @@
 import { Fragment, type JSX } from 'react';
 import type { ProjectStartSettingKey, ProjectStartSettings } from '@orbit/shared';
-import { RUN_SETTING_DIFFERS, runSettingsParts } from '../lib/projectStart';
+import { runSettingsParts } from '../lib/projectStart';
+import { useLocale } from '../lib/locale';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
@@ -18,17 +19,18 @@ export function RunSettingsSummary({
   differs?: readonly ProjectStartSettingKey[];
   className: string;
 }): JSX.Element {
-  const parts = runSettingsParts(settings, differs);
+  const { t } = useLocale();
+  const parts = runSettingsParts(settings, differs, t);
   return (
     <div className={className}>
       {parts.map((part, index) => (
         <Fragment key={part.key}>
           {index > 0 ? ' · ' : null}
           {part.differs ? (
-            <Tooltip content={RUN_SETTING_DIFFERS} delay={TEXT_TOOLTIP_DELAY_MS}>
+            <Tooltip content={t('projects.startRunSettingDiffers')} delay={TEXT_TOOLTIP_DELAY_MS}>
               <b className="run-settings-changed">
                 {part.text}
-                <span className="sr-only">{` (${RUN_SETTING_DIFFERS})`}</span>
+                <span className="sr-only">{` (${t('projects.startRunSettingDiffers')})`}</span>
               </b>
             </Tooltip>
           ) : (

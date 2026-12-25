@@ -8,7 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.ProjectTime
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,6 +29,8 @@ internal data class TurnHead(val start: String?, val end: String?, val closed: B
  * (across a page boundary) says nothing rather than a wrong running clock.
  */
 internal object TurnHeads {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     /** Each turn's head by the `seq` of the message that opened it: a top-level message that is not a steer. Its end is the first
      *  `turn_end` before the next such message — read off the whole window each time, so a prepended page joins a head to its end. */
     fun of(events: List<RunEvent>): Map<Long, TurnHead> {
@@ -42,14 +49,15 @@ internal object TurnHeads {
     }
 
     /** What the row says, or null for nothing. [ticking]: the session is live and this is the window's newest head. */
-    fun label(head: TurnHead, ticking: Boolean, nowMs: Long): String? {
+    fun label(head: TurnHead, ticking: Boolean, nowMs: Long, l10n: OrbitL10n = en): String? {
         val start = ProjectTime.parse(head.start)?.toEpochMilli()
         if (head.closed) {
             val end = ProjectTime.parse(head.end)?.toEpochMilli()
-            return if (start != null && end != null && end >= start) "Worked for ${span(end - start)}" else null
+            return if (start != null && end != null && end >= start) l10n.t(Sessions.transcriptWorkedFor, mapOf("duration" to SpanWords.span(span(end - start), l10n))) else null
         }
         if (!ticking) return null
-        return if (start != null) "Working for ${span(nowMs - start)}" else "Working…"
+        return if (start != null) l10n.t(Sessions.transcriptWorkingFor, mapOf("duration" to SpanWords.span(span(nowMs - start), l10n)))
+            else l10n.t(Sessions.transcriptWorking)
     }
 
     /** Web `checkDuration`, never under a second: "Worked for 0s" reads as a bug, not as a measurement. `45s`, `1m 12s`, `2m`, `1h 5m`. */
@@ -69,7 +77,7 @@ internal object TurnHeads {
 internal fun TurnHeadLine(head: TurnHead, ticking: Boolean) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     if (ticking && !head.closed) LaunchedEffect(head) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
-    val text = TurnHeads.label(head, ticking, now) ?: return
+    val text = TurnHeads.label(head, ticking, now, LocalOrbitL10n.current) ?: return
     Text(text, Modifier.padding(horizontal = 10.dp).testTag("turn-head"),
         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
         color = MaterialTheme.colorScheme.onSurfaceVariant)

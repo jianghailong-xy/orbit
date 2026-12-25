@@ -7,11 +7,15 @@ import { useRevealHeld } from '../lib/useRevealHeld';
 import { useStripsHeld, useWaitsForStrips } from '../lib/useStripsHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
+import { renderSegments, useLocale, type Translator } from '../lib/locale';
+import { cardAgo, localizedAgo } from '../lib/cardAgo';
+import { dateLocales, spanWords } from '../lib/timeWords';
+import { effortName, permissionNote } from '../lib/modelPickerCopy';
+import { replyBanner, replyPlaceholder } from '../lib/composerReplyCopy';
 import {
-  COORDINATOR_HANDOFF_COPY,
-  ownerRequestRowWord,
   managedSetupState,
   firstSessionProvider,
+  t as englishT,
   parseTimelineMarkerId,
   TRASH_RETENTION_DAYS,
   type CoordinatorHandoffSuccessor,
@@ -21,6 +25,8 @@ import {
   type ProjectSidebarTaskCounts,
   type SessionCoordinatorHandoff,
   type SessionCoordinatorHandoffReceived,
+  type SessionOwnerRequestKind,
+  type UiLanguage,
 } from '@orbit/shared';
 import {
   ApiOutlined,
@@ -236,8 +242,8 @@ import {
   type DraggedSession,
 } from '../lib/sessionDrag';
 import {
-  FOLDER_COPY,
-  MOVE_COPY,
+  folderCopy,
+  moveCopy,
   folderDeleteFailure,
   folderNameDraft,
   folderPageEmpty,
@@ -251,7 +257,7 @@ import {
 import { rememberListFolder } from '../lib/workspaceListFolder';
 import { conversationListPage, folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
-  SESSION_PROJECT_COPY,
+  sessionProjectCopy,
   PROJECT_ROW_FULL_SWIPE,
   projectAbbreviation,
   projectStateAction,
@@ -272,6 +278,7 @@ import {
   sessionElapsed,
   sessionListedAt,
   sessionListSectionOptions,
+  sessionSectionTitle,
   sessionTagSections,
   sessionTimeSections,
   sessionsWithTag,
@@ -327,12 +334,12 @@ import {
 import { accountIsPaused } from '../lib/accountPause';
 import { cursorUsageLimit, sessionPlanUsage } from '../lib/planUsage';
 import {
-  CURSOR_AUTO_NOTE,
   CURSOR_CLI,
-  CURSOR_CONTEXT_UNAVAILABLE,
-  CURSOR_MOVE_BLOCKED_NOTE,
-  CURSOR_QUEUE_NOTE,
-  CURSOR_RUNNING_PLACEHOLDER,
+  cursorAutoNote,
+  cursorContextUnavailable,
+  cursorMoveBlockedNote,
+  cursorQueueNote,
+  cursorRunningPlaceholder,
   cursorChipSettings,
   cursorConversationStarted,
   cursorModelPick,
@@ -357,7 +364,6 @@ import { orderWorkspaces, workspaceRunnerId } from '../lib/workspaceOrder';
 import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
-import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { FreeModelCard } from './FreeModelCard';
 import { readModelStepChoice } from '../lib/firstRunModelStep';
 import { ConnectModelDialog } from './ConnectModelDialog';
@@ -369,7 +375,6 @@ import type { LoginEngine } from '@orbit/shared';
 import { sessionOriginTag } from '@orbit/shared';
 import { useDriveEnabled } from '../lib/driveSwitch';
 import { managedRowOf, managedRunnerStatusQuery, useManagedRunnerId, type ManagedRunner } from '../lib/managedRunner';
-import { MANAGED_RUNNER_COPY } from '@orbit/shared';
 import {
   currentEngineChoice,
   draftFallback,
@@ -395,7 +400,6 @@ import { WatchWakeNamesCtx } from './WatchWakeCard';
 import { ExchangeTreeCtx, type ExchangeTree } from './OrbitExchangeFold';
 import { idKey as exchangeIdKey, upstreamFromGraph } from '../lib/orbitExchangeFold';
 import {
-  ago,
   sameResourceId,
   sessionWatching,
   watchingCountWord,
@@ -489,7 +493,7 @@ import { checkOutputTurnId, failureEventTs, failureWorkRan, lastMessageSeq, show
 import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
-import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
+import { ApprovalPanel, decliningPrefix } from './ApprovalPanel';
 import { approvalAction, delegateCallOfApproval, delegateDescription, subagentRunsKnown, useSubagentRuns } from '../lib/subagentRuns';
 import { useComposerMachine, workspaceUsesRunner } from '../lib/composerMachine';
 import { ComposerMachinePicker } from './ComposerMachinePicker';
@@ -520,7 +524,7 @@ import {
   OWNER_REQUEST_CHAT_PLACEHOLDER,
   OWNER_REQUEST_CHAT_PREFIX,
   ownerRequestChatContext,
-  COMPLETE_WITH_QUESTIONS_COPY,
+  completeWithQuestionsCopy,
   questionsCompleteEnds,
   resolutionTurnRequestId,
   type OwnerRequest,
@@ -560,7 +564,7 @@ import {
 } from '../lib/landingPolicy';
 import { isLandingSessionDetail } from '../lib/landingSession';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
-import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
+import { heldByItsSession } from '../lib/landingFix';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
   CHAT_FACTS_AS_ARMED,
@@ -603,9 +607,7 @@ import {
   type SettlementPlanChat,
 } from './AcceptanceConfirmationCard';
 import {
-  READY_TO_START,
   START_PROJECT_INTENT,
-  START_ROW_OWN,
   mainBranchName,
   projectStarted,
   startMainBranch,
@@ -613,7 +615,7 @@ import {
   type SettlementQuestion,
   type StartPageRow,
 } from '../lib/projectStart';
-import { PROJECT_DONE_COPY, type ProjectDoneDocument } from '../lib/projectDone';
+import { type ProjectDoneDocument } from '../lib/projectDone';
 import { ProjectDoneDeclineRow } from './ProjectDoneDeclineRow';
 import { ProjectStaleDoneRow } from './ProjectStaleDoneRow';
 import { ProjectSessionsDoneCard, SessionProjectSettlementCard } from './ProjectSettlementCard';
@@ -624,7 +626,6 @@ import {
   OwnerDecisionReceipt,
   ReviewerReturnRecord,
   SessionOwnerConfirmationCard,
-  WAITING_FOR_CONFIRMATION,
   ownerConfirmationWaitingIn,
   ownerDecisionReceiptsIn,
   ownerDecisionRefusal,
@@ -633,7 +634,7 @@ import {
   sendOwnerDecision,
 } from './OwnerConfirmationCard';
 import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
-import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
+import { underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
 import { useSearchText } from '../lib/useSearchText';
@@ -677,8 +678,6 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { modeChangeInserts } from './PermissionModeLine';
 import {
   CONNECT_OWN_MODEL_HREF,
-  CONNECT_OWN_MODEL_LABEL,
-  FREE_MODELS_NOTE,
   ModelGroupLabel,
   ModelOptionName,
 } from './ModelOptionName';
@@ -689,6 +688,7 @@ import {
   type ModeCapsule,
   modeCorrectionRefusals,
   ownerPickPending,
+  permissionModeLabel,
   pickBecomesAccountDefault,
   standingRefusal,
 } from '../lib/sessionPermissionMode';
@@ -735,7 +735,6 @@ import {
   type PickedFolder,
 } from '../lib/machineSetup';
 import {
-  CLONE_RETRY_FAILED,
   composerPlaceholderFor,
 } from '../lib/machineSetupCopy';
 import { cloneHeardOf, githubRepositoryOf, hearClone, retryClone, useCloneHeard, useCloneHeardVersion } from '../lib/workspaceClone';
@@ -750,8 +749,8 @@ import {
   isSessionLive,
   isSessionQueued,
   isSessionTerminal,
-  SESSION_ACTIVITY_WORD,
   sessionActivityOf,
+  sessionActivityWord,
   sessionHoldReasonOf,
   sessionWaitingOnOf,
   sessionEndedBanner,
@@ -770,13 +769,13 @@ import {
   sessionDisplayState,
   sessionDisplayText,
   sessionMarks,
+  sessionMarkWord,
   sessionReleasedByMove,
   sessionRowIcons,
   sessionRowMarks,
-  ACCOUNT_PAUSED_WORD,
   sessionRunnerStopped,
-  RUNNER_STOPPED_LINE,
-  SANDBOX_QUEUED_LINE,
+  runnerStoppedLine,
+  sandboxQueuedLine,
   sessionSandboxQueued,
   type SessionRowIcon,
 } from '../lib/sessionDisplay';
@@ -784,7 +783,7 @@ import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStat
 import { deliveryFailureExplanation, offersSteerWithdraw, steerDeliveryState } from '../lib/steerDelivery';
 import { backgroundWorkIsActive, isSessionTurnActive, outlivingSessionWork } from '../lib/sessionActivity';
 import {
-  MAIN_CHECKOUT_ASK_PLACEHOLDER,
+  mainCheckoutAskPlaceholder,
   MainCheckoutCtx,
   type MainCheckoutAsk,
   type MainCheckoutTarget,
@@ -793,7 +792,6 @@ import { useMainCheckoutController } from './MainCheckoutDrawer';
 import type { MainCheckoutRepoHealth } from '@orbit/shared';
 import type { OutlivingWork } from '../lib/sessionActivity';
 import { shouldPollSessionDetail } from '../lib/sessionDetailPolling';
-import { SESSION_MESSAGE_UNTITLED } from '../lib/sessionMessage';
 import { externalSenderLabel, parseExternalSender } from '../lib/externalSender';
 import { coordinatorDeliverySentence, parseCoordinatorDelivery } from '../lib/coordinatorDelivery';
 import { trashNoteWhen } from '../lib/trashNote';
@@ -847,7 +845,6 @@ import {
   sessionSendDispositionOf,
 } from '../lib/sessionCapabilities';
 import {
-  QUEUED_LABEL,
   QUEUED_NOTICE_DELAY_MS,
   STARTING_NOTICE_DELAY_MS,
   type QueuedGate,
@@ -863,8 +860,6 @@ import {
   queuedLabel,
   queuedNoticeVisible,
   queuedTitle,
-  DISK_LOW_START_ANYWAY,
-  DISK_LOW_START_ANYWAY_FAILED,
   isStartAnywayHeld,
   runnerSlotUsage,
   startingDescription,
@@ -875,7 +870,6 @@ import {
   waitingNoticeScope,
 } from '../lib/runnerSlots';
 import {
-  CAPACITY_HELD_LINE,
   capacityHeldHint,
   capacityHeldTag,
   capacityHeldPop,
@@ -883,8 +877,6 @@ import {
   capacityHeldWaited,
   heldByFullRunner,
   isCapacityHeld,
-  RUN_NOW,
-  RUN_NOW_FAILED,
   runNowNote,
   runningOverLimitHint,
   runningOverLimitTag,
@@ -892,8 +884,6 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
-  WAITING_CHIP_SLOT_NOTE,
-  WAITING_CHIP_TITLE,
   waitingChipHint,
   waitingChipLines,
   waitingChipText,
@@ -1026,12 +1016,7 @@ function pendingAttachmentsOf(vars: ComposerSendVars): { id: string; mime?: stri
 // generic file — any type, up to the server's 25MB cap (attachments.media.ts).
 export const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-/** What a composer that takes only pictures (a guest's) says of anything else. */
-export const IMAGES_ONLY_REFUSED = 'Only PNG, JPEG, WebP or GIF images can be attached';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-// What a staged picture's thumbnail is called when its file has no name. The thumbnail is the button that opens the
-// picture in the viewer and is named by the file; the picture itself stays decorative (`alt=""`).
-const PREVIEW_IMAGE_LABEL = 'Preview image';
 
 // Compact byte size for a staged file chip ("12 KB", "3.4 MB").
 const fmtBytes = (n: number): string => {
@@ -1206,12 +1191,13 @@ function ContextWindowIndicator({
   /** Compact and Start a new coordinator, below the gauge (board 01); absent where neither applies. */
   actions?: Omit<ContextActionsProps, 'pct' | 'onPicked'>;
 }) {
+  const { t } = useLocale();
   // Controlled, so picking an action closes the popover it was picked in.
   const [open, setOpen] = useState(false);
   if (unavailable) {
     return (
       <Popover
-        title="Context"
+        title={t('sessions.composerContext')}
         side="top"
         align="end"
         openOnHover
@@ -1219,7 +1205,7 @@ function ContextWindowIndicator({
         onOpenChange={setOpen}
         nativeButton={false}
         trigger={
-          <span className="composer-pill composer-usage" aria-label="Context window unavailable">
+          <span className="composer-pill composer-usage" aria-label={t('sessions.composerContextUnavailable')}>
             <ContextRing pct={0} tier="neutral" unavailable />
             <span className="composer-usage-pct">—</span>
           </span>
@@ -1228,8 +1214,8 @@ function ContextWindowIndicator({
         <div className="cu-pop">
           <div className="cu-row">
             <div className="cu-head">
-              <span className="cu-label">Context window</span>
-              <span className="cu-pct">Unavailable</span>
+              <span className="cu-label">{t('sessions.composerContextWindow')}</span>
+              <span className="cu-pct">{t('common.unavailable')}</span>
             </div>
             <div className="cu-reset">{unavailable}</div>
           </div>
@@ -1252,7 +1238,7 @@ function ContextWindowIndicator({
     <div className="cu-pop">
       <div className="cu-row">
         <div className="cu-head">
-          <span className="cu-label">Context window</span>
+          <span className="cu-label">{t('sessions.composerContextWindow')}</span>
           <span className="cu-pct">{headline}</span>
         </div>
         {sized && (
@@ -1263,11 +1249,11 @@ function ContextWindowIndicator({
         <div className="cu-reset">
           {!known
             ? sized
-              ? `Not reported yet · ${fmtTokens(windowTokens!)} window`
-              : 'Not reported yet'
+              ? t('sessions.composerNotReportedWindow', { window: fmtTokens(windowTokens!) })
+              : t('sessions.composerNotReported')
             : sized
-              ? `${fmtTokens(tokens)} / ${fmtTokens(windowTokens!)} tokens`
-              : `${fmtTokens(tokens)} tokens · window not reported`}
+              ? t('sessions.composerTokensOf', { tokens: fmtTokens(tokens), window: fmtTokens(windowTokens!) })
+              : t('sessions.composerTokensNoWindow', { tokens: fmtTokens(tokens) })}
         </div>
       </div>
     </div>
@@ -1275,7 +1261,7 @@ function ContextWindowIndicator({
   const tier = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'neutral';
   return (
     <Popover
-      title="Context"
+      title={t('sessions.composerContext')}
       side="top"
       align="end"
       openOnHover
@@ -1288,10 +1274,10 @@ function ContextWindowIndicator({
           className="composer-pill composer-usage"
           aria-label={
             !known
-              ? 'Context window not reported yet'
+              ? t('sessions.composerContextNotReported')
               : sized
-                ? `Context window ${pct}%`
-                : `Context ${fmtTokens(tokens)} tokens, window not reported`
+                ? t('sessions.composerContextUsed', { percent: String(pct) })
+                : t('sessions.composerContextTokens', { tokens: fmtTokens(tokens) })
           }
         >
           <ContextRing pct={pct} tier={tier} />
@@ -1305,47 +1291,49 @@ function ContextWindowIndicator({
   );
 }
 
+type TranslateFn = Translator['t'];
+
+const PICKED_MENU_KEYS = {
+  complete: 'sessions.consolePickedComplete',
+  delete: 'sessions.consolePickedTrash',
+  restore: 'sessions.consolePickedOpen',
+  purge: 'sessions.consolePickedDelete',
+} as const;
+type PickedAction = keyof typeof PICKED_MENU_KEYS;
+
 /** Copy for rows picked with Shift/⌘-click and for emptying Trash (docs/mocks/session-multi-select-trash). */
-const PICKED_COPY = {
-  sessions: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
-  menu: (action: PickedAction, n: number) =>
-    action === 'complete' ? `Complete ${n}`
-      : action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
-  clear: 'Clear selection',
+const pickedCopy = (t: TranslateFn) => ({
+  sessions: (n: number) => t('sessions.listSessionCount', { count: n }),
+  menu: (action: PickedAction, n: number) => t(PICKED_MENU_KEYS[action], { count: String(n) }),
+  clear: t('sessions.listClearSelection'),
   filed: (n: number, folder: string | null) =>
-    `${n === 1 ? '1 session' : `${n} sessions`} ${folder ? `moved to “${folder}”` : 'moved out of their folders'}`,
-  selectAll: 'Select all',
-  purgeTitle: (n: number) => `Delete ${n === 1 ? '1 session' : `${n} sessions`} permanently?`,
-  purgeBody: (n: number) =>
-    `${n === 1 ? 'This session and its' : `These ${n} sessions and their`} full transcripts will be permanently deleted. This cannot be undone.`,
-  questionsTitle: (sessions: number) =>
-    `${sessions === 1 ? 'One of them has' : `${sessions} of them have`} questions waiting on you`,
-  questionsBody: 'Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.',
-  cannotComplete: (n: number) => `${n === 1 ? '1 session' : `${n} sessions`} can't be completed right now`,
-  emptyTitle: 'Empty Trash?',
+    folder ? t('sessions.consolePickedFiled', { count: n, folder }) : t('sessions.consolePickedUnfiled', { count: n }),
+  selectAll: t('sessions.consoleSelectAll'),
+  purgeTitle: (n: number) => t('sessions.listDeleteCountTitle', { count: n }),
+  purgeBody: (n: number) => t('sessions.consolePickedPurgeBody', { count: n }),
+  questionsTitle: (sessions: number) => t('sessions.listWithdrawTitle', { count: sessions }),
+  questionsBody: t('sessions.listWithdrawDetail'),
+  cannotComplete: (n: number) => t('sessions.listCannotComplete', { count: n }),
+  emptyTitle: t('sessions.listEmptyTrashTitle'),
   // The count when the whole Trash is loaded, as Gmail's "This action will affect all N conversations".
   emptyBody: (workspace: string | null, n: number | null) => {
-    const where = `${workspace ? `${workspace}'s` : 'this'} Trash`;
-    if (n == null) return `Every session in ${where} and its full transcript will be permanently deleted. They cannot be recovered.`;
-    if (n === 1) return `The 1 session in ${where} and its full transcript will be permanently deleted. It cannot be recovered.`;
-    return `All ${n} sessions in ${where} and their full transcripts will be permanently deleted. They cannot be recovered.`;
+    const trash = workspace ? t('sessions.consoleTrashOf', { workspace }) : t('sessions.consoleThisTrash');
+    return n == null ? t('sessions.consoleEmptyTrashAll', { trash }) : t('sessions.consoleEmptyTrashCount', { count: n, trash });
   },
   // What the reaper does on its own (apiserver reaper.service.ts), said where the Trash is listed.
-  retention: `Auto-deletes after ${TRASH_RETENTION_DAYS} days`,
-} as const;
-
-type PickedAction = 'complete' | 'delete' | 'restore' | 'purge';
+  retention: t('sessions.consoleTrashRetention', { days: String(TRASH_RETENTION_DAYS) }),
+});
 
 // The slices of the session list, in menu order. Open is the overwhelmingly common
 // one, so the others live in the header's scope menu rather than a permanent tab row. All, the widest,
 // leads (docs/mocks/session-scope-all): Open and Completed together, never Trash.
 type SessionView = SessionListView;
-const SESSION_VIEWS: { value: SessionView; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'open', label: 'Open' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'trash', label: 'Trash' },
-];
+const SESSION_VIEWS = [
+  { value: 'all', label: 'sessions.listAll' },
+  { value: 'open', label: 'common.statusOpen' },
+  { value: 'completed', label: 'common.statusCompleted' },
+  { value: 'trash', label: 'common.statusTrash' },
+] as const satisfies readonly { value: SessionView; label: string }[];
 
 // How close to the end of the loaded session list the scroll has to get before the next
 // page is asked for — the last row in view this many items from the end, so the list is already
@@ -1364,7 +1352,6 @@ type ListSection = {
 const SESSION_COL_KEY = 'orbit.sessionColWidth';
 // The project's sessions column at the conversation's right edge: the list's widths, its own width.
 const PROJECT_COL_KEY = 'orbit.projectColWidth';
-const PROJECT_COLUMN_COPY = { label: 'Project sessions', close: 'Hide project sessions' } as const;
 // Whether the user folded the project column by hand (owner 2026-11-11, board 4): kept per browser, and
 // it stays folded until the title bar's Project sessions button is pressed again.
 const PROJECT_COLUMN_FOLDED_KEY = 'orbit.projectColumnFolded';
@@ -1490,17 +1477,17 @@ export function pushHistory(sessionId: string | undefined, entry: string): void 
 
 // Recent sessions read better as relative time ("3h ago"); anything older than a
 // day falls back to an absolute month/day stamp. hour12:false keeps it compact.
-const fmtTime = (d?: string): string => {
+const fmtTime = (d: string | undefined, t: TranslateFn, language: UiLanguage): string => {
   if (!d) return '';
-  const t = new Date(d).getTime();
-  const diff = Date.now() - t;
+  const at = new Date(d).getTime();
+  const diff = Date.now() - at;
   const min = 60_000;
   const hour = 60 * min;
   const day = 24 * hour;
-  if (diff >= 0 && diff < min) return 'just now';
-  if (diff >= 0 && diff < hour) return `${Math.floor(diff / min)}m ago`;
-  if (diff >= 0 && diff < day) return `${Math.floor(diff / hour)}h ago`;
-  return new Date(t).toLocaleString([], {
+  if (diff >= 0 && diff < min) return t('sessions.ownerRequestJustNow');
+  if (diff >= 0 && diff < hour) return localizedAgo(`${Math.floor(diff / min)}m ago`, t);
+  if (diff >= 0 && diff < day) return localizedAgo(`${Math.floor(diff / hour)}h ago`, t);
+  return new Date(at).toLocaleString(dateLocales(language), {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -1511,9 +1498,9 @@ const fmtTime = (d?: string): string => {
 
 /** A row's time (contracts/session-list-order.fixtures.json): how long the turn has run while its spinner shows, nothing if
  *  the server sent no start, and otherwise when the row was listed, so the time agrees with where the row sits. */
-export const sessionRowTime = (s: any): string => {
-  if (statusGlyphMotion(s) === 'spinner') return s.currentTurnStartedAt ? sessionElapsed(s.currentTurnStartedAt) : '';
-  return fmtTime(sessionListedAt(s) ?? undefined);
+export const sessionRowTime = (s: any, t: TranslateFn = englishT, language: UiLanguage = 'en'): string => {
+  if (statusGlyphMotion(s) === 'spinner') return s.currentTurnStartedAt ? spanWords(sessionElapsed(s.currentTurnStartedAt), t) : '';
+  return fmtTime(sessionListedAt(s) ?? undefined, t, language);
 };
 
 // Shorten a tool id for the live status line: mcp__orbit__task_create -> task_create;
@@ -1534,25 +1521,22 @@ const runnerCommitLine = (value?: string | null): string | undefined => value?.t
 // "Background process running" / "N background processes running" — shown when a session is
 // parked at AWAITING_INPUT but still has live background shells (server-tracked
 // runningBgCount, from Session.runningBgShells), so it doesn't read as idle.
-const bgRunningLabel = (n: number): string =>
-  n > 1 ? `${n} background processes running` : 'Background process running';
+const bgRunningLabel = (n: number, t: TranslateFn): string => t('sessions.lineBackground', { count: Math.max(1, n) });
 
 // "Running Agent" / "Running N agents" — shown while a session is working and has a sub-agent
 // (Task/Agent tool) in flight (server-tracked runningSubagentCount, from Session.runningSubagents).
 // These are the RUNTIME's own sub-agents, unrelated to a Workspace.
 // The async Agent tool_result lands at once, so lastToolUse can't carry this on its own.
-const subagentRunningLabel = (n: number): string =>
-  n > 1 ? `Running ${n} agents` : 'Running Agent';
+const subagentRunningLabel = (n: number, t: TranslateFn): string => t('sessions.lineRunningAgents', { count: Math.max(1, n) });
 
 // The list row's words for the same, naming what the newest one is doing when the server knows
 // (runningSubagentTitle, its launch call's description): "Agent: Deploy …" for one, "Running 2
 // agents · Deploy …" for several. Without a title it is the label above. The row only — the header
 // and the glyph keep the short label.
-const subagentRunningLine = (s: any): string => {
-  const n = s.runningSubagentCount ?? 0;
+const subagentRunningLine = (s: any, t: TranslateFn): string => {
+  const count = Math.max(1, s.runningSubagentCount ?? 0);
   const title = typeof s.runningSubagentTitle === 'string' ? s.runningSubagentTitle.trim() : '';
-  if (!title) return `${subagentRunningLabel(n)}…`;
-  return n > 1 ? `${subagentRunningLabel(n)} · ${title}…` : `Agent: ${title}…`;
+  return title ? t('sessions.lineAgentDoing', { count, title }) : t('sessions.lineRunningAgentsEllipsis', { count });
 };
 
 // Whether to draw this session as working. RUNNING is the dispatched case. The second one is a
@@ -1586,27 +1570,26 @@ type ParkedWork = { text: string; kind: OutlivingWork; active: boolean };
 // scheduled wake-up, an armed auto-retry, a watch the caller did not hand in). Null when nothing
 // will, which is the only parked session that is really waiting for your reply. Null for a session the server calls
 // IDLE: a wake to come is no reason to say anything special about it (the owner, 2026-11-27).
-const resumeWords = (s: any, watching?: string | null): string | null =>
+const resumeWords = (s: any, watching: string | null | undefined, t: TranslateFn): string | null =>
   sessionDisplayState(s)?.phase === 'IDLE'
     ? null
-    : watching ?? (sessionActivityOf(s) === 'WAITING' ? SESSION_ACTIVITY_WORD.WAITING : null);
-const parkedWorkLabel = (s: any): ParkedWork | null => {
+    : watching ?? (sessionActivityOf(s) === 'WAITING' ? sessionActivityWord('WAITING', t) : null);
+const parkedWorkLabel = (s: any, t: TranslateFn): ParkedWork | null => {
   const kind = outlivingSessionWork(s);
   if (!kind) return null;
   return kind === 'subagent'
-    ? { text: subagentRunningLabel(s.runningSubagentCount), kind, active: true }
-    : { text: bgRunningLabel(s.runningBgCount), kind, active: backgroundWorkIsActive(s) };
+    ? { text: subagentRunningLabel(s.runningSubagentCount, t), kind, active: true }
+    : { text: bgRunningLabel(s.runningBgCount, t), kind, active: backgroundWorkIsActive(s) };
 };
 
 // A queued turn the server says is on hold (`waitingOn` HOLD: the dispatch pause, a paused account, an
 // unavailable provider) where the queue would otherwise say only "Queued": no gate of a runner names it.
 // A paused account names itself (`holdReason`), whatever gate the runner reports beside it: only switching the
 // account or resuming it lets the session start.
-const holdWord = (s: any): string | null => {
-  if (sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED') return ACCOUNT_PAUSED_WORD;
-  return sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+const holdWord = (s: any, t: TranslateFn): string | null => {
+  if (sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED') return sessionMarkWord('ACCOUNT_PAUSED', t);
+  return sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? sessionMarkWord('ON_HOLD', t) : null;
 };
-const ON_HOLD_LABEL = 'On hold';
 
 // The line shown under a session title. For a LIVE (openable) session that's working we
 // surface its current state — the tool in flight, that it's blocked on you, or a bare
@@ -1624,12 +1607,11 @@ type SessionLine = {
 // Prefixed, because the preview line is otherwise the workspace's voice: unmarked, a message and a
 // reply to it read exactly alike, and "has it answered me yet?" is the one question the list has to
 // answer while a turn is running. Same flattening as a reply preview — it may be markdown too.
-const sentLine = (text: string, sender: string): SessionLine => ({
-  text: `${sender}: ${plainPreview(text)}`,
+const sentLine = (text: string, sender: string, t: TranslateFn): SessionLine => ({
+  text: t('sessions.lineSaid', { sender, text: plainPreview(text) }),
   tone: 'preview',
 });
-// Keep this literal declaration: native parity tests read the web source directly.
-export const SENT_BY_YOU = 'You';
+export const SENT_BY_YOU = englishT('sessions.lineYou');
 // Who sent the message a row previews (`lastUserText`). "You" only for the owner's own words — and
 // for every message from an older server, which names no sender. A message another Orbit session sent
 // (`session_send`, `project_send`) names that session (`lastUserFrom`) as the conversation's card
@@ -1640,12 +1622,12 @@ export const SENT_BY_YOU = 'You';
 // Somebody outside Orbit — a member of a connected Feishu group (`lastUserFromExternal`,
 // docs/feishu-bot-design.md §8.2) — is named the way the conversation names them over their words:
 // `From Feishu · <name>`. One message has one sender, so this is asked first.
-const sentBy = (s: any): string => {
+const sentBy = (s: any, t: TranslateFn): string => {
   const outsider = parseExternalSender(s.lastUserFromExternal);
-  if (outsider) return externalSenderLabel(outsider);
+  if (outsider) return externalSenderLabel(outsider, t);
   const from = s.lastUserFrom;
-  if (!from || typeof from !== 'object') return SENT_BY_YOU;
-  return (typeof from.title === 'string' ? from.title.trim() : '') || SESSION_MESSAGE_UNTITLED;
+  if (!from || typeof from !== 'object') return t('sessions.lineYou');
+  return (typeof from.title === 'string' ? from.title.trim() : '') || t('sessions.listUntitled');
 };
 // Keep this literal declaration: native parity tests read the web source directly.
 export const SENT_BY_ORBIT = 'Orbit';
@@ -1655,55 +1637,45 @@ export const SENT_BY_ORBIT = 'Orbit';
 // conversation draws as a line says that line's own sentence, from the card the server read it with
 // (`coordinatorDeliverySentence`); any other says its first line, flattened like a preview — the rest is
 // written for the agent. An older server sends no mark, and every message reads as before.
-const orbitLine = (s: any): SessionLine | null => {
+const orbitLine = (s: any, t: TranslateFn): SessionLine | null => {
   const orbit = s.lastUserFromOrbit;
   if (!orbit || typeof orbit !== 'object') return null;
   const card = parseCoordinatorDelivery(orbit);
   const said = card
     ? coordinatorDeliverySentence(card)
     : plainPreview(String(s.lastUserText).split('\n').find((line) => line.trim() !== '') ?? '');
-  return { text: `${SENT_BY_ORBIT}: ${said}`, tone: 'preview' };
+  return { text: t('sessions.lineSaid', { sender: SENT_BY_ORBIT, text: said }), tone: 'preview' };
 };
 
 // The five owner items, one word each: no project and no count, because a row is one line and the
 // project it is about is the conversation the row already names (contract §7.6 V13). The native
 // banner and card say these same words, and `OwnerItemCardsTests` holds the two ends to each other.
-const OWNER_ITEM_APPROVE_MERGE = 'Approve merge to main';
-const OWNER_ITEM_COORDINATOR_QUESTION = 'Question from coordinator';
-// Keep this literal declaration: native parity tests read the web source directly.
-export const OWNER_ITEM_ESCALATED = 'Escalated to you';
-export const OWNER_ITEM_NEED_SEPARATOR = ' · ';
-const OWNER_ITEM_PAUSED = 'Paused';
-// Revision 29's fifth (§10.7, owner 2026-10-28): the kind word all three clients copy verbatim —
-// a banner says it as `Landed without your confirmation · <project>`. A literal for the same reason.
-export const OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION = 'Landed without your confirmation';
-
-/** The kinds this row can name, and the words it says for each. A kind missing here — one this
- *  build does not know — falls back to the approval wording rather than naming nothing. */
-const OWNER_ITEM_WORDS: Record<string, string> = {
-  PROMOTION_APPROVAL: OWNER_ITEM_APPROVE_MERGE,
-  COORDINATOR_QUESTION: OWNER_ITEM_COORDINATOR_QUESTION,
-  ESCALATED: OWNER_ITEM_ESCALATED,
-  FUSE_PAUSED: OWNER_ITEM_PAUSED,
-  LANDED_WITHOUT_CONFIRMATION: OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION,
-};
-
-/** The words above for an item whose project's main branch is `main` by name (the item's
- *  `mainBranch`): a merge approval names the branch it merges into. */
-const ownerItemWords = (main: string): Record<string, string> =>
-  ({ ...OWNER_ITEM_WORDS, PROMOTION_APPROVAL: `Approve merge to ${main}` });
+/** The kinds this row can name, and the words it says for each, for an item whose project's main branch
+ *  is `main` by name (the item's `mainBranch`): a merge approval names the branch it merges into. A kind
+ *  missing here — one this build does not know — falls back to the approval wording rather than naming
+ *  nothing. */
+const ownerItemWords = (main: string, t: TranslateFn): Record<string, string> => ({
+  PROMOTION_APPROVAL: t('sessions.lineApproveMerge', { branch: main }),
+  COORDINATOR_QUESTION: t('sessions.lineCoordinatorQuestion'),
+  ESCALATED: t('sessions.lineEscalated'),
+  FUSE_PAUSED: t('sessions.linePaused'),
+  // Revision 29's fifth (§10.7, owner 2026-10-28): a banner says it as `Landed without your confirmation · <project>`.
+  LANDED_WITHOUT_CONFIRMATION: t('sessions.lineLandedUnconfirmed'),
+});
+const OWNER_ITEM_NEED_SEPARATOR = ' · ';
 
 /**
  * The item a row names: the oldest one it can name, which is the same item the needs-you bar above
  * the list points at. Mirrors `NeedsYouLogic.oldestItemWord` — an unparseable instant sorts last
  * rather than first, so it cannot beat an item whose wait is known.
  */
-const ownerItemWord = (s: any): string | null => {
+const ownerItemWord = (s: any, t: TranslateFn): string | null => {
   let oldest: { word: string; at: number } | null = null;
   for (const item of s.ownerItems ?? []) {
+    const kindWord = ownerItemWords(mainBranchName(item?.mainBranch), t)[item?.kind];
     const word = item?.kind === 'ESCALATED' && item?.need
-      ? `${OWNER_ITEM_ESCALATED}${OWNER_ITEM_NEED_SEPARATOR}${item.need}`
-      : ownerItemWords(mainBranchName(item?.mainBranch))[item?.kind];
+      ? `${kindWord}${OWNER_ITEM_NEED_SEPARATOR}${item.need}`
+      : kindWord;
     if (!word) continue;
     const at = Date.parse(item?.since ?? '');
     const key = Number.isNaN(at) ? Number.MAX_SAFE_INTEGER : at;
@@ -1720,18 +1692,32 @@ const ownerItemWord = (s: any): string | null => {
 // else waiting on you keeps the approval wording.
 // Only the words change — the row still carries no button: the one place to answer is the card in
 // the session.
-const waitingLabel = (s: any): string => {
-  if (s.waitingKind === 'OWNER_CONFIRMATION') return WAITING_FOR_CONFIRMATION;
-  if (s.waitingKind === 'OWNER_ITEM') return ownerItemWord(s) ?? 'Waiting for approval';
+const waitingLabel = (s: any, t: TranslateFn): string => {
+  if (s.waitingKind === 'OWNER_CONFIRMATION') return t('projects.confirmTaskWaiting');
+  if (s.waitingKind === 'OWNER_ITEM') return ownerItemWord(s, t) ?? t('sessions.lineWaitingForApproval');
   // A project its coordinator asked to start: the row says what the card in it asks, not an
   // approval nobody is being asked for.
-  if (s.waitingKind === 'START_REQUEST') return READY_TO_START;
-  if (s.waitingKind === 'DONE_REQUEST') return PROJECT_DONE_COPY.readyToClose;
-  if (s.waitingKind === 'RECORD_AS_DONE') return PROJECT_DONE_COPY.recordAsDoneRow;
+  if (s.waitingKind === 'START_REQUEST') return t('projects.startReadyToStart');
+  if (s.waitingKind === 'DONE_REQUEST') return t('projects.doneReadyToClose');
+  if (s.waitingKind === 'RECORD_AS_DONE') return t('projects.doneProjectRecordAsDoneRow');
   // What a session asked of you (`request_owner_action`), all of one kind, in that kind's word, and
-  // task moves waiting on you: "Approve task move" / "Approve N task moves".
-  return ownerRequestRowWord(s) ?? 'Waiting for approval';
+  // task moves waiting on you: "Approve task move" / "Approve N task moves" (shared `ownerRequestRowWord`).
+  if (s.waitingKind === 'MOVE_REQUEST') {
+    const moves = (s.taskMoves ?? []).reduce((sum: number, group: { count: number }) => sum + group.count, 0);
+    if (moves > 0) return t('sessions.lineApproveMoves', { count: moves });
+  }
+  const asked = s.waitingKind === 'OWNER_REQUEST'
+    ? OWNER_REQUEST_ROW_KEYS[s.ownerRequests?.[0]?.kind as SessionOwnerRequestKind] : undefined;
+  return t(asked ?? 'sessions.lineWaitingForApproval');
 };
+const OWNER_REQUEST_ROW_KEYS = {
+  DECISION: 'sessions.lineDecisionForYou',
+  SECRET: 'sessions.lineKeyNeeded',
+  MANUAL_STEP: 'sessions.lineStepsForYou',
+  CONFIRM: 'sessions.lineConfirmForYou',
+  WIKI_CREATE: 'sessions.lineCreateWiki',
+  PUBLIC_PREVIEW: 'sessions.linePublicPreview',
+} as const satisfies Record<SessionOwnerRequestKind, string>;
 
 // `watching` is this session as an observer — what its row says about the live watches that will
 // resume it (lib/watches `watchingSessions`) — and absent wherever a caller holds no watches.
@@ -1747,6 +1733,7 @@ export const sessionLine = (
   recaps = true,
   machine?: string | null,
   managedOfflineLabel?: string | null,
+  t: TranslateFn = englishT,
 ): SessionLine => {
   // `sessionReadingState`, not the run's own status: a refused SOURCE is over (SR34) and its row
   // wears what a dead run wears, rather than the Starting line the wait would otherwise draw.
@@ -1760,71 +1747,71 @@ export const sessionLine = (
   // delivered their card and sit on a PARKED conversation. Inside the gate, a real criteria
   // decision waiting for an answer left this row reading as an idle reply preview.
   if (live && (s.pendingApprovals ?? 0) > 0)
-    return { text: waitingLabel(s), tone: 'approval' };
+    return { text: waitingLabel(s, t), tone: 'approval' };
   // The same place for a run whose report is still with its reviewer (contract §5 N3): its card is
   // drawn and can be pressed, but nobody is asking the owner yet, so the row says who has it in the
   // secondary tone — never the amber of a row waiting on you, and never counted.
   if (live && s.confirmationUnderReview)
-    return { text: underReviewLine(s.confirmationUnderReview.reviewerTitle), tone: 'review' };
+    return { text: underReviewLine(s.confirmationUnderReview.reviewerTitle, t), tone: 'review' };
   // Outranks the generating preview below. While the engine is starting, or compacting, it has
   // produced nothing since the wait began, so that preview would echo the message back as though it
   // were being answered (see waitingNoticeFor). Blue, because this is progress — just not the
   // agent's yet.
   // Its runner stopped cleanly (the server's runnerAway): nothing runs, so no running line; it resumes when the
   // runner starts again.
-  if (live && sessionRunnerStopped(s)) return { text: RUNNER_STOPPED_LINE, tone: 'queued' };
+  if (live && sessionRunnerStopped(s)) return { text: runnerStoppedLine(t), tone: 'queued' };
   // A claim a full runner keeps waiting for its slot reads as the queued wait it is, in the queued row's own words.
   const slotWait = live ? slotWaitGate(s) : null;
-  if (slotWait) return { text: CAPACITY_HELD_LINE, tone: 'queued', hint: capacityHeldHint(slotWait, machine, Date.now()) };
-  if (live && waitingNoticeFor(s)) return { text: `${startingLabel(s)}…`, tone: 'running' };
+  if (slotWait) return { text: t('sessions.subagentWaitingForSlot'), tone: 'queued', hint: capacityHeldHint(slotWait, machine, Date.now(), t) };
+  if (live && waitingNoticeFor(s)) return { text: `${startingLabel(s, t)}…`, tone: 'running' };
   if (live && isGenerating(s, state)) {
     if (s.lastToolUse && SUBAGENT_LAUNCH_TOOLS.has(fmtTool(s.lastToolUse)) && (s.runningSubagentCount ?? 0) > 0)
-      return { text: subagentRunningLine(s), tone: 'running' };
-    if (s.lastToolUse) return { text: `Running ${fmtTool(s.lastToolUse)}…`, tone: 'running' };
+      return { text: subagentRunningLine(s, t), tone: 'running' };
+    if (s.lastToolUse) return { text: t('sessions.lineRunningTool', { tool: fmtTool(s.lastToolUse) }), tone: 'running' };
     // A sub-workspace in flight: lastToolUse is already cleared (the async Workspace tool_result +
     // the parent's own system progress events), so surface it explicitly instead of falling
     // through to the muted last-reply preview, which reads as idle.
     if ((s.runningSubagentCount ?? 0) > 0)
-      return { text: subagentRunningLine(s), tone: 'running' };
+      return { text: subagentRunningLine(s, t), tone: 'running' };
     // The workspace hasn't answered yet: show the message it was sent (the server keeps lastUserText
     // from the moment it is enqueued until a reply lands) instead of the previous turn's reply,
     // which would read as if this one had already been answered. It's content, not status — the
     // spinner already carries "working" — so it takes the muted preview tone, not blue.
-    if (s.lastUserText) return orbitLine(s) ?? sentLine(s.lastUserText, sentBy(s));
+    if (s.lastUserText) return orbitLine(s, t) ?? sentLine(s.lastUserText, sentBy(s, t), t);
     if (s.lastAssistantText) return { text: plainPreview(s.lastAssistantText), tone: 'preview' };
-    return { text: 'Running…', tone: 'running' };
+    return { text: t('sessions.lineRunning'), tone: 'running' };
   }
   if (live && state === 'QUEUED') {
-    const held = claudeRegionHeldWords(s, machine);
+    const held = claudeRegionHeldWords(s, machine, t);
     // A full runner, run or batch reads in plain words, and the tooltip says which one is full and how
     // the slots are taken (board session-row-runner-full: the owner picked C, plain words only, since
     // the row's own time already counts the wait).
     if (!held && isCapacityHeld(s))
-      return { text: CAPACITY_HELD_LINE, tone: 'queued', hint: capacityHeldHint(s, machine, Date.now()) };
+      return { text: t('sessions.subagentWaitingForSlot'), tone: 'queued', hint: capacityHeldHint(s, machine, Date.now(), t) };
     // A runner draining for its update is the one queue word in the warning colour (board 2 ①): it
     // can last hours, and only the owner can shorten it.
     // Held by its clone, the row says git's percentage once this tab has heard one (board clone-progress-wait-card ④).
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
-    if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
+    if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress, t), tone: 'queued' };
     // Keep Free's hold takes the warning colour too: only the owner can free the space (board
     // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
     const owners =
       !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
-    return { text: held ?? holdWord(s) ?? queuedLabel(s, managedOfflineLabel), tone: owners ? 'warning' : 'queued' };
+    return { text: held ?? holdWord(s, t) ?? queuedLabel(s, managedOfflineLabel, t), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
   // parent at AWAITING_INPUT while it runs, so this (not the RUNNING branch) is what usually
   // surfaces "Running Agent…".
-  const parked = live ? parkedWorkLabel(s) : null;
-  if (parked?.kind === 'subagent') return { text: subagentRunningLine(s), tone: 'running' };
+  const parked = live ? parkedWorkLabel(s, t) : null;
+  if (parked?.kind === 'subagent') return { text: subagentRunningLine(s, t), tone: 'running' };
   // Parked with its sandboxes all waiting for room: the strip's words take the line from the watch, the recap and the
   // reply, as the glyph takes the strip's clock (docs/mocks/sandbox-strip-queued-clock, option A).
-  if (live && sessionSandboxQueued(s)) return { text: SANDBOX_QUEUED_LINE, tone: 'queued' };
+  if (live && sessionSandboxQueued(s)) return { text: sandboxQueuedLine(t), tone: 'queued' };
   // Parked on a live watch that will resume it: not idle, not waiting on you, and — whatever else it
   // left running — not a background process (contract §9.2). Said in the strip's own line, so the row
   // and the strip above its composer read the same.
-  const resume = resumeWords(s, watching?.line);
+  const resume = resumeWords(s, watching?.line, t);
   if (live && resume && state === 'AWAITING_INPUT') return { text: resume, tone: 'watching' };
   // A background process it left up does not take the line from what the session said or was told:
   // the unanswered message, the recap and the reply all outrank it (the owner, 2026-11-16). The row's
@@ -1832,7 +1819,7 @@ export const sessionLine = (
   // A message that never got an answer — the turn was interrupted, or failed, before any reply
   // landed — outranks the previous turn's reply: it's the newer of the two, and it's what the
   // session is left waiting on. The server only keeps lastUserText while it stands unanswered.
-  if (s.lastUserText) return orbitLine(s) ?? sentLine(s.lastUserText, sentBy(s));
+  if (s.lastUserText) return orbitLine(s, t) ?? sentLine(s.lastUserText, sentBy(s, t), t);
   // The rolling recap (0418) takes the place of the reply preview it used to show: the sentence
   // the server wrote about the session, not the raw last reply flattened down to one line. Only
   // here — below every live line above — so a working session still says what it is doing. Off
@@ -1842,10 +1829,10 @@ export const sessionLine = (
   if (recaps && typeof s.recapText === 'string' && s.recapText.trim())
     return { text: s.recapText.trim(), tone: 'preview' };
   if (s.lastAssistantText) return { text: plainPreview(s.lastAssistantText), tone: 'preview' };
-  if (parked) return { text: `${parked.text}…`, tone: 'background' };
+  if (parked) return { text: t('sessions.lineBackgroundEllipsis', { count: Math.max(1, s.runningBgCount) }), tone: 'background' };
   // Nothing to preview at all (a run that died before even its user turn was recorded, or an older
   // row from before the server kept the pending message): say what happened rather than nothing.
-  return { text: statusLabel(s, undefined, machine, managedOfflineLabel), tone: 'preview' };
+  return { text: statusLabel(s, undefined, machine, managedOfflineLabel, t), tone: 'preview' };
 };
 
 // Whether a conversation is at rest for its Recap card (SessionRecapCard): nothing it is doing or
@@ -1878,11 +1865,12 @@ export function projectBackLink(session: any): { path: string; title: string | n
 /** Relation metadata, deliberately separate from user-created tags. Optional `projectId` keeps
  * rolling upgrades quiet: an older API simply renders no badge. */
 export function CoordinatorBadge({ projectId }: { projectId?: string | null }) {
+  const { t } = useLocale();
   if (!projectId) return null;
   return (
-    <Tooltip content="This session coordinates a project" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={t('sessions.consoleCoordinatesProject')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className="coordinator-badge">
-        Coordinator
+        {t('sessions.listCoordinator')}
       </span>
     </Tooltip>
   );
@@ -1895,46 +1883,46 @@ const guestContextOf = (
   fallbackRunner: string,
   managedRunnerId: string | null,
   accountPermissionMode: string | undefined,
+  t: TranslateFn,
 ) => ({
-  runnerName: (s.assignedRunner ? machineName(s.assignedRunner, managedRunnerId) : '') || fallbackRunner,
+  runnerName: (s.assignedRunner ? machineName(s.assignedRunner, managedRunnerId, t) : '') || fallbackRunner,
   // A session that stored no mode runs in the account's, else Auto, as the server resolves it.
   permissionMode:
     typeof s.permissionMode === 'string' ? s.permissionMode : (accountPermissionMode ?? DEFAULT_PERMISSION_MODE),
 });
 
 /** What the two-person icon beside a row's time says: people the owner invited can reply here. */
-export const SESSION_GUESTS_TIP = 'People you invited can reply';
+export const SESSION_GUESTS_TIP = englishT('sessions.consoleGuestsTip');
 
 /** What the globe beside a row's time says: a public link opens this session right now. */
-export const SESSION_SHARED_TIP = 'Shared · anyone with the link';
-
-/** What a Completed session's row says in All, which lists Open and Completed together (docs/mocks/session-scope-all). */
-export const SESSION_COMPLETED_MARK = 'Completed';
+export const SESSION_SHARED_TIP = englishT('sessions.consoleSharedTip');
 
 /** The title is the only flexible item: time, merge state, and coordinator relation stay visible
  * while a long title ellipsizes into whatever width remains. `completed` marks a Completed session in a
- * list that mixes lifecycles (All): its title steps back and a mark says so. */
+ * list that mixes lifecycles (All, which lists Open and Completed together, docs/mocks/session-scope-all):
+ * its title steps back and a mark says so. */
 export function SessionTitleRow({
   session: s,
   hoverTipOpen = false,
   icons = [],
   completed = false,
 }: { session: any; hoverTipOpen?: boolean; icons?: readonly SessionRowIcon[]; completed?: boolean }) {
+  const { t, resolved } = useLocale();
   return (
     <div className="session-title-row">
       <div className={`session-title${completed ? ' is-completed' : ''}`}>{s.title}</div>
       {s.chatOrigin === 'SCHEDULE_CHAT' && (
-        <span className="session-origin-tag" data-origin="SCHEDULE_CHAT">{sessionOriginTag(s.chatOrigin)}</span>
+        <span className="session-origin-tag" data-origin="SCHEDULE_CHAT">{sessionOriginTag(s.chatOrigin, t)}</span>
       )}
       {completed && (
         <span className="session-completed-mark">
           <CheckOutlined aria-hidden />
-          {SESSION_COMPLETED_MARK}
+          {t('common.statusCompleted')}
         </span>
       )}
       {(s.mergeStatus === 'error' || s.mergeStatus === 'conflict') && (
         <Tooltip
-          content={s.mergeStatus === 'conflict' ? 'Merge conflict — needs resolving' : 'Merge failed'}
+          content={t(s.mergeStatus === 'conflict' ? 'sessions.consoleMergeConflictTip' : 'sessions.consoleMergeFailedTip')}
           open={hoverTipOpen}
         >
           <span className="session-merge-badge">⚠</span>
@@ -1945,20 +1933,20 @@ export function SessionTitleRow({
       {/* The list row's `shared` (docs/share-links-design.md §8). The tip is hover only: on a touch screen
           a tap opens the row. */}
       {s.shared === true && (
-        <Tooltip content={SESSION_SHARED_TIP} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="session-shared" aria-label={SESSION_SHARED_TIP}>
+        <Tooltip content={t('sessions.consoleSharedTip')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="session-shared" aria-label={t('sessions.consoleSharedTip')}>
             <GlobalOutlined />
           </span>
         </Tooltip>
       )}
       {s.hasGuests === true && (
-        <Tooltip content={SESSION_GUESTS_TIP} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="session-guests" aria-label={SESSION_GUESTS_TIP}>
+        <Tooltip content={t('sessions.consoleGuestsTip')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="session-guests" aria-label={t('sessions.consoleGuestsTip')}>
             <TeamOutlined />
           </span>
         </Tooltip>
       )}
-      <span className="session-time">{sessionRowTime(s)}</span>
+      <span className="session-time">{sessionRowTime(s, t, resolved)}</span>
       <CoordinatorBadge projectId={s.projectId} />
     </div>
   );
@@ -1985,6 +1973,8 @@ function SessionProjectProgressBar({ counts, runningCount }: { counts: ProjectSi
  *  Start…, quiet. Either opens the start card over the page, and only that card's Start the project
  *  starts anything. Not counted as needing the reader, as a start request is counted nowhere. */
 function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; projectId: string }) {
+  const { t } = useLocale();
+  const copy = sessionProjectCopy(t);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const asked = start.kind === 'asked' ? start.row : null;
@@ -1999,27 +1989,27 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
         <div className="session-project-start-ask">
           <div className="session-project-start-line">
             <span className="session-project-start-dot is-asked" aria-hidden="true" />
-            <span className="session-project-start-title">{READY_TO_START}</span>
+            <span className="session-project-start-title">{t('projects.startReadyToStart')}</span>
             <span className="session-project-start-ago">
-              {SESSION_PROJECT_COPY.startAsked(ago(asked.waitingSince, Date.now()))}
+              {copy.startAsked(cardAgo(asked.waitingSince, Date.now(), t))}
             </span>
           </div>
           {settings ? (
             <div className="session-project-start-suggestion">
-              {SESSION_PROJECT_COPY.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing))}
+              {copy.startSuggestion(settings, startMainBranch(settings.upstreamRef, standing))}
             </div>
           ) : null}
         </div>
       ) : (
         <div className="session-project-start-line">
           <span className="session-project-start-dot" aria-hidden="true" />
-          <span>{SESSION_PROJECT_COPY.startNotAsked}</span>
+          <span>{copy.startNotAsked}</span>
         </div>
       )}
-      <Tooltip content={SESSION_PROJECT_COPY.startHint}>
+      <Tooltip content={copy.startHint}>
         <button type="button" className={`session-project-start-press${asked ? ' is-primary' : ''}`}
           onClick={() => setOpen(true)}>
-          {asked ? SESSION_PROJECT_COPY.startReview : START_ROW_OWN}
+          {asked ? copy.startReview : t('projects.startRowOwn')}
         </button>
       </Tooltip>
       <ProjectStartDialog projectId={projectId} asked={asked !== null} open={open} onClose={() => setOpen(false)}
@@ -2039,6 +2029,8 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
  *  progress chip and the row's line (docs/session-list-projects-design.md §4.1–§4.2). The row around it
  *  is its coordinator's session row (`SessionListRow`). */
 export function SessionProjectRowContent({ project }: { project: SessionProjectRow<any> }) {
+  const { t, resolved } = useLocale();
+  const copy = sessionProjectCopy(t);
   const counts = project.taskCounts;
   return (
     <>
@@ -2050,7 +2042,7 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
               <span
                 className={`session-project-status ${project.indicator}${project.indicator === 'needs-you' && project.coordinatorDown === 'failed' && project.line.tone === 'failed' ? ' is-failed' : ''}`}
                 data-state={project.indicator}
-                aria-label="Waiting for you"
+                aria-label={t('sessions.projectWaitingForYou')}
               />
             )}
           </>
@@ -2069,17 +2061,17 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
             ]} />
           )}
           <SessionCreatedTasksIcon active={project.coordinator?.createdTasksActive} />
-          <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
+          <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined, t, resolved)}</span>
         </div>
         <div className="session-sub">
-          <Tooltip content={SESSION_PROJECT_COPY.progressHint(project.sessionCount, project.runningCount)} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <Tooltip content={copy.progressHint(project.sessionCount, project.runningCount)} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
             <span
               className={`session-project-progress${project.status === 'DONE' ? ' done' : ''}${project.pause ? ' paused' : ''}`}
             >
               {counts ? (
                 <>
                   <SessionProjectProgressBar counts={counts} runningCount={project.runningCount} />
-                  {SESSION_PROJECT_COPY.progress(counts.done, counts.total)}
+                  {copy.progress(counts.done, counts.total)}
                 </>
               ) : project.status}
             </span>
@@ -2114,6 +2106,7 @@ function SessionProjectOrphanRow({
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useLocale();
   const keyFocus = useRowKeyFocus();
   return (
     <div
@@ -2144,7 +2137,7 @@ function SessionProjectOrphanRow({
             open={menuOpen}
             onOpenChange={onMenuOpenChange}
             trigger={
-              <button type="button" className="session-kebab" aria-label="Project actions">
+              <button type="button" className="session-kebab" aria-label={t('sessions.consoleProjectActions')}>
                 <EllipsisOutlined />
               </button>
             }
@@ -2271,6 +2264,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   rows: SessionRowController;
   actions: RefObject<SessionListActions>;
 }) {
+  const { t } = useLocale();
   const actionSession = detail ?? s;
   // A clone frame moves the percentage on the row of a session held by its clone (sessionLine): that row
   // listens for it, and no other.
@@ -2292,23 +2286,23 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // merged row for both status surfaces so the banner and its list warning point at
   // the same canonical obligation during that refresh gap.
   const watching: SessionWatching | null = watchingWord != null ? { word: watchingWord, line: watchingLine ?? '' } : null;
-  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel);
+  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel, t);
   // A task session fixing its own failed landing says so on the project's page (web a ③).
   const line = fixing
-    ? { ...ownLine, text: LANDING_FIX_COPY.SESSION_ROW_LINE, tone: 'preview' as const, hint: LANDING_FIX_COPY.SESSION_ROW_LINE }
+    ? { ...ownLine, text: t('projects.landingFixSessionRowLine'), tone: 'preview' as const, hint: t('projects.landingFixSessionRowLine') }
     : ownLine;
   // As on iOS, a full swipe runs the leading edge's first action only when it can run.
   const canFullSwipe = memberView === 'open' ? canCompleteRow : canRestoreRow;
   const swipeButtons = {
-    complete: { label: 'Complete', icon: <CheckOutlined />, disabled: !canCompleteRow },
-    restore: { label: 'Move to Open', icon: <UndoOutlined />, disabled: !canRestoreRow },
+    complete: { label: t('sessions.listComplete'), icon: <CheckOutlined />, disabled: !canCompleteRow },
+    restore: { label: t('sessions.listMoveToOpen'), icon: <UndoOutlined />, disabled: !canRestoreRow },
     pin: s.pinnedAt
-      ? { label: 'Unpin', icon: <PushpinFilled />, disabled: false }
-      : { label: 'Pin', icon: <PushpinOutlined />, disabled: false },
-    share: { label: 'Share', icon: <ExportOutlined />, disabled: false },
-    move: { label: 'Move', icon: <FolderOutlined />, disabled: false },
-    delete: { label: 'Delete', icon: <DeleteOutlined />, disabled: false },
-    purge: { label: 'Delete Permanently', icon: <DeleteOutlined />, disabled: false },
+      ? { label: t('sessions.listUnpin'), icon: <PushpinFilled />, disabled: false }
+      : { label: t('sessions.listPin'), icon: <PushpinOutlined />, disabled: false },
+    share: { label: t('sessions.listShare'), icon: <ExportOutlined />, disabled: false },
+    move: { label: t('sessions.folderMove'), icon: <FolderOutlined />, disabled: false },
+    delete: { label: t('sessions.listDelete'), icon: <DeleteOutlined />, disabled: false },
+    purge: { label: t('sessions.listDeletePermanently'), icon: <DeleteOutlined />, disabled: false },
   };
   const swipeButton = (action: SwipeAction): SessionRowSwipeButton => ({
     action, ...swipeButtons[action], run: () => actions.current.swipe(action, s),
@@ -2322,17 +2316,17 @@ const SessionEntryRow = memo(function SessionEntryRow({
     danger: action === 'delete' || action === 'purge',
     label: action === 'complete' ? (
       <div className="session-menu-label">
-        <span>Complete</span>
+        <span>{t('sessions.listComplete')}</span>
         <kbd>{COMPLETE_SESSION_HINT}</kbd>
       </div>
-    ) : action === 'move' ? MOVE_COPY.action
-      : action === 'share' ? 'Share…'
-        : action === 'purge' ? 'Delete Permanently…'
+    ) : action === 'move' ? t('sessions.folderMoveEllipsis')
+      : action === 'share' ? t('sessions.listShareEllipsis')
+        : action === 'purge' ? t('sessions.listDeletePermanentlyEllipsis')
           : swipeButtons[action].label,
     title: action === 'complete'
-      ? !canCompleteRow ? 'Complete unavailable right now'
-        : isSessionLive(actionSession) ? 'Ends the run and moves to Completed' : undefined
-      : action === 'restore' && !canRestoreRow ? 'Move to Open unavailable right now' : undefined,
+      ? !canCompleteRow ? t('sessions.consoleCompleteUnavailable')
+        : isSessionLive(actionSession) ? t('sessions.consoleCompleteEndsRun') : undefined
+      : action === 'restore' && !canRestoreRow ? t('sessions.consoleOpenUnavailable') : undefined,
     // The menu stops its own clicks before they reach the row, which would open it.
     onSelect: () => {
       close();
@@ -2347,7 +2341,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
     key: `picked-${action}`,
     icon: swipeButtons[action].icon,
     danger: action === 'delete' || action === 'purge',
-    label: PICKED_COPY.menu(action, picked),
+    label: pickedCopy(t).menu(action, picked),
     onSelect: () => {
       close();
       actions.current.picked(action);
@@ -2363,7 +2357,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
       : [
           ...swipeActions.leading.map((action) => menuItem(action, close, kebab)),
           { key: 'divider', type: 'separator' },
-          { key: 'rename', icon: <EditOutlined />, label: 'Rename…', onSelect: () => {
+          { key: 'rename', icon: <EditOutlined />, label: t('sessions.listRename'), onSelect: () => {
             close();
             actions.current.rename(s.id, kebab?.());
           } },
@@ -2377,7 +2371,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
       rows={rows}
       id={s.id}
       subject={actionSession}
-      title={s.title || 'Untitled session'}
+      title={s.title || t('sessions.listUntitled')}
       className={[!openable && 'no-open', renaming && 'renaming'].filter(Boolean).join(' ') || undefined}
       active={active}
       editing={renaming}
@@ -2409,7 +2403,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
         {renaming ? (
           // Rename… on a session row: the title in a field where the row's two lines were.
           <RenameField
-            label="Session title"
+            label={t('sessions.consoleSessionTitle')}
             title={s.title ?? ''}
             onDone={(title) => actions.current.renamed(s.id, title || null)}
           />
@@ -2431,8 +2425,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
               {mark && (
                 <Tooltip
                   content={mark.taskCounts
-                    ? SESSION_PROJECT_COPY.markProgressHint(mark.title, mark.taskCounts.done, mark.taskCounts.total)
-                    : SESSION_PROJECT_COPY.markHint(mark.title)}
+                    ? sessionProjectCopy(t).markProgressHint(mark.title, mark.taskCounts.done, mark.taskCounts.total)
+                    : sessionProjectCopy(t).markHint(mark.title)}
                   align="start"
                 >
                   <button
@@ -2451,12 +2445,12 @@ const SessionEntryRow = memo(function SessionEntryRow({
                 <>
                   <span className="session-draft-pill" aria-hidden="true">
                     {DRAFT_PENCIL_SVG}
-                    Draft
+                    {t('sessions.listDraft')}
                   </span>
-                  <Tooltip content={`Draft: ${draftPreviewText}`} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                  <Tooltip content={t('sessions.consoleDraftPreview', { text: draftPreviewText })} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
                     <div
                       className={`session-preview session-draft-preview${draftAttachmentOnly ? ' is-attachment' : ''}`}
-                      aria-label={`Draft: ${draftPreviewText}`}
+                      aria-label={t('sessions.consoleDraftPreview', { text: draftPreviewText })}
                     >
                       {draftPreviewText}
                     </div>
@@ -2510,6 +2504,8 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   rows: SessionRowController;
   actions: RefObject<SessionListActions>;
 }) {
+  const { t } = useLocale();
+  const copy = sessionProjectCopy(t);
   const coordinator = s.coordinator;
   const stateAction = projectStateAction(s, view);
   const runStateAction = (): void => {
@@ -2519,7 +2515,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const pickedMenu = (close: () => void): MenuItem[] => {
     const item = (action: PickedAction, icon: ReactNode): MenuItem => ({
       key: `picked-${action}`, icon, danger: action === 'delete' || action === 'purge',
-      label: PICKED_COPY.menu(action, picked),
+      label: pickedCopy(t).menu(action, picked),
       onSelect: () => { close(); actions.current.picked(action); },
     });
     return view === 'trash'
@@ -2531,30 +2527,30 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
     // A finished project's row can leave Open: Complete moves its coordinator and
     // the members still open to Completed (§4.3; board 2026-11-07, part ④).
     ...(stateAction === 'complete' ? [
-      { key: 'complete', icon: <CheckOutlined />, label: SESSION_PROJECT_COPY.complete,
+      { key: 'complete', icon: <CheckOutlined />, label: copy.complete,
         onSelect: () => {
           close();
           actions.current.completeProject(s);
         } },
       { key: 'divider-complete', type: 'separator' as const },
     ] : []),
-    { key: 'session', label: SESSION_PROJECT_COPY.openSession, icon: <MessageOutlined />, disabled: s.target.kind !== 'session',
+    { key: 'session', label: copy.openSession, icon: <MessageOutlined />, disabled: s.target.kind !== 'session',
       onSelect: () => { close(); actions.current.openTarget(s); } },
-    { key: 'sessions', label: SESSION_PROJECT_COPY.sessions, icon: <UnorderedListOutlined />,
+    { key: 'sessions', label: copy.sessions, icon: <UnorderedListOutlined />,
       onSelect: () => { close(); actions.current.projectSessions(s.projectId, coordinator?.id); } },
-    { key: 'project', label: SESSION_PROJECT_COPY.openProject, icon: <ProjectOutlined />,
+    { key: 'project', label: copy.openProject, icon: <ProjectOutlined />,
       onSelect: () => { close(); actions.current.openProject(s.projectId); } },
     { key: 'divider', type: 'separator' },
     ...(stateAction === 'pause' || stateAction === 'resume' ? [{
-      key: stateAction, label: SESSION_PROJECT_COPY[stateAction],
+      key: stateAction, label: copy[stateAction],
       icon: stateAction === 'pause' ? <PauseCircleOutlined /> : <PlayCircleOutlined />,
       onSelect: () => { close(); runStateAction(); },
     }] : []),
     // These two act on the coordinator; with none they are shown and unavailable.
-    { key: 'pin', label: coordinator?.pinnedAt ? SESSION_PROJECT_COPY.unpin : SESSION_PROJECT_COPY.pin, disabled: !coordinator,
+    { key: 'pin', label: coordinator?.pinnedAt ? copy.unpin : copy.pin, disabled: !coordinator,
       icon: coordinator?.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
       onSelect: () => { close(); if (coordinator) actions.current.swipe('pin', coordinator); } },
-    { key: 'move', label: SESSION_PROJECT_COPY.move, icon: <FolderOutlined />, disabled: !coordinator,
+    { key: 'move', label: copy.move, icon: <FolderOutlined />, disabled: !coordinator,
       onSelect: () => { close(); if (coordinator) actions.current.swipe('move', coordinator); } },
   ];
   // The orphan row's menu, built when it opens; the last one built stays while it closes.
@@ -2589,23 +2585,23 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
       swipe={{
         leading: [
           ...(stateAction ? [{
-            action: stateAction, label: SESSION_PROJECT_COPY[stateAction], disabled: false,
+            action: stateAction, label: copy[stateAction], disabled: false,
             icon: stateAction === 'pause' ? <PauseCircleOutlined />
               : stateAction === 'resume' ? <PlayCircleOutlined /> : <CheckOutlined />,
             run: runStateAction,
           }] : []),
           {
-            action: 'pin', label: coordinator.pinnedAt ? 'Unpin' : 'Pin', disabled: false,
+            action: 'pin', label: coordinator.pinnedAt ? copy.unpin : copy.pin, disabled: false,
             icon: coordinator.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
             run: () => actions.current.swipe('pin', coordinator),
           },
         ],
-        trailing: [{ action: 'move', label: 'Move', icon: <FolderOutlined />, disabled: false,
+        trailing: [{ action: 'move', label: t('sessions.folderMove'), icon: <FolderOutlined />, disabled: false,
           run: () => actions.current.swipe('move', coordinator) }],
         fullSwipe: PROJECT_ROW_FULL_SWIPE,
       }}
       menu={projectMenu}
-      menuLabel="Project actions"
+      menuLabel={t('sessions.consoleProjectActions')}
       menuOpen={menuOpen}
       pressAt={pressAt}
       swipeAt={swipeAt}
@@ -2665,47 +2661,48 @@ export function statusLabel(
   watching?: string | null,
   machine?: string | null,
   managedOfflineLabel?: string | null,
+  t: TranslateFn = englishT,
 ): string {
   // The state word is `phase` alone wherever the server sends the facts (lib/sessionDisplay); the marks beside it
   // are drawn by the caller. What follows is the reading for an older control plane, unchanged.
-  const shown = sessionDisplayState(session);
+  const shown = sessionDisplayState(session, t);
   if (shown) return shown.word;
   // See sessionLine: a refused SOURCE reads as the failure it is.
   const state = sessionReadingState(session);
   // Same ordering as `sessionLine`, and outside the generating gate for the same reason: an owner
   // decision is not held open by a turn, so it is still waiting once the conversation parks.
-  if ((session.pendingApprovals ?? 0) > 0) return waitingLabel(session);
+  if ((session.pendingApprovals ?? 0) > 0) return waitingLabel(session, t);
   // Where `Waiting for your confirmation` would be, while the report is with its reviewer (§5 N3).
-  if (session.confirmationUnderReview) return UNDER_REVIEW;
-  if (state === 'SUCCEEDED') return 'Finished';
+  if (session.confirmationUnderReview) return t('projects.confirmReviewUnder');
+  if (state === 'SUCCEEDED') return t('sessions.displayFinished');
   const slotWait = slotWaitGate(session);
-  if (slotWait) return queuedLabel(slotWait);
-  if (waitingNoticeFor(session)) return startingLabel(session);
-  if (isGenerating(session, state)) return 'Running';
+  if (slotWait) return queuedLabel(slotWait, undefined, t);
+  if (waitingNoticeFor(session)) return startingLabel(session, t);
+  if (isGenerating(session, state)) return t('sessions.displayRunning');
   if (state === 'AWAITING_INPUT') {
     // A sub-workspace is this workspace still working, so it outranks the wait it is parked on; a
     // background shell it left up is not, and a watch is not a process either (contract §9.2), so
     // the wait is said in the watch's own words before the tray's.
-    const parked = parkedWorkLabel(session);
+    const parked = parkedWorkLabel(session, t);
     if (parked?.kind === 'subagent') return parked.text;
-    return resumeWords(session, watching) ?? parked?.text ?? 'Waiting for your reply';
+    return resumeWords(session, watching, t) ?? parked?.text ?? t('sessions.lineWaitingForReply');
   }
   if (state === 'FAILED') {
-    if (sessionRetryPending(session)) return 'Retrying';
-    return sessionFailedOffline(session) ? 'Disconnected' : 'Failed';
+    if (sessionRetryPending(session)) return t('sessions.displayRetrying');
+    return t(sessionFailedOffline(session) ? 'sessions.lineDisconnected' : 'sessions.displayFailed');
   }
-  if (state === 'INTERRUPTED') return 'Interrupted';
-  if (state === 'ENDED') return 'Ended';
-  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session, managedOfflineLabel); // PENDING
+  if (state === 'INTERRUPTED') return t('sessions.displayInterrupted');
+  if (state === 'ENDED') return t('sessions.displayEnded');
+  return claudeRegionHeldWords(session, machine, t) ?? holdWord(session, t) ?? queuedLabel(session, managedOfflineLabel, t); // PENDING
 }
 
 // What a failed session's glyph says — StatusIcon's FAILED tooltips, word for word: the error
 // itself where the header says only "Failed".
-function failedTitle(session: any): string {
-  if (sessionRetryPending(session)) return 'Retrying — the run resumes on its own';
+function failedTitle(session: any, t: TranslateFn): string {
+  if (sessionRetryPending(session)) return t('sessions.consoleRetryingTip');
   const err: string = typeof session.error === 'string' ? session.error : '';
-  if (sessionFailedOffline(session)) return 'Disconnected — runner went offline';
-  return err || 'Failed';
+  if (sessionFailedOffline(session)) return t('sessions.consoleDisconnectedTip');
+  return err || t('sessions.displayFailed');
 }
 
 /**
@@ -2715,16 +2712,17 @@ function failedTitle(session: any): string {
  * `watchingCountWord` says what the strip says from what the card was handed.
  *
  * Module-level and not a closure: it is handed to every card of the conversation through the cards
- * context, and a fresh function on every render would re-render every one of them.
+ * context, and a fresh function on every render would re-render every one of them. The view hands it over
+ * bound to the UI language, by a callback that only a change of language replaces.
  */
-export function orbitLinkStateWord(row: any): string {
+export function orbitLinkStateWord(row: any, t: TranslateFn = englishT): string {
   // With the facts: the state word and the marks, as one line (lib/sessionDisplay). The session card draws them as
   // its own pill and chips; a task's last run and a project's coordinator say them in its text.
-  const shown = sessionDisplayText(row ?? {});
+  const shown = sessionDisplayText(row ?? {}, t);
   if (shown) return shown;
   // A decision waiting on the owner still outranks the failure, in the order `statusLabel` keeps.
-  if (sessionRunStateOf(row) === 'FAILED' && !((row?.pendingApprovals ?? 0) > 0)) return failedTitle(row);
-  return statusLabel(row, watchingCountWord(row?.watching));
+  if (sessionRunStateOf(row) === 'FAILED' && !((row?.pendingApprovals ?? 0) > 0)) return failedTitle(row, t);
+  return statusLabel(row, watchingCountWord(row?.watching, t), undefined, undefined, t);
 }
 
 /**
@@ -2741,7 +2739,7 @@ export function statusGlyphMotion(session: any, watching?: string | null): 'spin
   if ((session.pendingApprovals ?? 0) > 0 || state === 'SUCCEEDED') return null;
   if (waitingNoticeFor(session) || isGenerating(session, state)) return 'spinner';
   if (state !== 'AWAITING_INPUT') return null;
-  const work = parkedWorkLabel(session);
+  const work = parkedWorkLabel(session, englishT);
   if (!work || (watching && work.kind !== 'subagent')) return null;
   return work.kind === 'subagent' ? 'spinner' : work.active ? 'pulse' : null;
 }
@@ -2772,6 +2770,7 @@ function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view
   onShown: (folderId: string, sessions: SessionListItem[] | null) => void;
   onShowAll: () => void;
 }) {
+  const { t } = useLocale();
   const q = useInfiniteQuery({
     ...sessionListingQuery({ runnerId, workspaceId, view, folderId }),
     refetchInterval: poll,
@@ -2792,8 +2791,8 @@ function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view
           ? [0, 1].map((i) => <div key={i} className="session-folder-note"><span className="session-folder-skeleton" /></div>)
           : (
             <div className="session-folder-note failed">
-              Couldn’t load sessions.
-              <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+              {t('sessions.consoleFolderLoadFailed')}
+              <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>{t('sessions.transcriptTryAgain')}</button>
             </div>
           )}
       </div>
@@ -2802,16 +2801,16 @@ function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view
   const count = Math.max(total, rows.length);
   return (
     <div className="session-folder-preview" role="group" aria-label={label}>
-      {shown.length ? shown.map(renderEntry) : <div className="session-folder-note">No sessions</div>}
+      {shown.length ? shown.map(renderEntry) : <div className="session-folder-note">{t('sessions.listNoSessions')}</div>}
       {q.isError && (
         <div className="session-folder-note failed">
-          Couldn’t refresh.
-          <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+          {t('sessions.consoleFolderRefreshFailed')}
+          <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>{t('sessions.transcriptTryAgain')}</button>
         </div>
       )}
       {(count > shown.length || q.hasNextPage) && (
         <button type="button" className="session-folder-show-all" onClick={onShowAll}>
-          Show all {count}
+          {t('sessions.consoleShowAll', { count: String(count) })}
           <RightOutlined aria-hidden />
         </button>
       )}
@@ -2821,8 +2820,9 @@ function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view
 
 // The spinner turns, and so does its box: its tip is placed once, as the replaced tip was, instead of bobbing with it.
 function RunningStatusIcon() {
+  const { t } = useLocale();
   return (
-    <Tooltip content="Running" trackTrigger={false}>
+    <Tooltip content={t('sessions.displayRunning')} trackTrigger={false}>
       <LoadingOutlined spin style={{ color: 'var(--brand)', fontSize: 16 }} />
     </Tooltip>
   );
@@ -2849,8 +2849,9 @@ export function StatusIcon({
   machine?: string | null;
   managedOfflineLabel?: string | null;
 }) {
+  const { t } = useLocale();
   // With the facts, one of three icons from `phase` (lib/sessionDisplay); the marks are drawn after the row's line.
-  const shown = sessionDisplayState(session);
+  const shown = sessionDisplayState(session, t);
   if (shown) return <SessionStateGlyph state={shown} />;
   // See sessionLine: the glyph agrees with the word beside it on a refused run too.
   const state = sessionReadingState(session);
@@ -2859,20 +2860,20 @@ export function StatusIcon({
   // the same order on purpose: they are read together on one row.
   if ((session.pendingApprovals ?? 0) > 0)
     return (
-      <Tooltip content={waitingLabel(session)}>
+      <Tooltip content={waitingLabel(session, t)}>
         <PauseCircleOutlined style={{ color: 'var(--warning-solid)', fontSize }} />
       </Tooltip>
     );
   // Under review: a clock in the neutral tone, beside the row's line in the same place (§5 N3).
   if (session.confirmationUnderReview)
     return (
-      <Tooltip content={UNDER_REVIEW}>
+      <Tooltip content={t('projects.confirmReviewUnder')}>
         <ClockCircleOutlined style={{ color: 'var(--text-3)', fontSize }} />
       </Tooltip>
     );
   if (state === 'SUCCEEDED')
     return (
-      <Tooltip content="Finished">
+      <Tooltip content={t('sessions.displayFinished')}>
         <CheckCircleFilled style={{ color: 'var(--success-solid)', fontSize }} />
       </Tooltip>
     );
@@ -2880,7 +2881,7 @@ export function StatusIcon({
   // glyph would read as a fourth outcome for what is still work in progress.
   if (waitingNoticeFor(session))
     return (
-      <Tooltip content={startingTitle(session)} trackTrigger={false}>
+      <Tooltip content={startingTitle(session, t)} trackTrigger={false}>
         <LoadingOutlined spin style={{ color: 'var(--brand)', fontSize }} />
       </Tooltip>
     );
@@ -2888,7 +2889,7 @@ export function StatusIcon({
     return <RunningStatusIcon />;
   }
   if (state === 'AWAITING_INPUT') {
-    const work = parkedWorkLabel(session);
+    const work = parkedWorkLabel(session, t);
     // A sub-workspace is the workspace itself still working, so it keeps the working spinner. A
     // background shell isn't: workspaces routinely leave a dev server or watcher up, and it never
     // exits, so spinning at it would mark the session busy for the rest of its life and drown
@@ -2901,7 +2902,7 @@ export function StatusIcon({
     // Parked on a live watch, below a sub-workspace and above a left-up process: a wake is coming,
     // so neither the reply bubble nor the terminal fits — a watch is not a process (contract §9.2).
     // The strip's eye, still, because nothing here is running.
-    const resume = resumeWords(session, watching);
+    const resume = resumeWords(session, watching, t);
     if (resume && work?.kind !== 'subagent')
       return (
         <Tooltip content={resume}>
@@ -2922,7 +2923,7 @@ export function StatusIcon({
         </Tooltip>
       );
     return (
-      <Tooltip content="Waiting for your reply">
+      <Tooltip content={t('sessions.lineWaitingForReply')}>
         <MessageOutlined style={{ color: 'var(--text-3)', fontSize }} />
       </Tooltip>
     );
@@ -2934,26 +2935,26 @@ export function StatusIcon({
     // for the 30 seconds before it fixes itself.
     if (sessionRetryPending(session))
       return (
-        <Tooltip content="Retrying — the run resumes on its own">
+        <Tooltip content={t('sessions.consoleRetryingTip')}>
           <ClockCircleOutlined style={{ color: 'var(--text-3)', fontSize }} />
         </Tooltip>
       );
     const err: string = typeof session.error === 'string' ? session.error : '';
     if (sessionFailedOffline(session))
       return (
-        <Tooltip content="Disconnected — runner went offline">
+        <Tooltip content={t('sessions.consoleDisconnectedTip')}>
           <DisconnectOutlined style={{ color: 'var(--text-3)', fontSize }} />
         </Tooltip>
       );
     return (
-      <Tooltip content={err || 'Failed'}>
+      <Tooltip content={err || t('sessions.displayFailed')}>
         <CloseCircleFilled style={{ color: 'var(--error)', fontSize }} />
       </Tooltip>
     );
   }
   if (state === 'INTERRUPTED')
     return (
-      <Tooltip content="Interrupted">
+      <Tooltip content={t('sessions.displayInterrupted')}>
         <MinusCircleOutlined style={{ color: 'var(--text-3)', fontSize }} />
       </Tooltip>
     );
@@ -2962,26 +2963,27 @@ export function StatusIcon({
   // rather than three because resume eligibility never depended on which act ended it.
   if (state === 'ENDED')
     return (
-      <Tooltip content="Ended">
+      <Tooltip content={t('sessions.displayEnded')}>
         <CheckCircleOutlined style={{ color: 'var(--text-3)', fontSize }} />
       </Tooltip>
     );
   // PENDING — waiting for an active turn slot, or held for the Claude region, as the row says.
   return (
-    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session, managedOfflineLabel)}>
+    <Tooltip content={claudeRegionHeldWords(session, machine, t) ?? holdWord(session, t) ?? queuedTitle(session, managedOfflineLabel, t)}>
       <ClockCircleOutlined style={{ color: 'var(--scrollbar-hover)', fontSize }} />
     </Tooltip>
   );
 }
 
 export function SessionStatusCard({ card }: { card: LocalStatusCard }) {
+  const { t } = useLocale();
   return (
-    <div className="chat-status-card" role="status" aria-label="Session status">
+    <div className="chat-status-card" role="status" aria-label={t('sessions.consoleSessionStatus')}>
       <div className="chat-status-head">
         <span className="chat-status-icon" aria-hidden="true">
           <InfoCircleOutlined />
         </span>
-        <span>Status</span>
+        <span>{t('sessions.approvalMergeStatus')}</span>
       </div>
       <div className="chat-status-grid">
         {card.rows.map((row) => (
@@ -3000,8 +3002,9 @@ export function SessionStatusCard({ card }: { card: LocalStatusCard }) {
 // conversation loading rather than as an empty one, and settles without a jarring reflow when
 // the events land. Static: it is on screen for a few hundred ms, so no measuring or randomness.
 function TranscriptSkeleton() {
+  const { t } = useLocale();
   return (
-    <div className="chat-skeleton" aria-busy="true" aria-label="Loading conversation">
+    <div className="chat-skeleton" aria-busy="true" aria-label={t('sessions.consoleLoadingConversation')}>
       {[0, 1].map((i) => (
         <div key={i}>
           <div className="chat-skeleton-user">
@@ -3055,13 +3058,14 @@ export function RunnerUpdatingQueued({
   onOpenSession: (id: string) => void;
   actions?: ReactNode;
 }) {
+  const { t } = useLocale();
   const now = useMinuteNow();
-  const waited = runnerUpdatingWaited(gate, now);
+  const waited = runnerUpdatingWaited(gate, now, t);
   return (
     <>
-      <div className="chat-queued-title">{runnerUpdatingTitle(gate)}</div>
+      <div className="chat-queued-title">{runnerUpdatingTitle(gate, t)}</div>
       <div className="chat-queued-desc chat-runner-updating-desc">
-        {runnerUpdatingDescription(gate, machine).map((part, i) =>
+        {runnerUpdatingDescription(gate, machine, t).map((part, i) =>
           typeof part === 'string' ? (
             <Fragment key={i}>{part}</Fragment>
           ) : (
@@ -3102,30 +3106,31 @@ export function RunnerUpdatingTag({
   /** The runner, when it takes Update Now…: the press closes the popover and its confirmation opens outside it. */
   updateNow?: Runner;
 }) {
+  const { t } = useLocale();
   const now = useMinuteNow();
   const [open, setOpen] = useState(false);
   const reason = useRef<HTMLButtonElement>(null);
   const updateRunnerNow = useRunnerUpdateNow(updateNow, machine ?? '');
-  const waited = runnerUpdatingWaited(gate, now);
+  const waited = runnerUpdatingWaited(gate, now, t);
   return (
     <span className="chat-runner-updating">
-      Queued
+      {t('sessions.displayQueued')}
       <span className="chat-meta-sep">·</span>
       <Popover
         open={open}
         onOpenChange={setOpen}
-        title={runnerUpdatingTitle(gate)}
+        title={runnerUpdatingTitle(gate, t)}
         side="bottom"
         align="end"
         trigger={
           <button ref={reason} type="button" className="chat-runner-updating-reason">
-            {runnerUpdatingTag(gate)}
+            {runnerUpdatingTag(gate, t)}
           </button>
         }
       >
         <div className="runner-updating-pop">
           <p>
-            {runnerUpdatingMessageText(gate, machine)}
+            {runnerUpdatingMessageText(gate, machine, t)}
             {waited && (
               <>
                 <br />
@@ -3163,25 +3168,26 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, othe
   onRunNow?: () => void;
   pending?: boolean;
 }) {
+  const { t } = useLocale();
   const now = useMinuteNow();
   const [open, setOpen] = useState(false);
-  const waited = capacityHeldWaited(gate, now);
-  const note = onRunNow ? runNowNote(gate, machine, runnerActive, runnerLimit) : null;
+  const waited = capacityHeldWaited(gate, now, t);
+  const note = onRunNow ? runNowNote(gate, machine, runnerActive, runnerLimit, t) : null;
   if (!isCapacityHeld(gate)) return null;
-  const pop = capacityHeldPop(gate, machine);
+  const pop = capacityHeldPop(gate, machine, t);
   return (
     <span className="chat-runner-updating">
-      Queued
+      {t('sessions.displayQueued')}
       <span className="chat-meta-sep">·</span>
       <Popover
         open={open}
         onOpenChange={setOpen}
-        title={capacityHeldTitle(gate)}
+        title={capacityHeldTitle(gate, t)}
         side="bottom"
         align="end"
         trigger={
           <button type="button" className="chat-runner-updating-reason">
-            {capacityHeldTag(gate)}
+            {capacityHeldTag(gate, t)}
           </button>
         }
       >
@@ -3204,7 +3210,7 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, othe
               <p className="queued-run-now-note">{note}</p>
               <Button variant="primary" size="small" loading={pending}
                 disabled={gate.runNowAvailable !== true || !!gate.runNowRefusal} onClick={onRunNow}>
-                {RUN_NOW}
+                {t('sessions.transcriptCapacityRunNow')}
               </Button>
             </div>
           )}
@@ -3237,26 +3243,27 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
  * message, the one it starts.
  */
 export function WaitingChip({ tally, gate, machine }: { tally: WaitingTally; gate: CapacityGate | null; machine?: string | null }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const count = waitingTotal(tally);
   if (count <= 0) return null;
-  const pop = tally.capacityHeld > 0 ? capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine) : null;
+  const pop = tally.capacityHeld > 0 ? capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine, t) : null;
   return (
     <Popover
       open={open}
       onOpenChange={setOpen}
-      title={WAITING_CHIP_TITLE}
+      title={t('sessions.transcriptCapacityWaitingTitle')}
       side="bottom"
       align="start"
       trigger={
-        <button type="button" className="session-waiting-chip" aria-label={waitingChipHint(tally)}>
+        <button type="button" className="session-waiting-chip" aria-label={waitingChipHint(tally, t)}>
           <ClockCircleOutlined aria-hidden="true" />
-          {waitingChipText(count)}
+          {waitingChipText(count, t)}
         </button>
       }
     >
       <div className="runner-updating-pop">
-        {waitingChipLines(tally).map((line) => <p key={line} className="waiting-chip-line">{line}</p>)}
+        {waitingChipLines(tally, t).map((line) => <p key={line} className="waiting-chip-line">{line}</p>)}
         {pop && (
           <div className="waiting-chip-runner">
             <p className="capacity-held-headline">{pop.headline}</p>
@@ -3267,7 +3274,7 @@ export function WaitingChip({ tally, gate, machine }: { tally: WaitingTally; gat
                 <span><i className="is-job" />{pop.legend[1]}</span>
               </p>
             )}
-            <p className="capacity-held-when">{WAITING_CHIP_SLOT_NOTE}</p>
+            <p className="capacity-held-when">{t('sessions.transcriptCapacitySlotNote')}</p>
           </div>
         )}
       </div>
@@ -3276,24 +3283,26 @@ export function WaitingChip({ tally, gate, machine }: { tally: WaitingTally; gat
 }
 
 function RunningOverLimitFoot({ overflow }: { overflow: RunningOverLimit }) {
+  const { t } = useLocale();
   return (
     <span className="chat-runner-updating">
-      Running
-      <Tooltip content={runningOverLimitHint(overflow)}>
-        <span className="chat-over-limit" tabIndex={0}>{runningOverLimitTag(overflow)}</span>
+      {t('sessions.displayRunning')}
+      <Tooltip content={runningOverLimitHint(overflow, t)}>
+        <span className="chat-over-limit" tabIndex={0}>{runningOverLimitTag(overflow, t)}</span>
       </Tooltip>
     </span>
   );
 }
 
 function WaitElapsed({ since }: { since?: string | null }) {
+  const { t } = useLocale();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
   const label = waitElapsedLabel(since, now);
-  return label ? <span className="chat-wait-elapsed">{label}</span> : null;
+  return label ? <span className="chat-wait-elapsed">{spanWords(label, t)}</span> : null;
 }
 
 /**
@@ -3376,10 +3385,6 @@ const QUEUE_OFFER_HOLD_MS = 450;
 /** How long the composer's translation tag is held before opening Settings › Translation. */
 const TRANSLATION_TAG_HOLD_MS = 450;
 
-/** What withdrawing a queued wake costs, said when the action asks to confirm. */
-const WAKE_WITHDRAW_CONSEQUENCE =
-  "If withdrawn, this session is not woken this time, and the watch won't send it again.";
-
 /**
  * The line under a message in the queued tail — the one thing that says which of the two kinds
  * the server filed it as, and where the way out of it is offered.
@@ -3431,15 +3436,16 @@ export function QueuedTurnMeta({
   onCancel: () => void;
   onPutBack?: () => void;
 }) {
+  const { t } = useLocale();
   if (translationHeld) return null;
   const label = delivery === 'failed'
-    ? 'Not delivered'
+    ? t('sessions.trayStateNotDelivered')
     : delivery === 'unconfirmed'
-      ? steerDeliveryState('unconfirmed').label
+      ? steerDeliveryState('unconfirmed', t).label
     : placement === 'steer' || steering
-      ? steerDeliveryState(undefined).label
-      : 'Queued for next turn';
-  const why = delivery != null ? deliveryFailureExplanation(deliveryCode, deliveryReason) : undefined;
+      ? steerDeliveryState(undefined, t).label
+      : t('sessions.trayQueued');
+  const why = delivery != null ? deliveryFailureExplanation(deliveryCode, deliveryReason, t) : undefined;
   return (
     <Tooltip content={deliveryReason} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className="chat-queued-meta">
@@ -3452,11 +3458,11 @@ export function QueuedTurnMeta({
         {delivery == null
           ? placement === 'queued' && !steering && (
               <>
-                {onSteer && <a onClick={onSteer}>Steer</a>}
-                <a onClick={onCancel}>{wake ? 'Withdraw wake' : 'Cancel'}</a>
+                {onSteer && <a onClick={onSteer}>{t('sessions.traySteer')}</a>}
+                <a onClick={onCancel}>{t(wake ? 'sessions.consoleWithdrawWake' : 'common.cancel')}</a>
               </>
             )
-          : onPutBack && <a onClick={onPutBack}>Put back in the composer</a>}
+          : onPutBack && <a onClick={onPutBack}>{t('sessions.trayPutBack')}</a>}
       </span>
     </Tooltip>
   );
@@ -3486,12 +3492,13 @@ export function cancellableHeldTurn(
 
 /** The held tag under a message no runner has taken yet, with Cancel beside it. */
 export function HeldFoot({ tag, onCancel }: { tag: ReactNode; onCancel: () => void }) {
+  const { t } = useLocale();
   return (
     <span className="chat-held-foot">
       {tag}
       <span className="chat-meta-sep">·</span>
       <button type="button" className="chat-held-cancel" onClick={onCancel}>
-        Cancel
+        {t('common.cancel')}
       </button>
     </span>
   );
@@ -3535,6 +3542,11 @@ export function WorkspaceView({
   managed?: ManagedRunner | null;
   fleet?: readonly Runner[] | null;
 }) {
+  const { t, segments, resolved } = useLocale();
+  const folderWords = folderCopy(t);
+  const projectWords = sessionProjectCopy(t);
+  const pickedWords = pickedCopy(t);
+  const linkStateWord = useCallback((row: any) => orbitLinkStateWord(row, t), [t]);
   // The confirmations this view asks, drawn by the holder at the foot of the view.
   const [confirm, confirmation] = useConfirm();
   const message = useToast();
@@ -3575,7 +3587,7 @@ export function WorkspaceView({
   const accountPoolsQuery = useQuery(providerPoolsQuery());
   const sharedPools = useQuery(sharedPoolsQuery());
   const accountPools = useMemo(
-    () => [...(sharedPools.data ?? []).map(sharedPoolAsProviderPool), ...(accountPoolsQuery.data ?? [])],
+    () => [...(sharedPools.data ?? []).map((p) => sharedPoolAsProviderPool(p)), ...(accountPoolsQuery.data ?? [])],
     [sharedPools.data, accountPoolsQuery.data],
   );
   const configuredProviders = useMemo(
@@ -3657,8 +3669,8 @@ export function WorkspaceView({
     ? workspacesQ.data?.find(w => w.id === draftScope) : undefined;
   const placement = useComposerMachine(draftWorkspace, draftHere ?? {});
   const runner = fleet?.find(r => r.id === placement.runnerId) ?? routeRunner;
-  const managed = managedRowOf(accountManaged, runner.id) ? accountManaged : null;
-  const runnerShownName = machineName(runner, managedRunnerId);
+  const managed = managedRowOf(accountManaged, runner.id, t) ? accountManaged : null;
+  const runnerShownName = machineName(runner, managedRunnerId, t);
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
   // list → conversation → ← leaves the history where it started instead of stacking a third entry.
@@ -4007,11 +4019,11 @@ export function WorkspaceView({
           {lastMine.text}
         </button>
       </Tooltip>
-      <Tooltip side="bottom" content="Jump to the beginning">
+      <Tooltip side="bottom" content={t('sessions.consoleJumpToBeginning')}>
         <button
           type="button"
           className="chat-jump-start chat-older-start"
-          aria-label="Jump to the beginning"
+          aria-label={t('sessions.consoleJumpToBeginning')}
           onClick={() => void jumpToStart()}
         >
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -4022,7 +4034,7 @@ export function WorkspaceView({
     </span>
   ) : (
     <button type="button" className="chat-older-pill chat-jump-start" onClick={() => void jumpToStart()}>
-      <ArrowUpOutlined /> Jump to the beginning
+      <ArrowUpOutlined /> {t('sessions.consoleJumpToBeginning')}
     </button>
   ));
   const mineSearchRef = useRef<{ session: string | null; pages: number }>({ session: null, pages: 0 });
@@ -4401,7 +4413,7 @@ export function WorkspaceView({
   const refreshSessionLists = useRefreshSessionLists();
   const runNowMut = useMutation({
     mutationFn: runQueuedSessionNow,
-    onError: (error: Error) => message.error(RUN_NOW_FAILED, error.message),
+    onError: (error: Error) => message.error(t('sessions.transcriptCapacityRunNowFailed'), error.message),
     onSettled: (_data, _error, id) => {
       refreshSessionLists();
       return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
@@ -4409,7 +4421,7 @@ export function WorkspaceView({
   });
   const startAnywayMut = useMutation({
     mutationFn: startSessionAnyway,
-    onError: (error: Error) => message.error(DISK_LOW_START_ANYWAY_FAILED, error.message),
+    onError: (error: Error) => message.error(t('projects.runnerStartAnywayFailed'), error.message),
     onSettled: (_data, _error, id) => {
       refreshSessionLists();
       return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
@@ -4598,15 +4610,15 @@ export function WorkspaceView({
   const selectedWatchingWord = useMemo(
     () =>
       selectedId && Array.isArray(watchesForHeaderQ.data)
-        ? watchingWord(watchesForHeaderQ.data as WatchView[], selectedId)
+        ? watchingWord(watchesForHeaderQ.data as WatchView[], selectedId, t)
         : null,
-    [watchesForHeaderQ.data, selectedId],
+    [watchesForHeaderQ.data, selectedId, t],
   );
   // The same read for every row of the list: what each session a watch will resume says about the
   // wait, so a row, the header and the strip cannot disagree about it either.
   const watchingBySession = useMemo(
-    () => watchingSessions(Array.isArray(watchesForHeaderQ.data) ? (watchesForHeaderQ.data as WatchView[]) : []),
-    [watchesForHeaderQ.data],
+    () => watchingSessions(Array.isArray(watchesForHeaderQ.data) ? (watchesForHeaderQ.data as WatchView[]) : [], t),
+    [watchesForHeaderQ.data, t],
   );
   // The project this conversation coordinates, if any — see projectBackLink. Read the merged row
   // so a fresh detail can enrich (or correct) the compact list snapshot during rolling upgrades.
@@ -4634,8 +4646,8 @@ export function WorkspaceView({
   useEffect(() => { closeHtmlFile(); }, [selectedId]);
   useEffect(() => { if (!htmlFile) setHtmlExpanded(false); }, [htmlFile]);
   const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
-  useSlotOccupant('settings', settingsActive, () => setSettingsOpen(false), 'Session settings', detailHost ?? undefined);
-  useSlotOccupant('html', htmlActive, closeHtmlFile, 'Preview', detailHost ?? undefined);
+  useSlotOccupant('settings', settingsActive, () => setSettingsOpen(false), t('sessions.consoleSessionSettings'), detailHost ?? undefined);
+  useSlotOccupant('html', htmlActive, closeHtmlFile, t('common.preview'), detailHost ?? undefined);
   const htmlColumnExpanded = htmlActive && htmlExpanded && (slot.top?.id === 'html' || slot.below?.id === 'html');
   // Whether this session's own task is open beside (or over) it: the Task badge reads pressed then.
   const selectedTaskOpen =
@@ -4705,8 +4717,8 @@ export function WorkspaceView({
             sessionId: operation.id,
             sessionTitle: operation.title,
             event: 'merge-result',
-            headline: d.mergeRecovery?.code === 'LOCAL_SYNC_PENDING' ? `Merged into origin/${target}; local sync pending` : `Merged into ${target}`,
-            detail: d.mergeRecovery?.code === 'LOCAL_SYNC_PENDING' ? d.mergeError ?? 'Sync the local checkout from the recovery panel.' : undefined,
+            headline: d.mergeRecovery?.code === 'LOCAL_SYNC_PENDING' ? t('sessions.consoleMergedLocalPending', { target }) : t('sessions.consoleMergedInto', { target }),
+            detail: d.mergeRecovery?.code === 'LOCAL_SYNC_PENDING' ? d.mergeError ?? t('sessions.consoleMergeSyncLocal') : undefined,
             tone: d.mergeRecovery?.code === 'LOCAL_SYNC_PENDING' ? 'warning' : 'success',
             icon: 'check',
           });
@@ -4718,8 +4730,8 @@ export function WorkspaceView({
             sessionId: operation.id,
             sessionTitle: operation.title,
             event: 'merge-result',
-            headline: pr?.number != null ? `Opened pull request #${pr.number} into ${target}` : `Opened a pull request into ${target}`,
-            detail: pr ? pullRequestCard(pr, target).detail : `${target} requires a pull request. Orbit merges it once the branch's rules pass.`,
+            headline: pr?.number != null ? t('sessions.consoleOpenedPrNumber', { number: String(pr.number), target }) : t('sessions.consoleOpenedPr', { target }),
+            detail: pr ? pullRequestCard(pr, target, pr.workspaceId, t).detail : t('sessions.consolePrRequired', { target }),
             tone: 'neutral',
             icon: 'info',
           });
@@ -4728,8 +4740,8 @@ export function WorkspaceView({
             sessionId: operation.id,
             sessionTitle: operation.title,
             event: 'merge-result',
-            headline: `Couldn't merge into ${target}`,
-            detail: d.mergeError ?? 'Merge aborted; your branch is unchanged.',
+            headline: t('sessions.consoleMergeFailed', { target }),
+            detail: d.mergeError ?? t('sessions.consoleMergeAborted'),
             // The card opens the session, whose merge bar offers Resolve in session.
             tone: 'error',
           });
@@ -4738,8 +4750,8 @@ export function WorkspaceView({
             sessionId: operation.id,
             sessionTitle: operation.title,
             event: 'merge-result',
-            headline: `Couldn't merge into ${target}`,
-            detail: d.mergeError ?? 'See the status bar for details.',
+            headline: t('sessions.consoleMergeFailed', { target }),
+            detail: d.mergeError ?? t('sessions.consoleSeeStatusBar'),
             tone: 'error',
           });
         }
@@ -4748,7 +4760,7 @@ export function WorkspaceView({
           sessionId: operation.id,
           sessionTitle: operation.title,
           event: 'commit-result',
-          headline: 'Changes committed',
+          headline: t('sessions.consoleChangesCommitted'),
           detail: runnerCommitLine(d.commitResultMessage),
           tone: 'success',
           icon: 'check',
@@ -4758,7 +4770,7 @@ export function WorkspaceView({
           sessionId: operation.id,
           sessionTitle: operation.title,
           event: 'commit-result',
-          headline: 'No changes to commit',
+          headline: t('sessions.consoleNothingToCommit'),
           detail: runnerCommitLine(d.commitResultMessage),
           tone: 'neutral',
           icon: 'info',
@@ -4768,9 +4780,9 @@ export function WorkspaceView({
           sessionId: operation.id,
           sessionTitle: operation.title,
           event: 'commit-result',
-          headline: "Couldn't commit",
+          headline: t('sessions.consoleCommitFailed'),
           // The runner's plain sentence when it gave one; git's words otherwise (commitFailureCopy).
-          detail: commitFailureCopy(d.commitError, d.commitResultMessage).why,
+          detail: commitFailureCopy(d.commitError, d.commitResultMessage, t).why,
           tone: 'error',
         });
       }
@@ -4785,7 +4797,7 @@ export function WorkspaceView({
       });
       return next;
     });
-  }, [message, pendingOperationQueries, pendingOperations, qc]);
+  }, [message, pendingOperationQueries, pendingOperations, qc, t]);
   const live = !!selectedSession && !selectedTrashed && isSessionLive(selectedSession);
   // The Recap card at the conversation's end steps aside for the rest of a visit once the
   // conversation starts a new turn: the reader is in the conversation now, and a card arriving under
@@ -4833,7 +4845,7 @@ export function WorkspaceView({
   const autoCanQueue = placement.machines.length > 1 && !placement.override && !!placement.recommended;
   const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork || autoCanQueue;
   // The managed runner's shared state, for the column head's dot and the composer's asleep line.
-  const managedHeadRow = managedRowOf(managed, runner.id);
+  const managedHeadRow = managedRowOf(managed, runner.id, t);
   // While the account's managed runner is not up (Waking up…, Preparing, Asleep, …), queued sessions
   // read its shared state in place of "Runner offline".
   const managedOfflineLabel = managedHeadRow && managedHeadRow.kind !== 'available' ? managedHeadRow.label : null;
@@ -4981,7 +4993,7 @@ export function WorkspaceView({
     failed: pageTasksByStatus.FAILED ?? 0,
     total: Object.entries(pageTasksByStatus).reduce((total, [status, count]) => status === 'CANCELLED' ? total : total + count, 0),
   } : undefined);
-  const pageProjectTitle = pageProject?.title ?? pageProjectDetailsQ.data?.title ?? projectMembers[0]?.projectMembership?.projectTitle ?? pageMenuCoordinator?.projectMembership?.projectTitle ?? 'Project';
+  const pageProjectTitle = pageProject?.title ?? pageProjectDetailsQ.data?.title ?? projectMembers[0]?.projectMembership?.projectTitle ?? pageMenuCoordinator?.projectMembership?.projectTitle ?? t('sessions.projectProject');
   const pageRunningCount = projectMembers.filter((s) => statusGlyphMotion(s) === 'spinner').length;
   const pageStatus = pageProject?.status ?? pageProjectDetailsQ.data?.status ?? projectMembers[0]?.projectMembership?.projectStatus;
   // The project's ending where the page's progress card was (owner, 2026-10-10): a DONE project's
@@ -5096,8 +5108,9 @@ export function WorkspaceView({
     needsYou: sessionNeedsYou,
     waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
     queued: (s: SessionListItem) => isSessionQueued(s),
+    t,
   }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, listWorkspaceId, projectData.contentSessions,
-    projectData.sessionCounts, runner.online]);
+    projectData.sessionCounts, runner.online, t]);
   const folderListing = useMemo(
     () => openFolder && listByTag
       // Narrowed or grouped by a tag, a folder's page is its sessions flat, as the workspace's list is
@@ -5114,15 +5127,15 @@ export function WorkspaceView({
             view: listingView,
             folderId: listingFolderId,
             motion: (s) => statusGlyphMotion(s),
-            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel, t),
           })
       : sessionProjectListing(visibleSessions, workspaceFolders, projectsQ.data ?? [], {
       ...listingOptions,
       motion: (s) => statusGlyphMotion(s),
-      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel, t),
     }),
     [openFolder, listByTag, listingPages, listingView, listingFolderId, visibleSessions, workspaceFolders, projectsQ.data,
-      listingOptions, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel],
+      listingOptions, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel, t],
   );
   // The folder rows and project rows as they read now. A folder row's dots and a project row's line
   // speak for the sessions in them, watches, clone frames and the open conversation's detail included,
@@ -5141,7 +5154,7 @@ export function WorkspaceView({
     const liveReadings = {
       motion: (s: SessionListItem) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
       line: (s: SessionListItem) => sessionLine(listedSelection?.id === s.id ? listedSelection : s,
-        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel),
+        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel, t),
     };
     // Read a page at a time, a folder row reads the server's tallies, and a project row the members the list
     // knows of (lib/sessionListing).
@@ -5166,7 +5179,7 @@ export function WorkspaceView({
     liveRows.current = { folders: new Map(folders.map((row) => [row.folder.id, row])), projects };
     return { folders, projects };
   }, [openFolder, listByTag, listingPages, listingView, listingFolderId, filedSessions, workspaceFolders, projectsQ.data,
-    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel, cloneHeardVersion]);
+    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel, cloneHeardVersion, t]);
   // A project's entry is in the list only where its coordinator runs (owner 2026-11-07), so it stands
   // for the coordinator; one with no coordinator is passed over, as a folder row is.
   const listedSessions = useMemo(
@@ -5307,7 +5320,7 @@ export function WorkspaceView({
       ? sessionTagSections(folderListing.entries).map((s) => ({
           key: s.tag?.id ?? '__untagged__',
           tag: s.tag,
-          title: s.tag?.name ?? 'Untagged',
+          title: s.tag?.name ?? t('sessions.listUntagged'),
           sessions: s.sessions,
         }))
       : sessionTimeSections(folderListing.entries, sessionListSectionOptions(view, !!tagFilter)).map((s) => ({
@@ -5317,21 +5330,21 @@ export function WorkspaceView({
           // Folded, a section keeps its heading but none of its rows — on screen or in the order below.
           sessions: foldedSections.has(s.title) ? [] : s.sessions,
         })),
-    [folderListing, groupByTag, view, tagFilter, foldedSections],
+    [folderListing, groupByTag, view, tagFilter, foldedSections, t],
   );
   // The project's page, in the list on a phone or in the column beside the conversation: its
   // coordinator and the timeline of its other members.
   const projectSections = useMemo<ListSection[]>(
     () => {
       if (!openProjectId) return [];
-      const coordinator = pageCoordinator ? [{ key: 'Coordinator', title: SESSION_PROJECT_COPY.coordinatorSection, tag: null,
+      const coordinator = pageCoordinator ? [{ key: 'Coordinator', title: t('sessions.projectCoordinatorSection'), tag: null,
         sessions: [{ ...pageCoordinator, kind: 'session' as const }] }] : [];
       const timeline = sessionTimeSections(projectMembers.filter((s) => s.id !== pageCoordinator?.id), { pinnedFirst: false, attention: true })
         .map((s) => ({ key: s.title, title: s.title, tag: null,
           sessions: s.sessions.map((session) => ({ ...session, kind: 'session' as const })) }));
       return [...coordinator, ...timeline];
     },
-    [openProjectId, pageCoordinator, projectMembers],
+    [openProjectId, pageCoordinator, projectMembers, t],
   );
   const sections = listProjectId ? projectSections : workspaceSections;
   // Rows picked with Shift-click (a run from the anchor) or ⌘/Ctrl-click (one row), to act on together
@@ -5521,8 +5534,8 @@ export function WorkspaceView({
   const outgoingCoordinator = useQuery({ ...sessionQuery(outgoingCoordinatorId), enabled: !!outgoingCoordinatorId });
   // What the outgoing one failed on (a quota, a sign-in): the draft does not open on it.
   const coordinatorBlocked = useMemo(
-    () => (outgoingCoordinator.data?.lastTurnOutcome === 'FAILED' ? failedSuccessorModelOf(outgoingCoordinator.data) : null),
-    [outgoingCoordinator.data],
+    () => (outgoingCoordinator.data?.lastTurnOutcome === 'FAILED' ? failedSuccessorModelOf(outgoingCoordinator.data, t) : null),
+    [outgoingCoordinator.data, t],
   );
   const leaveCoordinatorIntent = useCallback(() => {
     if (coordinatorIntentProjectId) navigate(`/projects/${encodeId(coordinatorIntentProjectId)}`);
@@ -5891,8 +5904,9 @@ export function WorkspaceView({
       dshRunner: runner,
       fleet,
       region: runner.region,
+      t,
     }),
-    [configuredProviders, runner, accountPools, antigravityKeyAvailable, fleet],
+    [configuredProviders, runner, accountPools, antigravityKeyAvailable, fleet, t],
   );
   // The New Session hero's engines, each landing on the draft's pick when it is that engine's, else on
   // what this workspace last ran there. The current one is the pick's own engine on the pick's own
@@ -6151,7 +6165,7 @@ export function WorkspaceView({
         from: selected ? providerNameOn(shownEngine, shownProviderChoice(selectedPick.provider)) : null,
         to: providerNameOn(shownEngine, shownProviderChoice(pendingResumeProvider)),
         liveRun: taskRunIsGoing,
-      })
+      }, t)
     : null;
   // Where a routed message landed. Kept as state rather than a toast because it survives the
   // navigation that follows it: the reader arrives in the other run already knowing why.
@@ -6163,7 +6177,7 @@ export function WorkspaceView({
   const pickDraft = (engine: AgentProvider, provider: string): void => {
     setDraftPick({ workspaceId: draftScope, engine, provider });
     const picked = draftEngines.find((row) => row.slug === engine)?.providers.find((c) => c.slug === provider);
-    setProviderSwitchNote(picked ? `Model → ${picked.modelLabel}` : null);
+    setProviderSwitchNote(picked ? t('sessions.consoleModelSwitched', { model: picked.modelLabel }) : null);
     if (providerNoteTimer.current) clearTimeout(providerNoteTimer.current);
     providerNoteTimer.current = setTimeout(() => setProviderSwitchNote(null), 4000);
   };
@@ -6313,7 +6327,7 @@ export function WorkspaceView({
     activeSlots,
     runner.maxConcurrent,
     (selectedSession ?? selected) as QueuedGate | null,
-    runnerShownName,
+    runnerShownName, t,
   );
   const selectedStartingSession = selectedSession ?? selected;
   const selectedIsQueued = selected
@@ -6397,9 +6411,11 @@ export function WorkspaceView({
                   error: detailForSelected.workspace.cloneError ?? null,
                 }
               : null,
-          })
+          }, t, resolved)
         : null,
     [
+      t,
+      resolved,
       selected,
       selectedSession,
       detailForSelected?.workspace,
@@ -6537,11 +6553,11 @@ export function WorkspaceView({
   const [decisionWaiting, setDecisionWaiting] = useState(false);
   const topPillShown = decisionWaiting || loadingOlderShown || jumpUpOffered;
   const jumpStartIcon = (
-    <Tooltip side="bottom" content="Jump to the beginning">
+    <Tooltip side="bottom" content={t('sessions.consoleJumpToBeginning')}>
       <button
         type="button"
         className="chat-jump-start chat-older-start"
-        aria-label="Jump to the beginning"
+        aria-label={t('sessions.consoleJumpToBeginning')}
         onClick={() => void jumpToStart()}
       >
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -6559,7 +6575,7 @@ export function WorkspaceView({
       {decisionWaiting
         ? (jumpUpOffered ? jumpStartIcon : null)
         : loadingOlderShown && !searchingMine
-          ? <span className="chat-older-pill">Loading earlier messages…</span>
+          ? <span className="chat-older-pill">{t('sessions.consoleLoadingEarlier')}</span>
           : jumpUpOffered ? jumpUpPill() : null}
     </span>
   );
@@ -6763,7 +6779,7 @@ export function WorkspaceView({
     <div className="queued-start-anyway">
       <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
         onClick={() => startAnywayMut.mutate(selectedId)}>
-        {DISK_LOW_START_ANYWAY}
+        {t('projects.runnerStartAnyway')}
       </Button>
     </div>
   ) : null;
@@ -6799,7 +6815,7 @@ export function WorkspaceView({
     try {
       await cancelQueuedTurn(selectedId, turn.turnId);
     } catch {
-      message.info('This message is already being processed and cannot be withdrawn');
+      message.info(t('sessions.trayAlreadyProcessingWeb'));
       return;
     }
     setAcceptedUserTurns((current) => current.filter((t) => t.key !== turn.key));
@@ -6835,7 +6851,7 @@ export function WorkspaceView({
   const selectedRunnerStopped = !!selectedSession && !selectedTrashed && sessionRunnerStopped(selectedSession);
   const stoppedSeq = selectedRunnerStopped ? lastUserEventSeq(transcriptEvents) : null;
   const turnFoot = stoppedSeq !== null
-    ? { seq: stoppedSeq, tag: <span className="chat-runner-updating">{RUNNER_STOPPED_LINE}</span> }
+    ? { seq: stoppedSeq, tag: <span className="chat-runner-updating">{runnerStoppedLine(t)}</span> }
     : overflow && overflowSeq !== null
     ? { seq: overflowSeq, tag: <RunningOverLimitFoot overflow={overflow} />, running: true }
     : queuedFoot;
@@ -7302,8 +7318,8 @@ export function WorkspaceView({
     // translate is said above the composer instead, with Retry and Send as written (RefusedSendBack).
     onError: (error: Error) => {
       if (answerRefusedUntranslated(error)) return;
-      const refusal = ownerDecisionRefusal(error);
-      message.error("Couldn't send the task back", refusal.stale ? refusal.title : error.message);
+      const refusal = ownerDecisionRefusal(error, t);
+      message.error(t('sessions.consoleSendBackFailed'), refusal.stale ? refusal.title : error.message);
     },
     onSettled: (_data, _error, press) => refreshOwnerConfirmationViews(qc, press.taskId),
   });
@@ -7326,8 +7342,8 @@ export function WorkspaceView({
     // reader told only "it failed" has been told the button is broken.
     onError: (error: Error) => {
       if (answerRefusedUntranslated(error)) return;
-      const refusal = evidenceDecisionRefusal(error);
-      message.error("Couldn't send the task back", refusal.stale ? refusal.title : error.message);
+      const refusal = evidenceDecisionRefusal(error, t);
+      message.error(t('sessions.consoleSendBackFailed'), refusal.stale ? refusal.title : error.message);
     },
     onSettled: (_data, _error, press) =>
       qc.invalidateQueries({ queryKey: pendingDecisionsQuery(press.sessionId).queryKey }),
@@ -7775,11 +7791,11 @@ export function WorkspaceView({
     setReplyTo({
       target: { kind: 'mainCheckout' },
       banner: ask.banner,
-      placeholder: MAIN_CHECKOUT_ASK_PLACEHOLDER,
+      placeholder: mainCheckoutAskPlaceholder(t),
       context: ask.prompt,
     });
     setTimeout(() => taRef.current?.focus(), 0);
-  }, []);
+  }, [t]);
   const ownerRequestCards = useSessionOwnerRequestInserts(
     selectedTrashed ? null : selectedId,
     timelinePlacement,
@@ -7874,8 +7890,11 @@ export function WorkspaceView({
               pickPending: modePickPending,
             },
             timelinePlacement,
+            { t, segments },
           ),
     [
+      t,
+      segments,
       effectivePermissionMode,
       modePickPending,
       permissionModeRefusals,
@@ -8467,8 +8486,8 @@ export function WorkspaceView({
       // Undefined: the server places the message (a `!` command always waits for the next turn).
       const intent: SessionTurnIntent | undefined = shell ? 'NEXT_TURN' : vars.intent;
       if (selectedTrashed)
-        throw new Error('Restore this session to Open before sending a message');
-      if (selectedMissing) throw new Error('Session not found');
+        throw new Error(t('sessions.consoleRestoreBeforeSending'));
+      if (selectedMissing) throw new Error(t('sessions.consoleSessionNotFound'));
       if (selected && live && sameSessionSendBlocked)
         throw new Error(sameSessionSendBlockedCopy);
       // Only fully-uploaded images carry an id to reference; onSend blocks while any is
@@ -8951,10 +8970,10 @@ export function WorkspaceView({
       }
       // Compact, from the Context popover: no composer holds it, so the toast is where it fails.
       if (vars.held) {
-        message.error(vars.model ? "Couldn't try the next model" : "Couldn't compact", e.message);
+        message.error(t(vars.model ? 'sessions.consoleNextModelFailed' : 'sessions.consoleCompactFailed'), e.message);
         return;
       }
-      const conflict = readTaskRunConflict(e);
+      const conflict = readTaskRunConflict(e, t);
       if (vars.pendingKey) {
         const key = vars.pendingKey;
         if (conflict) {
@@ -8984,7 +9003,7 @@ export function WorkspaceView({
         setRunConflict({ conflict, vars });
         return;
       }
-      message.error("Couldn't send the message", e.message);
+      message.error(t('sessions.consoleSendFailed'), e.message);
     },
   });
   const sendMutateForConflict = send.mutate;
@@ -9005,7 +9024,7 @@ export function WorkspaceView({
     if (endingResendsRef.current >= TASK_RUN_RESEND_MAX_ATTEMPTS) {
       setRunConflict((current) =>
         current && current.conflict.kind === 'ENDING'
-          ? { ...current, conflict: stillHeldAfterWaiting(current.conflict) }
+          ? { ...current, conflict: stillHeldAfterWaiting(current.conflict, t) }
           : current,
       );
       return;
@@ -9017,7 +9036,7 @@ export function WorkspaceView({
       sendMutateForConflict(vars);
     }, runConflict.conflict.resendAfterMs ?? TASK_RUN_RESEND_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [runConflict, sendMutateForConflict]);
+  }, [runConflict, sendMutateForConflict, t]);
   // A conflict is about ONE send in ONE session; carrying it to the next session would ask the
   // reader to answer a question about a run they are no longer looking at.
   useEffect(() => {
@@ -9033,7 +9052,7 @@ export function WorkspaceView({
       setRunConflict(null);
       void qc.invalidateQueries({ queryKey: ['tasks'] });
     },
-    onError: (e: Error) => message.error("Couldn't clear the task's pin", e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleClearPinFailed'), e.message),
   });
   /**
    * The reader's answer to whichever question the conflict asked.
@@ -9104,7 +9123,7 @@ export function WorkspaceView({
       setQueued([]);
       refreshSessionLists();
     },
-    onError: (e: Error) => message.error("Couldn't stop the session", e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleStopFailed'), e.message),
   });
   // Withdraw a wake a watch queued. Nobody typed it, so unlike a message nothing folds back into the
   // composer — and it is gone for good: the server dead-letters the watch's delivery (WAKE_WITHDRAWN)
@@ -9113,17 +9132,17 @@ export function WorkspaceView({
     const sessionId = selectedId;
     if (!sessionId) return;
     void confirm({
-      title: 'Withdraw this wake?',
-      description: WAKE_WITHDRAW_CONSEQUENCE,
-      confirmText: 'Withdraw wake',
+      title: t('sessions.consoleWithdrawWakeTitle'),
+      description: t('sessions.consoleWithdrawWakeDetail'),
+      confirmText: t('sessions.consoleWithdrawWake'),
       danger: true,
-      cancelText: 'Keep it queued',
+      cancelText: t('sessions.consoleKeepQueued'),
       onConfirm: async () => {
         setQueued((q) => q.filter((x) => x.turnId !== turnId));
         try {
           await cancelQueuedTurn(sessionId, turnId);
         } catch {
-          message.info('This wake is already being processed and cannot be withdrawn');
+          message.info(t('sessions.consoleWakeProcessing'));
         }
       },
     });
@@ -9147,7 +9166,7 @@ export function WorkspaceView({
           sessionId: session.id,
           sessionTitle: session.title,
           event: 'restore',
-          headline: 'Moved to Open',
+          headline: t('sessions.listMovedToOpen'),
           tone: 'info',
           icon: 'undo',
         });
@@ -9158,7 +9177,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'restore-error',
-        headline: "Couldn't move to Open",
+        headline: t('sessions.listMoveToOpenFailed'),
         detail: e.message,
         tone: 'error',
       }),
@@ -9167,12 +9186,12 @@ export function WorkspaceView({
     (session: any): void => {
       const source = selectedSession?.id === session.id ? selectedSession : session;
       if (!sessionCapabilityOf(source, 'canRestore', true)) {
-        message.info('This session cannot be moved to Open right now.');
+        message.info(t('sessions.consoleCannotOpenNow'));
         return;
       }
       restoreMut.mutate({ id: session.id, title: session.title, projectId: source.projectMembership?.projectId, notify: true });
     },
-    [message, restoreMut, selectedSession],
+    [message, restoreMut, selectedSession, t],
   );
   const showUndo = (session: SessionToastTarget, action: 'complete' | 'trash'): void => {
     message.sessionAction({
@@ -9190,7 +9209,7 @@ export function WorkspaceView({
       // Read as `liveListing` reads the page's own rows, so a project says the same here and on the folder's page.
       motion: (s) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
       line: (s) => sessionLine(listedSelection?.id === s.id ? listedSelection : s,
-        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel),
+        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel, t),
     }).entries;
   // A row currently shown inside an inline-expanded folder on the workspace list.
   const inOpenFolder = (id: string): SessionListItem | undefined => {
@@ -9324,7 +9343,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'complete-error',
-        headline: "Couldn't complete the session",
+        headline: t('sessions.listCompleteFailed'),
         detail: e.message,
         tone: 'error',
       }),
@@ -9341,7 +9360,7 @@ export function WorkspaceView({
       }
       qc.invalidateQueries({ queryKey: ['sessions'] });
     },
-    onError: (e: Error) => message.error("Couldn't complete the project's sessions", e.message),
+    onError: (e: Error) => message.error(t('sessions.listCompleteProjectFailed'), e.message),
   });
   // Pause / Resume on a project's row (design §4.3, §6): the project page's own calls. A pause offers
   // Undo, which is Resume; a limit resume approves spending again without raising the limit.
@@ -9352,25 +9371,25 @@ export function WorkspaceView({
     onSuccess: (_d, { projectId, door, pause, running }) => {
       if (door === 'pause') {
         showToast({
-          message: SESSION_PROJECT_COPY.pausedTitle,
-          detail: SESSION_PROJECT_COPY.pausedStill(running ?? 0),
+          message: projectWords.pausedTitle,
+          detail: projectWords.pausedStill(running ?? 0),
           tone: 'neutral',
           key: `project-pause-${projectId}`,
           action: {
-            label: SESSION_PROJECT_COPY.undo,
-            ariaLabel: 'Resume the project',
+            label: projectWords.undo,
+            ariaLabel: t('sessions.projectUndoDescription'),
             onClick: () => projectPauseMut.mutate({ projectId, door: 'resume', pause: { kind: 'owner' } }),
           },
         });
       } else if (pause?.kind === 'fuse') {
         showToast({
-          message: SESSION_PROJECT_COPY.resumedTitle,
-          detail: SESSION_PROJECT_COPY.resumedLimitNote,
+          message: projectWords.resumedTitle,
+          detail: projectWords.resumedLimitNote,
           tone: 'success',
           key: `project-pause-${projectId}`,
           action: {
-            label: 'Project page',
-            ariaLabel: 'Open the project page to change the daily limit',
+            label: t('sessions.consoleProjectPage'),
+            ariaLabel: t('sessions.consoleProjectPageLimit'),
             onClick: () => navigate(`/projects/${encodeId(projectId)}`, { state: returnHereState() }),
           },
         });
@@ -9379,8 +9398,8 @@ export function WorkspaceView({
     onError: (e: Error, { door }) => {
       const api = e as { status?: number; code?: string };
       message.error(
-        SESSION_PROJECT_COPY.refusedTitle(door),
-        SESSION_PROJECT_COPY.refusedReason(door, api.status, api.code, e.message),
+        projectWords.refusedTitle(door),
+        projectWords.refusedReason(door, api.status, api.code, e.message),
       );
     },
     onSettled: () => { void qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] }); },
@@ -9389,7 +9408,7 @@ export function WorkspaceView({
     (session: any): void => {
       const source = selectedSession?.id === session.id ? selectedSession : session;
       if (!sessionCapabilityOf(source, 'canComplete', true)) {
-        message.info('This session cannot be completed right now.');
+        message.info(t('sessions.consoleCannotCompleteNow'));
         return;
       }
       const target = { id: session.id, title: session.title, projectId: source.projectMembership?.projectId };
@@ -9404,15 +9423,16 @@ export function WorkspaceView({
         completeMut.mutate(target);
         return;
       }
+      const words = completeWithQuestionsCopy(t);
       void confirm({
-        title: COMPLETE_WITH_QUESTIONS_COPY.title(waiting),
-        description: COMPLETE_WITH_QUESTIONS_COPY.description(waiting),
-        confirmText: COMPLETE_WITH_QUESTIONS_COPY.confirm,
-        cancelText: COMPLETE_WITH_QUESTIONS_COPY.cancel,
+        title: words.title(waiting),
+        description: words.description(waiting),
+        confirmText: words.confirm,
+        cancelText: words.cancel,
         onConfirm: () => completeMut.mutate({ ...target, withdrawPendingQuestions: true }),
       });
     },
-    [completeMut, confirm, message, qc, selectedSession],
+    [completeMut, confirm, message, qc, selectedSession, t],
   );
   // An open row menu owns the shortcut, including when its Complete action cannot run.
   // Otherwise ⌘/Ctrl+D completes the selected session, even while the composer is focused.
@@ -9502,7 +9522,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'trash-error',
-        headline: "Couldn't move to Trash",
+        headline: t('sessions.listMoveToTrashFailed'),
         detail: e.message,
         tone: 'error',
       }),
@@ -9518,12 +9538,11 @@ export function WorkspaceView({
       return;
     }
     void confirm({
-      title: 'Move to Trash?',
-      description:
-        'Its public link is paused while the session is in Trash. Restoring the session turns the link back on.',
-      confirmText: 'Move to Trash',
+      title: t('sessions.consoleTrashTitle'),
+      description: t('sessions.consoleTrashShared'),
+      confirmText: t('sessions.listMoveToTrash'),
       danger: true,
-      cancelText: 'Cancel',
+      cancelText: t('common.cancel'),
       onConfirm: () => deleteMut.mutate(target),
       returnFocus,
     });
@@ -9547,7 +9566,7 @@ export function WorkspaceView({
         workspace: { name: session.workspace?.name ?? null },
       });
     } catch (e) {
-      message.error("Couldn't download the HTML", (e as Error).message);
+      message.error(t('sessions.consoleDownloadFailed'), (e as Error).message);
     } finally {
       setDownloadingHtml(false);
     }
@@ -9555,7 +9574,7 @@ export function WorkspaceView({
   // Copy link: the signed-in address, for the owner's own use — never the public one (§8).
   const copySessionLink = (session: any): void => {
     void copyText(`${window.location.origin}/sessions/${encodeId(session.id)}`).then((ok) =>
-      ok ? message.success('Link copied') : message.error("Couldn't copy the link"),
+      ok ? message.success(t('settings.sharedLinksLinkCopied')) : message.error(t('settings.sharedLinksCopyFailed')),
     );
   };
   // Permanent delete (from Trash): unlike deleteMut there's no undo — the row and all its
@@ -9573,7 +9592,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'purge',
-        headline: 'Session permanently deleted',
+        headline: t('sessions.consolePurged'),
         tone: 'danger',
         icon: 'trash',
       });
@@ -9583,19 +9602,18 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'purge-error',
-        headline: "Couldn't delete the session permanently",
+        headline: t('sessions.consolePurgeFailed'),
         detail: e.message,
         tone: 'error',
       }),
   });
   const confirmPurge = (session: SessionToastTarget, returnFocus?: RefObject<HTMLElement | null>): void => {
     void confirm({
-      title: 'Delete permanently?',
-      description:
-        'This session and its full transcript will be permanently deleted. This cannot be undone.',
-      confirmText: 'Delete permanently',
+      title: t('sessions.listDeletePermanentlyTitle'),
+      description: t('sessions.consolePurgeDetail'),
+      confirmText: t('sessions.consoleDeletePermanently'),
       danger: true,
-      cancelText: 'Cancel',
+      cancelText: t('common.cancel'),
       onConfirm: () => purgeMut.mutate(session),
       returnFocus,
     });
@@ -9645,15 +9663,15 @@ export function WorkspaceView({
     const go = async (): Promise<void> => {
       leavePicked(rows.map((s) => s.id));
       const { done, failed, error } = await settlePicked(rows, deleteSession);
-      if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Trash`, error);
+      if (failed) message.error(t('sessions.consoleTrashSomeFailed', { failed: String(failed), total: String(rows.length) }), error);
       if (!done.length) return;
       message.sessionsNotice({
         event: 'trash',
-        headline: `${PICKED_COPY.sessions(done.length)} moved to Trash`,
+        headline: t('sessions.consoleTrashedCount', { count: done.length }),
         icon: 'trash',
         action: {
-          label: 'Undo',
-          ariaLabel: `Undo moving ${PICKED_COPY.sessions(done.length)} to Trash`,
+          label: t('common.undo'),
+          ariaLabel: t('sessions.consoleUndoTrashCount', { count: done.length }),
           onClick: () => {
             void Promise.allSettled(done.map((s) => restoreSession(s.id))).then(() => refreshSessionLists());
           },
@@ -9667,11 +9685,11 @@ export function WorkspaceView({
       return;
     }
     void confirm({
-      title: `Move ${PICKED_COPY.sessions(rows.length)} to Trash?`,
-      description: `${shared === 1 ? 'One of them has a public link' : `${shared} of them have public links`}, paused while in Trash. Restoring a session turns its link back on.`,
-      confirmText: 'Move to Trash',
+      title: t('sessions.consoleTrashCountTitle', { count: rows.length }),
+      description: t('sessions.consoleTrashCountShared', { count: shared }),
+      confirmText: t('sessions.listMoveToTrash'),
       danger: true,
-      cancelText: 'Cancel',
+      cancelText: t('common.cancel'),
       onConfirm: () => void go(),
     });
   };
@@ -9680,7 +9698,7 @@ export function WorkspaceView({
   const completePicked = (): void => {
     const all = pickedIn('OPEN');
     const rows = all.filter((s) => sessionCapabilityOf(s.id === selectedSession?.id ? selectedSession : s, 'canComplete', true));
-    if (all.length > rows.length) message.info(PICKED_COPY.cannotComplete(all.length - rows.length));
+    if (all.length > rows.length) message.info(pickedWords.cannotComplete(all.length - rows.length));
     if (!rows.length) return;
     const requests = qc.getQueryData(ownerRequestsQuery('open').queryKey)?.requests ?? [];
     const asking = new Set(rows.filter((s) => questionsCompleteEnds(requests, s.id, Date.now()).length > 0).map((s) => s.id));
@@ -9688,16 +9706,16 @@ export function WorkspaceView({
       leavePicked(rows.map((s) => s.id), effectiveView === 'all');
       const { done, failed, error } = await settlePicked(rows, (id) =>
         completeSession(id, asking.has(id) ? { withdrawPendingQuestions: true } : {}));
-      if (failed) message.error(`Couldn't complete ${failed} of ${rows.length}`, error);
+      if (failed) message.error(t('sessions.consoleCompleteSomeFailed', { failed: String(failed), total: String(rows.length) }), error);
       if (!done.length) return;
       message.sessionsNotice({
         event: 'complete',
-        headline: `${PICKED_COPY.sessions(done.length)} completed`,
+        headline: t('sessions.consoleCompletedCount', { count: done.length }),
         tone: 'success',
         icon: 'check',
         action: {
-          label: 'Undo',
-          ariaLabel: `Undo completing ${PICKED_COPY.sessions(done.length)}`,
+          label: t('common.undo'),
+          ariaLabel: t('sessions.consoleUndoCompleteCount', { count: done.length }),
           onClick: () => {
             void Promise.allSettled(done.map((s) => restoreSession(s.id))).then(() => refreshSessionLists());
           },
@@ -9709,10 +9727,10 @@ export function WorkspaceView({
       return;
     }
     void confirm({
-      title: PICKED_COPY.questionsTitle(asking.size),
-      description: PICKED_COPY.questionsBody,
-      confirmText: COMPLETE_WITH_QUESTIONS_COPY.confirm,
-      cancelText: 'Cancel',
+      title: pickedWords.questionsTitle(asking.size),
+      description: pickedWords.questionsBody,
+      confirmText: completeWithQuestionsCopy(t).confirm,
+      cancelText: t('common.cancel'),
       onConfirm: () => void go(),
     });
   };
@@ -9721,23 +9739,23 @@ export function WorkspaceView({
     if (!rows.length) return;
     leavePicked(rows.map((s) => s.id), effectiveView === 'all');
     const { done, failed, error } = await settlePicked(rows, restoreSession);
-    if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Open`, error);
-    if (done.length) message.sessionsNotice({ event: 'restore', headline: `${PICKED_COPY.sessions(done.length)} moved to Open`, tone: 'success', icon: 'check' });
+    if (failed) message.error(t('sessions.consoleOpenSomeFailed', { failed: String(failed), total: String(rows.length) }), error);
+    if (done.length) message.sessionsNotice({ event: 'restore', headline: t('sessions.consoleOpenedCount', { count: done.length }), tone: 'success', icon: 'check' });
   };
   const purgePicked = (): void => {
     const rows = pickedRows();
     if (!rows.length) return;
     void confirm({
-      title: PICKED_COPY.purgeTitle(rows.length),
-      description: PICKED_COPY.purgeBody(rows.length),
-      confirmText: 'Delete permanently',
+      title: pickedWords.purgeTitle(rows.length),
+      description: pickedWords.purgeBody(rows.length),
+      confirmText: t('sessions.consoleDeletePermanently'),
       danger: true,
-      cancelText: 'Cancel',
+      cancelText: t('common.cancel'),
       onConfirm: async () => {
         leavePicked(rows.map((s) => s.id));
         const { done, failed, error } = await settlePicked(rows, purgeSession);
-        if (failed) message.error(`Couldn't delete ${failed} of ${rows.length} permanently`, error);
-        if (done.length) message.sessionsNotice({ event: 'purge', headline: `${PICKED_COPY.sessions(done.length)} permanently deleted`, tone: 'danger', icon: 'trash' });
+        if (failed) message.error(t('sessions.consolePurgeSomeFailed', { failed: String(failed), total: String(rows.length) }), error);
+        if (done.length) message.sessionsNotice({ event: 'purge', headline: t('sessions.consolePurgedCount', { count: done.length }), tone: 'danger', icon: 'trash' });
       },
     });
   };
@@ -9756,18 +9774,18 @@ export function WorkspaceView({
     if (!workspaceId) return;
     const workspace = workspacesForRunner.find((a) => a.id === workspaceId);
     void confirm({
-      title: PICKED_COPY.emptyTitle,
-      description: PICKED_COPY.emptyBody(workspace?.name ?? null, hasMoreSessions ? null : listedSessions.length),
-      confirmText: 'Empty Trash',
+      title: pickedWords.emptyTitle,
+      description: pickedWords.emptyBody(workspace?.name ?? null, hasMoreSessions ? null : listedSessions.length),
+      confirmText: t('sessions.listEmptyTrash'),
       danger: true,
-      cancelText: 'Cancel',
+      cancelText: t('common.cancel'),
       onConfirm: async () => {
         leavePicked(pickableIds);
         try {
           const { purged } = await emptySessionTrash(workspaceId);
-          message.sessionsNotice({ event: 'empty-trash', headline: 'Trash emptied', detail: `${PICKED_COPY.sessions(purged)} permanently deleted`, tone: 'danger', icon: 'trash' });
+          message.sessionsNotice({ event: 'empty-trash', headline: t('sessions.consoleTrashEmptied'), detail: t('sessions.consolePurgedCount', { count: purged }), tone: 'danger', icon: 'trash' });
         } catch (e) {
-          message.error("Couldn't empty Trash", (e as Error).message);
+          message.error(t('sessions.consoleEmptyTrashFailed'), (e as Error).message);
         } finally {
           refreshSessionLists();
         }
@@ -9804,7 +9822,7 @@ export function WorkspaceView({
       qc.setQueriesData<any[]>({ queryKey: ['project-sessions'] }, patch);
       patchListings(qc, (row) => (row.id === id ? { ...row, title } : row));
     },
-    onError: (e: Error) => message.error("Couldn't rename the session", e.message),
+    onError: (e: Error) => message.error(t('sessions.listRenameFailed'), e.message),
     onSettled: () => {
       refreshSessionLists();
       void qc.invalidateQueries({ queryKey: ['project-sessions'] });
@@ -9827,7 +9845,7 @@ export function WorkspaceView({
       patchListings(qc, (row) => (row.id === id ? { ...row, pinnedAt: pin ? new Date().toISOString() : null } : row));
     },
     onError: (e: Error, { pin }) =>
-      message.error(pin ? "Couldn't pin the session" : "Couldn't unpin the session", e.message),
+      message.error(t(pin ? 'sessions.consolePinFailed' : 'sessions.consoleUnpinFailed'), e.message),
     onSettled: (_data, _error, { projectId }) => {
       refreshSessionLists();
       if (projectId) void qc.invalidateQueries({ queryKey: ['project-sessions', projectId] });
@@ -9873,7 +9891,7 @@ export function WorkspaceView({
       if (context?.previousDetail !== undefined) {
         qc.setQueryData(['session', id], context.previousDetail);
       }
-      message.error("Couldn't update the tags", e.message);
+      message.error(t('sessions.consoleTagsFailed'), e.message);
     },
     onSettled: (_data, _error, { id }) => {
       tagSaveInFlight.current = false;
@@ -9904,20 +9922,20 @@ export function WorkspaceView({
     mutationFn: (workspaceId: string) => enableWorkspaceIsolation(workspaceId),
     onSuccess: (_data, workspaceId) => {
       message.success(
-        'Git will be set up when the next session starts',
+        t('sessions.consoleSharedFolderGitQueued'),
         workspacesForRunner.find((a) => a.id === workspaceId)?.workDir ?? undefined,
       );
       void qc.invalidateQueries({ queryKey: workspacesQuery().queryKey });
     },
-    onError: (e: Error) => message.error("Couldn't turn on git setup", e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleSharedFolderGitFailed'), e.message),
   });
   const askEnableIsolation = (workspaceId: string) => {
     const ws = workspacesForRunner.find((a) => a.id === workspaceId);
     void confirm({
-      title: 'Initialize git in this folder?',
+      title: t('sessions.consoleSharedFolderConfirmTitle'),
       width: 460,
       description: <InitializeGitSteps path={ws?.workDir} workspace={ws?.name} />,
-      confirmText: 'Initialize git',
+      confirmText: t('sessions.consoleSharedFolderConfirm'),
       // Swallow a rejected enable (onError already toasts) so the confirmation closes cleanly
       // instead of holding its own copy of the error.
       onConfirm: () => enableIsoMut.mutateAsync(workspaceId).catch(() => {}),
@@ -9932,19 +9950,21 @@ export function WorkspaceView({
       if (on) return;
       const ws = workspacesForRunner.find((a) => a.id === workspaceId);
       showToast({
-        message: `Worktree isolation is off for ${ws?.name ? `“${ws.name}”` : 'this workspace'}`,
-        detail: 'Its sessions keep editing the folder directly, without this notice. Turn it back on in the workspace’s settings.',
+        message: ws?.name
+          ? t('sessions.consoleSharedFolderIsolationOff', { workspace: ws.name })
+          : t('sessions.consoleSharedFolderIsolationOffHere'),
+        detail: t('sessions.consoleSharedFolderIsolationOffDetail'),
         tone: 'neutral',
         key: `keep-shared-${workspaceId}`,
         action: {
-          label: 'Undo',
-          ariaLabel: 'Turn worktree isolation back on',
+          label: t('common.undo'),
+          ariaLabel: t('sessions.consoleSharedFolderUndoLabel'),
           onClick: () => keepSharedMut.mutate({ workspaceId, on: true }),
         },
       });
     },
     onError: (e: Error, { on }) =>
-      message.error(on ? "Couldn't turn worktree isolation back on" : "Couldn't turn off worktree isolation", e.message),
+      message.error(t(on ? 'sessions.consoleSharedFolderOnFailed' : 'sessions.consoleSharedFolderOffFailed'), e.message),
   });
   // Repair the machine's shared checkout when the runner reports it stuck mid-merge (which blocks
   // every session's merge there). Async like the others: the runner does it on its next heartbeat,
@@ -9952,13 +9972,13 @@ export function WorkspaceView({
   const repoCleanupMut = useMutation({
     mutationFn: (workspaceId: string) => cleanUpWorkspaceRepo(workspaceId),
     onSuccess: () => {
-      message.success(REPO_CLEANUP_QUEUED);
+      message.success(t(REPO_CLEANUP_QUEUED));
       void qc.invalidateQueries({ queryKey: workspacesQuery().queryKey });
     },
-    onError: (e: Error) => message.error("Couldn't clean up the checkout", e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleCleanupFailed'), e.message),
   });
   const askCleanUpRepo = (workspaceId: string, root: string) => {
-    const cleanup = repoCleanupConfirm(root);
+    const cleanup = repoCleanupConfirm(root, t);
     void confirm({
       title: cleanup.title,
       description: cleanup.content,
@@ -9994,14 +10014,14 @@ export function WorkspaceView({
         sessionId: vars.id,
         sessionTitle: vars.title,
         event: 'merge-request-error',
-        headline: `Couldn't start the merge${vars.target ? ` into ${vars.target}` : ''}`,
+        headline: vars.target ? t('sessions.consoleMergeStartFailedInto', { target: vars.target }) : t('sessions.consoleMergeStartFailed'),
         detail: e.message,
         tone: 'error',
       }),
   });
   const repairRecoveryMut = useMutation({
     mutationFn: (preparePr: boolean) => {
-      if (!selectedId || !detailForSelected?.mergeRecovery) throw new Error('No repair context');
+      if (!selectedId || !detailForSelected?.mergeRecovery) throw new Error(t('sessions.consoleNoRepairContext'));
       return createMergeRepairSession(selectedId, preparePr);
     },
     onSuccess: (session) => {
@@ -10014,13 +10034,13 @@ export function WorkspaceView({
         );
         void qc.invalidateQueries({ queryKey: ['session', selectedId], exact: true });
       }
-      message.sessionNotice({ sessionId: session.id, sessionTitle: session.title ?? 'Merge repair', event: 'merge-repair',
-        headline: continued ? 'Handed to the existing repair session' : 'Repair session started',
-        detail: 'Opening the repair session.', tone: 'info' });
+      message.sessionNotice({ sessionId: session.id, sessionTitle: session.title ?? t('sessions.consoleMergeRepair'), event: 'merge-repair',
+        headline: t(continued ? 'sessions.consoleRepairHanded' : 'sessions.consoleRepairStarted'),
+        detail: t('sessions.consoleRepairOpening'), tone: 'info' });
       navigate(`/sessions/${encodeId(session.id)}`);
       refreshSessionLists();
     },
-    onError: (e: Error) => message.error("Couldn't start the repair session", e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleRepairFailed'), e.message),
   });
   // Resolve a merge conflict in-session: revive the session so its own workspace rebases the branch
   // onto the target that conflicted and fixes the conflicts (it has the context for its own
@@ -10065,7 +10085,7 @@ export function WorkspaceView({
         sessionId: vars.id,
         sessionTitle: vars.title,
         event: 'resolve-conflict',
-        headline: 'Conflict resolution started',
+        headline: t('sessions.consoleConflictStarted'),
         tone: 'info',
         icon: 'sync',
       });
@@ -10077,7 +10097,7 @@ export function WorkspaceView({
         sessionId: vars.id,
         sessionTitle: vars.title,
         event: 'resolve-conflict-error',
-        headline: "Couldn't start resolving the conflict",
+        headline: t('sessions.consoleConflictFailed'),
         detail: e.message,
         tone: 'error',
       }),
@@ -10103,7 +10123,7 @@ export function WorkspaceView({
         sessionId: vars.id,
         sessionTitle: vars.title,
         event: 'resolve-commit',
-        headline: 'Handed the commit to the session',
+        headline: t('sessions.consoleCommitHanded'),
         tone: 'info',
         icon: 'sync',
       });
@@ -10115,7 +10135,7 @@ export function WorkspaceView({
         sessionId: vars.id,
         sessionTitle: vars.title,
         event: 'resolve-commit-error',
-        headline: "Couldn't hand the commit to the session",
+        headline: t('sessions.consoleCommitHandFailed'),
         detail: e.message,
         tone: 'error',
       }),
@@ -10142,7 +10162,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'commit-request-error',
-        headline: "Couldn't start the commit",
+        headline: t('sessions.consoleCommitStartFailed'),
         detail: e.message,
         tone: 'error',
       }),
@@ -10157,7 +10177,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'adopt-branch',
-        headline: `Now tracking ${res.branch}`,
+        headline: t('sessions.consoleNowTracking', { branch: res.branch }),
         tone: 'info',
         icon: 'branch',
       });
@@ -10168,7 +10188,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'adopt-branch-error',
-        headline: "Couldn't update the tracked branch",
+        headline: t('sessions.consoleTrackFailed'),
         detail: e.message,
         tone: 'error',
       }),
@@ -10190,7 +10210,7 @@ export function WorkspaceView({
         sessionId: session.id,
         sessionTitle: session.title,
         event: 'dismiss-merge-failure-error',
-        headline: "Couldn't dismiss the merge failure",
+        headline: t('sessions.consoleDismissMergeFailed'),
         detail: e.message,
         tone: 'error',
       });
@@ -10236,15 +10256,15 @@ export function WorkspaceView({
       // Named by what was picked: a provider switch carries the model, mode and effort that follow
       // it, and a model switch its mode and effort.
       message.error(
-        cfg.provider !== undefined
-          ? "Couldn't switch the provider"
+        t(cfg.provider !== undefined
+          ? 'sessions.consoleProviderFailed'
           : cfg.model !== undefined
-            ? "Couldn't change the model"
+            ? 'sessions.consoleModelFailed'
             : cfg.permissionMode !== undefined
-              ? "Couldn't change the mode"
+              ? 'sessions.consoleModeFailed'
               : cfg.effort !== undefined
-                ? "Couldn't change the effort"
-                : "Couldn't change the speed",
+                ? 'sessions.consoleEffortFailed'
+                : 'sessions.consoleSpeedFailed'),
         e.message,
       );
     },
@@ -10255,7 +10275,7 @@ export function WorkspaceView({
   const accountMut = useMutation({
     mutationFn: ({ id, account }: { id: string; account: string }) => switchSessionAccount(id, account),
     onError: (e: Error) => {
-      message.error("Couldn't switch the account", e.message);
+      message.error(t('sessions.consoleAccountFailed'), e.message);
     },
     onSettled: (_result, _error, vars) => {
       refreshSessionLists();
@@ -10289,11 +10309,11 @@ export function WorkspaceView({
       runnerOnline: runner.online,
       activeSessions: runner.activeSessions,
       maxConcurrent: runner.maxConcurrent,
-      sessionTitle: selected?.title ?? (selectedMissing ? 'Session not found' : null),
+      sessionTitle: selected?.title ?? (selectedMissing ? t('sessions.consoleSessionNotFound') : null),
       sessionStatus: selectedSession
-        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName, managedOfflineLabel)
+        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName, managedOfflineLabel, t)
         : selectedMissing
-          ? 'not found'
+          ? t('sessions.consoleNotFoundWord')
           : null,
       workspaceName: shownWorkspaceName,
       engine: ENGINE_CLI_NAMES[shownEngine],
@@ -10544,7 +10564,7 @@ export function WorkspaceView({
       }
       if (!replyTo && !codexComposer) {
         if (!commandName) {
-          message.error('Pick a slash command before sending');
+          message.error(t('sessions.consolePickSlashCommand'));
           return;
         }
         // The catalog is advisory, never a gate. It's empty on a runner that hasn't
@@ -10557,7 +10577,7 @@ export function WorkspaceView({
         const catalogKnown = slashItems.some((it) => it.type !== 'local');
         const knownRunnerCommand = slashItems.some((it) => it.type !== 'local' && it.name === commandName);
         if (catalogKnown && !knownRunnerCommand) {
-          message.info(`/${commandName} isn't in this runner's catalog — sending anyway`);
+          message.info(t('sessions.consoleUnknownCommand', { command: commandName }));
         }
       }
     }
@@ -10928,7 +10948,7 @@ export function WorkspaceView({
       if (action !== 'cancel') setFollowHandoff(sessionId);
       if (view.handedOverToSessionId && selectedId === sessionId) navigate(sessionPath(view.handedOverToSessionId));
     },
-    onError: (e: Error) => message.error(COORDINATOR_HANDOFF_COPY.refused, e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleHandoffRefused'), e.message),
   });
   const runHandoffAction = (action: CoordinatorHandoffAction, successor?: CoordinatorHandoffSuccessor | null): void => {
     const projectId = handoffRow?.projectMembership?.projectId ?? handoffRow?.projectId;
@@ -10947,7 +10967,7 @@ export function WorkspaceView({
       }
       if (res.sessionId) navigate(sessionPath(res.sessionId));
     },
-    onError: (e: Error) => message.error('Could not start a new coordinator', e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleNewCoordinatorFailed'), e.message),
   });
   // OPEN only: a closed project the sidebar still lists while it lands keeps whatever pause it closed with.
   const coordinatedProject = coordinatedProjectId
@@ -10982,14 +11002,14 @@ export function WorkspaceView({
   // The model a failed coordinator ran out on or lost its sign-in for: the replace confirm then preselects
   // nothing and greys that model (board coordinator-replace-model, decided A).
   const coordinatorFailedModel = useMemo(
-    () => (coordinatorWaitingMode === 'failed' ? failedSuccessorModelOf(handoffRow) : null),
-    [coordinatorWaitingMode, handoffRow?.engine, handoffRow?.provider, handoffRow?.error],
+    () => (coordinatorWaitingMode === 'failed' ? failedSuccessorModelOf(handoffRow, t) : null),
+    [coordinatorWaitingMode, handoffRow?.engine, handoffRow?.provider, handoffRow?.error, t],
   );
   const coordinatorWaitingEntries = useMemo(
     () => coordinatorWaitingMode
-      ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator)
+      ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator, undefined, t)
       : [],
-    [coordinatorWaitingMode, openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator],
+    [coordinatorWaitingMode, openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator, t],
   );
   useEffect(() => {
     if (!followHandoff || followHandoff !== selectedId) return;
@@ -11019,7 +11039,7 @@ export function WorkspaceView({
                   onStart: () =>
                     setHandoffConfirm({
                       projectId: handoffProjectId,
-                      projectTitle: handoffRow?.projectMembership?.projectTitle ?? 'the project',
+                      projectTitle: handoffRow?.projectMembership?.projectTitle ?? t('sessions.approvalBlockerTheProject'),
                       running: turnRunning,
                     }),
                 }
@@ -11031,8 +11051,8 @@ export function WorkspaceView({
   const startChatReply = (id: string, question: string, about?: string): void => {
     setReplyTo({
       target: { kind: 'approval', id },
-      banner: `Replying to Claude’s question${question ? `: ${question}` : ''}`,
-      placeholder: 'Reply to Claude’s question…',
+      banner: question ? t('sessions.consoleReplyingToClaudeAbout', { question }) : t('sessions.consoleReplyingToClaude'),
+      placeholder: t('sessions.consoleReplyToClaude'),
       ...(about ? { about } : {}),
     });
     setTimeout(() => taRef.current?.focus(), 0);
@@ -11044,7 +11064,7 @@ export function WorkspaceView({
     setReplyTo({
       target: { kind: 'approval', id },
       banner: decliningPrefix(toolName) + subject,
-      placeholder: DECLINE_PLACEHOLDER,
+      placeholder: t('sessions.approvalDeclinePlaceholder'),
     });
     setTimeout(() => taRef.current?.focus(), 0);
   };
@@ -11135,10 +11155,10 @@ export function WorkspaceView({
           value: shownModelName,
           label:
             !shownProviderCapabilitiesResolved && !selected
-              ? 'Runtime default'
+              ? t('sessions.pickerRuntimeDefault')
               : // No model named (Pi's own config with no catalogue reported): the engine picks its own.
                 !shownModelName
-                ? 'Default'
+                ? t('sessions.pickerEffortDefault')
                 : shownEngine === AgentProvider.CLAUDE
                 ? claudeModelName(shownModelName)
                 : shownModelName,
@@ -11288,7 +11308,7 @@ export function WorkspaceView({
         // An account the runner does not report runs on Default — under whatever Default is called.
         shownAccountsHere.find((account) => account.id === 'default') ?? { id: 'default', name: undefined })
       : null;
-  const shownAccountLabel = shownAccountRow ? accountNameOf(shownAccountRow) : null;
+  const shownAccountLabel = shownAccountRow ? accountNameOf(shownAccountRow, t) : null;
   const shownPlanUsage = shownPool
     ? (shownPoolAccount?.member.planUsage ?? null)
     : shownAccountEngine && shownAccount !== 'default'
@@ -11311,12 +11331,12 @@ export function WorkspaceView({
   // page is where it is turned back on — or deleted, which nothing here undoes. The engine stays
   // either way; a credential of the same engine below fixes the session (board 5, case 4). Null for
   // anything else, the legacy built-in `dsh` included: that is no key of the user's.
-  const shownKeyGone: { status: string; href?: string } | null = (() => {
+  const shownKeyGone: { status: string; deleted?: true; href?: string } | null = (() => {
     if (!selected || shownProviderListed || isLoginProvider(shownProvider) || shownProvider === AgentProvider.OPENCODE) return null;
     if (configuredProviders.some((p) => p.slug === shownProvider) || !ownKeys.data) return null;
     const row = ownKeys.data.find((p) => p.slug === shownProvider);
-    if (row) return row.enabled ? null : { status: 'Turned off', href: `/settings/providers/keys/${encodeId(row.id)}` };
-    return shownProvider === AgentProvider.DSH ? null : { status: 'Key deleted' };
+    if (row) return row.enabled ? null : { status: t('settings.sharedLinksTurnedOffWord'), href: `/settings/providers/keys/${encodeId(row.id)}` };
+    return shownProvider === AgentProvider.DSH ? null : { status: t('sessions.pickerKeyDeleted'), deleted: true };
   })();
   // Where this session could move without changing engine: the credentials its engine runs on here.
   // Offered on the three routes that actually carry a provider: a live session's config PATCH, the
@@ -11496,7 +11516,7 @@ export function WorkspaceView({
     // `onError` hands back before the press stops being in flight. Returned, a press that failed — or
     // whose answer was lost — held Retry disabled for as long as the toast stood, and pressing again
     // is exactly how such a press is answered (§8 criterion 22): the server's key is the failure's.
-    onError: (e: Error) => void message.error("Couldn't re-send the message", e.message),
+    onError: (e: Error) => void message.error(t('sessions.consoleResendFailed'), e.message),
   });
   const resendFromSessionMutate = resendFromSession.mutate;
   /**
@@ -11511,13 +11531,13 @@ export function WorkspaceView({
     mutationFn: ({ taskId, triggerId }: { taskId: string; triggerId: string }) =>
       api(`/tasks/${taskId}/execute`, { method: 'POST', body: { triggerId } }),
     onSuccess: () => {
-      message.success('Assignee workspace triggered');
+      message.success(t('sessions.consoleAssigneeTriggered'));
       refreshSessionLists();
       if (selectedId) void qc.invalidateQueries({ queryKey: ['session', selectedId] });
     },
     // The task moved on between the page's read and the press; the refusal names the run that has
     // it, so it is reported as that run rather than as the server's sentence about claims.
-    onError: (e: Error) => reportTaskRunConflict(message, e),
+    onError: (e: Error) => reportTaskRunConflict(message, e, t),
   });
   const sendMutate = send.mutate;
   // §2.1, §8 criterion 19: a Retry already in flight is not offered a second time. The server is
@@ -11537,19 +11557,19 @@ export function WorkspaceView({
   const installAntigravity = useMutation({
     mutationFn: () => api(`/runners/${encodeId(runner.id)}/install`, { method: 'POST', body: { engine: 'antigravity' } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['runners'] }),
-    onError: (e: Error) => void message.error("Couldn't install Antigravity CLI", e.message),
+    onError: (e: Error) => void message.error(t('sessions.consoleInstallFailed', { engine: 'Antigravity CLI' }), e.message),
   });
   const installDsh = useMutation({
     mutationFn: () => api(`/runners/${encodeId(runner.id)}/install`, { method: 'POST', body: { engine: 'dsh' } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['runners'] }),
-    onError: (e: Error) => void message.error("Couldn't install DeepSeek Harness", e.message),
+    onError: (e: Error) => void message.error(t('sessions.consoleInstallFailed', { engine: 'DeepSeek Harness' }), e.message),
   });
   // The never-started card's Install for a Cursor CLI session: the engine row's own request, offered
   // only on a runner whose release knows Cursor CLI (one that does not is told to update instead).
   const installCursor = useMutation({
     mutationFn: () => api(`/runners/${encodeId(runner.id)}/install`, { method: 'POST', body: { engine: 'cursor' } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['runners'] }),
-    onError: (e: Error) => void message.error(`Couldn't install ${CURSOR_CLI}`, e.message),
+    onError: (e: Error) => void message.error(t('sessions.consoleInstallFailed', { engine: CURSOR_CLI }), e.message),
   });
   // Hand an undelivered message back to the composer, so a message the engine never received can
   // be re-sent without being retyped out of a bubble. Explicitly user-initiated, so unlike the
@@ -11590,11 +11610,11 @@ export function WorkspaceView({
         )
         .map((s) => ({
           id: s.id,
-          title: s.title || 'Untitled session',
+          title: s.title || t('sessions.listUntitled'),
           branch: s.branch,
           busy: (s.runState ?? s.runStatus ?? s.status) === 'RUNNING',
         })),
-    [sessionsQ.data, consoleWorkspaceId],
+    [sessionsQ.data, consoleWorkspaceId, t],
   );
   const consoleRepoRoot = consoleWorkspaceRepoHealth?.root;
   // Stable, so the main checkout's context changes only when what it says does.
@@ -11717,7 +11737,7 @@ export function WorkspaceView({
     try {
       await cancelQueuedTurn(selectedId, turn.turnId);
     } catch (e) {
-      message.error("Couldn't discard the message", e instanceof Error ? e.message : undefined);
+      message.error(t('sessions.trayCouldNotDiscard'), e instanceof Error ? e.message : undefined);
     }
   };
   // The same retry, plus the pending auto-retry, for the quota / provider-error card. Disarming
@@ -11760,10 +11780,10 @@ export function WorkspaceView({
         !cursorUsageLimit(accountPlanUsage(runnerUsage, 'cursor', entry.id)),
     );
     return {
-      account: accountNameOf(account),
+      account: accountNameOf(account, t),
       plan: snapshot?.planName ?? null,
       resetsAt: snapshot?.includedUsage?.resetsAt ?? null,
-      elsewhere: elsewhere ? { label: accountNameOf(elsewhere), start: () => startCursorSession.current(elsewhere.id) } : null,
+      elsewhere: elsewhere ? { label: accountNameOf(elsewhere, t), start: () => startCursorSession.current(elsewhere.id) } : null,
     };
   })();
   // Whether the card's Other model… can open a menu that can act: configEditable's own condition, read here
@@ -11871,14 +11891,14 @@ export function WorkspaceView({
         ? () => {
             cancelAutoRetry(selected.id)
               .then(() => qc.invalidateQueries({ queryKey: ['session', selected.id] }))
-              .catch((e: Error) => message.error("Couldn't turn off auto-retry", e.message));
+              .catch((e: Error) => message.error(t('sessions.consoleAutoRetryOffFailed'), e.message));
           }
         : undefined,
       onArmAuto: selected?.id
         ? (at: Date) => {
             armAutoRetry(selected.id, at)
               .then(() => qc.invalidateQueries({ queryKey: ['session', selected.id] }))
-              .catch((e: Error) => message.error("Couldn't turn on auto-retry", e.message));
+              .catch((e: Error) => message.error(t('sessions.consoleAutoRetryOnFailed'), e.message));
           }
         : undefined,
       };
@@ -11914,6 +11934,7 @@ export function WorkspaceView({
       live,
       configEditableForCard,
       shownModel,
+      t,
     ],
   );
   // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
@@ -12093,7 +12114,7 @@ export function WorkspaceView({
       setFolderEdit({
         ...edit,
         saving: false,
-        error: folderNameFailure(error, name, headWorkspaceName, edit.id ? 'renamed' : 'created'),
+        error: folderNameFailure(error, name, headWorkspaceName, edit.id ? 'renamed' : 'created', t),
       });
     } finally {
       folderSaving.current = false;
@@ -12111,17 +12132,17 @@ export function WorkspaceView({
   // Delete Folder…: only the folder goes. Its sessions are back in the list, none of them deleted.
   const confirmDeleteFolder = (folder: SessionFolder, returnFocus?: RefObject<HTMLElement | null>): void => {
     void confirm({
-      title: FOLDER_COPY.deleteTitle(folder.name),
-      description: FOLDER_COPY.deleteMessage,
-      confirmText: FOLDER_COPY.deleteConfirm,
+      title: folderWords.deleteTitle(folder.name),
+      description: folderWords.deleteMessage,
+      confirmText: folderWords.deleteConfirm,
       danger: true,
-      cancelText: 'Cancel',
+      cancelText: t('common.cancel'),
       returnFocus,
       onConfirm: async () => {
         try {
           await deleteSessionFolder(folder.id);
         } catch (error) {
-          message.error(folderDeleteFailure(error));
+          message.error(folderDeleteFailure(error, t));
           return;
         }
         qc.setQueryData<SessionFolder[]>(['session-folders'], (old) => old?.filter((f) => f.id !== folder.id));
@@ -12160,7 +12181,7 @@ export function WorkspaceView({
     {
       key: 'pin',
       icon: folder.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
-      label: folder.pinnedAt ? FOLDER_COPY.unpin : FOLDER_COPY.pin,
+      label: folder.pinnedAt ? folderWords.unpin : folderWords.pin,
       onSelect: () => {
         setFolderMenuOpenId(null);
         void togglePinFolder(folder);
@@ -12169,7 +12190,7 @@ export function WorkspaceView({
     {
       key: 'rename',
       icon: <EditOutlined />,
-      label: FOLDER_COPY.rename,
+      label: folderWords.rename,
       onSelect: () => {
         setFolderMenuOpenId(null);
         afterMenu(returnFocus?.current, () => setFolderEdit({ id: folder.id, draft: folder.name, error: null, saving: false }));
@@ -12178,7 +12199,7 @@ export function WorkspaceView({
     {
       key: 'delete',
       icon: <DeleteOutlined />,
-      label: FOLDER_COPY.delete,
+      label: folderWords.delete,
       danger: true,
       onSelect: () => {
         setFolderMenuOpenId(null);
@@ -12337,7 +12358,7 @@ export function WorkspaceView({
       clear();
       void Promise.all(hit.files.map((d) => file(d, folder, null, true))).then((done) => {
         const n = done.filter(Boolean).length;
-        if (n) toast.success(PICKED_COPY.filed(n, folder?.name ?? null));
+        if (n) toast.success(pickedWords.filed(n, folder?.name ?? null));
       });
     };
 
@@ -12357,7 +12378,7 @@ export function WorkspaceView({
       const group = pSet.has(s.id) && pIds.length > 1
         ? pRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
         : [];
-      const label = group.length > 1 ? PICKED_COPY.sessions(group.length) : title;
+      const label = group.length > 1 ? pickedWords.sessions(group.length) : title;
       active = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}), label, x, y };
       document.body.classList.add('dragging-session-global');
       setActiveSessionDrag(active);
@@ -12448,7 +12469,7 @@ export function WorkspaceView({
     const expandable = row.sessionCount > 0;
     const expanded = expandable && openFolders.ids.has(row.folder.id);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
-    const waiting = `${row.needsYou} ${row.needsYou === 1 ? 'session needs' : 'sessions need'} your reply · ${row.sessionCount} ${row.sessionCount === 1 ? 'session' : 'sessions'}`;
+    const waiting = t('sessions.consoleFolderNeedsReply', { count: row.needsYou, sessions: pickedWords.sessions(row.sessionCount) });
     const folderRow = (
       <div
         data-folder-id={row.folder.id}
@@ -12475,7 +12496,7 @@ export function WorkspaceView({
             type="button"
             className="session-folder-toggle"
             aria-expanded={expanded}
-            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${row.folder.name}`}
+            aria-label={t(expanded ? 'sessions.consoleCollapseFolder' : 'sessions.consoleExpandFolder', { folder: row.folder.name })}
             onClick={(e) => {
               e.stopPropagation();
               setFolderOpen(row.folder.id, !expanded);
@@ -12489,19 +12510,19 @@ export function WorkspaceView({
         <span className="session-icon session-folder-icon">
           <FolderOutlined />
           {row.folder.pinnedAt ? (
-            <span className="session-folder-pin" aria-label="Pinned">
+            <span className="session-folder-pin" aria-label={t('sessions.listSectionPinned')}>
               <PushpinFilled aria-hidden="true" />
             </span>
           ) : null}
           {row.running ? (
-            <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-              <span className="session-folder-activity" aria-label="Running" />
+            <Tooltip content={t('sessions.displayRunning')} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-activity" aria-label={t('sessions.displayRunning')} />
             </Tooltip>
           ) : row.waiting || row.queued ? (
             // Held by a full runner (board queue-on-folder-and-workspace) or any other queued turn with nothing in
             // it running: the waiting clock, its tip saying which wait it is.
-            <Tooltip content={row.waiting ? CAPACITY_HELD_LINE : QUEUED_LABEL} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-              <span className="session-folder-waiting" role="img" aria-label={row.waiting ? CAPACITY_HELD_LINE : QUEUED_LABEL}>
+            <Tooltip content={t(row.waiting ? 'sessions.subagentWaitingForSlot' : 'sessions.displayQueued')} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-waiting" role="img" aria-label={t(row.waiting ? 'sessions.subagentWaitingForSlot' : 'sessions.displayQueued')}>
                 <ClockCircleOutlined aria-hidden="true" />
               </span>
             </Tooltip>
@@ -12526,12 +12547,12 @@ export function WorkspaceView({
             open={folderMenuOpenId === row.folder.id}
             onOpenChange={(open) => setFolderMenuOpenId(open ? row.folder.id : null)}
             items={folderMenuItems(row.folder)}
-            tooltip={FOLDER_COPY.more}
+            tooltip={folderWords.more}
             trigger={
               <span
                 className="session-kebab session-folder-more"
                 role="button"
-                aria-label={FOLDER_COPY.more}
+                aria-label={folderWords.more}
               >
                 <MoreOutlined />
               </span>
@@ -12578,8 +12599,8 @@ export function WorkspaceView({
             className={`folder-name-input${folderEdit.error ? ' error' : ''}`}
             autoFocus
             maxLength={60}
-            placeholder={FOLDER_COPY.namePlaceholder}
-            aria-label={id ? 'Folder name' : 'New folder name'}
+            placeholder={folderWords.namePlaceholder}
+            aria-label={t(id ? 'sessions.folderDialogName' : 'sessions.folderNewFolderName')}
             value={folderEdit.draft}
             readOnly={folderEdit.saving}
             onFocus={(e) => e.currentTarget.select()}
@@ -12588,7 +12609,7 @@ export function WorkspaceView({
             onBlur={() => void saveFolderEdit()}
           />
           <span className={folderEdit.error ? 'session-folder-error' : 'session-folder-hint'}>
-            {folderEdit.error ?? FOLDER_COPY.editHint}
+            {folderEdit.error ?? folderWords.editHint}
           </span>
         </span>
       </div>
@@ -12854,7 +12875,7 @@ export function WorkspaceView({
       runnerName: runnerShownName,
       runnerId: runner.id,
       account: signedOutAccount?.id,
-      accountLabel: signedOutAccount ? accountNameOf(signedOutAccount) : null,
+      accountLabel: signedOutAccount ? accountNameOf(signedOutAccount, t) : null,
       readyAccountLabel,
       runnerVersion: runner.version,
       googleLogin: runner.antigravity?.googleLogin,
@@ -12956,6 +12977,7 @@ export function WorkspaceView({
       sendMutate,
       resendFromSessionMutate,
       navigate,
+      t,
     ],
   );
   // The transcript's missing-bubblewrap warning (docs/mocks/codex-sandbox-fix-with-agent): the same
@@ -12978,7 +13000,7 @@ export function WorkspaceView({
       if (selectedId) void qc.invalidateQueries({ queryKey: sessionQuery(selectedId).queryKey });
       refreshSessionLists();
     },
-    onError: (e: Error) => message.error(CLONE_RETRY_FAILED, e.message),
+    onError: (e: Error) => message.error(t('settings.machineSetupCloneRetryFailed'), e.message),
   });
   // What the never-started card's presses do, in either of the places it stands (see its render).
   const neverStartedActions: NeverStartedActions = {
@@ -13130,9 +13152,11 @@ export function WorkspaceView({
                   error: detailForSelected.workspace.cloneError ?? null,
                 }
               : null,
-          })
+          }, t, resolved)
         : neverStarted,
     [
+      t,
+      resolved,
       neverStarted,
       authSignedInForNeverStarted,
       selected,
@@ -13270,14 +13294,16 @@ export function WorkspaceView({
     pickedAt: modePickedAt?.sessionId === selectedId ? modePickedAt.at : null,
     // The detail's, which stands whether or not its event is loaded; else the newest of those loaded.
     refusal: standingRefusal(detailForSelected?.permissionModeCorrectionRefusal, permissionModeRefusals),
+    t,
   });
   // Auto stays selectable on a model with no Auto, and its row says what the session does instead (C1).
-  const autoModeNote = autoMenuNote(shownModeFacts, !!recordedPermissionMode);
-  const shownEffortLabel = shownEffortOptions.find((o) => o.value === shownEffort)?.label ?? shownEffort;
+  const autoModeNote = autoMenuNote(shownModeFacts, !!recordedPermissionMode, t);
+  const shownEffortOption = shownEffortOptions.find((o) => o.value === shownEffort);
+  const shownEffortLabel = shownEffortOption ? effortName(shownEffortOption, t) : shownEffort;
   // Cursor CLI on Auto — its catalogue's `default`, or no model named at all, which runs as Auto.
   const cursorAuto = shownEngine === AgentProvider.CURSOR && (!shownModelName || shownModelName === 'default');
   // A Cursor model's context size and fast lane, where its row in the runner's catalogue lists them.
-  const cursorSettings = cursorAuto ? [] : cursorSettingRows(shownCursorPick);
+  const cursorSettings = cursorAuto ? [] : cursorSettingRows(shownCursorPick, t);
   // A setting picked is written into the model value, and one back at the model's own default is taken
   // out of it, which the runner sets as the default (contract §10). It moves the model value only, as a
   // model pick does.
@@ -13363,7 +13389,7 @@ export function WorkspaceView({
     const current = engine ? (shownAccountsHere.find((entry) => entry.id === shownAccount) ?? null) : null;
     const rows = engine ? (providerSwitchChoices.find((choice) => choice.slug === engine)?.accounts ?? []) : [];
     return {
-      account: current ? accountNameOf(current) : null,
+      account: current ? accountNameOf(current, t) : null,
       others: rows
         .filter((row) => row.id !== shownAccount && !row.unavailable && !pausedOf(row.id))
         .map((row) => ({ id: row.id, label: row.label })),
@@ -13371,7 +13397,7 @@ export function WorkspaceView({
       switching: accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined,
       resume: engine && current && accountIsPaused(current.pausedUntil)
         ? {
-            name: accountNameOf(current),
+            name: accountNameOf(current, t),
             until: current.pausedUntil ?? null,
             endpoint: `/runners/${runner.id}/accounts/${engine}/${current.id}/pause`,
           }
@@ -13408,12 +13434,12 @@ export function WorkspaceView({
   const shownProviderValue =
     shownProviderRow?.kind === 'login'
       ? accountsOffered && sessionAutomatic
-        ? 'Automatic'
+        ? t('sessions.pickerAutomatic')
         : (shownAccountLabel ?? shownProviderRow.label)
       : shownProviderRow?.kind === 'opencode'
-        ? 'Own sign-in'
+        ? t('sessions.pickerOwnSignIn')
         : shownProviderRow?.kind === 'pi'
-          ? 'Own config'
+          ? t('sessions.pickerOwnConfig')
           : (shownProviderRow?.label ?? shownProvider);
   // One credential's row — and, under an engine's own sign-in, its accounts. On the sign-in the
   // session is on, those are the ones it moves between (switchAccount); on a session spending a key
@@ -13458,10 +13484,13 @@ export function WorkspaceView({
                     {/* The runner's Claude region has no fix on any page (board 02 C ③): the row names the
                         reason alone, and its press opens the machine's row, which explains it. */}
                     {blocked
-                      ? `${providerNameOn(shownEngine, choice)} — ${choice.unavailable}${choice.regionBlocked ? '' : ', fix it →'}`
+                      ? t(choice.regionBlocked ? 'sessions.pickerUnavailable' : 'sessions.pickerUnavailableFix', {
+                          name: providerNameOn(shownEngine, choice),
+                          reason: choice.unavailable!,
+                        })
                       : choice.label}
                     {choice.labelDetail && <small className="np-label-detail">{choice.labelDetail}</small>}
-                    {choice.noModels && <small className="np-label-detail is-no-models">⚠ {NO_MODELS_CONFIGURED}</small>}
+                    {choice.noModels && <small className="np-label-detail is-no-models">⚠ {t('settings.providersNoModelsConfigured')}</small>}
                   </span>
                   {checkSlot(choice.slug === shownProvider)}
                 </span>
@@ -13479,8 +13508,8 @@ export function WorkspaceView({
               className: 'composer-account-row',
               label: (
                 <span className="scope-menu-row">
-                  <span className="composer-account-row-name">Automatic</span>
-                  {menuValue('Switches to soonest reset')}
+                  <span className="composer-account-row-name">{t('sessions.pickerAutomatic')}</span>
+                  {menuValue(t('sessions.pickerSoonestReset'))}
                   {checkSlot(here && sessionAutomatic)}
                 </span>
               ),
@@ -13497,7 +13526,7 @@ export function WorkspaceView({
         label: (
           <span className="scope-menu-row">
             <span className="composer-account-row-name">
-              {account.unavailable ? `${account.label} — ${account.unavailable}, sign in →` : account.label}
+              {account.unavailable ? t('sessions.pickerUnavailableSignIn', { name: account.label, reason: account.unavailable }) : account.label}
             </span>
             {!account.unavailable && account.quota && menuValue(account.quota)}
             {checkSlot(here && account.id === shownAccount && !sessionAutomatic)}
@@ -13512,7 +13541,7 @@ export function WorkspaceView({
   // opens its page, where it is turned back on; a deleted one is no choice at all (board 5 ④).
   const sessionKeyRow = (choice: ProviderChoice): MenuItem => ({
     key: `provider:${choice.slug}`,
-    disabled: shownKeyGone?.status === 'Key deleted',
+    disabled: !!shownKeyGone?.deleted,
     className: shownKeyGone ? 'composer-provider-gone' : undefined,
     label: (
       <span className="scope-menu-row">
@@ -13523,7 +13552,7 @@ export function WorkspaceView({
         </span>
         {shownKeyGone ? (
           <span className="scope-menu-value is-warning">
-            <span className="scope-menu-value-text">{shownKeyGone.status === 'Key deleted' ? 'Deleted' : shownKeyGone.status}</span>
+            <span className="scope-menu-value-text">{shownKeyGone.deleted ? t('sessions.pickerDeleted') : shownKeyGone.status}</span>
           </span>
         ) : (
           checkSlot(true)
@@ -13553,27 +13582,27 @@ export function WorkspaceView({
       : [];
   const providerMenuGroups: MenuItem[] = [
     ...(!shownProviderListed && providerSwitchChoices[0]
-      ? [{ key: 'provider-group:session', type: 'group' as const, label: "This session's key", children: [sessionKeyRow(providerSwitchChoices[0])] }]
+      ? [{ key: 'provider-group:session', type: 'group' as const, label: t('sessions.pickerSessionKey'), children: [sessionKeyRow(providerSwitchChoices[0])] }]
       : []),
     ...providerGroup(
       'machine',
-      ownCredential.some((c) => c.kind === 'login' && !c.unavailable) ? `Signed in on ${runnerLabel}` : `On ${runnerLabel}`,
+      t(ownCredential.some((c) => c.kind === 'login' && !c.unavailable) ? 'sessions.pickerSignedInOn' : 'sessions.pickerOnRunner', { runner: runnerLabel }),
       ownCredential,
     ),
-    ...providerGroup('pools', 'Account pools', listedChoices.filter((c) => c.kind === 'pool')),
+    ...providerGroup('pools', t('settings.providersAccountPools'), listedChoices.filter((c) => c.kind === 'pool')),
     // What a pool's row risks (ProviderChoice.notice), said once under the pools, as the feet below are.
     ...[...new Set(listedChoices.flatMap((c) => (c.kind === 'pool' && c.notice ? [c.notice] : [])))].map((notice) => ({
       key: `provider-foot-pool:${notice}`,
       type: 'group' as const,
       label: <span className="composer-provider-foot">{notice}</span>,
     })),
-    ...providerGroup('keys', 'API keys', listedChoices.filter((c) => c.kind === 'key')),
+    ...providerGroup('keys', t('settings.providersApiKeys'), listedChoices.filter((c) => c.kind === 'key')),
     ...(cursorMoveBlocked
       ? [
           {
             key: 'provider-foot-cursor',
             type: 'group' as const,
-            label: <span className="composer-provider-foot">{CURSOR_MOVE_BLOCKED_NOTE}</span>,
+            label: <span className="composer-provider-foot">{cursorMoveBlockedNote(t)}</span>,
           },
         ]
       : []),
@@ -13584,8 +13613,7 @@ export function WorkspaceView({
             type: 'group' as const,
             label: (
               <span className="composer-provider-foot">
-                {subscriptionOnly.map((p) => p.label).join(', ')} {subscriptionOnly.length === 1 ? 'isn’t' : 'aren’t'} here: a
-                subscription token runs on Claude Code only.
+                {t('sessions.pickerSubscriptionOnly', { count: subscriptionOnly.length, labels: subscriptionOnly.map((p) => p.label).join(', ') })}
               </span>
             ),
           },
@@ -13627,6 +13655,7 @@ export function WorkspaceView({
       setModelMenuOpen(false);
       setConnectModelOpen(true);
     },
+    t,
   });
   const selectedSessionTagIds = ((selected?.tags ?? []) as SessionTagRef[]).map((t) => t.id);
   const setTagsFromMenu = ({
@@ -13664,7 +13693,7 @@ export function WorkspaceView({
       key: v.value,
       label: (
         <span className="scope-menu-row">
-          {v.label}
+          {t(v.label)}
           {checkSlot(shownView === v.value)}
         </span>
       ),
@@ -13677,7 +13706,7 @@ export function WorkspaceView({
             key: 'filter',
             label: (
               <span className="scope-menu-row">
-                Filter by Tag
+                {t('sessions.listFilterByTag')}
                 {activeTag && (
                   <span className="scope-menu-value">
                     <span className="session-section-dot" style={{ background: activeTag.color }} />
@@ -13695,7 +13724,7 @@ export function WorkspaceView({
                   <span className="scope-menu-row">
                     <span className="scope-tag-label">
                       <span className="session-section-dot" />
-                      All
+                      {t('sessions.listAll')}
                     </span>
                     {checkSlot(tagFilter === null)}
                   </span>
@@ -13723,7 +13752,7 @@ export function WorkspaceView({
             key: 'group',
             label: (
               <span className="scope-menu-row">
-                Group by Tag
+                {t('sessions.listGroupByTag')}
                 {checkSlot(groupByTag)}
               </span>
             ),
@@ -13738,7 +13767,7 @@ export function WorkspaceView({
           { key: 'folder-divider', type: 'separator' as const },
           {
             key: 'new-folder',
-            label: <span className="scope-menu-row">{FOLDER_COPY.newFolder}</span>,
+            label: <span className="scope-menu-row">{folderWords.newFolder}</span>,
             onSelect: () => afterMenu(scopeTrigger.current, startNewFolder),
           },
         ]
@@ -13753,13 +13782,13 @@ export function WorkspaceView({
       nativeButton={false}
       popupClassName="session-scope-popup"
       items={scopeItems}
-      tooltip="Switch view, filter and group"
+      tooltip={t('sessions.listViewHelp')}
       trigger={
         <span
           ref={scopeTrigger}
           className={`session-scope-menu${shownView !== 'open' || tagFilter || groupByTag ? ' on' : ''}`}
         >
-          {SESSION_VIEWS.find((v) => v.value === shownView)?.label}
+          {t(SESSION_VIEWS.find((v) => v.value === shownView)!.label)}
           <DownOutlined />
         </span>
       }
@@ -13768,22 +13797,22 @@ export function WorkspaceView({
   // Header subtitle keeps run outcome and lifecycle location visibly separate, followed by
   // last activity. Task state remains on its own task affordance above the title.
   const headTime = selected
-    ? fmtTime(selected.lastTurnAt ?? selected.startedAt ?? selected.createdAt)
+    ? fmtTime(selected.lastTurnAt ?? selected.startedAt ?? selected.createdAt, t, resolved)
     : '';
   // While a handoff note is written and the replacement runs, the outgoing coordinator's header
   // says "Handing over" in place of the run word (board 02-2).
   const headRunWord = !selected
     ? ''
     : handingOver
-      ? COORDINATOR_HANDOFF_COPY.badgeHandingOver
-      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName, managedOfflineLabel);
+      ? t('sessions.consoleHandoffBadge')
+      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName, managedOfflineLabel, t);
   // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
   const selectedAgentToolsStatus = agentToolsMenuStatus(
     detailForSelected?.agentTools,
     detailForSelected?.engine ?? selectedSession?.engine,
   );
   const headLifecycleWord = selectedLifecycleState
-    ? sessionLifecycleLabel(selectedLifecycleState)
+    ? sessionLifecycleLabel(selectedLifecycleState, t)
     : null;
   // The marks beside the header's state word (lib/sessionDisplay); none from an older control plane, or while the
   // header says "Handing over" in place of the state.
@@ -13811,9 +13840,9 @@ export function WorkspaceView({
         )
         : [headRunWord, ...headRest].filter(Boolean).join(' · ')
       : selectedMissing
-        ? 'Session not found'
+        ? t('sessions.consoleSessionNotFound')
       : selectedId
-        ? 'Starting…'
+        ? t('common.menuBarStarting')
         : '';
   // Where a new session runs, said and picked under the engine (docs/mocks/new-session-top ②⑤). Another
   // workspace opens its own draft (the 'new' draft's text goes along); a folder is the `folder` param the
@@ -13849,7 +13878,7 @@ export function WorkspaceView({
   // A wide window's draft has no header (docs/mocks/new-session-top ②c): with no session there is no title,
   // Share or ⋯ to put in one, and where the session runs is said under the engine. A machine's own draft
   // keeps it (no hero there), as does a runner draining for its update, whose pill lives in the header.
-  const draftHeaderless = composing && !isMobile && !machineDraft && !runnerUpdateIndicator(runner, runnerShownName);
+  const draftHeaderless = composing && !isMobile && !machineDraft && !runnerUpdateIndicator(runner, runnerShownName, t);
   // The open session's settings, for the column beside the conversation or the sheet on a phone.
   const settingsProps = selected && !selectedTrashed && !composing
     ? {
@@ -13866,7 +13895,7 @@ export function WorkspaceView({
         engineName: selectedSession?.engine ? engineTitle.name : null,
         // The machine the session itself runs on: a workspace with several machines may have put it on
         // another than the one this page is for.
-        runnerName: (selectedSession?.assignedRunner ? machineName(selectedSession.assignedRunner, managedRunnerId) : '')
+        runnerName: (selectedSession?.assignedRunner ? machineName(selectedSession.assignedRunner, managedRunnerId, t) : '')
           || (runner ? runnerShownName : null),
         accountLabel:
           // An engine's own sign-in by the account it is on, as the composer's Provider row names it.
@@ -13876,25 +13905,25 @@ export function WorkspaceView({
       }
     : null;
   const composerPlaceholder = selectedTrashed
-    ? 'Restore this session to continue'
+    ? t('sessions.consoleRestoreToContinue')
     : handingOver
-      ? COORDINATOR_HANDOFF_COPY.handingOver
+      ? t('sessions.consoleHandoffHandingOver')
     : selectedMissing
-      ? 'Session not found'
+      ? t('sessions.consoleSessionNotFound')
       : sameSessionSendBlocked
         ? sameSessionSendBlockedCopy
         : !runnerTakesWork
-          ? (managed?.display.title ?? 'Runner offline')
+          ? (managed?.display.title ?? t('common.runnerOffline'))
           : replyTo
-            ? replyTo.placeholder
+            ? replyPlaceholder(replyTo.placeholder, t)
             : selectedId
               ? // Cursor CLI takes no message mid-turn: one written now waits for the turn to end.
                 selectedEngine === AgentProvider.CURSOR && selectedRunStatus === 'RUNNING'
-                ? CURSOR_RUNNING_PLACEHOLDER
-                : 'Reply…'
+                ? cursorRunningPlaceholder(t)
+                : t('sessions.composerReplyPlaceholder')
               : machineDraft
-                ? composerPlaceholderFor(runnerShownName)
-                : 'Send this workspace a task…';
+                ? composerPlaceholderFor(runnerShownName, t)
+                : t('sessions.consoleSendTask');
   // The engine's guess at the next message (lib/promptSuggestion): offered in an idle, empty
   // composer as a grey line where "Reply…" would be, taken with Tab (a double-tap on a touch
   // screen). Only the placeholders above that explain why the box cannot send outrank it — and
@@ -13954,15 +13983,15 @@ export function WorkspaceView({
         <span className="session-folder-title">{pageProjectTitle}</span>
         <span className="session-folder-workspace">
           {loadingProjectSessions && projectMembers.length === 0
-            ? SESSION_PROJECT_COPY.pageSubtitleLoading
-            : SESSION_PROJECT_COPY.pageSubtitle(projectMembers.length)}
+            ? projectWords.pageSubtitleLoading
+            : projectWords.pageSubtitle(projectMembers.length)}
         </span>
       </span>
       {/* The page's one action, as iOS's toolbar has it: the project's own page. The
           coordinator is the first row below, so it needs no entry of its own up here. */}
-      <Tooltip side="bottom" align="end" content={SESSION_PROJECT_COPY.openProject}>
+      <Tooltip side="bottom" align="end" content={projectWords.openProject}>
         <button type="button" className="session-kebab session-folder-head-more session-project-page-open"
-          aria-label={SESSION_PROJECT_COPY.openProject}
+          aria-label={projectWords.openProject}
           onClick={() => navigate(`/projects/${encodeId(openProjectId)}`, {
             state: returnHereState(),
           })}>
@@ -13990,11 +14019,11 @@ export function WorkspaceView({
                   <SessionProjectProgressBar counts={pageTaskCounts} runningCount={pageRunningCount} />
                   <span>
                     {pageNotStarted
-                      ? SESSION_PROJECT_COPY.pageNotStarted(pageTaskCounts.total)
-                      : SESSION_PROJECT_COPY.pageProgress(pageTaskCounts.done, pageTaskCounts.total, pageRunningCount)}
+                      ? projectWords.pageNotStarted(pageTaskCounts.total)
+                      : projectWords.pageProgress(pageTaskCounts.done, pageTaskCounts.total, pageRunningCount)}
                   </span>
                 </>
-              ) : pageStatus ? <span>{SESSION_PROJECT_COPY.pageStatus(pageStatus)}</span> : null}
+              ) : pageStatus ? <span>{projectWords.pageStatus(pageStatus)}</span> : null}
             </div>
             {pageStart ? <SessionProjectStartRow start={pageStart} projectId={projectId} /> : null}
           </div>
@@ -14015,19 +14044,19 @@ export function WorkspaceView({
         {pageSessionsError ? (
           <>
             <ExclamationCircleOutlined className="session-project-empty-icon" />
-            <b>{SESSION_PROJECT_COPY.pageUnread}</b>
+            <b>{projectWords.pageUnread}</b>
             <span>{pageSessionsError.message}</span>
             <button type="button" className="session-project-empty-retry" onClick={() => {
               void projectSessionsQ.refetch();
               void completedProjectSessionsQ.refetch();
             }}>
-              {SESSION_PROJECT_COPY.retry}
+              {projectWords.retry}
             </button>
           </>
         ) : (
           <>
             <MessageOutlined className="session-project-empty-icon" />
-            <b>{SESSION_PROJECT_COPY.pageEmpty}</b>
+            <b>{projectWords.pageEmpty}</b>
           </>
         )}
       </div>
@@ -14252,7 +14281,7 @@ export function WorkspaceView({
         aria-expanded={!foldedSections.has(sec.key)}
         onClick={() => toggleFold(sec.key)}
       >
-        {sec.title}
+        {sessionSectionTitle(sec.title, t)}
         <RightOutlined
           className={`session-section-chev${foldedSections.has(sec.key) ? '' : ' open'}`}
           aria-hidden
@@ -14263,7 +14292,7 @@ export function WorkspaceView({
         {sec.tag && (
           <span className="session-section-dot" style={{ background: sec.tag.color }} />
         )}
-        {sec.title}
+        {sec.tag ? sec.title : sessionSectionTitle(sec.title, t)}
       </div>
     );
   // One item of the column (ColumnItem), or of a project's page (`pageProjectId`); `top` is the column's
@@ -14370,7 +14399,7 @@ export function WorkspaceView({
             && isPreWindowMoment(request.createdAt, transcriptEvents, windowHasMoreOlder)),
       }))}
       // The schedule cards this conversation put up and nobody has pressed: what puts its row in Needs you.
-      scheduleCards={scheduleCardPointers(scheduleCards).map((card) => ({
+      scheduleCards={scheduleCardPointers(scheduleCards, undefined, t).map((card) => ({
         ...card,
         above: openItemsAbove.split(' ').includes(`schedule-card-${card.id}`)
           || (!document.getElementById(`schedule-card-${card.id}`)
@@ -14392,7 +14421,7 @@ export function WorkspaceView({
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
         {listProjectId ? projectPageHead(
           isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? openMobileNav : leaveProjectSessions,
-          isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? 'Open menu' : FOLDER_COPY.back(headWorkspaceName),
+          isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? t('common.openMenu') : folderWords.back(headWorkspaceName),
           isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? <MenuOutlined /> : <LeftOutlined />,
         ) : openFolder ? (
           // A folder's page: back to the workspace's list, the folder (and the workspace it is in),
@@ -14401,11 +14430,11 @@ export function WorkspaceView({
           <div
             className={`session-col-head session-folder-head${dropHover === null ? ' drop-target' : ''}`}
           >
-            <Tooltip side="bottom" align="start" content={FOLDER_COPY.back(headWorkspaceName)}>
+            <Tooltip side="bottom" align="start" content={folderWords.back(headWorkspaceName)}>
               <button
                 type="button"
                 className="session-folder-back"
-                aria-label={FOLDER_COPY.back(headWorkspaceName)}
+                aria-label={folderWords.back(headWorkspaceName)}
                 onClick={() => leaveFolder()}
               >
                 <LeftOutlined />
@@ -14417,7 +14446,7 @@ export function WorkspaceView({
                   className={`folder-name-input${folderEdit.error ? ' error' : ''}`}
                   autoFocus
                   maxLength={60}
-                  aria-label="Folder name"
+                  aria-label={t('sessions.folderDialogName')}
                   value={folderEdit.draft}
                   readOnly={folderEdit.saving}
                   onFocus={(e) => e.currentTarget.select()}
@@ -14438,7 +14467,7 @@ export function WorkspaceView({
               nativeButton={false}
               items={folderMenuItems(openFolder, folderHeadMore)}
               trigger={
-                <span ref={folderHeadMore} className="session-kebab session-folder-head-more" role="button" aria-label={FOLDER_COPY.more}>
+                <span ref={folderHeadMore} className="session-kebab session-folder-head-more" role="button" aria-label={folderWords.more}>
                   <MoreOutlined />
                 </span>
               }
@@ -14473,7 +14502,7 @@ export function WorkspaceView({
         )}
         {!listProjectId && <div className={`session-new ${composing ? 'active' : ''}`} onClick={goNew}>
           <PlusOutlined />
-          <span>New session</span>
+          <span>{t('sessions.newSession')}</span>
           {isStandalone && !isMobile && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
         </div>}
         {/* The palette's click target, shaped like the field it opens rather than a bare glyph in
@@ -14482,42 +14511,44 @@ export function WorkspaceView({
             and the target size have to carry it. */}
         {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
         {!listProjectId && pickedIds.length > 0 && (
-          <div className="session-picked-bar" role="toolbar" aria-label="Selected sessions">
+          <div className="session-picked-bar" role="toolbar" aria-label={t('sessions.consoleSelectedSessions')}>
             {/* Gmail's select-all: "—" while some loaded rows are picked, a tick once all are; a press
                 picks all, or lets go of all. */}
             <Checkbox
               className="session-picked-all"
               checked={pickedIds.length === pickableIds.length}
               indeterminate={pickedIds.length < pickableIds.length}
-              aria-label={pickedIds.length === pickableIds.length ? PICKED_COPY.clear : PICKED_COPY.selectAll}
+              aria-label={pickedIds.length === pickableIds.length ? pickedWords.clear : pickedWords.selectAll}
               onCheckedChange={() => {
                 if (pickedIds.length === pickableIds.length) clearPicked();
                 else setPicked(new Set(pickableIds));
               }}
             />
             <span className="session-picked-count">
-              {pickedIds.length}<span className="session-picked-word"> selected</span>
+              {renderSegments(segments('sessions.consolePickedCount', { count: String(pickedIds.length) }), {
+                0: (word) => <span className="session-picked-word">{word}</span>,
+              })}
             </span>
             {effectiveView === 'trash' ? (
               <>
-                <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
-                <Button size="small" variant="primary" danger onClick={() => runPicked('purge')}>Delete…</Button>
+                <Button size="small" onClick={() => runPicked('restore')}>{t('sessions.listMoveToOpen')}</Button>
+                <Button size="small" variant="primary" danger onClick={() => runPicked('purge')}>{t('sessions.listDeleteEllipsis')}</Button>
               </>
             ) : (
               <>
                 {effectiveView === 'all' ? (
                   <>
-                    {pickedHas('OPEN') && <Button size="small" onClick={() => runPicked('complete')}>Complete</Button>}
-                    {pickedHas('COMPLETED') && <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>}
+                    {pickedHas('OPEN') && <Button size="small" onClick={() => runPicked('complete')}>{t('sessions.listComplete')}</Button>}
+                    {pickedHas('COMPLETED') && <Button size="small" onClick={() => runPicked('restore')}>{t('sessions.listMoveToOpen')}</Button>}
                   </>
                 ) : effectiveView === 'completed'
-                  ? <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
-                  : <Button size="small" onClick={() => runPicked('complete')}>Complete</Button>}
-                <Button size="small" variant="primary" danger onClick={() => runPicked('delete')}>Move to Trash</Button>
+                  ? <Button size="small" onClick={() => runPicked('restore')}>{t('sessions.listMoveToOpen')}</Button>
+                  : <Button size="small" onClick={() => runPicked('complete')}>{t('sessions.listComplete')}</Button>}
+                <Button size="small" variant="primary" danger onClick={() => runPicked('delete')}>{t('sessions.listMoveToTrash')}</Button>
               </>
             )}
-            <Tooltip content={PICKED_COPY.clear} side="bottom" delay={TEXT_TOOLTIP_DELAY_MS}>
-              <Button size="small" variant="text" icon={<CloseOutlined />} aria-label={PICKED_COPY.clear} onClick={clearPicked} />
+            <Tooltip content={pickedWords.clear} side="bottom" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <Button size="small" variant="text" icon={<CloseOutlined />} aria-label={pickedWords.clear} onClick={clearPicked} />
             </Tooltip>
           </div>
         )}
@@ -14534,25 +14565,25 @@ export function WorkspaceView({
         >
           <SearchOutlined />
           {/* On a folder's page the palette opens scoped to it, and the field says so. */}
-          <span className="session-search-label">{openFolder ? FOLDER_COPY.searchIn(openFolder.name) : 'Search sessions'}</span>
+          <span className="session-search-label">{openFolder ? folderWords.searchIn(openFolder.name) : t('common.searchSessions')}</span>
           {!isMobile && <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>}
         </div>}
         {/* Trash says what it holds and offers to empty it, behind a confirmation. */}
         {!listProjectId && effectiveView === 'trash' && !listEmpty && !loadingSessions && (
           <div className="session-trash-line">
-            <span>{PICKED_COPY.retention}</span>
-            <button type="button" className="session-trash-empty" onClick={emptyTrash}>Empty Trash…</button>
+            <span>{pickedWords.retention}</span>
+            <button type="button" className="session-trash-empty" onClick={emptyTrash}>{t('sessions.listEmptyTrashEllipsis')}</button>
           </div>
         )}
         {/* A folder's page names its tag filter under the field too, with one click to clear it: the
             page's narrow head has no room to spell the tag out in the trigger. */}
         {openFolder && activeTag && (
           <div className="session-tag-chips">
-            <Tooltip content={FOLDER_COPY.clearTag(activeTag.name)} side="bottom" align="start">
+            <Tooltip content={folderWords.clearTag(activeTag.name)} side="bottom" align="start">
               <button
                 type="button"
                 className="session-tag-chip"
-                aria-label={FOLDER_COPY.clearTag(activeTag.name)}
+                aria-label={folderWords.clearTag(activeTag.name)}
                 onClick={() => setTagFilter(null)}
               >
                 <span className="session-section-dot" style={{ background: activeTag.color }} />
@@ -14589,10 +14620,10 @@ export function WorkspaceView({
                   ? listedSessions.length === 0 &&
                     !loadingSessions && (
                       <div className="chat-note">
-                        {folderPageEmpty(effectiveView, activeTag?.name ?? null)}
+                        {folderPageEmpty(effectiveView, activeTag?.name ?? null, undefined, t)}
                         {activeTag && (
                           <button type="button" className="chat-note-action" onClick={() => setTagFilter(null)}>
-                            {FOLDER_COPY.clearFilter}
+                            {folderWords.clearFilter}
                           </button>
                         )}
                       </div>
@@ -14600,13 +14631,13 @@ export function WorkspaceView({
                   : listEmpty &&
                     !loadingSessions && (
                       <div className="chat-note">
-                        {tagFilter
-                          ? 'No sessions with this tag.'
+                        {t(tagFilter
+                          ? 'sessions.consoleNoneWithTag'
                           : drawnAsOpen(view)
-                            ? 'No sessions yet.'
+                            ? 'sessions.listSearchEmpty'
                             : view === 'completed'
-                              ? 'No completed sessions.'
-                              : 'Trash is empty.'}
+                              ? 'sessions.consoleNoneCompleted'
+                              : 'sessions.consoleTrashEmpty')}
                       </div>
                     )}
               </>
@@ -14636,7 +14667,7 @@ export function WorkspaceView({
 
       <PanelResizer
         {...listHandle}
-        aria-label="Resize list column"
+        aria-label={t('sessions.consoleResizeList')}
         className={`session-resizer${listResizing ? ' resizing' : ''}`}
       />
       </>}
@@ -14652,7 +14683,7 @@ export function WorkspaceView({
         {/* Drop-to-upload hint covering the whole session pane while files are dragged over it. */}
         {dragging && (
           <div className="workspace-dropzone">
-            <PaperClipOutlined /> Drop files to upload
+            <PaperClipOutlined /> {t('sessions.consoleDropFiles')}
           </div>
         )}
         {/* A machine's setup / add-workspace card says whose it is, so no session title above it. A phone keeps the
@@ -14662,7 +14693,7 @@ export function WorkspaceView({
             <button
               type="button"
               className="workspace-back-mobile"
-              aria-label="Open menu"
+              aria-label={t('common.openMenu')}
               onClick={() => openMobileNav?.()}
             >
               <MenuOutlined />
@@ -14671,7 +14702,7 @@ export function WorkspaceView({
             <button
               type="button"
               className="workspace-back-mobile"
-              aria-label="Back to sessions"
+              aria-label={t('sessions.consoleBackToSessions')}
               onClick={() => {
                 const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
                 const list = a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`;
@@ -14703,7 +14734,7 @@ export function WorkspaceView({
                 <button
                   type="button"
                   className="workspace-name workspace-name-button"
-                  aria-label="Session settings"
+                  aria-label={t('sessions.consoleSessionSettings')}
                   aria-expanded={isMobile ? settingsOpen : slot.top?.id === 'settings'}
                   onClick={() => {
                     if (settingsOpen && !isMobile && slot.top?.id !== 'settings' && rightSlot.resume('settings')) return;
@@ -14715,23 +14746,23 @@ export function WorkspaceView({
               ) : (
                 <div className="workspace-name">
                   {addsWorkspace
-                    ? NEW_WORKSPACE
+                    ? t('settings.newWorkspace')
                     : composing
-                      ? 'New session'
-                      : (selected?.title ?? (selectedMissing ? 'Session not found' : selectedId ? 'Starting…' : headWorkspaceName))}
+                      ? t('sessions.newSession')
+                      : (selected?.title ?? (selectedMissing ? t('sessions.consoleSessionNotFound') : selectedId ? t('common.menuBarStarting') : headWorkspaceName))}
                 </div>
               )}
               {/* docs/mocks/session-header-project-link (C): a coordinator session is named after its project, so the
                   way to the project page is the Coordinator badge itself, not a second line repeating the title. */}
               {!composing && projectBack && (
-                <Tooltip content={projectBack.title ? `Open project · ${projectBack.title}` : 'Open project'} side="bottom" align="start">
+                <Tooltip content={projectBack.title ? t('sessions.consoleOpenProjectTitled', { title: projectBack.title }) : t('sessions.consoleOpenProject')} side="bottom" align="start">
                   <button
                     type="button"
                     className="coordinator-badge coordinator-badge-link"
-                    aria-label={projectBack.title ? `Coordinator · Open project ${projectBack.title}` : 'Coordinator · Open project'}
+                    aria-label={projectBack.title ? t('sessions.consoleCoordinatorOpenTitled', { title: projectBack.title }) : t('sessions.consoleCoordinatorOpen')}
                     onClick={() => navigate(projectBack.path)}
                   >
-                    Coordinator
+                    {t('sessions.listCoordinator')}
                     <RightOutlined aria-hidden />
                   </button>
                 </Tooltip>
@@ -14739,11 +14770,11 @@ export function WorkspaceView({
               {/* As the Coordinator badge does for a project: a task's session is named after its task, so the way to
                   the task is a Task badge beside the title, not a second line repeating it. */}
               {!composing && selected?.taskId && (
-                <Tooltip content={selected.taskTitle ? `Open task · ${selected.taskTitle}` : 'Open task'} side="bottom">
+                <Tooltip content={selected.taskTitle ? t('sessions.consoleOpenTaskTitled', { title: selected.taskTitle }) : t('sessions.consoleOpenTask')} side="bottom">
                   <button
                     type="button"
                     className="coordinator-badge coordinator-badge-link"
-                    aria-label={selected.taskTitle ? `Task · Open task ${selected.taskTitle}` : 'Task · Open task'}
+                    aria-label={selected.taskTitle ? t('sessions.consoleTaskOpenTitled', { title: selected.taskTitle }) : t('sessions.consoleTaskOpen')}
                     // A second press closes the task beside the conversation (docs/mocks/session-task-column);
                     // opening it takes the column session settings had.
                     aria-pressed={selectedTaskOpen}
@@ -14758,20 +14789,20 @@ export function WorkspaceView({
                       openTaskOverPage(encodeId(selected.taskId));
                     }}
                   >
-                    Task
+                    {t('sessions.composerRefTask')}
                     <RightOutlined aria-hidden />
                   </button>
                 </Tooltip>
               )}
               {/* docs/mocks/session-header-compact: a wide window says Shared on the Share button beside ⋯. */}
               {isMobile && !composing && selected && selectedShared && (
-                <Tooltip content="Anyone with the link can view this session — open its sharing settings" side="bottom">
+                <Tooltip content={t('sessions.consoleSharedSettings')} side="bottom">
                   <button
                     type="button"
                     className="session-shared-pill"
                     onClick={() => setShareOpen(true)}
                   >
-                    <GlobalOutlined /> Shared · Live
+                    <GlobalOutlined /> {t('sessions.consoleSharedLive')}
                   </button>
                 </Tooltip>
               )}
@@ -14781,18 +14812,18 @@ export function WorkspaceView({
               )}
               {/* The status line is gone from a wide header, so a handoff in flight says so beside the title. */}
               {!isMobile && !composing && handingOver && (
-                <span className="coordinator-badge">{COORDINATOR_HANDOFF_COPY.badgeHandingOver}</span>
+                <span className="coordinator-badge">{t('sessions.consoleHandoffBadge')}</span>
               )}
               {/* Only a failed connection is said here; Connected, Starting and Not reported stay on the ⋯ row. */}
               {!composing && selected && !selectedTrashed && selectedAgentToolsStatus.tone === 'bad' && (
-                <Tooltip content="The agent here cannot reach Orbit's tools — open Agent tools" side="bottom">
+                <Tooltip content={t('sessions.consoleAgentToolsDown')} side="bottom">
                   <button
                     type="button"
                     className="session-agent-tools-pill"
                     onClick={() => setAgentToolsOpen(true)}
                   >
                     <span className="session-agent-tools-pill-dot" aria-hidden />
-                    Agent tools {selectedAgentToolsStatus.word.toLowerCase()}
+                    {t('sessions.consoleAgentToolsNotConnected')}
                   </button>
                 </Tooltip>
               )}
@@ -14814,12 +14845,12 @@ export function WorkspaceView({
           {selected && !composing && (
             <>
               {titleBarProjectId && !selectedTrashed && (
-                <Tooltip content={PROJECT_COLUMN_COPY.label} side="bottom" align="end">
+                <Tooltip content={t('sessions.projectSessionsButton')} side="bottom" align="end">
                   <Button variant="text" className="workspace-header-project"
                     icon={titleBarActive
                       ? <LoadingOutlined spin style={{ color: 'var(--brand)' }} />
                       : <SidebarNavIcon name="projects" />}
-                    aria-label={PROJECT_COLUMN_COPY.label}
+                    aria-label={t('sessions.projectSessionsButton')}
                     aria-pressed={titleBarPageShown}
                     onClick={isMobile ? () => setSheetProjectId(titleBarProjectId) : toggleProjectColumn}>
                     {titleBarSessionCount ?? undefined}
@@ -14844,7 +14875,7 @@ export function WorkspaceView({
                         {
                           key: 'restore',
                           icon: <UndoOutlined />,
-                          label: 'Restore to Open',
+                          label: t('sessions.consoleRestoreToOpen'),
                           disabled: !selectedCanRestore,
                           onSelect: () => {
                             setHeaderMenuOpen(false);
@@ -14856,7 +14887,7 @@ export function WorkspaceView({
                           key: 'purge',
                           icon: <DeleteOutlined />,
                           danger: true,
-                          label: 'Delete permanently',
+                          label: t('sessions.consoleDeletePermanently'),
                           onSelect: () => {
                             setHeaderMenuOpen(false);
                             confirmPurge({ id: selected.id, title: selected.title }, headerMore);
@@ -14870,7 +14901,7 @@ export function WorkspaceView({
                           ? [{
                               key: 'restore',
                               icon: <UndoOutlined />,
-                              label: 'Move to Open',
+                              label: t('sessions.listMoveToOpen'),
                               disabled: !selectedCanRestore,
                               onSelect: () => {
                                 setHeaderMenuOpen(false);
@@ -14881,7 +14912,7 @@ export function WorkspaceView({
                             ? [{
                                 key: 'complete',
                                 icon: <CheckOutlined />,
-                                label: 'Complete',
+                                label: t('sessions.listComplete'),
                                 disabled: !selectedCanComplete,
                                 onSelect: () => {
                                   setHeaderMenuOpen(false);
@@ -14896,7 +14927,7 @@ export function WorkspaceView({
                               {
                                 key: 'rename',
                                 icon: <EditOutlined />,
-                                label: 'Rename…',
+                                label: t('sessions.listRename'),
                                 // Opens the settings with their Name field selected, where a session is renamed.
                                 onSelect: () => {
                                   setHeaderMenuOpen(false);
@@ -14907,7 +14938,7 @@ export function WorkspaceView({
                               {
                                 key: 'move',
                                 icon: <FolderOutlined />,
-                                label: MOVE_COPY.action,
+                                label: moveCopy(t).action,
                                 onSelect: () => openMove(selectedSession ?? selected),
                               },
                             ]
@@ -14916,10 +14947,10 @@ export function WorkspaceView({
                         {
                           key: 'tags',
                           icon: <TagOutlined />,
-                          textValue: 'Tags',
+                          textValue: t('sessions.tagTags'),
                           label: (
                             <span className="scope-menu-row">
-                              Tags
+                              {t('sessions.tagTags')}
                               {selectedSessionTagIds.length > 0 && (
                                 <span className="scope-menu-value">{selectedSessionTagIds.length}</span>
                               )}
@@ -14937,7 +14968,7 @@ export function WorkspaceView({
                         {
                           key: 'follow',
                           icon: <EyeOutlined />,
-                          label: 'Follow…',
+                          label: t('sessions.consoleFollow'),
                           onSelect: () => {
                             setHeaderMenuOpen(false);
                             setFollowOpen(true);
@@ -14950,7 +14981,7 @@ export function WorkspaceView({
                         {
                           key: 'copy-link',
                           icon: <LinkOutlined />,
-                          label: 'Copy link',
+                          label: t('settings.sharedLinksCopyLink'),
                           onSelect: () => {
                             setHeaderMenuOpen(false);
                             copySessionLink(selected);
@@ -14962,10 +14993,10 @@ export function WorkspaceView({
                           icon: <GlobalOutlined className={selectedShared ? 'session-share-icon-live' : undefined} />,
                           label: selectedShared ? (
                             <span className="scope-menu-row">
-                              Share…<span className="scope-menu-value">Live link</span>
+                              {t('sessions.listShareEllipsis')}<span className="scope-menu-value">{t('settings.shareLiveLink')}</span>
                             </span>
                           ) : (
-                            'Share…'
+                            t('sessions.listShareEllipsis')
                           ),
                           onSelect: () => {
                             setHeaderMenuOpen(false);
@@ -14975,7 +15006,7 @@ export function WorkspaceView({
                         {
                           key: 'download-html',
                           icon: <DownloadOutlined />,
-                          label: downloadingHtml ? 'Preparing HTML…' : 'Download HTML',
+                          label: t(downloadingHtml ? 'sessions.consolePreparingHtml' : 'sessions.consoleDownloadHtml'),
                           disabled: downloadingHtml,
                           onSelect: () => {
                             setHeaderMenuOpen(false);
@@ -14988,10 +15019,10 @@ export function WorkspaceView({
                         {
                           key: 'find',
                           icon: <SearchOutlined />,
-                          textValue: 'Find in session',
+                          textValue: t('sessions.consoleFindInSession'),
                           label: (
                             <span className="scope-menu-row">
-                              Find in session
+                              {t('sessions.consoleFindInSession')}
                               <span className="scope-menu-value">{FIND_HINT}</span>
                             </span>
                           ),
@@ -15007,7 +15038,7 @@ export function WorkspaceView({
                           icon: <ApiOutlined />,
                           label: (
                             <span className="scope-menu-row">
-                              Agent tools
+                              {t('sessions.consoleAgentTools')}
                               <span className={`scope-menu-value agent-tools-menu-status is-${selectedAgentToolsStatus.tone}`}>{selectedAgentToolsStatus.word}</span>
                             </span>
                           ),
@@ -15020,7 +15051,7 @@ export function WorkspaceView({
                           ? [{
                               key: 'settings',
                               icon: <SettingOutlined />,
-                              label: 'Session settings…',
+                              label: t('sessions.consoleSessionSettingsEllipsis'),
                               onSelect: () => {
                                 setHeaderMenuOpen(false);
                                 setSettingsOpen(true);
@@ -15032,7 +15063,7 @@ export function WorkspaceView({
                           key: 'delete',
                           icon: <DeleteOutlined />,
                           danger: true,
-                          label: 'Delete',
+                          label: t('sessions.listDelete'),
                           onSelect: () => {
                             setHeaderMenuOpen(false);
                             requestTrash(selected, headerMore);
@@ -15040,17 +15071,17 @@ export function WorkspaceView({
                         },
                       ]
                 }
-                tooltip="More actions"
-                trigger={<Button ref={headerMore} variant="text" className="workspace-header-more" icon={<HeaderMoreIcon />} aria-label="More actions" />}
+                tooltip={t('sessions.listMoreActions')}
+                trigger={<Button ref={headerMore} variant="text" className="workspace-header-more" icon={<HeaderMoreIcon />} aria-label={t('sessions.listMoreActions')} />}
               />
               {!isMobile && !selectedTrashed && (
                 // The app's tooltip, as on ⋯, not the browser's own (`title`).
-                <Tooltip side="bottom" align="end" content={selectedShared ? 'Shared · Live — anyone with the link can view' : 'Share…'}>
+                <Tooltip side="bottom" align="end" content={t(selectedShared ? 'sessions.consoleSharedLiveAnyone' : 'sessions.listShareEllipsis')}>
                   <Button
                     variant="text"
                     className={`workspace-header-share${selectedShared ? ' is-live' : ''}`}
                     icon={<HeaderShareIcon />}
-                    aria-label={selectedShared ? 'Shared · Live' : 'Share…'}
+                    aria-label={t(selectedShared ? 'sessions.consoleSharedLive' : 'sessions.listShareEllipsis')}
                     onClick={() => setShareOpen(true)}
                   />
                 </Tooltip>
@@ -15092,7 +15123,7 @@ export function WorkspaceView({
             onClose={() => setShareOpen(false)}
             kind="SESSION"
             rootId={selected.id}
-            guests={guestContextOf(selected, runnerShownName, managedRunnerId, accountDefaultPermissionMode)}
+            guests={guestContextOf(selected, runnerShownName, managedRunnerId, accountDefaultPermissionMode, t)}
           />
         )}
         {/* On a phone the settings are a sheet over the whole screen; wider, a column (below). */}
@@ -15103,7 +15134,7 @@ export function WorkspaceView({
             onClose={() => setShareRow(null)}
             kind="SESSION"
             rootId={shareRow.id}
-            guests={guestContextOf(shareRow, runnerShownName, managedRunnerId, accountDefaultPermissionMode)}
+            guests={guestContextOf(shareRow, runnerShownName, managedRunnerId, accountDefaultPermissionMode, t)}
           />
         )}
         <SessionMoveModal
@@ -15130,7 +15161,7 @@ export function WorkspaceView({
         <div className="workspace-scroll-wrap">
           {selectedMissing ? (
             <div className="workspace-sessions" ref={scrollRef}>
-              <div className="chat-note">Session not found.</div>
+              <div className="chat-note">{t('sessions.consoleSessionNotFoundSentence')}</div>
             </div>
           ) : selectedId ? (
             <>
@@ -15184,8 +15215,8 @@ export function WorkspaceView({
                       <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
                     ) : (
                       <>
-                        <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</div>
-                        <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</div>
+                        <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full, t) : queuedTitle(selectedSession ?? selected, undefined, t)}</div>
+                        <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full, t) : slotWaitDescription}</div>
                         {waitedStory && <OtherMachines others={waitedStory.others} />}
                         {startAnywayAction}
                       </>
@@ -15202,10 +15233,10 @@ export function WorkspaceView({
                     <span />
                   </div>
                   <div className="chat-queued-title">
-                    {startingTitle(selectedStartingSession)}
+                    {startingTitle(selectedStartingSession, t)}
                     <WaitElapsed since={selectedWaiting?.since} />
                   </div>
-                  <div className="chat-queued-desc">{startingDescription(selectedStartingSession)}</div>
+                  <div className="chat-queued-desc">{startingDescription(selectedStartingSession, t)}</div>
                 </div>
               )}
               {/* An unvisited session's history is still in flight: hold the shape of a
@@ -15242,7 +15273,7 @@ export function WorkspaceView({
                 restoreUndelivered={restoreUndelivered}
                 steerWithdrawal={steerWithdrawal}
                 pendingSend={pendingSend}
-                linkStateWord={orbitLinkStateWord}
+                linkStateWord={linkStateWord}
                 linkRefreshKey={sessionDetailQ.dataUpdatedAt}
                 answeredQuestions={answeredQuestions}
                 startConfirmation={startConfirmation}
@@ -15436,15 +15467,15 @@ export function WorkspaceView({
                   <div className="chat-note chat-slot-wait chat-disk-low">
                     <ExclamationCircleFilled className="chat-disk-low-icon" aria-hidden="true" />
                     <div className="chat-disk-low-text">
-                      <span>{queuedTitle(selectedSession ?? selected)}</span>
+                      <span>{queuedTitle(selectedSession ?? selected, undefined, t)}</span>
                       <span>{slotWaitDescription}</span>
                     </div>
                     {startAnywayAction}
                   </div>
                 ) : <div className="chat-note chat-slot-wait" data-help-error={waitError}>
                   <HelpForError error={waitError} />
-                  <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
-                  <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
+                  <span>{waitedStory ? waitedTitle(waitedStory.full, t) : queuedTitle(selectedSession ?? selected, undefined, t)}</span>
+                  <span>{waitedStory ? waitedDescription(waitedStory.full, t) : slotWaitDescription}</span>
                 </div>
               )}
               {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}
@@ -15460,10 +15491,10 @@ export function WorkspaceView({
                 transcriptEvents.length > 0 && (
                 <div className="chat-note chat-slot-wait">
                   <span>
-                    {startingTitle(selectedStartingSession)}
+                    {startingTitle(selectedStartingSession, t)}
                     <WaitElapsed since={selectedWaiting?.since} />
                   </span>
-                  <span>{startingDescription(selectedStartingSession)}</span>
+                  <span>{startingDescription(selectedStartingSession, t)}</span>
                 </div>
               )}
               {localStatusCards.map((card) => (
@@ -15554,7 +15585,7 @@ export function WorkspaceView({
               })}
               </StartConfirmationCtx.Provider>
               </AnsweredQuestionsCtx.Provider>
-              {placeholder === 'waiting' && <div className="chat-note">Waiting for the workspace…</div>}
+              {placeholder === 'waiting' && <div className="chat-note">{t('sessions.consoleWaitingForWorkspace')}</div>}
               {selected &&
                 selectedTrashed &&
                 (() => {
@@ -15567,17 +15598,17 @@ export function WorkspaceView({
                     : '';
                   return (
                     <div className="chat-note">
-                      In Trash{when}.{' '}
+                      {t('sessions.consoleInTrash', { when })}{' '}
                       {selectedCanRestore ? (
-                        <a onClick={() => requestRestore(selected)}>Restore to Open</a>
+                        <a onClick={() => requestRestore(selected)}>{t('sessions.consoleRestoreToOpen')}</a>
                       ) : (
-                        <Tooltip content="Restore unavailable right now" delay={TEXT_TOOLTIP_DELAY_MS}>
-                          <span>Restore unavailable</span>
+                        <Tooltip content={t('sessions.consoleRestoreUnavailableNow')} delay={TEXT_TOOLTIP_DELAY_MS}>
+                          <span>{t('sessions.consoleRestoreUnavailable')}</span>
                         </Tooltip>
                       )}
                       {' · '}
                       <a onClick={() => confirmPurge({ id: selected.id, title: selected.title })}>
-                        Delete permanently
+                        {t('sessions.consoleDeletePermanently')}
                       </a>
                     </div>
                   );
@@ -15600,6 +15631,7 @@ export function WorkspaceView({
                     !resumable ? selectedResumeBlockedCopy : null,
                     // Orbit Cloud that takes no work (an unusable environment mid-wake, a disabled account) is never "Runner offline".
                     !!managed,
+                    t,
                   )}
                 </div>
               )}
@@ -15664,7 +15696,7 @@ export function WorkspaceView({
                   current={currentDraftEngine}
                   engines={draftEngines}
                   fellBackFrom={fallback ? rememberedDraftEngine : null}
-                  machine={machineName(runner)}
+                  machine={machineName(runner, undefined, t)}
                   cantRun={draftCantRun && !trialOffer}
                   onPick={pickDraft}
                   runnerId={runner.id}
@@ -15701,7 +15733,7 @@ export function WorkspaceView({
           {selectedId && (!atBottom || stranded) && (
             <button
               className="scroll-to-bottom"
-              aria-label={detached ? JUMP_TO_LATEST : 'Scroll to bottom'}
+              aria-label={detached ? JUMP_TO_LATEST : t('sessions.consoleScrollToBottom')}
               onClick={detached ? backToLatest : scrollToBottom}
             >
               <ArrowDownOutlined />
@@ -15716,7 +15748,7 @@ export function WorkspaceView({
             (docs/mocks/pending-tray-above-parking, decided 2026-10-28). */}
         <PendingTray
           rows={pendingTrayRows}
-          note={selectedEngine === AgentProvider.CURSOR ? CURSOR_QUEUE_NOTE : null}
+          note={selectedEngine === AgentProvider.CURSOR ? cursorQueueNote(t) : null}
         />
         <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>
         {selectedId && coordinatorWaitingMode && (
@@ -15761,7 +15793,7 @@ export function WorkspaceView({
           // Asleep is not a fault: one calm line that sending wakes it, rather than the notice.
           managedHeadRow?.asleep && managedHeadRow.kind === 'sleeping' ? (
             <div className="managed-runner-composer-line" role="status" data-kind="sleeping">
-              {MANAGED_RUNNER_COPY.asleep.composer}
+              {t('sessions.consoleManagedAsleepComposer')}
             </div>
           ) : (
             <ManagedRunnerNotice managed={managed} onConnectModel={() => setConnectModelOpen(true)} />
@@ -15830,13 +15862,13 @@ export function WorkspaceView({
               ? (target?: string) =>
                   mergeMut.mutate({
                     id: selectedId,
-                    title: selectedSession?.title ?? 'Untitled session',
+                    title: selectedSession?.title ?? t('sessions.listUntitled'),
                     target,
                   })
               : undefined
           }
           onRecoverMerge={selectedId ? (recoveryAction, previewId) => mergeMut.mutate({
-            id: selectedId, title: selectedSession?.title ?? 'Untitled session',
+            id: selectedId, title: selectedSession?.title ?? t('sessions.listUntitled'),
             target: detailForSelected?.mergeRecovery?.targetBranch ?? detailForSelected?.mergeTarget ?? undefined,
             recoveryAction, previewId,
           }) : undefined}
@@ -15849,7 +15881,7 @@ export function WorkspaceView({
               ? (target: string) =>
                   resolveMut.mutate({
                     id: selectedId,
-                    title: selectedSession?.title ?? 'Untitled session',
+                    title: selectedSession?.title ?? t('sessions.listUntitled'),
                     branch: detailForSelected.branch!,
                     target,
                   })
@@ -15861,7 +15893,7 @@ export function WorkspaceView({
               ? () =>
                   resolveCommitMut.mutate({
                     id: selectedId,
-                    title: selectedSession?.title ?? 'Untitled session',
+                    title: selectedSession?.title ?? t('sessions.listUntitled'),
                     branch: detailForSelected.branch!,
                     why: commitFailureCopy(
                       detailForSelected.commitError,
@@ -15876,7 +15908,7 @@ export function WorkspaceView({
               ? () =>
                   commitMut.mutate({
                     id: selectedId,
-                    title: selectedSession?.title ?? 'Untitled session',
+                    title: selectedSession?.title ?? t('sessions.listUntitled'),
                   })
               : undefined
           }
@@ -15885,7 +15917,7 @@ export function WorkspaceView({
               ? () =>
                   dismissMergeMut.mutate({
                     id: selectedId,
-                    title: selectedSession?.title ?? 'Untitled session',
+                    title: selectedSession?.title ?? t('sessions.listUntitled'),
                   })
               : undefined
           }
@@ -15895,7 +15927,7 @@ export function WorkspaceView({
               ? () =>
                   adoptMut.mutate({
                     id: selectedId,
-                    title: selectedSession?.title ?? 'Untitled session',
+                    title: selectedSession?.title ?? t('sessions.listUntitled'),
                   })
               : undefined
           }
@@ -15916,12 +15948,12 @@ export function WorkspaceView({
         {replyTo && (
           <div className="composer-replyto">
             <span className="composer-replyto-icon">↩</span>
-            <span className="composer-replyto-text">{replyTo.banner}</span>
+            <span className="composer-replyto-text">{replyBanner(replyTo.banner, t)}</span>
             <button
               type="button"
               className="composer-replyto-cancel"
               onClick={() => setReplyTo(null)}
-              aria-label="Cancel reply"
+              aria-label={t('sessions.consoleCancelReply')}
             >
               <CloseOutlined />
             </button>
@@ -15929,13 +15961,13 @@ export function WorkspaceView({
         )}
         {coordinatorIntentProjectId && (
           <div className="composer-project-intent" role="status">
-            <b>◧ This starts a new coordinator for {coordinatorIntentProject.data?.title ?? 'this project'}</b>
-            <span>— the current one is completed when you send. Pick what it runs on above, and say what it should pick up first</span>
+            <b>◧ {t('sessions.consoleNewCoordinatorFor', { project: coordinatorIntentProject.data?.title ?? t('sessions.consoleThisProject') })}</b>
+            <span>— {t('sessions.consoleNewCoordinatorDetail')}</span>
             <button
               type="button"
               className="composer-project-intent-close"
               onClick={leaveCoordinatorIntent}
-              aria-label="Keep the current coordinator"
+              aria-label={t('sessions.consoleKeepCoordinator')}
             >
               ✕
             </button>
@@ -15943,13 +15975,13 @@ export function WorkspaceView({
         )}
         {projectIntent && (
           <div className="composer-project-intent" role="status">
-            <b>◧ This will create a new project</b>
-            <span>— Describe the outcome you want; Orbit will read the repository before working out the plan with you</span>
+            <b>◧ {t('sessions.listNewProjectStrip')}</b>
+            <span>— {t('sessions.listNewProjectStripDetail')}</span>
             <button
               type="button"
               className="composer-project-intent-close"
               onClick={dismissProjectIntent}
-              aria-label="Dismiss project intent"
+              aria-label={t('sessions.listNewProjectDismiss')}
             >
               ✕
             </button>
@@ -15976,7 +16008,7 @@ export function WorkspaceView({
         )}
         {pendingKeyFix && draftKey === 'new' && (
           <div className="composer-provider-note is-key-fix" role="status">
-            A message to fix “{pendingKeyFix.label}” is ready.{' '}
+            {t('sessions.consoleKeyFixReady', { label: pendingKeyFix.label })}{' '}
             <button
               type="button"
               className="link-button"
@@ -15987,7 +16019,7 @@ export function WorkspaceView({
                 taRef.current?.focus();
               }}
             >
-              Use it
+              {t('settings.keyFixUseIt')}
             </button>
             {' · '}
             <button
@@ -15998,15 +16030,15 @@ export function WorkspaceView({
                 clearKeyFixHandoff();
               }}
             >
-              Dismiss
+              {t('common.dismiss')}
             </button>
           </div>
         )}
         {shownNoModelsKey && (
           <div className="composer-provider-note is-no-models" role="status">
-            ⚠ “{shownNoModelsKey.label}” has no models configured, so a session can't start on it.{' '}
+            ⚠ {t('settings.keyNoModelsComposerNote', { label: shownNoModelsKey.label })}{' '}
             <button type="button" className="link-button" onClick={() => navigate(keySettingsHref(shownNoModelsKey))}>
-              Add a model →
+              {t('settings.keyNoModelsAddModel')}
             </button>
             {' · '}
             <button
@@ -16017,7 +16049,7 @@ export function WorkspaceView({
                 setProviderMenuOpen(true);
               }}
             >
-              Use another provider
+              {t('settings.claudeRegionUseAnotherProvider')}
             </button>
           </div>
         )}
@@ -16107,9 +16139,9 @@ export function WorkspaceView({
                   ...(!selectedId &&
                   !draftAccountOf(shownAccountEngine) &&
                   automaticOfferedOn(shownAccountEngine, pickedWorkspace)
-                    ? { note: 'Automatic — the account whose quota resets soonest' }
+                    ? { note: t('sessions.composerAccountAutomaticStart') }
                     : selectedId && sessionAutomatic && accountsOffered
-                      ? { note: 'Automatic — moves to another account when this one hits its limit' }
+                      ? { note: t('sessions.composerAccountAutomaticMove') }
                       : {}),
                 }
               : undefined
@@ -16190,8 +16222,8 @@ export function WorkspaceView({
           handleProps: projectHandle,
           canHostTask: taskColumnRoomy,
           setSlotHost,
-          label: PROJECT_COLUMN_COPY.label,
-          renderHead: () => projectPageHead(projectColumnOnDemand ? () => foldProjectColumn(true) : null, PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
+          label: t('sessions.projectSessionsButton'),
+          renderHead: () => projectPageHead(projectColumnOnDemand ? () => foldProjectColumn(true) : null, t('sessions.projectHideSessions'), <CloseOutlined />, true),
           renderItems: () => (columnProjectId ? projectPageItems(columnProjectId) : null),
           loading: loadingProjectSessions,
         }}
@@ -16201,7 +16233,7 @@ export function WorkspaceView({
           onClose={() => setSheetProjectId(null)} title={pageProjectTitle}>
           {sheetProjectId && (
             <div className="session-col project-sessions-sheet-page">
-              {projectPageHead(() => setSheetProjectId(null), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
+              {projectPageHead(() => setSheetProjectId(null), t('sessions.projectHideSessions'), <CloseOutlined />, true)}
               <div className="workspace-sessions session-col-list autohide-scrollbar">
                 {projectPageItems(sheetProjectId)}
                 {loadingProjectSessions && (
@@ -16404,6 +16436,7 @@ function previewTitle(preview: LinkPreview | undefined): string | null {
 export function SessionComposer(props: GuestSessionComposerProps): ReactElement;
 export function SessionComposer(props: SessionComposerProps): ReactElement;
 export function SessionComposer(props: SessionComposerProps | GuestSessionComposerProps): ReactElement {
+  const { t, resolved } = useLocale();
   const isGuest = props.role === 'guest';
   const owner = isGuest ? null : props;
   const {
@@ -16488,11 +16521,13 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const capsule: ModeCapsule = shownCapsule ?? {
     mode: MODE_TO_PERMISSION[shownMode] ?? shownMode,
     gap: 'none',
-    label: shownMode,
+    label: permissionModeLabel(MODE_TO_PERMISSION[shownMode] ?? shownMode, t),
     to: null,
     reason: null,
     switchingUntil: null,
   };
+  // `shownModelLabel` is this sentence, in English, where a key has no model: compared as it is, said in the UI language.
+  const modelText = shownModelLabel === NO_MODELS_CONFIGURED ? t('settings.providersNoModelsConfigured') : shownModelLabel;
   // Settings › Translation (6A): the account's switch and language, for the composer's tag.
   // In the guest role, translation follows the OWNER's settings, not the guest's, so never draw the guest's own tag.
   const navigate = useNavigate();
@@ -16507,8 +16542,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   // so neither the guess nor a placeholder runs under it.
   const translationTagText = translationIsOn
     ? (translationUnavailable
-        ? unavailableTranslationTag(translationLanguageOf(me.data), agentLanguageOf(me.data))
-        : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data)))
+        ? unavailableTranslationTag(translationLanguageOf(me.data), agentLanguageOf(me.data), t)
+        : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data), t))
     : null;
   const showsTranslationTag = translationTagText !== null && text === ''
     && (!offeredSuggestion || translationUnavailable);
@@ -16788,10 +16823,10 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         at: p.lastActivityAt ?? p.createdAt,
       }));
     const tasks = q
-      ? (refTasksQ.data ?? []).slice(0, 4).map((t) => ({
+      ? (refTasksQ.data ?? []).slice(0, 4).map((task) => ({
           kind: 'task' as const,
-          id: t.id,
-          title: t.title,
+          id: task.id,
+          title: task.title,
           own: false,
           running: false,
           counts: null,
@@ -16831,15 +16866,17 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     if (m.kind === 'workspace') {
       const runner = (mentionRunnersQ.data ?? []).find((r) => r.id === m.workspace.runnerId);
       const running = (mentionCountsQ.data ?? []).find((c) => c.workspaceId === m.id)?.running ?? 0;
-      const where = runner ? `on ${runnerTitle(runner)}${runner.online ? '' : ' (offline)'}` : 'No machine';
+      const where = runner
+        ? t(runner.online ? 'sessions.composerRefOnRunner' : 'sessions.composerRefOnRunnerOffline', { runner: runnerTitle(runner) })
+        : t('sessions.composerRefNoMachine');
       return {
         key: `workspace:${m.id}`,
         shape: 'workspace',
-        group: 'Workspaces',
+        group: t('common.navWorkspaces'),
         tone: !runner ? 'idle' : runner.online ? 'ok' : 'fail',
         title: m.title,
         sub: [where, m.workspace.workDir].filter(Boolean).join(' · '),
-        state: running > 0 ? `${running} running` : null,
+        state: running > 0 ? t('common.runningCount', { count: String(running) }) : null,
         stateTone: 'run',
         time: null,
       };
@@ -16847,42 +16884,46 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     if (m.kind === 'machine') {
       const r = m.runner;
       const names = (mentionWorkspacesQ.data ?? []).filter((w) => workspaceUsesRunner(w, r.id)).map((w) => w.name as string);
-      const runs = names.length === 0 ? 'No workspaces' : names.length === 1 ? `Runs ${names[0]}` : `Runs ${names[0]} and ${names.length - 1} more`;
+      const runs = names.length === 0
+        ? t('common.noWorkspaces')
+        : names.length === 1
+          ? t('sessions.composerRefRuns', { name: names[0] })
+          : t('sessions.composerRefRunsMore', { name: names[0], count: String(names.length - 1) });
       const os = OS_LABEL[machineOs(r) ?? ''];
       return {
         key: `machine:${m.id}`,
         shape: 'machine',
-        group: 'Machines',
+        group: t('sessions.composerMentionMachines'),
         tone: r.online ? 'ok' : 'fail',
         title: m.title,
         sub: [runs, os].filter(Boolean).join(' · '),
-        state: r.online ? 'Online' : 'Offline',
+        state: t(r.online ? 'common.online' : 'common.offline'),
         time: r.online
           ? typeof r.maxConcurrent === 'number'
-            ? `${r.activeSessions ?? 0} of ${r.maxConcurrent} slots`
+            ? t('sessions.composerRefSlots', { active: String(r.activeSessions ?? 0), total: String(r.maxConcurrent) })
             : null
-          : rowTime(r.lastHeartbeatAt, now),
+          : rowTime(r.lastHeartbeatAt, now, t, resolved),
       };
     }
     const hit = m.hit;
     const [tone, state]: [RefMenuTone, string | null] =
       hit.waitingOn === 'PERSON'
-        ? ['wait', 'Waiting on you']
+        ? ['wait', t('sessions.ownerRequestWaitingOnYou')]
         : hit.lastTurnOutcome === 'FAILED'
-          ? ['fail', 'Failed']
+          ? ['fail', t('common.statusFailed')]
           : hit.phase === 'RUNNING'
-            ? ['run', 'Running']
+            ? ['run', t('common.running')]
             : ['idle', null];
     return {
       key: hit.id,
       shape: 'round',
-      group: mentionGrouped ? 'Sessions' : undefined,
+      group: mentionGrouped ? t('sessions.title') : undefined,
       tone,
       title: hit.title,
       // A match on the branch says so, or nothing on the row explains why it is here.
-      sub: hit.matchField === 'branch' && hit.snippet ? `branch ${hit.snippet}` : (hit.agent?.name ?? ''),
+      sub: hit.matchField === 'branch' && hit.snippet ? t('sessions.composerRefBranch', { branch: hit.snippet }) : (hit.agent?.name ?? ''),
       state,
-      time: rowTime(hit.lastTurnAt ?? hit.listedAt ?? hit.createdAt, now),
+      time: rowTime(hit.lastTurnAt ?? hit.listedAt ?? hit.createdAt, now, t, resolved),
     };
   });
   const refRows: RefMenuRow[] = refMatches.map((m) => ({
@@ -16892,12 +16933,15 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     title: m.title,
     sub:
       m.kind === 'task'
-        ? 'Task'
-        : [m.own ? "This conversation's project" : 'Project', m.counts ? `${m.counts.done} of ${m.counts.total} tasks done` : null]
+        ? t('sessions.composerRefTask')
+        : [
+            t(m.own ? 'sessions.composerRefOwnProject' : 'common.project'),
+            m.counts ? t('sessions.composerRefTasksDone', { done: String(m.counts.done), total: String(m.counts.total) }) : null,
+          ]
             .filter(Boolean)
             .join(' · '),
-    state: m.running ? 'Running' : null,
-    time: m.at ? rowTime(m.at, now) : null,
+    state: m.running ? t('common.running') : null,
+    time: m.at ? rowTime(m.at, now, t, resolved) : null,
   }));
   const pickRef = (m: { kind: 'project' | 'task'; id: string; title: string }): void => {
     const next = applyReferencePick(text, m.title, { kind: m.kind, id: m.id }, composerRefs);
@@ -16921,7 +16965,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         const title = previewTitle(res.previews[0])?.trim();
         if (!title) return;
         const id = publicId(target);
-        setText((t) => replacePastedUrl(t, url, chipText(kind, title)));
+        setText((draft) => replacePastedUrl(draft, url, chipText(kind, title)));
         setComposerRefs((r) => ({ ...r, [title]: { kind, id } }));
       })
       .catch(() => undefined);
@@ -16967,12 +17011,12 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       chips += `${chipText('drive', token)} `;
     }
     setComposerRefs(refs);
-    setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${chips}`);
+    setText((draft) => `${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}${chips}`);
     setDrivePickerOpen(false);
     setTimeout(() => taRef.current?.focus(), 0);
   };
   const insertShell = (): void => {
-    setText((t) => (t.startsWith('!') ? t : `!${t}`));
+    setText((draft) => (draft.startsWith('!') ? draft : `!${draft}`));
     setTimeout(() => taRef.current?.focus(), 0);
   };
   // The exact inverse: drop the `!` so the draft goes back to being a message for the workspace.
@@ -16980,7 +17024,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   // way out that isn't "select the character and delete it". Leading whitespace goes too,
   // since shellMode reads the trimmed text (`  !ls` is shell mode just as much as `!ls`).
   const exitShell = (): void => {
-    setText((t) => t.replace(/^\s*!/, ''));
+    setText((draft) => draft.replace(/^\s*!/, ''));
     setTimeout(() => taRef.current?.focus(), 0);
   };
   // A touch screen has no Tab: two taps on the box take the suggestion, as on the iPhone. The second
@@ -17024,12 +17068,12 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           Only shown once the box has hit its auto-grow cap or the user set a manual
           height — an empty/short composer has nothing worth resizing. */}
       {(composerHeight != null || composerCapped) && (
-        <Tooltip content="Drag to resize · double-click to reset" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('sessions.composerResizeTip')} delay={TEXT_TOOLTIP_DELAY_MS}>
           <div
             className="composer-resize-handle"
             onMouseDown={startComposerResize}
             onDoubleClick={() => setComposerHeight(null)}
-            aria-label="Drag to resize · double-click to reset"
+            aria-label={t('sessions.composerResizeTip')}
           />
         </Tooltip>
       )}
@@ -17050,9 +17094,9 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             >
               <span className="composer-slash-name">/{it.name}</span>
               <span className="composer-slash-type">
-                {it.type === 'skill' ? 'skill' : it.type === 'local' ? 'local' : 'cmd'}
+                {t(it.type === 'skill' ? 'sessions.composerSlashSkill' : it.type === 'local' ? 'sessions.composerSlashLocal' : 'sessions.composerSlashCommand')}
               </span>
-              {it.workspaceId && <span className="composer-slash-type">project</span>}
+              {it.workspaceId && <span className="composer-slash-type">{t('sessions.composerSlashProject')}</span>}
               {it.description && <span className="composer-slash-desc">{it.description}</span>}
             </div>
           ))}
@@ -17060,13 +17104,13 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       )}
       {showRef && (
         <ComposerRefMenu
-          heading={refToken?.trim() ? 'Projects and tasks' : 'Projects'}
+          heading={t(refToken?.trim() ? 'sessions.composerRefProjectsAndTasks' : 'common.navProjects')}
           query={refToken ?? ''}
           rows={refRows}
           activeIndex={refIdx}
           loading={refProjectsQ.isLoading || refTasksPending}
           left={menuLeft}
-          hint="Paste a project or task link to reference it"
+          hint={t('sessions.composerRefPasteHint')}
           onPick={(i) => pickRef(refMatches[i])}
           onHover={setRefIndex}
         />
@@ -17074,14 +17118,16 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       {showMention && (
         <ComposerRefMenu
           heading={
-            mentionGrouped ? `Matching “${mentionToken?.trim()}”` : mentionToken?.trim() ? 'Sessions' : 'Recent sessions'
+            mentionGrouped
+              ? t('sessions.composerMentionMatching', { query: mentionToken?.trim() ?? '' })
+              : t(mentionToken?.trim() ? 'sessions.title' : 'sessions.listRecentSessions')
           }
           query={mentionToken ?? ''}
           rows={mentionRows}
           activeIndex={mentionIdx}
           loading={mentionSearchQ.isLoading}
           left={menuLeft}
-          hint={mentionToken?.trim() ? 'Paste a session link to reference it' : 'Type a workspace or machine name too'}
+          hint={t(mentionToken?.trim() ? 'sessions.composerMentionPasteHint' : 'sessions.composerMentionTypeHint')}
           onPick={(i) => pickMention(mentionMatches[i])}
           onHover={setMentionIndex}
         />
@@ -17130,7 +17176,9 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                     className="composer-attach-thumb"
                     src={im.previewUrl}
                     alt=""
-                    label={im.name || PREVIEW_IMAGE_LABEL}
+                    // The thumbnail is the button that opens the picture in the viewer, named by its file; the
+                    // picture itself stays decorative (`alt=""`).
+                    label={im.name || t('sessions.composerPreviewImage')}
                     cover={<EyeOutlined className="composer-attach-eye" />}
                   />
                 ) : (
@@ -17145,7 +17193,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                   type="button"
                   className="composer-attach-remove"
                   onClick={() => removeImage(im.uid)}
-                  aria-label="Remove image"
+                  aria-label={t('sessions.composerRemoveImage')}
                 >
                   <CloseOutlined />
                 </button>
@@ -17169,7 +17217,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                   type="button"
                   className="composer-file-remove"
                   onClick={() => removeImage(im.uid)}
-                  aria-label="Remove file"
+                  aria-label={t('sessions.composerRemoveFile')}
                 >
                   <CloseOutlined />
                 </button>
@@ -17433,11 +17481,11 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             Tab
           </kbd>
           <span className="composer-suggestion-tap" aria-hidden="true">
-            Double-tap
+            {t('sessions.composerSuggestionDoubleTap')}
           </span>
           {/* For a screen reader on a touch screen, whose own double-tap is "activate": hidden
               from the eye there, and gone with a keyboard, which has Tab. */}
-          <Tooltip content="Use this suggestion" align="end">
+          <Tooltip content={t('sessions.composerSuggestionUseThis')} align="end">
             <button
               type="button"
               className="composer-suggestion-use"
@@ -17445,21 +17493,21 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
               // caret somewhere before the text arrives.
               onMouseDown={(e) => e.preventDefault()}
               onClick={acceptSuggestion}
-              aria-label={`Use suggestion: ${offeredSuggestion}`}
+              aria-label={t('sessions.composerSuggestionUseNamed', { text: offeredSuggestion })}
             >
-              Use
+              {t('sessions.composerSuggestionUse')}
             </button>
           </Tooltip>
           <span id={suggestionHintId} className="sr-only">
-            Suggested reply: {offeredSuggestion}.
-            <span className="composer-suggestion-tab-hint"> Press Tab to use it.</span>
+            {t('sessions.composerSuggestionReply', { text: offeredSuggestion })}
+            <span className="composer-suggestion-tab-hint"> {t('sessions.composerSuggestionTab')}</span>
           </span>
         </div>
       )}
       {/* The box's description while Tab optimizes; a touch screen, with no Tab, hears nothing. */}
       {optimizer.tabOptimizes && (
         <span id={optimizeHintId} className="sr-only">
-          <span className="composer-suggestion-tab-hint">Press Tab to optimize this draft.</span>
+          <span className="composer-suggestion-tab-hint">{t('sessions.optimizerTabHint')}</span>
         </span>
       )}
       {/* Settings › Translation is on (6A): what is typed here is translated into the agent language
@@ -17473,8 +17521,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           className={`composer-translation-tag${translationUnavailable ? ' is-unavailable' : ''}`}
           title={
             translationUnavailable
-              ? `${translationTagText}. The translator is failing, so a message sent now is held until you Retry or Send as written. Hold to open Settings › Translation`
-              : 'Messages are translated before the agent gets them. Hold to open Settings › Translation'
+              ? t('sessions.translationTagUnavailableHint', { tag: translationTagText })
+              : t('sessions.translationTagTitle')
           }
           onClick={() => {
             if (translationTagHold.current?.fired) {
@@ -17513,14 +17561,14 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       <div className="composer-toolbar">
         {isGuest ? (
           <>
-            <Tooltip content="Attach image">
+            <Tooltip content={t('sessions.composerAttachImage')}>
               <Button
                 className="composer-attach-btn"
                 variant="text"
                 icon={<PictureOutlined />}
                 onClick={() => imageInputRef.current?.click()}
                 disabled={composerDisabled}
-                aria-label="Attach image"
+                aria-label={t('sessions.composerAttachImage')}
               />
             </Tooltip>
             <Tooltip content={props.guestLimitsLine} truncatedOnly align="start">
@@ -17533,13 +17581,13 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             shell mode, instead of opening the attachment menu. Nothing in that menu applies to a
             raw command anyway — and a mode you can enter needs a visible way out. */}
         {shellMode ? (
-          <Tooltip content="Leave shell mode">
+          <Tooltip content={t('sessions.composerLeaveShell')}>
             <Button
               className="composer-attach-btn composer-shell-btn"
               variant="text"
               onClick={exitShell}
               disabled={composerDisabled}
-              aria-label="Leave shell mode"
+              aria-label={t('sessions.composerLeaveShell')}
             >
               ❯
             </Button>
@@ -17565,7 +17613,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
               {
                 key: 'file',
                 icon: <PaperClipOutlined />,
-                label: 'File',
+                label: t('sessions.composerMenuFile'),
                 onSelect: () => fileInputRef.current?.click(),
               },
               {
@@ -17573,7 +17621,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 icon: <PictureOutlined />,
                 // Offered unconditionally: a state the upload can't work in says so on pick,
                 // rather than greying the item out.
-                label: 'Image',
+                label: t('sessions.composerMenuImage'),
                 onSelect: () => imageInputRef.current?.click(),
               },
               ...(driveEnabled
@@ -17581,7 +17629,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                     {
                       key: 'drive',
                       icon: <FolderOpenOutlined />,
-                      label: 'Drive',
+                      label: t('sessions.composerMenuDrive'),
                       onSelect: () => setTimeout(() => setDrivePickerOpen(true), 0),
                     },
                   ]
@@ -17597,24 +17645,21 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 // --resumes claude, runs the command, and buffers its output for the next
                 // message). Only an unresumable ended session blocks it (never started, or
                 // its runner is offline) — there's no claude context to wake.
-                label:
-                  shellUnavailable
-                    ? 'Shell (session unavailable)'
-                    : 'Shell',
+                label: t(shellUnavailable ? 'sessions.composerMenuShellUnavailable' : 'sessions.composerMenuShell'),
                 disabled: shellUnavailable,
                 onSelect: insertShell,
               },
               {
                 key: 'skill',
                 icon: <ThunderboltOutlined />,
-                label: 'Skill',
+                label: t('sessions.composerMenuSkill'),
                 disabled: !runner.online || !slashItems.some((it) => it.type === 'skill'),
                 onSelect: () => insertSlash('skill'),
               },
               {
                 key: 'command',
                 icon: <SlashCommandIcon />,
-                label: 'Command',
+                label: t('sessions.composerMenuCommand'),
                 disabled: !runner.online || !slashItems.some((it) => it.type === 'command'),
                 onSelect: () => insertSlash('command'),
               },
@@ -17625,7 +17670,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
               variant="text"
               icon={<PlusOutlined />}
               disabled={composerDisabled}
-              aria-label="Add attachment"
+              aria-label={t('sessions.composerAddAttachment')}
             />
           }
         />
@@ -17658,7 +17703,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
               value={shownWorkspaceId ?? null}
               onValueChange={(v) => setWorkspaceId(v ?? undefined)}
               options={workspacesForRunner.map((a) => ({ value: a.id, label: a.name }))}
-              placeholder="Default"
+              placeholder={t('sessions.pickerEffortDefault')}
               disabled={live || !!lockedWorkspaceId}
               matchTriggerWidth={false}
             />
@@ -17674,7 +17719,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             variant="borderless"
             showArrow={false}
             value={shownMode}
-            renderValue={() => <ModeCapsuleValue capsule={capsule} />}
+            renderValue={() => <ModeCapsuleValue capsule={{ ...capsule, mode: permissionModeLabel(capsule.mode, t) }} />}
             renderOption={(option) => <ModeOptionLabel label={option.label} />}
             header={capsule.reason ? <ModeReason reason={capsule.reason} /> : undefined}
             popupClassName="composer-mode-popup"
@@ -17708,10 +17753,11 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 permissionModeAvailableOnRunner(MODE_TO_PERMISSION[m], runner.runsAsRoot) &&
                 permissionModeSupported(MODE_TO_PERMISSION[m], shownEngine);
               // Auto on a model with no Auto names the model and what the session does instead (C1).
-              const shortNote = m === 'Auto' && autoModeNote ? autoModeNote : semantics?.shortNote;
+              const shortNote = m === 'Auto' && autoModeNote ? autoModeNote : permissionNote(semantics?.shortNote, t);
+              const name = permissionModeLabel(MODE_TO_PERMISSION[m], t);
               return {
                 value: m,
-                label: shortNote ? `${m} — ${shortNote}` : m,
+                label: shortNote ? `${name} — ${shortNote}` : name,
                 disabled: !runnable,
               };
             })}
@@ -17729,7 +17775,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           <span className="composer-pill composer-model-pill">
             {noModel ? (
               <button type="button" className="composer-model-chip is-no-model" onClick={onConnectModel}>
-                <span className="composer-model-name">{NO_MODEL_LABEL}</span>
+                <span className="composer-model-name">{t('settings.modelRoutingNoModel')}</span>
               </button>
             ) : (
             <Menu
@@ -17757,23 +17803,25 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                     shownModelLabel === NO_MODELS_CONFIGURED ? ' is-key-no-models' : ''
                   }`}
                   disabled={!configEditable}
-                  aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${
-                    smartRoute ? ', picked by smart selection' : ''
-                  }`}
+                  aria-label={freeTrialLabel
+                    ? t('sessions.pickerModelNamed', { model: freeTrialLabel })
+                    : `${t('sessions.pickerModelEffort', { model: modelText, effort: shownEffortLabel })}${
+                        smartRoute ? t('sessions.pickerPickedBySmart') : ''
+                      }`}
                 >
                   {smartRoute && (
                     <span className="composer-model-spark" aria-hidden="true">
                       ✦
                     </span>
                   )}
-                  <span className="composer-model-name">{freeTrialLabel ?? (shownModelLabel === NO_MODELS_CONFIGURED ? `⚠ ${shownModelLabel}` : shownModelLabel)}</span>
+                  <span className="composer-model-name">{freeTrialLabel ?? (shownModelLabel === NO_MODELS_CONFIGURED ? `⚠ ${modelText}` : modelText)}</span>
                   {/* Auto on Cursor CLI has no effort to name; a Cursor model names its context and fast
                       lane after it ("Claude Opus 5.5 High · 1M · Fast", board Web 5 ⑤). A free trial names
                       only its model and that it is a trial. */}
                   {!cursorAuto && !freeTrialLabel && (
                     <span className="composer-model-effort">
                       {fastModeUsable && shownFastMode
-                        ? `${shownEffortLabel} · Fast`
+                        ? `${shownEffortLabel} · ${t('sessions.pickerFast')}`
                         : [shownEffortLabel, ...cursorChipSettings(cursorSettings)].join(' · ')}
                     </span>
                   )}
@@ -17783,7 +17831,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             )}
           </span>
         {shownPool && shownPoolAccount && (
-          <Tooltip content={poolAccountHelp(shownPool, shownPoolAccount)}>
+          <Tooltip content={poolAccountHelp(shownPool, shownPoolAccount, t)}>
             <span className="composer-pill composer-account" data-pool-account={shownPoolAccount.member.id}>
               <span className="composer-account-name">{shownPoolAccount.member.label}</span>
             </span>
@@ -17809,7 +17857,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             provider={shownProvider}
             modelCatalog={runner.modelCatalog}
             configured={configuredProviders}
-            unavailable={shownEngine === AgentProvider.CURSOR ? CURSOR_CONTEXT_UNAVAILABLE : undefined}
+            unavailable={shownEngine === AgentProvider.CURSOR ? cursorContextUnavailable(t) : undefined}
             actions={contextActions}
           />
         )}
@@ -17819,13 +17867,13 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             nothing to optimize: a button that came and went with the draft moved every control to
             its left. Busy, the spinner takes the same slot. */}
         {optimizer.buttonShown && (
-          <Tooltip content={optimizer.busy ? 'Optimizing… press to cancel' : `Optimize this draft · Tab · ${OPTIMIZE_SHORTCUT}`}>
+          <Tooltip content={optimizer.busy ? t('sessions.optimizerOptimizingCancel') : t('sessions.optimizerOptimizeDraftKeys', { shortcut: OPTIMIZE_SHORTCUT })}>
             <button
               type="button"
               className="composer-optimize"
               onClick={optimizer.press}
               disabled={!optimizer.buttonEnabled}
-              aria-label={optimizer.busy ? 'Optimizing… press to cancel' : 'Optimize this draft'}
+              aria-label={t(optimizer.busy ? 'sessions.optimizerOptimizingCancel' : 'sessions.optimizerOptimizeDraft')}
             >
               {optimizer.busy ? (
                 <span className="composer-optimize-spin" aria-hidden="true" />
@@ -17843,11 +17891,11 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             onClick={onStop}
             disabled={stopping}
             loading={stopping}
-            aria-label="Stop"
+            aria-label={t('sessions.composerStop')}
           />
         ) : (
           <span className="composer-send-hold">
-            <Tooltip content={queueOffered ? `Send into the current turn · ${IS_MAC ? '⌥' : 'Alt+'}Enter, or hold, to queue it for the next turn` : undefined}>
+            <Tooltip content={queueOffered ? t('sessions.composerSendTip', { shortcut: `${IS_MAC ? '⌥' : 'Alt+'}Enter` }) : undefined}>
               <Button
                 className="composer-send"
                 variant="primary"
@@ -17880,11 +17928,11 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 onContextMenu={(e) => {
                   if (queueOffered) e.preventDefault();
                 }}
-                aria-label={defaultSendIntent === 'CURRENT_WORK' ? 'Add to current work' : 'Send'}
+                aria-label={t(defaultSendIntent === 'CURRENT_WORK' ? 'sessions.composerAddToCurrentWork' : 'sessions.composerSend')}
               />
             </Tooltip>
             {queueOffer && (
-              <div ref={queueOfferRef} className="composer-queue-offer" role="menu" aria-label="Send">
+              <div ref={queueOfferRef} className="composer-queue-offer" role="menu" aria-label={t('sessions.composerSend')}>
                 <button
                   type="button"
                   role="menuitem"
@@ -17893,7 +17941,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                     pressSend('NEXT_TURN');
                   }}
                 >
-                  Queue for next turn
+                  {t('sessions.trayQueueForNextTurn')}
                 </button>
               </div>
             )}
@@ -17949,9 +17997,6 @@ export function composerSlashItems(
  * task run's smart-selection note. Every pick is the caller's: the session page's moves a draft, a live session or an
  * ended one (`pickModel`, `pickEffort`, …); the wiki chat panel's a new chat, or the chat's session.
  */
-/** The chip where nothing can run here (board free-model-trial/04 ②). */
-export const NO_MODEL_LABEL = 'No model';
-
 /** Why the free-model trial is not offered that also means OpenCode's free models cannot run on that machine: Orbit
  *  Cloud while its switch is off, or no working OpenCode. The reasons about the owner (a sign-in, a key, a pool, a
  *  workspace credential) mean a real model, beside which the free ones still run. */
@@ -17969,7 +18014,8 @@ const freeModelsOnly = (options: ReadonlyArray<ModelOption>): boolean =>
 function modelRows(
   options: ReadonlyArray<ModelOption>,
   row: (option: ModelOption) => MenuItem,
-  connectModel?: () => void,
+  connectModel: (() => void) | undefined,
+  t: Translator['t'],
 ): MenuItem[] {
   if (!options.some((option) => option.group)) return options.map(row);
   const of = (group: 'own' | 'safe' | 'unsafe') => options.filter((option) => (option.group ?? 'own') === group);
@@ -17982,7 +18028,7 @@ function modelRows(
     return [
       { key: 'models-own', type: 'group' as const, label: <ModelGroupLabel group="own" />, children: own.map(row) },
       ...(freeCount > 0
-        ? [{ key: 'models-free', label: <span className="scope-menu-row">Free models{menuValue(String(freeCount))}</span>, children: free }]
+        ? [{ key: 'models-free', label: <span className="scope-menu-row">{t('sessions.pickerFreeModels')}{menuValue(String(freeCount))}</span>, children: free }]
         : []),
     ];
   }
@@ -17990,7 +18036,7 @@ function modelRows(
     ...free,
     {
       key: 'connect-own-model',
-      label: <span className="model-connect-link">{CONNECT_OWN_MODEL_LABEL}</span>,
+      label: <span className="model-connect-link">{t('sessions.pickerConnectOwnModel')}</span>,
       onSelect: connectModel ?? (() => window.open(CONNECT_OWN_MODEL_HREF, '_blank', 'noopener')),
     },
   ];
@@ -18023,6 +18069,7 @@ export function composerModelMenuItems({
   addModel,
   openTask,
   connectModel,
+  t = englishT,
 }: {
   shownEngine: AgentProvider;
   /** The menu's title: the engine the session runs on (`engineTitleFor`). */
@@ -18055,6 +18102,8 @@ export function composerModelMenuItems({
   openTask: () => void;
   /** Opens Connect a model where the host has it; else the free models' link opens a new key in a tab. */
   connectModel?: () => void;
+  /** The UI language's words; English where the caller gives none. */
+  t?: Translator['t'];
 }): MenuItem[] {
   const engineTitleGlyph = engineTitle.glyphKey ? PROVIDER_GLYPHS[engineTitle.glyphKey] : undefined;
   const modelMenuItems: MenuItem[] = [
@@ -18087,7 +18136,7 @@ export function composerModelMenuItems({
             )}
           </span>
           <span className="composer-engine-title-name">{engineTitle.name}</span>
-          {freeModelsOnly(shownModelOptions) && <span className="composer-engine-title-note">{FREE_MODELS_NOTE}</span>}
+          {freeModelsOnly(shownModelOptions) && <span className="composer-engine-title-note">{t('sessions.pickerFreeModelsNote')}</span>}
         </span>
       ),
     },
@@ -18100,12 +18149,11 @@ export function composerModelMenuItems({
               <div className="composer-route-note">
                 <div className="composer-route-head">
                   <span className="composer-model-spark">✦</span>
-                  Picked by smart selection · tier {smartRoute.level}
+                  {t('sessions.pickerSmartTier', { level: String(smartRoute.level) })}
                 </div>
                 {smartRoute.reasons[0] && <div className="composer-route-reason">{smartRoute.reasons[0]}</div>}
                 <div className="composer-route-reason">
-                  Changing the model here applies to this run only. To fix the model for every run, set it on the
-                  task.
+                  {t('sessions.pickerSmartNote')}
                 </div>
               </div>
             ),
@@ -18126,7 +18174,7 @@ export function composerModelMenuItems({
             onOpenChange: setProviderMenuOpen,
             label: (
               <span className="scope-menu-row">
-                Provider
+                {t('sessions.pickerProvider')}
                 {shownKeyGone ? (
                   <span className="scope-menu-value is-warning">
                     <span className="scope-menu-value-text">{shownKeyGone.status}</span>
@@ -18148,13 +18196,13 @@ export function composerModelMenuItems({
             type: 'group' as const,
             label: (
               <div className="composer-route-note">
-                <div className="composer-route-reason">No models configured on this key. Sessions on it need at least one.</div>
+                <div className="composer-route-reason">{t('settings.keyNoModelsMenuNote')}</div>
               </div>
             ),
           },
           {
             key: 'model-add',
-            label: <span className="scope-menu-row">Add a model in Settings →</span>,
+            label: <span className="scope-menu-row">{t('settings.keyNoModelsMenuAddModel')}</span>,
             onSelect: addModel,
           },
         ]
@@ -18168,7 +18216,7 @@ export function composerModelMenuItems({
             </span>
           ),
           onSelect: () => pickModel(option.value),
-        }), connectModel)),
+        }), connectModel, t)),
     { key: 'effort-divider', type: 'separator' as const },
     // Cursor CLI's Auto takes no parameters (contract §10): no Effort to offer, and a line on what it
     // does instead. Every other Cursor model offers the efforts it takes, by their own values.
@@ -18179,7 +18227,7 @@ export function composerModelMenuItems({
             type: 'group' as const,
             label: (
               <div className="composer-route-note">
-                <div className="composer-route-reason">{CURSOR_AUTO_NOTE}</div>
+                <div className="composer-route-reason">{cursorAutoNote(t)}</div>
               </div>
             ),
           },
@@ -18189,7 +18237,7 @@ export function composerModelMenuItems({
             key: 'effort',
             label: (
               <span className="scope-menu-row">
-                Effort
+                {t('sessions.pickerEffort')}
                 {menuValue(shownEffortLabel)}
               </span>
             ),
@@ -18197,7 +18245,7 @@ export function composerModelMenuItems({
               key: `effort:${option.value}`,
               label: (
                 <span className="scope-menu-row">
-                  {option.label}
+                  {effortName(option, t)}
                   {checkSlot(option.value === shownEffort)}
                 </span>
               ),
@@ -18239,13 +18287,13 @@ export function composerModelMenuItems({
             key: 'speed',
             label: (
               <span className="scope-menu-row">
-                Speed
-                {menuValue(shownFastMode ? 'Fast' : 'Standard')}
+                {t('sessions.pickerSpeed')}
+                {menuValue(t(shownFastMode ? 'sessions.pickerFast' : 'sessions.pickerStandard'))}
               </span>
             ),
             children: [
-              { value: false, label: 'Standard' },
-              { value: true, label: 'Fast' },
+              { value: false, label: t('sessions.pickerStandard') },
+              { value: true, label: t('sessions.pickerFast') },
             ].map((option) => ({
               key: `speed:${option.value ? 'fast' : 'standard'}`,
               label: (
@@ -18264,7 +18312,7 @@ export function composerModelMenuItems({
           { key: 'smart-route-open-divider', type: 'separator' as const },
           {
             key: 'open-task',
-            label: <span className="composer-route-open">Open task ›</span>,
+            label: <span className="composer-route-open">{t('sessions.pickerOpenTask')}</span>,
             onSelect: openTask,
           },
         ]
@@ -18325,6 +18373,7 @@ export function usePendingTray({
   queuedHeldTag?: ReactNode;
 }) {
   const message = useToast();
+  const { t } = useLocale();
   // The reader's steers the engine has not read yet: the transcript leaves them out, and the tray
   // above the composer holds them (Transcript `UnreadSteer`).
   const unreadSteers = useMemo(
@@ -18352,7 +18401,7 @@ export function usePendingTray({
         restoreUndelivered?.(body && withdrawn.shell ? `!${body}` : body, withdrawn?.attachments);
       }
     } catch {
-      message.info('This message is already being processed and cannot be withdrawn');
+      message.info(t('sessions.trayAlreadyProcessingWeb'));
     }
   };
   // Steers asked for back and not yet answered — drawn "Withdrawing…" — and those the server has
@@ -18380,11 +18429,10 @@ export function usePendingTray({
     } catch (e) {
       if (e instanceof ApiError && e.code === STEER_WITHDRAW_ERRORS.ALREADY_READ) {
         // Said in the reader's terms; the server's longer sentence is for the API's own callers.
-        const reader =
-          shownEngine === AgentProvider.CODEX ? 'Codex' : shownEngine === AgentProvider.CLAUDE ? 'Claude' : 'The agent';
-        message.info('Too late to withdraw', `${reader} has already read it.`);
+        const engine = shownEngine === AgentProvider.CODEX ? 'Codex' : shownEngine === AgentProvider.CLAUDE ? 'Claude' : null;
+        message.info(t('sessions.trayTooLate'), engine ? t('sessions.trayAlreadyRead', { engine }) : t('sessions.trayAlreadyReadAgent'));
       } else {
-        message.error("Couldn't withdraw the message", e instanceof Error ? e.message : undefined);
+        message.error(t('sessions.trayCouldNotWithdraw'), e instanceof Error ? e.message : undefined);
       }
     } finally {
       setWithdrawingSteers((s) => {
@@ -18431,13 +18479,11 @@ export function usePendingTray({
       if (isCurrentWorkUnavailable(e)) {
         const reason = e instanceof ApiError ? e.body?.reason : undefined;
         message.info(
-          "Couldn't send it into this turn",
-          reason === 'STEER_UNSUPPORTED'
-            ? "This agent can't take a message mid-turn. It stays queued for the next turn."
-            : 'The turn is over or being stopped. It stays queued for the next turn.',
+          t('sessions.traySteerRefused'),
+          t(reason === 'STEER_UNSUPPORTED' ? 'sessions.traySteerUnsupported' : 'sessions.trayTurnOver'),
         );
       } else {
-        message.error("Couldn't send it into this turn", e instanceof Error ? e.message : undefined);
+        message.error(t('sessions.traySteerRefused'), e instanceof Error ? e.message : undefined);
       }
     } finally {
       setSteeringTurns((s) => {
@@ -18462,7 +18508,11 @@ export function usePendingTray({
         // Translated (Settings › Translation): the words the owner wrote, not the English delivered.
         text: steer.translation?.original ?? steer.text,
         ...trayPictures(steer.images, steer.attachmentRefs),
-        state: withdrawing ? 'Withdrawing…' : requeued ? 'Queued for next turn' : steerDeliveryState(steer.delivery).label,
+        state: withdrawing
+          ? t('sessions.trayWithdrawing')
+          : requeued
+            ? t('sessions.trayQueued')
+            : steerDeliveryState(steer.delivery, t).label,
         busy: withdrawing,
         onWithdraw:
           !requeued && steerWithdrawal && offersSteerWithdraw(steer.delivery, steer.withdrawable)
@@ -18485,10 +18535,10 @@ export function usePendingTray({
         // Held by its runner's update or by a full runner, run or batch: the tag says which, as it does
         // on every other waiting item (boards queued-card-runner-updating ⑤, queued-card-runner-full ②).
         state: withdrawing
-          ? 'Withdrawing…'
+          ? t('sessions.trayWithdrawing')
           : intoTurn
-            ? steerDeliveryState(undefined).label
-            : queuedHeldTag ?? 'Queued for next turn',
+            ? steerDeliveryState(undefined, t).label
+            : queuedHeldTag ?? t('sessions.trayQueued'),
         busy: withdrawing || steering,
         // Not handed to a runner yet, either way: the server takes it back alone.
         onWithdraw: turn.placement === 'steer'
@@ -18525,6 +18575,7 @@ export function useComposerImages(
   const upload = opts?.upload;
   const imagesOnly = opts?.imagesOnly === true;
   const message = useToast();
+  const { t } = useLocale();
   const imageUid = useRef(0);
   // Validate, then upload an attachment as a staged chip. Uploaded eagerly (not on send) so
   // the turn carries only the id and a slow upload doesn't block typing. When composing
@@ -18534,21 +18585,21 @@ export function useComposerImages(
   const addImage = useCallback(
     async (file: File): Promise<void> => {
       if (!canAttach) {
-        message.error('Attachments need a live session and an online runner');
+        message.error(t('sessions.composerAttachNeedsRunner'));
         return;
       }
       const isInlineImage = ALLOWED_IMAGE_TYPES.includes(file.type);
       if (imagesOnly && !isInlineImage) {
-        message.error(IMAGES_ONLY_REFUSED);
+        message.error(t('sessions.composerImagesOnly'));
         return;
       }
       const cap = isInlineImage ? MAX_IMAGE_BYTES : MAX_FILE_BYTES;
       if (file.size <= 0) {
-        message.error(`${file.name || 'File'} is empty`);
+        message.error(t('sessions.composerAttachEmpty', { name: file.name || t('sessions.composerMenuFile') }));
         return;
       }
       if (file.size > cap) {
-        message.error(isInlineImage ? 'Image exceeds the 5MB limit' : 'File exceeds the 25MB limit');
+        message.error(t(isInlineImage ? 'sessions.composerAttachImageTooLarge' : 'sessions.composerAttachFileTooLarge'));
         return;
       }
       const uid = `att-${imageUid.current++}`;
@@ -18565,12 +18616,12 @@ export function useComposerImages(
         setImages((prev) => prev.filter((im) => im.uid !== uid));
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         message.error(
-          isInlineImage ? "Couldn't upload the image" : "Couldn't upload the file",
+          t(isInlineImage ? 'sessions.composerUploadImageFailed' : 'sessions.composerUploadFileFailed'),
           (e as Error).message,
         );
       }
     },
-    [canAttach, sessionId, setImages, message, upload, imagesOnly],
+    [canAttach, sessionId, setImages, message, upload, imagesOnly, t],
   );
   // Hand attachments already on the control plane back to the composer as staged chips. There is no
   // blob to make and none is wanted: the bytes are under `id`, which is all a send references, so a
@@ -18582,7 +18633,7 @@ export function useComposerImages(
   ): ComposerImage[] =>
     refs.map((ref) => ({
       uid: `att-${imageUid.current++}`,
-      name: ref.name ?? 'Attachment',
+      name: ref.name ?? t('sessions.composerAttachmentName'),
       mime: ref.mime ?? ref.mimeType ?? '',
       status: 'done' as const,
       id: ref.id,

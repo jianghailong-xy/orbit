@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatUiTime } from '@orbit/shared';
 
 /**
  * Projects › Brief, the page's default view (contract §13, board docs/mocks/projects-brief/board.png
@@ -399,7 +400,7 @@ describe('the Brief on a phone', () => {
 describe('the Brief when a refresh fails', () => {
   const listUpdatedAt = () =>
     client!.getQueryState(['projects', 'OPEN'])?.dataUpdatedAt ?? 0;
-  const clock = (at: number) => new Date(at).toLocaleTimeString([], { timeStyle: 'short' });
+  const clock = (at: number) => formatUiTime(at, 'en', { timeStyle: 'short' });
 
   it('keeps the last rows, dimmed, and moves "Checked" only on a refresh that succeeds', async () => {
     await mount();

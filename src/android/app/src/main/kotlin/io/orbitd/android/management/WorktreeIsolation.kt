@@ -7,6 +7,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.MainCheckout
 import io.orbitd.android.reader.MainCheckoutModel
 import io.orbitd.android.reader.MainCheckoutReviewSheet
@@ -33,6 +36,7 @@ internal fun ManagementApi.mainCheckoutTransport() = object : MainCheckoutTransp
 @Composable
 internal fun WorktreeIsolationSwitch(api: ManagementApi, workspace: JsonObject, reload: suspend () -> Unit, failed: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val l10n = LocalOrbitL10n.current
     val id = workspace.text("id")
     val on = workspace.bool("enableWorktree") == true
     val health = workspace["repoHealth"] as? JsonObject
@@ -40,6 +44,7 @@ internal fun WorktreeIsolationSwitch(api: ManagementApi, workspace: JsonObject, 
     var dialog by remember { mutableStateOf<Pair<Boolean, MainCheckout.IsolationDialog>?>(null) }
     val review = remember(api, id) { MainCheckoutModel(api.mainCheckoutTransport(), null, api.background).also { it.bind(id) } }
     val reviewState by review.state.collectAsState()
+    SideEffect { review.l10n = l10n }
     LaunchedEffect(workspace) { review.adoptWorkspace(workspace) }
 
     fun save(next: Boolean) {
@@ -48,14 +53,14 @@ internal fun WorktreeIsolationSwitch(api: ManagementApi, workspace: JsonObject, 
         scope.launch {
             try { api.patch("workspaces/$id", buildJsonObject { put("enableWorktree", next) }); reload() }
             catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { failed(if (next) "Couldn't turn on worktree isolation" else "Couldn't turn off worktree isolation") }
+            catch (_: Exception) { failed(l10n.t(if (next) Projects.worktreeIsolationOnFailed else Sessions.consoleSharedFolderOffFailed)) }
             finally { saving = false }
         }
     }
 
     fun press(next: Boolean) {
         if (next) {
-            MainCheckout.turnOnDialog(health)?.let { dialog = true to it } ?: save(true)
+            MainCheckout.turnOnDialog(health, l10n)?.let { dialog = true to it } ?: save(true)
             return
         }
         saving = true
@@ -67,11 +72,11 @@ internal fun WorktreeIsolationSwitch(api: ManagementApi, workspace: JsonObject, 
             } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { 0 }
             saving = false
             val root = health?.text("root")?.takeIf { it.isNotEmpty() } ?: workspace.text("workDir")
-            MainCheckout.turnOffDialog(root, unmerged)?.let { dialog = false to it } ?: save(false)
+            MainCheckout.turnOffDialog(root, unmerged, l10n)?.let { dialog = false to it } ?: save(false)
         }
     }
 
-    Switch(on, { press(it) }, Modifier.testTag("worktree-isolation:$id").semantics { contentDescription = MainCheckout.ISO_LABEL }, enabled = !saving)
+    Switch(on, { press(it) }, Modifier.testTag("worktree-isolation:$id").semantics { contentDescription = l10n.t(Projects.worktreeIsolationSwitch) }, enabled = !saving)
     dialog?.let { (next, d) ->
         WorktreeIsolationDialog(d,
             review = { dialog = null; review.open(MainCheckoutState.Sheet.REVIEW) },

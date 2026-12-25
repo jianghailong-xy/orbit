@@ -12,10 +12,13 @@
  * level after the deepest of what it waits on — which the card's caption quotes ("5 levels, up to
  * 2 in parallel"), and which the native clients mirror for their level lists.
  */
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import type {
   ProjectDependencyGraphResponse,
   ProjectTaskWorkState,
 } from './projectDependencyGraph';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 export interface BatchTaskInput {
   title: string;
@@ -113,19 +116,21 @@ export function buildBatchGraph(tasks: BatchTaskInput[]): BatchGraph {
  * Worth having on its own: at 250 tasks the card only draws a window, and a window of a graph is
  * more misleading than no graph at all. A sentence still describes the whole batch truthfully.
  */
-export function describeShape(g: BatchGraph): string {
+export function describeShape(g: BatchGraph, t: TranslateFn = englishT): string {
   if (g.nodes.length === 0) return '';
+  const count = String(g.nodes.length);
+  const width = String(g.width);
   if (g.edges.length === 0) {
-    return g.nodes.length === 1 ? 'a single task' : `${g.nodes.length} independent tasks`;
+    return g.nodes.length === 1 ? t('sessions.approvalBatchShapeSingle') : t('sessions.approvalBatchShapeIndependent', { count });
   }
-  if (g.width === 1) return `a chain of ${g.nodes.length}`;
+  if (g.width === 1) return t('sessions.approvalBatchShapeChain', { count });
   // "after 1" is a claim about the first layer: one task releasing the rest. Said of three tasks
   // that release a fourth it reads backwards, so that shape falls through to the general sentence.
   // The native card reads the same rule (`Approvals.describeBatchShape`).
   if (g.depth === 2 && g.nodes.filter((n) => n.layer === 0).length === 1) {
-    return `${g.width} in parallel after 1`;
+    return t('sessions.approvalBatchShapeAfterOne', { width });
   }
-  return `${g.depth} levels, up to ${g.width} in parallel`;
+  return t('sessions.approvalBatchShapeLevels', { depth: String(g.depth), width });
 }
 
 /**

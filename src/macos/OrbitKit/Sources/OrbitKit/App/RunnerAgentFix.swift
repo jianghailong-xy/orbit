@@ -72,43 +72,46 @@ public enum RunnerAgentFixLogic {
     /// An engine's Install failed panel's Fix with an agent: nil unless the engine's row is Install failed
     /// and the server sends `agentFix`. Blocked says why — signed out adds where to sign in — and offline
     /// is a reason like the others; ready says where the session starts.
-    public static func installFailedState(_ runner: Runner, engine: String) -> RunnerAgentFixState? {
+    public static func installFailedState(_ runner: Runner, engine: String,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> RunnerAgentFixState? {
         guard let fix = runner.agentFix else { return nil }
         let health = LoginEngine(rawValue: engine).map { MachinesAndModels.engineHealth(runner, $0) }
             ?? runner.engines?.first { $0.engine == engine }
         guard MachinesAndModels.rowKind(health, install: runner.install, slug: engine) == .installFailed else {
             return nil
         }
-        return panelState(fix, RunnerAgentFixTarget(kind: .installFailed, engine: engine))
+        return panelState(fix, RunnerAgentFixTarget(kind: .installFailed, engine: engine), l10n: l10n)
     }
 
     /// An engine's update-warning panel's Fix with an agent (web `RunnerEngines` `updateFixView`).
-    public static func engineNotUpdatingState(_ runner: Runner, engine: String) -> RunnerAgentFixState? {
+    public static func engineNotUpdatingState(_ runner: Runner, engine: String,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> RunnerAgentFixState? {
         guard let fix = runner.agentFix else { return nil }
-        return panelState(fix, RunnerAgentFixTarget(kind: .engineNotUpdating, engine: engine))
+        return panelState(fix, RunnerAgentFixTarget(kind: .engineNotUpdating, engine: engine), l10n: l10n)
     }
 
     /// Under an Update Engines Now report: nil unless the finished run has a failed line (drawn red) and the
     /// server sends `agentFix`; then as on an Install failed panel, the engine rows being above it here too.
-    public static func engineUpdateState(_ runner: Runner) -> RunnerAgentFixState? {
+    public static func engineUpdateState(_ runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> RunnerAgentFixState? {
         guard let fix = runner.agentFix,
               RunnerPageFormat.updateRelayLines(runner.install).contains(where: \.failed) else { return nil }
-        return panelState(fix, RunnerAgentFixTarget(kind: .engineUpdateFailed, engine: nil))
+        return panelState(fix, RunnerAgentFixTarget(kind: .engineUpdateFailed, engine: nil), l10n: l10n)
     }
 
     /// A panel's state: the fixing line, or the button — blocked with the reason (signed out adds where to
     /// sign in, offline is a reason like the others), or ready with where the session starts.
-    private static func panelState(_ fix: RunnerAgentFix, _ target: RunnerAgentFixTarget) -> RunnerAgentFixState {
+    private static func panelState(_ fix: RunnerAgentFix, _ target: RunnerAgentFixTarget,
+                                   l10n: OrbitL10n) -> RunnerAgentFixState {
         if let entry = fixing(fix, target) {
             return .fixing(entry)
         }
         let engineName = fix.engineName ?? fix.engine.map(RunnerPageFormat.engineName)
         if let blocked = fix.blocked {
             guard blocked.code == "engineSignedOut", let engineName else { return .blocked(reason: blocked.message) }
-            return .blocked(reason: blocked.message + RunnerPageCopy.agentFixSignInAbove(engine: engineName))
+            return .blocked(reason: blocked.message + RunnerPageCopy.agentFixSignInAbove(engine: engineName, l10n: l10n))
         }
         guard let workspace = fix.workspaceName, let engineName else { return .ready(hint: nil) }
-        return .ready(hint: RunnerPageCopy.agentFixStartsIn(workspace: workspace, engine: engineName))
+        return .ready(hint: RunnerPageCopy.agentFixStartsIn(workspace: workspace, engine: engineName, l10n: l10n))
     }
 
     /// The body a press sends: the engine for an engine's warning, the newest runner release the client
@@ -130,7 +133,7 @@ public enum RunnerAgentFixLogic {
 
     /// The transcript's missing-bubblewrap warning (docs/mocks/codex-sandbox-fix-with-agent): nil from
     /// an older server, which sends no `agentFix`.
-    public static func sandboxState(_ fix: RunnerAgentFix?) -> SandboxFixState? {
+    public static func sandboxState(_ fix: RunnerAgentFix?, l10n: OrbitL10n = OrbitL10n(.en)) -> SandboxFixState? {
         guard let fix else { return nil }
         let target = RunnerAgentFixTarget(kind: .sandboxMissing, engine: SANDBOX_FIX_ENGINE)
         if let entry = fixing(fix, target) { return .fixing(entry) }
@@ -140,9 +143,9 @@ public enum RunnerAgentFixLogic {
         let engineName = fix.engineName ?? fix.engine.map(RunnerPageFormat.engineName)
         if let blocked = fix.blocked {
             guard blocked.code == "engineSignedOut", let engineName else { return .blocked(reason: blocked.message) }
-            return .blocked(reason: blocked.message + RunnerPageCopy.agentFixSignInOnMachinePage(engine: engineName))
+            return .blocked(reason: blocked.message + RunnerPageCopy.agentFixSignInOnMachinePage(engine: engineName, l10n: l10n))
         }
         guard let workspace = fix.workspaceName, let engineName else { return .ready(hint: nil) }
-        return .ready(hint: RunnerPageCopy.agentFixStartsIn(workspace: workspace, engine: engineName))
+        return .ready(hint: RunnerPageCopy.agentFixStartsIn(workspace: workspace, engine: engineName, l10n: l10n))
     }
 }

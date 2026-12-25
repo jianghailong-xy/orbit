@@ -6,6 +6,9 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -66,16 +69,34 @@ class EvidenceDecisionReceiptTest {
         val web = File(root, "src/web/src/components/EvidenceDecisionCard.tsx").readText()
         val ios = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/EvidenceDecision.swift").readText()
 
-        assertTrue(web.contains("export const EVIDENCE_DECISION_RECORDED_HEADING = '${EvidenceDecisionReceipt.recordedHeading}';"))
-        assertTrue(web.contains("export const EVIDENCE_DECISION_AGENT_RECORDED_HEADING = '${EvidenceDecisionReceipt.agentRecordedHeading}';"))
-        assertTrue(web.contains("export const DECISION_CONFIRM_ACTION = '${EvidenceDecisionReceipt.confirmAction}';"))
-        assertTrue(web.contains("export const DECISION_SEND_BACK_ACTION = '${EvidenceDecisionReceipt.sendBackAction}';"))
-        assertTrue(web.contains("export const DECISION_RECEIPT_NOTE = '${EvidenceDecisionReceipt.receiptNoteLabel}';"))
-        assertTrue(web.contains("export const DECISION_RECEIPT_REASON = '${EvidenceDecisionReceipt.receiptReasonLabel}';"))
-
-        assertTrue(ios.contains("""public static let recordedHeading = "${EvidenceDecisionReceipt.recordedHeading}""""))
-        assertTrue(ios.contains("""public static let agentRecordedHeading = "${EvidenceDecisionReceipt.agentRecordedHeading}""""))
-        assertTrue(ios.contains("""public static let receiptNoteLabel = "${EvidenceDecisionReceipt.receiptNoteLabel}""""))
-        assertTrue(ios.contains("""public static let receiptReasonLabel = "${EvidenceDecisionReceipt.receiptReasonLabel}""""))
+        // Every word is a catalog key both the web and OrbitKit read, said in English and Simplified Chinese.
+        val english = OrbitL10n(UiLanguage.EN)
+        val chinese = OrbitL10n(UiLanguage.ZH_HANS)
+        val zh = EvidenceDecisionReceiptWords(chinese)
+        mapOf<String, (EvidenceDecisionReceiptWords) -> String>(
+            Projects.evidenceDecisionRecordedHeading to { it.recordedHeading },
+            Projects.evidenceDecisionAgentRecorded to { it.agentRecordedHeading },
+            Projects.evidenceDecisionConfirm to { it.confirmAction },
+            Projects.evidenceDecisionSendBack to { it.sendBackAction },
+        ).forEach { (key, word) ->
+            assertTrue("the web reads $key", web.contains("'$key'"))
+            assertTrue("OrbitKit reads $key", ios.contains("OrbitL10n.Projects.${key.removePrefix("projects.")}"))
+            assertEquals(english.t(key), word(EvidenceDecisionReceipt))
+            assertEquals(chinese.t(key), word(zh))
+        }
+        for (key in listOf(Projects.evidenceReceiptNoteLabel, Projects.evidenceReceiptReasonLabel, Projects.evidenceDecisionRev)) {
+            assertTrue("the web reads $key", web.contains("'$key'"))
+        }
+        assertEquals(english.t(Projects.evidenceReceiptNoteLabel), EvidenceDecisionReceipt.receiptNoteLabel)
+        assertEquals(chinese.t(Projects.evidenceReceiptNoteLabel), zh.receiptNoteLabel)
+        assertEquals(english.t(Projects.evidenceReceiptReasonLabel), EvidenceDecisionReceipt.receiptReasonLabel)
+        assertEquals(chinese.t(Projects.evidenceReceiptReasonLabel), zh.receiptReasonLabel)
+        val confirm = decided(decision = "CONFIRM", note = "ok")
+        val sendBack = decided(decision = "SEND_BACK", note = "no")
+        assertEquals(chinese.t(Projects.evidenceReceiptNote, mapOf("note" to "ok")), zh.noteLine(confirm, "ok"))
+        assertEquals(chinese.t(Projects.evidenceReceiptReason, mapOf("note" to "no")), zh.noteLine(sendBack, "no"))
+        assertEquals(chinese.t(Projects.evidenceReceiptShowNote), zh.noteToggle(confirm, open = false))
+        assertEquals(chinese.t(Projects.evidenceReceiptHideReason), zh.noteToggle(sendBack, open = true))
+        assertNotEquals(EvidenceDecisionReceipt.recordedHeading, zh.recordedHeading)
     }
 }

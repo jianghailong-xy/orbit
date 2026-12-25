@@ -13,13 +13,14 @@ struct ManagedRunnerUpdateSection: View {
     @State private var failure: String?
     /// The machine page's row width (A26), set on its Form; zero leaves the card where the grouped style draws it.
     @Environment(\.machineFormMinWidth) private var machineFormMinWidth
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         // The account's Beta updates holds it back from a newer beta (docs/runner-beta-updates-design.md): that line, in this card's place.
         if let latest = RunnerBetaHeld.held(managedRunner.status?.betaHeld) {
             RunnerBetaHeldSection(latest: latest)
         } else if let card = ManagedRunnerUpdateLogic.card(status: managedRunner.status, updated: managedRunner.updated,
-                                                      pendingTurns: managedRunner.pending?.interruptedTurns) {
+                                                      pendingTurns: managedRunner.pending?.interruptedTurns, l10n: l10n) {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
@@ -39,9 +40,9 @@ struct ManagedRunnerUpdateSection: View {
                 if card.canUpdateNow {
                     Button { press(card) } label: {
                         #if os(iOS)
-                        Text(RunnerPageCopy.RUNNER_UPDATE_NOW).frame(maxWidth: .infinity)
+                        Text(RunnerPageCopy.updateNow(l10n)).frame(maxWidth: .infinity)
                         #else
-                        Text(RunnerPageCopy.RUNNER_UPDATE_NOW)
+                        Text(RunnerPageCopy.updateNow(l10n))
                         #endif
                     }
                     .buttonStyle(.bordered)
@@ -49,13 +50,13 @@ struct ManagedRunnerUpdateSection: View {
                     .accessibilityIdentifier("runner-update-now")
                     .orbitConfirmation({ $0.title }, isPresented: askingShown, presenting: asking) { confirmation in
                         Button(confirmation.confirm, role: .destructive) { interrupt(turns: confirmation.turns.count, build: confirmation.build) }
-                        Button("Cancel", role: .cancel) {}
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                     } message: { confirmation in
                         Text(confirmation.message)
                     }
-                    .alert(RunnerPageCopy.RUNNER_UPDATE_NOW_FAILED, isPresented: Binding(
+                    .alert(RunnerPageCopy.updateNowFailed(l10n), isPresented: Binding(
                         get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                        Button("OK", role: .cancel) { failure = nil }
+                        Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { failure = nil }
                     } message: {
                         Text(failure ?? "")
                     }
@@ -74,9 +75,10 @@ struct ManagedRunnerUpdateSection: View {
         Task {
             switch await managedRunner.updateNow(interruptTurns: false, turns: 0, to: card.build) {
             case .started:
-                onNotice?(RunnerPageCopy.managedUpdateRestartingTitle(build: ManagedRunnerUpdateLogic.buildName(card.build)))
+                onNotice?(RunnerPageCopy.managedUpdateRestartingTitle(
+                    build: ManagedRunnerUpdateLogic.buildName(card.build, l10n: l10n), l10n: l10n))
             case .busy(let busy):
-                asking = ManagedRunnerUpdateLogic.confirmation(busy, build: card.build, now: Date())
+                asking = ManagedRunnerUpdateLogic.confirmation(busy, build: card.build, now: Date(), l10n: l10n)
             case .failed(let reason):
                 failure = reason
             }
@@ -89,7 +91,7 @@ struct ManagedRunnerUpdateSection: View {
             case .started:
                 break
             case .busy, .failed:
-                failure = RunnerPageCopy.RUNNER_UPDATE_NOW_FAILED
+                failure = RunnerPageCopy.updateNowFailed(l10n)
             }
         }
     }

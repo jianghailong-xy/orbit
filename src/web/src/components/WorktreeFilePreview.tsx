@@ -2,12 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { DownloadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionChangedFile, SessionFilePatch } from '../api';
+import { useLocale } from '../lib/locale';
 import { worktreeFileQuery } from '../lib/queries';
 import { inertObjectUrl, saveUserFile } from '../lib/userFile';
 import {
-  FILE_DELETED,
-  IMAGE_UNREADABLE,
+  fileDeleted,
   formatFileSize,
+  imageUnreadable,
   isDrawableImage,
   worktreeFileFailure,
   type WorktreeFileFailure,
@@ -41,9 +42,10 @@ export function WorktreeFilePreview({
   patch?: SessionFilePatch;
   head: ReactNode;
 }) {
+  const { t } = useLocale();
   const name = file.path.slice(file.path.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
-  const kind = dot > 0 ? name.slice(dot + 1).toUpperCase() : 'FILE';
+  const kind = dot > 0 ? name.slice(dot + 1).toUpperCase() : t('projects.worktreeFileKind');
   const deleted = (file.status || '').toUpperCase().startsWith('D');
   const image = isDrawableImage(file.path);
   const qc = useQueryClient();
@@ -88,7 +90,7 @@ export function WorktreeFilePreview({
     try {
       saveBlob(await qc.fetchQuery(query), name);
     } catch (error) {
-      setSaveFailure(worktreeFileFailure(error));
+      setSaveFailure(worktreeFileFailure(error, t));
     } finally {
       setSaving(false);
     }
@@ -110,35 +112,35 @@ export function WorktreeFilePreview({
         </span>
         {image && !deleted && !(q.error && !q.data) && (
           <Button size="small" icon={<DownloadOutlined />} disabled={!q.data} onClick={() => void download()}>
-            Download
+            {t('projects.worktreeFileDownload')}
           </Button>
         )}
       </div>
       {deleted ? (
-        <FileState failure={FILE_DELETED} />
+        <FileState failure={fileDeleted(t)} />
       ) : !image ? (
         <div className="wt-preview-state">
-          <div className="wt-preview-state-title">No preview available</div>
+          <div className="wt-preview-state-title">{t('projects.worktreeFileNoPreview')}</div>
           <div className="wt-preview-state-detail">
-            This file can’t be previewed here. Download it to open it in another app.
+            {t('projects.worktreeFileNoPreviewDetail')}
           </div>
           <Button variant="primary" icon={<DownloadOutlined />} loading={saving} onClick={() => void download()}>
-            Download
+            {t('projects.worktreeFileDownload')}
           </Button>
           {saveFailure && (
             <div className="wt-preview-state-error">
-              {saveFailure.title}. {saveFailure.detail}
+              {t('projects.worktreeFileFailure', { title: saveFailure.title, detail: saveFailure.detail })}
             </div>
           )}
         </div>
       ) : (url && !broken) || (placeholder && !url && !q.error) ? (
         <div className="wt-preview-body">
-          <Tooltip content="Open in viewer">
+          <Tooltip content={t('projects.worktreeFileOpenInViewer')}>
           <button
             type="button"
             className="wt-preview-img"
             disabled={!url}
-            aria-label={`Open ${name}`}
+            aria-label={t('projects.worktreeFileOpen', { name })}
             onClick={(e) => {
               // The viewer grows from where the picture was pressed: a tall board's middle is often
               // off screen. Enter or Space has no pointer, so it grows from the middle.
@@ -153,7 +155,7 @@ export function WorktreeFilePreview({
               <>
                 <img className="wt-preview-blur" src={placeholder.src} alt="" aria-hidden="true"
                   width={placeholder.width} height={placeholder.height} />
-                <span className="wt-preview-loading">Loading full image…</span>
+                <span className="wt-preview-loading">{t('projects.worktreeFileLoadingFull')}</span>
               </>
             )}
           </button>
@@ -168,24 +170,25 @@ export function WorktreeFilePreview({
           )}
         </div>
       ) : broken ? (
-        <FileState failure={IMAGE_UNREADABLE} onRetry={() => void q.refetch()} />
+        <FileState failure={imageUnreadable(t)} onRetry={() => void q.refetch()} />
       ) : q.error ? (
-        <FileState failure={worktreeFileFailure(q.error)} onRetry={() => void q.refetch()} />
+        <FileState failure={worktreeFileFailure(q.error, t)} onRetry={() => void q.refetch()} />
       ) : (
-        <div className="wt-diff-empty">Loading file…</div>
+        <div className="wt-diff-empty">{t('projects.worktreeFileLoading')}</div>
       )}
     </>
   );
 }
 
 function FileState({ failure, onRetry }: { failure: WorktreeFileFailure; onRetry?: () => void }) {
+  const { t } = useLocale();
   return (
     <div className="wt-preview-state">
       <div className="wt-preview-state-title">{failure.title}</div>
       <div className="wt-preview-state-detail">{failure.detail}</div>
       {failure.canRetry && onRetry && (
         <Button size="small" onClick={onRetry}>
-          Retry
+          {t('common.retry')}
         </Button>
       )}
     </div>

@@ -275,6 +275,7 @@ extension View {
 /// saved when it moves. The web's "This browser" card is the browser's own (web push); the Mac has none to show.
 struct SettingsMacNotificationsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var sessionFinished = true
     @State private var agentMessage = true
     @State private var seeded = false
@@ -282,13 +283,15 @@ struct SettingsMacNotificationsPage: View {
     var body: some View {
         SettingsMacPageBody {
             SettingsMacCard {
-                SettingsMacRow(title: SettingsCopy.sessionFinished, description: SettingsCopy.sessionFinishedHint,
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.notifySessionFinished),
+                               description: l10n.t(OrbitL10n.Settings.notifySessionFinishedDescription),
                                first: true) {
-                    SettingsMacSwitch(label: SettingsCopy.sessionFinished, isOn: $sessionFinished)
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.notifySessionFinished), isOn: $sessionFinished)
                 }
                 .settingRow("notifySessionFinished")
-                SettingsMacRow(title: SettingsCopy.agentMessage, description: SettingsCopy.agentMessageHint) {
-                    SettingsMacSwitch(label: SettingsCopy.agentMessage, isOn: $agentMessage)
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.notifyAgentMessage),
+                               description: l10n.t(OrbitL10n.Settings.notifyAgentMessageDescription)) {
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.notifyAgentMessage), isOn: $agentMessage)
                 }
                 .settingRow("notifyAgentMessage")
             }
@@ -320,26 +323,38 @@ struct SettingsMacNotificationsPage: View {
 
 // MARK: - Appearance
 
-/// Settings → Appearance (web `AppearancePage.tsx`): the theme, account-synced, written the moment it is picked.
+/// Settings → Appearance (web `AppearancePage.tsx`): theme and UI language, account-synced and written the moment they are picked.
 struct SettingsMacAppearancePage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
-    static let themeDescription = "Synced to your account across devices."
+    static let themeDescription = SettingsCopy.themeDescription
 
     var body: some View {
         let theme = model.theme
+        let uiLanguage = model.uiLanguage
         SettingsMacPageBody {
             SettingsMacCard {
-                SettingsMacRow(title: "Theme", description: Self.themeDescription, first: true) {
-                    MacSegmented(options: [.init(value: "system", label: "System"),
-                                           .init(value: "light", label: "Light"),
-                                           .init(value: "dark", label: "Dark")],
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.theme), description: l10n.t(OrbitL10n.Settings.themeDescription), first: true) {
+                    MacSegmented(options: [.init(value: "system", label: l10n.t(OrbitL10n.Settings.system)),
+                                           .init(value: "light", label: l10n.t(OrbitL10n.Settings.light)),
+                                           .init(value: "dark", label: l10n.t(OrbitL10n.Settings.dark))],
                                  selection: theme) { picked in
                         model.saveTheme(picked)
                     }
-                    .accessibilityLabel("Theme")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Settings.theme))
                 }
                 .settingRow("theme")
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.language), description: l10n.t(OrbitL10n.Settings.languageDescription)) {
+                    MacSegmented(options: UiLanguagePreference.allCases.map {
+                                     .init(value: $0.rawValue, label: $0 == .system ? l10n.t(OrbitL10n.Settings.system) : $0.displayName)
+                                 },
+                                 selection: uiLanguage) { picked in
+                        model.saveUiLanguage(picked)
+                    }
+                    .accessibilityLabel(l10n.t(OrbitL10n.Settings.language))
+                }
+                .settingRow("uiLanguage")
             }
         }
         .settingsAnchorScroll()
@@ -353,6 +368,7 @@ struct SettingsMacAppearancePage: View {
 /// ⋯ whose last item turns the link off. A press on an active link opens its Share panel.
 struct SettingsMacSharedLinksPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var tab: SharedLinksList.Tab = .active
     @State private var pendingTurnOff: OrbitKit.ShareLink?
     @State private var sharing: OrbitKit.ShareLink?
@@ -362,22 +378,23 @@ struct SettingsMacSharedLinksPage: View {
         let shown = SharedLinksList.links(links, in: tab)
         SettingsMacPageBody {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsMacTabs(tabs: SharedLinksList.Tab.allCases.map { (value: $0, label: $0.label, count: SharedLinksList.links(links, in: $0).count) },
+                SettingsMacTabs(tabs: SharedLinksList.Tab.allCases.map { (value: $0, label: $0.label(l10n: l10n), count: SharedLinksList.links(links, in: $0).count) },
                                 selection: $tab)
                 switch LoadFailureLogic.presentation(model.sharedLinks?.loadState ?? ListLoadState(), isEmpty: links.isEmpty) {
                 case .loading:
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32)
                 case .failed:
                     HStack(spacing: 8) {
-                        Text(model.sharedLinks?.errorText ?? SharedLinksList.couldNotLoad)
-                        Button(SharePanelCopy.retry) { Task { await model.sharedLinks?.load() } }
+                        Text(model.sharedLinks?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad))
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.sharedLinks?.load() } }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                     .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(maxWidth: .infinity).padding(.vertical, 32)
                 case .empty, .content:
                     if shown.isEmpty {
-                        Text(tab.empty)
+                        Text(tab.empty(l10n: l10n))
                             .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                             .frame(maxWidth: .infinity).padding(.vertical, 32)
                     } else {
@@ -395,11 +412,11 @@ struct SettingsMacSharedLinksPage: View {
                 ShareSheet(kind: rootKind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
             }
         }
-        .orbitConfirmation({ _ in SharePanelCopy.turnOffTitle }, isPresented: turnOffAsked, presenting: pendingTurnOff) { link in
-            Button(SharePanelCopy.turnOff, role: .destructive) { Task { await turnOff(link) } }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+        .orbitConfirmation({ _ in l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle) }, isPresented: turnOffAsked, presenting: pendingTurnOff) { link in
+            Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { Task { await turnOff(link) } }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SharePanelCopy.turnOffDetail)
+            Text(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffDetail))
         }
     }
 
@@ -413,8 +430,12 @@ struct SettingsMacSharedLinksPage: View {
     }
 
     private var head: some View {
-        columns(kind: { Color.clear }, item: { Text("Shared item") }, includes: { Text("Includes") },
-                updates: { Text("Updates") }, views: { Text("Views") }, actions: { Color.clear.frame(height: 1) })
+        columns(kind: { Color.clear },
+                item: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColItem)) },
+                includes: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColIncludes)) },
+                updates: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColUpdates)) },
+                views: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColViews)) },
+                actions: { Color.clear.frame(height: 1) })
             .font(.orbitLabel)
             .foregroundStyle(OrbitTokens.Palette.text3)
             .padding(.horizontal, 12)
@@ -441,7 +462,7 @@ struct SettingsMacSharedLinksPage: View {
             kind: { kindBadge(link.kind) },
             item: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(link.root.title ?? SharedLinksList.kindWord(link.kind))
+                    Text(link.root.title ?? SharedLinksList.kindWord(link.kind, l10n: l10n))
                         .font(.orbitListTitle.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
@@ -453,7 +474,7 @@ struct SettingsMacSharedLinksPage: View {
             },
             includes: {
                 HStack(spacing: 4) {
-                    ForEach(Self.includeChips(link), id: \.label) { chip in
+                    ForEach(Self.includeChips(link, l10n: l10n), id: \.label) { chip in
                         Text(chip.label)
                             .font(.orbitLabel)
                             .foregroundStyle(chip.warn ? OrbitTokens.Palette.warningSolid : OrbitTokens.Palette.text2)
@@ -465,13 +486,14 @@ struct SettingsMacSharedLinksPage: View {
             },
             updates: {
                 Text(link.expiresAt != nil && link.state != .ended
-                     ? "Live · until \(link.expiresAt.flatMap(SharePanelCopy.shortDate) ?? "")" : "Live")
+                     ? l10n.t(OrbitL10n.Settings.sharedLinksLiveUntil, ["date": .text(link.expiresAt.flatMap { SharePanelCopy.shortDate($0, l10n: l10n) } ?? "")])
+                     : l10n.t(OrbitL10n.Settings.sharedLinksLive))
                     .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text1)
             },
             views: {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(Self.views(link)).foregroundStyle(OrbitTokens.Palette.text1)
-                    Text("since \(SharePanelCopy.shortDate(link.createdAt) ?? "")").foregroundStyle(OrbitTokens.Palette.text3)
+                    Text(l10n.t(OrbitL10n.Settings.sharedLinksSince, ["date": .text(SharePanelCopy.shortDate(link.createdAt, l10n: l10n) ?? "")])).foregroundStyle(OrbitTokens.Palette.text3)
                 }
                 .font(.orbitLabel)
             },
@@ -487,10 +509,24 @@ struct SettingsMacSharedLinksPage: View {
 
     @ViewBuilder private func whereLine(_ link: OrbitKit.ShareLink) -> some View {
         if link.state == .paused {
-            Text("Paused · in Trash").foregroundColor(OrbitTokens.Palette.warningSolid).fontWeight(.semibold)
-                + Text(" — restoring the session turns this link back on")
+            pausedText
         } else {
-            Text(SharedLinksList.whereLine(link))
+            Text(SharedLinksList.whereLine(link, l10n: l10n))
+        }
+    }
+
+    private var pausedText: Text {
+        l10n.segments(OrbitL10n.Settings.sharedLinksPausedDetail).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let value):
+                return acc + Text(value)
+            case .tag(_, let children):
+                let inner = children.map { child -> String in
+                    if case .text(let value) = child { return value }
+                    return ""
+                }.joined()
+                return acc + Text(inner).foregroundColor(OrbitTokens.Palette.warningSolid).fontWeight(.semibold)
+            }
         }
     }
 
@@ -502,29 +538,29 @@ struct SettingsMacSharedLinksPage: View {
                 }
                 .buttonStyle(MacWebButtonStyle(kind: .text, small: true))
                 .foregroundStyle(OrbitTokens.Palette.text3)
-                .help("Copy link")
-                .accessibilityLabel("Copy link")
+                .help(l10n.t(OrbitL10n.Settings.sharedLinksCopyLink))
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.sharedLinksCopyLink))
             }
             if link.state == .ended, link.stateReason == "EXPIRED", link.kind != .preview, !openRoots.contains(link.root.id) {
-                Button("Share again") { Task { await shareAgain(link) } }
+                Button(l10n.t(OrbitL10n.Settings.sharedLinksShareAgain)) { Task { await shareAgain(link) } }
                     .buttonStyle(MacWebButtonStyle(small: true))
             }
             if SharedLinksList.canTurnOff(link) {
                 OrbitMenu(align: .trailing, minWidth: 190) {
                     if link.state == .active, let base = model.baseURL {
                         OrbitMenuSection {
-                            OrbitMenuAction("Copy link", systemImage: "link") {
+                            OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLink), systemImage: "link") {
                                 copy(SharedLinksList.publicURL(link, base: base))
                             }
                             if opens {
-                                OrbitMenuAction(SharedLinksList.settings, systemImage: "gearshape") {
+                                OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksSettingsMenu), systemImage: "gearshape") {
                                     sharing = link
                                 }
                             }
                         }
                     }
                     OrbitMenuSection {
-                        OrbitMenuAction(SharedLinksList.turnOffMenu, systemImage: "link.badge.plus", role: .destructive) {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffMenu), systemImage: "link.badge.plus", role: .destructive) {
                             pendingTurnOff = link
                         }
                     }
@@ -533,7 +569,7 @@ struct SettingsMacSharedLinksPage: View {
                                        foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                 }
                 .fixedSize()
-                .accessibilityLabel(SharedLinksList.moreLabel(link))
+                .accessibilityLabel(SharedLinksList.moreLabel(link, l10n: l10n))
             }
             Image(systemName: "chevron.right")
                 .font(.orbitBadge)
@@ -561,20 +597,22 @@ struct SettingsMacSharedLinksPage: View {
     }
 
     /// web `includeChips` (lib/shareLinks.ts): what a link shows, a risky layer in amber.
-    static func includeChips(_ link: OrbitKit.ShareLink) -> [(label: String, warn: Bool)] {
+    static func includeChips(_ link: OrbitKit.ShareLink, l10n: OrbitL10n = OrbitL10n(.en)) -> [(label: String, warn: Bool)] {
         let i = link.include
         switch link.kind {
         case .preview:
             return [(link.root.port.map { "Port \($0)" } ?? "Live preview", false)]
         case .session:
-            return [("Messages", false)] + ((i.toolOutput ?? true) ? [("Tool output", false)] : [])
+            return [(l10n.t(OrbitL10n.Settings.shareLayerMessages), false)]
+                + ((i.toolOutput ?? true) ? [(l10n.t(OrbitL10n.Settings.shareLayerToolOutputChip), false)] : [])
         case .wiki:
-            return [("Documents", false)] + ((i.footnotes ?? false) ? [("Footnotes", true)] : [])
+            return [(l10n.t(OrbitL10n.Settings.shareLayerDocuments), false)]
+                + ((i.footnotes ?? false) ? [(l10n.t(OrbitL10n.Settings.shareLayerFootnotes), true)] : [])
         case .task, .project:
-            var chips: [(label: String, warn: Bool)] = [("Overview", false)]
-            if link.kind == .project, i.taskPages ?? true { chips.append(("Task pages", false)) }
-            if i.commentsAndFiles ?? false { chips.append(("Comments", false)) }
-            if i.conversations ?? false { chips.append(("Conversations", true)) }
+            var chips: [(label: String, warn: Bool)] = [(l10n.t(OrbitL10n.Settings.shareLayerOverview), false)]
+            if link.kind == .project, i.taskPages ?? true { chips.append((l10n.t(OrbitL10n.Settings.shareLayerTaskPages), false)) }
+            if i.commentsAndFiles ?? false { chips.append((l10n.t(OrbitL10n.Settings.shareLayerCommentsChip), false)) }
+            if i.conversations ?? false { chips.append((l10n.t(OrbitL10n.Settings.shareLayerConversations), true)) }
             return chips
         }
     }
@@ -589,15 +627,16 @@ struct SettingsMacSharedLinksPage: View {
     private func copy(_ url: URL) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        model.showToast("Link copied")
+        model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
     }
 
     private func turnOff(_ link: OrbitKit.ShareLink) async {
         guard let count = await model.sharedLinks?.turnOff([link.id]) else {
-            model.showToast("Couldn't turn off the link", subtitle: model.sharedLinks?.errorText, tone: .error)
+            model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffFailed, ["count": .number(1)]),
+                            subtitle: model.sharedLinks?.errorReason, tone: .error)
             return
         }
-        model.showToast(SharedLinksList.turnedOff(count))
+        model.showToast(SharedLinksList.turnedOff(count, l10n: l10n))
     }
 
     private func shareAgain(_ link: OrbitKit.ShareLink) async {
@@ -606,9 +645,10 @@ struct SettingsMacSharedLinksPage: View {
             _ = try await APIClient(baseURL: base, tokenStore: model.tokenStore)
                 .putShareLink(rootKind, link.root.id, PutShareLinkRequest(include: link.include))
             await model.sharedLinks?.load()
-            model.showToast("Shared again — with a new link")
+            model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksSharedAgain))
         } catch {
-            model.showToast("Couldn't share the \(SharedLinksList.kindWord(link.kind).lowercased()) again",
+            model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksShareAgainFailed,
+                                   ["kind": .text(SharedLinksList.kindWord(link.kind, l10n: l10n).lowercased())]),
                             subtitle: APIClient.failureReason(error), tone: .error)
         }
     }
@@ -622,6 +662,7 @@ struct SettingsMacSharedLinksPage: View {
 /// secure field the sheet clears as it closes.
 struct SettingsMacSecretsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var store: AccountSecretsModel?
     @State private var machine = ""
     @State private var showRemoved = false
@@ -661,15 +702,16 @@ struct SettingsMacSecretsPage: View {
         let unconfirmed = grants.filter { SecretsWords.view($0) == .unconfirmed }
         // A copy whose removal was never confirmed stays in view: it is the one that may still be on a machine.
         let listed = grants.filter { showRemoved || SecretsWords.isLive($0) || SecretsWords.view($0) == .unconfirmed }
-        let machines = listed.map(SecretsWords.machineName).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        let shown = machine.isEmpty ? listed : listed.filter { SecretsWords.machineName($0) == machine }
-        SettingsMacSection(title: "On machines now",
-                           count: "\(live.count) live" + (unconfirmed.isEmpty ? "" : " · \(unconfirmed.count) needs attention"),
-                           note: "Each copy lives on one machine and is removed automatically when its task or session ends.") {
+        let machines = listed.map { SecretsWords.machineName($0, l10n: l10n) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let shown = machine.isEmpty ? listed : listed.filter { SecretsWords.machineName($0, l10n: l10n) == machine }
+        let countText = unconfirmed.isEmpty
+            ? l10n.t(OrbitL10n.Settings.secretsLiveCount, ["count": .number(live.count)])
+            : l10n.t(OrbitL10n.Settings.secretsLiveCountAttention, ["count": .number(live.count), "attention": .number(unconfirmed.count)])
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.secretsOnMachinesNow),
+                           count: countText,
+                           note: l10n.t(OrbitL10n.Settings.secretsOnMachinesNote)) {
             ForEach(unconfirmed) { grant in
-                (Text("⚠ One copy on ") + Text(SecretsWords.machineName(grant)).bold()
-                    + Text(" could not be confirmed removed: the runner was deleted before it checked in. Rotate ")
-                    + Text(grant.label).bold() + Text(" if that machine is not yours anymore."))
+                unconfirmedText(grant)
                     .font(.orbitSubtext)
                     .foregroundStyle(OrbitTokens.Palette.errorSolid)
                     .padding(10)
@@ -678,56 +720,79 @@ struct SettingsMacSecretsPage: View {
             }
             HStack(spacing: 6) {
                 ForEach([""] + machines, id: \.self) { name in
-                    chip(name.isEmpty ? "All machines" : name, on: machine == name) { machine = name }
+                    chip(name.isEmpty ? l10n.t(OrbitL10n.Settings.secretsAllMachines) : name, on: machine == name) { machine = name }
                 }
                 Spacer(minLength: 12)
-                chip("Show removed (30 days)", on: showRemoved) { showRemoved.toggle() }
+                chip(l10n.t(OrbitL10n.Settings.secretsShowRemoved), on: showRemoved) { showRemoved.toggle() }
             }
             if !store.grantsState.hasLoaded, store.grantsError == nil {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
-            } else if let error = store.grantsError, grants.isEmpty {
-                retry(error, store)
+            } else if let reason = store.grantsErrorReason, grants.isEmpty {
+                retry("\(l10n.t(OrbitL10n.Settings.secretsCouldNotLoadGrants)) \(reason)", store)
             } else {
-                SettingsMacTable(heads: [("Secret", nil), ("Exposed as", 150), ("Machine", 110), ("Used by", 150),
-                                         ("State", 170), ("", 70)],
-                                 empty: shown.isEmpty ? "No copy of a secret is on a machine." : nil) {
+                SettingsMacTable(heads: [
+                    (l10n.t(OrbitL10n.Settings.secretsColSecret), nil),
+                    (l10n.t(OrbitL10n.Settings.secretsColExposedAs), 150),
+                    (l10n.t(OrbitL10n.Settings.secretsColMachine), 110),
+                    (l10n.t(OrbitL10n.Settings.secretsColUsedBy), 150),
+                    (l10n.t(OrbitL10n.Settings.secretsColState), 170),
+                    ("", 70),
+                ], empty: shown.isEmpty ? l10n.t(OrbitL10n.Settings.secretsEmptyGrants) : nil) {
                     ForEach(shown) { grant in grantRow(grant, store: store, now: now) }
                 }
             }
         }
     }
 
+    private func unconfirmedText(_ grant: SecretGrant) -> Text {
+        l10n.segments(OrbitL10n.Settings.secretsUnconfirmedWarning, [
+            "machine": .text(SecretsWords.machineName(grant, l10n: l10n)),
+            "label": .text(grant.label),
+        ]).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let text): return acc + Text(text)
+            case .tag(_, let children):
+                let inner = children.map { if case .text(let v) = $0 { return v } else { return "" } }.joined()
+                return acc + Text(inner).bold()
+            }
+        }
+    }
+
     private func grantRow(_ grant: SecretGrant, store: AccountSecretsModel, now: Date) -> some View {
         let view = SecretsWords.view(grant)
-        let kind = grant.taskId == nil ? "session" : "task"
-        let usedBy = grant.taskId != nil ? (grant.taskTitle ?? "Untitled task") : (grant.sessionTitle ?? "Untitled session")
+        let kind = grant.taskId == nil ? l10n.t(OrbitL10n.Settings.secretsKindSession) : l10n.t(OrbitL10n.Settings.secretsKindTask)
+        let usedBy = grant.taskId != nil
+            ? (grant.taskTitle ?? l10n.t(OrbitL10n.Settings.secretsUntitledTask))
+            : (grant.sessionTitle ?? l10n.t(OrbitL10n.Settings.secretsUntitledSession))
         let lines: [(String, Color)] = {
             let sub = OrbitTokens.Palette.text3
             switch view {
-            case .active: return [("expires \(SecretsWords.dayAndTime(grant.expiresAt))", sub)]
-            case .waiting: return SecretsWords.deliveryLines(grant, now: now).map { ($0, OrbitTokens.Palette.warningSolid) }
+            case .active:
+                return [(l10n.t(OrbitL10n.Settings.secretsExpiresAt, ["when": .text(SecretsWords.dayAndTime(grant.expiresAt, l10n: l10n))]), sub)]
+            case .waiting:
+                return SecretsWords.deliveryLines(grant, now: now, l10n: l10n).map { ($0, OrbitTokens.Palette.warningSolid) }
             case .removing:
-                return (grant.endReason.flatMap { SecretsWords.endReason[$0] }.map { [($0, sub)] } ?? [])
-                    + [("Waiting for \(SecretsWords.machineName(grant)) to delete it", sub)]
+                return (grant.endReason.flatMap { SecretsWords.endReasonLabel($0, l10n: l10n) }.map { [($0, sub)] } ?? [])
+                    + [(l10n.t(OrbitL10n.Settings.secretsWaitingDelete, ["machine": .text(SecretsWords.machineName(grant, l10n: l10n))]), sub)]
             case .unconfirmed:
-                return [("Runner deleted \(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now))", OrbitTokens.Palette.errorSolid)]
+                return [(l10n.t(OrbitL10n.Settings.secretsRunnerDeletedAt, ["when": .text(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now, l10n: l10n))]), OrbitTokens.Palette.errorSolid)]
             case .removed:
-                let why = grant.endReason.flatMap { SecretsWords.endReason[$0] } ?? "Removed"
-                return [("\(why) · \(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now))", sub)]
+                let why = grant.endReason.flatMap { SecretsWords.endReasonLabel($0, l10n: l10n) } ?? l10n.t(OrbitL10n.Settings.secretsChipRemoved)
+                return [(l10n.t(OrbitL10n.Settings.secretsRemovedAt, ["reason": .text(why), "when": .text(SecretsWords.shortWhen(grant.removedAt ?? grant.createdAt, now: now, l10n: l10n))]), sub)]
             }
         }()
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(grant.label).font(.orbitTableCell.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
-                sub("\(grant.savedSecretId != nil ? "from saved" : "entered on card") · \(SecretsWords.shortWhen(grant.createdAt, now: now))")
+                sub("\(grant.savedSecretId != nil ? l10n.t(OrbitL10n.Settings.secretsFromSaved) : l10n.t(OrbitL10n.Settings.secretsEnteredOnCard)) · \(SecretsWords.shortWhen(grant.createdAt, now: now, l10n: l10n))")
             }
             .settingsMacColumn(nil)
-            Text("\(grant.exposure == "FILE" ? "file" : "env") \(SecretsWords.exposedName(grant))")
+            Text("\(grant.exposure == "FILE" ? l10n.t(OrbitL10n.Settings.secretsExposureFile) : l10n.t(OrbitL10n.Settings.secretsExposureEnv)) \(SecretsWords.exposedName(grant))")
                 .font(.orbitInlineCode)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .lineLimit(1)
                 .settingsMacColumn(150)
-            (Text(SecretsWords.machineName(grant)) + Text(grant.runner.id == nil ? " (deleted)" : "").foregroundColor(OrbitTokens.Palette.text3))
+            (Text(SecretsWords.machineName(grant, l10n: l10n)) + Text(grant.runner.id == nil ? l10n.t(OrbitL10n.Settings.secretsRunnerDeletedTag) : "").foregroundColor(OrbitTokens.Palette.text3))
                 .font(.orbitTableCell)
                 .settingsMacColumn(110)
             VStack(alignment: .leading, spacing: 2) {
@@ -735,7 +800,7 @@ struct SettingsMacSecretsPage: View {
                     .buttonStyle(.link)
                     .font(.orbitTableCell)
                     .lineLimit(1)
-                sub(SecretsWords.isLive(grant) && view != .removing ? "\(kind) · ends with \(kind)" : kind)
+                sub(SecretsWords.isLive(grant) && view != .removing ? l10n.t(OrbitL10n.Settings.secretsEndsWithKind, ["kind": .text(kind)]) : kind)
             }
             .settingsMacColumn(150)
             VStack(alignment: .leading, spacing: 2) {
@@ -747,10 +812,10 @@ struct SettingsMacSecretsPage: View {
             .settingsMacColumn(170)
             HStack {
                 if view == .active {
-                    Button("Revoke") { Task { await end(grant, store) } }
+                    Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke)) { Task { await end(grant, store) } }
                         .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                 } else if view == .waiting {
-                    Button("Cancel") { Task { await end(grant, store) } }
+                    Button(l10n.t(OrbitL10n.Common.cancel)) { Task { await end(grant, store) } }
                         .buttonStyle(MacWebButtonStyle(small: true))
                 }
             }
@@ -763,37 +828,42 @@ struct SettingsMacSecretsPage: View {
 
     @ViewBuilder private func savedSection(_ store: AccountSecretsModel, now: Date) -> some View {
         let saved = store.saved
-        SettingsMacSection(title: "Saved", count: "\(saved.count)",
-                           note: "Saved secrets appear under “Use saved” on a request. Using one sends a copy, so deleting a saved secret doesn't remove copies already on machines.",
-                           action: AnyView(Button("Add secret") { adding = true }
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.secretsSavedHeader), count: "\(saved.count)",
+                           note: l10n.t(OrbitL10n.Settings.secretsSavedNote),
+                           action: AnyView(Button(l10n.t(OrbitL10n.Settings.secretsAddSecret)) { adding = true }
                                .buttonStyle(MacWebButtonStyle(kind: .primary, small: true)))) {
             if !store.savedState.hasLoaded, store.savedError == nil {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
-            } else if let error = store.savedError, saved.isEmpty {
-                retry(error, store)
+            } else if let reason = store.savedErrorReason, saved.isEmpty {
+                retry("\(l10n.t(OrbitL10n.Settings.secretsCouldNotLoadSaved)) \(reason)", store)
             } else {
-                SettingsMacTable(heads: [("Label", nil), ("Saved", 90), ("Last used", 110), ("Live copies", 170), ("", 130)],
-                                 empty: saved.isEmpty ? "No saved secrets. Add one, or save a key from a request." : nil) {
+                SettingsMacTable(heads: [
+                    (l10n.t(OrbitL10n.Settings.secretsColLabel), nil),
+                    (l10n.t(OrbitL10n.Settings.secretsColSaved), 90),
+                    (l10n.t(OrbitL10n.Settings.secretsColLastUsed), 110),
+                    (l10n.t(OrbitL10n.Settings.secretsColLiveCopies), 170),
+                    ("", 130),
+                ], empty: saved.isEmpty ? l10n.t(OrbitL10n.Settings.secretsEmptySaved) : nil) {
                     ForEach(saved) { secret in
                         let mine = store.grants.filter { $0.savedSecretId == secret.id && SecretsWords.isLive($0) }
                         let waiting = !mine.isEmpty && mine.allSatisfy { $0.state == "PENDING_DELIVERY" }
                         let copies = secret.liveCopies ?? .init(count: 0, runnerNames: [])
                         HStack(alignment: .center, spacing: 12) {
                             Text(secret.label).font(.orbitTableCell.weight(.semibold)).settingsMacColumn(nil)
-                            Text(SecretsWords.dayOf(secret.createdAt)).settingsMacColumn(90)
-                            Text(SecretsWords.lastUsedWhen(secret.lastUsedAt, now: now)).settingsMacColumn(110)
+                            Text(SecretsWords.dayOf(secret.createdAt, l10n: l10n)).settingsMacColumn(90)
+                            Text(SecretsWords.lastUsedWhen(secret.lastUsedAt, now: now, l10n: l10n)).settingsMacColumn(110)
                             Group {
                                 if copies.count == 0 {
-                                    sub("None")
+                                    sub(l10n.t(OrbitL10n.Settings.secretsNone))
                                 } else {
-                                    Text("\(copies.count) · \(copies.runnerNames.joined(separator: ", "))\(waiting ? " (waiting)" : "")")
+                                    Text("\(copies.count) · \(copies.runnerNames.joined(separator: ", "))\(waiting ? l10n.t(OrbitL10n.Settings.secretsWaitingTag) : "")")
                                 }
                             }
                             .settingsMacColumn(170)
                             HStack(spacing: 6) {
-                                Button("Replace") { replacing = secret }
+                                Button(l10n.t(OrbitL10n.Settings.secretsReplace)) { replacing = secret }
                                     .buttonStyle(MacWebButtonStyle(small: true))
-                                Button("Delete") { deleting = secret }
+                                Button(l10n.t(OrbitL10n.Common.delete)) { deleting = secret }
                                     .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                             }
                             .settingsMacColumn(130)
@@ -804,7 +874,7 @@ struct SettingsMacSecretsPage: View {
                     }
                 }
             }
-            Text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")
+            Text(l10n.t(OrbitL10n.Settings.secretsSavedFootnote))
                 .font(.orbitLabel)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -842,7 +912,7 @@ struct SettingsMacSecretsPage: View {
             case .removed: return OrbitTokens.Palette.text2
             }
         }()
-        return Text(SecretsWords.chip(view))
+        return Text(SecretsWords.chip(view, l10n: l10n))
             .font(.orbitLabel)
             .foregroundStyle(ink)
             .padding(.horizontal, 6).padding(.vertical, 1)
@@ -852,7 +922,7 @@ struct SettingsMacSecretsPage: View {
     private func retry(_ error: String, _ store: AccountSecretsModel) -> some View {
         HStack(spacing: 8) {
             Text(error)
-            Button("Retry") { Task { await store.load() } }.buttonStyle(MacWebButtonStyle(small: true))
+            Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load() } }.buttonStyle(MacWebButtonStyle(small: true))
         }
         .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
         .frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -869,7 +939,7 @@ struct SettingsMacSecretsPage: View {
     }
 
     private func end(_ grant: SecretGrant, _ store: AccountSecretsModel) async {
-        let said = await store.end(grant)
+        let said = await store.end(grant, l10n: l10n)
         model.showToast(said.title, subtitle: said.detail, tone: said.failed ? .error : .success)
     }
 }
@@ -885,6 +955,7 @@ private struct SecretValueSheet: View {
     let mode: Mode
     let store: AccountSecretsModel
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var value = ""
@@ -896,20 +967,20 @@ private struct SecretValueSheet: View {
             Text(detail).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
             if mode == .add {
-                field("Label") {
-                    TextField("OpenRouter key", text: $label)
+                field(l10n.t(OrbitL10n.Settings.secretsLabelField)) {
+                    TextField(l10n.t(OrbitL10n.Settings.secretsLabelPlaceholder), text: $label)
                         .onChange(of: label) { _, new in if new.count > 100 { label = String(new.prefix(100)) } }
                 }
             }
-            field(mode == .add ? "Value" : "New value") {
-                SecureField(mode == .add ? "Paste the key" : "Paste the new key", text: $value)
+            field(mode == .add ? l10n.t(OrbitL10n.Settings.secretsValueField) : l10n.t(OrbitL10n.Settings.secretsNewValueField)) {
+                SecureField(mode == .add ? l10n.t(OrbitL10n.Settings.secretsValuePlaceholder) : l10n.t(OrbitL10n.Settings.secretsNewValuePlaceholder), text: $value)
             }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                     .buttonStyle(MacWebButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button(mode == .add ? "Save" : "Replace") { Task { await submit() } }
+                Button(mode == .add ? l10n.t(OrbitL10n.Common.save) : l10n.t(OrbitL10n.Settings.secretsReplace)) { Task { await submit() } }
                     .buttonStyle(MacWebButtonStyle(kind: .primary))
                     .keyboardShortcut(.defaultAction)
                     .disabled(saving || value.isEmpty || (mode == .add && label.trimmingCharacters(in: .whitespaces).isEmpty))
@@ -924,17 +995,15 @@ private struct SecretValueSheet: View {
 
     private var title: String {
         switch mode {
-        case .add: return "Add secret"
-        case .replace(let secret): return "Replace “\(secret.label)”"
+        case .add: return l10n.t(OrbitL10n.Settings.secretsAddSecret)
+        case .replace(let secret): return l10n.t(OrbitL10n.Settings.secretsReplaceTitle, ["label": .text(secret.label)])
         }
     }
 
     private var detail: String {
         switch mode {
-        case .add:
-            return "Agents never see it here: it is offered under “Use saved” when an agent asks for a key, and sent only when you approve."
-        case .replace:
-            return "Only future uses get the new value. Copies already on machines keep the old one until their task or session ends, or until you revoke them."
+        case .add: return l10n.t(OrbitL10n.Settings.secretsAddDescription)
+        case .replace: return l10n.t(OrbitL10n.Settings.secretsReplaceDescription)
         }
     }
 
@@ -952,18 +1021,20 @@ private struct SecretValueSheet: View {
         case .add:
             let name = label.trimmingCharacters(in: .whitespaces)
             if let failure = await store.add(label: name, value: value) {
-                model.showToast("Couldn't save the secret", subtitle: failure, tone: .error)
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsSaveFailed), subtitle: failure, tone: .error)
             } else {
                 value = ""
-                model.showToast("Secret saved", subtitle: "“\(name)” is offered under “Use saved”.")
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsSavedSuccess),
+                                subtitle: l10n.t(OrbitL10n.Settings.secretsSavedSuccessDetail, ["label": .text(name)]))
                 dismiss()
             }
         case .replace(let secret):
             if let failure = await store.replace(secret, value: value) {
-                model.showToast("Couldn't replace the secret", subtitle: failure, tone: .error)
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsReplaceFailed), subtitle: failure, tone: .error)
             } else {
                 value = ""
-                model.showToast("Secret replaced", subtitle: "Future uses of “\(secret.label)” get the new value.")
+                model.showToast(l10n.t(OrbitL10n.Settings.secretsReplacedSuccess),
+                                subtitle: l10n.t(OrbitL10n.Settings.secretsReplacedSuccessDetail, ["label": .text(secret.label)]))
                 dismiss()
             }
         }
@@ -975,6 +1046,7 @@ private struct SecretDeleteSheet: View {
     let secret: SavedAccountSecret
     let store: AccountSecretsModel
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var revokeCopies = true
     @State private var deleting = false
@@ -984,17 +1056,26 @@ private struct SecretDeleteSheet: View {
         let mine = store.grants.filter { $0.savedSecretId == secret.id && SecretsWords.isLive($0) }
         let one = mine.count == 1 ? mine.first : nil
         VStack(alignment: .leading, spacing: 14) {
-            Text("Delete “\(secret.label)”?").font(.orbitHeader)
-            Text("Agents will no longer be offered it under “Use saved”."
-                 + (n > 0 ? " \(n == 1 ? "1 copy" : "\(n) copies") made from it \(n == 1 ? "is" : "are") still on \((secret.liveCopies?.runnerNames ?? []).joined(separator: ", "))." : ""))
+            Text(l10n.t(OrbitL10n.Settings.secretsDeleteTitle, ["label": .text(secret.label)])).font(.orbitHeader)
+            Text(n > 0
+                 ? l10n.t(OrbitL10n.Settings.secretsDeleteDescriptionWithCopies, [
+                    "count": .number(n),
+                    "where": .text((secret.liveCopies?.runnerNames ?? []).joined(separator: ", ")),
+                 ])
+                 : l10n.t(OrbitL10n.Settings.secretsDeleteDescription))
                 .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
             if n > 0 {
                 Toggle(isOn: $revokeCopies) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Also revoke the \(SecretsWords.copies(n))")
-                        Text(one.map { "The \($0.taskId != nil ? "task" : "session") “\($0.taskTitle ?? $0.sessionTitle ?? "Untitled")” will lose \(SecretsWords.exposedName($0)) within about 30 s." }
-                             ?? "Each task or session using one loses it within about 30 s.")
+                        Text(l10n.t(OrbitL10n.Settings.secretsAlsoRevokeCopies, ["copies": .text(SecretsWords.copies(n, l10n: l10n))]))
+                        Text(one.map {
+                            l10n.t(OrbitL10n.Settings.secretsDeleteOneCopyDetail, [
+                                "kind": .text($0.taskId != nil ? l10n.t(OrbitL10n.Settings.secretsKindTask) : l10n.t(OrbitL10n.Settings.secretsKindSession)),
+                                "title": .text($0.taskTitle ?? $0.sessionTitle ?? l10n.t($0.taskId != nil ? OrbitL10n.Settings.secretsUntitledTask : OrbitL10n.Settings.secretsUntitledSession)),
+                                "exposed": .text(SecretsWords.exposedName($0)),
+                            ])
+                        } ?? l10n.t(OrbitL10n.Settings.secretsDeleteManyCopiesDetail))
                             .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                     }
                 }
@@ -1002,10 +1083,10 @@ private struct SecretDeleteSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                     .buttonStyle(MacWebButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button("Delete") { Task { await delete(n) } }
+                Button(l10n.t(OrbitL10n.Common.delete)) { Task { await delete(n) } }
                     .buttonStyle(MacWebButtonStyle(kind: .danger))
                     .disabled(deleting)
             }
@@ -1019,10 +1100,10 @@ private struct SecretDeleteSheet: View {
         defer { deleting = false }
         let revoking = n > 0 && revokeCopies
         if let failure = await store.delete(secret, revokeCopies: revoking) {
-            model.showToast("Couldn't delete the secret", subtitle: failure, tone: .error)
+            model.showToast(l10n.t(OrbitL10n.Settings.secretsDeleteFailed), subtitle: failure, tone: .error)
         } else {
-            model.showToast("Secret deleted",
-                            subtitle: revoking ? "Its \(SecretsWords.copies(n)) \(n == 1 ? "is" : "are") being revoked." : nil)
+            model.showToast(l10n.t(OrbitL10n.Settings.secretsDeletedSuccess),
+                            subtitle: revoking ? l10n.t(OrbitL10n.Settings.secretsDeletedSuccessRevoking, ["count": .number(n)]) : nil)
             dismiss()
         }
     }
@@ -1046,6 +1127,8 @@ struct SettingsMacKeysPage: View {
         "moonshot": "Moonshot (Kimi)", "glm": "Z.AI (GLM)", "minimax": "MiniMax", "qwen": "Qwen", "custom": "Custom",
     ]
 
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         let lists = MachinesAndModelsLists(model)
         let groups = Self.vendors(lists.keys)
@@ -1055,12 +1138,12 @@ struct SettingsMacKeysPage: View {
         SettingsMacPageBody {
             if groups.isEmpty {
                 SettingsMacCard {
-                    SettingsMacRow(title: ProvidersOverview.noKeys, description: ProvidersOverview.editOnWeb, first: true) { EmptyView() }
+                    SettingsMacRow(title: ProvidersOverview.noKeys(l10n), description: ProvidersOverview.editOnWeb(l10n), first: true) { EmptyView() }
                 }
             }
             ForEach(groups, id: \.vendor) { group in
                 SettingsMacSection(title: Self.vendorNames[group.vendor] ?? group.vendor,
-                                   count: group.keys.count == 1 ? "1 key" : "\(group.keys.count) keys") {
+                                   count: l10n.t(OrbitL10n.Settings.providersKeysCount, ["count": .number(group.keys.count)])) {
                     SettingsMacCard {
                         ForEach(Array(group.keys.enumerated()), id: \.offset) { index, key in
                             let row = keyRow(key, first: index == 0, balance: key.providerID.flatMap { balances[$0] },
@@ -1068,7 +1151,7 @@ struct SettingsMacKeysPage: View {
                             if Self.editable(key) {
                                 Button { editing = key } label: { row.contentShape(Rectangle()) }
                                     .buttonStyle(.plain)
-                                    .help(ProviderKeyEdit.edit)
+                                    .help(ProviderKeyEdit.edit(l10n))
                             } else {
                                 row
                             }
@@ -1113,15 +1196,15 @@ struct SettingsMacKeysPage: View {
                 Text(MachinesAndModels.keyLabel(key.label, presetSlug: key.presetSlug))
                     .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
                 let model = CursorRuntime.isKey(key) ? cursorModel : MachinesAndModels.defaultModel(key)
-                Text([model, ProvidersOverview.keyLine(key)].compactMap { $0 }.joined(separator: " · "))
+                Text([model, ProvidersOverview.keyLine(key, l10n: l10n)].compactMap { $0 }.joined(separator: " · "))
                     .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if key.enabled == false {
-                Text(MachinesAndModels.disabled).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
+                Text(MachinesAndModels.disabled(l10n)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
             } else if CursorRuntime.keyCheck(key) == .rejected {
                 Text(CursorRuntime.keyRejectedTag).font(.orbitSubtext).foregroundStyle(Color.orange)
-            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {
+            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance, l10n: l10n), l10n: l10n) {
                 Text(value.label).font(.orbitSubtext).foregroundStyle(PoolTone.color(value.tone)).monospacedDigit()
             }
             if opens {
@@ -1142,11 +1225,12 @@ struct SettingsMacKeysPage: View {
 /// Making a pool is the web's (OrbitKit has no create call), so its New pool button is not drawn.
 struct SettingsMacPoolsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let lists = MachinesAndModelsLists(model)
         SettingsMacPageBody {
-            SettingsMacSection(title: ProvidersOverview.accountPools, note: ProvidersOverview.accountPoolsDetail) {
+            SettingsMacSection(title: ProvidersOverview.accountPools(l10n), note: ProvidersOverview.accountPoolsDetail(l10n)) {
                 if !lists.memberPools.isEmpty || !lists.ownPools.isEmpty {
                     SettingsMacCard {
                         ForEach(Array(lists.memberPools.enumerated()), id: \.element.id) { index, pool in
@@ -1158,7 +1242,7 @@ struct SettingsMacPoolsPage: View {
                                     CodexPoolRowLabel(pool: pool)
                                 } else {
                                     PoolRowLabel(engine: "claude", title: pool.label, line: nil,
-                                                 value: ProvidersOverview.poolSummary(pool))
+                                                 value: ProvidersOverview.poolSummary(pool, l10n: l10n))
                                 }
                             }
                         }
@@ -1188,6 +1272,7 @@ struct SettingsMacPoolsPage: View {
 /// change written as it is made. What the web edits in a drawer — environment variables and instructions — opens
 /// the Mac's own workspace form; Always allowed opens a sheet of its answers.
 struct SettingsMacWorkspacePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let workspaceID: String
     @State private var name = ""
@@ -1239,16 +1324,16 @@ struct SettingsMacWorkspacePage: View {
             .sheet(isPresented: $managingRules) {
                 SettingsMacAlwaysAllowedSheet(workspaceID: workspace.id, agents: agents, rules: $rules)
             }
-            .orbitConfirmation("Delete workspace “\(workspace.name)”?", isPresented: $confirmingDelete) {
-                Button("Delete", role: .destructive) {
+            .orbitConfirmation(l10n.t(OrbitL10n.Projects.machineDeleteWorkspaceTitle, ["name": .text(workspace.name)]), isPresented: $confirmingDelete) {
+                Button(l10n.t(OrbitL10n.Common.delete), role: .destructive) {
                     Task {
                         await agents.delete(workspace.id)
                         model.selectedSection = .settings
                     }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
-                Text(workspace.deleteMessage)
+                Text(workspace.deleteMessage(l10n))
             }
         } else {
             Text("This workspace doesn't exist, or isn't yours.")
@@ -1275,7 +1360,7 @@ struct SettingsMacWorkspacePage: View {
     private func page(_ workspace: Agent, _ agents: AgentsModel) -> some View {
         let machine = workspace.runnerId.flatMap { id in model.runners?.runners.first { $0.id == id } }
         let head = SettingsMacHead(title: workspace.name,
-                                   subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [])) {
+                                   subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [], l10n: l10n)) {
             openConsole(workspace)
         }
         return SettingsMacPageBody(head: AnyView(head)) {
@@ -1304,14 +1389,14 @@ struct SettingsMacWorkspacePage: View {
                         .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
                 }
                 if workspace.machines == nil {
-                    SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.secretsColMachine), description: l10n.t(OrbitL10n.Projects.machineWorkspaceNote)) {
                         if let machine {
                             Button {
                                 model.selectedRunnerID = machine.id
                                 model.selectedSection = .runners
                             } label: {
                                 HStack(spacing: 4) {
-                                    Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
+                                    Text(RunnerPageFormat.displayName(machine, l10n: l10n)).font(.orbitTableCell)
                                     Image(systemName: "chevron.right").font(.orbitChevronFine)
                                 }
                                 .foregroundStyle(OrbitTokens.Palette.text2)
@@ -1326,8 +1411,8 @@ struct SettingsMacWorkspacePage: View {
                 // As on the web: a local-folder workspace keeps its folder here; only one from GitHub, whose
                 // checkouts are per machine, leaves it out.
                 if workspace.source != "GITHUB" {
-                    SettingsMacRow(title: "Working directory") {
-                        field("/path/to/project on the runner", text: $workDir, mono: true)
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Sessions.listFormWorkDir)) {
+                        field(l10n.t(OrbitL10n.Projects.machineWorkDirExample), text: $workDir, mono: true)
                             .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
                     }
                 }
@@ -1359,27 +1444,27 @@ struct SettingsMacWorkspacePage: View {
     /// title, the chosen mode's words under it, the two modes side by side at its end — or, for a workspace not from
     /// GitHub, the one line that says how landings push.
     private func landingSection(_ workspace: Agent, _ landing: WorkspaceLandingView) -> some View {
-        SettingsMacSection(title: WorkspaceLandingCopy.section) {
+        SettingsMacSection(title: landingCopy.section) {
             SettingsMacCard {
                 if landing.mode == nil {
-                    Text(WorkspaceLandingCopy.notGithub)
+                    Text(landingCopy.notGithub)
                         .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                         .frame(minHeight: 20, alignment: .leading)   // the web's 13 px line at 1.6
                         .padding(.vertical, 12)
                 } else {
                     SettingsMacRow(
-                        title: String(WorkspaceLandingCopy.lead.dropLast(WorkspaceLandingCopy.lead.hasSuffix(".") ? 1 : 0)),
-                        description: (landing.mode == "PUSH_AS_ME" ? WorkspaceLandingCopy.pushAsMeBody : WorkspaceLandingCopy.pullRequestBody)
-                            + (landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" ? "\n" + WorkspaceLandingCopy.notConnected : ""),
+                        title: landingCopy.leadTitle,
+                        description: (landing.mode == "PUSH_AS_ME" ? landingCopy.pushAsMeBody : landingCopy.pullRequestBody)
+                            + (landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" ? "\n" + landingCopy.notConnected : ""),
                         first: true
                     ) {
                         landingModes(workspace, landing)
                     }
                     if let pending = landing.permissionsPending {
-                        landingNotice(WorkspaceLandingCopy.permissionsText(account: pending.account)).padding(.bottom, 12)
+                        landingNotice(landingCopy.permissionsText(account: pending.account)).padding(.bottom, 12)
                     }
                     if let refusal = WorkspaceLandingCopy.refusal(landing) {
-                        landingNotice(WorkspaceLandingCopy.refused + " " + WorkspaceLandingCopy.refusalText(
+                        landingNotice(landingCopy.refused + " " + landingCopy.refusalText(
                             branch: refusal.branch, repo: WorkspaceLandingCopy.repoSlug(workspace.repoUrl), message: refusal.message))
                             .padding(.bottom, 12)
                     }
@@ -1391,6 +1476,8 @@ struct SettingsMacWorkspacePage: View {
         }
     }
 
+    private var landingCopy: WorkspaceLandingCopy.Words { WorkspaceLandingCopy.Words(l10n) }
+
     /// The web's `Segmented`: a muted track, the chosen mode raised; Push as me carries its quiet "Default".
     private func landingModes(_ workspace: Agent, _ landing: WorkspaceLandingView) -> some View {
         HStack(spacing: 2) {
@@ -1399,11 +1486,11 @@ struct SettingsMacWorkspacePage: View {
                 let unavailable = mode == "PUSH_AS_ME" && !landing.pushAsMe.available
                 Button { chooseLanding(mode, workspace) } label: {
                     HStack(spacing: 4) {
-                        Text(mode == "PUSH_AS_ME" ? WorkspaceLandingCopy.pushAsMe : WorkspaceLandingCopy.pullRequest)
+                        Text(mode == "PUSH_AS_ME" ? landingCopy.pushAsMe : landingCopy.pullRequest)
                             .font(.orbitSubtext.weight(on ? .medium : .regular))
                             .foregroundStyle(on ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
                         if mode == "PUSH_AS_ME" {
-                            Text(WorkspaceLandingCopy.defaultBadge).font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.text3)
+                            Text(landingCopy.defaultBadge).font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.text3)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -1428,7 +1515,7 @@ struct SettingsMacWorkspacePage: View {
         .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(WorkspaceLandingCopy.section)
+        .accessibilityLabel(landingCopy.section)
     }
 
     private func landingNotice(_ text: String) -> some View {
@@ -1454,17 +1541,17 @@ struct SettingsMacWorkspacePage: View {
         let claudeInstalled = machine?.engines?.contains { $0.engine == "claude" && $0.installed == true } ?? false
         let env = workspace.env ?? [:]
         let compact = SessionSettingsPanel.compactValue(env)
-        return SettingsMacSection(title: "Sessions") {
+        return SettingsMacSection(title: l10n.t(OrbitL10n.Sessions.title)) {
             SettingsMacCard {
                 // The web's row: its short line, the long one on hover, the switch at the end.
-                SettingsMacRow(title: WorktreeIsolationDialog.switchLabel, description: "Each session runs in its own git worktree.",
+                SettingsMacRow(title: WorktreeIsolationDialog.Words(l10n).switchLabel, description: l10n.t(OrbitL10n.Projects.worktreeIsolationShortDetail),
                                first: true) {
                     WorktreeIsolationSwitch(workspace: workspace)
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .tint(OrbitTokens.Palette.brand)
                 }
-                .help(WorktreeIsolationDialog.switchDetail)
+                .help(WorktreeIsolationDialog.Words(l10n).switchDetail)
                 SettingsMacRow(title: "Model", detail: Self.modelLine(workspace, agents,
                                                                     smart: model.user?.preferences?.smartModelSelection ?? true)) {
                     EmptyView()
@@ -1563,26 +1650,27 @@ struct SettingsMacWorkspacePage: View {
     /// The line under the page's title, as the web's headline: "On mac-studio · 3 sessions · last used 4m ago", or for a
     /// workspace from GitHub its repository ("acme/orbit · 3 sessions · …"), Machines saying how many it has. The count
     /// is the workspace's own read's; the last use is the list's when that read has not come back.
-    static func headline(_ workspace: Agent, detail: Agent?, runners: [Runner], now: Date = Date()) -> String {
+    static func headline(_ workspace: Agent, detail: Agent?, runners: [Runner], now: Date = Date(), l10n: OrbitL10n) -> String {
         let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }
         let count = detail?.sessionCount
         let lastActive = detail?.lastActiveAt ?? workspace.lastActiveAt
         return [
             workspace.source == "GITHUB" && workspace.machines != nil
                 ? WorkspaceLandingCopy.repoSlug(workspace.repoUrl)
-                : machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine",
-            count.map { $0 == 1 ? "1 session" : "\($0) sessions" },
-            lastActive.flatMap { iso in RelativeTime.parse(iso).map { "last used \(ago($0, now: now))" } },
+                : machine.map { l10n.t(OrbitL10n.Sessions.pickerOnRunner, ["runner": .text(RunnerPageFormat.displayName($0, l10n: l10n))]) }
+                    ?? l10n.t(OrbitL10n.Projects.machineOnNone),
+            count.map { l10n.t(OrbitL10n.Sessions.listSessionCount, ["count": .number($0)]) },
+            lastActive.flatMap { iso in RelativeTime.parse(iso).map { l10n.t(OrbitL10n.Settings.providersLastUsed, ["when": .text(ago($0, now: now, l10n: l10n))]) } },
         ].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The web's `ago` (lib/runnerEngines.ts): just now, then minutes, hours and days.
-    static func ago(_ date: Date, now: Date) -> String {
+    static func ago(_ date: Date, now: Date, l10n: OrbitL10n) -> String {
         let diff = now.timeIntervalSince(date)
-        if diff < 60 { return "just now" }
-        if diff < 3600 { return "\(Int(diff / 60))m ago" }
-        if diff < 86_400 { return "\(Int(diff / 3600))h ago" }
-        return "\(Int(diff / 86_400))d ago"
+        if diff < 60 { return l10n.t(OrbitL10n.Settings.deepseekAgoJustNow) }
+        if diff < 3600 { return l10n.t(OrbitL10n.Projects.runnerMinutesAgoShort, ["count": .text("\(Int(diff / 60))")]) }
+        if diff < 86_400 { return l10n.t(OrbitL10n.Projects.runnerHoursAgoShort, ["count": .text("\(Int(diff / 3600))")]) }
+        return l10n.t(OrbitL10n.Projects.runnerDaysAgoShort, ["count": .text("\(Int(diff / 86_400))")])
     }
 
     /// The Model row's line, as the web's: what a new session here starts on — the model by its catalogue name, and the
@@ -1967,6 +2055,7 @@ private struct WorkspaceInstructionsDrawer: View {
 /// failed clone, and dragging to reorder. The workspace form keeps its own `WorkspaceMachinesSection`.
 private struct SettingsMacWorkspaceMachines: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let agents: AgentsModel
     let workspace: Agent
     @State private var adding = false
@@ -1979,16 +2068,16 @@ private struct SettingsMacWorkspaceMachines: View {
     var body: some View {
         let ranks = WorkspaceMachineRow.ranks(machines.map(\.schedulingMode))
         SettingsMacSection(
-            title: "Machines",
-            note: editable ? (machines.count > 1 ? WorkspaceMachineRow.reorderLead : nil) : WorkspaceMachineRow.localLead,
+            title: l10n.t(OrbitL10n.Settings.groupMachines),
+            note: editable ? (machines.count > 1 ? WorkspaceMachineRow.reorderLead(l10n) : nil) : WorkspaceMachineRow.localLead(l10n),
             action: editable
-                ? AnyView(Button(WorkspaceMachineRow.addMachine) { failure = nil; adding = true }
+                ? AnyView(Button(WorkspaceMachineRow.addMachine(l10n)) { failure = nil; adding = true }
                     .buttonStyle(MacWebButtonStyle(small: true)))
                 : nil
         ) {
             if machines.isEmpty {
                 if editable {
-                    Text(WorkspaceMachineRow.none).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                    Text(WorkspaceMachineRow.none(l10n)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 }
             } else {
                 SettingsMacCard {
@@ -2009,7 +2098,7 @@ private struct SettingsMacWorkspaceMachines: View {
                 }
             }
             if !editable {
-                Text(WorkspaceMachineRow.localNote).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                Text(WorkspaceMachineRow.localNote(l10n)).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
             }
             if let failure {
                 Text(failure).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.errorSolid)
@@ -2025,23 +2114,23 @@ private struct SettingsMacWorkspaceMachines: View {
     /// `.wm-row`: grip, rank, name and its line, status, routing and ⋯; the subtle line above every row but the first.
     private func row(_ machine: WorkspaceMachine, rank: Int?, first: Bool) -> some View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
-        let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
+        let name = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) } ?? machine.name
         let online = runner.map(AgentListLogic.isOnline) == true
-        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
-            ?? (online ? "Online" : "Offline")
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
+            ?? (online ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
         let capabilities = runner?.capabilities ?? []
         let providers = WorkspaceMachineRow.providers(capabilities)
         let heard = first ? app.cloneLedger.heard(workspace.id) : nil
         let progress = machine.cloneState == "CLONING" && heard?.state == .cloning ? heard?.progress : nil
         let status = WorkspaceMachineRow.status(online: online, presence: presence, cloneState: machine.cloneState,
-                                                clones: editable, progress: progress)
+                                                clones: editable, progress: progress, l10n: l10n)
         let failed = editable && machine.cloneState == "FAILED"
         let last = machines.count == 1
         return HStack(alignment: .center, spacing: 12) {
             Text(editable && !last ? "⠿" : " ")
                 .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(width: 14)
-                .accessibilityLabel("Reorder \(name)")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.reorderItem, ["name": .text(name)]))
                 .accessibilityHidden(!(editable && !last))
             if editable {
                 Text(rank.map(String.init) ?? "–")
@@ -2049,7 +2138,7 @@ private struct SettingsMacWorkspaceMachines: View {
                     .foregroundStyle(rank == nil ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.brand)
                     .frame(width: 22, height: 22)
                     .background(rank == nil ? OrbitTokens.Palette.fillMuted : OrbitTokens.Palette.brandTint, in: Circle())
-                    .help(rank.map { "Priority \($0)" } ?? WorkspaceMachineRow.manualRankTip)
+                    .help(rank.map { WorkspaceMachineRow.priority($0, l10n: l10n) } ?? WorkspaceMachineRow.manualRankTip(l10n))
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -2060,10 +2149,10 @@ private struct SettingsMacWorkspaceMachines: View {
                 }
                 if failed {
                     HStack(spacing: 8) {
-                        Text(WorkspaceMachineRow.cloneFailure(machine.cloneError))
+                        Text(WorkspaceMachineRow.cloneFailure(machine.cloneError, l10n: l10n))
                             .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.error)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button(WorkspaceMachineRow.retry) { change(.retryClone(machineID: machine.id)) }
+                        Button(WorkspaceMachineRow.retry(l10n)) { change(.retryClone(machineID: machine.id)) }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                 } else {
@@ -2084,18 +2173,18 @@ private struct SettingsMacWorkspaceMachines: View {
             }
             .frame(minWidth: 96, alignment: .leading)
             if editable {
-                Picker("\(name) routing", selection: Binding(get: { machine.schedulingMode }, set: {
+                Picker(l10n.t(OrbitL10n.Projects.machinePanelRouting, ["name": .text(name)]), selection: Binding(get: { machine.schedulingMode }, set: {
                     change(.scheduling(machineID: machine.id, automatic: $0 == "AUTO"))
                 })) {
-                    Text("Auto").tag("AUTO")
-                    Text("Manual only").tag("MANUAL")
+                    Text(l10n.t(OrbitL10n.Sessions.pickerModeAuto)).tag("AUTO")
+                    Text(l10n.t(OrbitL10n.Sessions.pickerMachineManual)).tag("MANUAL")
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .fixedSize()
-                .help(machine.schedulingMode == "MANUAL" ? WorkspaceMachineRow.manualTip : WorkspaceMachineRow.autoTip)
+                .help(machine.schedulingMode == "MANUAL" ? WorkspaceMachineRow.manualTip(l10n) : WorkspaceMachineRow.autoTip(l10n))
                 Menu {
-                    Button(WorkspaceMachineRow.remove, role: .destructive) { change(.detach(machineID: machine.id)) }
+                    Button(WorkspaceMachineRow.remove(l10n), role: .destructive) { change(.detach(machineID: machine.id)) }
                         .disabled(last)
                 } label: {
                     Image(systemName: "ellipsis")
@@ -2110,8 +2199,8 @@ private struct SettingsMacWorkspaceMachines: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help(last ? WorkspaceMachineRow.lastNote : "More")
-                .accessibilityLabel("More for \(name)")
+                .help(last ? WorkspaceMachineRow.lastNote(l10n) : l10n.t(OrbitL10n.Projects.startMore))
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.storageFilesMoreFor, ["name": .text(name)]))
             }
         }
         .padding(.vertical, 12)

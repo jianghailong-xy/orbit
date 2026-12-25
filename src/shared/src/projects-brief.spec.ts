@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { t as zhT } from './i18n/generated/zh-Hans';
 import {
   BRIEF_BUTTON,
   BRIEF_QUIET_MS,
@@ -326,5 +327,17 @@ describe('projects-brief.fixture.json', () => {
       groupRows: BRIEF_GROUP_ROW_LIMIT,
       quietMs: BRIEF_QUIET_MS,
     });
+  });
+
+  it('localizes the Brief in zh-Hans while keeping English as the default', () => {
+    const board = fixture.cases[0]!;
+    const zhView = briefView(board.input, zhT);
+    expect(zhView.headline).toContain('需要你处理');
+    expect(zhView.groups.map((g) => g.title)).toEqual(['已在推进的工作', '尚未开始']);
+    expect(zhView.groups[0]!.rows[0]!.kindLabel).toBe('阻塞');
+    expect(zhView.groups[0]!.rows[0]!.button).toBe('打开阻塞 ›');
+    expect(zhView.groups[0]!.rows[0]!.secondary).toBe('回复协调者');
+    expect(zhView.closing).toBe('没有其他项目需要你处理。');
+    expect(zhView.checked).toBe('40 秒前检查');
   });
 });

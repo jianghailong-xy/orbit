@@ -11,43 +11,69 @@ import Foundation
 public enum DeepSeekBalance {
     // MARK: words
 
-    public static let title = "DeepSeek account balance"
-    public static let topUp = "Top up on DeepSeek"
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekBalanceTitle) }
+    public static func topUp(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekTopUp) }
+    public static func total(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekTotal) }
+    public static func granted(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekGranted) }
+    public static func toppedUp(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekToppedUp) }
+    public static func refresh(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekRefresh) }
+    public static func retry(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.retry) }
+    public static func updated(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekUpdated) }
+    public static func lastTried(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekLastTried) }
+    public static func balance(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekBalance) }
+    public static func unknown(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekUnknown) }
+    public static func checking(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekChecking) }
+    public static func unavailable(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekUnavailable) }
+    public static func failedTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekFailedTitle) }
+    public static func lowTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekLowTitle) }
+    public static func lowDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekLowDetail) }
+    public static func multiCurrency(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekMultiCurrency) }
+    public static func note(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekNote) }
+    public static func opensInSafari(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekOpensInSafari) }
+    public static func noAmountYet(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekNoAmountYet) }
+    public static func editKeyThenRetry(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.deepseekEditKeyThenRetry) }
+    public static func worksWith(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersWorksWith) }
+    public static func worksWithFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersWorksWithFooter) }
+    public static func keyHeader(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersKeyHeader) }
+    public static func protocolLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersProtocol) }
+    public static func defaultModel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersDefaultModel) }
+    public static func endpoint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersEndpoint) }
+
+    public static let title = title(OrbitL10n(.en))
+    public static let topUp = topUp(OrbitL10n(.en))
     /// Where DeepSeek takes a top-up. Orbit can't top up for anyone; it only opens the page.
     public static let topUpURL = URL(string: "https://platform.deepseek.com/top_up")!
-    public static let total = "Total"
-    public static let granted = "Granted"
-    public static let toppedUp = "Topped up"
-    public static let refresh = "Refresh"
-    public static let retry = "Retry"
-    public static let updated = "Updated"
-    public static let lastTried = "Last tried"
-    public static let balance = "Balance"
-    public static let unknown = "Unknown"
-    public static let checking = "Checking balance…"
+    public static let total = total(OrbitL10n(.en))
+    public static let granted = granted(OrbitL10n(.en))
+    public static let toppedUp = toppedUp(OrbitL10n(.en))
+    public static let refresh = refresh(OrbitL10n(.en))
+    public static let retry = retry(OrbitL10n(.en))
+    public static let updated = updated(OrbitL10n(.en))
+    public static let lastTried = lastTried(OrbitL10n(.en))
+    public static let balance = balance(OrbitL10n(.en))
+    public static let unknown = unknown(OrbitL10n(.en))
+    public static let checking = checking(OrbitL10n(.en))
     /// A DeepSeek key's row on Machines & models' API keys when there is no balance to put at its end.
-    public static let unavailable = "Unavailable"
-    public static let failedTitle = "Couldn't get the balance"
-    public static let lowTitle = "Balance too low — DeepSeek calls will fail"
-    public static let lowDetail =
-        "Every session using a key on this account will fail at its next request. Orbit can't top up for you."
-    public static let multiCurrency = "Each currency is a separate balance; DeepSeek doesn't convert between them."
+    public static let unavailable = unavailable(OrbitL10n(.en))
+    public static let failedTitle = failedTitle(OrbitL10n(.en))
+    public static let lowTitle = lowTitle(OrbitL10n(.en))
+    public static let lowDetail = lowDetail(OrbitL10n(.en))
+    public static let multiCurrency = multiCurrency(OrbitL10n(.en))
     /// The web's note, in the fewer words a phone's footnote has room for.
-    public static let note = "The balance of the whole DeepSeek account this key belongs to — everything using that "
-        + "account draws on it, so it isn't what Orbit or a session spent. Granted credit is spent first."
-    public static let opensInSafari = "Opens platform.deepseek.com/top_up in Safari."
-    public static let noAmountYet = "No amount is shown until DeepSeek answers."
+    public static let note = note(OrbitL10n(.en))
+    public static let opensInSafari = opensInSafari(OrbitL10n(.en))
+    public static let noAmountYet = noAmountYet(OrbitL10n(.en))
     /// What to do about a rejected key: change it with the page's Edit key.
-    public static let editKeyThenRetry = "Edit the key, then retry."
+    public static let editKeyThenRetry = editKeyThenRetry(OrbitL10n(.en))
     /// The web key page's list of the engines a key works with, a row each.
-    public static let worksWith = "Works with"
+    public static let worksWith = worksWith(OrbitL10n(.en))
     /// Under Works with on a phone (board iOS 2 ①): where the key is picked for a session.
-    public static let worksWithFooter = "Pick it for a session on any of these in the composer's model menu → Provider."
+    public static let worksWithFooter = worksWithFooter(OrbitL10n(.en))
     /// The key itself, under its engines (board iOS 2 ②): its protocol, default model and endpoint.
-    public static let keyHeader = "Key"
-    public static let protocolLabel = "Protocol"
-    public static let defaultModel = "Default model"
-    public static let endpoint = "Endpoint"
+    public static let keyHeader = keyHeader(OrbitL10n(.en))
+    public static let protocolLabel = protocolLabel(OrbitL10n(.en))
+    public static let defaultModel = defaultModel(OrbitL10n(.en))
+    public static let endpoint = endpoint(OrbitL10n(.en))
 
     // MARK: which keys
 
@@ -93,7 +119,7 @@ public enum DeepSeekBalance {
         case failed(Failure, message: String, triedAt: String?)
     }
 
-    public static func state(_ reading: ProviderBalanceReading?) -> State {
+    public static func state(_ reading: ProviderBalanceReading?, l10n: OrbitL10n = OrbitL10n(.en)) -> State {
         guard let reading else { return .loading }
         switch reading {
         case .unreachable(let why):
@@ -102,7 +128,7 @@ public enum DeepSeekBalance {
             if answer.ok {
                 // A read with no currency in it is no balance at all — never an empty, or zero, one.
                 guard let balances = answer.balances, !balances.isEmpty, let available = answer.isAvailable else {
-                    return .failed(.upstream, message: failedTitle, triedAt: answer.fetchedAt)
+                    return .failed(.upstream, message: failedTitle(l10n), triedAt: answer.fetchedAt)
                 }
                 return .read(balances: balances, low: !available, fetchedAt: answer.fetchedAt,
                              sharedWith: answer.sharedWith ?? [])
@@ -113,20 +139,20 @@ public enum DeepSeekBalance {
             case "NETWORK": failure = .network
             default: failure = .upstream
             }
-            return .failed(failure, message: answer.message ?? failedTitle, triedAt: answer.fetchedAt)
+            return .failed(failure, message: answer.message ?? failedTitle(l10n), triedAt: answer.fetchedAt)
         }
     }
 
     /// What a failure says: the server's sentence about what happened, then — for a rejected key —
     /// what to do about it from here.
-    public static func detail(_ failure: Failure, message: String) -> String {
-        failure == .keyRejected ? "\(message) \(editKeyThenRetry)" : message
+    public static func detail(_ failure: Failure, message: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        failure == .keyRejected ? "\(message) \(editKeyThenRetry(l10n))" : message
     }
 
     /// What a DeepSeek key's row says at its end on Machines & models' API keys: the total — every currency,
     /// red once the account can't pay — or "Unavailable", orange, when there is no balance to show.
     /// Nothing while it loads.
-    public static func rowValue(_ state: State) -> PoolStatus? {
+    public static func rowValue(_ state: State, l10n: OrbitL10n = OrbitL10n(.en)) -> PoolStatus? {
         switch state {
         case .loading:
             return nil
@@ -134,20 +160,20 @@ public enum DeepSeekBalance {
             let totals = balances.map { amount($0.totalBalance, currency: $0.currency) }
             return PoolStatus(label: totals.joined(separator: " · "), tone: low ? .danger : .neutral)
         case .failed:
-            return PoolStatus(label: unavailable, tone: .warning)
+            return PoolStatus(label: unavailable(l10n), tone: .warning)
         }
     }
 
     /// The footnote's last line about the other providers holding the same key, in three parts so
     /// their names can be set in bold: "Same DeepSeek account as ", "DeepSeek Harness", " — both show
     /// this balance." Nil when no other provider holds it.
-    public static func sameAccount(_ siblings: [ProviderBalanceSibling]) -> (lead: String, names: String, tail: String)? {
+    public static func sameAccount(_ siblings: [ProviderBalanceSibling], l10n: OrbitL10n = OrbitL10n(.en)) -> (lead: String, names: String, tail: String)? {
         guard let last = siblings.last else { return nil }
         let names = siblings.count == 1
             ? last.label
             : siblings.dropLast().map(\.label).joined(separator: ", ") + " and " + last.label
-        let tail = siblings.count == 1 ? " — both show this balance." : " — all show this balance."
-        return (lead: "Same DeepSeek account as ", names: names, tail: tail)
+        let tail = l10n.t(siblings.count == 1 ? OrbitL10n.Settings.deepseekSameAccountTailOne : OrbitL10n.Settings.deepseekSameAccountTailMany)
+        return (lead: l10n.t(OrbitL10n.Settings.deepseekSameAccountLead), names: names, tail: tail)
     }
 
     // MARK: amounts and times
@@ -190,13 +216,15 @@ public enum DeepSeekBalance {
 
     /// "Just now", "2 min ago", "3 h ago", "2 d ago": when the server last asked DeepSeek (web's
     /// `balanceAgo`, as a value rather than inside a sentence).
-    public static func ago(_ iso: String, now: Date = Date()) -> String {
-        guard let date = RelativeTime.parse(iso) else { return unknown }
+    public static func ago(_ iso: String, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let date = RelativeTime.parse(iso) else { return unknown(l10n) }
         let minutes = Int(now.timeIntervalSince(date) / 60)
-        if minutes < 1 { return "Just now" }
-        if minutes < 60 { return "\(minutes) min ago" }
+        if minutes < 1 { return l10n.t(OrbitL10n.Settings.deepseekAgoJustNowCap) }
+        if minutes < 60 { return l10n.t(OrbitL10n.Settings.deepseekAgoMin, ["count": .number(minutes)]) }
         let hours = minutes / 60
-        return hours < 24 ? "\(hours) h ago" : "\(hours / 24) d ago"
+        return hours < 24
+            ? l10n.t(OrbitL10n.Settings.deepseekAgoHour, ["count": .number(hours)])
+            : l10n.t(OrbitL10n.Settings.deepseekAgoDay, ["count": .number(hours / 24)])
     }
 
     // MARK: the key itself
@@ -215,11 +243,11 @@ public enum DeepSeekBalance {
 
     /// What the page's footer says under the key (board iOS 2 ③): turning a key off stops it on every
     /// engine it runs on — "Claude Code, OpenCode and DeepSeek Harness" — not on one of them (contract §3.6).
-    public static func turnOffNote(_ provider: ConfiguredProvider) -> String? {
+    public static func turnOffNote(_ provider: ConfiguredProvider, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let names = engines(of: provider)
         guard let last = names.last else { return nil }
         let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + last : last
-        return "Turning it off stops it on \(list)."
+        return l10n.t(OrbitL10n.Settings.providersTurnOffNote, ["engines": .text(list)])
     }
 
     /// A key's default model by the name its own list gives it (`DeepSeek V4 Pro`), else its id.

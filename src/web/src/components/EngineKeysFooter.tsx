@@ -3,29 +3,27 @@ import { useNavigate } from 'react-router-dom';
 import { ALL_ENGINES, ENGINE_CLI_NAMES } from '@orbit/shared';
 import { api } from '../api';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
-import {
-  ENGINE_KEYS_CONNECT,
-  ENGINE_KEYS_LEAD,
-  ENGINE_KEYS_MANAGE,
-  ENGINE_KEYS_OR,
-  ENGINE_KEYS_REST,
-  ENGINE_KEYS_TAG,
-} from '../lib/runnerCopy';
 import { vendorName, vendorOf } from './ProviderGallery';
 import type { Runner } from './TasksSidePanel';
 import { Button } from './ui/Button';
+import { type createTranslator } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 
-const listOf = (items: string[]): string =>
-  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
+const listOf = (items: string[], t: TranslateFn): string =>
+  items.length <= 1
+    ? (items[0] ?? '')
+    : t('settings.runnerNamesTwo', { first: items.slice(0, -1).join(t('settings.runnerNamesComma')), second: items[items.length - 1] });
 
 /** With keys: `3 API keys` in bold, then whose they are and which engines installed here they run. */
-function keysSummary(count: number, vendors: string[], engines: string[]): { count: string; rest: string } {
-  const whose = `(${vendors.join(', ')})`;
+function keysSummary(count: number, vendors: string[], engines: string[], t: TranslateFn): { count: string; rest: string } {
+  const whose = vendors.join(t('settings.runnerNamesComma'));
   return {
-    count: count === 1 ? '1 API key' : `${count} API keys`,
+    count: t('projects.runnerKeysCount', { count }),
     rest: engines.length
-      ? `${whose} also ${count === 1 ? 'runs' : 'run'} ${listOf(engines)} here.`
-      : `${whose} — none of the engines installed here ${count === 1 ? 'runs it' : 'runs them'}.`,
+      ? t(count === 1 ? 'projects.runnerKeysAlsoRunOne' : 'projects.runnerKeysAlsoRunMany', { vendors: whose, engines: listOf(engines, t) })
+      : t(count === 1 ? 'projects.runnerKeysNoneOne' : 'projects.runnerKeysNoneMany', { vendors: whose }),
   };
 }
 
@@ -38,6 +36,7 @@ function keysSummary(count: number, vendors: string[], engines: string[]): { cou
  * whose, and which of the engines installed here they run, with Manage.
  */
 export function EngineKeysFooter({ runner }: { runner: Runner }) {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const keys = useQuery({
     queryKey: PROVIDERS_LIST_KEY,
@@ -49,13 +48,13 @@ export function EngineKeysFooter({ runner }: { runner: Runner }) {
   if (enabled.length === 0) {
     return (
       <div className="re-keys-foot">
-        <span className="re-keys-tag">{ENGINE_KEYS_OR}</span>
+        <span className="re-keys-tag">{t('settings.engineKeysOr')}</span>
         <span className="re-keys-text">
-          <b>{ENGINE_KEYS_LEAD}</b> {ENGINE_KEYS_REST}
+          <b>{t('settings.engineKeysLead')}</b> {t('settings.engineKeysRest')}
         </span>
         <div className="re-act">
           <Button size="small" className="re-action" onClick={() => navigate('/settings/providers/new')}>
-            {ENGINE_KEYS_CONNECT}
+            {t('settings.engineKeysConnect')}
           </Button>
         </div>
       </div>
@@ -66,16 +65,16 @@ export function EngineKeysFooter({ runner }: { runner: Runner }) {
   const runs = ALL_ENGINES.filter(
     (engine) => installed.has(engine) && enabled.some((row) => (row.engines as string[]).includes(engine)),
   ).map((engine) => ENGINE_CLI_NAMES[engine]);
-  const summary = keysSummary(enabled.length, vendors, runs);
+  const summary = keysSummary(enabled.length, vendors, runs, t);
   return (
     <div className="re-keys-foot">
-      <span className="re-keys-tag">{ENGINE_KEYS_TAG}</span>
+      <span className="re-keys-tag">{t('settings.engineKeysTag')}</span>
       <span className="re-keys-text">
         <b>{summary.count}</b> {summary.rest}
       </span>
       <div className="re-act">
         <Button size="small" className="re-action" onClick={() => navigate('/settings/providers')}>
-          {ENGINE_KEYS_MANAGE}
+          {t('settings.engineKeysManage')}
         </Button>
       </div>
     </div>

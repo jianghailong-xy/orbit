@@ -31,21 +31,28 @@ public struct WhoCanUseIt: Equatable, Sendable {
 
     // MARK: the head
 
-    public static let header = "Who can use it"
-    public static let shareNote = "Share of this month’s API key use"
-    public static let addPeople = "Add people"
+    public static func header(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolWhoCanUseIt) }
+    public static func shareNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolShareNote) }
+    public static func addPeople(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddPeople) }
+
+    public static let header = header(OrbitL10n(.en))
+    public static let shareNote = shareNote(OrbitL10n(.en))
+    public static let addPeople = addPeople(OrbitL10n(.en))
 
     /// How many can use it, beside the header, once anybody but its owner can.
     public var count: Int? { people ? pool.people.count : nil }
 
     /// The words at the head's far end, once it is shared: what each row's share counts — and, to anybody
     /// but its owner, who set who can use it.
-    public var note: String? {
+    public var note: String? { note(OrbitL10n(.en)) }
+    public func note(_ l10n: OrbitL10n) -> String? {
         guard people else { return nil }
-        return mine ? Self.shareNote : Self.setBy(SharedPoolPage.owner(pool)?.name ?? "")
+        return mine ? Self.shareNote(l10n) : Self.setBy(SharedPoolPage.owner(pool)?.name ?? "", l10n: l10n)
     }
 
-    public static func setBy(_ owner: String) -> String { "Set by \(owner) · share of this month’s API key use" }
+    public static func setBy(_ owner: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolSetByShareNote, ["owner": .text(owner)])
+    }
 
     /// "Add people" is its owner's, once the pool is shared; before that, the switch is how they share it.
     public var addsPeople: Bool { mine && people }
@@ -55,15 +62,17 @@ public struct WhoCanUseIt: Equatable, Sendable {
     public enum Mode: Hashable, Sendable, CaseIterable {
         case justMe, withPeople
 
-        public var label: String {
+        public var label: String { label(OrbitL10n(.en)) }
+        public func label(_ l10n: OrbitL10n) -> String {
             switch self {
-            case .justMe: return CodexPoolPage.justMe
-            case .withPeople: return WhoCanUseIt.withPeople
+            case .justMe: return CodexPoolPage.justMe(l10n)
+            case .withPeople: return WhoCanUseIt.withPeople(l10n)
             }
         }
     }
 
-    public static let withPeople = "Me and people I add"
+    public static func withPeople(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolMeAndPeople) }
+    public static let withPeople = withPeople(OrbitL10n(.en))
 
     /// What the switch says: the pool's people, which only a press — and the pool's next read — moves.
     public var mode: Mode { people ? .withPeople : .justMe }
@@ -71,18 +80,23 @@ public struct WhoCanUseIt: Equatable, Sendable {
     public var showsMode: Bool { mine }
 
     /// What the switch's setting means, beside it.
-    public var modeHint: String { people ? Self.theySee(pool.label) : Self.nobodyElse }
+    public var modeHint: String { modeHint(OrbitL10n(.en)) }
+    public func modeHint(_ l10n: OrbitL10n) -> String { people ? Self.theySee(pool.label, l10n: l10n) : Self.nobodyElse(l10n) }
 
-    public static func theySee(_ label: String) -> String {
-        "They see \(label) on their Machines & models page and in the session picker."
+    public static func theySee(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolTheySeeNative, ["label": .text(label)])
     }
-    public static let nobodyElse = "Nobody else in Orbit sees this pool or its accounts."
+    public static func nobodyElse(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNobodyElse) }
+    public static let nobodyElse = nobodyElse(OrbitL10n(.en))
 
     // MARK: each person
 
-    public static let ownerChip = "OWNER"
-    public static let runsOnEverything = "Runs on everything — your ChatGPT accounts first"
-    public static let runsOnKeys = "Runs on the API keys"
+    public static func ownerChip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolChipOwner) }
+    public static func runsOnEverything(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRunsOnEverything) }
+    public static func runsOnKeys(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRunsOnKeys) }
+    public static let ownerChip = ownerChip(OrbitL10n(.en))
+    public static let runsOnEverything = runsOnEverything(OrbitL10n(.en))
+    public static let runsOnKeys = runsOnKeys(OrbitL10n(.en))
 
     /// A person's row, once anybody but its owner can use the pool.
     public var rows: [SharedPoolPerson] { people ? pool.people : [] }
@@ -97,16 +111,18 @@ public struct WhoCanUseIt: Equatable, Sendable {
         public let rest: String
     }
 
-    public func line(_ person: SharedPoolPerson) -> PersonLine {
-        let sessions = SharedPoolPage.plural(person.sessions, "session")
-        guard mine else { return PersonLine(runs: nil, everything: false, rest: SharedPoolPage.personLine(person)) }
+    public func line(_ person: SharedPoolPerson, l10n: OrbitL10n = OrbitL10n(.en)) -> PersonLine {
+        let sessions = l10n.t(OrbitL10n.Settings.poolCountSessions, ["count": .number(person.sessions)])
+        guard mine else { return PersonLine(runs: nil, everything: false, rest: SharedPoolPage.personLine(person, l10n: l10n)) }
         // Everyone's sessions run on the pool's ChatGPT accounts first while it holds any (2026-10-03); in
         // a pool of keys alone — a shared pool, or one whose accounts have all been taken out — on its keys.
         if let accounts, accounts > 0 {
-            return PersonLine(runs: Self.runsOnEverything, everything: true, rest: sessions)
+            return PersonLine(runs: Self.runsOnEverything(l10n), everything: true, rest: sessions)
         }
-        let keys = person.keys == 0 ? "no key" : SharedPoolPage.plural(person.keys, "key")
-        return PersonLine(runs: Self.runsOnKeys, everything: false, rest: "\(keys) · \(sessions)")
+        let keys = person.keys == 0
+            ? l10n.t(OrbitL10n.Settings.poolNoKeyLower)
+            : l10n.t(OrbitL10n.Settings.poolCountKeys, ["count": .number(person.keys)])
+        return PersonLine(runs: Self.runsOnKeys(l10n), everything: false, rest: "\(keys) · \(sessions)")
     }
 
     /// Whether anything ran on the pool's keys this month: until then there is no share to draw.
@@ -121,21 +137,27 @@ public struct WhoCanUseIt: Equatable, Sendable {
 
     // MARK: its owner's rule, and what is said under it
 
-    public static let ruleTitle = "They can add their own API keys"
-    public static let ruleHint = "Off: only you put keys in. A key they add runs everyone’s sessions here, theirs first."
+    public static func ruleTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRuleKeysTitle) }
+    public static func ruleHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRuleKeysHint) }
+    public static func ruleAccountsTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRuleAccountsTitle) }
+    public static func ruleAccountsHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRuleAccountsHint) }
+    public static func footLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolWhoFootLead) }
+    public static func footRest(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolWhoFootRest) }
+    public static func addAPIKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddApiKey) }
+
+    public static let ruleTitle = ruleTitle(OrbitL10n(.en))
+    public static let ruleHint = ruleHint(OrbitL10n(.en))
     /// The accounts' own rule, beside the keys' (migration 0371): a member may sign a ChatGPT account of
     /// their own in, which then runs everyone's sessions here, and only they can sign it in again.
-    public static let ruleAccountsTitle = "They can add their own ChatGPT accounts"
-    public static let ruleAccountsHint = "Off: only you sign ChatGPT accounts in. An account they sign in runs everyone’s sessions"
-        + " here too, and only they can sign it in again."
+    public static let ruleAccountsTitle = ruleAccountsTitle(OrbitL10n(.en))
+    public static let ruleAccountsHint = ruleAccountsHint(OrbitL10n(.en))
 
     /// Whether they may put keys of their own in, or sign ChatGPT accounts of their own in, is its owner's
     /// to say — two rules, once anybody else can use it.
     public var showsRule: Bool { mine && people }
 
-    public static let footLead = "Your ChatGPT accounts run everyone’s sessions here."
-    public static let footRest = " The people you add start on them, and fall to the API keys when none can run."
-        + " OpenAI’s terms treat account sharing as a violation — an account used that way can be suspended."
+    public static let footLead = footLead(OrbitL10n(.en))
+    public static let footRest = footRest(OrbitL10n(.en))
 
     /// The notice at the card's foot: said to its owner, once anybody else can use a pool their ChatGPT
     /// accounts are in — a pool holding none has nothing to say here.
@@ -144,15 +166,17 @@ public struct WhoCanUseIt: Equatable, Sendable {
     /// Shared with people and nothing they could run on — no API key and no ChatGPT account signed in:
     /// none of them can start a session on it, and what fixes it — said to its owner alone, with "Add an
     /// API key" (02, the boundary state).
-    public var warning: AddPoolKey.Fact? {
+    public var warning: AddPoolKey.Fact? { warning(OrbitL10n(.en)) }
+    public func warning(_ l10n: OrbitL10n) -> AddPoolKey.Fact? {
         guard mine, people, pool.keys.isEmpty, (accounts ?? 0) == 0 else { return nil }
         let names = SharedPoolPage.listOf(added.map(\.name))
-        let accounts = accounts == nil ? "" : " and no ChatGPT account signed in"
-        return AddPoolKey.Fact(lead: "\(names) can’t start a session here yet.",
-                               rest: " \(pool.label) has no API key\(accounts).")
+        let rest = accounts == nil
+            ? l10n.t(OrbitL10n.Settings.poolWhoWarnNoKey, ["label": .text(pool.label)])
+            : l10n.t(OrbitL10n.Settings.poolWhoWarnNoKeyNoAccount, ["label": .text(pool.label)])
+        return AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolWhoWarnLead, ["names": .text(names)]), rest: rest)
     }
 
-    public static let addAPIKey = "Add an API key"
+    public static let addAPIKey = addAPIKey(OrbitL10n(.en))
 }
 
 /// "Share <pool>" (03-4) — web's `SharePoolModal`: who to add, by the email of their Orbit account, and —
@@ -160,11 +184,18 @@ public struct WhoCanUseIt: Equatable, Sendable {
 /// owner's ChatGPT accounts, and everybody's share of the keys' use shown to everybody. A pool with no key
 /// yet says first that they could not start a session on it, and offers to add one first.
 public enum SharePool {
-    public static func title(_ pool: SharedPool) -> String { "Share \(pool.label)" }
-    public static let emailsLabel = "Emails of their Orbit accounts"
-    public static let share = "Share"
-    public static let shareAnyway = "Share anyway"
-    public static let addKeyFirst = "Add an API key first"
+    public static func title(_ pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolShareTitle, ["label": .text(pool.label)])
+    }
+    public static func emailsLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolEmailsPlaceholder) }
+    public static func share(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolShareAction) }
+    public static func shareAnyway(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolShareAnyway) }
+    public static func addKeyFirst(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddApiKeyFirst) }
+
+    public static let emailsLabel = emailsLabel(OrbitL10n(.en))
+    public static let share = share(OrbitL10n(.en))
+    public static let shareAnyway = shareAnyway(OrbitL10n(.en))
+    public static let addKeyFirst = addKeyFirst(OrbitL10n(.en))
 
     /// With no key in the pool yet, the sheet warns instead of saying what they get.
     public static func noKey(_ pool: SharedPool) -> Bool { pool.keys.isEmpty }
@@ -175,39 +206,41 @@ public enum SharePool {
         noKey(pool) && (accounts ?? 0) == 0
     }
 
-    public static func risk(_ pool: SharedPool, accounts: Int?) -> AddPoolKey.Fact {
-        let accounts = accounts == nil ? "" : ", and no ChatGPT account is signed in either"
-        return AddPoolKey.Fact(lead: "\(pool.label) has no API key yet.",
-                               rest: " They’ll see it but can’t start a session until it has one\(accounts).")
+    public static func risk(_ pool: SharedPool, accounts: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> AddPoolKey.Fact {
+        let rest = accounts == nil
+            ? l10n.t(OrbitL10n.Settings.poolShareRiskRest)
+            : l10n.t(OrbitL10n.Settings.poolShareRiskRestWithAccounts)
+        return AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolShareRiskLead, ["label": .text(pool.label)]), rest: rest)
     }
 
     /// What being added means, before anybody is: the pool on their pages, what their sessions run on — the
     /// pool's ChatGPT accounts first since 2026-10-03 — and that everybody's share is shown to everybody.
-    public static func facts(_ pool: SharedPool, accounts: Int?) -> [AddPoolKey.Fact] {
+    public static func facts(_ pool: SharedPool, accounts: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> [AddPoolKey.Fact] {
         let keys = pool.keys.map(\.label)
         let run: AddPoolKey.Fact
         if pool.keys.isEmpty {
-            run = AddPoolKey.Fact(lead: "Their sessions start on your ChatGPT accounts",
-                                  rest: ", and wait when none of them can run — the pool has no API key to fall to yet.")
+            run = AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolShareFactStartAccountsLead),
+                                  rest: l10n.t(OrbitL10n.Settings.poolShareFactStartAccountsWaitRest))
         } else if let accounts, accounts > 0 {
-            run = AddPoolKey.Fact(lead: "Their sessions start on your ChatGPT accounts",
-                                  rest: ", and fall to the pool’s API keys — \(SharedPoolPage.listOf(keys)) — when none of them can run.")
+            run = AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolShareFactStartAccountsLead),
+                                  rest: l10n.t(OrbitL10n.Settings.poolShareFactStartAccountsFallRest, ["keys": .text(SharedPoolPage.listOf(keys))]))
         } else {
-            run = AddPoolKey.Fact(lead: "Their sessions run on the pool’s API keys",
-                                  rest: ", which \(keys.count == 1 ? "is" : "are") \(SharedPoolPage.listOf(keys)) now.")
+            run = AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolShareFactRunKeysLead),
+                                  rest: l10n.t(OrbitL10n.Settings.poolShareFactRunKeysRest, ["count": .number(keys.count), "keys": .text(SharedPoolPage.listOf(keys))]))
         }
         var facts = [
-            AddPoolKey.Fact(lead: "They see \(pool.label)",
-                            rest: " on their Machines & models page and in the session picker, and can start sessions on it."),
+            AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolShareFactSeeLead, ["label": .text(pool.label)]),
+                            rest: l10n.t(OrbitL10n.Settings.poolShareFactSeeRestNative)),
             run,
         ]
         // The accounts' own rule (migration 0371): what a member may sign in of their own, said before the
         // share line, where the pool lets them.
         if pool.membersCanAddAccounts {
-            facts.append(AddPoolKey.Fact(lead: "They can sign in ChatGPT accounts of their own",
-                                         rest: ", which then run everyone’s sessions here too — theirs and yours — until they take them out again."))
+            facts.append(AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolShareFactAddAccountsLead),
+                                         rest: l10n.t(OrbitL10n.Settings.poolShareFactAddAccountsRest)))
         }
-        facts.append(AddPoolKey.Fact(lead: "Everyone sees each person’s share", rest: " of this month’s API key use."))
+        facts.append(AddPoolKey.Fact(lead: l10n.t(OrbitL10n.Settings.poolShareFactShareLead),
+                                     rest: l10n.t(OrbitL10n.Settings.poolShareFactShareRest)))
         return facts
     }
 
@@ -224,8 +257,10 @@ public enum SharePool {
     public static func missed(_ email: String, reason: String) -> String { "\(email) (\(reason))" }
 
     /// How sharing went: who could not be added and why, or that they are in.
-    public static func outcome(_ pool: SharedPool, missed: [String]) -> String {
-        missed.isEmpty ? "Added to \(pool.label)" : "Not added: \(missed.joined(separator: ", "))"
+    public static func outcome(_ pool: SharedPool, missed: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        missed.isEmpty
+            ? l10n.t(OrbitL10n.Settings.poolAddedTo, ["label": .text(pool.label)])
+            : l10n.t(OrbitL10n.Settings.poolShareNotAdded, ["missed": .text(missed.joined(separator: ", "))])
     }
 }
 
@@ -233,12 +268,15 @@ public enum SharePool {
 /// me takes everybody but its owner out at once, and their keys and session tokens with them, so it says
 /// first who loses the pool, which keys go with them — a key goes with whoever added it — and what stays.
 public enum JustMine {
-    public static func title(_ pool: SharedPool) -> String { "Make \(pool.label) just yours?" }
-    public static let confirm = "Make it just mine"
+    public static func title(_ pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolJustMineTitle, ["label": .text(pool.label)])
+    }
+    public static func confirm(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolJustMineConfirm) }
+    public static let confirm = confirm(OrbitL10n(.en))
 
     /// What it costs, in one paragraph. `accounts` is how many ChatGPT accounts of its owner's the pool
     /// holds — nil for a pool made on the shared pools page.
-    public static func cost(_ pool: SharedPool, accounts: Int?) -> String {
+    public static func cost(_ pool: SharedPool, accounts: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let others = pool.people.filter { !$0.creator }
         let keysOf = { (userId: String) in pool.keys.filter { $0.contributor.userId == userId }.map(\.label) }
         let leaving = others.compactMap { person -> (person: SharedPoolPerson, keys: [String])? in
@@ -246,20 +284,32 @@ public enum JustMine {
             return keys.isEmpty ? nil : (person, keys)
         }
         var staying: [String] = []
-        if let accounts, accounts > 0 { staying.append(accounts == 1 ? "Your ChatGPT account" : "Your ChatGPT accounts") }
+        if let accounts, accounts > 0 {
+            staying.append(l10n.t(OrbitL10n.Settings.poolJustMineYourAccounts, ["count": .number(accounts)]))
+        }
         if let owner = SharedPoolPage.owner(pool) { staying += keysOf(owner.userId) }
 
-        var text = "\(SharedPoolPage.listOf(others.map(\.name))) \(others.count == 1 ? "loses" : "lose")"
-            + " it at once, and their sessions on it stop."
+        var text = l10n.t(OrbitL10n.Settings.poolJustMineLose, [
+            "names": .text(SharedPoolPage.listOf(others.map(\.name))),
+            "count": .number(others.count),
+        ])
         if !leaving.isEmpty {
             let goes = leaving.enumerated().map { at, leaves in
                 (at == 0 ? "" : at == leaving.count - 1 ? " and " : ", ")
-                    + "\(SharedPoolPage.listOf(leaves.keys)) \(leaves.keys.count == 1 ? "leaves" : "leave") with \(leaves.person.name)"
+                    + l10n.t(OrbitL10n.Settings.poolJustMineLeaves, [
+                        "keys": .text(SharedPoolPage.listOf(leaves.keys)),
+                        "count": .number(leaves.keys.count),
+                        "name": .text(leaves.person.name),
+                    ])
             }
-            text += " " + goes.joined() + ", because a key goes with whoever added it."
+            text += " " + l10n.t(OrbitL10n.Settings.poolJustMineLeavesBecause, ["clauses": .text(goes.joined())])
         }
         if !staying.isEmpty {
-            text += " \(SharedPoolPage.listOf(staying)) \(staying.count > 1 || (accounts ?? 0) > 1 ? "stay" : "stays")."
+            let pluralCount = staying.count > 1 || (accounts ?? 0) > 1 ? 2 : 1
+            text += " " + l10n.t(OrbitL10n.Settings.poolJustMineStay, [
+                "items": .text(SharedPoolPage.listOf(staying)),
+                "count": .number(pluralCount),
+            ])
         }
         return text
     }

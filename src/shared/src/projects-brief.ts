@@ -1,4 +1,8 @@
 import type { OwnerItemKind } from './project-progress';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // The Brief: the Projects page's default view (docs/project-integration-line-contract.md §13,
 // design board docs/mocks/projects-brief/board.png, revision 3). Every owner-facing item of every
@@ -139,8 +143,6 @@ export const BRIEF_CHIP_ORDER: readonly BriefItemKind[] = [
   'DONE_REQUEST',
 ];
 
-const SEVERITY_LABEL = { CRITICAL: 'Critical', WARNING: 'Warning', INFO: 'Info' } as const;
-
 /** One owner-facing item, cut to the fields the row reads. */
 export interface BriefItem {
   kind: BriefItemKind;
@@ -254,76 +256,132 @@ function instant(at: string | null | undefined): number | null {
 }
 
 /** How long something has waited: `<1m`, `20m`, `2h`, `3d`; null for a missing or future instant. */
-export function briefAge(at: string | null | undefined, now: string): string | null {
+export function briefAge(at: string | null | undefined, now: string, t: TranslateFn = englishT): string | null {
   const from = instant(at);
   const to = instant(now);
   if (from === null || to === null || from > to) return null;
   const waited = to - from;
-  if (waited < MINUTE_MS) return '<1m';
-  if (waited < HOUR_MS) return `${Math.floor(waited / MINUTE_MS)}m`;
-  if (waited < DAY_MS) return `${Math.floor(waited / HOUR_MS)}h`;
-  return `${Math.floor(waited / DAY_MS)}d`;
-}
-
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
+  if (waited < MINUTE_MS) return `<${t('sessions.ownerRequestSpanMinutes', { count: '1' })}`;
+  if (waited < HOUR_MS) return t('sessions.ownerRequestSpanMinutes', { count: String(Math.floor(waited / MINUTE_MS)) });
+  if (waited < DAY_MS) return t('sessions.ownerRequestSpanHours', { count: String(Math.floor(waited / HOUR_MS)) });
+  return t('sessions.ownerRequestSpanDays', { count: String(Math.floor(waited / DAY_MS)) });
 }
 
 function join(parts: Array<string | null | undefined | false>): string {
   return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' · ');
 }
 
-function requested(at: string, now: string): string | null {
-  const age = briefAge(at, now);
-  if (age === null) return null;
-  return age === '<1m' ? 'requested just now' : `requested ${age} ago`;
+function requested(at: string, now: string, t: TranslateFn): string | null {
+  const from = instant(at);
+  const to = instant(now);
+  if (from === null || to === null || from > to) return null;
+  if (to - from < MINUTE_MS) return t('projects.briefRequestedJustNow');
+  const age = briefAge(at, now, t);
+  return age ? t('projects.briefRequestedAgo', { age }) : null;
 }
 
-/** What a question line says when the server's own words are missing. */
-const BRIEF_KIND_FALLBACK = {
-  BLOCKER: 'A blocker needs you',
-  COORDINATOR_QUESTION: 'The coordinator has a question',
-  ESCALATED: 'an item the coordinator could not finish',
+const BRIEF_KIND_LABEL_KEY = {
+  BLOCKER: 'projects.briefKindBlocker',
+  COORDINATOR_QUESTION: 'projects.briefKindQuestion',
+  PROMOTION_APPROVAL: 'projects.briefKindMerge',
+  ESCALATED: 'projects.briefKindEscalated',
+  FUSE_PAUSED: 'projects.briefKindSpendFuse',
+  LANDED_WITHOUT_CONFIRMATION: 'projects.briefKindLanded',
+  DONE_REQUEST: 'projects.briefKindDone',
+  START_REQUEST: 'projects.briefKindStart',
+} as const satisfies Record<BriefItemKind, Parameters<TranslateFn>[0]>;
+
+const BRIEF_BUTTON_KEY = {
+  BLOCKER: { label: 'projects.briefButtonBlocker', compact: 'projects.briefButtonBlockerCompact' },
+  COORDINATOR_QUESTION: { label: 'projects.briefButtonQuestion', compact: 'projects.briefButtonQuestionCompact' },
+  PROMOTION_APPROVAL: { label: 'projects.briefButtonMerge', compact: 'projects.briefButtonMergeCompact' },
+  ESCALATED: { label: 'projects.briefButtonEscalated', compact: 'projects.briefButtonEscalatedCompact' },
+  FUSE_PAUSED: { label: 'projects.briefButtonSpendFuse', compact: 'projects.briefButtonSpendFuseCompact' },
+  LANDED_WITHOUT_CONFIRMATION: { label: 'projects.briefButtonLanded', compact: 'projects.briefButtonLandedCompact' },
+  DONE_REQUEST: { label: 'projects.briefButtonDone', compact: 'projects.briefButtonDoneCompact' },
+  START_REQUEST: { label: 'projects.briefButtonStart', compact: 'projects.briefButtonStartCompact' },
 } as const;
 
+const BRIEF_MORE_KEY = {
+  BLOCKER: 'projects.briefMoreBlocker',
+  COORDINATOR_QUESTION: 'projects.briefMoreQuestion',
+  PROMOTION_APPROVAL: 'projects.briefMoreMerge',
+  ESCALATED: 'projects.briefMoreEscalated',
+  FUSE_PAUSED: 'projects.briefMoreSpendFuse',
+  LANDED_WITHOUT_CONFIRMATION: 'projects.briefMoreLanded',
+  DONE_REQUEST: 'projects.briefMoreDone',
+  START_REQUEST: 'projects.briefMoreStart',
+} as const;
+
+const BRIEF_CHIP_KEY = {
+  BLOCKER: 'projects.briefChipBlockers',
+  COORDINATOR_QUESTION: 'projects.briefChipQuestions',
+  START_REQUEST: 'projects.briefChipStart',
+  PROMOTION_APPROVAL: 'projects.briefChipMerge',
+  ESCALATED: 'projects.briefChipEscalated',
+  FUSE_PAUSED: 'projects.briefChipSpendFuse',
+  LANDED_WITHOUT_CONFIRMATION: 'projects.briefChipLanded',
+  DONE_REQUEST: 'projects.briefChipDone',
+} as const;
+
+const BRIEF_SEVERITY_KEY = {
+  CRITICAL: 'projects.briefSeverityCritical',
+  WARNING: 'projects.briefSeverityWarning',
+  INFO: 'projects.briefSeverityInfo',
+} as const;
+
+export function briefGroupNote(group: BriefGroup, cut: boolean, t: TranslateFn = englishT): string {
+  if (cut) return t('projects.briefFirstShown', { limit: String(BRIEF_GROUP_ROW_LIMIT) });
+  return t(group === 'UNDER_WAY' ? 'projects.briefGroupUnderWayNote' : 'projects.briefGroupNotStartedNote');
+}
+
 /** The row's question line. */
-export function briefQuestion(item: BriefItem, project: Pick<BriefProject, 'title' | 'mainBranch'>): string {
+export function briefQuestion(
+  item: BriefItem,
+  project: Pick<BriefProject, 'title' | 'mainBranch'>,
+  t: TranslateFn = englishT,
+): string {
   const main = project.mainBranch || 'main';
   switch (item.kind) {
     case 'BLOCKER':
+      return item.text?.trim() || t('projects.briefFallbackBlocker');
     case 'COORDINATOR_QUESTION':
-      return item.text?.trim() || BRIEF_KIND_FALLBACK[item.kind];
+      return item.text?.trim() || t('projects.briefFallbackQuestion');
     case 'ESCALATED':
-      return `Now yours: ${item.text?.trim() || BRIEF_KIND_FALLBACK.ESCALATED}`;
+      return t('projects.briefQuestionEscalated', { text: item.text?.trim() || t('projects.briefFallbackEscalated') });
     case 'PROMOTION_APPROVAL':
-      return `Merge "${project.title}" to ${main}?`;
+      return t('projects.briefQuestionMerge', { title: project.title, main });
     case 'FUSE_PAUSED':
-      return 'The coordinator paused itself at its spend limit';
+      return t('projects.briefQuestionSpendFuse');
     case 'LANDED_WITHOUT_CONFIRMATION':
-      return `Work landed on ${main} without your confirmation`;
+      return t('projects.briefQuestionLanded', { main });
     case 'DONE_REQUEST': {
-      const ask = `Record "${project.title}" done?`;
-      if (item.gapCount == null) return ask;
-      if (item.gapCount === 0) return `${ask} No gaps declared.`;
-      return `${ask} ${plural(item.gapCount, 'gap', 'gaps')} declared.`;
+      if (item.gapCount == null) return t('projects.briefQuestionDone', { title: project.title });
+      if (item.gapCount === 0) return t('projects.briefQuestionDoneNoGaps', { title: project.title });
+      return t('projects.briefQuestionDoneWithGaps', { title: project.title, count: item.gapCount });
     }
     case 'START_REQUEST':
-      return `Start "${project.title}"?`;
+      return t('projects.briefQuestionStart', { title: project.title });
   }
 }
 
 /** The row's context line, before "+N more …". */
-export function briefContext(item: BriefItem, project: Pick<BriefProject, 'title'>, now: string): string {
-  const age = briefAge(item.waitingSince, now);
+export function briefContext(
+  item: BriefItem,
+  project: Pick<BriefProject, 'title'>,
+  now: string,
+  t: TranslateFn = englishT,
+): string {
+  const age = briefAge(item.waitingSince, now, t);
   switch (item.kind) {
     case 'BLOCKER':
-      return join([project.title, item.severity ? SEVERITY_LABEL[item.severity] : null, age]);
+      return join([project.title, item.severity ? t(BRIEF_SEVERITY_KEY[item.severity]) : null, age]);
     case 'COORDINATOR_QUESTION':
-      return join([project.title, 'from the coordinator', age]);
+      return join([project.title, t('projects.briefContextFromCoordinator'), age]);
     case 'PROMOTION_APPROVAL':
       return join([
-        'Landing policy Ask me',
-        item.taskCount != null ? `candidate includes ${plural(item.taskCount, 'task', 'tasks')}` : null,
+        t('projects.briefContextLandingPolicyAskMe'),
+        item.taskCount != null ? t('projects.briefContextCandidateTasks', { count: item.taskCount }) : null,
         age,
       ]);
     case 'ESCALATED':
@@ -331,21 +389,21 @@ export function briefContext(item: BriefItem, project: Pick<BriefProject, 'title
     case 'LANDED_WITHOUT_CONFIRMATION':
       return join([project.title, age]);
     case 'DONE_REQUEST':
-      return join([requested(item.waitingSince, now)]);
+      return join([requested(item.waitingSince, now, t)]);
     case 'START_REQUEST':
       return join([
-        item.taskCount != null ? plural(item.taskCount, 'task', 'tasks') : null,
-        requested(item.waitingSince, now),
+        item.taskCount != null ? t('projects.briefContextTasks', { count: item.taskCount }) : null,
+        requested(item.waitingSince, now, t),
       ]);
   }
 }
 
 /** "+N more <noun> on this project", naming the kind when all N share one. */
-export function briefMore(rest: readonly BriefItemKind[]): string | null {
+export function briefMore(rest: readonly BriefItemKind[], t: TranslateFn = englishT): string | null {
   if (rest.length === 0) return null;
   const kinds = new Set(rest);
-  const [one, many] = kinds.size === 1 ? BRIEF_KIND_NOUN[rest[0]!] : BRIEF_MIXED_NOUN;
-  return `+${rest.length} more ${rest.length === 1 ? one : many} on this project`;
+  const key = kinds.size === 1 ? BRIEF_MORE_KEY[rest[0]!] : 'projects.briefMoreMixed';
+  return t(key, { count: rest.length });
 }
 
 /** Where the row's button goes (contract §13.5). */
@@ -407,30 +465,35 @@ function entriesOf(projects: readonly BriefProject[], group: BriefGroup): Entry[
     .sort(compareBriefItems);
 }
 
-function rowOf(entry: Entry, rest: readonly BriefItemKind[], now: string): BriefRow {
+function rowOf(entry: Entry, rest: readonly BriefItemKind[], now: string, t: TranslateFn): BriefRow {
   const { item, project } = entry;
   const offersCoordinator = BRIEF_SECONDARY_KINDS.includes(item.kind);
   return {
     kind: item.kind,
     projectId: project.id,
     itemId: item.id,
-    kindLabel: BRIEF_KIND_LABEL[item.kind],
-    question: briefQuestion(item, project),
-    context: briefContext(item, project, now),
-    more: briefMore(rest),
+    kindLabel: t(BRIEF_KIND_LABEL_KEY[item.kind]),
+    question: briefQuestion(item, project, t),
+    context: briefContext(item, project, now, t),
+    more: briefMore(rest, t),
     moreCount: rest.length,
-    button: BRIEF_BUTTON[item.kind].label,
-    buttonCompact: BRIEF_BUTTON[item.kind].compact,
+    button: t(BRIEF_BUTTON_KEY[item.kind].label),
+    buttonCompact: t(BRIEF_BUTTON_KEY[item.kind].compact),
     target: briefTarget(item, project.id),
     secondary: offersCoordinator
-      ? project.hasCoordinator ? BRIEF_REPLY_TO_COORDINATOR : BRIEF_START_A_COORDINATOR
+      ? t(project.hasCoordinator ? 'projects.briefReplyToCoordinator' : 'projects.briefStartACoordinator')
       : null,
     secondaryTarget: offersCoordinator ? { surface: 'COORDINATOR', projectId: project.id, intent: null } : null,
   };
 }
 
 /** A group's rows with the per-project cap: each project's oldest item, the rest counted on it. */
-export function briefRows(projects: readonly BriefProject[], group: BriefGroup, now: string): BriefRow[] {
+export function briefRows(
+  projects: readonly BriefProject[],
+  group: BriefGroup,
+  now: string,
+  t: TranslateFn = englishT,
+): BriefRow[] {
   const entries = entriesOf(projects, group);
   const leads: Entry[] = [];
   const rest = new Map<string, BriefItemKind[]>();
@@ -443,53 +506,62 @@ export function briefRows(projects: readonly BriefProject[], group: BriefGroup, 
       held.push(entry.item.kind);
     }
   }
-  return leads.map((entry) => rowOf(entry, rest.get(entry.project.id) ?? [], now));
+  return leads.map((entry) => rowOf(entry, rest.get(entry.project.id) ?? [], now, t));
 }
 
 /** Every item of a group as its own row, oldest first: what Show all and "+N more" expand to. */
-export function briefRowsUncapped(projects: readonly BriefProject[], group: BriefGroup, now: string): BriefRow[] {
-  return entriesOf(projects, group).map((entry) => rowOf(entry, [], now));
+export function briefRowsUncapped(
+  projects: readonly BriefProject[],
+  group: BriefGroup,
+  now: string,
+  t: TranslateFn = englishT,
+): BriefRow[] {
+  return entriesOf(projects, group).map((entry) => rowOf(entry, [], now, t));
 }
 
 /** The headline. Past tense once a refresh failed: it is what was true then. */
-export function briefHeadline(items: number, projects: number, stale: boolean): string {
-  if (items === 0) return stale ? 'Nothing needed you.' : 'Nothing needs you.';
-  const things = items === 1
-    ? stale ? '1 thing needed' : '1 thing needs'
-    : stale ? `${items} things needed` : `${items} things need`;
-  return `${things} you, across ${plural(projects, 'project', 'projects')}.`;
+export function briefHeadline(
+  items: number,
+  projects: number,
+  stale: boolean,
+  t: TranslateFn = englishT,
+): string {
+  if (items === 0) return t(stale ? 'projects.briefHeadlineZeroStale' : 'projects.briefHeadlineZero');
+  return t(stale ? 'projects.briefHeadlineStale' : 'projects.briefHeadlineLive', { items, projects });
 }
 
 /** The line under the headline: the other projects that moved today, or null when none did. */
-export function briefSubline(movedToday: number, anyItems: boolean): string | null {
+export function briefSubline(
+  movedToday: number,
+  anyItems: boolean,
+  t: TranslateFn = englishT,
+): string | null {
   if (movedToday === 0) return null;
-  return anyItems
-    ? `${plural(movedToday, 'other project', 'other projects')} moved today.`
-    : `${plural(movedToday, 'project', 'projects')} moved today.`;
+  return t(anyItems ? 'projects.briefSublineOtherMoved' : 'projects.briefSublineMoved', { count: movedToday });
 }
 
 /** "Checked <age> ago", to the second while it is under a minute. */
-export function briefChecked(checkedAt: string, now: string): string {
+export function briefChecked(checkedAt: string, now: string, t: TranslateFn = englishT): string {
   const from = instant(checkedAt);
   const to = instant(now);
-  if (from === null || to === null) return 'Checked';
+  if (from === null || to === null) return t('projects.briefChecked');
   const ago = Math.max(0, to - from);
-  if (ago < 5000) return 'Checked just now';
-  if (ago < MINUTE_MS) return `Checked ${Math.floor(ago / 1000)}s ago`;
-  return `Checked ${briefAge(checkedAt, now)} ago`;
+  if (ago < 5000) return t('projects.briefCheckedJustNow');
+  if (ago < MINUTE_MS) return t('projects.briefCheckedSecondsAgo', { seconds: String(Math.floor(ago / 1000)) });
+  return t('projects.briefCheckedAgo', { age: briefAge(checkedAt, now, t) ?? '' });
 }
 
-export function briefClosing(anyItems: boolean, stale: boolean): string {
-  if (stale) return "Can't say whether anything else is asking for you.";
-  return anyItems ? 'No other project is asking for you.' : 'No project is asking for you.';
+export function briefClosing(anyItems: boolean, stale: boolean, t: TranslateFn = englishT): string {
+  if (stale) return t('projects.briefClosingStale');
+  return t(anyItems ? 'projects.briefClosingOther' : 'projects.briefClosingNone');
 }
 
-export function briefBanner(checkedClock: string): string {
-  return `Couldn't refresh. Showing what was true at ${checkedClock}.`;
+export function briefBanner(checkedClock: string, t: TranslateFn = englishT): string {
+  return t('projects.briefBanner', { clock: checkedClock });
 }
 
 /** The whole Brief, from the OPEN projects and when they were read. */
-export function briefView(input: BriefInput): BriefView {
+export function briefView(input: BriefInput, t: TranslateFn = englishT): BriefView {
   const { projects, now, refreshFailed: stale } = input;
   const items = projects.reduce((sum, project) => sum + project.items.length, 0);
   const asking = projects.filter((project) => project.items.length > 0).length;
@@ -505,7 +577,7 @@ export function briefView(input: BriefInput): BriefView {
 
   const grouped = BRIEF_GROUPS.map((group) => ({
     group,
-    rows: briefRows(projects, group, now),
+    rows: briefRows(projects, group, now, t),
     count: entriesOf(projects, group).length,
   })).filter((g) => g.count > 0);
   const many = grouped.some((g) => g.rows.length > BRIEF_GROUP_ROW_LIMIT);
@@ -514,11 +586,11 @@ export function briefView(input: BriefInput): BriefView {
     const cut = rows.length > BRIEF_GROUP_ROW_LIMIT;
     return {
       group,
-      title: BRIEF_GROUP_COPY[group].title,
-      note: cut ? BRIEF_FIRST_SHOWN : BRIEF_GROUP_COPY[group].note,
+      title: t(group === 'UNDER_WAY' ? 'projects.briefGroupUnderWayTitle' : 'projects.briefGroupNotStartedTitle'),
+      note: briefGroupNote(group, cut, t),
       count,
       rows: cut ? rows.slice(0, BRIEF_GROUP_ROW_LIMIT) : rows,
-      showAll: cut ? `Show all ${count} ›` : null,
+      showAll: cut ? t('projects.briefShowAll', { count: String(count) }) : null,
     };
   });
 
@@ -529,10 +601,10 @@ export function briefView(input: BriefInput): BriefView {
       for (const item of project.items) byKind.set(item.kind, (byKind.get(item.kind) ?? 0) + 1);
     }
     chips = [
-      { kind: 'ALL', label: `All ${items}` },
+      { kind: 'ALL', label: t('projects.briefChipAll', { count: String(items) }) },
       ...BRIEF_CHIP_ORDER.filter((kind) => (byKind.get(kind) ?? 0) > 0).map((kind) => ({
         kind,
-        label: `${BRIEF_CHIP_LABEL[kind]} ${byKind.get(kind)}`,
+        label: t(BRIEF_CHIP_KEY[kind], { count: String(byKind.get(kind)) }),
       })),
     ];
   }
@@ -540,20 +612,20 @@ export function briefView(input: BriefInput): BriefView {
   const rest = stale || (moved === 0 && quiet === 0)
     ? null
     : {
-        movedToday: moved > 0 ? `${moved} moved today ›` : null,
-        quiet: quiet > 0 ? `${quiet} quiet for a day or more ›` : null,
+        movedToday: moved > 0 ? t('projects.briefRestMoved', { count: String(moved) }) : null,
+        quiet: quiet > 0 ? t('projects.briefRestQuiet', { count: String(quiet) }) : null,
       };
 
   return {
     state: items === 0 ? 'ZERO' : many ? 'MANY' : 'NORMAL',
     stale,
-    banner: stale ? { text: briefBanner(input.checkedClock), action: BRIEF_RETRY } : null,
-    headline: briefHeadline(items, asking, stale),
-    subline: stale ? null : briefSubline(moved, items > 0),
+    banner: stale ? { text: briefBanner(input.checkedClock, t), action: t('common.retry') } : null,
+    headline: briefHeadline(items, asking, stale, t),
+    subline: stale ? null : briefSubline(moved, items > 0, t),
     chips,
     groups,
     rest,
-    closing: briefClosing(items > 0, stale),
-    checked: stale ? `Last checked ${input.checkedClock}` : briefChecked(input.checkedAt, now),
+    closing: briefClosing(items > 0, stale, t),
+    checked: stale ? t('projects.briefLastChecked', { clock: input.checkedClock }) : briefChecked(input.checkedAt, now, t),
   };
 }

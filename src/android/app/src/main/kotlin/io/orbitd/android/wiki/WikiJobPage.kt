@@ -1,5 +1,8 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -43,14 +46,16 @@ private fun modelColour(model: WikiSystemModelStatus): Color = when (WikiRunsLog
 /** The System model as the Runs band's head, the settings page and Set up say it: its state word in its colour. */
 @Composable
 internal fun WikiModelStateText(model: WikiSystemModelStatus) {
-    Text("● " + WikiRunsCopy.modelState(model.state), Modifier.testTag("wiki-model-state"), style = WikiType.label, color = modelColour(model))
+    val l10n = LocalOrbitL10n.current
+    Text("● " + WikiRunsCopy.modelState(model.state, l10n = l10n), Modifier.testTag("wiki-model-state"), style = WikiType.label, color = modelColour(model))
 }
 
 /** The System model as the settings page names it, read-only: its name over its state in its colour. */
 @Composable
 internal fun WikiModelValue(model: WikiSystemModelStatus) {
+    val l10n = LocalOrbitL10n.current
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(WikiRunsCopy.systemModelLabel(model.model), style = WikiType.prose, color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(WikiRunsCopy.systemModelLabel(model.model, l10n = l10n), style = WikiType.prose, color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         WikiModelStateText(model)
     }
 }
@@ -143,7 +148,8 @@ internal fun WikiCallRowView(row: WikiCallRow) {
 /** A run's page: where it stands, the line under its log, then its calls (mock 35 ⑤, iOS's run page). */
 @Composable
 internal fun WikiJobPage(job: WikiJob, now: Instant) {
-    val row = WikiRunsLogic.row(job, now)
+    val l10n = LocalOrbitL10n.current
+    val row = WikiRunsLogic.row(job, now, l10n = l10n)
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-job-page"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "head") {
             WikiCard(Modifier.padding(top = 8.dp)) {
@@ -152,17 +158,17 @@ internal fun WikiJobPage(job: WikiJob, now: Instant) {
                     Text(row.whenText, style = WikiType.label, color = WikiPalette.secondary)
                 }
                 HorizontalDivider(Modifier.padding(start = 16.dp))
-                Text(WikiRunsLogic.foot(job), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("wiki-job-foot"),
+                Text(WikiRunsLogic.foot(job, l10n = l10n), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("wiki-job-foot"),
                     style = WikiType.label, color = WikiPalette.secondary)
             }
         }
         if (job.requests.isNotEmpty()) {
-            item(key = "calls-head") { WikiPlanSectionHead(WikiRunsCopy.callsTitle, WikiArticleCopy.count(job.calls.total)) }
+            item(key = "calls-head") { WikiPlanSectionHead(WikiRunsCopy.callsTitle(l10n), WikiArticleCopy.count(job.calls.total, l10n = l10n)) }
             item(key = "calls") {
                 WikiCard {
                     job.requests.forEachIndexed { i, call ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
-                        WikiCallRowView(WikiRunsLogic.callRow(call, now))
+                        WikiCallRowView(WikiRunsLogic.callRow(call, now, l10n = l10n))
                     }
                 }
             }
@@ -173,6 +179,7 @@ internal fun WikiJobPage(job: WikiJob, now: Instant) {
 /** One of the space's server runs, read again every few seconds while it is on its way (iOS `WikiJobView`). */
 @Composable
 internal fun WikiJobScreen(store: WikiStore, route: OrbitRoute) {
+    val l10n = LocalOrbitL10n.current
     val jobId = requireNotNull(route.id)
     val state by store.state.collectAsState()
     var now by remember { mutableStateOf(Instant.now()) }
@@ -186,9 +193,9 @@ internal fun WikiJobScreen(store: WikiStore, route: OrbitRoute) {
         }
     }
     val job = state.job(jobId)
-    PageBar.Bind(route, title = job?.let { WikiRunsCopy.kind(it.kind) } ?: WikiRunsCopy.runs, subtitle = job?.let { WikiRunsLogic.row(it, now).whenText })
+    PageBar.Bind(route, title = job?.let { WikiRunsCopy.kind(it.kind, l10n = l10n) } ?: WikiRunsCopy.runs(l10n), subtitle = job?.let { WikiRunsLogic.row(it, now, l10n = l10n).whenText })
     Box(Modifier.fillMaxSize().testTag("wiki-job")) {
         if (job != null) WikiJobPage(job, now)
-        else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMessage("Loading…") }
+        else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMessage(l10n.t(Common.loading)) }
     }
 }

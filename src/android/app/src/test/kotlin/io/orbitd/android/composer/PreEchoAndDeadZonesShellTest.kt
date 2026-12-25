@@ -216,7 +216,7 @@ class PreEchoAndDeadZonesShellTest : ComposerShellTest() {
         signIn(); openSession()
         await { has(hasTestTag("session-run-start:RETRY_CLONE")) }
         assertTrue(shows("This run never started"))
-        assertTrue(has(hasText("couldn't clone acme/api", substring = true)))
+        assertTrue(has(hasText("couldn’t clone acme/api", substring = true)))
         assertTrue(shows("git clone exited 128"))
         assertFalse("one failure, one card", has(hasTestTag("clone-wait")))
         compose.onNodeWithTag("session-run-start:RETRY_CLONE").performClick()

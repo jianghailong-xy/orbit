@@ -4,74 +4,113 @@ import Foundation
 /// owner to reopen a settled project. The words of its card and the rules over its payload, with no view in them.
 /// Web parity: the card the web draws from the same fields.
 public enum ProjectReopenCopy {
-    public static func title(_ projectTitle: String) -> String { "↺ Reopen project “\(projectTitle)”?" }
-    public static let whyLabel = "Why"
-    public static let plannedWorkLabel = "Planned work"
-    public static func agentSays(_ why: String) -> String { "The agent says: \(why)" }
-    public static let reopen = "Reopen"
-    public static let chat = "💬 Chat about this"
-    public static let declinePlaceholder = "What should the agent know? It reads this."
-    public static let decline = "Decline"
-    public static let keep = "Keep it"
-    public static let projectPageRow = "An agent asked to reopen this project"
-    public static let declined = "Declined"
-    public static let openProject = "Open project"
-    public static let foot = "Reopening keeps what was accepted. The project closes again when its criteria are met."
+    /// The card's words in one UI language, read from the shared catalog (`projects.reopen…` and the
+    /// owner-request words in `sessions.*`); the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public func title(_ projectTitle: String) -> String {
+            l10n.t(OrbitL10n.Projects.reopenHeading, ["title": .text(projectTitle)])
+        }
+        public var whyLabel: String { l10n.t(OrbitL10n.Projects.landingChangeWhy) }
+        public var plannedWorkLabel: String { l10n.t(OrbitL10n.Projects.reopenPlannedWork) }
+        public func agentSays(_ why: String) -> String {
+            l10n.t(OrbitL10n.Sessions.approvalSettingsAgentSays, ["why": .text(why)])
+        }
+        public var reopen: String { l10n.t(OrbitL10n.Sessions.ownerRequestReopen) }
+        public var chat: String { l10n.t(OrbitL10n.Sessions.approvalChatEmoji) }
+        public var declinePlaceholder: String { l10n.t(OrbitL10n.Sessions.approvalSettingsDeclinePlaceholder) }
+        public var decline: String { l10n.t(OrbitL10n.Sessions.ownerRequestDecline) }
+        public var keep: String { l10n.t(OrbitL10n.Sessions.ownerRequestKeepIt) }
+        public var projectPageRow: String { l10n.t(OrbitL10n.Projects.reopenRowTitle) }
+        public var declined: String { l10n.t(OrbitL10n.Sessions.ownerRequestDeclined) }
+        public var openProject: String { l10n.t(OrbitL10n.Sessions.consoleOpenProject) }
+        public var foot: String { l10n.t(OrbitL10n.Projects.reopenFoot) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
+    public static func title(_ projectTitle: String) -> String { en.title(projectTitle) }
+    public static var whyLabel: String { en.whyLabel }
+    public static var plannedWorkLabel: String { en.plannedWorkLabel }
+    public static func agentSays(_ why: String) -> String { en.agentSays(why) }
+    public static var reopen: String { en.reopen }
+    public static var chat: String { en.chat }
+    public static var declinePlaceholder: String { en.declinePlaceholder }
+    public static var decline: String { en.decline }
+    public static var keep: String { en.keep }
+    public static var projectPageRow: String { en.projectPageRow }
+    public static var declined: String { en.declined }
+    public static var openProject: String { en.openProject }
+    public static var foot: String { en.foot }
 
     /// "↺ Reopened “Share to Orbit” · Nov 23 14:02", as the web folds an answered card. The server writes the
     /// project's title into the request's own (`Reopen project “<title>”?`).
-    public static func reopenedLine(_ request: OwnerRequest) -> String {
+    public static func reopenedLine(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var title = request.title
         if title.hasPrefix("Reopen project “"), title.hasSuffix("”?") {
             title = String(title.dropFirst("Reopen project “".count).dropLast(2))
         }
-        let line = "↺ Reopened “\(title)”"
-        guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else { return line }
-        return "\(line) · \(monthDay(date)) \(clock(date))"
+        guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else {
+            return "↺ " + l10n.t(OrbitL10n.Projects.reopenReopened, ["title": .text(title)])
+        }
+        return "↺ " + l10n.t(OrbitL10n.Projects.reopenReopenedAt, [
+            "title": .text(title),
+            "time": .text("\(monthDay(date, l10n)) \(clock(date, l10n))"),
+        ])
     }
 
     /// "DONE since Nov 18" / "Cancelled since Nov 18".
-    public static func settledLine(status: String?, settledAt: String?) -> String {
-        let word = status == "CANCELLED" ? "Cancelled" : "DONE"
-        guard let settledAt, let date = RelativeTime.parse(settledAt) else { return word }
-        return "\(word) since \(monthDay(date))"
+    public static func settledLine(status: String?, settledAt: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let cancelled = status == "CANCELLED"
+        guard let settledAt, let date = RelativeTime.parse(settledAt) else {
+            return l10n.t(cancelled ? OrbitL10n.Common.statusCancelled : OrbitL10n.Projects.projectStatusTagDone)
+        }
+        return l10n.t(cancelled ? OrbitL10n.Projects.reopenCancelledSince : OrbitL10n.Projects.reopenDoneSince,
+                      ["date": .text(monthDay(date, l10n))])
     }
 
     /// "Asked by <session>" outside that session; nil when no title is known.
-    public static func askedBy(_ title: String?) -> String? {
+    public static func askedBy(_ title: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let title, !title.isEmpty else { return nil }
-        return "Asked by \(title)"
+        return l10n.t(OrbitL10n.Projects.reopenAskedByPlain, ["title": .text(title)])
     }
 
     /// "Also asked by A, B" for the askers after the first; nil for a lone asker.
-    public static func alsoAskedBy(_ titles: [String]) -> String? {
-        titles.isEmpty ? nil : "Also asked by \(titles.joined(separator: ", "))"
+    public static func alsoAskedBy(_ titles: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        titles.isEmpty ? nil : l10n.t(OrbitL10n.Projects.reopenAlsoAskedBy, [
+            "titles": .text(titles.joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))),
+        ])
     }
 
     /// The collapsed line once answered: "Reopened · Nov 23 14:02" or "Declined: <reason>".
-    public static func outcomeLine(_ request: OwnerRequest) -> String {
+    public static func outcomeLine(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch request.state {
         case .declined:
             let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return note.isEmpty ? declined : "Declined: “\(note)”"
+            return note.isEmpty ? Words(l10n).declined
+                : l10n.t(OrbitL10n.Sessions.ownerRequestDeclinedNote, ["note": .text(note)])
         case .done:
-            guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else { return "Reopened" }
-            return "Reopened · \(monthDay(date)) \(clock(date))"
-        case .expired: return "Expired before anyone answered"
+            guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else {
+                return l10n.t(OrbitL10n.Projects.reopenOutcomeReopened)
+            }
+            return l10n.t(OrbitL10n.Projects.reopenOutcomeReopenedAt,
+                          ["time": .text("\(monthDay(date, l10n)) \(clock(date, l10n))")])
+        case .expired: return l10n.t(OrbitL10n.Sessions.ownerRequestExpiredUnanswered)
         case .withdrawn:
             let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return note.isEmpty ? "Withdrawn" : "Withdrawn: “\(note)”"
+            return note.isEmpty ? l10n.t(OrbitL10n.Sessions.ownerRequestWithdrawn)
+                : l10n.t(OrbitL10n.Sessions.ownerRequestWithdrawnNote, ["note": .text(note)])
         case .pending: return ""
         }
     }
 
-    private static func monthDay(_ date: Date) -> String { format("MMM d", date) }
-    private static func clock(_ date: Date) -> String { format("HH:mm", date) }
-    private static func format(_ pattern: String, _ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = pattern
-        return f.string(from: date)
+    private static func monthDay(_ date: Date, _ l10n: OrbitL10n) -> String {
+        l10n.formatDate(date, template: "MMMd")
+    }
+    private static func clock(_ date: Date, _ l10n: OrbitL10n) -> String {
+        l10n.formatDate(date, template: "Hm")
     }
 }
 

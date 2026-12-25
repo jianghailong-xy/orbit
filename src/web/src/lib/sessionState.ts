@@ -3,6 +3,8 @@ import {
   SESSION_PHASES,
   SESSION_TURN_OUTCOMES,
   SESSION_WAITING_ON,
+  t as englishT,
+  type createTranslator,
   type SessionActivity,
   type SessionFailureReason,
   type SessionHoldReason,
@@ -12,6 +14,8 @@ import {
 } from '@orbit/shared';
 import { sessionDisplayState, sessionReleasedByMove } from './sessionDisplay';
 import { MANAGED_RUNNER_LABEL } from './runnerCopy';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A session has two independent product dimensions:
@@ -347,8 +351,8 @@ export const listedInView = (state: SessionLifecycleState, view: string): boolea
 /** All is drawn as Open is: Pinned first, Needs you and Working above the days, every folder. */
 export const drawnAsOpen = (view: string): boolean => view === 'open' || view === 'all';
 
-export const sessionLifecycleLabel = (state: SessionLifecycleState): string =>
-  state === 'COMPLETED' ? 'Completed' : state === 'TRASH' ? 'Trash' : 'Open';
+export const sessionLifecycleLabel = (state: SessionLifecycleState, t: TranslateFn = englishT): string =>
+  t(state === 'COMPLETED' ? 'common.statusCompleted' : state === 'TRASH' ? 'common.statusTrash' : 'common.statusOpen');
 
 const SESSION_ACTIVITIES: ReadonlySet<string> = new Set<SessionActivity>(['TURN', 'BACKGROUND_JOB', 'WAITING']);
 
@@ -368,45 +372,55 @@ export const sessionActivityOf = (session: SessionStateSource): SessionActivity 
 };
 
 /** The words for a parked session's activity, shared by every surface that says it. */
+const ACTIVITY_KEYS = {
+  TURN: 'sessions.displayRunning',
+  BACKGROUND_JOB: 'sessions.displayRunningInBackground',
+  WAITING: 'sessions.displayWaitingToResume',
+} as const satisfies Record<SessionActivity, string>;
+export const sessionActivityWord = (activity: SessionActivity, t: TranslateFn = englishT): string => t(ACTIVITY_KEYS[activity]);
 export const SESSION_ACTIVITY_WORD: Record<SessionActivity, string> = {
-  TURN: 'Running',
-  BACKGROUND_JOB: 'Running in background',
-  WAITING: 'Waiting to resume',
+  TURN: sessionActivityWord('TURN'),
+  BACKGROUND_JOB: sessionActivityWord('BACKGROUND_JOB'),
+  WAITING: sessionActivityWord('WAITING'),
 };
 
 /** How a run stands, in the words a run's badge uses for anyone's run (TaskDetailPanel) rather than
  *  the owner's own header, which asks its reader for a reply. */
-const SESSION_RUN_WORD: Record<SessionRunState, string> = {
-  QUEUED: 'Queued',
-  RUNNING: 'Running',
-  AWAITING_INPUT: 'Awaiting reply',
+const SESSION_RUN_WORD = {
+  QUEUED: 'sessions.displayQueued',
+  RUNNING: 'sessions.displayRunning',
+  AWAITING_INPUT: 'sessions.displayAwaitingReply',
   // Decision D2: a session never "succeeds". The one release that finished its work is a task's run that
   // ended DONE, or a settled landing (sessionFinishedTheWork).
-  SUCCEEDED: 'Finished',
-  FAILED: 'Failed',
-  INTERRUPTED: 'Interrupted',
-  ENDED: 'Ended',
-};
+  SUCCEEDED: 'sessions.displayFinished',
+  FAILED: 'sessions.displayFailed',
+  INTERRUPTED: 'sessions.displayInterrupted',
+  ENDED: 'sessions.displayEnded',
+} as const satisfies Record<SessionRunState, string>;
 
 /**
  * A session's state in one word, for a reader who is not its owner (a shared session's header).
  * A filed session says where it is filed, Completed, as the app's own header does; until then it
  * says how its latest run stands.
  */
-export function sessionStateWord(session: SessionStateSource, opts: { canReply?: boolean } = {}): string {
+export function sessionStateWord(
+  session: SessionStateSource,
+  opts: { canReply?: boolean } = {},
+  t: TranslateFn = englishT,
+): string {
   // With the facts, the state word is `phase` alone (lib/sessionDisplay), and a filed session says Completed after
   // it rather than instead of it (the caller draws that and the marks). What follows is an older control plane's.
-  const shown = sessionDisplayState(session);
+  const shown = sessionDisplayState(session, t);
   if (shown) return shown.word;
-  if (sessionLifecycleStateOf(session) === 'COMPLETED') return sessionLifecycleLabel('COMPLETED');
+  if (sessionLifecycleStateOf(session) === 'COMPLETED') return sessionLifecycleLabel('COMPLETED', t);
   // Parked is not idle: say what it is still doing (sessionActivityOf).
   const activity = sessionActivityOf(session);
-  if (activity) return SESSION_ACTIVITY_WORD[activity];
+  if (activity) return sessionActivityWord(activity, t);
   // Really idle. "Awaiting reply" asks its reader for one, which only someone who can send it can give;
   // a public link's reader cannot (`canReply: false`), so it is told whose move it is.
   const state = sessionRunStateOf(session);
-  if (state === 'AWAITING_INPUT' && opts.canReply === false) return 'Waiting for owner';
-  return SESSION_RUN_WORD[state];
+  if (state === 'AWAITING_INPUT' && opts.canReply === false) return t('sessions.displayWaitingForOwner');
+  return t(SESSION_RUN_WORD[state]);
 }
 
 /**
@@ -518,29 +532,30 @@ export function sessionEndedBanner(
   resumeBlockedMessage?: string | null,
   /** The runner is Orbit Cloud: nobody brings it online by hand, and its card above the composer says why it takes no work. */
   managedRunner = false,
+  t: TranslateFn = englishT,
 ): string {
   const state = sessionRunStateOf(session);
   const lifecycle = sessionLifecycleStateOf(session);
   const suffix =
     lifecycle === 'COMPLETED' && resumable
-      ? ' Sending a message will resume this session in Open.'
+      ? t('sessions.displaySuffixResumeOpen')
       : resumable
-        ? ' Send a message to resume this session.'
+        ? t('sessions.displaySuffixResume')
         : resumeBlockedMessage
-          ? ` ${resumeBlockedMessage}${runnerOnline ? ' Sending a message starts a new session.' : ''}`
+          ? ` ${resumeBlockedMessage}${runnerOnline ? t('sessions.displaySuffixNew') : ''}`
           : runnerOnline
-            ? ' Sending a message starts a new session.'
+            ? t('sessions.displaySuffixNew')
             : managedRunner
-              ? ` ${MANAGED_RUNNER_LABEL} can't take messages right now.`
-              : ' Runner offline — bring it online to resume.';
+              ? t('sessions.displaySuffixManaged', { runner: MANAGED_RUNNER_LABEL })
+              : t('sessions.displaySuffixOffline');
 
   let base: string;
   switch (state) {
     case 'SUCCEEDED':
       base =
         (session.endReason ?? '').toLowerCase() === 'task_done'
-          ? 'The linked task is done, so the session finished.'
-          : 'Session finished.';
+          ? t('sessions.displayEndedTaskFinished')
+          : t('sessions.displayEndedFinished');
       break;
     case 'FAILED':
       // Not "Session failed" while the server is going to re-send it: the card above this line
@@ -548,38 +563,38 @@ export function sessionEndedBanner(
       // reader learns to trust neither. What survives is the half that is still true and still
       // useful — they can jump in now instead of waiting for the retry.
       base = sessionRetryPending(session)
-        ? 'Retrying automatically.'
+        ? t('sessions.displayEndedRetrying')
         : sessionFailedOffline(session)
-          ? 'Session interrupted.'
-          : 'Session failed.';
+          ? t('sessions.displayEndedInterrupted')
+          : t('sessions.displayEndedFailed');
       break;
     case 'INTERRUPTED':
-      base = 'Session interrupted.';
+      base = t('sessions.displayEndedInterrupted');
       break;
     // One neutral terminal state, so this is the only place the end reason is still
     // spelled out. Prose can afford the distinction a glyph cannot.
     case 'ENDED':
       switch ((session.endReason ?? '').toLowerCase()) {
         case 'completed':
-          base = 'Session completed.';
+          base = t('sessions.displayEndedCompleted');
           break;
         case 'cancelled':
         case 'task_cancelled':
-          base = 'Session cancelled.';
+          base = t('sessions.displayEndedCancelled');
           break;
         case 'task_done':
         case 'orphaned':
-          base = 'The linked task is done, so the session ended.';
+          base = t('sessions.displayEndedTaskDone');
           break;
         case 'idle':
-          base = 'Session ended automatically after a long idle period.';
+          base = t('sessions.displayEndedIdle');
           break;
         default:
-          base = 'Session ended.';
+          base = t('sessions.displayEndedPlain');
       }
       break;
     default:
-      base = 'Session ended.';
+      base = t('sessions.displayEndedPlain');
   }
   return base + suffix;
 }

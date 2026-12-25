@@ -33,7 +33,7 @@ public enum ClaudeRegion {
         let literal = NSRegularExpression.escapedPattern(for:)
         // Escaped literals around two any-character runs: a pattern that cannot fail to compile.
         return try! NSRegularExpression(
-            pattern: "^\(literal(stoppedLead))[\\s\\S]+\(literal(stoppedMiddle))[\\s\\S]+\(literal(stoppedTail))$")
+            pattern: "^\(literal(stoppedLead))([\\s\\S]+)\(literal(stoppedMiddle))([\\s\\S]+)\(literal(stoppedTail))$")
     }()
 
     static func isStoppedSentence(_ text: String) -> Bool {
@@ -51,10 +51,16 @@ public enum ClaudeRegion {
         case stopped(String)
     }
 
-    public static func errorLine(_ message: String) -> ErrorLine {
+    /// The stopped sentence is read for its machine and place and said again in the UI language
+    /// (`projects.regionClaudeStopped`); English gives the runner's sentence back as written.
+    public static func errorLine(_ message: String, l10n: OrbitL10n = OrbitL10n(.en)) -> ErrorLine {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix(coded) else { return .notRegion }
-        return isStoppedSentence(text) ? .stopped(String(text.dropFirst(coded.count))) : .refusal
+        guard let match = stoppedShape.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let machine = Range(match.range(at: 1), in: text), let region = Range(match.range(at: 2), in: text)
+        else { return .refusal }
+        return .stopped(l10n.t(OrbitL10n.Projects.regionClaudeStopped,
+                               ["machine": .text(String(text[machine])), "region": .text(String(text[region]))]))
     }
 
     /// A session the control plane holds for the region (§10, §11): in the queue, with a region error.
@@ -74,9 +80,9 @@ public enum ClaudeRegion {
 
     /// A held session's status words — `Anthropic unavailable on {machine}` — or nil for any other
     /// session, and where the machine is not known.
-    public static func heldWords(_ session: Session, machine: String?) -> String? {
+    public static func heldWords(_ session: Session, machine: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let machine, !machine.isEmpty, held(session) else { return nil }
-        return ClaudeRegionCopy.anthropicUnavailableOn(machine: machine)
+        return ClaudeRegionCopy.anthropicUnavailableOn(machine: machine, l10n: l10n)
     }
 
     /// A credential as `credentialIsAnthropicBound` reads it: an engine's own sign-in or an account

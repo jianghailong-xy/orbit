@@ -18,6 +18,7 @@ struct WikiTrashActions {
 
 /// Trash, drawn from its read: the rows, then the sentence that says how long a wiki stays.
 struct WikiTrashPage: View {
+    @Environment(\.l10n) private var l10n
     let rows: [WikiTrashRow]
     var busy = false
     var actions = WikiTrashActions()
@@ -37,11 +38,11 @@ struct WikiTrashPage: View {
         List {
             Section {
                 if rows.isEmpty {
-                    Text(WikiModeCopy.trashPageEmpty).foregroundStyle(.secondary)
+                    Text(WikiModeCopy.trashPageEmpty(l10n)).foregroundStyle(.secondary)
                 }
                 ForEach(rows) { row in self.row(row) }
             } footer: {
-                Text(WikiModeCopy.trashPageLead)
+                Text(WikiModeCopy.trashPageLead(l10n))
             }
         }
         #if os(iOS)
@@ -49,7 +50,7 @@ struct WikiTrashPage: View {
         #else
         .listStyle(.inset)
         #endif
-        .navigationTitle(WikiModeCopy.trashPageTitle)
+        .navigationTitle(WikiModeCopy.trashPageTitle(l10n))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -59,7 +60,7 @@ struct WikiTrashPage: View {
     private func row(_ row: WikiTrashRow) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(row.title)
-            Text(WikiModeCopy.trashRowLine(deletedAt: row.deletedAt, purgeAt: row.purgeAt, entries: row.entries))
+            Text(WikiModeCopy.trashRowLine(deletedAt: row.deletedAt, purgeAt: row.purgeAt, entries: row.entries, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -70,24 +71,24 @@ struct WikiTrashPage: View {
         // Delete outermost. It is tinted rather than given the destructive role: the press only asks, and the system
         // takes a destructive swipe's row away as it is pressed.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(WikiModeCopy.trashDeleteSwipe) { purging = row }
+            Button(WikiModeCopy.trashDeleteSwipe(l10n)) { purging = row }
                 .tint(.red)
-            Button(WikiModeCopy.trashRestore) { actions.restore(row) }
+            Button(WikiModeCopy.trashRestore(l10n)) { actions.restore(row) }
                 .tint(.blue)
         }
         #else
         .contextMenu {
-            Button(WikiModeCopy.trashRestore) { actions.restore(row) }
-            Button(WikiModeCopy.trashDeletePermanently, role: .destructive) { purging = row }
+            Button(WikiModeCopy.trashRestore(l10n)) { actions.restore(row) }
+            Button(WikiModeCopy.trashDeletePermanently(l10n), role: .destructive) { purging = row }
         }
         #endif
         // On the row whose press raised it, so the panel opens against the row rather than at the top of the page.
-        .orbitConfirmation(WikiModeCopy.trashPurgeQuestion,
+        .orbitConfirmation(WikiModeCopy.trashPurgeQuestion(l10n),
                            isPresented: Binding(get: { purging?.id == row.id }, set: { if !$0 { purging = nil } })) {
-            Button(WikiModeCopy.trashPurgeConfirm, role: .destructive) { actions.purge(row) }
-            Button(WikiModeCopy.cancel, role: .cancel) {}
+            Button(WikiModeCopy.trashPurgeConfirm(l10n), role: .destructive) { actions.purge(row) }
+            Button(WikiModeCopy.cancel(l10n), role: .cancel) {}
         } message: {
-            Text(WikiModeCopy.trashPurgeBody(entries: row.entries))
+            Text(WikiModeCopy.trashPurgeBody(entries: row.entries, l10n: l10n))
         }
     }
 }
@@ -95,17 +96,18 @@ struct WikiTrashPage: View {
 /// The screen: Trash as the model last read it, read again as the page opens, and where a press goes. A restore says
 /// so the way the app says what a press did; a refusal is the server's own sentence, under what was refused.
 struct WikiTrashView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
 
     @State private var notice: String?
-    @State private var noticeTitle = WikiModeCopy.trashRestoreFailed
+    @State private var noticeTitle = ""
 
     var body: some View {
         if let wiki = model.wiki {
             WikiTrashPage(rows: wiki.trash, busy: wiki.busy, actions: actions(wiki))
                 .task { await wiki.loadTrash() }
                 .alert(noticeTitle, isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                    Button("OK", role: .cancel) { notice = nil }
+                    Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
                 } message: {
                     Text(notice ?? "")
                 }
@@ -117,10 +119,10 @@ struct WikiTrashView: View {
     private func actions(_ wiki: WikiModel) -> WikiTrashActions {
         WikiTrashActions(
             restore: { row in
-                let said = WikiModeCopy.restored(row.title)
+                let said = WikiModeCopy.restored(row.title, l10n: l10n)
                 Task {
                     if let answer = await wiki.restoreSpace(row, restored: { model.showToast(said) }) {
-                        noticeTitle = WikiModeCopy.trashRestoreFailed
+                        noticeTitle = WikiModeCopy.trashRestoreFailed(l10n)
                         notice = answer
                     }
                 }
@@ -128,7 +130,7 @@ struct WikiTrashView: View {
             purge: { row in
                 Task {
                     if let answer = await wiki.purgeSpace(row) {
-                        noticeTitle = WikiModeCopy.trashPurgeFailed
+                        noticeTitle = WikiModeCopy.trashPurgeFailed(l10n)
                         notice = answer
                     }
                 }

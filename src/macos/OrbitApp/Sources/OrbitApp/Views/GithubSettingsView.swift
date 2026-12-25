@@ -10,6 +10,7 @@ struct GithubSettingsSections: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.l10n) private var l10n
 
     @State private var connecting = false
     @State private var disconnecting = false
@@ -24,18 +25,18 @@ struct GithubSettingsSections: View {
             } else if let why = model.githubLoadError {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(GithubCopy.LOAD_FAILED).foregroundStyle(Color.red)
+                        Text(GithubCopy.loadFailed(l10n)).foregroundStyle(Color.red)
                         Text(why).font(.orbitLabel).foregroundStyle(.secondary)
                     }
-                    Button(GithubCopy.RETRY) { Task { await model.loadGithub() } }
+                    Button(GithubCopy.retry(l10n)) { Task { await model.loadGithub() } }
                 } header: {
-                    Text(GithubCopy.TITLE)
+                    Text(GithubCopy.title(l10n))
                 }
             } else {
                 Section {
                     ProgressView().frame(maxWidth: .infinity)
                 } header: {
-                    Text(GithubCopy.TITLE)
+                    Text(GithubCopy.title(l10n))
                 }
             }
         }
@@ -47,30 +48,30 @@ struct GithubSettingsSections: View {
         .onChange(of: model.github?.usable) { _, usable in
             guard awaitingConnect, usable == true else { return }
             awaitingConnect = false
-            model.showToast(GithubCopy.CONNECTED_TOAST)
+            model.showToast(GithubCopy.connectedToast(l10n))
         }
     }
 
     @ViewBuilder private func sections(_ view: GithubIntegration) -> some View {
         Section {
             if !view.available {
-                Label(GithubCopy.GITHUB_NOT_SET_UP, systemImage: "exclamationmark.triangle.fill")
+                Label(GithubCopy.notSetUp(l10n), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(SetupInk.warn)
             }
             if view.connected {
                 connectedAccount(view)
             } else {
-                Text(GithubCopy.CONNECT_LEAD)
+                Text(GithubCopy.connectLead(l10n))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if view.available { connectButton(GithubCopy.CONNECT) }
+                if view.available { connectButton(GithubCopy.connect(l10n)) }
             }
         } header: {
             HStack {
-                Text(GithubCopy.ACCOUNT)
+                Text(GithubCopy.account(l10n))
                 Spacer()
                 if view.connected {
-                    Text(view.needsReconnect ? GithubCopy.BADGE_SIGN_IN_AGAIN : GithubCopy.BADGE_CONNECTED)
+                    Text(view.needsReconnect ? GithubCopy.badgeSignInAgain(l10n) : GithubCopy.badgeConnected(l10n))
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(view.needsReconnect ? SetupInk.warn : SetupInk.found)
                         .padding(.horizontal, 6)
@@ -79,14 +80,14 @@ struct GithubSettingsSections: View {
                 }
             }
         } footer: {
-            Text(GithubCopy.GITHUB_ROW_HINT)
+            Text(GithubCopy.rowHint(l10n))
         }
-        .orbitConfirmation(GithubCopy.DISCONNECT_TITLE, isPresented: $confirmingDisconnect) {
-            Button(GithubCopy.DISCONNECT, role: .destructive) { disconnect() }
-            Button("Cancel", role: .cancel) {}
+        .orbitConfirmation(GithubCopy.disconnectTitle(l10n), isPresented: $confirmingDisconnect) {
+            Button(GithubCopy.disconnect(l10n), role: .destructive) { disconnect() }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text(view.workspaceCount > 0 ? GithubCopy.disconnectWarning(workspaceCount: view.workspaceCount)
-                 : GithubCopy.DISCONNECT_NO_WORKSPACES)
+            Text(view.workspaceCount > 0 ? GithubCopy.disconnectWarning(workspaceCount: view.workspaceCount, l10n: l10n)
+                 : GithubCopy.disconnectNoWorkspaces(l10n))
         }
 
         if view.usable {
@@ -98,22 +99,22 @@ struct GithubSettingsSections: View {
                                 Text(installation.account).fontWeight(.medium)
                                 Spacer()
                                 if let url = GithubCopy.installationSettingsURL(installation) {
-                                    externalLink(GithubCopy.CONFIGURE_ON_GITHUB, url)
+                                    externalLink(GithubCopy.configureOnGithub(l10n), url)
                                 }
                             }
-                            Text(GithubCopy.installationText(installation))
+                            Text(GithubCopy.installationText(installation, l10n: l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     if let url = view.installUrl.flatMap(URL.init(string:)) {
-                        externalLink(installations.isEmpty ? GithubCopy.INSTALL_ON_GITHUB : GithubCopy.INSTALL_ON_ANOTHER, url)
+                        externalLink(installations.isEmpty ? GithubCopy.installOnGithub(l10n) : GithubCopy.installOnAnother(l10n), url)
                     }
                 } else {
-                    Text(GithubCopy.NO_ANSWER).foregroundStyle(.secondary)
+                    Text(GithubCopy.noAnswer(l10n)).foregroundStyle(.secondary)
                 }
             } header: {
-                Text(GithubCopy.INSTALLED_WHERE)
+                Text(GithubCopy.installedWhere(l10n))
             }
         }
 
@@ -124,19 +125,19 @@ struct GithubSettingsSections: View {
                         HStack(spacing: 4) {
                             Text(workspace.name).fontWeight(.semibold)
                             if let machine = workspace.machine {
-                                Text(GithubCopy.onMachine(machine)).foregroundStyle(.secondary)
+                                Text(GithubCopy.onMachine(machine, l10n: l10n)).foregroundStyle(.secondary)
                             }
                         }
                         if let repository = workspace.repository {
                             Text(repository).font(.orbitLabel).foregroundStyle(.secondary)
                         }
-                        Text(GithubCopy.credentialText(credential: workspace.credential, cloneState: workspace.cloneState))
+                        Text(GithubCopy.credentialText(credential: workspace.credential, cloneState: workspace.cloneState, l10n: l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                     }
                 }
             } header: {
-                Text(GithubCopy.WORKSPACES_FROM_GITHUB)
+                Text(GithubCopy.workspacesFromGithub(l10n))
             }
         }
     }
@@ -150,17 +151,17 @@ struct GithubSettingsSections: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "@\(view.login ?? "")").fontWeight(.semibold)
-                Text(view.needsReconnect ? GithubCopy.needsSignInAgain(login: view.login ?? "")
-                     : GithubCopy.connectedSince(view.connectedAt))
+                Text(view.needsReconnect ? GithubCopy.needsSignInAgain(login: view.login ?? "", l10n: l10n)
+                     : GithubCopy.connectedSince(view.connectedAt, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(view.needsReconnect ? SetupInk.warn : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        if view.needsReconnect, view.available { connectButton(GithubCopy.RECONNECT) }
+        if view.needsReconnect, view.available { connectButton(GithubCopy.reconnect(l10n)) }
         Button(role: .destructive) { confirmingDisconnect = true } label: {
             HStack(spacing: 6) {
-                Text(GithubCopy.DISCONNECT)
+                Text(GithubCopy.disconnect(l10n))
                 if disconnecting { ProgressView().controlSize(.small) }
             }
         }
@@ -175,7 +176,7 @@ struct GithubSettingsSections: View {
                     openURL(try await model.githubSignInURL())
                     awaitingConnect = true
                 } catch {
-                    model.showToast(GithubCopy.CONNECT_FAILED, detail: APIClient.failureReason(error), tone: .error)
+                    model.showToast(GithubCopy.connectFailed(l10n), detail: APIClient.failureReason(error), tone: .error)
                 }
                 connecting = false
             }
@@ -203,9 +204,9 @@ struct GithubSettingsSections: View {
         disconnecting = true
         Task {
             if let why = await model.disconnectGithub() {
-                model.showToast(GithubCopy.DISCONNECT_FAILED, detail: why, tone: .error)
+                model.showToast(GithubCopy.disconnectFailed(l10n), detail: why, tone: .error)
             } else {
-                model.showToast(GithubCopy.DISCONNECTED_TOAST)
+                model.showToast(GithubCopy.disconnectedToast(l10n))
             }
             disconnecting = false
         }
@@ -214,9 +215,11 @@ struct GithubSettingsSections: View {
 
 /// Settings → GitHub as a page of the iOS sheet.
 struct GithubSettingsPage: View {
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         Form { GithubSettingsSections() }
-            .navigationTitle(GithubCopy.TITLE)
+            .navigationTitle(GithubCopy.title(l10n))
     }
 }
 #endif

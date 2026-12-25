@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.ZoneId
@@ -15,16 +18,11 @@ import java.time.ZoneId
  * its three ways out.
  */
 object SessionRunStart {
-    const val title = "This run never started"
+    fun title(l10n: OrbitL10n = englishWords) = l10n.t(Projects.runnerNeverTitle)
     const val refusedState = "REFUSED"
     const val unresolvedBlockerKind = "SOURCE_UNRESOLVED"
-    const val chatAction = "Chat about this"
-    const val startItAgain = "Start it again"
-    const val startingAgain = "Starting a new run…"
-    const val offlineLabel = "Disconnected — runner went offline"
-    const val installAdvice = "Install it from the Machines & models page, then send your message again."
-    private const val installWaitingAdvice = "Install it from the Machines & models page, and this run starts as soon as it’s installed."
-    private const val diedBodyFallback = "The CLI exited on startup with no output. Retrying on this runner rarely helps; the runner’s own report says what it has."
+    /** What the card says once the new run is on its way, as a catalog key. */
+    const val startingAgain = Sessions.consoleMoreStartingRun
     private const val retryGraceMs = 120_000L
     /** What a press of "Chat about this" puts in the composer. */
     const val chatPrefix = "About this run: "
@@ -71,7 +69,8 @@ object SessionRunStart {
         "pi" to "Pi",
     )
 
-    private fun engineName(engine: String?): String = engine?.let(ENGINE_NAMES::get) ?: "this engine"
+    private fun engineName(engine: String?, l10n: OrbitL10n = englishWords): String =
+        engine?.let(ENGINE_NAMES::get) ?: l10n.t(Projects.runnerNeverThisEngine)
 
     /** Whether [message] names a signed-out / needs-authentication failure. */
     fun isSignedOutError(message: String?): Boolean = message != null && SIGNED_OUT_SENTENCE.containsMatchIn(message)
@@ -104,8 +103,8 @@ object SessionRunStart {
     fun card(detail: JsonObject, runnerName: String? = null, runnerVersion: String? = null, region: JsonObject? = null,
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
         engine: String? = null, signedIn: Boolean = false, queuedReason: String? = null, cloneRepository: String? = null,
-        isAutoRetryError: (String) -> Boolean = { false }): Card? {
-        refusalCard(detail, runnerName)?.let { return it }
+        isAutoRetryError: (String) -> Boolean = { false }, l10n: OrbitL10n = englishWords): Card? {
+        refusalCard(detail, runnerName, l10n)?.let { return it }
         val status = detail.text("runStatus") ?: detail.text("status")
         val runState = detail.text("runState")
         val isQueued = status == "PENDING" || status == "QUEUED" || runState == "QUEUED"
@@ -116,7 +115,7 @@ object SessionRunStart {
         val effectiveQueuedReason = queuedReason ?: detail.text("queuedReason")
         if (isQueued && effectiveQueuedReason in QUEUED_WAIT_GATES) return null
         if (isQueued && effectiveQueuedReason == CLONE_FAILED_GATE)
-            return cloneFailedCard(runnerName, cloneRepository, detail.obj("workspace")?.text("cloneError"))
+            return cloneFailedCard(runnerName, cloneRepository, detail.obj("workspace")?.text("cloneError"), l10n)
         return machineCard(
             detail.text("error"), runnerName, runnerVersion,
             status = if (isQueued) "PENDING" else "FAILED",
@@ -126,16 +125,21 @@ object SessionRunStart {
             signedIn = signedIn,
             task = !detail.text("taskId").isNullOrEmpty(),
             isAutoRetryError = isAutoRetryError,
+            l10n = l10n,
         )
     }
 
     /** A session whose workspace's clone failed: it stays queued, and starts once a Retry's clone is done (web `cloneFailed`). */
-    private fun cloneFailedCard(runnerName: String?, repository: String?, error: String?): Card {
-        val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
-        return Card("$machine couldn't clone ${repository?.takeIf { it.isNotEmpty() } ?: "this workspace's repository"}",
-            "This run starts once the clone is done. Retry it, and your message goes as soon as the repository is there.",
+    private fun cloneFailedCard(runnerName: String?, repository: String?, error: String?, l10n: OrbitL10n = englishWords): Card {
+        val machine = machineName(runnerName, l10n)
+        val repo = repository?.takeIf { it.isNotEmpty() }
+        val why = if (repo != null) l10n.t(Projects.runnerNeverCloneFailed, mapOf("machine" to machine, "repository" to repo))
+            else l10n.t(Projects.runnerNeverCloneFailedUnnamed, mapOf("machine" to machine))
+        return Card(why, l10n.t(Projects.runnerNeverCloneBody),
             listOfNotNull(error?.trim()?.ifEmpty { null }),
-            listOf(Action(Kind.RETRY_CLONE, "Retry the clone"), Action(Kind.OPEN_RUNNER, "Open the runner")), waitingFoot)
+            listOf(Action(Kind.RETRY_CLONE, l10n.t(Projects.runnerNeverRetryClone)),
+                Action(Kind.OPEN_RUNNER, l10n.t(Projects.runnerNeverOpenRunner))),
+            l10n.t(waitingFoot))
     }
 
     /** A machine-side reason is still this session's news only on a failed or queued run. */
@@ -144,7 +148,7 @@ object SessionRunStart {
     /** What the runner said, in whichever key it used — blank counts as unsaid (`SourceRefusalDetail.said`). */
     fun said(detail: JsonObject?): String? = listOf(detail?.text("stderr"), detail?.text("reason")).firstNotNullOfOrNull { it?.trim()?.ifEmpty { null } }
 
-    fun refusalCard(detail: JsonObject, runnerName: String? = null): Card? {
+    fun refusalCard(detail: JsonObject, runnerName: String? = null, l10n: OrbitL10n = englishWords): Card? {
         val sourceState = detail.text("sourceState")
         val error = detail.text("error")?.trim().orEmpty()
         val match = if (error.isNotEmpty()) SOURCE_ERROR_CODE.matchEntire(error) else null
@@ -159,87 +163,58 @@ object SessionRunStart {
         val reason = said(refusalDetail) ?: byCode?.second?.takeIf { it.isNotEmpty() }
         val status = detail.text("runStatus") ?: detail.text("status") ?: detail.text("runState")
         val hasTask = !detail.text("taskId").isNullOrEmpty()
-        val actions = if (hasTask) listOf(Action(Kind.START_IT_AGAIN, startItAgain), Action(Kind.CHAT_ABOUT_THIS, chatAction))
-        else listOf(Action(Kind.SEND_IT_AGAIN, "Send it again"), Action(Kind.CHAT_ABOUT_THIS, chatAction))
-        val footer = if (hasTask) "No engine ran — the task is still open."
-        else if (status == "FAILED") endedFoot else waitingFoot
+        val actions = if (hasTask) listOf(Action(Kind.START_IT_AGAIN, l10n.t(Projects.runnerNeverStartAgain)), Action(Kind.CHAT_ABOUT_THIS, chatAction(l10n)))
+        else listOf(Action(Kind.SEND_IT_AGAIN, l10n.t(Projects.runnerNeverSendAgain)), Action(Kind.CHAT_ABOUT_THIS, chatAction(l10n)))
+        val footer = if (hasTask) l10n.t(Projects.runStartTaskFoot)
+        else l10n.t(if (status == "FAILED") endedFoot else waitingFoot)
         if (fixAction == "CLONE_WORKSPACE_REPO") {
-            val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
-            return Card("The work folder on $machine is not a git checkout of the project’s repository.",
-                nextStep(fixAction, ref), listOfNotNull(code, ref, reason),
-                listOf(Action(Kind.CHAT_ABOUT_THIS, chatAction)), footer)
+            return Card(l10n.t(Projects.runnerNeverNotCheckout, mapOf("machine" to machineName(runnerName, l10n))),
+                nextStep(fixAction, ref, l10n), listOfNotNull(code, ref, reason),
+                listOf(Action(Kind.CHAT_ABOUT_THIS, chatAction(l10n))), footer)
         }
-        val (why, body) = refusalProse(fixAction)
+        val (why, body) = refusalProse(fixAction, l10n)
         return Card(why, body, listOfNotNull(code, ref, reason), actions, footer)
     }
 
     /** The two lines of prose, by the server's `fixAction` — never by the code, so explanation and advice cannot disagree. */
-    fun refusalProse(fixAction: String?): Pair<String, String> = when (fixAction) {
-        "FIX_REF" -> "Its baseline is a branch that doesn't exist yet" to "This project's integration line has not been created."
-        "SYNC_INTEGRATION_LINE" -> "The line hasn't absorbed what the prerequisite landed" to
-            "The commit this run needed has landed upstream, and this project's line has not caught up with it."
-        "RESTORE_COMMIT" -> "This run's commit isn't in the runner's repository" to
-            "The commit is pinned, so the machine that was going to start from it has to have it."
-        "ENABLE_ISOLATION" -> "The runner couldn't make an isolated checkout" to
-            "This run needed its own worktree on the pinned commit, and the workspace wouldn't give it one."
-        "FIX_RUNNER_CHECKOUT" -> "The runner couldn't create or restore this run's checkout" to
-            "A full disk or a stale path on that machine stopped it — nothing about the run's baseline is wrong."
-        "BIND_CODEBASE" -> "This project has no repository bound to it" to
-            "A task that produces code starts from a commit, and nothing says which repository this project's code lives in."
-        "FIX_WORKSPACE_REPO" -> "This workspace's checkout isn't this project's repository" to
-            "The run starts from the project's repository, and the machine it was handed checks out a different one."
-        "RETRY_OR_FIX_CREDENTIALS" -> "The runner couldn't reach the repository" to
-            "Asking the authority for this ref failed — the network or the credentials."
-        "CLONE_WORKSPACE_REPO" -> "The work folder is not a git checkout of the project’s repository." to nextStep(fixAction, null)
-        "FIX_WORKSPACE_REMOTE" -> "This checkout has no matching git remote" to
-            "The project reads from a git remote that is not configured in this machine's checkout."
-        "FIX_CODEBASE_CONFIG" -> "This project's repository binding isn't usable" to
-            "A ref name or a commit in it is written in a form the server won't resolve."
-        "UPGRADE_RUNNER" -> "This runner is too old to start from a pinned project commit." to
-            "Update this runner before starting the run again."
-        "START_NEW_RUN" -> "That baseline is closed to a second resolution, so this run cannot be restarted." to
-            "Start a new run to resolve the baseline again."
-        "ASSIGN_ON_FORK_RUNNER" -> "This task starts from a session's snapshot, which exists only on that session's machine." to
-            "Assign this task to a workspace on the machine that holds the snapshot."
-        "FORK_OUTSIDE_PROJECT" -> "This project starts every task from its own line, so a task cannot start from a session's snapshot here." to
-            "Move the forked task outside this project, or land the forking session's work first."
-        else -> "This run's baseline couldn't be resolved" to
-            "The start stopped before an engine was given anything to do, and starting it again alone would meet the same refusal."
+    fun refusalProse(fixAction: String?, l10n: OrbitL10n = englishWords): Pair<String, String> {
+        val (why, body) = when (fixAction) {
+            "FIX_REF" -> Projects.runStartFixRefWhy to Projects.runStartFixRefBody
+            "SYNC_INTEGRATION_LINE" -> Projects.runStartSyncLineWhy to Projects.runStartSyncLineBody
+            "RESTORE_COMMIT" -> Projects.runStartRestoreCommitWhy to Projects.runStartRestoreCommitBody
+            "ENABLE_ISOLATION" -> Projects.runStartIsolationWhy to Projects.runStartIsolationBody
+            "FIX_RUNNER_CHECKOUT" -> Projects.runStartRunnerCheckoutWhy to Projects.runStartRunnerCheckoutBody
+            "BIND_CODEBASE" -> Projects.runStartBindWhy to Projects.runStartBindBody
+            "FIX_WORKSPACE_REPO" -> Projects.runStartWrongRepoWhy to Projects.runStartWrongRepoBody
+            "RETRY_OR_FIX_CREDENTIALS" -> Projects.runStartCredentialsWhy to Projects.runStartCredentialsBody
+            "CLONE_WORKSPACE_REPO" -> Projects.projectRefusedNoCheckout to Projects.taskRefusalCloneRepo
+            "FIX_WORKSPACE_REMOTE" -> Projects.runStartRemoteWhy to Projects.runStartRemoteBody
+            "FIX_CODEBASE_CONFIG" -> Projects.runStartConfigWhy to Projects.runStartConfigBody
+            "UPGRADE_RUNNER" -> Projects.projectRefusedOldRunner to Projects.runStartUpgradeRunnerBody
+            "START_NEW_RUN" -> Projects.projectRefusedClosedBaseline to Projects.runStartNewRunBody
+            "ASSIGN_ON_FORK_RUNNER" -> Projects.projectRefusedForkRunner to Projects.runStartForkRunnerBody
+            "FORK_OUTSIDE_PROJECT" -> Projects.projectRefusedForkOutside to Projects.runStartForkOutsideBody
+            else -> Projects.runStartDefaultWhy to Projects.runStartDefaultBody
+        }
+        return l10n.t(why) to l10n.t(body)
     }
 
     /** The server's own next step for a refusal (`dispatchRefusalNextStep`), which the project's blocker carries as its required
      * action. */
-    fun nextStep(fixAction: String?, ref: String?): String {
-        val again = "Until then, a new start meets the same refusal."
-        val line = ref?.let { "the integration line ${branchName(it)}" } ?: "the line this run starts from"
-        return when (fixAction) {
-            "SYNC_INTEGRATION_LINE" -> "The dependency has landed — what is missing is its landed commit on ${line}: the dependency's work " +
-                "reached upstream, and this line has not taken in upstream yet. Bring this line up to date with " +
-                "upstream first (the main sync at the next task landing does that; if it cannot wait, merge upstream " +
-                "into this line from its tip and push it back, with no rebase and no force push), then start it. " +
-                "Until then, a new start meets the same refusal: it begins from the same tip and asks for the same " +
-                "commits."
-            "FIX_REF" -> "The repository had no ${ref?.let { "`$it`" } ?: "ref for this run to start from"} when " +
-                "it was resolved: it does not exist yet, it was deleted, or it does not match the name in the " +
-                "project's binding. Create it first (this project's first landing on this line creates it), or " +
-                "change the binding's integrationRef to the one that exists, then start it. " + again
-            "RESTORE_COMMIT" -> "The repository of the runner that runs it does not have the pinned commit: fetch or restore it " +
-                "into that repository, then start it. " + again
-            "ENABLE_ISOLATION" -> "The runner could not create a separate worktree at the pinned commit: check that " +
-                "this workspace's workDir is a git repository and that worktree isolation is not turned off, " +
-                "then start it. " + again
-            "FIX_RUNNER_CHECKOUT" -> "The runner could not create or restore this run's checkout: its disk may be full, a stale " +
-                "directory may be in the way at its worktree path, or `git worktree add` failed for the " +
-                "reason in the runner's own words above. Free space or clear the stale path on that " +
-                "machine, then start it. " + again
-            "RETRY_OR_FIX_CREDENTIALS" -> "The runner could not reach the repository or its credentials were refused. Check the network " +
-                "connection and the runner's git credentials for this repository, then start it. " + again
-            "CLONE_WORKSPACE_REPO" -> "Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding."
-            "FIX_WORKSPACE_REMOTE" -> "The checkout on this machine does not have the git remote this project reads from. Add the " +
-                "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
-            else -> "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
-        }
+    fun nextStep(fixAction: String?, ref: String?, l10n: OrbitL10n = englishWords): String = when (fixAction) {
+        "SYNC_INTEGRATION_LINE" -> l10n.t(Projects.taskRefusalSyncLine, mapOf("line" to
+            (ref?.let { l10n.t(Projects.taskRefusalLineNamed, mapOf("ref" to branchName(it))) } ?: l10n.t(Projects.taskRefusalLineUnnamed))))
+        "FIX_REF" -> ref?.let { l10n.t(Projects.taskRefusalFixRef, mapOf("ref" to it)) } ?: l10n.t(Projects.taskRefusalFixRefUnnamed)
+        else -> l10n.t(NEXT_STEPS[fixAction] ?: Projects.taskRefusalDefault)
     }
+    private val NEXT_STEPS = mapOf(
+        "RESTORE_COMMIT" to Projects.taskRefusalRestoreCommit, "ENABLE_ISOLATION" to Projects.taskRefusalEnableIsolation,
+        "FIX_RUNNER_CHECKOUT" to Projects.taskRefusalRunnerCheckout,
+        "RETRY_OR_FIX_CREDENTIALS" to Projects.taskRefusalCredentials, "CLONE_WORKSPACE_REPO" to Projects.taskRefusalCloneRepo,
+        "FIX_WORKSPACE_REMOTE" to Projects.taskRefusalFixRemote, "BIND_CODEBASE" to Projects.taskRefusalBindCodebase,
+        "FIX_WORKSPACE_REPO" to Projects.taskRefusalFixRepo, "UPGRADE_RUNNER" to Projects.taskRefusalUpgradeRunner,
+        "START_NEW_RUN" to Projects.taskRefusalNewRun, "FIX_CODEBASE_CONFIG" to Projects.taskRefusalFixConfig,
+        "ASSIGN_ON_FORK_RUNNER" to Projects.taskRefusalForkRunner, "FORK_OUTSIDE_PROJECT" to Projects.taskRefusalForkOutside)
 
     /** The branch a full ref names; a ref outside `refs/heads/` comes back whole. */
     fun branchName(ref: String) = ref.removePrefix("refs/heads/")
@@ -247,17 +222,21 @@ object SessionRunStart {
     fun machineCard(error: String?, runnerName: String?, runnerVersion: String?, status: String? = "FAILED", region: JsonObject? = null,
         nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
         numTurns: Int? = null, engine: String? = null, signedIn: Boolean = false, task: Boolean = false,
-        isAutoRetryError: (String) -> Boolean = { false }): Card? {
+        isAutoRetryError: (String) -> Boolean = { false }, l10n: OrbitL10n = englishWords): Card? {
         val said = error?.trim().orEmpty()
-        val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
+        val machine = machineName(runnerName, l10n)
+        val named = mapOf("machine" to machine)
         val isQueued = status == "PENDING" || status == "QUEUED"
         val isFailed = status == "FAILED"
         if (said.isEmpty() && !isFailed) return null
         // A task's run starts again as a new run of the task; an ordinary session's message goes again.
-        val again = if (task) Action(Kind.START_IT_AGAIN, startItAgain) else Action(Kind.SEND_IT_AGAIN, "Send it again")
+        val again = if (task) Action(Kind.START_IT_AGAIN, l10n.t(Projects.runnerNeverStartAgain))
+            else Action(Kind.SEND_IT_AGAIN, l10n.t(Projects.runnerNeverSendAgain))
+        val openRunner = Action(Kind.OPEN_RUNNER, l10n.t(Projects.runnerNeverOpenRunner))
+        val messageFoot = l10n.t(Projects.runStartMessageFoot)
         // Before anything read by pattern: the region refusal is the only reason here with a code of its own, and the machine's name in
         // its sentence could hold any of the words the tests below look for (web `machineCause`).
-        if (said.isNotEmpty() && ClaudeRegion.isRegionError(said)) return regionCard(said, machine, status, region, nowMs, zone)
+        if (said.isNotEmpty() && ClaudeRegion.isRegionError(said)) return regionCard(said, machine, status, region, nowMs, zone, l10n)
         // Also before the patterns, for the path it quotes (web `PROJECT_CONFIG_REFUSED`). Orbit refused on purpose, and the same message
         // is refused the same way until the checkout or the mode changes, so sending it again is not offered. A run whose engine spoke
         // before the refusal did start, and a queued row can still carry the last run's: the transcript has the refusal.
@@ -266,79 +245,75 @@ object SessionRunStart {
             // that is a checkout the runner could not read, spelled here too for a caller that passes no [isAutoRetryError].
             if (said.startsWith("cannot safely inspect ") || isAutoRetryError(said)) return null
             if (!isFailed) return null
-            return Card("Orbit refused to start Antigravity because of $named", said,
-                actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")), footer = waitingFoot)
+            return Card(l10n.t(Projects.runnerNeverProjectConfig, mapOf("name" to named)), said,
+                actions = listOf(Action(Kind.OPEN_RUNNER, l10n.t(Projects.runnerNeverOpenRunner))), footer = l10n.t(waitingFoot))
         }
         // Next: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
         if (said.isNotEmpty()) WORK_DIR_SENTENCE.find(said)?.let { match ->
-            return Card("The working directory on $machine can’t be used", "", listOf(match.value),
-                listOf(again, Action(Kind.OPEN_RUNNER, "Open the runner")), endedFoot)
+            return Card(l10n.t(Projects.runnerNeverWorkDir, named), "", listOf(match.value),
+                listOf(again, openRunner), l10n.t(endedFoot))
         }
         val dsh = if (said.isNotEmpty()) DshRuntime.repair(said) else null
         if (dsh == DshRuntime.Repair.UNSUPPORTED_PLATFORM) {
-            return Card("DeepSeek Harness can’t run on $machine",
-                "DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.",
-                actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")), footer = waitingFoot)
+            return Card(l10n.t(Projects.runnerNeverDshCantRun, named),
+                l10n.t(Sessions.transcriptDshUnsupportedDesc),
+                actions = listOf(openRunner), footer = l10n.t(waitingFoot))
         }
         // An Antigravity or DeepSeek Harness engine repair has a card of its own: one fact, one card.
         if (said.isNotEmpty() && (antigravityRepair(said) || dsh != null)) return null
-        if (said.lowercase().contains("offline")) return Card("The runner holding this session went offline",
-            "$machine stopped reporting while this run was starting. Nothing was produced, and nothing was sent anywhere.",
-            listOf(offlineLabel), listOf(again, Action(Kind.CHAT_ABOUT_THIS, chatAction)),
-            "No engine ran — your message is still here.")
-        if (said.lowercase().endsWith(" runtime not initialized")) return Card("The engine died before it could read your message",
-            "$machine started the engine, and it stopped before reporting ready — nothing about your message caused it.",
-            listOf(said), listOf(again, Action(Kind.OPEN_RUNNER, "Open the runner")),
-            endedFoot)
+        if (said.lowercase().contains("offline")) return Card(l10n.t(Projects.runnerNeverOffline),
+            l10n.t(Projects.runnerNeverOfflineBody, named), listOf(l10n.t(Sessions.consoleDisconnectedTip)),
+            listOf(again, Action(Kind.CHAT_ABOUT_THIS, chatAction(l10n))), messageFoot)
+        if (said.lowercase().endsWith(" runtime not initialized")) return Card(l10n.t(Projects.runnerNeverDied),
+            l10n.t(Projects.runStartDiedBody, named), listOf(said), listOf(again, openRunner), l10n.t(endedFoot))
         // Transient/quota/connection errors (including Cloudflare/ECONNRESET "Failed to authenticate") belong to AutoRetryCard.
         if (said.isNotEmpty() && isAutoRetryError(said)) return null
-        if (said.isNotEmpty()) runnerUpgrade(said)?.let { (upgradeEngine, needs) ->
-            return Card("Waiting for a newer runner",
-                "$machine runs Orbit runner ${runnerVersion?.takeIf { it.isNotEmpty() } ?: "an unknown version"}; $upgradeEngine needs $needs. " +
-                    "The runner updates itself when no session is running on it, and this run starts then.",
-                actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")), footer = "No engine ran — your message is still here.")
+        if (said.isNotEmpty()) runnerUpgrade(said, l10n)?.let { (upgradeEngine, needs) ->
+            val version = runnerVersion?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.transcriptUnknownVersion)
+            return Card(l10n.t(Sessions.transcriptWaitingNewerRunner),
+                l10n.t(Projects.runStartUpgradeBody, named + mapOf("version" to version, "engine" to upgradeEngine, "needs" to needs)),
+                actions = listOf(openRunner), footer = messageFoot)
         }
         if (said.isNotEmpty() && UPGRADE_SENTENCE.containsMatchIn(said)) {
-            return Card("Waiting for a newer runner",
-                "$said The runner updates itself when no session is running on it, and this run starts then.",
-                actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")), footer = waitingFoot)
+            return Card(l10n.t(Sessions.transcriptWaitingNewerRunner),
+                "$said ${l10n.t(Projects.runnerNeverUpgradeClause)}",
+                actions = listOf(openRunner), footer = l10n.t(waitingFoot))
         }
         if (said.isNotEmpty() && isSignedOutError(said)) {
-            val label = engineName(engine)
-            val providers = Action(Kind.OPEN_PROVIDERS, "Open Machines & models")
+            val label = engineName(engine, l10n)
+            val providers = Action(Kind.OPEN_PROVIDERS, l10n.t(Sessions.consoleManagedOpenMachines))
             return if (signedIn && !isQueued) {
-                val on = runnerName?.takeIf { it.isNotEmpty() }?.let { " on “$it”" }.orEmpty()
-                Card("$label is signed in$on", if (task) "This runner is ready. Start it again to run the task."
-                    else "This runner is ready. Send your message again to continue.", actions = listOf(again, providers),
-                    footer = waitingFoot)
+                val why = runnerName?.takeIf { it.isNotEmpty() }?.let {
+                    l10n.t(Projects.runnerNeverSignedInOn, mapOf("engine" to label, "machine" to it))
+                } ?: l10n.t(Projects.runnerNeverSignedIn, mapOf("engine" to label))
+                Card(why, l10n.t(if (task) Projects.runnerNeverReadyStart else Projects.runnerNeverReadySend),
+                    actions = listOf(again, providers), footer = l10n.t(waitingFoot))
             } else {
-                Card("$label needs authentication", said,
-                    actions = listOf(providers, again),
-                    footer = waitingFoot)
+                Card(l10n.t(Projects.runnerNeverNeedsAuth, mapOf("engine" to label)), said,
+                    actions = listOf(providers, again), footer = l10n.t(waitingFoot))
             }
         }
+        val installBody = l10n.t(if (isQueued) Projects.runnerNeverInstallWaiting else Sessions.transcriptInstallFromMachines)
         if (said.isNotEmpty()) notInstalled(said)?.let { missingEngine ->
-            return Card("$missingEngine isn't installed on $machine", if (isQueued) installWaitingAdvice else installAdvice,
-                actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")),
-                footer = "No engine ran — your message is still here.")
+            return Card(l10n.t(Projects.runStartNotInstalled, named + ("engine" to missingEngine)), installBody,
+                actions = listOf(openRunner), footer = messageFoot)
         }
         if (said.isNotEmpty() && NOT_INSTALLED_SENTENCE.containsMatchIn(said)) {
-            return Card("${engineName(engine)} isn't installed on $machine", if (isQueued) installWaitingAdvice else installAdvice,
-                actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")),
-                footer = "No engine ran — your message is still here.")
+            return Card(l10n.t(Projects.runStartNotInstalled, named + ("engine" to engineName(engine, l10n))), installBody,
+                actions = listOf(openRunner), footer = messageFoot)
         }
-        if (isFailed && (numTurns ?: 0) == 0) return Card("The engine died before it could read your message",
-            if (said.isNotEmpty()) "" else diedBodyFallback,
+        if (isFailed && (numTurns ?: 0) == 0) return Card(l10n.t(Projects.runnerNeverDied),
+            if (said.isNotEmpty()) "" else l10n.t(Projects.runnerNeverDiedBody),
             lines = if (said.isNotEmpty()) listOf(said) else emptyList(),
-            actions = listOf(again, Action(Kind.OPEN_RUNNER, "Open the runner")),
-            footer = endedFoot)
+            actions = listOf(again, openRunner),
+            footer = l10n.t(endedFoot))
         return null
     }
 
     /** The web card's two feet, word for word (`RunNeverStartedCard.tsx`'s `waitingFoot` and `endedFoot`): the region card's, whose
-     * message still waits — or, from a control plane that predates the hold, whose run it failed. */
-    const val waitingFoot = "No engine ran · your message is still here"
-    const val endedFoot = "Ended · no engine ran · 0 turns"
+     * message still waits — or, from a control plane that predates the hold, whose run it failed. Catalog keys. */
+    const val waitingFoot = Projects.runnerNeverWaitingFoot
+    const val endedFoot = Projects.runnerNeverEndedFoot
 
     /**
      * An Anthropic-bound Claude turn this machine's runner refused because its connection to Anthropic is in a region Anthropic doesn't
@@ -350,28 +325,29 @@ object SessionRunStart {
      * longer reports. A turn stopped by a confirmed flip ran: on a control plane that predates the hold it is a failed run whose engine
      * spoke, and its sentence stands in the transcript instead.
      */
-    fun regionCard(error: String, machine: String, status: String?, region: JsonObject?, nowMs: Long, zone: ZoneId): Card? {
+    fun regionCard(error: String, machine: String, status: String?, region: JsonObject?, nowMs: Long, zone: ZoneId,
+        l10n: OrbitL10n = englishWords): Card? {
         if (status == "FAILED" && ClaudeRegion.isStoppedSentence(error)) return null
         val place = region?.takeIf(ClaudeRegion::blocked)?.text("name")?.takeIf { it.isNotEmpty() }
         val lines = mutableListOf<String>()
         val body = if (region != null && place != null) {
             // Ukraine's excluded regions carry their own code (UA-43): the country alone is a listed one.
             lines += ClaudeRegionCopy.claudeRegionSubject(region.text("regionCode") ?: region.text("country"))
-            region.text("checkedAt")?.let { ClaudeRegion.checkTime(it, nowMs, zone) }?.let { at ->
-                lines += ClaudeRegionCopy.claudeRegionChecked(at, place, region.flag("viaProxy"))
+            region.text("checkedAt")?.let { ClaudeRegion.checkTime(it, nowMs, zone, l10n) }?.let { at ->
+                lines += ClaudeRegionCopy.claudeRegionChecked(at, place, region.flag("viaProxy"), l10n)
             }
-            ClaudeRegionCopy.claudeRegionConnectionIsIn(machine, place)
+            ClaudeRegionCopy.claudeRegionConnectionIsIn(machine, place, l10n)
         } else {
             lines += ClaudeRegionCopy.claudeRegionSubject(null)
             error.substring(error.indexOf(':') + 1).trim()
         }
-        return Card(ClaudeRegionCopy.claudeRegionCantUseAnthropicOn(machine), body, lines,
-            listOf(Action(Kind.OTHER_PROVIDER, ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER),
-                Action(Kind.MOVE_SESSION, ClaudeRegionCopy.CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE),
-                Action(Kind.CHECK_AGAIN, ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN)),
+        return Card(ClaudeRegionCopy.claudeRegionCantUseAnthropicOn(machine, l10n), body, lines,
+            listOf(Action(Kind.OTHER_PROVIDER, ClaudeRegionCopy.useAnotherProvider(l10n)),
+                Action(Kind.MOVE_SESSION, ClaudeRegionCopy.moveToAnotherMachine(l10n)),
+                Action(Kind.CHECK_AGAIN, ClaudeRegionCopy.checkAgain(l10n))),
             // Held, the message is still queued; a control plane that predates the hold failed the run.
-            if (status == "FAILED") endedFoot else waitingFoot,
-            Link(ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS, ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS_URL))
+            l10n.t(if (status == "FAILED") endedFoot else waitingFoot),
+            Link(ClaudeRegionCopy.supportedRegions(l10n), ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS_URL))
     }
 
     /** The runner's refusal to start Antigravity on a checkout's own `.agents` configuration, and what it names: runner-go
@@ -392,7 +368,7 @@ object SessionRunStart {
 
     /** The engine and the release it wants, out of the server's claim sentences: "OpenCode requires Orbit runner 0.1.82 or newer;
      * update this runner first", and the unversioned twins. */
-    fun runnerUpgrade(error: String): Pair<String, String>? {
+    fun runnerUpgrade(error: String, l10n: OrbitL10n = englishWords): Pair<String, String>? {
         val suffix = "; update this runner first"
         if (!error.endsWith(suffix)) return null
         val marker = error.indexOf(" requires ")
@@ -401,10 +377,16 @@ object SessionRunStart {
         val requirement = error.substring(marker + " requires ".length, error.length - suffix.length)
         val version = requirement.indexOf("Orbit runner ")
         if (version >= 0 && requirement.endsWith(" or newer")) {
-            return engine to "${requirement.substring(version + "Orbit runner ".length, requirement.length - " or newer".length)} or newer"
+            return engine to l10n.t(Projects.runStartVersionOrNewer,
+                mapOf("version" to requirement.substring(version + "Orbit runner ".length, requirement.length - " or newer".length)))
         }
-        return engine to "a newer release"
+        return engine to l10n.t(Projects.runStartNewerRelease)
     }
+
+    /** What the card calls the session's machine. */
+    fun machineName(name: String?, l10n: OrbitL10n = englishWords) = name?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.transcriptThisRunner)
+
+    fun chatAction(l10n: OrbitL10n = englishWords) = l10n.t(Sessions.ownerRequestChat)
 
     /** OrbitKit `EngineAuth.antigravityRepair`: the failures the Antigravity repair card answers. */
     fun antigravityRepair(message: String) = AntigravityRepair.of(message) != null

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type JSX, type Ref } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert } from './ui/Alert';
-import type { CriteriaChangesSinceConfirmed } from '@orbit/shared';
+import { t as englishT, type createTranslator, type CriteriaChangesSinceConfirmed } from '@orbit/shared';
 import { api } from '../api';
 import {
   acceptanceConfirmationKey,
@@ -10,8 +10,6 @@ import {
   type StandardSetConfirmationStanding,
 } from '../lib/acceptanceConfirmation';
 import {
-  CRITERIA_CHANGE_EXPLAINS,
-  CRITERIA_CHANGE_TITLE,
   criteriaChangeConfirmLabel,
   criteriaChangeMeta,
   criteriaChangeShowAll,
@@ -20,9 +18,6 @@ import {
   projectStarted,
 } from '../lib/projectStart';
 import {
-  ACCEPTANCE_PROVENANCE_TITLE,
-  ACCEPTANCE_SHOW_LESS_LABEL,
-  CONFIRMATION_NOT_RECORDED,
   type ConfirmationCriterion,
   type ConfirmationProjectDocument,
   type SettlementPlanChat,
@@ -31,11 +26,13 @@ import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { CriteriaChangeList, criteriaChangeRows } from './CriteriaChangeList';
 import { ReviewCard } from './ReviewCard';
+import { useLocale } from '../lib/locale';
 import { useIsMobile } from '../lib/useMediaQuery';
-import { PROVENANCE_LABEL, shortSeal } from './CriteriaDecisionCard';
-import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
+import { shortSeal } from './CriteriaDecisionCard';
 import { streamPoll } from '../lib/listBudget';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * "Confirm the new criteria?" — a started project whose criteria moved after the owner confirmed
@@ -77,13 +74,13 @@ export function criteriaChangeHeld(
 }
 
 /** How many of each change a press confirms: what its receipt says after the seal. */
-export function criteriaChangeCounts(changes: CriteriaChangesSinceConfirmed): string {
+export function criteriaChangeCounts(changes: CriteriaChangesSinceConfirmed, t: TranslateFn = englishT): string {
   return criteriaChangeSummary({
     added: changes.added.length,
     stricter: changes.stricter.length,
     revised: changes.revised.length,
     removed: changes.removed.length,
-  });
+  }, t);
 }
 
 export function CriteriaChangeCard({
@@ -111,30 +108,32 @@ export function CriteriaChangeCard({
   onConfirm: () => void;
   onChatAbout: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const listId = useId();
   const [all, setAll] = useState(false);
   const count = standing.currentVersion.material.length;
   const confirmedCount = standing.confirmation?.criteriaMaterial.length ?? 0;
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
-  const rows = criteriaChangeRows(changes);
+  const rows = criteriaChangeRows(changes, t);
   const unchanged = criteriaChangeUnchanged(
     [...changes.unchanged].sort((a, b) => a - b),
     changes.removed.length,
+    t,
   );
   const answerable = !busy;
   return (
     <div ref={ref} className="approval-card settlement-card criteria-change-card">
       <div className="approval-head settlement-card-head">
-        <span className="settlement-card-heading">{CRITERIA_CHANGE_TITLE}</span>
-        <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="settlement-card-heading">{t('projects.criteriaChangeTitle')}</span>
+        <Tooltip content={t('projects.confirmProvenanceTitle')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance prov-brand">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
       <div className="approval-body is-questions settlement-card-body">
         <div className="settlement-card-meta">
-          {criteriaChangeMeta(projectTitle, confirmedCount, count, shortSeal(standing.currentVersion.digest))}
+          {criteriaChangeMeta(projectTitle, confirmedCount, count, shortSeal(standing.currentVersion.digest, t), t)}
         </div>
         <CriteriaChangeList rows={rows} />
         <div className="criteria-change-rest">
@@ -149,7 +148,7 @@ export function CriteriaChangeCard({
                 aria-controls={listId}
                 onClick={() => setAll((open) => !open)}
               >
-                {all ? ACCEPTANCE_SHOW_LESS_LABEL : criteriaChangeShowAll(items.length)}
+                {all ? t('common.showLess') : criteriaChangeShowAll(items.length, t)}
               </button>
             </>
           ) : null}
@@ -163,23 +162,23 @@ export function CriteriaChangeCard({
             ))}
           </ol>
         ) : null}
-        <p className="settlement-card-explains">{CRITERIA_CHANGE_EXPLAINS}</p>
+        <p className="settlement-card-explains">{t('projects.criteriaChangeExplains')}</p>
         {error ? (
           <Alert
             className="settlement-card-error"
             type="error"
-            title={CONFIRMATION_NOT_RECORDED}
+            title={t('projects.confirmNotRecorded')}
             description={error.message}
           />
         ) : null}
       </div>
       <CardActions className="approval-actions settlement-card-actions">
         <CardActionButton tone="primary" disabled={!answerable} onClick={onConfirm}>
-          {criteriaChangeConfirmLabel(count)}
+          {criteriaChangeConfirmLabel(count, t)}
           {keys && answerable && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton tone="secondary" onClick={onChatAbout}>
-          {OWNER_SEND_BACK_ACTION}
+          {t('sessions.ownerRequestChat')}
         </CardActionButton>
       </CardActions>
     </div>
@@ -202,6 +201,7 @@ export function SessionCriteriaChangeCard({
   onOpen?: (open: boolean) => void;
   onChatAbout?: (plan: SettlementPlanChat) => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const [reviewOpen, setReviewOpen] = useState(false);
   const narrow = useIsMobile();
   const qc = useQueryClient();
@@ -264,8 +264,8 @@ export function SessionCriteriaChangeCard({
 
   if (!onScreen || !standing?.changesSinceConfirmed) return null;
   return (
-    <ReviewCard id="settlement-preview" title={CRITERIA_CHANGE_TITLE} summary={title}
-      meta={criteriaChangeCounts(standing.changesSinceConfirmed)}
+    <ReviewCard id="settlement-preview" title={t('projects.criteriaChangeTitle')} summary={title}
+      meta={criteriaChangeCounts(standing.changesSinceConfirmed, t)}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <CriteriaChangeCard
       ref={anchor}

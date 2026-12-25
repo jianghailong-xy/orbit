@@ -25,6 +25,10 @@ import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.HardGuardrailSpec
 import io.orbitd.android.core.landing.LandingAuthorities
 import io.orbitd.android.core.landing.LandingPolicyCopy
+import io.orbitd.android.core.landing.LandingPolicyWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.landing.ProjectLandingPolicy
 import io.orbitd.android.core.landing.UpdateProjectLandingPolicyBody
 import io.orbitd.android.ui.LocalOrbitColors
@@ -54,7 +58,8 @@ internal fun LandingPolicySettingsSection(
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val target = policy.targetBranch
-    val transportLabel = remember(policy, integration) { transportChipLabel(policy, integration) }
+    val l10n = LocalOrbitL10n.current
+    val transportLabel = remember(policy, integration, l10n.language) { transportChipLabel(policy, integration, LandingPolicyWords(l10n)) }
 
     var pickingTarget by remember { mutableStateOf(false) }
     var editingPolicy by remember(policy.policyRevision) { mutableStateOf(false) }
@@ -79,7 +84,7 @@ internal fun LandingPolicySettingsSection(
 
     Column(Modifier.fillMaxWidth().testTag("project-landing-settings"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(
-            LandingPolicyCopy.sectionTitle,
+            policyCopy.sectionTitle,
             Modifier.testTag("project-landing-heading"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = muted,
@@ -87,7 +92,7 @@ internal fun LandingPolicySettingsSection(
 
         // 1. Target branch + transport chip
         Column(Modifier.fillMaxWidth().testTag("project-landing-target"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(LandingPolicyCopy.targetLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+            Text(policyCopy.targetLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -117,14 +122,14 @@ internal fun LandingPolicySettingsSection(
                     maxLines = 1,
                 )
             }
-            Text(LandingPolicyCopy.topologyHint, style = MaterialTheme.typography.labelMedium, color = muted)
+            Text(policyCopy.topologyHint, style = MaterialTheme.typography.labelMedium, color = muted)
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
 
         // 2. Into <target>: [ Automatic | Ask me ]
         Column(Modifier.fillMaxWidth().testTag("project-landing-authority"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(LandingPolicyCopy.intoTarget(target), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+            Text(policyCopy.intoTarget(target), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
             AuthoritySegmentedControl(
                 selectedAuthority = policy.authority,
                 enabled = enabled && !saving,
@@ -135,7 +140,7 @@ internal fun LandingPolicySettingsSection(
                 },
             )
             Text(
-                if (policy.isAutomatic) LandingPolicyCopy.automaticHint else LandingPolicyCopy.askMeHint,
+                if (policy.isAutomatic) policyCopy.automaticHint else policyCopy.askMeHint,
                 Modifier.testTag("project-landing-authority-hint"),
                 style = MaterialTheme.typography.labelMedium,
                 color = muted,
@@ -146,14 +151,14 @@ internal fun LandingPolicySettingsSection(
 
         // 3. Landing policy card + inline editor
         Column(Modifier.fillMaxWidth().testTag("project-landing-policy"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(LandingPolicyCopy.landingPolicyLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+            Text(policyCopy.landingPolicyLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
             if (editingPolicy) {
                 OutlinedTextField(
                     value = policyDraft,
                     onValueChange = { policyDraft = it },
                     modifier = Modifier.fillMaxWidth().testTag("project-landing-policy-input"),
                     enabled = enabled && !saving,
-                    placeholder = { Text(LandingPolicyCopy.policyPlaceholder) },
+                    placeholder = { Text(policyCopy.policyPlaceholder) },
                     minLines = 4,
                     maxLines = 12,
                 )
@@ -166,7 +171,7 @@ internal fun LandingPolicySettingsSection(
                         },
                         enabled = enabled && !saving && policyDraft.trim() != policy.policyText.trim(),
                         modifier = Modifier.testTag("project-landing-policy-save"),
-                    ) { Text(LandingPolicyCopy.savePolicy) }
+                    ) { Text(policyCopy.savePolicy) }
                     OutlinedButton(
                         onClick = {
                             policyDraft = policy.policyText
@@ -174,7 +179,7 @@ internal fun LandingPolicySettingsSection(
                         },
                         enabled = !saving,
                         modifier = Modifier.testTag("project-landing-policy-cancel"),
-                    ) { Text(LandingPolicyCopy.cancel) }
+                    ) { Text(policyCopy.cancel) }
                 }
             } else {
                 val cardShape = RoundedCornerShape(10.dp)
@@ -188,7 +193,7 @@ internal fun LandingPolicySettingsSection(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (policy.policyText.isBlank()) {
-                        Text(LandingPolicyCopy.policyEmpty, style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text(policyCopy.policyEmpty, style = MaterialTheme.typography.bodySmall, color = muted)
                     } else {
                         Text(policy.policyText, Modifier.testTag("project-landing-policy-text"), style = MaterialTheme.typography.bodySmall)
                     }
@@ -199,7 +204,7 @@ internal fun LandingPolicySettingsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        LandingPolicyCopy.yourPolicyBadge,
+                        policyCopy.yourPolicyBadge,
                         Modifier
                             .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -207,8 +212,8 @@ internal fun LandingPolicySettingsSection(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = accent,
                     )
-                    val confirmedLabel = remember(policy.confirmedAt, policy.policyRevision, now) {
-                        confirmedStatusLine(policy, now)
+                    val confirmedLabel = remember(policy.confirmedAt, policy.policyRevision, now, l10n.language) {
+                        confirmedStatusLine(policy, now, l10n)
                     }
                     Text(
                         confirmedLabel,
@@ -226,10 +231,10 @@ internal fun LandingPolicySettingsSection(
                         enabled = enabled && !saving,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier.testTag("project-landing-policy-edit"),
-                    ) { Text(LandingPolicyCopy.editPolicy) }
+                    ) { Text(policyCopy.editPolicy) }
                 }
             }
-            Text(LandingPolicyCopy.policyWikiHint, style = MaterialTheme.typography.labelMedium, color = muted)
+            Text(policyCopy.policyWikiHint, style = MaterialTheme.typography.labelMedium, color = muted)
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
@@ -277,8 +282,8 @@ private fun AuthoritySegmentedControl(
     val shape = RoundedCornerShape(10.dp)
     val accent = MaterialTheme.colorScheme.primary
     val options = listOf(
-        LandingAuthorities.AUTOMATIC to LandingPolicyCopy.automatic,
-        LandingAuthorities.ASK_OWNER to LandingPolicyCopy.askMe,
+        LandingAuthorities.AUTOMATIC to policyCopy.automatic,
+        LandingAuthorities.ASK_OWNER to policyCopy.askMe,
     )
     Row(
         Modifier
@@ -324,7 +329,7 @@ private fun HardGuardrailsDisclosure(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(10.dp)
-    val summary = LandingPolicyCopy.guardrailSummary(policy.effectiveGuardrailCount, policy.legacyMergeCheckGuardrail != null)
+    val summary = policyCopy.guardrailSummary(policy.effectiveGuardrailCount, policy.legacyMergeCheckGuardrail != null)
 
     var requirePr by remember(policy.policyRevision, policy.hardGuardrails) { mutableStateOf(policy.hasRequireGithubPr) }
     var shells by remember(policy.policyRevision, policy.hardGuardrails) { mutableStateOf(policy.shellGuardrails) }
@@ -332,7 +337,7 @@ private fun HardGuardrailsDisclosure(
     var newCommand by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxWidth().testTag("project-landing-guardrails"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(LandingPolicyCopy.hardGuardrailsLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+        Text(policyCopy.hardGuardrailsLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -350,7 +355,7 @@ private fun HardGuardrailsDisclosure(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    LandingPolicyCopy.hardGuardrailsSub,
+                    policyCopy.hardGuardrailsSub,
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
@@ -379,7 +384,7 @@ private fun HardGuardrailsDisclosure(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                LandingPolicyCopy.legacyGuardrailBadge,
+                                policyCopy.legacyGuardrailBadge,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = LocalOrbitColors.current.needsYou,
                             )
@@ -400,8 +405,8 @@ private fun HardGuardrailsDisclosure(
                     ) {
                         Checkbox(checked = requirePr, onCheckedChange = null, enabled = enabled)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(LandingPolicyCopy.requireGithubPrLabel, style = MaterialTheme.typography.bodyMedium)
-                            Text(LandingPolicyCopy.requireGithubPrHint, style = MaterialTheme.typography.labelSmall, color = muted)
+                            Text(policyCopy.requireGithubPrLabel, style = MaterialTheme.typography.bodyMedium)
+                            Text(policyCopy.requireGithubPrHint, style = MaterialTheme.typography.labelSmall, color = muted)
                         }
                     }
 
@@ -424,19 +429,19 @@ private fun HardGuardrailsDisclosure(
                                 onClick = { shells = shells.filterIndexed { i, _ -> i != index } },
                                 enabled = enabled,
                                 modifier = Modifier.testTag("project-landing-guardrail-remove:$index"),
-                            ) { Text(LandingPolicyCopy.removeGuardrail) }
+                            ) { Text(policyCopy.removeGuardrail) }
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(LandingPolicyCopy.addShellGuardrail, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Text(policyCopy.addShellGuardrail, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = newName,
                             onValueChange = { newName = it },
                             modifier = Modifier.fillMaxWidth().testTag("project-landing-guardrail-name"),
                             enabled = enabled,
-                            label = { Text(LandingPolicyCopy.guardrailNameLabel) },
-                            placeholder = { Text(LandingPolicyCopy.guardrailNamePlaceholder) },
+                            label = { Text(policyCopy.guardrailNameLabel) },
+                            placeholder = { Text(policyCopy.guardrailNamePlaceholder) },
                             singleLine = true,
                         )
                         OutlinedTextField(
@@ -444,8 +449,8 @@ private fun HardGuardrailsDisclosure(
                             onValueChange = { newCommand = it },
                             modifier = Modifier.fillMaxWidth().testTag("project-landing-guardrail-command"),
                             enabled = enabled,
-                            label = { Text(LandingPolicyCopy.guardrailCommandLabel) },
-                            placeholder = { Text(LandingPolicyCopy.guardrailCommandPlaceholder) },
+                            label = { Text(policyCopy.guardrailCommandLabel) },
+                            placeholder = { Text(policyCopy.guardrailCommandPlaceholder) },
                             textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                             singleLine = true,
@@ -460,7 +465,7 @@ private fun HardGuardrailsDisclosure(
                             },
                             enabled = enabled && newName.isNotBlank() && newCommand.isNotBlank(),
                             modifier = Modifier.testTag("project-landing-guardrail-add"),
-                        ) { Text(LandingPolicyCopy.addShellGuardrail) }
+                        ) { Text(policyCopy.addShellGuardrail) }
                     }
 
                     val nextList = buildList {
@@ -472,7 +477,7 @@ private fun HardGuardrailsDisclosure(
                             onClick = { onSave(nextList) },
                             enabled = enabled && nextList != policy.hardGuardrails,
                             modifier = Modifier.testTag("project-landing-guardrails-save"),
-                        ) { Text(LandingPolicyCopy.saveGuardrails) }
+                        ) { Text(policyCopy.saveGuardrails) }
                         TextButton(
                             onClick = {
                                 requirePr = policy.hasRequireGithubPr
@@ -480,7 +485,7 @@ private fun HardGuardrailsDisclosure(
                                 onToggle()
                             },
                             enabled = enabled,
-                        ) { Text(LandingPolicyCopy.cancel) }
+                        ) { Text(policyCopy.cancel) }
                     }
                 }
             }
@@ -488,17 +493,22 @@ private fun HardGuardrailsDisclosure(
     }
 }
 
-internal fun transportChipLabel(policy: ProjectLandingPolicy, integration: JsonObject?): String = when {
-    policy.hasRequireGithubPr -> LandingPolicyCopy.transportGithubPr
-    integration?.text("deliveryMode") == "AGENT_PUSH" -> LandingPolicyCopy.transportPushAsMe
-    integration?.text("transport") == "GITHUB_PR" -> LandingPolicyCopy.transportGithubPr
-    integration?.text("transport") == "PUSH_AS_ME" -> LandingPolicyCopy.transportPushAsMe
-    else -> LandingPolicyCopy.transportDirectPrFallback
+internal fun transportChipLabel(policy: ProjectLandingPolicy, integration: JsonObject?, copy: LandingPolicyWords = LandingPolicyCopy): String = when {
+    policy.hasRequireGithubPr -> copy.transportGithubPr
+    integration?.text("deliveryMode") == "AGENT_PUSH" -> copy.transportPushAsMe
+    integration?.text("transport") == "GITHUB_PR" -> copy.transportGithubPr
+    integration?.text("transport") == "PUSH_AS_ME" -> copy.transportPushAsMe
+    else -> copy.transportDirectPrFallback
 }
 
-internal fun confirmedStatusLine(policy: ProjectLandingPolicy, now: Instant): String {
-    val confirmedAt = policy.confirmedAt ?: return LandingPolicyCopy.notConfirmedYet
-    val ago = ProjectTime.ago(confirmedAt, now)
-    val prefix = if (policy.policyRevision <= 1) LandingPolicyCopy.confirmedAtStart else LandingPolicyCopy.confirmed
+internal fun confirmedStatusLine(policy: ProjectLandingPolicy, now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+    val copy = LandingPolicyWords(l10n)
+    val confirmedAt = policy.confirmedAt ?: return copy.notConfirmedYet
+    val ago = ProjectTime.ago(confirmedAt, now, l10n)
+    val prefix = if (policy.policyRevision <= 1) copy.confirmedAtStart else copy.confirmed
     return if (ago != null) "$prefix · $ago" else prefix
 }
+
+/** The section's words in the reader's language (the catalog's `projects.landingSettings…`). */
+private val policyCopy: LandingPolicyWords
+    @Composable @ReadOnlyComposable get() = LandingPolicyWords(LocalOrbitL10n.current)

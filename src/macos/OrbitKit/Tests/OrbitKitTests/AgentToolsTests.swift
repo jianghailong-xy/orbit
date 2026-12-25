@@ -393,36 +393,57 @@ final class AgentToolsCopyParityTests: XCTestCase {
 
     func testTheSheetSaysWhatTheDrawerSays() throws {
         let drawer = try web(Self.drawer)
-        for words in [AgentToolsCopy.sessionLead, AgentToolsCopy.toolsPending, AgentToolsCopy.howAgentsUseOrbit,
-                      AgentToolsCopy.tryAsking, AgentToolsCopy.permissionMode] {
-            assertSays(drawer, words, in: Self.drawer)
+        for key in [
+            OrbitL10n.Sessions.agentToolsSubSession,
+            OrbitL10n.Sessions.agentToolsWaitingReport,
+            OrbitL10n.Sessions.agentToolsSecHowAgentsUse,
+            OrbitL10n.Sessions.agentToolsSecTryAsking,
+            OrbitL10n.Sessions.agentToolsSecPermission,
+            OrbitL10n.Sessions.agentToolsSubWorkspace,
+            OrbitL10n.Sessions.agentToolsOrchestrationTurnedOn,
+            OrbitL10n.Sessions.agentToolsOrchestrationTurnedOff,
+            OrbitL10n.Sessions.agentToolsSkillNotOffered,
+            OrbitL10n.Sessions.agentToolsSkillNotOfferedReason,
+            OrbitL10n.Sessions.agentToolsSkillLoaded,
+            OrbitL10n.Sessions.agentToolsSkillOfferedUnlisted,
+            OrbitL10n.Sessions.agentToolsSkillOffered,
+            OrbitL10n.Sessions.agentToolsInstructionsUnmeasuredBody,
+            OrbitL10n.Sessions.agentToolsWorkspaceChars,
+            OrbitL10n.Sessions.agentToolsSymptoms,
+            OrbitL10n.Sessions.agentToolsExamples,
+            OrbitL10n.Sessions.agentToolsProof,
+            OrbitL10n.Sessions.agentToolsTryAskingLine,
+        ] {
+            assertSays(drawer, key, in: Self.drawer)
         }
-        // The workspace's lead, up to where the web names its menu and the Mac its toolbar.
-        assertSays(drawer, "What a session in this workspace is given. Its live connection is on the session:",
-                   in: Self.drawer)
-        XCTAssertTrue(AgentToolsCopy.workspaceLead.hasPrefix(
-            "What a session in this workspace is given. Its live connection is on the session:"))
         func started(_ on: Bool) throws -> AgentToolsReport {
             try JSONDecoder().decode(AgentToolsReport.self, from: Data(#"{"switches": {"orchestration": \#(on)}}"#.utf8))
         }
-        for note in [AgentTools.orchestrationChanged(try started(false), orchestrationOn: true),
-                     AgentTools.orchestrationChanged(try started(true), orchestrationOn: false)] {
-            assertSays(drawer, try XCTUnwrap(note), in: Self.drawer)
+        for l10n in [OrbitL10n(.en), OrbitL10n(.zhHans)] {
+            XCTAssertFalse(AgentToolsCopy.sessionLead(l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.workspaceLead(l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.toolsPending(l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.howAgentsUseOrbit(l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.tryAsking(l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.permissionMode(l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.unmeasured("kimi", l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.symptoms(13, l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.examples(4, l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.proof("x", l10n: l10n).isEmpty)
+            XCTAssertFalse(AgentToolsCopy.asks(["a", "b"], l10n: l10n).isEmpty)
+            for note in [AgentTools.orchestrationChanged(try started(false), orchestrationOn: true, l10n: l10n),
+                         AgentTools.orchestrationChanged(try started(true), orchestrationOn: false, l10n: l10n)] {
+                XCTAssertFalse(try XCTUnwrap(note).isEmpty)
+            }
+            for skill in [AgentToolsReport.Skill(name: "", offered: false, loaded: nil, reason: nil),
+                          .init(name: "", offered: false, loaded: nil, reason: "disabled"),
+                          .init(name: "", offered: true, loaded: true, reason: nil),
+                          .init(name: "", offered: true, loaded: false, reason: nil),
+                          .init(name: "", offered: true, loaded: nil, reason: nil)] {
+                XCTAssertFalse(AgentTools.skillWord(skill, l10n: l10n).isEmpty)
+            }
         }
-        for skill in [AgentToolsReport.Skill(name: "", offered: false, loaded: nil, reason: nil),
-                      .init(name: "", offered: true, loaded: true, reason: nil),
-                      .init(name: "", offered: true, loaded: false, reason: nil),
-                      .init(name: "", offered: true, loaded: nil, reason: nil)] {
-            assertSays(drawer, "'\(AgentTools.skillWord(skill))'", in: Self.drawer)
-        }
-        assertSays(drawer, "`Not offered: ${skill.reason} `", in: Self.drawer)
-        assertSays(drawer, String(AgentToolsCopy.unmeasured("kimi").dropFirst("Kimi ".count)), in: Self.drawer)
-        assertSays(drawer, "` ${workspaceChars} characters.`", in: Self.drawer)
-        assertSays(drawer, "symptoms", in: Self.drawer)
-        assertSays(drawer, "examples", in: Self.drawer)
-        assertSays(drawer, "Proof: {ex.proof}", in: Self.drawer)
-        assertSays(drawer, "`“${a}”`).join(' · ')", in: Self.drawer)
-        XCTAssertEqual(AgentToolsCopy.asks(["a", "b"]), "Try asking: “a” · “b”")
+        XCTAssertEqual(AgentToolsCopy.asks(["a", "b"], l10n: OrbitL10n(.en)), "Try asking: “a” · “b”")
     }
 
     func testTheSettingsRowSaysWhatTheWebsDoes() throws {

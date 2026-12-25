@@ -9,6 +9,7 @@ import OrbitKit
 /// The bar's title once the page's own header has scrolled away — the session and project pages'
 /// shape: the name over a status line, centred, cut short rather than wrapped.
 struct TaskNavTitle: View {
+    @Environment(\.l10n) private var l10n
     let task: TaskItem
 
     var body: some View {
@@ -17,7 +18,7 @@ struct TaskNavTitle: View {
                 .font(.headline)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Text([TaskListLogic.pill(task).label, task.assignee?.name].compactMap { $0 }.joined(separator: " · "))
+            Text([TaskListLogic.pill(task, l10n: l10n).label, task.assignee?.name].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -31,6 +32,7 @@ struct TaskNavTitle: View {
 /// A description or a comment: drawn whole when it is short, folded with `Show more` when it is not.
 /// Whether it folds is decided from the text (`TaskDetailLogic.folds`), never from a measured height.
 struct FoldableMarkdown: View {
+    @Environment(\.l10n) private var l10n
     let source: String
     let foldedHeight: CGFloat
     @State private var open = false
@@ -55,7 +57,7 @@ struct FoldableMarkdown: View {
                     }
                 }
             if folds {
-                Button(open ? TaskDetailCopy.showLess : TaskDetailCopy.showMore) {
+                Button(open ? l10n.taskDetail.showLess : l10n.taskDetail.showMore) {
                     withAnimation(.easeOut(duration: 0.2)) { open.toggle() }
                 }
                 .font(.orbitSubtext.weight(.semibold))
@@ -123,6 +125,7 @@ struct TaskInputThumbnail: View {
 /// `Start at`: the one time the task starts by itself. Saved explicitly — a wheel scrolled through
 /// past times must not schedule each of them on the way.
 struct TaskScheduleSheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     let task: TaskItem
     /// True when the write went through; the page says so.
@@ -144,30 +147,30 @@ struct TaskScheduleSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    DatePicker(TaskDetailCopy.startAtLabel, selection: $date, in: Date()...,
+                    DatePicker(l10n.taskDetail.startAtLabel, selection: $date, in: Date()...,
                                displayedComponents: [.date, .hourAndMinute])
                         .datePickerStyle(.graphical)
                 } footer: {
-                    Text(TaskDetailLogic.scheduleHint(task.runAt))
+                    Text(TaskDetailLogic.scheduleHint(task.runAt, l10n: l10n))
                 }
                 if task.runAt != nil {
                     Section {
-                        Button(TaskDetailCopy.cancelSchedule, role: .destructive) { cancelSchedule() }
+                        Button(l10n.taskDetail.cancelSchedule, role: .destructive) { cancelSchedule() }
                             .disabled(saving)
                     }
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(TaskDetailCopy.startAtLabel)
+            .navigationTitle(l10n.taskDetail.startAtLabel)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(TaskDetailCopy.cancel) { dismiss() }
+                    Button(l10n.taskDetail.cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(TaskDetailCopy.saveSchedule) { save() }
+                    Button(l10n.taskDetail.saveSchedule) { save() }
                         .disabled(saving)
                 }
             }
@@ -202,6 +205,7 @@ struct TaskScheduleSheet: View {
 /// The acceptance block's editor: the criteria, and the command with the exit code that counts as
 /// done — saved together or not at all (`TaskAcceptanceDraft`).
 struct TaskAcceptanceSheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     let current: TaskAcceptanceDraft
     let onSave: (UpdateTaskRequest) async -> Bool
@@ -219,17 +223,17 @@ struct TaskAcceptanceSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(TaskDetailCopy.acceptanceCriteriaPlaceholder, text: $draft.criteria, axis: .vertical)
+                    TextField(l10n.taskDetail.acceptanceCriteriaPlaceholder, text: $draft.criteria, axis: .vertical)
                         .lineLimit(3...10)
                 } header: {
-                    Text(TaskDetailCopy.acceptanceCriteriaLabel)
+                    Text(l10n.taskDetail.acceptanceCriteriaLabel)
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(TaskDetailCopy.acceptanceCommandLabel)
+                        Text(l10n.taskDetail.acceptanceCommandLabel)
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
-                        TextField(TaskDetailCopy.acceptanceCommandPlaceholder, text: $draft.command)
+                        TextField(l10n.taskDetail.acceptanceCommandPlaceholder, text: $draft.command)
                             .font(.orbitMono)
                             .autocorrectionDisabled()
                             #if os(iOS)
@@ -237,7 +241,7 @@ struct TaskAcceptanceSheet: View {
                             #endif
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(TaskDetailCopy.doneWhenItExits)
+                        Text(l10n.taskDetail.doneWhenItExits)
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                         TextField("0", text: $draft.exitCode)
@@ -247,28 +251,28 @@ struct TaskAcceptanceSheet: View {
                             #endif
                     }
                 } header: {
-                    Text(TaskDetailCopy.automaticJudgementLabel)
+                    Text(l10n.taskDetail.automaticJudgementLabel)
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(TaskDetailCopy.acceptanceAutomaticHint)
-                        if let problem = draft.problem {
+                        Text(l10n.taskDetail.acceptanceAutomaticHint)
+                        if let problem = draft.problem(l10n: l10n) {
                             Text(problem).foregroundStyle(.red)
                         }
                     }
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(TaskDetailCopy.acceptanceHeading)
+            .navigationTitle(l10n.taskDetail.acceptanceHeading)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(TaskDetailCopy.cancel) { dismiss() }
+                    Button(l10n.taskDetail.cancel) { dismiss() }
                         .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(TaskDetailCopy.saveAcceptance) { save() }
+                    Button(l10n.taskDetail.saveAcceptance) { save() }
                         .disabled(saving || !draft.canSave(over: current))
                 }
             }
@@ -290,6 +294,7 @@ struct TaskAcceptanceSheet: View {
 /// Follow task: wait for a condition on this task, then notify you — until a deadline. The web's
 /// Follow dialog over one task target; resuming a session is the browser's alone for now.
 struct TaskFollowSheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     let task: TaskItem
     let store: WatchesModel
@@ -308,32 +313,32 @@ struct TaskFollowSheet: View {
                 Section {
                     Text(task.title).lineLimit(3)
                 } header: {
-                    Text(TaskDetailCopy.watchingLabel)
+                    Text(l10n.taskDetail.watchingLabel)
                 }
                 Section {
-                    Picker(TaskDetailCopy.waitUntilTheTask, selection: $condition) {
+                    Picker(l10n.taskDetail.waitUntilTheTask, selection: $condition) {
                         ForEach(TaskDetailLogic.followConditions, id: \.self) { predicate in
-                            Text(WatchProjection.condition(predicate, targetCount: 1)).tag(predicate)
+                            Text(WatchProjection.condition(predicate, targetCount: 1, l10n: l10n)).tag(predicate)
                         }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
                 } header: {
-                    Text(TaskDetailCopy.waitUntilTheTask)
+                    Text(l10n.taskDetail.waitUntilTheTask)
                 }
                 Section {
-                    Label(TaskDetailCopy.notifyMe, systemImage: "bell")
+                    Label(l10n.taskDetail.notifyMe, systemImage: "bell")
                 } header: {
-                    Text(TaskDetailCopy.thenLabel)
+                    Text(l10n.taskDetail.thenLabel)
                 }
                 Section {
-                    Picker(TaskDetailCopy.stopWatchingAfter, selection: $ttlSeconds) {
+                    Picker(l10n.taskDetail.stopWatchingAfter, selection: $ttlSeconds) {
                         ForEach(TaskDetailLogic.followDeadlines, id: \.self) { seconds in
-                            Text(WatchEditing.deadlineTitle(seconds)).tag(seconds)
+                            Text(WatchEditing.deadlineTitle(seconds, l10n: l10n)).tag(seconds)
                         }
                     }
                 } footer: {
-                    Text(TaskDetailCopy.followDeadlineHint)
+                    Text(l10n.taskDetail.followDeadlineHint)
                 }
                 if let errorText {
                     Section {
@@ -342,16 +347,16 @@ struct TaskFollowSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(TaskDetailCopy.followTask)
+            .navigationTitle(l10n.taskDetail.followTask)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(TaskDetailCopy.cancel) { dismiss() }
+                    Button(l10n.taskDetail.cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(TaskDetailCopy.follow) { follow() }
+                    Button(l10n.taskDetail.follow) { follow() }
                         .disabled(saving)
                 }
             }
@@ -391,6 +396,7 @@ struct TaskRouteWhy: Identifiable, Equatable {
 
 /// The web panel's `tdp-route-why` block, as a sheet: a phone has no room to open it under the row.
 struct TaskRouteWhySheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     let why: TaskRouteWhy
 
@@ -423,7 +429,7 @@ struct TaskRouteWhySheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
             }
         }
@@ -456,6 +462,7 @@ extension View {
 #if os(macOS)
 /// Full-size preview for a task's image inputs on macOS (iOS uses `ImagePagerView`).
 struct TaskInputImageSheet: View {
+    @Environment(\.l10n) private var l10n
     let inputs: [TaskInput]
     let store: AttachmentImageStore?
     @Environment(\.dismiss) private var dismiss
@@ -475,7 +482,7 @@ struct TaskInputImageSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button("Done") { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                     .buttonStyle(.plain)
                     .font(.orbitProse)
                     .foregroundStyle(Color.accentColor)
@@ -504,7 +511,7 @@ struct TaskInputImageSheet: View {
                         if let image = store.image(for: current.id) {
                             Image(platformImage: image).resizable().scaledToFit()
                         } else if let expired = store.expiry(current.id) {
-                            Text(EvidenceFiles.expiredLine(expired.expiredAt))
+                            Text(EvidenceFiles.expiredLine(expired.expiredAt, l10n: l10n))
                                 .font(.orbitProse).foregroundStyle(.white.opacity(0.6))
                         } else if store.isNotImage(current.id) {
                             Image(systemName: "photo").font(.orbitHeroGlyph).foregroundStyle(.white.opacity(0.4))

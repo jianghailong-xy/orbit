@@ -613,6 +613,8 @@ model EmailOutbox {
   /// The administrator who created the account, or the owner who invited the guest; null for a Google
   /// sign-up. No relation, as updatedById.
   createdById       String?   @map("created_by_id") @db.Uuid
+  /// Resolved UI language ('en' | 'zh-Hans') captured when enqueuing the email (docs/design/language-switching.md).
+  locale            String?
   status            String
   attempts          Int       @default(0)
   generation        Int       @default(0)
@@ -894,6 +896,8 @@ model DeviceToken {
   loginSessionId String? @map("login_session_id") @db.Uuid
   // A browser's (platform 'web') subscription keys { p256dh, auth }: its pushes are encrypted to them (docs/web-push-design.md).
   webKeys     Json?    @map("web_keys")
+  /// Resolved UI language ('en' | 'zh-Hans') reported by this device for localized push delivery (docs/design/language-switching.md).
+  locale      String?
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -924,6 +928,8 @@ model ClientVersion {
   /// 'web' | 'ios' | 'macos' | 'android' — the client kind, from the `X-Orbit-Client` header.
   kind       String
   version    String
+  /// Resolved UI language ('en' | 'zh-Hans'), from the `X-Orbit-Locale` header (docs/design/language-switching.md).
+  locale     String?
   lastSeenAt DateTime @updatedAt @map("last_seen_at")
 
   @@id([userId, kind])

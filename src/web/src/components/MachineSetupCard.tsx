@@ -2,7 +2,7 @@ import { DesktopOutlined, GithubOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { MANAGED_RUNNER_COPY, managedSetupState, newFolderRootFor, type LoginEngine } from '@orbit/shared';
+import { MANAGED_RUNNER_COPY_KEYS, managedSetupState, newFolderRootFor, type LoginEngine } from '@orbit/shared';
 import { githubIntegrationQuery } from '../lib/githubIntegration';
 import { encodeId } from '../lib/idCodec';
 import type { ManagedRunner } from '../lib/managedRunner';
@@ -24,21 +24,6 @@ import {
   type PickedFolder,
 } from '../lib/machineSetup';
 import {
-  SETUP_CHECK_AGAIN,
-  SETUP_CREATE,
-  SETUP_FOLDER,
-  SETUP_FOLDER_HINT,
-  SETUP_FROM_GITHUB,
-  SETUP_GITHUB_DONE,
-  SETUP_NAME,
-  SETUP_NAME_EDITED,
-  SETUP_NAME_EMPTY,
-  SETUP_NAME_HINT,
-  SETUP_NAME_PLACEHOLDER,
-  SETUP_NEW_FOLDER_INVALID,
-  SETUP_NEW_FOLDER_NAME,
-  SETUP_NEW_FOLDER_WITH_WORKSPACE,
-  SETUP_OPEN_MACHINE,
   setupChecking,
   setupConnectingCreate,
   setupCreateFailed,
@@ -62,6 +47,7 @@ import { Input } from './ui/Input';
 import { managedRowOf, useMachineName } from '../lib/managedRunner';
 import { runnerIsOffline } from '../lib/runnerAttention';
 import './MachineSetupCard.css';
+import { useLocale } from '../lib/locale';
 
 const TYPED_PATH_SETTLE_MS = 400;
 
@@ -90,11 +76,12 @@ export function setupCredentialOf(
 
 /** A check the machine gave no answer to, and the way to ask it again. */
 function NoAnswer({ machine, onAgain }: { machine: string; onAgain: () => void }) {
+  const { t } = useLocale();
   return (
     <span className="msc-verdict bad">
-      {setupNoAnswer(machine)}{' '}
+      {setupNoAnswer(machine, t)}{' '}
       <button className="msc-change" type="button" onClick={onAgain}>
-        {SETUP_CHECK_AGAIN}
+        {t('settings.machineSetupCheckAgain')}
       </button>
     </span>
   );
@@ -147,6 +134,7 @@ export function MachineSetupCard({
    *  shows the full-path folder hint (matching macOS `MachineSetupCard(addsWorkspace: true)`). */
   fullPathHint?: boolean;
 }) {
+  const { t } = useLocale();
   // Orbit Cloud for the account's managed runner (machineName).
   const machineSelectId = useId();
   const machineNameOf = useMachineName();
@@ -190,16 +178,16 @@ export function MachineSetupCard({
     : !existingFolder && isValidNewFolder(settled) ? newFolderPath(root, settled) : undefined;
   const probe = useDirProbe(runner.id, !fromGithub && !managedState && !disabled ? asked : undefined, true);
   const found = settled === folder && probe.state === 'answered' ? probe.probe : null;
-  const verdict = found ? (fullPath ? folderVerdict(found, machine) : newFolderVerdict(found, machine)) : null;
+  const verdict = found ? (fullPath ? folderVerdict(found, machine, t) : newFolderVerdict(found, machine, t)) : null;
   // A managed runner that isn't up makes a named folder unchecked, but a full path is only taken once it's checked.
   const typedPick: PickedFolder | null = managedState
     ? !fullPath && isValidNewFolder(folder) ? { kind: 'new', name: folder, path: newFolderPath(root, folder) } : null
     : !found
       ? null
       : fullPath
-        ? folderPathPick(found, machine)
+        ? folderPathPick(found, machine, t)
         : isValidNewFolder(folder)
-          ? newFolderPick(found, folder, root, machine)
+          ? newFolderPick(found, folder, root, machine, t)
           : null;
 
   const [repository, setRepository] = useState<PickedFolder | null>(null);
@@ -236,58 +224,58 @@ export function MachineSetupCard({
       {!headless && (
         <div className="msc-head">
           <div>
-            {welcome && <div className="msc-meta">Welcome to Orbit</div>}
-            <div className="msc-title">Create workspace</div>
-            <div className="msc-sub">Choose where your workspace starts.</div>
+            {welcome && <div className="msc-meta">{t('sessions.welcomeTitle')}</div>}
+            <div className="msc-title">{t('settings.machineSetupCreate')}</div>
+            <div className="msc-sub">{t('projects.machineSetupChooseStart')}</div>
           </div>
         </div>
       )}
       <div className="msc-body">
         {offersGithub && (
-          <div className="msc-choices" role="group" aria-label="Workspace source">
+          <div className="msc-choices" role="group" aria-label={t('projects.machineSetupSource')}>
             <button type="button" aria-pressed={fromGithub} disabled={creating} onClick={() => setGithubOpen(true)}>
-              <GithubOutlined /> {SETUP_FROM_GITHUB}
+              <GithubOutlined /> {t('settings.machineSetupFromGithub')}
             </button>
             <button type="button" aria-pressed={!fromGithub} disabled={creating} onClick={() => { setGithubOpen(false); setRepository(null); }}>
-              <DesktopOutlined /> From a machine
+              <DesktopOutlined /> {t('projects.machineSetupFromMachine')}
             </button>
           </div>
         )}
-        <div className="msc-sub">{fromGithub ? 'Clone from GitHub. You can attach more machines to this workspace later.' : 'Uses a folder on this machine. Stays on this machine.'}</div>
+        <div className="msc-sub">{fromGithub ? t('projects.machineSetupGithubSub') : t('projects.machineSetupLocalSub')}</div>
         {!fromGithub && (
           <div className="msc-machine">
-            <label htmlFor={machineSelectId}>Machine</label>
+            <label htmlFor={machineSelectId}>{t('settings.secretsColMachine')}</label>
             <select id={machineSelectId} value={runner.id} disabled={creating} onChange={e => {
               setLocalId(e.target.value);
               setTyped('');
               setEditedName(null);
             }}>
               {runners.map(r => {
-                const status = managedRowOf(managed ?? null, r.id)?.label ?? (runnerIsOffline(r, Date.now()) ? 'Offline' : 'Online');
+                const status = managedRowOf(managed ?? null, r.id, t)?.label ?? (runnerIsOffline(r, Date.now()) ? t('settings.runnerOffline') : t('settings.runnerOnline'));
                 return <option key={r.id} value={r.id}>{machineNameOf(r)} · {status}</option>;
               })}
             </select>
-            <Link to="/runners/register">Connect a machine</Link>
+            <Link to="/runners/register">{t('projects.machineSetupConnect')}</Link>
           </div>
         )}
       </div>
 
       {managedState ? (
         <div className="msc-notice">{fromGithub && managedState === 'preparing' ? (
-          <><strong>Orbit Cloud is getting ready</strong><br />You can choose a repository while your machine starts.</>
-        ) : MANAGED_RUNNER_COPY.setup.notice[managedState]}</div>
+          <><strong>{t('projects.machineSetupCloudReady')}</strong><br />{t('projects.machineSetupCloudReadySub')}</>
+        ) : t(MANAGED_RUNNER_COPY_KEYS.setup.notice[managedState])}</div>
       ) : offline ? (
         // Never heard from is a machine still coming up, not one gone away; and with nothing declared yet, not
         // one too old to check folders either.
-        <div className="msc-notice">{isConnecting(runner) ? setupConnectingCreate(machine) : setupOfflineCreate(machine)}</div>
+        <div className="msc-notice">{isConnecting(runner) ? setupConnectingCreate(machine, t) : setupOfflineCreate(machine, t)}</div>
       ) : (
         !fromGithub && !usable && (
           <div className="msc-notice">
             {updatesItself(runner) ? (
-              setupUpdatingCreate(machine)
+              setupUpdatingCreate(machine, t)
             ) : (
               <>
-                {setupNeedsUpdate(machine)} <Link to={`/settings/machines/${encodeId(runner.id)}`}>{SETUP_OPEN_MACHINE}</Link>
+                {setupNeedsUpdate(machine, t)} <Link to={`/settings/machines/${encodeId(runner.id)}`}>{t('settings.machineSetupOpenMachine')}</Link>
               </>
             )}
           </div>
@@ -307,12 +295,12 @@ export function MachineSetupCard({
             />
             <div className="msc-line">
               {createError ? (
-                <span className="msc-verdict bad">{setupCreateFailed(createError)}</span>
+                <span className="msc-verdict bad">{setupCreateFailed(createError, t)}</span>
               ) : (
                 repository?.kind === 'github' && (
                   <span className="msc-done-line">
-                    <span className="msc-path">{setupGithubDonePath(repository.repository, homeShortPath(repository.path))}</span>
-                    <span className="msc-meta">{SETUP_GITHUB_DONE}</span>
+                    <span className="msc-path">{setupGithubDonePath(repository.repository, homeShortPath(repository.path), t)}</span>
+                    <span className="msc-meta">{t('settings.machineSetupGithubDone')}</span>
                   </span>
                 )
               )}
@@ -320,21 +308,21 @@ export function MachineSetupCard({
           </div>
         ) : (
           <div className="msc-field" data-field="folder">
-            <div className="msc-choices" role="group" aria-label="Folder type">
-              {['Existing folder', 'New folder'].map(label => (
-                <button key={label} type="button" aria-pressed={fullPath === (label === 'Existing folder')} disabled={creating} onClick={() => {
-                  setExistingFolder(label === 'Existing folder');
+            <div className="msc-choices" role="group" aria-label={t('projects.machineSetupFolderType')}>
+              {[true, false].map((existing) => (
+                <button key={String(existing)} type="button" aria-pressed={fullPath === existing} disabled={creating} onClick={() => {
+                  setExistingFolder(existing);
                   setTyped('');
-                }}>{label}</button>
+                }}>{existing ? t('projects.machineSetupExistingFolder') : t('sessions.folderDialogNew')}</button>
               ))}
             </div>
-            <div className="msc-step-title">{fullPath ? SETUP_FOLDER : 'Folder name'}</div>
+            <div className="msc-step-title">{fullPath ? t('settings.machineSetupFolder') : t('sessions.folderDialogName')}</div>
             <Input
               className="msc-input"
               size="small"
               prefix={fullPath ? undefined : <span className="msc-prefix">{newFolderPath(root, '')}</span>}
-              placeholder={existingFolder ? '/path/to/folder' : SETUP_NEW_FOLDER_NAME}
-              aria-label={SETUP_FOLDER}
+              placeholder={existingFolder ? '/path/to/folder' : t('settings.machineSetupNewFolderName')}
+              aria-label={t('settings.machineSetupFolder')}
               value={typed}
               disabled={disabled || creating}
               autoComplete="off"
@@ -345,28 +333,28 @@ export function MachineSetupCard({
             />
             <div className="msc-line">
               {createError ? (
-                <span className="msc-verdict bad">{setupCreateFailed(createError)}</span>
+                <span className="msc-verdict bad">{setupCreateFailed(createError, t)}</span>
               ) : !folder ? (
-                <span className="msc-meta">{existingFolder ? 'Enter the full path to an existing folder.' : headless || fullPathHint ? setupFolderOrPathHint(root.replace(/[/\\]+$/, '')) : SETUP_FOLDER_HINT}</span>
+                <span className="msc-meta">{existingFolder ? t('projects.machineSetupFullPath') : headless || fullPathHint ? setupFolderOrPathHint(root.replace(/[/\\]+$/, ''), t) : t('settings.machineSetupFolderHint')}</span>
               ) : existingFolder && !isFolderPath(folder) ? (
-                <span className="msc-verdict bad">Enter the full path to an existing folder.</span>
+                <span className="msc-verdict bad">{t('projects.machineSetupFullPath')}</span>
               ) : !fullPath && !isValidNewFolder(folder) ? (
-                <span className="msc-verdict bad">{SETUP_NEW_FOLDER_INVALID}</span>
+                <span className="msc-verdict bad">{t('settings.machineSetupNewFolderInvalid')}</span>
               ) : managedState && fullPath ? (
-                <span className="msc-meta">{setupPathUnchecked(machine)}</span>
+                <span className="msc-meta">{setupPathUnchecked(machine, t)}</span>
               ) : managedState ? (
-                <span className="msc-meta">{MANAGED_RUNNER_COPY.setup.folderUnchecked[managedState]}</span>
+                <span className="msc-meta">{t(MANAGED_RUNNER_COPY_KEYS.setup.folderUnchecked[managedState])}</span>
               ) : verdict ? (
                 // Nothing there yet reads as a note; anything there, a check that failed, or a full path, says what it is.
                 fullPath || found?.exists || found?.error ? (
                   <span className={`msc-verdict ${verdict.tone}`}>{verdict.text}</span>
                 ) : (
-                  <span className="msc-meta">{SETUP_NEW_FOLDER_WITH_WORKSPACE}</span>
+                  <span className="msc-meta">{t('settings.machineSetupNewFolderWithWorkspace')}</span>
                 )
               ) : settled === folder && (probe.state === 'unanswered' || probe.state === 'idle') ? (
                 <NoAnswer machine={machine} onAgain={probe.again} />
               ) : (
-                <span className="msc-verdict wait">{setupChecking(machine)}</span>
+                <span className="msc-verdict wait">{setupChecking(machine, t)}</span>
               )}
             </div>
           </div>
@@ -375,13 +363,13 @@ export function MachineSetupCard({
         {showDetails && (
           <>
             <div className="msc-field" data-field="name">
-              <div className="msc-step-title">Workspace name</div>
+              <div className="msc-step-title">{t('settings.machineSetupCreatedRenameLabel')}</div>
               <div className="msc-row">
                 <Input
                   className="msc-input"
                   size="small"
-                  placeholder={followed || SETUP_NAME_PLACEHOLDER}
-                  aria-label={SETUP_NAME}
+                  placeholder={followed || t('settings.machineSetupNamePlaceholder')}
+                  aria-label={t('settings.machineSetupName')}
                   value={shownName}
                   disabled={locked || creating}
                   onChange={(e) => setEditedName(e.target.value)}
@@ -391,22 +379,22 @@ export function MachineSetupCard({
               </div>
               <div className="msc-line">
                 {nameMissing ? (
-                  <span className="msc-verdict bad">{SETUP_NAME_EMPTY}</span>
+                  <span className="msc-verdict bad">{t('settings.machineSetupNameEmpty')}</span>
                 ) : (
-                  <span className="msc-meta">{editedName !== null ? SETUP_NAME_EDITED : SETUP_NAME_HINT}</span>
+                  <span className="msc-meta">{editedName !== null ? t('settings.machineSetupNameEdited') : t('settings.machineSetupNameHint')}</span>
                 )}
               </div>
             </div>
 
             {fromGithub && runners.length > 1 && (
               <fieldset className="msc-run-on" disabled={creating}>
-                <legend>Run on</legend>
+                <legend>{t('projects.machineSetupRunOn')}</legend>
                 {runners.map(r => <label key={r.id}>
                   <input type="checkbox" checked={activeIds.includes(r.id)} onChange={e => {
                     setSelectedIds(e.target.checked ? [...activeIds, r.id] : activeIds.filter(id => id !== r.id));
                   }} /> {machineNameOf(r)}
                 </label>)}
-                <div className="msc-meta">Add more anytime in workspace settings.</div>
+                <div className="msc-meta">{t('projects.machineSetupAddMore')}</div>
               </fieldset>
             )}
             {history && !fromGithub && (
@@ -415,9 +403,9 @@ export function MachineSetupCard({
               </div>
             )}
             <div className="msc-actions">
-              {onCancel && <Button disabled={creating} onClick={onCancel}>Cancel</Button>}
+              {onCancel && <Button disabled={creating} onClick={onCancel}>{t('common.cancel')}</Button>}
               <Button variant="primary" disabled={!canCreate} loading={creating} onClick={create}>
-                {SETUP_CREATE}
+                {t('settings.machineSetupCreate')}
               </Button>
             </div>
           </>

@@ -33305,6 +33305,7 @@ button.agent-progress-agent:hover {
   position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
   gap: 8px; align-items: flex-start;
   pointer-events: none; height: 0; overflow: visible;
+  gap: 8px; align-items: flex-start;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
 /* A phone's search, on the pages that draw no search line. */

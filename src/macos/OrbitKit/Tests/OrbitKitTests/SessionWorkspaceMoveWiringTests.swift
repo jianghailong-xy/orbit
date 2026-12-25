@@ -83,25 +83,25 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
     /// why the session can't leave at all. A server without the door (404) shows no group.
     func testThePanelListsTheOtherWorkspacesAsTheServerAnswers() throws {
         let sheet = code(try appSource("Views/SessionMoveSheet.swift"))
-        let list = try slice(sheet, from: "List {", to: ".navigationTitle(SessionMoveCopy.title)")
-        let order = try positions(["Text(SessionMoveCopy.folderGroup(workspace: workspace.name))",
+        let list = try slice(sheet, from: "List {", to: ".navigationTitle(words.title)")
+        let order = try positions(["Text(SessionMoveCopy.folderGroup(workspace: workspace.name, l10n: l10n))",
                                    "workspaceGroup", ".task { await loadTargets() }"], in: list)
         XCTAssertEqual(order, order.sorted(), "the folders first, then the other workspaces")
 
         let group = try slice(sheet, from: "@ViewBuilder private var workspaceGroup: some View {",
                               to: "private func targetRow(")
-        XCTAssertTrue(group.contains("ForEach(SessionWorkspaceMoveLogic.rows(targets, providerName: providerName)) { row in"))
+        XCTAssertTrue(group.contains("ForEach(SessionWorkspaceMoveLogic.rows(targets, providerName: providerName, l10n: l10n)) { row in"))
         let open = try slice(group, from: "if row.isEnabled {", to: "} else {")
         XCTAssertTrue(open.contains("NavigationLink(value: row.target) { targetRow(row) }"))
         let greyed = try slice(group, from: "} else {", to: "}")
         XCTAssertTrue(greyed.contains("targetRow(row)"))
         XCTAssertFalse(greyed.contains("NavigationLink"), "only a row the session can go to opens")
-        XCTAssertTrue(group.contains("Text(SessionMoveCopy.anotherWorkspaceGroup)"))
-        XCTAssertTrue(group.contains("if let footer = SessionWorkspaceMoveLogic.groupFooter(targets) { Text(footer) }"),
+        XCTAssertTrue(group.contains("Text(words.anotherWorkspaceGroup)"))
+        XCTAssertTrue(group.contains("if let footer = SessionWorkspaceMoveLogic.groupFooter(targets, l10n: l10n) { Text(footer) }"),
                       "the group says why the session can't leave, or that a project's coordination goes with it")
         XCTAssertTrue(group.contains("if !targets.targets.isEmpty {"), "no other workspace, no group")
         XCTAssertTrue(group.contains("Text(targetsFailure)"))
-        XCTAssertTrue(group.contains("Text(SessionMoveCopy.loadingWorkspaces)"))
+        XCTAssertTrue(group.contains("Text(words.loadingWorkspaces)"))
 
         // The row: brand mark, name, and the grey line — greyed whole where the session can't go.
         let drawn = try slice(sheet, from: "private func targetRow(_ row: SessionMoveTargetRow) -> some View {",
@@ -120,7 +120,7 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
         XCTAssertTrue(load.contains("targets = try await app.sessionMoveTargets(session.id)"))
         XCTAssertTrue(load.contains("} catch APIError.http(let status, _) where status == 404 {"))
         XCTAssertTrue(load.contains("targetsUnsupported = true"))
-        XCTAssertTrue(load.contains("if targets == nil { targetsFailure = SessionMoveCopy.targetsFailed(error) }"))
+        XCTAssertTrue(load.contains("if targets == nil { targetsFailure = SessionMoveCopy.targetsFailed(error, l10n: l10n) }"))
     }
 
     /// A workspace opens its page in the panel's own stack, handed the panel's latest answer, a way to
@@ -146,13 +146,13 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
         let rows = try positions(["Button { picked = Pick(folder: nil) } label: { row(nil) }",
                                   "ForEach(SessionWorkspaceMoveLogic.folders(of: current, adding: made)) { folder in",
                                   "Button { picked = Pick(folder: folder) } label: { row(folder) }",
-                                  "Button { naming = true } label: {", "Text(SessionMoveCopy.newFolder)",
-                                  "Text(SessionMoveCopy.folderGroup(workspace: current.name))",
-                                  "Text(blocked ?? SessionMoveCopy.targetFooter(current))"], in: body)
+                                  "Button { naming = true } label: {", "Text(words.newFolder)",
+                                  "Text(SessionMoveCopy.folderGroup(workspace: current.name, l10n: l10n))",
+                                  "Text(blocked ?? SessionMoveCopy.targetFooter(current, l10n: l10n))"], in: body)
         XCTAssertEqual(rows, rows.sorted())
         XCTAssertTrue(body.contains(".navigationTitle(current.name)"))
         XCTAssertTrue(body.contains("ToolbarItem(placement: .principal) { title }"))
-        XCTAssertTrue(body.contains("Button(SessionMoveCopy.done) { close() }"))
+        XCTAssertTrue(body.contains("Button(words.done) { close() }"))
         let row = try slice(page, from: "private func row(_ folder: SessionMoveFolder?) -> some View {", to: "\n    }\n")
         XCTAssertTrue(row.contains("Text(\"\\(folder.sessionCount)\")"))
         XCTAssertFalse(row.contains("checkmark"), "nothing is ticked on another workspace's page")
@@ -168,10 +168,10 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
     /// server's answer, Cancel and Move — Move even for a session still held, which the server lets go.
     func testATapAsksMoveToTheWorkspace() throws {
         let page = code(try appSource("Views/SessionMoveTargetPage.swift"))
-        let alert = try slice(page, from: ".alert(SessionMoveCopy.confirmTitle(current, answer), isPresented: confirming, presenting: picked) { pick in",
-                              to: "Text(SessionMoveCopy.confirmMessage(answer, to: current, from: workspace.name))")
-        let order = try positions(["Button(SessionMoveCopy.cancel, role: .cancel) {}",
-                                   "Button(SessionMoveCopy.confirmAction) { move(pick) }",
+        let alert = try slice(page, from: ".alert(SessionMoveCopy.confirmTitle(current, answer, l10n: l10n), isPresented: confirming, presenting: picked) { pick in",
+                              to: "Text(SessionMoveCopy.confirmMessage(answer, to: current, from: workspace.name, l10n: l10n))")
+        let order = try positions(["Button(words.cancel, role: .cancel) {}",
+                                   "Button(words.confirmAction) { move(pick) }",
                                    ".keyboardShortcut(.defaultAction)"], in: alert)
         XCTAssertEqual(order, order.sorted())
 
@@ -180,7 +180,7 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
         let steps = try positions(["guard let name = SessionMoveLogic.folderName(draft) else { return }",
                                    "try await app.createTargetFolder(named: name, inWorkspace: current.workspaceId)",
                                    "made.append(filed)", "picked = Pick(folder: filed)",
-                                   "createFailure = SessionMoveCopy.createFailure(error, name: name, workspace: current.name)"],
+                                   "createFailure = SessionMoveCopy.createFailure(error, name: name, workspace: current.name, l10n: l10n)"],
                                   in: create)
         XCTAssertEqual(steps, steps.sorted())
     }
@@ -199,8 +199,8 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
 
         let body = try slice(page, from: "var body: some View {", to: "\n    }\n")
         for part in [".disabled(creating || moving)", ".navigationBarBackButtonHidden(moving)",
-                     ".interactiveDismissDisabled(moving)", "Text(SessionMoveCopy.moving)",
-                     ".alert(SessionMoveCopy.couldNotMove, isPresented: failed) {", ".disabled(moving)"] {
+                     ".interactiveDismissDisabled(moving)", "Text(words.moving)",
+                     ".alert(words.couldNotMove, isPresented: failed) {", ".disabled(moving)"] {
             XCTAssertTrue(body.contains(part), "the page has `\(part)`")
         }
     }
@@ -219,7 +219,7 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
                                    "defer { Task { await reloadSessionLists() } }",
                                    "if let failure { return failure }",
                                    "patchSessionWorkspace(id, to: target, folder: folderID)",
-                                   "showToast(SessionMoveCopy.movedToWorkspace(target.name),",
+                                   "showToast(SessionMoveCopy.movedToWorkspace(target.name, l10n: l10n),",
                                    "return nil"], in: move)
         XCTAssertEqual(steps, steps.sorted())
         XCTAssertFalse(move.contains("endSession"), "the app never ends a session to move it")

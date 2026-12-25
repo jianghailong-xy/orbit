@@ -1,4 +1,9 @@
 import type { BgShell } from './background';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+/** A client passes the translator it loaded; left out, the words are English. */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // The folded "Background" row of a session's composer band: what it draws, from the session's
 // background list (GET /sessions/:id/background), the cut-off time below and whether the session
@@ -22,9 +27,11 @@ import type { BgShell } from './background';
 //   E3  (revised 2026-11-21) nothing running: the last one to end is shown, failed or not.
 
 /** The row's visible label. */
-export const BACKGROUND_ROW_LABEL = 'Background';
-/** The screen-reader label's start; the count or the one name follows. */
-export const BACKGROUND_ROW_A11Y_PREFIX = 'Background processes, ';
+export const BACKGROUND_ROW_LABEL = englishT('sessions.transcriptToolBackground');
+/** The screen-reader label: the count, or the one name, after what the row is. */
+export const backgroundRowSpoken = (summary: string, t: TranslateFn = englishT): string =>
+  t('sessions.transcriptBackgroundSpoken', { summary });
+export const BACKGROUND_ROW_A11Y_PREFIX = backgroundRowSpoken('');
 /** How long each name shows while the names rotate. */
 export const BACKGROUND_ROW_ROTATE_PER_NAME_MS = 3000;
 /** How long the change from one name to the next takes. */
@@ -111,6 +118,7 @@ export function backgroundRow(
   list: BackgroundRowInput[],
   clearedAt: string | null,
   sessionLive: boolean,
+  t: TranslateFn = englishT,
 ): BackgroundRow {
   const since = time(clearedAt);
   const running = sessionLive ? list.filter((s) => s.status === 'running') : [];
@@ -149,16 +157,16 @@ export function backgroundRow(
 
   // How many run; no failed count (E2).
   const countParts: BackgroundRowCountPart[] = [];
-  if (shown.length > 1 && running.length > 0) countParts.push({ kind: 'running', text: `${running.length} running` });
+  if (shown.length > 1 && running.length > 0) countParts.push({ kind: 'running', text: t('sessions.displayCountRunning', { count: String(running.length) }) });
   const countLine = countParts.length > 0 ? countParts.map((p) => p.text).join(' · ') : null;
   const spoken = countLine ?? (name.mode === 'rotate' ? name.items[0].name : name.item.name);
 
   return {
     hidden: false,
-    label: BACKGROUND_ROW_LABEL,
+    label: t('sessions.transcriptToolBackground'),
     name,
     countParts,
     countLine,
-    accessibilityLabel: BACKGROUND_ROW_A11Y_PREFIX + spoken,
+    accessibilityLabel: backgroundRowSpoken(spoken, t),
   };
 }

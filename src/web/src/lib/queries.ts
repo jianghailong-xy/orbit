@@ -12,6 +12,7 @@ import type {
   SessionSearchResponse,
   TaskRunReason,
   TranslationLanguage,
+  UiLanguagePreference,
   WatchView,
 } from '@orbit/shared';
 import {
@@ -192,6 +193,9 @@ export const presetModelsQuery = () =>
  *  UpdatePreferencesDto; every key is optional and falls back to an app default. */
 export interface UserPreferences {
   theme?: 'system' | 'light' | 'dark';
+  /** Settings › Appearance (`uiLanguage`, docs/design/language-switching.md): UI and human-facing
+   *  server copy language, completely independent of Session Translation. Absent = 'system'. */
+  uiLanguage?: UiLanguagePreference;
   defaultModel?: string;
   defaultPermissionMode?: string;
   /** Account-wide default reasoning effort for a new session (last-picked-wins). '' = model

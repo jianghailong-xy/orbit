@@ -237,12 +237,12 @@ public enum NeedsYouLogic {
     /// know which way to point says the count and stops there rather than guessing: the press
     /// scrolls to the card either way, and a wrong direction sends the reader looking the wrong way
     /// first.
-    public static func below(rows: [BelowRow], side: ReaderSide?) -> WaitingBelow? {
+    public static func below(rows: [BelowRow], side: ReaderSide?, l10n: OrbitL10n = OrbitL10n(.en)) -> WaitingBelow? {
         guard let first = rows.first else { return nil }
         return WaitingBelow(count: rows.count, rowID: first.rowID,
                             text: belowText(count: rows.count,
                                             allQuestions: rows.allSatisfy(\.isQuestion),
-                                            side: side),
+                                            side: side, l10n: l10n),
                             side: side,
                             glyph: first.glyph ?? (first.isQuestion ? .question : .warning),
                             aroundTarget: first.aroundTarget)
@@ -252,9 +252,9 @@ public enum NeedsYouLogic {
     /// `docs/mocks/needs-you-capsule/07-console-one-capsule`, B): the cards waiting in it — `below`'s
     /// rows — and then its own approvals, which wait at its tail (`approval-<id>` rows), so they lie
     /// below wherever the reader is. Only this conversation: what waits elsewhere is the lists' to say.
-    public static func here(rows: [BelowRow], approvalIDs: [String], side: ReaderSide?) -> WaitingBelow? {
+    public static func here(rows: [BelowRow], approvalIDs: [String], side: ReaderSide?, l10n: OrbitL10n = OrbitL10n(.en)) -> WaitingBelow? {
         let approvals = approvalIDs.map { BelowRow(rowID: "approval-\($0)", isQuestion: false) }
-        guard let said = below(rows: rows + approvals, side: rows.isEmpty ? (side ?? .below) : side) else { return nil }
+        guard let said = below(rows: rows + approvals, side: rows.isEmpty ? (side ?? .below) : side, l10n: l10n) else { return nil }
         return WaitingBelow(count: said.count, rowID: said.rowID, text: said.text, side: said.side,
                             glyph: rows.isEmpty ? .hand : said.glyph,
                             aroundTarget: said.aroundTarget)
@@ -350,15 +350,16 @@ public enum NeedsYouLogic {
     /// what the press will scroll to — a card reading "Escalated to you" under a line calling it a
     /// question is the same lie as "Waiting for approval" over an escalation.
     /// The direction word is dropped rather than guessed when `side` is nil or `.here` (see `below`).
-    static func belowText(count: Int, allQuestions: Bool, side: ReaderSide?) -> String {
-        let way: String
+    static func belowText(count: Int, allQuestions: Bool, side: ReaderSide?,
+                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        typealias K = OrbitL10n.Sessions
+        let key: String
         switch side {
-        case .above: way = " above"
-        case .below: way = " below"
-        case .here, nil: way = ""
+        case .above: key = allQuestions ? K.lineOpenQuestionsAbove : K.lineWaitingAbove
+        case .below: key = allQuestions ? K.lineOpenQuestionsBelow : K.lineWaitingBelow
+        case .here, nil: key = allQuestions ? K.lineOpenQuestions : K.lineWaitingCount
         }
-        guard allQuestions else { return "\(count) waiting\(way)" }
-        return "\(count) open question\(count == 1 ? "" : "s")\(way)"
+        return l10n.t(key, ["count": .number(count)])
     }
     /// agentID → how many of that agent's sessions are blocked on an approval, for the drawer's
     /// per-agent badge. Agents with nothing waiting are absent rather than zero, so a lookup that
@@ -392,7 +393,8 @@ public enum NeedsYouLogic {
     ///     from a list, which shows no single session. What this exclusion does NOT cover is a
     ///     question that stops no turn and can therefore be pushed out of view by the messages
     ///     after it: that one is `below(rows:)`, which points down into this same conversation.
-    public static func banner(waiting: [Session], excluding focused: String? = nil) -> NeedsYouBanner? {
+    public static func banner(waiting: [Session], excluding focused: String? = nil,
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> NeedsYouBanner? {
         let elsewhere = waiting.filter { $0.id != focused }
         // An owner item wins when there is one, whatever else is waiting: the other rows are a
         // blocked tool call, which the drawer's badge and every list already say, while these five
@@ -401,7 +403,7 @@ public enum NeedsYouLogic {
         // the same FIFO the session target below uses, and the same one the project page sorts by.
         if let oldest = oldestOwnerItem(elsewhere) {
             return NeedsYouBanner(count: elsewhere.count, target: oldest.session,
-                                  text: ownerItemWord(oldest.item),
+                                  text: ownerItemWord(oldest.item, l10n: l10n),
                                   detail: named(oldest.session.projectTitle),
                                   since: oldest.item.since,
                                   ownerItem: oldest.item)
@@ -412,7 +414,7 @@ public enum NeedsYouLogic {
         guard let target = elsewhere.min(by: { RecentsLogic.recency($0) < RecentsLogic.recency($1) })
         else { return nil }
         return NeedsYouBanner(count: elsewhere.count, target: target,
-                              text: text(count: elsewhere.count, target: target),
+                              text: text(count: elsewhere.count, target: target, l10n: l10n),
                               detail: detail(count: elsewhere.count, target: target),
                               since: target.lastTurnAt ?? target.updatedAt ?? target.createdAt)
     }
@@ -444,15 +446,17 @@ public enum NeedsYouLogic {
     /// count still say it waits.
     public static func newlyWaiting(_ waiting: [Session], seen: Set<String>,
                                     excluding focused: String? = nil,
-                                    announced: Set<String> = []) -> [NeedsYouToast] {
-        entries(waiting: waiting, excluding: focused).compactMap { entry in
+                                    announced: Set<String> = [],
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> [NeedsYouToast] {
+        entries(waiting: waiting, excluding: focused, l10n: l10n).compactMap { entry in
             let key = waitKey(entry.target)
             guard !seen.contains(key), !announced.contains(entry.target.id) else { return nil }
             let session = entry.target
-            let what = entry.ownerItem.map(ownerItemWord) ?? noticeWord(session)
+            let what = entry.ownerItem.map { ownerItemWord($0, l10n: l10n) } ?? noticeWord(session, l10n: l10n)
             let line = [what, named(session.agent?.name)].compactMap { $0 }.joined(separator: " · ")
             return NeedsYouToast(id: key, target: session,
-                                 title: named(session.title) ?? named(session.agent?.name) ?? "A session",
+                                 title: named(session.title) ?? named(session.agent?.name)
+                                    ?? l10n.t(OrbitL10n.Sessions.listASession),
                                  line: line, ownerItem: entry.ownerItem)
         }
     }
@@ -486,15 +490,15 @@ public enum NeedsYouLogic {
     }
 
     /// What a blocked tool call waits on, in the push's own words.
-    public static let replyWord = "Needs your reply"
+    public static var replyWord: String { OrbitL10n(.en).t(OrbitL10n.Sessions.lineNeedsReply) }
 
     /// What a conversation with no owner item waits on: the row's own words for a wait the server
     /// names a kind for (an owner request's "Waiting on you", a confirmation's "Waiting for your
     /// confirmation", …), and the push's for a blocked tool call. "Needs your reply" over a wait with
     /// nothing to reply to sent the reader looking for a card that was not there.
-    static func noticeWord(_ session: Session) -> String {
-        guard let kind = session.waitingKind, kind != .unknown else { return replyWord }
-        return SessionHeader.waitingWord(for: session)
+    static func noticeWord(_ session: Session, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let kind = session.waitingKind, kind != .unknown else { return l10n.t(OrbitL10n.Sessions.lineNeedsReply) }
+        return SessionHeader.waitingWord(for: session, l10n: l10n)
     }
 
     /// At most this many capsules unfolded (the owner, 2026-11-13); the last says "+N" for the rest.
@@ -505,13 +509,14 @@ public enum NeedsYouLogic {
     /// B of `docs/mocks/needs-you-capsule/03-expand.html`). The conversations waiting on an owner
     /// item come first, oldest item first, each named by its own oldest item; then the blocked tool
     /// calls, longest-waiting first. Each line is a bar for one conversation (`count` 1, no "+N").
-    public static func entries(waiting: [Session], excluding focused: String? = nil) -> [NeedsYouBanner] {
+    public static func entries(waiting: [Session], excluding focused: String? = nil,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> [NeedsYouBanner] {
         let elsewhere = waiting.filter { $0.id != focused }
         var owned: [(banner: NeedsYouBanner, at: Date, index: Int)] = []
         var plain: [(session: Session, index: Int)] = []
         for (index, session) in elsewhere.enumerated() {
             if let item = oldestOwnerItem([session])?.item {
-                owned.append((NeedsYouBanner(count: 1, target: session, text: ownerItemWord(item),
+                owned.append((NeedsYouBanner(count: 1, target: session, text: ownerItemWord(item, l10n: l10n),
                                              detail: named(session.projectTitle), since: item.since,
                                              ownerItem: item),
                               RelativeTime.parse(item.since) ?? Date.distantFuture, index))
@@ -525,7 +530,7 @@ public enum NeedsYouLogic {
             (RecentsLogic.recency($0.session), $0.index) < (RecentsLogic.recency($1.session), $1.index)
         }.map { entry in
             let s = entry.session
-            return NeedsYouBanner(count: 1, target: s, text: text(count: 1, target: s),
+            return NeedsYouBanner(count: 1, target: s, text: text(count: 1, target: s, l10n: l10n),
                                   detail: detail(count: 1, target: s),
                                   since: s.lastTurnAt ?? s.updatedAt ?? s.createdAt)
         }
@@ -561,8 +566,9 @@ public enum NeedsYouLogic {
     /// item's own title, because the title is a sentence written for a card ("Coordinator asks:
     /// should the migration keep the old column?") and the bar has to answer "is this mine to go and
     /// do now" at a glance.
-    static func ownerItemWord(_ item: SessionOwnerItem) -> String {
-        kindWord(item.kind, main: RunSettings.mainBranchName(item.mainBranch)) ?? "Needs you"
+    static func ownerItemWord(_ item: SessionOwnerItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        kindWord(item.kind, main: RunSettings.mainBranchName(item.mainBranch), l10n: l10n)
+            ?? l10n.t(OrbitL10n.Common.needsYou)
     }
 
     /// Which of the five, in the words the banner and the card share, and nothing else — no project,
@@ -576,13 +582,14 @@ public enum NeedsYouLogic {
     /// bar itself. A merge approval names the branch it merges into: `main`, the item's project's
     /// main branch by name (`SessionOwnerItem.mainBranch`).
     public static func kindWord(_ kind: OwnerItemKind,
-                                main: String = RunSettings.defaultMainBranch) -> String? {
+                                main: String = RunSettings.defaultMainBranch,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch kind {
-        case .promotionApproval: return "Approve merge to \(main)"
-        case .coordinatorQuestion: return "Question from coordinator"
-        case .escalated: return "Escalated to you"
-        case .fusePaused: return "Paused"
-        case .landedWithoutConfirmation: return "Landed without your confirmation"
+        case .promotionApproval: return l10n.t(OrbitL10n.Sessions.lineApproveMerge, ["branch": .text(main)])
+        case .coordinatorQuestion: return l10n.t(OrbitL10n.Sessions.lineCoordinatorQuestion)
+        case .escalated: return l10n.t(OrbitL10n.Sessions.lineEscalated)
+        case .fusePaused: return l10n.t(OrbitL10n.Sessions.linePaused)
+        case .landedWithoutConfirmation: return l10n.t(OrbitL10n.Sessions.lineLandedUnconfirmed)
         case .unknown: return nil
         }
     }
@@ -601,12 +608,12 @@ public enum NeedsYouLogic {
     /// `OwnerItemCardsTests`. The other kinds say their word alone — work that landed without the
     /// owner's confirmation carries a `need` in the same words, which is not said twice — and a need
     /// that is absent or blank leaves the row with the word alone rather than trailing a separator.
-    public static func oldestItemWord(_ items: [SessionOwnerItem]?) -> String? {
+    public static func oldestItemWord(_ items: [SessionOwnerItem]?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let items else { return nil }
         var oldest: (word: String, at: Date)?
         for item in items {
             let main = RunSettings.mainBranchName(item.mainBranch)
-            guard let base = kindWord(item.kind, main: main) else { continue }
+            guard let base = kindWord(item.kind, main: main, l10n: l10n) else { continue }
             let word = itemWord(item, base: base)
             // An unparseable instant sorts last rather than first, exactly as it does for the
             // banner: it must not beat an item whose wait is known.
@@ -628,9 +635,10 @@ public enum NeedsYouLogic {
     /// One session names its workspace; several collapse to a count. The workspace name (not the
     /// session title) is the "where" the user navigates by, and it stays short — session titles are
     /// often absent or long enough to truncate away exactly the part that identifies them.
-    private static func text(count: Int, target: Session) -> String {
-        guard count == 1 else { return "\(count) sessions need you" }
-        return "\(target.agent?.name ?? target.title ?? "A session") needs you"
+    private static func text(count: Int, target: Session, l10n: OrbitL10n) -> String {
+        guard count == 1 else { return l10n.t(OrbitL10n.Sessions.lineSessionsNeedYou, ["count": .number(count)]) }
+        let name = target.agent?.name ?? target.title ?? l10n.t(OrbitL10n.Sessions.listASession)
+        return l10n.t(OrbitL10n.Sessions.lineSessionNeedsYou, ["name": .text(name)])
     }
 
     /// The conversation a press opens, by its title — unless the first line already named it by that

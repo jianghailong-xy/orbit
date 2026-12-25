@@ -110,5 +110,17 @@ class ProjectsBriefParityTest {
         assertEquals("Checked 2h ago", ProjectsBrief.checked("2026-12-16T16:10:40.000Z", now))
     }
 
+    @Test fun briefLocalizesInZhHans() {
+        val board = input(cases.first()["input"]!!.jsonObject)
+        val view = ProjectsBrief.view(board, io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS))
+        assertTrue(view.headline.contains("需要你处理"))
+        assertEquals(listOf("已在推进的工作", "尚未开始"), view.groups.map { it.title })
+        assertEquals("阻塞", view.groups.first().rows.first().kindLabel)
+        assertEquals("打开阻塞 ›", view.groups.first().rows.first().button)
+        assertEquals("回复协调者", view.groups.first().rows.first().secondary)
+        assertEquals("没有其他项目需要你处理。", view.closing)
+        assertEquals("40 秒前检查", view.checked)
+    }
+
     private companion object { const val FIXTURE = "src/shared/src/projects-brief.fixture.json" }
 }

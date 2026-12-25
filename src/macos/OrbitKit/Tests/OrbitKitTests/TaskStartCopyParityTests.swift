@@ -83,22 +83,6 @@ final class TaskStartCopyParityTests: XCTestCase {
         return String(source[start.lowerBound..<end.lowerBound])
     }
 
-    /// A named constant, anchored on its declaration — not on the sentence, which a comment alone
-    /// could satisfy.
-    private func assertDeclares(_ source: String, _ name: String, _ value: String, line: UInt = #line) {
-        let quoted = "'\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(source.contains("\(name) = \(quoted)"),
-                      "\(name) drifted: \(Self.webLib) no longer declares it as \(quoted)",
-                      file: #filePath, line: line)
-    }
-
-    /// A sentence the web writes as bare JSX text, which has no quotes to anchor on: anchored on the
-    /// markup around it instead, which a comment cannot imitate.
-    private func assertWritesInline(_ source: String, _ pattern: String, _ what: String, line: UInt = #line) {
-        XCTAssertNotNil(source.range(of: pattern, options: .regularExpression),
-                        "\(what) drifted: \(Self.webCard) no longer writes it", file: #filePath, line: line)
-    }
-
     // MARK: the payload
 
     func testEveryFieldOfTheCardIsCalledWhatSharedCallsIt() throws {
@@ -132,45 +116,84 @@ final class TaskStartCopyParityTests: XCTestCase {
 
     // MARK: the words
 
-    func testTheCardsWordsAreTheWebsWords() throws {
-        let web = try flat(Self.webLib)
-        assertDeclares(web, "TASK_START_LABEL", TaskStartCard.header)
-        assertDeclares(web, "TASK_START_AUTO_LABEL", TaskStartCard.autoLabel)
-        assertDeclares(web, "TASK_START_SHOW_DETAILS", TaskStartCard.showDetails)
-        assertDeclares(web, "TASK_START_HIDE_DETAILS", TaskStartCard.hideDetails)
-        assertDeclares(web, "TASK_START_CRITERIA_HEADING", TaskStartCard.criteriaHeading)
-        assertDeclares(web, "TASK_START_INSTRUCTIONS_HEADING", TaskStartCard.instructionsHeading)
-        assertDeclares(web, "TASK_START_SHOW_COMMAND", TaskStartCard.showCommand)
-        assertDeclares(web, "TASK_START_HIDE_COMMAND", TaskStartCard.hideCommand)
-        assertDeclares(web, "TASK_START_OPEN_TASK", TaskStartCard.openTask)
-        assertDeclares(web, "TASK_START_RAW_SUMMARY", TaskStartCard.rawSummary)
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/Transcript/TaskStart.swift"
+
+    /// Both ends draw the card from the same catalog keys: the web's reader and card name each one,
+    /// and so does this client's `TaskStartCard`.
+    func testTheCardsWordsAreTheWebsCatalogKeys() throws {
+        let web = try flat(Self.webLib) + flat(Self.webCard)
+        let swift = try flat(Self.swiftCopy)
+        for key in ["taskStartLabel", "taskStartAuto", "taskStartShowDetails", "taskStartHideDetails",
+                    "taskStartCriteria", "taskStartInstructions", "taskStartShowCommand", "taskStartOpenTask",
+                    "taskStartRaw", "taskStartUndelivered", "taskStartProject", "taskStartTaskId",
+                    "taskStartHowCommand", "taskStartHowOwner", "taskStartHowEvidence", "taskStartHowVerification"] {
+            XCTAssertTrue(web.contains("'projects.\(key)'"), "the web's task-start card is missing projects.\(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "TaskStart.swift is missing OrbitL10n.Projects.\(key)")
+        }
+        XCTAssertTrue(web.contains("t('common.showLess')"), "the web's command fold no longer says common.showLess")
+        XCTAssertTrue(swift.contains("OrbitL10n.Common.showLess"))
+        for (criterion, key) in [("EXECUTABLE", "approvalBatchJudgedCommand"), ("VERIFICATION", "approvalBatchJudgedCheck"),
+                                 ("EVIDENCE_JUDGMENT", "approvalBatchJudgedEvidence"),
+                                 ("OWNER_CONFIRMED", "approvalBatchJudgedOwner")] {
+            XCTAssertTrue(web.contains("\(criterion): 'sessions.\(key)'"), "TASK_START_JUDGED_BY.\(criterion) drifted")
+            XCTAssertTrue(swift.contains("OrbitL10n.Sessions.\(key)"), "TaskStart.swift is missing sessions.\(key)")
+        }
         XCTAssertTrue(web.contains("const DESCRIPTION_FOLD_CHARS = \(TaskStartCard.descriptionFoldChars);"),
                       "the fold drifted: \(Self.webLib) folds a description at a different length")
     }
 
-    /// What each judgment means for the run. Three are whole literals; the EXECUTABLE one is built
-    /// around the exit code, so this end renders it with a sentinel the sentence does not otherwise
-    /// contain and swaps the web's interpolation in for it — the whole sentence must match.
-    func testTheJudgmentLinesAreTheWebsWords() throws {
-        let web = try flat(Self.webLib)
-        for criterion in [TaskStartCriterion.ownerConfirmed, .evidenceJudgment, .verification] {
-            let line = try XCTUnwrap(TaskStartCard.judgedHow(TaskStart(taskId: "t", title: "x",
-                                                                       completionCriterion: criterion)))
-            XCTAssertTrue(web.contains("'\(line)'"), "\(criterion.rawValue)'s line drifted: \(line)")
+    /// English still reads exactly as it did, through the catalog's English.
+    func testTheCardsEnglishWords() {
+        XCTAssertEqual([TaskStartCard.header, TaskStartCard.autoLabel, TaskStartCard.projectLabel,
+                        TaskStartCard.showDetails, TaskStartCard.hideDetails, TaskStartCard.criteriaHeading,
+                        TaskStartCard.instructionsHeading, TaskStartCard.showCommand, TaskStartCard.hideCommand,
+                        TaskStartCard.openTask, TaskStartCard.rawSummary, TaskStartCard.undelivered],
+                       ["Task started", "Auto-started", "Project", "Show details", "Hide details",
+                        "Acceptance criteria", "List instructions", "Show full command", "Show less",
+                        "Open the task ↗", "What the agent was told", "The session has not confirmed it received this."])
+        func how(_ c: TaskStartCriterion) -> String? {
+            TaskStartCard.judgedHow(TaskStart(taskId: "t", title: "x", completionCriterion: c, acceptanceExpectedExitCode: 23))
         }
-        let executable = try XCTUnwrap(TaskStartCard.judgedHow(TaskStart(
-            taskId: "t", title: "x", completionCriterion: .executable, acceptanceExpectedExitCode: 23)))
-        let template = executable.replacingOccurrences(of: "23", with: "${card.acceptanceExpectedExitCode ?? 0}")
-        XCTAssertTrue(web.contains("`\(template)`"), "EXECUTABLE's line drifted: \(executable)")
+        XCTAssertEqual(how(.executable), "Runs after each turn: exit 23 → Done, else Failed.")
+        XCTAssertEqual(how(.ownerConfirmed), "You confirm it in Orbit once the run says it is done — or send it back.")
+        XCTAssertEqual(how(.evidenceJudgment), "The run submits evidence; an independent session confirms it.")
+        XCTAssertEqual(how(.verification), "A separate verification task judges the work; this run does not settle it.")
+        XCTAssertEqual(TaskStartCard.judgedBy(TaskStart(taskId: "t", title: "x", completionCriterion: .ownerConfirmed)),
+                       "Judged by · the account owner")
     }
 
-    /// The few words the web card writes as JSX text rather than as a named constant.
+    /// Simplified Chinese comes from the same keys.
+    func testTheCardsWordsRenderInSimplifiedChinese() {
+        let l10n = OrbitL10n(.zhHans)
+        let zh = TaskStartCard.Words(l10n)
+        XCTAssertEqual(zh.header, l10n.t(OrbitL10n.Projects.taskStartLabel))
+        XCTAssertEqual(zh.hideCommand, l10n.t(OrbitL10n.Common.showLess))
+        for (chinese, english) in [(zh.header, TaskStartCard.header), (zh.autoLabel, TaskStartCard.autoLabel),
+                                   (zh.showDetails, TaskStartCard.showDetails), (zh.hideDetails, TaskStartCard.hideDetails),
+                                   (zh.criteriaHeading, TaskStartCard.criteriaHeading),
+                                   (zh.instructionsHeading, TaskStartCard.instructionsHeading),
+                                   (zh.showCommand, TaskStartCard.showCommand), (zh.hideCommand, TaskStartCard.hideCommand),
+                                   (zh.openTask, TaskStartCard.openTask), (zh.rawSummary, TaskStartCard.rawSummary),
+                                   (zh.undelivered, TaskStartCard.undelivered),
+                                   (zh.projectRow("x").before, TaskStartCard.projectLabel)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        let card = TaskStart(taskId: "01a0cca7-8609-70ed-a0e2-d4b55b832b60", title: "x",
+                             completionCriterion: .executable, acceptanceExpectedExitCode: 3)
+        XCTAssertEqual(TaskStartCard.judgedHow(card, l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.taskStartHowCommand, ["code": "3"]))
+        XCTAssertEqual(TaskStartCard.judgedBy(card, l10n: l10n), l10n.t(OrbitL10n.Sessions.approvalBatchJudgedCommand))
+        XCTAssertEqual(TaskStartCard.meta(card, l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.taskStartTaskId, ["id": .text(PublicID.toPublic(card.taskId))]))
+    }
+
+    /// The few words the web card writes around a value rather than as a bare key.
     func testTheCardComponentWritesTheSameInlineWords() throws {
         let card = try flat(Self.webCard)
-        assertWritesInline(card, ">\\s*\(TaskStartCard.projectLabel)\\{' '\\}", "the project row's label")
-        assertWritesInline(card, ">\\s*Task \\{taskPublic", "the footnote's \"Task\"")
-        assertWritesInline(card, ">\(NSRegularExpression.escapedPattern(for: TaskStartCard.undelivered))<",
-                           "the undelivered line")
+        XCTAssertTrue(card.contains("segments('projects.taskStartProject', { title: card.project.title })"),
+                      "the project row is no longer the title tagged inside projects.taskStartProject")
+        XCTAssertTrue(card.contains("t('projects.taskStartTaskId', { id: taskPublic ?? card.taskId })"),
+                      "the footnote's task id drifted")
         XCTAssertTrue(TaskStartCard.meta(TaskStart(taskId: "01a0cca7-8609-70ed-a0e2-d4b55b832b60", title: "x"))
             .hasPrefix("Task "))
     }

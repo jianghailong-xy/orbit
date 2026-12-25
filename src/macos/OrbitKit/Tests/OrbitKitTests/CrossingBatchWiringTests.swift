@@ -64,12 +64,12 @@ final class CrossingBatchWiringTests: XCTestCase {
         XCTAssertTrue(view.contains("CrossingBatches.viewDetails"))
         XCTAssertTrue(view.contains("CrossingBatches.hideDetails"))
         XCTAssertTrue(view.contains("await console.decideCrossingBatch(batchID, decision)"))
-        XCTAssertTrue(view.contains("CrossingBatches.approveLabel(for: batch)"),
+        XCTAssertTrue(view.contains("CrossingBatches.approveLabel(for: batch, l10n: l10n)"),
                       "a move out's approve button takes it out")
-        XCTAssertTrue(view.contains("CrossingBatches.refuseLabel(for: batch)"),
+        XCTAssertTrue(view.contains("CrossingBatches.refuseLabel(for: batch, l10n: l10n)"),
                       "a move out's refuse button keeps it here")
-        XCTAssertTrue(view.contains("CrossingBatches.listHead(for: batch)"))
-        XCTAssertTrue(view.contains("Text(CrossingBatches.toText(batch))"),
+        XCTAssertTrue(view.contains("CrossingBatches.listHead(for: batch, l10n: l10n)"))
+        XCTAssertTrue(view.contains("Text(CrossingBatches.toText(batch, l10n: l10n))"),
                       "the route says where the batch goes")
         XCTAssertEqual(CrossingBatches.toText(CrossingBatch(id: "b", kind: ProjectCrossings.moveKind, rows: [], out: true)),
                        CrossingBatches.toNoProject, "a move out's route ends at no project")

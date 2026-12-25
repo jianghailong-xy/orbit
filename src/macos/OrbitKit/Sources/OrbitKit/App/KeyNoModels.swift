@@ -11,25 +11,33 @@ import Foundation
 public enum KeyNoModels {
     /// What such a key says wherever a model would be named: its row in the Provider menu, the model
     /// chip (web's `NO_MODELS_CONFIGURED`).
-    public static let configured = "No models configured"
+    public static func configured(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersNoModelsConfigured) }
+    public static func addModel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.keyNoModelsAddModel) }
+    public static func useAnotherProvider(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.claudeRegionUseAnotherProvider) }
+    public static func menuNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.keyNoModelsMenuNote) }
+    public static func menuAddModel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.keyNoModelsMenuAddModel) }
+    public static func editWarning(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersNoModelsWarning) }
+
+    public static let configured = configured(OrbitL10n(.en))
 
     /// The line under the composer once such a key is picked (board ③), before its two ways out.
-    public static func composerNote(_ label: String) -> String {
-        "“\(label)” has no models configured, so a session can't start on it."
+    public static func composerNote(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.keyNoModelsComposerNote, ["label": .text(label)])
     }
-    public static let addModel = "Add a model →"
-    public static let useAnotherProvider = "Use another provider"
+    public static let addModel = addModel(OrbitL10n(.en))
+    public static let useAnotherProvider = useAnotherProvider(OrbitL10n(.en))
 
     /// The model menu in place of its model rows (board ④).
-    public static let menuNote = "No models configured on this key. Sessions on it need at least one."
-    public static let menuAddModel = "Add a model in Settings →"
+    public static let menuNote = menuNote(OrbitL10n(.en))
+    public static let menuAddModel = menuAddModel(OrbitL10n(.en))
 
     /// Why Send is held (board ③): said on the button, and by a phone's send key.
-    public static func sendHint(_ label: String) -> String { "Add a model to “\(label)” first" }
+    public static func sendHint(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.keyNoModelsSendHint, ["label": .text(label)])
+    }
 
     /// The key's edit form (board ⑤): saving is allowed, and this says what it means.
-    public static let editWarning =
-        "No models configured. You can save this key, but no session can start on it until you add one."
+    public static let editWarning = editWarning(OrbitL10n(.en))
 
     /// Whether `row` offers no model at all.
     public static func applies(to row: ConfiguredProvider) -> Bool {

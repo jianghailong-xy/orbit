@@ -126,6 +126,20 @@ final class ScheduleBoardPhraseTests: XCTestCase {
         }
     }
 
+    /// The same inputs under Chinese: no board phrase falls back to its English words.
+    func testThePhrasesFollowTheLanguage() throws {
+        let zh = OrbitL10n(.zhHans)
+        func rule(_ text: String) throws -> ScheduleRule {
+            let row = try XCTUnwrap(try rows("rules").first { $0["text"]?.stringValue == text })
+            return try XCTUnwrap(ScheduleRule(json: row["rule"]))
+        }
+        XCTAssertEqual(ScheduleDisplay.ruleText(try rule("Daily 10:00"), l10n: zh), "每天 10:00")
+        XCTAssertEqual(ScheduleDisplay.ruleText(try rule("Weekdays at 09:00"), l10n: zh), "工作日 09:00")
+        XCTAssertEqual(ScheduleDisplay.usageText(runs: 14, minutes: 41, l10n: zh), "14 次运行 · 41 分钟")
+        XCTAssertEqual(ScheduleDisplay.costsParts(runsPerWeek: 7, l10n: zh).text, "最多每周 7 次")
+        XCTAssertEqual(ScheduleDisplay.mayText("CHECK_ONLY", l10n: zh), "仅检查 · 只读取和汇报，不做任何修改")
+    }
+
     func testCostsAllowedUsageAndMay() throws {
         for row in try rows("costs") {
             let parts = ScheduleDisplay.costsParts(runsPerWeek: row["runsPerWeek"]!.intValue!)

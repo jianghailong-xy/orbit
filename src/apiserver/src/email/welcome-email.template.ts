@@ -1,3 +1,6 @@
+import type { Segment, UiLanguage } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
+
 /**
  * The welcome email a new account gets (docs/welcome-email-design.md §3.4): a pure function of what
  * the outbox worker reads at send time, answering the subject, an HTML body and a plain-text body.
@@ -22,6 +25,8 @@ export interface WelcomeEmailInput {
   signIn: WelcomeSignIn;
   /** Whether this deployment prepares a managed runner for the account (step 1's two variants). */
   managedRunner: boolean;
+  /** Resolved UI locale for email copy and `<html lang>`. Defaults to `'en'`. */
+  locale?: UiLanguage;
 }
 
 export interface RenderedEmail {
@@ -39,6 +44,20 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Render translated rich-text segments to HTML, escaping every text node and wrapping indexed tags. */
+export function renderEmailSegmentsHtml(
+  segments: readonly Segment[],
+  wrapTag: (index: number, innerHtml: string) => string,
+): string {
+  return segments
+    .map((segment) =>
+      segment.type === 'text'
+        ? escapeHtml(segment.text)
+        : wrapTag(segment.index, renderEmailSegmentsHtml(segment.children, wrapTag)),
+    )
+    .join('');
+}
+
 /** The host a reader recognises the deployment by: the origin without its scheme. */
 export function hostOf(origin: string): string {
   try {
@@ -54,14 +73,15 @@ export function firstNameOf(name: string | null | undefined, email: string): str
   return first || email.split('@')[0];
 }
 
-function signInLine(signIn: WelcomeSignIn): string {
+function signInLine(signIn: WelcomeSignIn, locale: UiLanguage): string {
+  const { t } = serverTranslator(locale);
   switch (signIn.kind) {
     case 'GOOGLE_SIGNUP':
-      return 'Sign in with Google, using that same address.';
+      return t('server.emailWelcomeSignInGoogle');
     case 'ADMIN_PASSWORD':
-      return `${signIn.admin} added you to Orbit. Sign in with this email address and the password ${signIn.admin} gave you.`;
+      return t('server.emailWelcomeSignInAdminPassword', { admin: signIn.admin });
     case 'ADMIN_PASSWORDLESS':
-      return `${signIn.admin} added you to Orbit. Sign in with Google, using this address.`;
+      return t('server.emailWelcomeSignInAdminPasswordless', { admin: signIn.admin });
   }
 }
 
@@ -70,43 +90,52 @@ interface Step {
   body: string;
 }
 
-function steps(managedRunner: boolean): Step[] {
+function steps(managedRunner: boolean, locale: UiLanguage): Step[] {
+  const { t } = serverTranslator(locale);
   return [
     managedRunner
       ? {
-          title: 'Your runner is being prepared',
-          body: 'Agents run on a machine of their own. This deployment sets one up for you, so there is nothing to install.',
+          title: t('server.emailWelcomeStep1ManagedTitle'),
+          body: t('server.emailWelcomeStep1ManagedBody'),
         }
       : {
-          title: 'Connect a computer',
-          body: "Install the runner from Settings → Runners. Your agents run there, with that machine's access.",
+          title: t('server.emailWelcomeStep1SelfTitle'),
+          body: t('server.emailWelcomeStep1SelfBody'),
         },
     {
-      title: 'Start your first session',
-      body: 'Pick a workspace, describe what you want done, and an agent starts working on it.',
+      title: t('server.emailWelcomeStep2Title'),
+      body: t('server.emailWelcomeStep2Body'),
     },
     {
-      title: 'Keep an eye on it from anywhere',
-      body: 'Turn tasks into tracked work and get notified when an agent needs you.',
+      title: t('server.emailWelcomeStep3Title'),
+      body: t('server.emailWelcomeStep3Body'),
     },
   ];
 }
 
 export function renderWelcomeEmail(input: WelcomeEmailInput): RenderedEmail {
+  const locale: UiLanguage = input.locale ?? 'en';
+  const { t, segments } = serverTranslator(locale);
   const origin = input.origin.replace(/\/+$/, '');
   const host = hostOf(origin);
-  const line = signInLine(input.signIn);
-  const subject = `Welcome to Orbit, ${input.firstName}`;
-  const footer = `You are receiving this one-time email because an account was created for ${input.email} on ${host}. If that wasn't you, reply to this email to reach the administrator.`;
+  const line = signInLine(input.signIn, locale);
+  const subject = t('server.emailWelcomeSubject', { firstName: input.firstName });
+  const heading = t('server.emailWelcomeHeading');
+  const introParams = { firstName: input.firstName, email: input.email, host, signInLine: line };
+  const introText = t('server.emailWelcomeIntro', introParams);
+  const cta = t('server.emailWelcomeCta');
+  const ctaText = t('server.emailWelcomeCtaText', { origin });
+  const footer = t('server.emailWelcomeFooter', { email: input.email, host });
+  const renderedSteps = steps(input.managedRunner, locale);
 
   const text = [
-    'Your Orbit account is ready',
+    heading,
     '',
-    `Hi ${input.firstName}, an account for ${input.email} is open on ${host}. ${line}`,
+    introText,
     '',
-    `Open Orbit: ${origin}`,
+    ctaText,
     '',
-    ...steps(input.managedRunner).flatMap((step, i) => [`${i + 1}. ${step.title}`, `   ${step.body}`]),
+    ...renderedSteps.flatMap((step, i) => [`${i + 1}. ${step.title}`, `   ${step.body}`]),
     '',
     '--',
     footer,
@@ -115,7 +144,15 @@ export function renderWelcomeEmail(input: WelcomeEmailInput): RenderedEmail {
 
   const e = escapeHtml;
   const font = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-  const stepRows = steps(input.managedRunner)
+  const introHtml = renderEmailSegmentsHtml(
+    segments('server.emailWelcomeIntro', introParams),
+    (index, inner) => {
+      if (index === 0) return `<strong>${inner}</strong>`;
+      if (index === 1) return `<a href="${e(origin)}" style="color:#1664ff;text-decoration:none">${inner}</a>`;
+      return inner;
+    },
+  );
+  const stepRows = renderedSteps
     .map(
       (step, i) => `<tr>
 <td valign="top" style="width:28px;padding:${i === 0 ? 0 : 14}px 0 0 0"><div style="width:22px;height:22px;line-height:22px;border-radius:11px;background:#f1f3f5;color:#1f2329;font-size:12px;font-weight:600;text-align:center">${i + 1}</div></td>
@@ -125,15 +162,15 @@ export function renderWelcomeEmail(input: WelcomeEmailInput): RenderedEmail {
     .join('\n');
 
   const html = `<!doctype html>
-<html lang="en">
+<html lang="${e(locale)}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(subject)}</title></head>
 <body style="margin:0;padding:0;background:#ffffff">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;${font};color:#1f2329">
 <tr><td style="padding-bottom:24px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle"><div style="width:16px;height:16px;border:3px solid #1f2329;border-radius:50%"></div></td><td valign="middle" style="padding-left:8px;font-size:20px;font-weight:600">Orbit</td></tr></table></td></tr>
-<tr><td style="font-size:26px;font-weight:700;line-height:1.3;padding-bottom:16px">Your Orbit account is ready</td></tr>
-<tr><td style="font-size:16px;line-height:1.6;padding-bottom:24px">Hi ${e(input.firstName)}, an account for <strong>${e(input.email)}</strong> is open on <a href="${e(origin)}" style="color:#1664ff;text-decoration:none">${e(host)}</a>. ${e(line)}</td></tr>
-<tr><td style="padding-bottom:28px"><a href="${e(origin)}" style="display:inline-block;background:#1f2329;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:6px">Open Orbit</a></td></tr>
+<tr><td style="font-size:26px;font-weight:700;line-height:1.3;padding-bottom:16px">${e(heading)}</td></tr>
+<tr><td style="font-size:16px;line-height:1.6;padding-bottom:24px">${introHtml}</td></tr>
+<tr><td style="padding-bottom:28px"><a href="${e(origin)}" style="display:inline-block;background:#1f2329;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:6px">${e(cta)}</a></td></tr>
 <tr><td style="border:1px solid #e4e6e9;border-radius:8px;padding:20px 24px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 ${stepRows}
 </table></td></tr>

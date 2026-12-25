@@ -914,7 +914,7 @@ describe('ProjectsPage — sections', () => {
   });
 
   it('no longer renders the list as one flat run in the server’s order', () => {
-    expect(source).toContain('projectAttentionSections(visibleMatches, now)');
+    expect(source).toContain('projectAttentionSections(visibleMatches, now, t)');
     expect(source).not.toMatch(/note: 'Newest first'/);
     expect(source).not.toMatch(/projects: all\.filter\(\(p\) => p\.status/);
   });
@@ -1572,7 +1572,7 @@ describe('ProjectDetailPage — expanding a task onto its subtasks', () => {
     // The opened spelling is the same name in the other direction; only the source can show it,
     // since a static render cannot flip the row.
     expect(source).toMatch(
-      /aria-label=\{\s*expanded \? `Hide subtasks for \$\{task\.title\}` : `Show subtasks for \$\{task\.title\}`\s*\}/,
+      /aria-label=\{\s*expanded \? t\('projects\.projectHideSubtasksFor', \{ title: task\.title \}\) : t\('projects\.projectShowSubtasksFor', \{ title: task\.title \}\)\s*\}/,
     );
 
     // ...and closed means NOT FETCHED, not merely not shown: the level component is the only

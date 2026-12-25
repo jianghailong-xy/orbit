@@ -30,6 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
@@ -39,6 +44,7 @@ import io.orbitd.android.directory.MoveTargets
 import io.orbitd.android.directory.SessionMoveMachine
 import io.orbitd.android.directory.Tag
 import io.orbitd.android.directory.directoryError
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.ShareCopy
 import io.orbitd.android.management.sharingPublicUrl
@@ -72,6 +78,7 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
     val state = answered ?: S.state(detail["settings"])
     LaunchedEffect(detail) { answered = null; labels = null }
     val scope = rememberCoroutineScope()
+    val l10n = LocalOrbitL10n.current
     var busy by remember { mutableStateOf(false) }
     val canWrite = writable && !busy
     fun write(request: suspend () -> Unit) {
@@ -79,7 +86,7 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
         scope.launch {
             try { request(); refresh() }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { OrbitToasts.show("Couldn't save the change", detail = directoryError(failure), tone = ToastTone.ERROR) }
+            catch (failure: Exception) { OrbitToasts.show(l10n.t(Sessions.transcriptSettingsSaveFailed), detail = directoryError(failure, l10n), tone = ToastTone.ERROR) }
             finally { busy = false }
         }
     }
@@ -91,10 +98,10 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
     fun restart() = write {
         try {
             val reply = Wire.json.parseToJsonElement(api.mutate(listOf("sessions", id, "restart")).decodeToString()) as? JsonObject
-            OrbitToasts.show(S.restartToast(reply?.string("afterTurn") == "true"), tone = ToastTone.INFO)
+            OrbitToasts.show(S.restartToast(reply?.string("afterTurn") == "true", l10n), tone = ToastTone.INFO)
         } catch (refused: ApiError) {
             if (refused.code != "ENGINE_NOT_RUNNING") throw refused
-            OrbitToasts.show(S.ENGINE_ENDED, tone = ToastTone.INFO)
+            OrbitToasts.show(l10n.t(Sessions.transcriptSettingsEngineEnded), tone = ToastTone.INFO)
         }
     }
     var moveTargets by remember(id) { mutableStateOf<MoveTargets?>(null) }
@@ -114,9 +121,9 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
     val machineName = current?.runnerName
         ?: RunnerPage.nameOf(assignedRunnerId, assignedRunner?.string("name"), assignedRunner?.string("displayName"))
             .ifEmpty { "—" }
-    val machineHint = moving?.let { "Moving to ${it.runnerName}…" }
-        ?: movedFrom?.takeIf { it.second.machineId == current?.machineId }?.let { "Moved from ${it.first} just now" }
-        ?: if (moveTargets?.machines?.size == 1) "The only machine in this workspace" else "Where this session runs"
+    val machineHint = moving?.let { l10n.t(Sessions.consoleSettingsMachineMovingTo, mapOf("name" to it.runnerName)) }
+        ?: movedFrom?.takeIf { it.second.machineId == current?.machineId }?.let { l10n.t(Sessions.consoleSettingsMachineMovedFrom, mapOf("name" to it.first)) }
+        ?: l10n.t(if (moveTargets?.machines?.size == 1) Sessions.consoleSettingsMachineOnly else Sessions.consoleSettingsMachineWhere)
     val canPick = moveTargets?.offersMachinePicker == true && moving == null
     val workspace = detail["workspace"] as? JsonObject
     val workspaceName = workspace?.string("name") ?: (detail["agent"] as? JsonObject)?.string("name")
@@ -149,19 +156,21 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
         Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) {
-                    Icon(painterResource(R.drawable.ic_back), if (page == SettingsPage.MAIN) "Close settings" else "Back to settings")
+                    Icon(painterResource(R.drawable.ic_back),
+                        l10n.t(if (page == SettingsPage.MAIN) Sessions.transcriptSettingsClose else Sessions.transcriptSettingsBack))
                 }
-                Text(when (page) { SettingsPage.MAIN -> "Session settings"; SettingsPage.MACHINE -> "Machine"; SettingsPage.VARIABLES -> "Variables"; SettingsPage.WORK -> "Worktree and background jobs" },
+                Text(l10n.t(when (page) { SettingsPage.MAIN -> Sessions.consoleSessionSettings; SettingsPage.MACHINE -> Sessions.consoleSettingsMachine; SettingsPage.VARIABLES -> Sessions.consoleSettingsVariables
+                    SettingsPage.WORK -> Sessions.transcriptSettingsWork }),
                     style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             when (page) {
                 SettingsPage.MAIN -> LazyColumn(Modifier.fillMaxSize().testTag("session-settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    sessionGroup(id, labels ?: S.labels(detail), allTags, server, api, canWrite) { next ->
+                    sessionGroup(id, labels ?: S.labels(detail), allTags, server, api, canWrite, l10n) { next ->
                         labels = next; write { api.mutate(listOf("sessions", id, "tags"), HttpMethod.PUT, S.tagsBody(next.map { it.id })) }
                     }
-                    item { Header("Environment", "Applies when the engine next starts") }
+                    item { Header(l10n.t(Sessions.consoleSettingsEnvironment), l10n.t(Sessions.consoleSettingsEnvironmentNote)) }
                     item {
-                        MachineRow(if (moving != null) "Moving…" else machineName, machineHint,
+                        MachineRow(if (moving != null) l10n.t(Sessions.consoleSettingsMachineMoving) else machineName, machineHint,
                             current?.runnerOnline, { page = SettingsPage.MACHINE }.takeIf { canPick })
                         moveError?.let { MachineExplanation(it, error = true) }
                     }
@@ -169,16 +178,16 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
                         val worktree = !S.branch(detail).isNullOrEmpty()
                         val path = if (worktree) "~/.orbit/worktrees/${ObjectId.canonical(id) ?: id}"
                             else current?.workDir ?: S.workingDirectory(detail)
-                        val hint = if (worktree) "This session's worktree" else "The workspace's folder"
-                        Row2("Working directory", path ?: "Not reported", sub = hint.takeIf { path != null }, mono = true)
+                        val hint = l10n.t(if (worktree) Sessions.consoleSettingsWorktree else Sessions.consoleSettingsFolder)
+                        Row2(l10n.t(Sessions.listFormWorkDir), path ?: l10n.t(Sessions.transcriptSettingsNotReported), sub = hint.takeIf { path != null }, mono = true)
                     }
                     if (state != null) {
-                        environmentGroup(state, running, canWrite, { patch(S.envPatch(it)) }, { page = SettingsPage.VARIABLES }, ::restart)
-                        notificationsGroup(state, canWrite, ::patch)
+                        environmentGroup(state, running, canWrite, l10n, { patch(S.envPatch(it)) }, { page = SettingsPage.VARIABLES }, ::restart)
+                        notificationsGroup(state, canWrite, l10n, ::patch)
                     } else {
                         item { HorizontalDivider(Modifier.padding(top = 8.dp)) }
                     }
-                    infoGroup(id, detail, session.fresh, open) { page = SettingsPage.WORK }
+                    infoGroup(id, detail, session.fresh, l10n, open) { page = SettingsPage.WORK }
                 }
                 SettingsPage.MACHINE -> MachinePicker(workspaceName, moveTargets, moveError, canWrite && moving == null) {
                     destination = it
@@ -190,17 +199,17 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
         destination?.let { target ->
             AlertDialog(
                 onDismissRequest = { destination = null },
-                title = { Text("Move to ${target.runnerName}?") },
+                title = { Text(l10n.t(Sessions.consoleSettingsMoveTitle, mapOf("name" to target.runnerName))) },
                 text = {
                     Text(machineMoveMessage(machineName, target.runnerName, moveTargets?.branch ?: S.branch(detail),
-                        detail.string("engine") == "claude"), Modifier.verticalScroll(rememberScrollState()))
+                        detail.string("engine") == "claude", l10n), Modifier.verticalScroll(rememberScrollState()))
                 },
                 confirmButton = {
                     Button(onClick = { moveMachine(target) }, enabled = canWrite && moveTargets?.canMoveTo(target) == true) {
-                        Text("Move")
+                        Text(l10n.t(Sessions.consoleSettingsMove))
                     }
                 },
-                dismissButton = { TextButton(onClick = { destination = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { destination = null }) { Text(l10n.t(Common.cancel)) } },
             )
         }
     }
@@ -209,11 +218,12 @@ internal fun SessionSettingsPage(session: SessionState?, api: DirectoryApi, serv
 internal fun machineMoveError(error: Throwable): String =
     (error as? ApiError)?.takeIf { it.status == 409 }?.messages?.firstOrNull() ?: directoryError(error)
 
-internal fun machineMoveMessage(source: String, destination: String, branch: String?, claude: Boolean): String = buildList {
-    add(branch?.let { "The conversation and the code on branch $it go with it. $source pushes the branch and $destination checks it out." }
-        ?: "The conversation goes with it.")
-    if (claude) add("Earlier parts of the conversation are summarized for the agent.")
-    add("The next reply starts without the engine's cache, so it uses more tokens.")
+internal fun machineMoveMessage(source: String, destination: String, branch: String?, claude: Boolean,
+                                l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = buildList {
+    add(branch?.let { l10n.t(Sessions.consoleSettingsMoveDesc, mapOf("branch" to it, "machine" to source, "name" to destination)) }
+        ?: l10n.t(Sessions.consoleSettingsMoveDescNoBranch))
+    if (claude) add(l10n.t(Sessions.consoleSettingsMoveSummarized))
+    add(l10n.t(Sessions.consoleSettingsMoveCache))
 }.joinToString("\n\n")
 
 @Composable
@@ -233,7 +243,7 @@ private fun MachineRow(name: String, hint: String, online: Boolean?, open: (() -
         .let { if (open == null) it else it.clickable(role = Role.Button, onClick = open) }
         .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Machine")
+            Text(LocalOrbitL10n.current.t(Sessions.consoleSettingsMachine))
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
@@ -249,8 +259,9 @@ private fun MachineRow(name: String, hint: String, online: Boolean?, open: (() -
 @Composable
 private fun MachinePicker(workspace: String?, targets: MoveTargets?, error: String?, writable: Boolean,
     choose: (SessionMoveMachine) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     LazyColumn(Modifier.fillMaxSize().testTag("session-machine-picker"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header(workspace?.let { "Machines in $it" } ?: "Machines") }
+        item { Header(workspace?.let { l10n.t(Sessions.consoleSettingsMachinesIn, mapOf("workspace" to it)) } ?: l10n.t(Sessions.consoleSettingsMachines)) }
         targets?.machineReason?.let { item { MachineExplanation(it) } }
         error?.let { item { MachineExplanation(it, error = true) } }
         targets?.machines.orEmpty().forEach { machine ->
@@ -264,7 +275,7 @@ private fun MachinePicker(workspace: String?, targets: MoveTargets?, error: Stri
                     machine.runnerOnline?.let { MachineDot(it) }
                     Column(Modifier.weight(1f)) {
                         Text(machine.runnerName, color = nameColor)
-                        machine.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        machine.status(l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (!machine.current && targets?.machineReason == null) {
                             machine.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
@@ -274,42 +285,43 @@ private fun MachinePicker(workspace: String?, targets: MoveTargets?, error: Stri
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             }
         }
-        item { MachineExplanation("Moving takes the conversation and the code on this session's branch to the machine you pick.") }
+        item { MachineExplanation(l10n.t(Sessions.consoleSettingsMachinePickerFooter)) }
     }
 }
 
 // ---- Groups ----
 
 private fun LazyListScope.sessionGroup(id: String, labels: List<S.Label>, allTags: List<Tag>, server: String, api: DirectoryApi,
-    enabled: Boolean, setLabels: (List<S.Label>) -> Unit) {
-    item { Header("Session") }
+    enabled: Boolean, l10n: OrbitL10n, setLabels: (List<S.Label>) -> Unit) {
+    item { Header(l10n.t(Sessions.listSession)) }
     item { LabelsRow(labels, allTags, enabled, setLabels) }
     item { PublicLinkRow(id, server, api, enabled) }
     item { HorizontalDivider(Modifier.padding(top = 8.dp)) }
 }
 
-private fun LazyListScope.environmentGroup(state: S.State, running: Boolean, enabled: Boolean,
+private fun LazyListScope.environmentGroup(state: S.State, running: Boolean, enabled: Boolean, l10n: OrbitL10n,
     setEnv: (Map<String, String>) -> Unit, variables: () -> Unit, restart: () -> Unit) {
     item {
         var choosing by remember { mutableStateOf(false) }
-        Row2("Compact at", S.compactLabel(state), onClick = { choosing = true }.takeIf { enabled })
-        if (choosing) ChoiceDialog("Compact at", S.compactChoices(state), state.env[S.COMPACT_VARIABLE], { choosing = false }) {
+        val title = l10n.t(Sessions.consoleSettingsCompactAt)
+        Row2(title, S.compactLabel(state, l10n), onClick = { choosing = true }.takeIf { enabled })
+        if (choosing) ChoiceDialog(title, S.compactChoices(state, l10n), state.env[S.COMPACT_VARIABLE], { choosing = false }) {
             setEnv(S.withCompact(state.env, it))
         }
     }
-    item { Row2("Variables", S.variablesSummary(state), onClick = variables, chevron = true) }
+    item { Row2(l10n.t(Sessions.consoleSettingsVariables), S.variablesSummary(state, l10n), onClick = variables, chevron = true) }
     if (state.envPendingRestart) item { RestartCard(running, enabled, restart) }
     item { HorizontalDivider(Modifier.padding(top = 8.dp)) }
 }
 
-private fun LazyListScope.notificationsGroup(state: S.State, enabled: Boolean, patch: (JsonObject) -> Unit) {
-    item { Header("Notifications", "iOS and Android") }
-    listOf(false to "When the session finishes", true to "When it needs you").forEach { (needsYou, title) ->
+private fun LazyListScope.notificationsGroup(state: S.State, enabled: Boolean, l10n: OrbitL10n, patch: (JsonObject) -> Unit) {
+    item { Header(l10n.t(Settings.pageNotifications), l10n.t(Sessions.consoleSettingsNotificationsNote)) }
+    listOf(false to l10n.t(Sessions.consoleSettingsWhenFinishes), true to l10n.t(Sessions.consoleSettingsWhenNeedsYou)).forEach { (needsYou, title) ->
         item {
             var choosing by remember { mutableStateOf(false) }
             val value = if (needsYou) state.notifyNeedsYou else state.notifyTurnFinished
-            Row2(title, value.label, onClick = { choosing = true }.takeIf { enabled })
-            if (choosing) ChoiceDialog(title, S.Notify.entries.map { it.wire to it.label }, value.wire, { choosing = false }) {
+            Row2(title, value.label(l10n), onClick = { choosing = true }.takeIf { enabled })
+            if (choosing) ChoiceDialog(title, S.Notify.entries.map { it.wire to it.label(l10n) }, value.wire, { choosing = false }) {
                 patch(S.notifyPatch(needsYou, S.Notify.of(it)))
             }
         }
@@ -318,8 +330,8 @@ private fun LazyListScope.notificationsGroup(state: S.State, enabled: Boolean, p
         Row(Modifier.fillMaxWidth().toggleable(state.muted, enabled = enabled, role = Role.Switch) { patch(S.mutePatch(it)) }
             .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Mute this session")
-                Text("No notifications at all, until you turn this off", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(l10n.t(Sessions.consoleSettingsMute))
+                Text(l10n.t(Sessions.consoleSettingsMuteHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(state.muted, null, enabled = enabled)
         }
@@ -327,30 +339,31 @@ private fun LazyListScope.notificationsGroup(state: S.State, enabled: Boolean, p
     item { HorizontalDivider(Modifier.padding(top = 8.dp)) }
 }
 
-private fun LazyListScope.infoGroup(id: String, detail: JsonObject, fresh: Boolean, open: (String) -> Unit, work: () -> Unit) {
-    item { Header("Info") }
-    item { Row2("Engine", S.engineLine(detail) ?: "Not reported") }
-    S.account(detail)?.let { item { Row2("Account", it) } }
-    S.branch(detail)?.let { item { Row2("Branch", it, mono = true) } }
-    S.created(detail.string("createdAt"))?.let { item { Row2("Created", it) } }
+private fun LazyListScope.infoGroup(id: String, detail: JsonObject, fresh: Boolean, l10n: OrbitL10n, open: (String) -> Unit, work: () -> Unit) {
+    item { Header(l10n.t(Sessions.consoleSettingsInfo)) }
+    item { Row2(l10n.t(Sessions.listEngine), S.engineLine(detail) ?: l10n.t(Sessions.transcriptSettingsNotReported)) }
+    S.account(detail)?.let { item { Row2(l10n.t(Common.account), it) } }
+    S.branch(detail)?.let { item { Row2(l10n.t(Settings.machineSetupBranch), it, mono = true) } }
+    S.created(detail.string("createdAt"), l10n = l10n)?.let { item { Row2(l10n.t(Settings.accessTokensColCreated), it) } }
     S.usage(detail)?.let { u ->
-        item { Row2("Tokens", S.tokens(S.tokensTotal(u)), sub = S.tokensLine(u)) }
-        item { Row2("Cost", S.cost(u), sub = S.turns(u)) }
+        item { Row2(l10n.t(Sessions.consoleSettingsTokens), S.tokens(S.tokensTotal(u)), sub = S.tokensLine(u, l10n)) }
+        item { Row2(l10n.t(Settings.modelRoutingColCost), S.cost(u), sub = S.turns(u, l10n)) }
     }
     item {
         val clipboard = LocalClipboardManager.current
-        Row2("Session ID", S.shortId(id) + "  ⧉", mono = true, onClick = {
-            clipboard.setText(AnnotatedString(ObjectId.toPublic(id))); OrbitToasts.show("Session ID copied")
+        Row2(l10n.t(Sessions.consoleSettingsSessionId), S.shortId(id) + "  ⧉", mono = true, onClick = {
+            clipboard.setText(AnnotatedString(ObjectId.toPublic(id))); OrbitToasts.show(l10n.t(Sessions.consoleSettingsSessionIdCopied))
         })
     }
     TaskDetailLogic.forkSource(detail)?.let { source -> item { Text(source, Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
         .testTag("session-fork-source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
     listOf("taskId" to "task", "projectId" to "project", "parentSessionId" to "session").forEach { (key, kind) ->
         detail.string(key)?.let { target ->
-            item { Row2(if (kind == "session") "Open parent session" else "Open $kind", "", onClick = { open("orbit-$kind:$target") }.takeIf { fresh }, chevron = true) }
+            val title = l10n.t(when (kind) { "session" -> Sessions.transcriptSettingsOpenParent; "task" -> Sessions.consoleOpenTask; else -> Sessions.consoleOpenProject })
+            item { Row2(title, "", onClick = { open("orbit-$kind:$target") }.takeIf { fresh }, chevron = true) }
         }
     }
-    item { Row2("Worktree and background jobs", S.branch(detail) ?: "No isolated branch", onClick = work, chevron = true) }
+    item { Row2(l10n.t(Sessions.transcriptSettingsWork), S.branch(detail) ?: l10n.t(Sessions.transcriptSettingsNoBranch), onClick = work, chevron = true) }
 }
 
 // ---- Rows ----
@@ -385,8 +398,9 @@ private fun Row2(title: String, value: String, sub: String? = null, mono: Boolea
 @Composable
 private fun LabelsRow(labels: List<S.Label>, allTags: List<Tag>, enabled: Boolean, set: (List<S.Label>) -> Unit) {
     var adding by remember { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Labels")
+        Text(l10n.t(Sessions.consoleSettingsLabels))
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             labels.forEach { label ->
@@ -397,15 +411,15 @@ private fun LabelsRow(labels: List<S.Label>, allTags: List<Tag>, enabled: Boolea
                         style = MaterialTheme.typography.labelLarge)
                 }
             }
-            Chip(Modifier.clickable(enabled, role = Role.Button) { adding = true }) { Text("+ Add", style = MaterialTheme.typography.labelLarge) }
+            Chip(Modifier.clickable(enabled, role = Role.Button) { adding = true }) { Text(l10n.t(Sessions.transcriptSettingsAddChip), style = MaterialTheme.typography.labelLarge) }
         }
     }
     if (adding) {
         val on = labels.map { it.id }.toSet()
         val offered = allTags.filter { tag -> on.none { ObjectId.same(it, tag.id) } }
-        AlertDialog(onDismissRequest = { adding = false }, title = { Text("Add a label") }, text = {
+        AlertDialog(onDismissRequest = { adding = false }, title = { Text(l10n.t(Sessions.transcriptSettingsAddLabel)) }, text = {
             Column {
-                if (offered.isEmpty()) Text("Every label is on this session. Make new ones from the session list's Tags….")
+                if (offered.isEmpty()) Text(l10n.t(Sessions.transcriptSettingsNoLabels))
                 offered.forEach { tag ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { adding = false; set(labels + S.Label(tag.id, tag.name, tag.color)) }
                         .padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -413,7 +427,7 @@ private fun LabelsRow(labels: List<S.Label>, allTags: List<Tag>, enabled: Boolea
                     }
                 }
             }
-        }, confirmButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } })
+        }, confirmButton = { TextButton(onClick = { adding = false }) { Text(l10n.t(Common.cancel)) } })
     }
 }
 
@@ -433,6 +447,7 @@ private fun tagColor(hex: String?): Color =
 private fun PublicLinkRow(id: String, server: String, api: DirectoryApi, enabled: Boolean) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val l10n = LocalOrbitL10n.current
     var token by remember(id) { mutableStateOf<String?>(null) }
     var loaded by remember(id) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -453,7 +468,7 @@ private fun PublicLinkRow(id: String, server: String, api: DirectoryApi, enabled
                 } else { api.mutate(path, HttpMethod.DELETE); token = null }
             }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { OrbitToasts.show("Couldn't change the link", detail = directoryError(failure), tone = ToastTone.ERROR) }
+            catch (failure: Exception) { OrbitToasts.show(l10n.t(Sessions.transcriptSettingsLinkFailed), detail = directoryError(failure, l10n), tone = ToastTone.ERROR) }
             finally { busy = false }
         }
     }
@@ -463,8 +478,8 @@ private fun PublicLinkRow(id: String, server: String, api: DirectoryApi, enabled
             if (on) change(true) else confirmingOff = true
         }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Public link")
-                Text(if (token != null) "Live · anyone with the link can read it" else if (loaded) "Off · only you can read this session" else "Loading…",
+                Text(l10n.t(Settings.sharePublicLinkInput))
+                Text(l10n.t(if (token != null) Sessions.consoleSettingsLinkLive else if (loaded) Sessions.transcriptSettingsLinkOff else Common.loading),
                     style = MaterialTheme.typography.bodySmall, color = if (token != null) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(token != null, null, enabled = switchable)
@@ -474,25 +489,26 @@ private fun PublicLinkRow(id: String, server: String, api: DirectoryApi, enabled
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(url, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { clipboard.setText(AnnotatedString(url)); OrbitToasts.show("Link copied") }) { Text("Copy") }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(url)); OrbitToasts.show(l10n.t(Settings.sharedLinksLinkCopied)) }) { Text(l10n.t(Settings.runnerCopy)) }
             }
         }
     }
-    if (confirmingOff) AlertDialog(onDismissRequest = { confirmingOff = false }, title = { Text(ShareCopy.turnOffTitle) },
-        text = { Text(ShareCopy.turnOffDetail) },
-        confirmButton = { TextButton(onClick = { confirmingOff = false; change(false) }) { Text("Turn off", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmingOff = false }) { Text("Cancel") } })
+    if (confirmingOff) AlertDialog(onDismissRequest = { confirmingOff = false }, title = { Text(l10n.t(Settings.sharedLinksTurnOffTitle)) },
+        text = { Text(l10n.t(Settings.sharedLinksTurnOffDetail)) },
+        confirmButton = { TextButton(onClick = { confirmingOff = false; change(false) }) { Text(l10n.t(Settings.sharedLinksTurnOff), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmingOff = false }) { Text(l10n.t(Common.cancel)) } })
 }
 
 /** The restart the new variables wait for, while the engine runs: after the turn when one is running, else now. */
 @Composable
 private fun RestartCard(running: Boolean, enabled: Boolean, restart: () -> Unit) {
     val amber = Color(0xFFB45309)
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(10.dp))
         .background(amber.copy(alpha = 0.10f)).padding(12.dp).testTag("restart-card"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(S.RESTART_TITLE, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-        Text(S.restartDetail(running), style = MaterialTheme.typography.bodySmall)
-        Button(onClick = restart, enabled = enabled) { Text(S.restartAction(running)) }
+        Text(l10n.t(Sessions.transcriptSettingsRestartWaiting), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+        Text(S.restartDetail(running, l10n), style = MaterialTheme.typography.bodySmall)
+        Button(onClick = restart, enabled = enabled) { Text(S.restartAction(running, l10n)) }
     }
 }
 
@@ -509,7 +525,7 @@ private fun ChoiceDialog(title: String, choices: List<Pair<String?, String>>, se
                 }
             }
         }
-    }, confirmButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton(onClick = dismiss) { Text(LocalOrbitL10n.current.t(Common.cancel)) } })
 }
 
 /** iOS ③: this session's variables, which it can add, change and delete; the workspace's under them, read-only. */
@@ -517,15 +533,16 @@ private fun ChoiceDialog(title: String, choices: List<Pair<String?, String>>, se
 private fun VariablesPage(state: S.State, running: Boolean, enabled: Boolean, setEnv: (Map<String, String>) -> Unit, restart: () -> Unit) {
     var editing by remember { mutableStateOf<Pair<String, String>?>(null) }
     var replacing by remember { mutableStateOf<String?>(null) }
+    val l10n = LocalOrbitL10n.current
     val own = S.sessionVariables(state)
     LazyColumn(Modifier.fillMaxSize().testTag("session-variables"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Header("This session") }
-                TextButton(onClick = { replacing = null; editing = "" to "" }, enabled = enabled) { Text("Add") }
+                Box(Modifier.weight(1f)) { Header(l10n.t(Sessions.transcriptSettingsThisSession)) }
+                TextButton(onClick = { replacing = null; editing = "" to "" }, enabled = enabled) { Text(l10n.t(Sessions.composerAdd)) }
             }
         }
-        if (own.isEmpty()) item { Text("No variables of its own.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (own.isEmpty()) item { Text(l10n.t(Sessions.transcriptSettingsNoVariables), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         own.forEach { (key, value) ->
             item(key) {
                 Row(Modifier.fillMaxWidth().clickable(enabled, role = Role.Button) { replacing = key; editing = key to value }
@@ -535,41 +552,45 @@ private fun VariablesPage(state: S.State, running: Boolean, enabled: Boolean, se
                         Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(onClick = { setEnv(state.env - key) }, enabled = enabled) { Icon(painterResource(R.drawable.ic_close), "Delete $key") }
+                    IconButton(onClick = { setEnv(state.env - key) }, enabled = enabled) {
+                        Icon(painterResource(R.drawable.ic_close), l10n.t(Sessions.transcriptSettingsDeleteNamed, mapOf("name" to key)))
+                    }
                 }
             }
         }
         if (state.envPendingRestart) item { RestartCard(running, enabled, restart) }
         val inherited = S.workspaceVariables(state)
         if (inherited.isNotEmpty()) {
-            item { Header("From the workspace") }
+            item { Header(l10n.t(Sessions.transcriptSettingsFromWorkspace)) }
             inherited.forEach { (key, value) ->
                 item("ws:$key") {
                     val muted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (key in own) 0.45f else 0.8f)
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        Text(key + if (key in own) "  · replaced" else "", fontFamily = FontFamily.Monospace, color = muted)
+                        Text(key + if (key in own) "  · ${l10n.t(Sessions.transcriptSettingsReplaced)}" else "", fontFamily = FontFamily.Monospace, color = muted)
                         Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
         item {
-            Text("A session variable with the same name replaces the workspace's. They apply when the engine next starts.",
+            Text(l10n.t(Sessions.transcriptSettingsReplaceNote),
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     editing?.let { (startKey, startValue) ->
         var key by remember { mutableStateOf(startKey) }
         var value by remember { mutableStateOf(startValue) }
-        val problem = S.keyProblem(key)
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text(if (replacing == null) "Add a variable" else "Edit variable") }, text = {
+        val problem = S.keyProblem(key, l10n)
+        AlertDialog(onDismissRequest = { editing = null }, title = {
+            Text(l10n.t(if (replacing == null) Sessions.transcriptSettingsAddVariable else Sessions.transcriptSettingsEditVariable))
+        }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true,
+                OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Settings.name)) }, singleLine = true,
                     isError = key.isNotEmpty() && problem != null, supportingText = problem?.takeIf { key.isNotEmpty() }?.let { { Text(it) } })
-                OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text("Value") })
+                OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Sessions.transcriptSettingsValue)) })
             }
         }, confirmButton = {
-            TextButton(enabled = problem == null && enabled, onClick = { editing = null; setEnv(S.withVariable(state.env, key, value, replacing)) }) { Text("Save") }
-        }, dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+            TextButton(enabled = problem == null && enabled, onClick = { editing = null; setEnv(S.withVariable(state.env, key, value, replacing)) }) { Text(l10n.t(Common.save)) }
+        }, dismissButton = { TextButton(onClick = { editing = null }) { Text(l10n.t(Common.cancel)) } })
     }
 }

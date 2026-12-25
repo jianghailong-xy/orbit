@@ -4,6 +4,7 @@ import { FileOutlined, FolderOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { driveEntryQuery, formatSize } from '../../lib/drive';
+import { useLocale } from '../../lib/locale';
 import { ApiError } from '../../api';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
 import { DriveViewer, viewerOriginOf, type ViewerOrigin } from './DriveViewer';
@@ -22,9 +23,9 @@ export function driveIdFromHref(href: unknown): string | null {
 }
 
 /** The folder a path sits in, as the board's card writes it: `Files › Orbit UI migration`. */
-function folderTrail(path: string | undefined): string {
+function folderTrail(path: string | undefined, driveTitle: string): string {
   const parts = (path ?? '').split('/').filter(Boolean);
-  return ['Drive', ...parts.slice(0, -1)].join(' › ');
+  return [driveTitle, ...parts.slice(0, -1)].join(' › ');
 }
 
 /**
@@ -34,21 +35,22 @@ function folderTrail(path: string | undefined): string {
  * the Drive page. A file that went to Trash or is gone says so instead.
  */
 export function DriveFileCard({ id, label }: { id: string; label?: string }) {
+  const { t } = useLocale();
   const entry = useQuery(driveEntryQuery(id));
   const navigate = useNavigate();
   const [viewer, setViewer] = useState<{ origin: ViewerOrigin } | null>(null);
   if (entry.isPending) {
-    return <span className="drive-file-card loading">{label || 'Loading file…'}</span>;
+    return <span className="drive-file-card loading">{label || t('drive.loadingFile')}</span>;
   }
   const file = entry.data;
   if (!file || file.trashedAt) {
-    const gone = file?.trashedAt ? 'In Trash' : 'No longer in Files';
+    const gone = file?.trashedAt ? t('drive.inTrash') : t('drive.noLongerInFiles');
     return (
       <Tooltip content={entry.error instanceof ApiError ? entry.error.message : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="drive-file-card gone">
           <FileOutlined aria-hidden="true" />
           <span className="drive-file-text">
-            <span className="drive-file-name">{file?.name ?? label ?? 'File'}</span>
+            <span className="drive-file-name">{file?.name ?? label ?? t('drive.file')}</span>
             <span className="drive-file-sub">{gone}</span>
           </span>
         </span>
@@ -68,6 +70,7 @@ export function DriveFileCard({ id, label }: { id: string; label?: string }) {
     event.preventDefault();
     setViewer({ origin: viewerOriginOf(event.currentTarget) });
   };
+  const trail = folderTrail(file.path, t('drive.title'));
   return (
     <>
       <Link className="drive-file-card" to={to} onClick={onClick}>
@@ -75,7 +78,7 @@ export function DriveFileCard({ id, label }: { id: string; label?: string }) {
         <span className="drive-file-text">
           <span className="drive-file-name">{file.name}</span>
           <span className="drive-file-sub">
-            {folder ? folderTrail(file.path) : `${folderTrail(file.path)} · ${formatSize(file.sizeBytes)}`}
+            {folder ? trail : `${trail} · ${formatSize(file.sizeBytes)}`}
           </span>
         </span>
       </Link>

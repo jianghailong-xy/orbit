@@ -28,15 +28,16 @@ struct ConditionCommandBox: View {
 /// The inspector's two blocks for a WHEN rule (board ⑥ ② ③): Condition — the reading, its age, a bar with the firing
 /// and re-arm lines, the rule in words — and How it checks — interval and runner, the command, when it was approved.
 struct ConditionBlocksView: View {
+    @Environment(\.l10n) private var l10n
     let condition: ConditionView
     let timezone: String
     let now: Date
 
     var body: some View {
-        let block = ConditionDisplay.conditionBlock(condition, now: now)
-        let checks = ConditionDisplay.checksBlock(condition, timezone: timezone)
+        let block = ConditionDisplay.conditionBlock(condition, now: now, l10n: l10n)
+        let checks = ConditionDisplay.checksBlock(condition, timezone: timezone, l10n: l10n)
         VStack(alignment: .leading, spacing: 14) {
-            section(CC.conditionSection) {
+            section(l10n.t(CC.conditionSection)) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if let reading = block.reading {
@@ -59,7 +60,7 @@ struct ConditionBlocksView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("condition-block")
-            section(CC.howItChecks) {
+            section(l10n.t(CC.howItChecks)) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(checks.every).font(.orbitSubtext).fixedSize(horizontal: false, vertical: true)
                     ConditionCommandBox(command: checks.command)
@@ -129,11 +130,12 @@ struct ConditionBar: View {
 /// The task create card's condition lines (board frame 2): Starts when — the condition, how it is checked, the
 /// command — Today, and If never.
 struct StartWhenLinesView: View {
+    @Environment(\.l10n) private var l10n
     let lines: StartWhenCardLines
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ScheduleFactRow(label: CC.startsWhen, labelWidth: 92) {
+            ScheduleFactRow(label: l10n.t(CC.startsWhen), labelWidth: 92) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(lines.startsWhen).fontWeight(.semibold)
                     Text(lines.checked).foregroundStyle(.secondary)
@@ -141,8 +143,8 @@ struct StartWhenLinesView: View {
                     ConditionCommandBox(command: lines.command)
                 }
             }
-            ScheduleFactRow(label: CC.today, labelWidth: 92) { Text(lines.today) }
-            ScheduleFactRow(label: CC.ifNever, labelWidth: 92) { Text(lines.ifNever) }
+            ScheduleFactRow(label: l10n.t(CC.today), labelWidth: 92) { Text(lines.today) }
+            ScheduleFactRow(label: l10n.t(CC.ifNever), labelWidth: 92) { Text(lines.ifNever) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("start-when-lines")
@@ -152,6 +154,7 @@ struct StartWhenLinesView: View {
 /// A condition's Waiting on you card (board ⑥ ①): the amber "Condition" head with when, the server's title and why,
 /// then Pause and Look into it on a can't-read card, or Keep waiting and Stop on the 30-day question.
 struct ConditionWaitingCardView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let item: ConditionWaitingItem
     @State private var busy = false
@@ -160,13 +163,13 @@ struct ConditionWaitingCardView: View {
     var body: some View {
         let condition = appModel.scheduled?.condition(item.conditionId)
         let zone = TimeZone.current.identifier
-        let actions = ConditionDisplay.waitingActions(item, scheduleId: condition?.scheduleId)
+        let actions = ConditionDisplay.waitingActions(item, scheduleId: condition?.scheduleId, l10n: l10n)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(CC.waitingKind).font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.scheduleWarn)
+                Text(l10n.t(CC.waitingKind)).font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.scheduleWarn)
                 Spacer(minLength: 8)
                 Text(ScheduleDisplay.parse(item.createdAt).map {
-                    ScheduleDisplay.whenText($0, now: Date(), timezone: zone)
+                    ScheduleDisplay.whenText($0, now: Date(), timezone: zone, l10n: l10n)
                 } ?? "")
                 .font(.orbitLabel).foregroundStyle(Color.scheduleWarn.opacity(0.8))
             }
@@ -217,7 +220,7 @@ struct ConditionWaitingCardView: View {
             // The 30-day question's answers are its options, by index: Keep waiting (0), Stop (1).
             return await appModel.ownerRequests?.answerCondition(item, option: index)
         }
-        if title == CC.pause, let schedule = condition?.scheduleId {
+        if title == l10n.t(CC.pause), let schedule = condition?.scheduleId {
             return await appModel.scheduled?.pause(schedule)
         }
         if let schedule = condition?.scheduleId {

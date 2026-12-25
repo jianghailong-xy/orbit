@@ -10,6 +10,7 @@ struct WorktreeFilePreview: View {
     let worktree: WorktreeModel
     let file: SessionChangedFile
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.l10n) private var l10n
     @State private var data: Data?
     @State private var image: PlatformImage?
     @State private var dimensions: String?
@@ -19,7 +20,8 @@ struct WorktreeFilePreview: View {
     @State private var loadGeneration = 0
     @State private var exporting = false
     @State private var exportError: String?
-    @State private var errorTitle = "Couldn't save file"
+    /// The alert's title, set where it opens: an initial value can't read the environment's language.
+    @State private var errorTitle = ""
     @State private var previewTarget: ImagePreviewTarget?
     @Namespace private var previewNS
 
@@ -37,7 +39,7 @@ struct WorktreeFilePreview: View {
             if loading {
                 VStack(spacing: 12) {
                     ProgressView()
-                    Text("Loading file…").font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Projects.worktreeFileLoading)).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let failure {
@@ -69,14 +71,14 @@ struct WorktreeFilePreview: View {
             do {
                 try DownloadMark.finishSaving(result)
             } catch {
-                errorTitle = "Couldn't save file"
+                errorTitle = l10n.t(OrbitL10n.Projects.worktreeFileCouldntSave)
                 exportError = APIClient.failureReason(error)
             }
         }
         .alert(errorTitle, isPresented: Binding(
             get: { exportError != nil }, set: { if !$0 { exportError = nil } }
         )) {
-            Button("OK") { exportError = nil }
+            Button(l10n.t(OrbitL10n.Common.ok)) { exportError = nil }
         } message: {
             Text(exportError ?? "")
         }
@@ -91,7 +93,7 @@ struct WorktreeFilePreview: View {
                     .textSelection(.enabled)
             }
             HStack(spacing: 8) {
-                Text(extensionLabel.isEmpty ? "FILE" : extensionLabel)
+                Text(extensionLabel.isEmpty ? l10n.t(OrbitL10n.Projects.worktreeFileKind) : extensionLabel)
                     .font(.orbitMeta.weight(.semibold))
                     .padding(.horizontal, 6).padding(.vertical, 3)
                     .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
@@ -121,18 +123,18 @@ struct WorktreeFilePreview: View {
             .background(Color.secondary.opacity(0.06))
             Divider()
             HStack(spacing: 12) {
-                Text("Scroll to explore").font(.orbitLabel).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Projects.worktreeFileScrollToExplore)).font(.orbitLabel).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 #if os(iOS)
                 Button(action: openImage) {
-                    Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                    Label(l10n.t(OrbitL10n.Projects.worktreeFileFullScreen), systemImage: "arrow.up.left.and.arrow.down.right")
                         .font(.orbitLabel.weight(.semibold))
                         .padding(.horizontal, 15).frame(minHeight: 44)
                         .background(Color.accentColor.opacity(0.08), in: Capsule())
                 }
                 .buttonStyle(.plain).foregroundStyle(Color.accentColor)
                 #else
-                Button("Open image", systemImage: "arrow.up.forward.app", action: openImage)
+                Button(l10n.t(OrbitL10n.Projects.worktreeFileOpenImage), systemImage: "arrow.up.forward.app", action: openImage)
                     .font(.orbitLabel)
                 #endif
             }
@@ -144,7 +146,7 @@ struct WorktreeFilePreview: View {
         VStack(spacing: 20) {
             Image(systemName: extensionLabel == "ZIP" ? "doc.zipper" : "doc")
                 .font(.orbitHeroGlyph).foregroundStyle(.secondary)
-            Text("No preview available").font(.orbitHeading(2).weight(.semibold))
+            Text(l10n.t(OrbitL10n.Projects.worktreeFileNoPreview)).font(.orbitHeading(2).weight(.semibold))
             Text(unsupportedDescription)
                 .font(.orbitSubtext).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -164,17 +166,17 @@ struct WorktreeFilePreview: View {
 
     private var saveTitle: String {
         #if os(iOS)
-        "Save to Files"
+        l10n.t(OrbitL10n.Sessions.attachmentSaveToFiles)
         #else
-        "Save file"
+        l10n.t(OrbitL10n.Projects.worktreeFileSave)
         #endif
     }
 
     private var unsupportedDescription: String {
         #if os(iOS)
-        "This file can’t be previewed here.\nSave it to Files or open it in another app."
+        l10n.t(OrbitL10n.Projects.worktreeFileNoPreviewSaveToFiles)
         #else
-        "This file can’t be previewed here.\nSave it or open it in another app."
+        l10n.t(OrbitL10n.Projects.worktreeFileNoPreviewSave)
         #endif
     }
 
@@ -186,7 +188,7 @@ struct WorktreeFilePreview: View {
             Text(failure.detail).font(.orbitSubtext).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if failure.canRetry {
-                Button("Retry", systemImage: "arrow.clockwise") { attempt += 1 }
+                Button(l10n.t(OrbitL10n.Common.retry), systemImage: "arrow.clockwise") { attempt += 1 }
                     .font(.orbitLabel).buttonStyle(.bordered)
             }
         }
@@ -197,7 +199,7 @@ struct WorktreeFilePreview: View {
     private func share(_ data: Data) -> some View {
         SwiftUI.ShareLink(item: WorktreeSharedFile(data: data, name: fileName),
                           preview: SharePreview(fileName)) {
-            Label("Share…", systemImage: "square.and.arrow.up")
+            Label(l10n.t(OrbitL10n.Projects.taskShare), systemImage: "square.and.arrow.up")
         }
     }
 
@@ -206,8 +208,8 @@ struct WorktreeFilePreview: View {
         previewTarget = ImagePreviewTarget(index: 0, id: file.path)
         #else
         if let data, !FileHandoff.deliver(data, named: fileName, app: app) {
-            errorTitle = "Couldn't open image"
-            exportError = "The image could not be opened."
+            errorTitle = l10n.t(OrbitL10n.Projects.worktreeFileCouldntOpenImage)
+            exportError = l10n.t(OrbitL10n.Projects.worktreeFileImageNotOpened)
         }
         #endif
     }
@@ -223,7 +225,7 @@ struct WorktreeFilePreview: View {
         loading = true
         defer { if generation == loadGeneration { loading = false } }
         guard !file.status.uppercased().hasPrefix("D") else {
-            failure = .deleted
+            failure = .deleted(l10n: l10n)
             return
         }
         do {
@@ -233,7 +235,7 @@ struct WorktreeFilePreview: View {
             data = bytes
             image = PlatformImage(data: bytes)
             if image == nil, AttachmentLink.looksLikeImage(path: file.path) {
-                failure = .invalidImage
+                failure = .invalidImage(l10n: l10n)
             }
             if let source = CGImageSourceCreateWithData(bytes as CFData, nil),
                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -243,7 +245,7 @@ struct WorktreeFilePreview: View {
             }
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
-            failure = .from(error)
+            failure = .from(error, l10n: l10n)
         }
     }
 }

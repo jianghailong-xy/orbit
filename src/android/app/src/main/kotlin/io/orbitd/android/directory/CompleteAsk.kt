@@ -9,6 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import io.orbitd.android.core.cards.OwnerRequests
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,9 +33,10 @@ internal object CompleteAsk {
 internal fun CompleteAskDialog() {
     val ask by CompleteAsk.ask.collectAsState()
     val shown = ask ?: return
+    val l10n = LocalOrbitL10n.current
     AlertDialog(onDismissRequest = CompleteAsk::dismiss, modifier = Modifier.testTag("complete-ask"),
-        title = { Text(OwnerRequests.completeWithQuestionsTitle(shown.count)) },
-        text = { Text(OwnerRequests.completeWithQuestionsDescription(shown.count)) },
-        confirmButton = { TextButton({ CompleteAsk.dismiss(); shown.confirm() }) { Text(OwnerRequests.completeAndWithdraw) } },
-        dismissButton = { TextButton(CompleteAsk::dismiss) { Text(OwnerRequests.keepItOpen) } })
+        title = { Text(OwnerRequests.completeWithQuestionsTitle(shown.count, l10n)) },
+        text = { Text(OwnerRequests.completeWithQuestionsDescription(shown.count, l10n)) },
+        confirmButton = { TextButton({ CompleteAsk.dismiss(); shown.confirm() }) { Text(l10n.t(Sessions.ownerRequestCompleteConfirm)) } },
+        dismissButton = { TextButton(CompleteAsk::dismiss) { Text(l10n.t(Sessions.ownerRequestCompleteCancel)) } })
 }

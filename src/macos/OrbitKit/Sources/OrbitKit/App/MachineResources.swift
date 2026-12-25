@@ -68,7 +68,7 @@ public enum MachineResources {
 
     /// The section for `runner`, from its answer (nil while unread) and its workspaces' disk.
     public static func section(runner: Runner, answer: RunnerResourcesAnswer?, workspaceDisk: RunnerDisk?,
-                               now: Date) -> Section {
+                               now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> Section {
         let nowMs = RunnerPageFormat.nowMs(now)
         let online = !RunnerPageFormat.isOffline(runner, now: now)
         let declared = reports(runner)
@@ -92,58 +92,58 @@ public enum MachineResources {
         let diskWarn = disk.map { RunnerPageFormat.diskIsTight($0, minFreeDiskMb: runner.minFreeDiskMb) } ?? false
         let memWarn = mem.map { $0 >= fullPercent } ?? false
 
-        let noReading = declared ? RunnerPageCopy.RUNNER_RESOURCES_NO_READING : ""
+        let noReading = declared ? RunnerPageCopy.resourcesNoReading(l10n) : ""
         func tone(_ warn: Bool) -> Tone { !online ? .off : warn ? .warn : .normal }
 
         var cpuText = noReading
         if let latest {
-            let line = cpuDetail(cores: latest.cpuCores, load1: latest.load1)
+            let line = cpuDetail(cores: latest.cpuCores, load1: latest.load1, l10n: l10n)
             cpuText = line.isEmpty ? noReading : line
         }
         var memText = noReading
         if let memTotal, let memAvail {
             memText = RunnerPageCopy.runnerDiskUsed(used: RunnerAttention.formatDiskGb(memTotal - memAvail),
-                                                    total: RunnerAttention.formatDiskGb(memTotal))
+                                                    total: RunnerAttention.formatDiskGb(memTotal), l10n: l10n)
         }
         let diskText = disk.map {
-            RunnerPageFormat.diskUsedLine($0) + RunnerPageCopy.RUNNER_LINE_SEPARATOR
-                + RunnerPageCopy.runnerDiskFree(free: RunnerAttention.formatDiskGb($0.freeBytes))
+            RunnerPageFormat.diskUsedLine($0, l10n: l10n) + RunnerPageCopy.lineSeparator(l10n)
+                + RunnerPageCopy.runnerDiskFree(free: RunnerAttention.formatDiskGb($0.freeBytes), l10n: l10n)
         } ?? noReading
 
         let tiles = [
-            Tile(kind: .cpu, label: RunnerPageCopy.RUNNER_RESOURCES_CPU, percent: cpu, detail: cpuText,
+            Tile(kind: .cpu, label: RunnerPageCopy.resourcesCpu(l10n), percent: cpu, detail: cpuText,
                  tone: tone(false), note: nil,
-                 update: declared ? nil : RunnerPageCopy.runnerResourcesPredates(what: "CPU")),
-            Tile(kind: .mem, label: RunnerPageCopy.RUNNER_RESOURCES_MEMORY, percent: mem, detail: memText,
-                 tone: tone(memWarn), note: memWarn && online ? RunnerPageCopy.RUNNER_RESOURCES_MEMORY_FULL : nil,
-                 update: declared ? nil : RunnerPageCopy.runnerResourcesPredates(what: "memory")),
-            Tile(kind: .disk, label: RunnerPageCopy.RUNNER_DISK, percent: disk?.usedPercent, detail: diskText,
+                 update: declared ? nil : RunnerPageCopy.runnerResourcesPredates(what: "CPU", l10n: l10n)),
+            Tile(kind: .mem, label: RunnerPageCopy.resourcesMemory(l10n), percent: mem, detail: memText,
+                 tone: tone(memWarn), note: memWarn && online ? RunnerPageCopy.resourcesMemoryFull(l10n) : nil,
+                 update: declared ? nil : RunnerPageCopy.runnerResourcesPredates(what: RunnerPageCopy.resourcesMemory(l10n).lowercased(), l10n: l10n)),
+            Tile(kind: .disk, label: RunnerPageCopy.disk(l10n), percent: disk?.usedPercent, detail: diskText,
                  tone: tone(diskWarn), note: nil, update: nil),
         ]
 
         let note: String
         if !online {
-            note = at.map { RunnerPageCopy.runnerResourcesLastReading(ago: RunnerAttention.ago($0, nowMs: nowMs)) }
-                ?? RunnerPageCopy.RUNNER_RESOURCES_OFFLINE
+            note = at.map { RunnerPageCopy.runnerResourcesLastReading(ago: RunnerAttention.ago($0, nowMs: nowMs, l10n: l10n), l10n: l10n) }
+                ?? RunnerPageCopy.resourcesOffline(l10n)
         } else {
-            note = declared ? RunnerPageCopy.RUNNER_RESOURCES_LIVE : RunnerPageCopy.RUNNER_RESOURCES_DISK_ONLY
+            note = declared ? RunnerPageCopy.resourcesLive(l10n) : RunnerPageCopy.resourcesDiskOnly(l10n)
         }
         let dot: Dot? = online ? (declared ? .live : nil) : .off
         return Section(note: note, dot: dot, tiles: tiles, showsLines: declared, endMs: endMs)
     }
 
     /// `8 cores · load 3.0`, either part left out when the machine gave none.
-    static func cpuDetail(cores: Int?, load1: Double?) -> String {
+    static func cpuDetail(cores: Int?, load1: Double?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var parts: [String] = []
         if let cores, cores != 0 {
-            parts.append(cores == 1 ? RunnerPageCopy.RUNNER_CPU_ONE_CORE
-                                    : RunnerPageCopy.runnerCpuCores(count: String(cores)))
+            parts.append(cores == 1 ? RunnerPageCopy.cpuOneCore(l10n)
+                                    : RunnerPageCopy.runnerCpuCores(count: String(cores), l10n: l10n))
         }
         // Rounded half up first, as the web's `toFixed(1)` does (`%.1f` alone makes 0.25 `0.2`).
         if let load1 {
-            parts.append(RunnerPageCopy.runnerCpuLoad(load: String(format: "%.1f", (load1 * 10).rounded() / 10)))
+            parts.append(RunnerPageCopy.runnerCpuLoad(load: String(format: "%.1f", (load1 * 10).rounded() / 10), l10n: l10n))
         }
-        return parts.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+        return parts.joined(separator: RunnerPageCopy.lineSeparator(l10n))
     }
 
     private static func pct(_ used: Int64, _ total: Int64) -> Int {

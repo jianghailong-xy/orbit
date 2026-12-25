@@ -2,7 +2,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getToken } from '../api';
+import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { analyticsEnabled } from '../lib/analytics';
+import { useLocale } from '../lib/locale';
 import { servesPublicHome } from '../lib/publicHome';
 import { OrbitMark } from '../components/OrbitMark';
 import './PrivacyPage.css';
@@ -14,8 +16,20 @@ export const PRIVACY_EMAIL = 'privacy@orbitd.io';
  * A public document page (the privacy policy, account deletion): Orbit's top bar and the text. Public —
  * the same page signed out or in, outside the auth gate and the app shell, and BootGate lets it through without the
  * splash — so nothing stands between whoever opens it and the text.
+ *
+ * `localized` is false for `/privacy` (stays English-only per product policy) and true for signed-out
+ * app-adjacent routes (`/delete-account`, `/delete-data`).
  */
-export function PublicDocument({ title, children }: { title: string; children: ReactNode }) {
+export function PublicDocument({
+  title,
+  localized = false,
+  children,
+}: {
+  title: string;
+  localized?: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useLocale();
   const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(() => Boolean(getToken()));
   const [scrolled, setScrolled] = useState(false);
@@ -47,22 +61,23 @@ export function PublicDocument({ title, children }: { title: string; children: R
               Orbit
             </Link>
             <div className="privacy-nav-links">
-              <Link to="/download">Download</Link>
-              <Link to="/help">Docs</Link>
-              {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
+              <Link to="/download">{localized ? t('auth.navDownload') : 'Download'}</Link>
+              <Link to="/help">{localized ? t('auth.navDocs') : 'Docs'}</Link>
+              {showHostedLinks && <Link to="/#pricing">{localized ? t('auth.navPricing') : 'Pricing'}</Link>}
             </div>
             <div className="privacy-nav-right">
+              {localized && <SignedOutLanguageSwitcher />}
               {authed ? (
                 <Link className="privacy-pill privacy-pill--solid" to="/">
-                  Open Orbit
+                  {localized ? t('auth.openOrbit') : 'Open Orbit'}
                 </Link>
               ) : (
                 <>
                   <Link className="privacy-pill" to="/login">
-                    Sign in
+                    {localized ? t('auth.signIn') : 'Sign in'}
                   </Link>
                   <Link className="privacy-pill privacy-pill--solid" to="/login">
-                    Get started
+                    {localized ? t('auth.getStarted') : 'Get started'}
                   </Link>
                 </>
               )}

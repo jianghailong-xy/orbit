@@ -66,6 +66,7 @@ import {
   AgentProvider,
   PermissionMode,
   SCHEDULE_COPY,
+  t as englishT,
   RunStatus as SharedRunStatus,
   type ConditionSampleReport,
   type RunnerEngineHealth,
@@ -894,7 +895,7 @@ test('a-condition-run-on-dsh-at-open-pr-or-land-is-held-at-its-start', { skip, t
       const held = await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } });
       assert.equal(held.state, 'HELD');
       assert.equal(held.heldReason, 'ACCESS_NOT_ENFORCEABLE');
-      assert.equal(SCHEDULE_COPY.heldReasons.ACCESS_NOT_ENFORCEABLE.clause, 'the engine it would run on cannot enforce its access level');
+      assert.equal(englishT(SCHEDULE_COPY.heldReasons.ACCESS_NOT_ENFORCEABLE.clause), 'the engine it would run on cannot enforce its access level');
 
       // A run-now of a timed schedule at the same level on the same runner starts as before.
       const timed = await created(w, {

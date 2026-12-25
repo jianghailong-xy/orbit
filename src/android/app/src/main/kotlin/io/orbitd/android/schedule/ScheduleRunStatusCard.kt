@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.schedule.ScheduleRunSessionStatus
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.schedule.ScheduleRunStatusCopy.Actions
 import io.orbitd.android.core.schedule.ScheduleRunStatusDisplay
 import io.orbitd.android.core.schedule.ScheduleRunStatusKind
@@ -37,10 +38,12 @@ internal fun ScheduleRunStatusCard(
 ) {
     var now by remember(run.id) { mutableStateOf(Instant.now()) }
     val zone = store.timezone
+    val l10n = LocalOrbitL10n.current
+    SideEffect { store.l10n = l10n }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val text = when (kind) {
-        ScheduleRunStatusKind.DIDNT_RUN -> ScheduleRunStatusDisplay.didntRun(run, status, runner, now, zone)
+        ScheduleRunStatusKind.DIDNT_RUN -> ScheduleRunStatusDisplay.didntRun(run, status, runner, now, zone, l10n)
         ScheduleRunStatusKind.QUEUED_FULL -> {
             val queue = status.queue ?: return
             LaunchedEffect(run.id) {
@@ -52,11 +55,11 @@ internal fun ScheduleRunStatusCard(
             val gate = QueuedGate(queue.queuedReason, queue.queuedActive, queuedLimit = queue.queuedLimit,
                 queuedHeldByJobs = queue.queuedHeldByJobs, since = queue.since)
             ScheduleRunStatusDisplay.queued(
-                QueuedCapacity.tag(gate), QueuedCapacity.runText(gate, runner), QueuedCapacity.waited(gate, now),
-                queue.deadline, now, zone,
+                QueuedCapacity.tag(gate, l10n), QueuedCapacity.runText(gate, runner, l10n), QueuedCapacity.waited(gate, now, l10n),
+                queue.deadline, now, zone, l10n,
             )
         }
-        ScheduleRunStatusKind.STARTED_ON -> ScheduleRunStatusDisplay.startedOn(run, status, engine, runner, zone) ?: return
+        ScheduleRunStatusKind.STARTED_ON -> ScheduleRunStatusDisplay.startedOn(run, status, engine, runner, zone, l10n) ?: return
     }
     val scope = rememberCoroutineScope()
     var busy by remember(run.id, kind) { mutableStateOf(false) }
@@ -107,21 +110,21 @@ internal fun ScheduleRunStatusCard(
                 ScheduleRunStatusKind.DIDNT_RUN -> Button(
                     onClick = { press { store.runNow(run.scheduleId, openRun) } },
                     modifier = Modifier.weight(1f), enabled = !busy, shape = buttonShape, contentPadding = buttonPadding,
-                ) { Text(Actions.runNow) }
+                ) { Text(l10n.t(Actions.runNow)) }
                 ScheduleRunStatusKind.QUEUED_FULL -> OutlinedButton(
                     onClick = { press { store.cancelRun(run, sessionId) } },
                     modifier = Modifier.weight(1f), enabled = !busy, shape = buttonShape, contentPadding = buttonPadding,
-                ) { Text(Actions.cancelRun) }
+                ) { Text(l10n.t(Actions.cancelRun)) }
                 ScheduleRunStatusKind.STARTED_ON -> Button(
                     onClick = { run.sessionId?.let(openRun) }, modifier = Modifier.weight(1f),
                     shape = buttonShape, contentPadding = buttonPadding,
-                ) { Text(Actions.openRun) }
+                ) { Text(l10n.t(Actions.openRun)) }
             }
             if (kind != ScheduleRunStatusKind.STARTED_ON) {
                 OutlinedButton(
                     onClick = { openSchedule(run.scheduleId) }, modifier = Modifier.weight(1f),
                     shape = buttonShape, contentPadding = buttonPadding,
-                ) { Text(Actions.openSchedule) }
+                ) { Text(l10n.t(Actions.openSchedule)) }
             }
         }
         error?.let { Text(it, color = colors.error, style = type.bodySmall) }

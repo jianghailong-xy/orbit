@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 // The repo version (the one `chore: bump to X` moves), not this package's own — src/web/package.json
 // carries a placeholder 0.1.0 that has never tracked a release. Reported on every request as
@@ -28,9 +28,34 @@ const routerProduction = (entry: string) =>
     entry,
   );
 
+// The Chinese catalog must stay outside the static imports of every browser entry.
+function checkLazyChineseCatalog(): Plugin {
+  const catalog = fileURLToPath(new URL('../shared/src/i18n/generated/zh-Hans.ts', import.meta.url));
+  return {
+    name: 'check-lazy-chinese-catalog',
+    apply: (config, { command }) => command === 'build' && !config.build?.ssr,
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).filter(item => item.type === 'chunk');
+      const chinese = chunks.find(chunk => catalog in chunk.modules);
+      const initial = new Set<string>();
+      function visit(file: string) {
+        if (initial.has(file)) return;
+        initial.add(file);
+        const chunk = bundle[file];
+        if (chunk?.type === 'chunk') chunk.imports.forEach(visit);
+      }
+      chunks.filter(chunk => chunk.isEntry).forEach(chunk => visit(chunk.fileName));
+      if (!chinese || !chinese.isDynamicEntry || initial.has(chinese.fileName)) {
+        this.error('The zh-Hans catalog must be a lazy chunk outside the browser entry imports.');
+      }
+      this.info(`Verified lazy zh-Hans catalog: ${chinese.fileName}`);
+    },
+  };
+}
+
 // Dev proxies /api (REST + SSE) to the control plane, so the browser stays same-origin.
 export default defineConfig(({ command }) => ({
-  plugins: [react()],
+  plugins: [react(), checkLazyChineseCatalog()],
   // Public origin in the prerendered homepage's install commands (a page in a browser names its own). Baked in at build time
   // from PUBLIC_ORIGIN (the web image's build arg, sourced from .env); falls back to the
   // local gateway when unset. Build-time so the static image carries no runtime config.
@@ -48,6 +73,10 @@ export default defineConfig(({ command }) => ({
         // compiled CJS (`__exportStar`).
         find: /^@orbit\/shared$/,
         replacement: fileURLToPath(new URL('../shared/src/index.ts', import.meta.url)),
+      },
+      {
+        find: /^@orbit\/shared\/i18n\/zh-Hans$/,
+        replacement: fileURLToPath(new URL('../shared/src/i18n/generated/zh-Hans.ts', import.meta.url)),
       },
       // The build is the artifact that ships. The dev server and tests keep the development build,
       // whose warnings are useful where someone can act on them.

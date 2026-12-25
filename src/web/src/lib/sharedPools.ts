@@ -1,10 +1,14 @@
 import { queryOptions } from '@tanstack/react-query';
-import { AgentProvider, type PlanUsageSnapshot } from '@orbit/shared';
+import { AgentProvider, formatUiDate, type PlanUsageSnapshot, type UiLanguage } from '@orbit/shared';
 import { api } from '../api';
 import { accountIsPaused } from './accountPause';
 import { loginName, loginSpentUntil, loginState, type CodexLogin } from './codexLogin';
 import { encodeId, routeId } from './idCodec';
+import { englishTranslator, type Translator } from './locale';
 import type { PoolMember, PoolMemberState, ProviderPool } from './providerPools';
+
+const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : englishTranslator.t);
+const resolveLocale = (locale?: UiLanguage): UiLanguage => (locale === 'en' || locale === 'zh-Hans' ? locale : 'en');
 
 /**
  * Shared pools as GET /providers/shared-pools serves them (SharedPoolsService, migration 0320):
@@ -180,10 +184,11 @@ function keyWindow(key: SharedPoolKey, pool: SharedPool): PlanUsageSnapshot | nu
  * shared pool has. The order is every session's: the accounts while any can run, its keys after
  * (pool-credential-select.ts).
  */
-export function sharedPoolAsProviderPool(pool: SharedPool): ProviderPool {
+export function sharedPoolAsProviderPool(pool: SharedPool, t?: Translator['t']): ProviderPool {
+  const tr = resolveT(t);
   // A payload that leaves `logins` out is a pool whose accounts nothing is known of (an older server):
   // it is drawn as it was — its keys — rather than as a crash.
-  const drawn = keysPool(pool, [...(pool.logins ?? []).map((login) => loginMember(pool, login)), ...keyMembers(pool)]);
+  const drawn = keysPool(pool, [...(pool.logins ?? []).map((login) => loginMember(pool, login, tr)), ...keyMembers(pool)], tr);
   // The pool's accounts ride along on the pool itself too (`login`/`logins`, as the owner's own read
   // carries them): the sign-in dialog and poolLogins read them there.
   return { ...drawn, login: (pool.logins ?? [])[0] ?? null, logins: pool.logins ?? [] };
@@ -192,12 +197,12 @@ export function sharedPoolAsProviderPool(pool: SharedPool): ProviderPool {
 /** One of the pool's ChatGPT accounts as a member of it: named by its email, where it stands
  *  (loginState), and — the account the viewer's next session runs on, which the server chose for them —
  *  the one wearing NEXT. Its email, plan, `…AB12` and quota are the pool's own view of it. */
-function loginMember(pool: SharedPool, login: SharedPoolLogin): PoolMember {
+function loginMember(pool: SharedPool, login: SharedPoolLogin, t?: Translator['t']): PoolMember {
   const state = loginState(login);
   return {
     id: `login:${login.fingerprint}`,
     slug: pool.slug,
-    label: loginName(login),
+    label: loginName(login, t),
     enabled: true,
     presetSlug: 'openai',
     planUsage: login.usage,
@@ -220,7 +225,7 @@ export function accountPoolList(
   accessOf: Map<string | null, SharedPool>,
 ): ProviderPool[] {
   return [
-    ...shared.map(sharedPoolAsProviderPool),
+    ...shared.map((p) => sharedPoolAsProviderPool(p)),
     ...own.map((pool) => {
       const view = accessOf.get(routeId(pool.id));
       return view ? ownPoolWithAccess(pool, view) : pool;
@@ -234,7 +239,8 @@ export function accountPoolList(
  * order its owner's sessions take them (pool-credential-select.ts). A key is the next session's only while
  * none of the accounts can take one.
  */
-export function ownPoolWithAccess(own: ProviderPool, access: SharedPool): ProviderPool {
+export function ownPoolWithAccess(own: ProviderPool, access: SharedPool, t?: Translator['t']): ProviderPool {
+  const tr = resolveT(t);
   const accounts = own.members;
   // The own-pool list stays oldest first. When one is paused, use the shared view's
   // server-selected login instead of inferring a replacement from that list.
@@ -261,10 +267,10 @@ export function ownPoolWithAccess(own: ProviderPool, access: SharedPool): Provid
     unavailable: revives
       ? null
       : accounts.length > 0
-        ? 'Signed out'
+        ? tr('settings.poolStatusSignedOut')
         : access.keys.length > 0
-          ? 'No key can run'
-          : 'Not signed in',
+          ? tr('settings.poolNoKeyCanRun')
+          : tr('settings.poolNotSignedIn'),
     shared: access,
   };
 }
@@ -296,7 +302,8 @@ function keyMembers(pool: SharedPool): PoolMember[] {
   });
 }
 
-function keysPool(pool: SharedPool, members: PoolMember[]): ProviderPool {
+function keysPool(pool: SharedPool, members: PoolMember[], t?: Translator['t']): ProviderPool {
+  const tr = resolveT(t);
   const free = members.some((member) => !accountIsPaused(member.pausedUntil) && (member.state === 'AVAILABLE' || member.state === 'RUNNING'));
   const accounts = members.flatMap((member) => (member.login ? [member.login] : []));
   // Whether waiting brings anything back: an account that is not signed out — a spent one comes back by
@@ -325,12 +332,12 @@ function keysPool(pool: SharedPool, members: PoolMember[]): ProviderPool {
     unavailable: revives
       ? null
       : accounts.length > 0
-        ? 'Signed out'
+        ? tr('settings.poolStatusSignedOut')
         : pool.keys.length === 0
           ? pool.shared
-            ? 'No keys'
-            : 'Not signed in'
-          : 'No key can run',
+            ? tr('settings.poolNoKeysShort')
+            : tr('settings.poolNotSignedIn')
+          : tr('settings.poolNoKeyCanRun'),
     members,
     shared: pool,
     ...(pool.offeredModels ? { offeredModels: pool.offeredModels } : {}),
@@ -383,8 +390,8 @@ export const viewerId = (pool: SharedPool): string | undefined =>
   pool.people.find((person) => person.you)?.userId;
 
 /** When a cap starts again, as a date: it is always the first of a month, which a weekday would not say. */
-export const formatCapReset = (iso: string): string =>
-  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+export const formatCapReset = (iso: string, locale?: UiLanguage): string =>
+  formatUiDate(new Date(iso), resolveLocale(locale), { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 /** `sk-…9E4D`, from what is being typed: the same four characters the server will show. */
 export const maskTyped = (key: string): string => `sk-…${key.trim().slice(-4)}`;

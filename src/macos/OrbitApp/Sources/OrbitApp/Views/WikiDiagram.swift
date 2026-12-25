@@ -15,6 +15,7 @@ import OrbitKit
 
 /// A section's diagram block.
 struct WikiDiagram: View {
+    @Environment(\.l10n) private var l10n
     let source: String
 
     @Environment(\.colorScheme) private var colorScheme
@@ -42,7 +43,7 @@ struct WikiDiagram: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(WikiDocCopy.diagram)
+            .accessibilityLabel(WikiDocCopy.diagram(l10n))
             .accessibilityAddTraits(.isImage)
         }
     }

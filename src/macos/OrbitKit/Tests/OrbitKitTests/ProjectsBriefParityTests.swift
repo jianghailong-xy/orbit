@@ -210,4 +210,17 @@ final class ProjectsBriefParityTests: XCTestCase {
             XCTAssertEqual(ProjectsBrief.context(item, title: project.title, now: now), expect["context"] as? String, name)
         }
     }
+
+    func testBriefLocalizesInZhHans() throws {
+        let fixture = try JSONDecoder().decode(Fixture.self, from: try fixtureData())
+        let board = try XCTUnwrap(fixture.cases.first)
+        let view = ProjectsBrief.view(board.input, l10n: OrbitL10n(.zhHans))
+        XCTAssertTrue(view.headline.contains("需要你处理"))
+        XCTAssertEqual(view.groups.map(\.title), ["已在推进的工作", "尚未开始"])
+        XCTAssertEqual(view.groups.first?.rows.first?.kindLabel, "阻塞")
+        XCTAssertEqual(view.groups.first?.rows.first?.button, "打开阻塞 ›")
+        XCTAssertEqual(view.groups.first?.rows.first?.secondary, "回复协调者")
+        XCTAssertEqual(view.closing, "没有其他项目需要你处理。")
+        XCTAssertEqual(view.checked, "40 秒前检查")
+    }
 }

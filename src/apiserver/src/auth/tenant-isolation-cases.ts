@@ -1588,6 +1588,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'POST /push/unregister body registrationKey': {
     request: (of, mine) => ({ params: {}, body: { token: mine.deviceToken, platform: 'android', registrationKey: of.deviceRegistrationId } }),
   },
+  'PATCH /push/locale body registrationKey': {
+    request: (of) => ({ params: {}, body: { platform: 'android', registrationKey: of.deviceRegistrationId, locale: 'zh-Hans' } }),
+  },
   'POST /runners/:id/codex-rate-limit-reset body workspaceId': {
     request: (of, mine) => ({
       params: { id: mine.runnerId },

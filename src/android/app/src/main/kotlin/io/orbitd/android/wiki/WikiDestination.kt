@@ -16,7 +16,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.generated.Wiki
 import io.orbitd.android.directory.DirectoryData
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.*
 import io.orbitd.android.toast.OrbitToasts
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -70,7 +72,7 @@ internal fun OrbitNavigation.replaceTop(route: OrbitRoute): OrbitNavigation =
 @Composable
 fun WikiDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, data: DirectoryData,
     open: (OrbitRoute) -> Unit, navigate: ((OrbitNavigation) -> OrbitNavigation) -> Unit) {
-    val store = remember(handle) { WikiStore.of(app.session, handle, app.processScope) }
+    val store = remember(handle) { WikiStore.of(app.session, handle, app.processScope) { app.l10nStore.l10n } }
     if (!store.live()) return
     // `wiki.changed` arrived, or the stream reconnected (it replays nothing): re-read what the Wiki has loaded, as
     // iOS's `AppModel` does. Other account events are not about the Wiki and read nothing here.
@@ -82,7 +84,7 @@ fun WikiDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitRo
     val nav = remember(store, open, navigate) {
         WikiNav(open, navigate, handle.account.server) { raw ->
             try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw))) }
-            catch (_: ActivityNotFoundException) { OrbitToasts.show("No application can open this link.") }
+            catch (_: ActivityNotFoundException) { OrbitToasts.show(app.l10nStore.l10n.t(Wiki.noAppForLink)) }
         }
     }
     Column(Modifier.fillMaxSize().testTag("wiki-destination")) {
@@ -117,7 +119,7 @@ private const val WIKI_CHANGED = "wiki.changed"
  * them with the drawer, and again each time it opens. */
 @Composable
 fun WikiDrawerRow(app: OrbitApplication, handle: SessionHandle, drawerOpen: Boolean, row: @Composable () -> Unit) {
-    val store = remember(handle) { WikiStore.of(app.session, handle, app.processScope) }
+    val store = remember(handle) { WikiStore.of(app.session, handle, app.processScope) { app.l10nStore.l10n } }
     val state by store.state.collectAsState()
     LaunchedEffect(store, drawerOpen) { if ((drawerOpen || !store.state.value.spacesState.hasLoaded) && store.live()) store.loadSpaces() }
     if (state.shown) row()
@@ -130,12 +132,13 @@ fun WikiDrawerRow(app: OrbitApplication, handle: SessionHandle, drawerOpen: Bool
  * never clears it: only answering what waits does. */
 @Composable
 fun WikiDrawerCount(app: OrbitApplication, handle: SessionHandle) {
-    val store = remember(handle) { WikiStore.of(app.session, handle, app.processScope) }
+    val l10n = LocalOrbitL10n.current
+    val store = remember(handle) { WikiStore.of(app.session, handle, app.processScope) { app.l10nStore.l10n } }
     val state by store.state.collectAsState()
     val waiting = state.waiting
     if (waiting > 0) androidx.compose.material3.Text("$waiting", color = androidx.compose.ui.graphics.Color(0xFFFF9500),
         style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-        modifier = Modifier.testTag("wiki-drawer-count").semantics { contentDescription = WikiCopy.waitingOnYou(waiting) })
+        modifier = Modifier.testTag("wiki-drawer-count").semantics { contentDescription = WikiCopy.waitingOnYou(waiting, l10n) })
 }
 
 /** Where the reader is as they come into the Wiki (iOS `WikiSpaceLogic.workspaceInView`, design §12.3.4): the workspace
@@ -154,5 +157,5 @@ internal fun wikiFrom(navigation: OrbitNavigation): WikiFrom {
 /** The drawer's Wiki row pressed from another section: the Wiki opens the space bound to where the reader was
  * ([WikiStore.open]), as iOS's `selectedSection` does on its way into the Wiki. */
 fun wikiEntered(app: OrbitApplication, handle: SessionHandle, navigation: OrbitNavigation) {
-    WikiStore.of(app.session, handle, app.processScope).open(wikiFrom(navigation))
+    WikiStore.of(app.session, handle, app.processScope) { app.l10nStore.l10n }.open(wikiFrom(navigation))
 }

@@ -1,5 +1,8 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.reader.MergeRecovery.Button
 import io.orbitd.android.reader.MergeRecovery.RepairState
@@ -278,5 +281,28 @@ class MergeRecoveryTest {
         assertNull(MergeRecovery.of(json("""{"code":"ALREADY_LANDED","targetBranch":"main","landedCommits":[{"sha":"x","subject":"s","author":"a","date":"d"}]}"""))!!.landedCommits)
         assertNull("an older runner's recovery has none", recovery().landedCommits)
         assertNull("local and remote commits carry no source", recovery(*landedOnOrigin).localCommits!!.first().sourceSha)
+    }
+
+    // ── In the reader's language ──
+
+    /** The review in Chinese: titles, ledes, rows and steps are the catalog's `projects.mergeRecovery…` keys the web's panel draws,
+     * the branch and the files as they are; English stays the default. */
+    @Test fun theReviewSpeaksTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val r = recovery()
+        assertEquals("Your changes conflict with the synchronized target", r.title)
+        assertEquals(zh.t(Projects.mergeRecoveryChangesConflict), r.title(zh))
+        assertNotEquals(r.title, r.title(zh))
+        val synced = recovery(*ready)
+        assertEquals(zh.t(Projects.mergeRecoveryReviewSync, mapOf("branch" to "main")), synced.title(zh))
+        assertEquals(zh.t(Projects.mergeRecoveryPreserves), synced.lede(l10n = zh))
+        assertEquals(zh.t(Projects.mergeRecoverySyncAndMerge, mapOf("branch" to "main")), synced.buttons(supported = true, l10n = zh).primary?.title)
+        assertEquals(zh.t(Projects.mergeRecoveryConflicts), r.conflictsHeading(zh))
+        assertEquals(MergeRecovery.RepairRow(RepairState.RUNNING, zh.t(Projects.mergeRecoveryRepairRunning), zh.t(Projects.mergeRecoveryRepairRunningNote)),
+            r.repairRow(repair("RUNNING"), loop = true, checking = false, now = now, l10n = zh))
+        assertEquals(MergeRecovery.Buttons(Button(zh.t(Projects.mergeRecoveryOpenRepair), "open"), emptyList(), null, zh.t(Projects.mergeRecoveryChecksAgain)),
+            r.buttons(supported = true, repair = RepairState.RUNNING, l10n = zh))
+        assertEquals(zh.t(Projects.mergeRecoveryOriginLocal), MergeRecovery.Origin.LOCAL_ONLY.label(zh))
+        assertNotEquals(MergeRecovery.Origin.LOCAL_ONLY.label, MergeRecovery.Origin.LOCAL_ONLY.label(zh))
     }
 }

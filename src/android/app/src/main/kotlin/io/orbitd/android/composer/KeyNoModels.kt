@@ -1,5 +1,8 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -11,19 +14,28 @@ import kotlinx.serialization.json.JsonObject
  * (lib/workspaceDefaults.ts), with the words web's composer and key page say about it.
  */
 internal object KeyNoModels {
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    fun configured(l10n: OrbitL10n = en) = l10n.t(Settings.providersNoModelsConfigured)
+    fun addModel(l10n: OrbitL10n = en) = l10n.t(Settings.keyNoModelsAddModel)
+    fun useAnotherProvider(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionUseAnotherProvider)
+    fun menuNote(l10n: OrbitL10n = en) = l10n.t(Settings.keyNoModelsMenuNote)
+    fun menuAddModel(l10n: OrbitL10n = en) = l10n.t(Settings.keyNoModelsMenuAddModel)
+    fun editWarning(l10n: OrbitL10n = en) = l10n.t(Settings.providersNoModelsWarning)
+
     /** What such a key says wherever a model would be named: its row in the Provider menu, the model chip. */
-    const val CONFIGURED = "No models configured"
+    val CONFIGURED get() = configured()
     /** The line under the composer once such a key is picked (board ③), before its two ways out. */
-    fun composerNote(label: String) = "“$label” has no models configured, so a session can't start on it."
-    const val ADD_MODEL = "Add a model →"
-    const val USE_ANOTHER_PROVIDER = "Use another provider"
+    fun composerNote(label: String, l10n: OrbitL10n = en) = l10n.t(Settings.keyNoModelsComposerNote, mapOf("label" to label))
+    val ADD_MODEL get() = addModel()
+    val USE_ANOTHER_PROVIDER get() = useAnotherProvider()
     /** The model menu in place of its model rows (board ④). */
-    const val MENU_NOTE = "No models configured on this key. Sessions on it need at least one."
-    const val MENU_ADD_MODEL = "Add a model in Settings →"
+    val MENU_NOTE get() = menuNote()
+    val MENU_ADD_MODEL get() = menuAddModel()
     /** Why Send is held (board ③), said with the button. */
-    fun sendHint(label: String) = "Add a model to “$label” first"
+    fun sendHint(label: String, l10n: OrbitL10n = en) = l10n.t(Settings.keyNoModelsSendHint, mapOf("label" to label))
     /** The key's edit form (board ⑤): saving is allowed, and this says what it means. */
-    const val EDIT_WARNING = "No models configured. You can save this key, but no session can start on it until you add one."
+    val EDIT_WARNING get() = editWarning()
 
     /** Whether [row] — a key as GET /providers or GET /providers/mine lists it — offers no model at all. */
     fun applies(row: JsonObject): Boolean = row.flag("modelsFromRuntime") != true && row.text("runtime") != ProviderEngines.DSH &&

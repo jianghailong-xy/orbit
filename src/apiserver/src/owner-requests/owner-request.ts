@@ -22,7 +22,9 @@ import {
   type OwnerRequestChangeFiling,
   type OwnerRequestChangeOutcome,
   type OwnerRequestChangeSpec,
+  type UiLanguage,
 } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
 
 export const OWNER_REQUEST_KINDS = [
   'DECISION', 'SECRET', 'MANUAL_STEP', 'CONFIRM', 'WIKI_CREATE', 'BROWSER_SIGN_IN', 'CHANGE',
@@ -490,31 +492,36 @@ function normalizeChange(change: OwnerRequestChangeFiling | undefined): OwnerReq
 }
 
 /** The banner's first line, per kind. Short enough to read at a glance on a lock screen. */
-const ALERT_TITLES: Readonly<Record<FiledOwnerRequestKind, string>> = {
-  DECISION: 'Decision needed',
-  SECRET: 'Secret needed',
-  MANUAL_STEP: 'Action needed',
-  CONFIRM: 'Please confirm',
-  WIKI_CREATE: 'Create a wiki?',
-  SETTINGS_CHANGE: 'Confirm settings',
-  BROWSER_SIGN_IN: 'Sign in needed',
-  CHANGE: 'Setting change',
-  PROJECT_REOPEN: 'Reopen project?',
-  GIT_IDENTITY: 'Git name and email needed',
-  LANDING_POLICY_CHANGE: 'Landing policy change',
-  PUBLIC_PREVIEW: 'Public preview approval',
-};
+const ALERT_TITLE_KEYS = {
+  DECISION: 'server.pushOwnerRequestDecision',
+  SECRET: 'server.pushOwnerRequestSecret',
+  MANUAL_STEP: 'server.pushOwnerRequestManualStep',
+  CONFIRM: 'server.pushOwnerRequestConfirm',
+  WIKI_CREATE: 'server.pushOwnerRequestWikiCreate',
+  SETTINGS_CHANGE: 'server.pushOwnerRequestSettingsChange',
+  BROWSER_SIGN_IN: 'server.pushOwnerRequestBrowserSignIn',
+  CHANGE: 'server.pushOwnerRequestChange',
+  PROJECT_REOPEN: 'server.pushOwnerRequestProjectReopen',
+  GIT_IDENTITY: 'server.pushOwnerRequestGitIdentity',
+  LANDING_POLICY_CHANGE: 'server.pushOwnerRequestLandingPolicyChange',
+  PUBLIC_PREVIEW: 'server.pushOwnerRequestPublicPreview',
+} as const satisfies Record<FiledOwnerRequestKind, string>;
 
 /** Longest body a lock screen shows without cutting it. */
 export const OWNER_REQUEST_ALERT_BODY_MAX = 110;
 
 /** The lock-screen alert for a newly filed request: the kind as the title, the request's own title as the body. */
-export function ownerRequestAlert(kind: FiledOwnerRequestKind, title: string): { title: string; body: string } {
+export function ownerRequestAlert(
+  kind: FiledOwnerRequestKind,
+  title: string,
+  locale: UiLanguage = 'en',
+): { title: string; body: string } {
   const line = title.replace(/\s+/g, ' ').trim();
   const body = line.length <= OWNER_REQUEST_ALERT_BODY_MAX
     ? line
     : `${line.slice(0, OWNER_REQUEST_ALERT_BODY_MAX - 1).trimEnd()}…`;
-  return { title: ALERT_TITLES[kind], body };
+  const key = ALERT_TITLE_KEYS[kind];
+  return { title: key ? serverTranslator(locale).t(key) : (undefined as unknown as string), body };
 }
 
 /**

@@ -7,6 +7,9 @@ import type {
   ProjectPromotionView,
 } from '@orbit/shared';
 import { encodeId, routeId } from './idCodec';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * "Chat about this" on the cards that say what a project owes somebody — an exception item, the
@@ -47,6 +50,18 @@ export const CHAT_REFUSAL_LABEL: Record<OpenItemChatRefusal, string> = {
 
 /** What a chat is about: one item, or the candidate a blocked merge card is drawn from — with the
  *  item holding it, when one has been filed. */
+/** Why a card's chat cannot be had, in one language ({@link CHAT_REFUSAL_LABEL} is its English). */
+export function chatRefusalLabel(refusal: OpenItemChatRefusal, t: TranslateFn = englishT): string {
+  switch (refusal) {
+    case 'NO_COORDINATOR':
+      return t('projects.projectChatNoCoordinator');
+    case 'COORDINATOR_UNAVAILABLE':
+      return t('projects.projectChatUnavailable');
+    default:
+      return t('projects.projectChatSuperseded');
+  }
+}
+
 export type CoordinatorChatSubject =
   | { kind: 'item'; row: ProjectOpenItemRow }
   | { kind: 'promotion'; promotion: ProjectPromotionView; item: ProjectOpenItemRow | null };

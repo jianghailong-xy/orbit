@@ -603,18 +603,19 @@ final class LandingPolicyTests: XCTestCase {
 
     func testSettingsLandingSurfaceHasPolicyControlsAndZeroEscalateAfter() throws {
         let settings = try appSource("Views/ProjectLandingSettingsView.swift")
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.target"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.intoTarget(targetBranch)"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.authorityAutomatic"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.authorityAskMe"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.landingPolicy"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.hardGuardrails"))
+        XCTAssertTrue(settings.contains("private var copy: LandingSettingsCopy.Words"))
+        XCTAssertTrue(settings.contains("copy.target"))
+        XCTAssertTrue(settings.contains("copy.intoTarget(targetBranch)"))
+        XCTAssertTrue(settings.contains("copy.authorityAutomatic"))
+        XCTAssertTrue(settings.contains("copy.authorityAskMe"))
+        XCTAssertTrue(settings.contains("copy.landingPolicy"))
+        XCTAssertTrue(settings.contains("copy.hardGuardrails"))
         XCTAssertFalse(settings.contains("escalateAfter"), "Zero Escalate after in LANDING settings")
         XCTAssertFalse(settings.contains("Escalation"), "Zero Escalate after in LANDING settings")
 
         let projects = try appSource("Views/ProjectsView.swift")
         XCTAssertTrue(projects.contains("ProjectLandingSettingsView("))
-        XCTAssertTrue(projects.contains("LandingSettingsCopy.sectionTitle"))
+        XCTAssertTrue(projects.contains("LandingSettingsCopy.Words(l10n).sectionTitle"))
     }
 
     func testStartCardWikiBadgeIsStrictlyInsideExpandedLandingPolicyEditor() throws {
@@ -622,8 +623,8 @@ final class LandingPolicyTests: XCTestCase {
         let policyEditorRange = try XCTUnwrap(approval.range(of: "case .landingPolicy:"))
         let atMostRange = try XCTUnwrap(approval.range(of: "case .atMost:", range: policyEditorRange.upperBound..<approval.endIndex))
         let editorSlice = String(approval[policyEditorRange.lowerBound..<atMostRange.lowerBound])
-        XCTAssertTrue(editorSlice.contains("StartPolicyCopy.groundedInWiki(draft.verifiedWikiCount)"))
-        XCTAssertEqual(approval.components(separatedBy: "StartPolicyCopy.groundedInWiki").count - 1, 1,
+        XCTAssertTrue(editorSlice.contains("StartPolicyCopy.Words(l10n).groundedInWiki(draft.verifiedWikiCount)"))
+        XCTAssertEqual(approval.components(separatedBy: "groundedInWiki").count - 1, 1,
                        "Verified Wiki badge must only appear inside the expanded in-place Landing policy editor")
     }
 
@@ -831,13 +832,13 @@ final class LandingPolicyTests: XCTestCase {
     /// draws the coordinator's options and no Merge of its own.
     func testEveryAppleMergeButtonIsGatedByOwnerActions() throws {
         let receipt = try appSource("Views/LandingCandidateReceiptView.swift")
-        let merges = receipt.components(separatedBy: "InlineLandingCopy.mergeInto(branch)").count - 1
+        let merges = receipt.components(separatedBy: "inline.mergeInto(branch)").count - 1
         // The owner bar's Merge wraps its title (`ownerButtonTitle`) so it can stack at large text sizes (b5b42f7188).
         let gated = receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
             + "            Button(action: onApprove) {\n"
-            + "                ownerButtonTitle(InlineLandingCopy.mergeInto(branch)").count - 1
+            + "                ownerButtonTitle(inline.mergeInto(branch)").count - 1
             + receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
-            + "                        Button(InlineLandingCopy.mergeInto(branch)").count - 1
+            + "                        Button(inline.mergeInto(branch)").count - 1
         XCTAssertEqual(merges, 2, "The receipt view draws Merge in its owner bar and its audit sheet's footer")
         XCTAssertEqual(gated, merges, "Every Merge in the receipt view sits behind OwnerReviewLanding.ownerButtons")
         XCTAssertEqual(receipt.components(separatedBy: "OwnerReviewLanding.ownerButtons(for: candidate)").count - 1, 2)

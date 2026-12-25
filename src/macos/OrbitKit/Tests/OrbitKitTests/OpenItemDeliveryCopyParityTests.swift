@@ -205,91 +205,89 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
     /// What is opened, named the way the rest of the product names it.
     func testTheKindLabelsAreTheWebs() throws {
         let web = try flat(Self.webCard)
-        let table = try section(web, from: "const KIND_LABEL", to: "\n};", Self.webCard)
+        let table = try section(web, from: "const KIND_LABEL_KEY", to: "\n};", Self.webCard)
         let pairs = try zip(captures(table, "(?m)^  (\\w+):"),
                             captures(table, "(?m)^  \\w+: '([^']*)',")).map { ($0, $1) }
         guard pairs.count == 8 else {
-            throw ParityError.notDeclared(what: "the eight kind labels", file: Self.webCard)
+            throw ParityError.notDeclared(what: "the eight kind label keys", file: Self.webCard)
         }
-        for (kind, label) in pairs {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        for (kind, key) in pairs {
             let mine = ProjectOpenItemKind(rawValue: kind)
             XCTAssertNotEqual(mine, nil, "\(kind) is in the web's table and not in this client's kind")
-            XCTAssertEqual(mine.map(OpenItemDeliveryCard.kindLabel), label,
-                           "\(kind)'s label drifted — first is this client's, second is "
-                               + "KIND_LABEL in \(Self.webCard).")
+            XCTAssertEqual(mine.map { OpenItemDeliveryCard.kindLabel($0, l10n: en) }, en.t(key))
+            XCTAssertEqual(mine.map { OpenItemDeliveryCard.kindLabel($0, l10n: zh) }, zh.t(key))
         }
-        assertBuilt(web, "?? 'Exception item'", "what a kind the table lacks is called",
+        assertBuilt(web, "?? 'sessions.openItemHeader'", "what a kind the table lacks is called",
                     Self.webCard)
-        XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.unknown), OpenItemDeliveryCard.header)
+        XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.unknown, l10n: en), OpenItemDeliveryCard.header(en))
+        XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.unknown, l10n: zh), OpenItemDeliveryCard.header(zh))
     }
 
     /// The card points at the item's own card rather than naming doors nobody can press — the same
-    /// words the web's card leans on (board card-ui-polish ②). The old chips are gone from both ends.
+    /// catalog keys the web's card leans on.
     func testTheCardPointsAtTheItemCardInTheWebsWords() throws {
         let web = try flat(Self.webCard)
-        for (name, mine) in [("GO_TO_ITEM_CARD", OpenItemDeliveryCard.goToItemCard),
-                             ("ITEM_CARD_NOT_HERE", OpenItemDeliveryCard.itemCardNotHere),
-                             ("SENT_TO_COORDINATOR", OpenItemDeliveryCard.sentToCoordinator)] {
-            XCTAssertEqual(mine,
-                           try capture(web, "export const \(name) = '([^']*)'", name, Self.webCard),
-                           "\(name) drifted — first is this client's, second is the browser's.")
-        }
-        // The browser's chips and the sentences that went with them are gone from the web source,
-        // which is what lets this end drop them too.
-        for gone in ["The coordinator can:", "a notification, not an interruption",
-                     "The platform will not retry it by itself."] {
-            XCTAssertFalse(web.contains(gone),
-                           "\(Self.webCard) still carries \(gone.debugDescription) — either the "
-                               + "browser draws it again or this check should read where it moved.")
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        for (name, key, mineEn, mineZh) in [
+            ("GO_TO_ITEM_CARD", OrbitL10n.Sessions.openItemGoToCard, OpenItemDeliveryCard.goToItemCard(en), OpenItemDeliveryCard.goToItemCard(zh)),
+            ("ITEM_CARD_NOT_HERE", OrbitL10n.Sessions.openItemCardNotHere, OpenItemDeliveryCard.itemCardNotHere(en), OpenItemDeliveryCard.itemCardNotHere(zh)),
+        ] {
+            XCTAssertEqual(key, try capture(web, "export const \(name) = englishT\\('([^']*)'\\)", name, Self.webCard))
+            XCTAssertTrue(web.contains("t('\(key)')"))
+            XCTAssertEqual(mineEn, en.t(key))
+            XCTAssertEqual(mineZh, zh.t(key))
         }
         assertBuilt(web, "revealOpenItemCard(card.itemId)",
                     "the scroll to the item's own card", Self.webCard)
     }
 
-    /// Every other sentence the card is read in: the header, the fold, the three links, the foot, and
-    /// the why-line each kind is drawn with.
+    /// Every other sentence the card is read in shares the same catalog keys across Web and OrbitKit.
     func testEverySentenceIsTheWebs() throws {
         let web = try flat(Self.webCard)
-        let sentences = [
-            OpenItemDeliveryCard.header,
-            OpenItemDeliveryCard.openTask,
-            OpenItemDeliveryCard.openSession,
-            OpenItemDeliveryCard.undelivered,
-            OpenItemDeliveryCard.rawSummary,
-            "Show fewer files",
-            "more files",
+        let keys = [
+            OrbitL10n.Sessions.openItemHeader,
+            OrbitL10n.Sessions.openItemOpenTask,
+            OrbitL10n.Sessions.openItemOpenSession,
+            OrbitL10n.Sessions.ownerAnswerUndelivered,
+            OrbitL10n.Sessions.ownerAnswerTold,
+            OrbitL10n.Sessions.ownerAnswerSent,
+            OrbitL10n.Sessions.openItemShowFewerFiles,
+            OrbitL10n.Sessions.openItemShowMoreFiles,
+            OrbitL10n.Sessions.openItemHowExitMismatch,
+            OrbitL10n.Sessions.openItemHowRunFailed,
+            OrbitL10n.Sessions.openItemHowRunnerFinalizedFailed,
+            OrbitL10n.Sessions.openItemHowReapedApiError,
+            OrbitL10n.Sessions.openItemHowLostOffline,
+            OrbitL10n.Sessions.openItemHowLostRuntime,
+            OrbitL10n.Sessions.openItemHowLostCheckout,
+            OrbitL10n.Sessions.openItemHowReportedFailed,
+            OrbitL10n.Sessions.openItemHowTaskFailed,
+            OrbitL10n.Sessions.openItemConflictBranch,
+            OrbitL10n.Sessions.openItemConflictNoBranch,
+            OrbitL10n.Sessions.openItemCheckFailedHeadline,
+            OrbitL10n.Sessions.openItemIntegrationErrorHeadline,
+            OrbitL10n.Sessions.openItemLandingNoReceipts,
+            OrbitL10n.Sessions.openItemLandingReceipts,
+            OrbitL10n.Sessions.openItemLandingOnUpstream,
+            OrbitL10n.Sessions.openItemLandingOnIntegration,
         ]
-        for sentence in sentences {
-            assertBuilt(web, sentence, "the sentence \(sentence.debugDescription)", Self.webCard)
+        for key in keys {
+            assertBuilt(web, "'\(key)'", "catalog key \(key)", Self.webCard)
         }
-        for how in ["ACCEPTANCE_EXIT_MISMATCH", "RUN_FAILED", "RUNNER_FINALIZED_FAILED",
-                    "REAPED_API_ERROR", "ATTEMPT_LOST_RUNNER_OFFLINE",
-                    "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED", "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED",
-                    "REPORTED_FAILED", nil] as [String?] {
-            assertBuilt(web, OpenItemDeliveryCard.how(how),
-                        "what \(how ?? "an unrecorded failure") is called", Self.webCard)
-        }
-        // The sentences built around a value of the other end's: the words either side are what the
-        // two ends have to share — including the conflict line, which now names the branch by name
-        // and leaves the agent's "will not retry" half in the disclosure.
-        for run in ["git refused the merge into ",
-                    " did not move.",
-                    " was declared; the target branch did not move.",
-                    "The integration job ended with",
-                    "merge receipt", "none naming",
-                    "— Orbit cannot tell whether this work has landed.",
-                    "— a merge receipt records this work there.",
-                    "— a merge receipt records it on the project branch.",
-                    " in this chain."] {
-            assertBuilt(web, run, "the run \(run.debugDescription)", Self.webCard)
-        }
-        // And the same runs really are what this end draws.
-        let landed = OpenItemDeliveryCard.landingLine(try conflictCard())
-        XCTAssertEqual(landed?.text,
-                       "No merge receipt for this work — Orbit cannot tell whether it has landed.")
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let conflict = try conflictCard()
-        XCTAssertEqual(OpenItemDeliveryCard.headline(conflict),
-                       "git refused the merge into main; main did not move.")
+        XCTAssertEqual(OpenItemDeliveryCard.landingLine(conflict, l10n: en)?.text,
+                       en.t(OrbitL10n.Sessions.openItemLandingNoReceipts))
+        XCTAssertEqual(OpenItemDeliveryCard.landingLine(conflict, l10n: zh)?.text,
+                       zh.t(OrbitL10n.Sessions.openItemLandingNoReceipts))
+        XCTAssertEqual(OpenItemDeliveryCard.headline(conflict, l10n: en),
+                       en.t(OrbitL10n.Sessions.openItemConflictBranch, ["branch": .text("main")]))
+        XCTAssertEqual(OpenItemDeliveryCard.headline(conflict, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.openItemConflictBranch, ["branch": .text("main")]))
     }
 
     /// The browser marks the card's root as a round Orbit opened, which its sticky bar hides over;
@@ -300,20 +298,20 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
         var bubble = UserBubble(id: "u", text: "x", ts: nil, pending: false, queued: false)
         bubble.itemCard = try conflictCard()
         XCTAssertTrue(StickySummary.isOrbits(bubble))
-        // And where the browser checks it, so does this client: before the wakes, which are read out
-        // of the text this card is not.
         let transcript = try flat(Self.webTranscript)
         assertBuilt(transcript, "if (node.itemCard) {",
                     "the item card's precedence in the browser", Self.webTranscript)
     }
 
-    /// The fold the paragraph the agent read stays behind. Its label is the web's, and the paragraph
-    /// itself is the turn's own text — never re-derived here.
+    /// The fold the paragraph the agent read stays behind. Its label uses the shared catalog key.
     func testTheFoldIsTheWebsFold() throws {
         let web = try flat(Self.webCard)
-        assertBuilt(web, "<summary>What the coordinator was told</summary>",
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        assertBuilt(web, "<summary>{t('\(OrbitL10n.Sessions.ownerAnswerTold)')}</summary>",
                     "the fold the paragraph sits behind", Self.webCard)
         assertBuilt(web, "<pre>{text}</pre>", "what the fold opens to", Self.webCard)
-        XCTAssertEqual(OpenItemDeliveryCard.rawSummary, "What the coordinator was told")
+        XCTAssertEqual(OpenItemDeliveryCard.rawSummary(en), en.t(OrbitL10n.Sessions.ownerAnswerTold))
+        XCTAssertEqual(OpenItemDeliveryCard.rawSummary(zh), zh.t(OrbitL10n.Sessions.ownerAnswerTold))
     }
 }

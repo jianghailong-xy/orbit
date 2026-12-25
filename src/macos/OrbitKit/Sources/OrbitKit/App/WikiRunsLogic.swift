@@ -10,104 +10,159 @@ import Foundation
 
 /// Every word the Runs band, a run's page and the System model's state say. The web constant each mirrors is beside it.
 public enum WikiRunsCopy {
-    public static let runs = "Runs"                                                // WIKI_RUNS
-    public static let none = "Nothing has run on the server yet."                  // WIKI_RUNS_NONE
+    public static func runs(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runsTitle) }
+    public static var runs: String { runs(OrbitL10n(.en)) }                                                // WIKI_RUNS
+    public static func none(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runsNone) }
+    public static var none: String { none(OrbitL10n(.en)) }                                                // WIKI_RUNS_NONE
 
     /// What a kind of run is called (`WIKI_RUN_KINDS`).
-    public static func kind(_ kind: WikiJobKind) -> String {
+    public static func kind(_ kind: WikiJobKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .verify:     return "Verification"
-        case .articles:   return "Articles"
-        case .import:     return "Import"
-        case .planDraft:  return "Plan draft"
-        case .planRevise: return "Plan revision"
-        case .docsBuild:  return "Documents"
-        case .maintain:   return "Maintenance"
-        case .smoke:      return "Model check"
-        case .docsFollow: return "Rewrite"
+        case .verify:     return l10n.t(OrbitL10n.Wiki.runKindVerify)
+        case .articles:   return l10n.t(OrbitL10n.Wiki.runKindArticles)
+        case .import:     return l10n.t(OrbitL10n.Wiki.runKindImport)
+        case .planDraft:  return l10n.t(OrbitL10n.Wiki.runKindPlanDraft)
+        case .planRevise: return l10n.t(OrbitL10n.Wiki.runKindPlanRevise)
+        case .docsBuild:  return l10n.t(OrbitL10n.Wiki.runKindDocsBuild)
+        case .maintain:   return l10n.t(OrbitL10n.Wiki.runKindMaintain)
+        case .smoke:      return l10n.t(OrbitL10n.Wiki.runKindSmoke)
+        case .docsFollow: return l10n.t(OrbitL10n.Wiki.runKindDocsFollow)
         case .unknown:    return ""
         }
     }
 
-    public static let queued = "Queued"                                            // WIKI_RUN_QUEUED
-    public static let running = "Running"                                          // WIKI_RUN_RUNNING
-    public static let waitingRunner = "Waiting for the runner"                     // WIKI_RUN_WAITING_RUNNER
-    public static let waitingModel = "Waiting for the System model"                // WIKI_RUN_WAITING_MODEL
-    public static let done = "Done"                                                // WIKI_RUN_DONE
-    public static let failed = "Failed"                                            // WIKI_RUN_FAILED
-    public static let cancelled = "Cancelled"                                      // WIKI_RUN_CANCELLED
-    public static let nextInLine = "next in line"                                  // WIKI_RUN_NEXT_IN_LINE
-    public static let starting = "starting"                                        // WIKI_RUN_STARTING
-    public static let noResult = "It ended without a result"                       // WIKI_RUN_NO_RESULT
-    public static func runsAhead(_ count: Int) -> String { count == 1 ? "1 run ahead" : "\(count) runs ahead" }   // wikiRunsAhead
-    public static func waited(_ duration: String) -> String { "waited \(duration)" }                              // wikiWaited
-    public static func retryingIn(_ duration: String) -> String { "retrying in \(duration)" }                     // wikiRetryingIn
-    public static func callsEnded(_ ended: Int, of total: Int) -> String { "\(ended) of \(total) calls ended" }    // wikiCallsEnded
-    public static func nextCall(_ ahead: Int, waited duration: String) -> String {                                 // wikiNextCall
-        ahead == 0 ? "next call first in line, waited \(duration)" : "next call \(ahead) ahead, waited \(duration)"
+    public static func queued(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runQueued) }
+    public static var queued: String { queued(OrbitL10n(.en)) }                                            // WIKI_RUN_QUEUED
+    public static func running(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runRunning) }
+    public static var running: String { running(OrbitL10n(.en)) }                                          // WIKI_RUN_RUNNING
+    public static func waitingRunner(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runWaitingRunner) }
+    public static var waitingRunner: String { waitingRunner(OrbitL10n(.en)) }                              // WIKI_RUN_WAITING_RUNNER
+    public static func waitingModel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runWaitingModel) }
+    public static var waitingModel: String { waitingModel(OrbitL10n(.en)) }                                // WIKI_RUN_WAITING_MODEL
+    public static func done(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runDone) }
+    public static var done: String { done(OrbitL10n(.en)) }                                                // WIKI_RUN_DONE
+    public static func failed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runFailed) }
+    public static var failed: String { failed(OrbitL10n(.en)) }                                            // WIKI_RUN_FAILED
+    public static func cancelled(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runCancelled) }
+    public static var cancelled: String { cancelled(OrbitL10n(.en)) }                                      // WIKI_RUN_CANCELLED
+    public static func nextInLine(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runNextInLine) }
+    public static var nextInLine: String { nextInLine(OrbitL10n(.en)) }                                    // WIKI_RUN_NEXT_IN_LINE
+    public static func starting(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runStarting) }
+    public static var starting: String { starting(OrbitL10n(.en)) }                                        // WIKI_RUN_STARTING
+    public static func noResult(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runNoResult) }
+    public static var noResult: String { noResult(OrbitL10n(.en)) }                                        // WIKI_RUN_NO_RESULT
+    public static func runsAhead(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runsAhead, ["count": .number(count)])
     }
-    public static func calls(_ count: Int) -> String { count == 1 ? "1 call" : "\(WikiArticleCopy.count(count)) calls" }  // wikiCalls
-    public static func tokens(_ count: Int) -> String { "\(WikiArticleCopy.count(count)) tokens" }                // wikiTokens
-    public static func took(_ duration: String) -> String { "took \(duration)" }                                  // wikiTook
-    public static func started(_ ago: String) -> String { "started \(ago)" }                                      // wikiStarted
+    public static func waited(_ duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runWaited, ["duration": .text(duration)])
+    }
+    public static func retryingIn(_ duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runRetryingIn, ["duration": .text(duration)])
+    }
+    public static func callsEnded(_ ended: Int, of total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runCallsEnded, ["ended": .number(ended), "total": .number(total)])
+    }
+    public static func nextCall(_ ahead: Int, waited duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ahead == 0
+            ? l10n.t(OrbitL10n.Wiki.runNextCallFirst, ["duration": .text(duration)])
+            : l10n.t(OrbitL10n.Wiki.runNextCallAhead, ["ahead": .number(ahead), "duration": .text(duration)])
+    }
+    public static func calls(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runCalls, ["count": .number(count), "formatted": .text(WikiArticleCopy.count(count, l10n: l10n))])
+    }
+    public static func tokens(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runTokens, ["count": .text(WikiArticleCopy.count(count, l10n: l10n))])
+    }
+    public static func took(_ duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runTook, ["duration": .text(duration)])
+    }
+    public static func started(_ ago: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runStartedAgo, ["ago": .text(ago)])
+    }
 
     /// What a maintenance run read of the repository, as its row's tag (`WIKI_RUN_TIER_WORDS`): a run that found
     /// another repository's folder read the sessions alone too.
-    public static func tier(_ tier: WikiRepoTier) -> String {
+    public static func tier(_ tier: WikiRepoTier, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch tier {
-        case .git:                       return "git"
-        case .folder:                    return "folder"
-        case .sessions, .wrongRepository: return "sessions only"
-        case .unknown:                   return ""
+        case .git:                          return l10n.t(OrbitL10n.Wiki.runTierGit)
+        case .folder:                       return l10n.t(OrbitL10n.Wiki.runTierFolder)
+        case .sessions, .wrongRepository:   return l10n.t(OrbitL10n.Wiki.runTierSessions)
+        case .unknown:                      return ""
         }
     }
 
     // MARK: the call log
 
     /// The log itself: the web table's name, and the section a run's page lists its calls under.
-    public static let callsTitle = "Calls"                                         // WIKI_CALLS
-    public static let call = "Call"                                                // WIKI_CALL
-    public static let callState = "State"                                          // WIKI_CALL_STATE
-    public static let callWaited = "Waited"                                        // WIKI_CALL_WAITED
-    public static let callRan = "Ran"                                              // WIKI_CALL_RAN
-    public static let callTokens = "Tokens"                                        // WIKI_CALL_TOKENS
-    public static let callQueued = "Queued"                                        // WIKI_CALL_QUEUED
-    public static let callRunning = "Running"                                      // WIKI_CALL_RUNNING
-    public static let callDone = "Done"                                            // WIKI_CALL_DONE
-    public static let callFailed = "Failed"                                        // WIKI_CALL_FAILED
-    public static let callCancelled = "Cancelled"                                  // WIKI_CALL_CANCELLED
+    public static func callsTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.callsTitle) }
+    public static var callsTitle: String { callsTitle(OrbitL10n(.en)) }                                    // WIKI_CALLS
+    public static func call(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.callCol) }
+    public static var call: String { call(OrbitL10n(.en)) }                                                // WIKI_CALL
+    public static func callState(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.callStateCol) }
+    public static var callState: String { callState(OrbitL10n(.en)) }                                      // WIKI_CALL_STATE
+    public static func callWaited(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.callWaitedCol) }
+    public static var callWaited: String { callWaited(OrbitL10n(.en)) }                                    // WIKI_CALL_WAITED
+    public static func callRan(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.callRanCol) }
+    public static var callRan: String { callRan(OrbitL10n(.en)) }                                          // WIKI_CALL_RAN
+    public static func callTokens(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.callTokensCol) }
+    public static var callTokens: String { callTokens(OrbitL10n(.en)) }                                    // WIKI_CALL_TOKENS
+    public static func callQueued(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runQueued) }
+    public static var callQueued: String { callQueued(OrbitL10n(.en)) }                                    // WIKI_CALL_QUEUED
+    public static func callRunning(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runRunning) }
+    public static var callRunning: String { callRunning(OrbitL10n(.en)) }                                  // WIKI_CALL_RUNNING
+    public static func callDone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runDone) }
+    public static var callDone: String { callDone(OrbitL10n(.en)) }                                        // WIKI_CALL_DONE
+    public static func callFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runFailed) }
+    public static var callFailed: String { callFailed(OrbitL10n(.en)) }                                    // WIKI_CALL_FAILED
+    public static func callCancelled(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runCancelled) }
+    public static var callCancelled: String { callCancelled(OrbitL10n(.en)) }                              // WIKI_CALL_CANCELLED
     public static let noValue = "—"                                                // WIKI_NO_VALUE
-    public static func callAhead(_ ahead: Int) -> String { ahead == 0 ? "Queued · next" : "Queued · \(ahead) ahead" }   // wikiCallAhead
-    public static func retries(_ count: Int) -> String { count == 1 ? "1 retry" : "\(count) retries" }            // wikiRetries
-    public static func callTokens(_ input: Int, _ output: Int) -> String {                                         // wikiCallTokens
-        "\(WikiArticleCopy.count(input)) → \(WikiArticleCopy.count(output))"
+    public static func callAhead(_ ahead: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ahead == 0 ? l10n.t(OrbitL10n.Wiki.callAheadNext) : l10n.t(OrbitL10n.Wiki.callAheadCount, ["ahead": .number(ahead)])
     }
-    public static func ran(_ duration: String) -> String { "ran \(duration)" }                                    // wikiRan
-    public static func foot(_ calls: Int, input: Int, output: Int) -> String {                                     // wikiRunFoot
-        "\(WikiRunsCopy.calls(calls)) · \(WikiArticleCopy.count(input)) tokens in, \(WikiArticleCopy.count(output)) out"
+    public static func retries(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.callRetries, ["count": .number(count)])
     }
-    public static let soFar = "so far"                                             // WIKI_RUN_SO_FAR
-    public static func showingLast(_ shown: Int) -> String { "showing the last \(shown)" }                        // wikiShowingLast
+    public static func callTokens(_ input: Int, _ output: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(WikiArticleCopy.count(input, l10n: l10n)) → \(WikiArticleCopy.count(output, l10n: l10n))"
+    }
+    public static func ran(_ duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.callRan, ["duration": .text(duration)])
+    }
+    public static func foot(_ calls: Int, input: Int, output: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runFoot, [
+            "calls": .text(WikiRunsCopy.calls(calls, l10n: l10n)),
+            "input": .text(WikiArticleCopy.count(input, l10n: l10n)),
+            "output": .text(WikiArticleCopy.count(output, l10n: l10n)),
+        ])
+    }
+    public static func soFar(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runSoFar) }
+    public static var soFar: String { soFar(OrbitL10n(.en)) }                                              // WIKI_RUN_SO_FAR
+    public static func showingLast(_ shown: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.runShowingLast, ["shown": .number(shown)])
+    }
 
     // MARK: the System model's state (mock 35 ③)
 
     /// A state as the settings page, Set up and the Runs band say it (`WIKI_MODEL_STATE_WORDS`).
-    public static func modelState(_ state: WikiSystemModelState) -> String {
+    public static func modelState(_ state: WikiSystemModelState, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch state {
-        case .up:               return "Up"
-        case .down:             return "Unreachable"
-        case .authFailed:       return "Key refused"
-        case .unconfigured:     return "Not configured"
-        case .workerNotRunning: return "wiki worker not running"
+        case .up:               return l10n.t(OrbitL10n.Wiki.modelStateUp)
+        case .down:             return l10n.t(OrbitL10n.Wiki.modelStateDown)
+        case .authFailed:       return l10n.t(OrbitL10n.Wiki.modelStateAuthFailed)
+        case .unconfigured:     return l10n.t(OrbitL10n.Wiki.modelStateUnconfigured)
+        case .workerNotRunning: return l10n.t(OrbitL10n.Wiki.modelStateWorkerNotRunning)
         case .unknown:          return ""
         }
     }
 
-    public static let systemModel = "System model"                                 // WIKI_SYSTEM_MODEL
+    public static func systemModel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.systemModel) }
+    public static var systemModel: String { systemModel(OrbitL10n(.en)) }                                  // WIKI_SYSTEM_MODEL
     /// `System model · qwen3.8-27b-fp8`, or the bare words while no model is named (`wikiSystemModelLabel`).
-    public static func systemModelLabel(_ model: String?) -> String {
-        guard let model, !model.isEmpty else { return systemModel }
-        return "\(systemModel) · \(model)"
+    public static func systemModelLabel(_ model: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let model, !model.isEmpty else { return systemModel(l10n) }
+        return "\(systemModel(l10n)) · \(model)"
     }
 }
 
@@ -196,16 +251,24 @@ public enum WikiRunsLogic {
     }
 
     /// `41s`, `1m 12s`, `6m`, `1h 3m`, `2d 4h` — the web's `wikiDuration`.
-    public static func duration(_ seconds: Double) -> String {
+    public static func duration(_ seconds: Double, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let s = max(0, Int(seconds.isFinite ? seconds.rounded(.down) : 0))
-        if s < 60 { return "\(s)s" }
-        if s < 3600 { return s % 60 == 0 ? "\(s / 60)m" : "\(s / 60)m \(s % 60)s" }
+        if s < 60 { return l10n.t(OrbitL10n.Wiki.durSeconds, ["s": .number(s)]) }
+        if s < 3600 {
+            return s % 60 == 0
+                ? l10n.t(OrbitL10n.Wiki.durMinutes, ["m": .number(s / 60)])
+                : l10n.t(OrbitL10n.Wiki.durMinutesSeconds, ["m": .number(s / 60), "s": .number(s % 60)])
+        }
         if s < 86_400 {
             let minutes = (s % 3600) / 60
-            return minutes == 0 ? "\(s / 3600)h" : "\(s / 3600)h \(minutes)m"
+            return minutes == 0
+                ? l10n.t(OrbitL10n.Wiki.durHours, ["h": .number(s / 3600)])
+                : l10n.t(OrbitL10n.Wiki.durHoursMinutes, ["h": .number(s / 3600), "m": .number(minutes)])
         }
         let hours = (s % 86_400) / 3600
-        return hours == 0 ? "\(s / 86_400)d" : "\(s / 86_400)d \(hours)h"
+        return hours == 0
+            ? l10n.t(OrbitL10n.Wiki.durDays, ["d": .number(s / 86_400)])
+            : l10n.t(OrbitL10n.Wiki.durDaysHours, ["d": .number(s / 86_400), "h": .number(hours)])
     }
 
     /// Seconds from `from` to `to` (an ISO time), or nil when either is not one.
@@ -231,50 +294,54 @@ public enum WikiRunsLogic {
     }
 
     /// The run's row (mock 35 ④) — the web's `wikiRunRow`.
-    public static func row(_ job: WikiJob, now: Date) -> WikiRunRow {
-        let kind = WikiRunsCopy.kind(job.kind)
-        let ago = { (iso: String) in WikiHealthLogic.ago(iso, now: now) }
+    public static func row(_ job: WikiJob, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiRunRow {
+        let kind = WikiRunsCopy.kind(job.kind, l10n: l10n)
+        let ago = { (iso: String) in WikiHealthLogic.ago(iso, now: now, l10n: l10n) }
         switch job.state {
         case .queued:
             var place: String?
             if job.attempts > 0, let next = job.nextAttemptAt, let start = RelativeTime.parse(next), start.timeIntervalSince(now) > 0 {
-                place = WikiRunsCopy.retryingIn(duration(start.timeIntervalSince(now)))
+                place = WikiRunsCopy.retryingIn(duration(start.timeIntervalSince(now), l10n: l10n), l10n: l10n)
             } else if let ahead = job.ahead {
-                place = ahead == 0 ? WikiRunsCopy.nextInLine : WikiRunsCopy.runsAhead(ahead)
+                place = ahead == 0 ? WikiRunsCopy.nextInLine(l10n) : WikiRunsCopy.runsAhead(ahead, l10n: l10n)
             }
-            return WikiRunRow(kind: kind, mark: .warn, tone: .warn, state: WikiRunsCopy.queued,
-                              text: join([place, WikiRunsCopy.waited(duration(between(job.createdAt, now) ?? 0))]),
+            return WikiRunRow(kind: kind, mark: .warn, tone: .warn, state: WikiRunsCopy.queued(l10n),
+                              text: join([place, WikiRunsCopy.waited(duration(between(job.createdAt, now) ?? 0, l10n: l10n), l10n: l10n)]),
                               when: ago(job.createdAt))
         case .running:
             let progress: String
             if let counted = job.progress, let done = counted.done, let total = counted.total {
-                progress = "\(counted.step.map { "\($0) " } ?? "")\(done) of \(total)"
+                if let step = counted.step {
+                    progress = l10n.t(OrbitL10n.Wiki.runProgressStep, ["step": .text(step), "done": .number(done), "total": .number(total)])
+                } else {
+                    progress = l10n.t(OrbitL10n.Wiki.runProgressCount, ["done": .number(done), "total": .number(total)])
+                }
             } else if job.calls.total > 0 {
-                progress = WikiRunsCopy.callsEnded(job.calls.succeeded + job.calls.failed + job.calls.cancelled, of: job.calls.total)
+                progress = WikiRunsCopy.callsEnded(job.calls.succeeded + job.calls.failed + job.calls.cancelled, of: job.calls.total, l10n: l10n)
             } else {
-                progress = WikiRunsCopy.starting
+                progress = WikiRunsCopy.starting(l10n)
             }
-            let next = job.nextCall.map { WikiRunsCopy.nextCall($0.ahead, waited: duration(between($0.enqueuedAt, now) ?? 0)) }
-            return WikiRunRow(kind: kind, mark: .spin, tone: .plain, state: WikiRunsCopy.running, text: join([progress, next]),
-                              when: WikiRunsCopy.started(ago(job.startedAt ?? job.createdAt)))
+            let next = job.nextCall.map { WikiRunsCopy.nextCall($0.ahead, waited: duration(between($0.enqueuedAt, now) ?? 0, l10n: l10n), l10n: l10n) }
+            return WikiRunRow(kind: kind, mark: .spin, tone: .plain, state: WikiRunsCopy.running(l10n), text: join([progress, next]),
+                              when: WikiRunsCopy.started(ago(job.startedAt ?? job.createdAt), l10n: l10n))
         case .waiting:
             return WikiRunRow(kind: kind, mark: .warn, tone: .warn,
-                              state: job.waitingFor == "model" ? WikiRunsCopy.waitingModel : WikiRunsCopy.waitingRunner,
-                              text: duration(between(job.updatedAt, now) ?? 0),
-                              when: WikiRunsCopy.started(ago(job.startedAt ?? job.createdAt)))
+                              state: job.waitingFor == "model" ? WikiRunsCopy.waitingModel(l10n) : WikiRunsCopy.waitingRunner(l10n),
+                              text: duration(between(job.updatedAt, now) ?? 0, l10n: l10n),
+                              when: WikiRunsCopy.started(ago(job.startedAt ?? job.createdAt), l10n: l10n))
         case .succeeded:
             let tokens = job.calls.inputTokens + job.calls.outputTokens
             let took = between(job.startedAt ?? job.createdAt, job.endedAt)
-            return WikiRunRow(kind: kind, mark: .ok, tone: .plain, state: WikiRunsCopy.done,
-                              text: join([WikiRunsCopy.calls(job.calls.total), tokens > 0 ? WikiRunsCopy.tokens(tokens) : nil,
-                                          took.map { WikiRunsCopy.took(duration($0)) }]),
+            return WikiRunRow(kind: kind, mark: .ok, tone: .plain, state: WikiRunsCopy.done(l10n),
+                              text: join([WikiRunsCopy.calls(job.calls.total, l10n: l10n), tokens > 0 ? WikiRunsCopy.tokens(tokens, l10n: l10n) : nil,
+                                          took.map { WikiRunsCopy.took(duration($0, l10n: l10n), l10n: l10n) }]),
                               when: ago(job.endedAt ?? job.updatedAt))
         case .failed:
-            return WikiRunRow(kind: kind, mark: .error, tone: .error, state: WikiRunsCopy.failed,
-                              text: join([firstLine(job.error) ?? WikiRunsCopy.noResult, job.calls.total > 0 ? WikiRunsCopy.calls(job.calls.total) : nil]),
+            return WikiRunRow(kind: kind, mark: .error, tone: .error, state: WikiRunsCopy.failed(l10n),
+                              text: join([firstLine(job.error) ?? WikiRunsCopy.noResult(l10n), job.calls.total > 0 ? WikiRunsCopy.calls(job.calls.total, l10n: l10n) : nil]),
                               when: ago(job.endedAt ?? job.updatedAt))
         case .cancelled, .unknown:
-            return WikiRunRow(kind: kind, mark: .none, tone: .muted, state: WikiRunsCopy.cancelled, text: "",
+            return WikiRunRow(kind: kind, mark: .none, tone: .muted, state: WikiRunsCopy.cancelled(l10n), text: "",
                               when: ago(job.endedAt ?? job.updatedAt))
         }
     }
@@ -282,9 +349,9 @@ public enum WikiRunsLogic {
     /// What a maintenance run read of the repository, as a tag on its row — the web's `wikiRunTier`: `git`, `folder`
     /// or `sessions only`, and when it read the sessions alone, why. Nil for a run that names no tier: any other kind,
     /// or one before its probe.
-    public static func tier(_ job: WikiJob) -> WikiRunTier? {
+    public static func tier(_ job: WikiJob, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiRunTier? {
         guard let repo = job.repo else { return nil }
-        let tier = WikiRunsCopy.tier(repo.tier)
+        let tier = WikiRunsCopy.tier(repo.tier, l10n: l10n)
         guard !tier.isEmpty else { return nil }
         switch repo.tier {
         case .git:    return WikiRunTier(tier: tier, tone: .plain, reason: nil)
@@ -296,11 +363,11 @@ public enum WikiRunsLogic {
     }
 
     /// The line under a run's call log — the web's `wikiRunFootText`.
-    public static func foot(_ job: WikiJob) -> String {
+    public static func foot(_ job: WikiJob, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let over = job.state == .succeeded || job.state == .failed || job.state == .cancelled
-        var text = WikiRunsCopy.foot(job.calls.total, input: job.calls.inputTokens, output: job.calls.outputTokens)
-        if !over { text += " \(WikiRunsCopy.soFar)" }
-        if !job.requests.isEmpty, job.requests.count < job.calls.total { text += " · \(WikiRunsCopy.showingLast(job.requests.count))" }
+        var text = WikiRunsCopy.foot(job.calls.total, input: job.calls.inputTokens, output: job.calls.outputTokens, l10n: l10n)
+        if !over { text += " \(WikiRunsCopy.soFar(l10n))" }
+        if !job.requests.isEmpty, job.requests.count < job.calls.total { text += " · \(WikiRunsCopy.showingLast(job.requests.count, l10n: l10n))" }
         return text
     }
 
@@ -312,16 +379,16 @@ public enum WikiRunsLogic {
     }
 
     /// One row of a run's call log — the web's `wikiCallRow`.
-    public static func callRow(_ call: WikiJobCall, now: Date) -> WikiCallRow {
+    public static func callRow(_ call: WikiJobCall, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiCallRow {
         let waitedFor = call.state == .queued ? between(call.enqueuedAt, now) : between(call.enqueuedAt, call.startedAt)
         let ranFor: Double? = call.state == .running
             ? between(call.startedAt, now)
             : (call.startedAt != nil && call.endedAt != nil ? between(call.startedAt, call.endedAt) : nil)
-        let waited = waitedFor.map { duration($0) } ?? WikiRunsCopy.noValue
-        let ran = call.state == .queued || ranFor == nil ? WikiRunsCopy.noValue : duration(ranFor ?? 0)
+        let waited = waitedFor.map { duration($0, l10n: l10n) } ?? WikiRunsCopy.noValue
+        let ran = call.state == .queued || ranFor == nil ? WikiRunsCopy.noValue : duration(ranFor ?? 0, l10n: l10n)
         let tokens: String
         if let input = call.inputTokens, let output = call.outputTokens {
-            tokens = WikiRunsCopy.callTokens(input, output)
+            tokens = WikiRunsCopy.callTokens(input, output, l10n: l10n)
         } else {
             tokens = WikiRunsCopy.noValue
         }
@@ -329,28 +396,28 @@ public enum WikiRunsLogic {
         let tone: WikiCallRow.Tone
         switch call.state {
         case .queued:
-            state = call.ahead.map { WikiRunsCopy.callAhead($0) } ?? WikiRunsCopy.callQueued
+            state = call.ahead.map { WikiRunsCopy.callAhead($0, l10n: l10n) } ?? WikiRunsCopy.callQueued(l10n)
             tone = .warn
         case .running:
-            state = WikiRunsCopy.callRunning
+            state = WikiRunsCopy.callRunning(l10n)
             tone = .run
         case .succeeded:
-            state = WikiRunsCopy.callDone
+            state = WikiRunsCopy.callDone(l10n)
             tone = .ok
         case .failed:
-            state = WikiRunsCopy.callFailed
+            state = WikiRunsCopy.callFailed(l10n)
             tone = .error
         case .cancelled, .unknown:
-            state = WikiRunsCopy.callCancelled
+            state = WikiRunsCopy.callCancelled(l10n)
             tone = .muted
         }
         let line = join([
-            waited != WikiRunsCopy.noValue ? WikiRunsCopy.waited(waited) : nil,
-            ran != WikiRunsCopy.noValue ? WikiRunsCopy.ran(ran) : nil,
-            tokens != WikiRunsCopy.noValue ? "\(tokens) tokens" : nil,
+            waited != WikiRunsCopy.noValue ? WikiRunsCopy.waited(waited, l10n: l10n) : nil,
+            ran != WikiRunsCopy.noValue ? WikiRunsCopy.ran(ran, l10n: l10n) : nil,
+            tokens != WikiRunsCopy.noValue ? l10n.t(OrbitL10n.Wiki.callTokensLine, ["tokens": .text(tokens)]) : nil,
         ])
         return WikiCallRow(call: "\(call.step) · \(unit(call.unit))", state: state,
-                           retries: call.attempts > 0 ? WikiRunsCopy.retries(call.attempts) : nil, tone: tone,
+                           retries: call.attempts > 0 ? WikiRunsCopy.retries(call.attempts, l10n: l10n) : nil, tone: tone,
                            waited: waited, ran: ran, tokens: tokens, line: line,
                            error: call.state == .succeeded || call.state == .cancelled ? nil : firstLine(call.error))
     }

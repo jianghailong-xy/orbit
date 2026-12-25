@@ -2,11 +2,8 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The Drive chat says on iOS and macOS what it says on the web (CLAUDE.md §5: the web libs define the words, Swift's
-/// `DriveChatCopy` mirrors them). A failure — never a skip — when the other half is missing:
-/// - every single-quoted `DRIVE_*` string driveChat.ts and driveChanges.ts export is in `DriveChatCopy.web` word for
-///   word, and every name there is one they still export;
-/// - the examples, the shared `DRIVE_CHAT_COPY`, and the sentences the libs and the cards build are the same.
+/// The Drive chat says on iOS and macOS what it says on the web via shared `drive.*` catalog keys
+/// (both `en` and `zh-Hans`). A failure — never a skip — when a web lib or card diverges from the shared keys.
 final class DriveChatCopyParityTests: XCTestCase {
 
     private static let chatLib = "src/web/src/lib/driveChat.ts"
@@ -29,78 +26,104 @@ final class DriveChatCopyParityTests: XCTestCase {
         throw Missing(file: relative)
     }
 
-    /// `export const DRIVE_X = '…';`, by name.
-    private func exportedStrings(_ source: String) -> [String: String] {
-        let pattern = try! NSRegularExpression(pattern: #"export const (DRIVE_[A-Z_]+) = '((?:[^'\\]|\\.)*)';"#)
+    /// `export const DRIVE_X = englishTranslator.t('drive.y');`, by name → catalog key.
+    private func exportedKeys(_ source: String) -> [String: String] {
+        let pattern = try! NSRegularExpression(pattern: #"export const (DRIVE_[A-Z_]+) = englishTranslator\.t\('(drive\.[a-zA-Z0-9]+)'\);"#)
         var found: [String: String] = [:]
         for match in pattern.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
             let name = String(source[Range(match.range(at: 1), in: source)!])
-            let value = String(source[Range(match.range(at: 2), in: source)!]).replacingOccurrences(of: "\\'", with: "'")
-            found[name] = value
+            let key = String(source[Range(match.range(at: 2), in: source)!])
+            found[name] = key
         }
         return found
     }
 
-    func testEveryWebStringIsMirroredWordForWord() throws {
-        var web = exportedStrings(try read(Self.chatLib))
-        web.merge(exportedStrings(try read(Self.changesLib))) { a, _ in a }
-        XCTAssertFalse(web.isEmpty, "the web libs' strings could not be read")
-        for (name, value) in web {
-            XCTAssertEqual(DriveChatCopy.web[name], value, "\(name) differs from the web, or is missing from DriveChatCopy.web")
+    func testEveryWebKeyIsMirroredInCatalogParity() throws {
+        var web = exportedKeys(try read(Self.chatLib))
+        web.merge(exportedKeys(try read(Self.changesLib))) { a, _ in a }
+        XCTAssertFalse(web.isEmpty, "the web libs' catalog keys could not be read")
+        for (name, key) in web {
+            XCTAssertEqual(DriveChatCopy.webKeys[name], key, "\(name) uses a different catalog key than DriveChatCopy.webKeys")
+            XCTAssertEqual(DriveChatCopy.web[name], OrbitL10n(.en).t(key))
+            XCTAssertFalse(OrbitL10n(.zhHans).t(key).isEmpty, "zh-Hans missing for \(key)")
         }
-        for name in DriveChatCopy.web.keys {
-            XCTAssertNotNil(web[name], "DriveChatCopy.web names \(name), which the web libs no longer export as a string")
+        for name in DriveChatCopy.webKeys.keys {
+            XCTAssertNotNil(web[name], "DriveChatCopy.webKeys names \(name), which the web libs no longer export")
         }
     }
 
-    func testTheExamplesAndTheSharedCopy() throws {
+    func testTheExamplesScopeAndSharedCopyUseSharedCatalogKeys() throws {
         let chat = try read(Self.chatLib)
-        for example in DriveChatCopy.examples {
-            XCTAssertTrue(chat.contains("'\(example)'"), "example \(example) is not the web's")
+        for key in [OrbitL10n.Drive.chatExample1, OrbitL10n.Drive.chatExample2, OrbitL10n.Drive.chatExample3] {
+            XCTAssertTrue(chat.contains("'\(key)'"), "driveChat.ts no longer references \(key)")
         }
-        XCTAssertEqual(chat.components(separatedBy: "\n").drop { !$0.contains("DRIVE_CHAT_EXAMPLES = [") }
-                        .prefix { !$0.contains("] as const") }.filter { $0.contains("'") }.count,
-                       DriveChatCopy.examples.count, "the web has a different number of examples")
-        // The scope line under the box (board drive-chat 03 ② ④), as `driveChatScope` builds it.
-        for fragment in ["`In ${page.label}`", "`${n} ${n === 1 ? 'file' : 'files'} selected`",
-                         "`${where} · ${selected}`"] {
-            XCTAssertTrue(chat.contains(fragment), "driveChat.ts no longer says \(fragment)")
+        XCTAssertEqual(DriveChatCopy.examples.count, 3)
+        XCTAssertEqual(DriveChatCopy.examples(OrbitL10n(.zhHans)).count, 3)
+        XCTAssertNotEqual(DriveChatCopy.examples(OrbitL10n(.en)), DriveChatCopy.examples(OrbitL10n(.zhHans)))
+
+        for key in [OrbitL10n.Drive.chatScopeInFolder, OrbitL10n.Drive.chatScopeFilesSelected] {
+            XCTAssertTrue(chat.contains("'\(key)'"), "driveChat.ts no longer references \(key)")
         }
         XCTAssertNil(DriveChatCopy.scope(folderName: "Drive", topLevel: true, selected: 0))
         XCTAssertEqual(DriveChatCopy.scope(folderName: "Scans", topLevel: false, selected: 1), "In Scans · 1 file selected")
         XCTAssertEqual(DriveChatCopy.scope(folderName: "Drive", topLevel: true, selected: 3), "3 files selected")
         XCTAssertEqual(DriveChatCopy.scope(folderName: nil, topLevel: false, selected: 2), "2 files selected")
         XCTAssertNil(DriveChatCopy.scope(folderName: nil, topLevel: false, selected: 0))
+        XCTAssertEqual(
+            DriveChatCopy.scope(folderName: "Scans", topLevel: false, selected: 2, l10n: OrbitL10n(.zhHans)),
+            "在 Scans 中 · 已选 2 个文件"
+        )
+
         let shared = try read(Self.shared)
+        XCTAssertTrue(shared.contains("'\(OrbitL10n.Drive.chatFromDrive)'"), "shared driveChat.ts no longer uses \(OrbitL10n.Drive.chatFromDrive)")
         for (key, value) in DriveChatCopy.shared {
             XCTAssertTrue(shared.contains("\(key): '\(value)'"), "DRIVE_CHAT_COPY.\(key) is not \(value)")
         }
     }
 
-    func testTheSentencesTheLibsAndTheCardsBuild() throws {
+    func testTheCardSentencesUseSharedCatalogKeysInBothLocales() throws {
         let changes = try read(Self.changesLib)
-        for fragment in ["`Done · ${plural(n, 'change', 'changes')}`", "`${plural(n, 'change', 'changes')} waiting for Apply`",
-                         "`and ${n} more`", "`${n} left as ${n === 1 ? 'it is' : 'they are'}`",
-                         "plural(names.length, 'file', 'files')", "export const DRIVE_CHANGES_PREVIEW = 4;",
-                         "'You'", "`Agent in ${sessionTitle}`", "'An agent'",
-                         "'Another machine'"] {
-            XCTAssertTrue(changes.contains(fragment), "driveChanges.ts no longer says \(fragment)")
+        for key in [
+            OrbitL10n.Drive.changesDone,
+            OrbitL10n.Drive.changesPending,
+            OrbitL10n.Drive.changesMore,
+            OrbitL10n.Drive.changesSkipped,
+            OrbitL10n.Drive.fileCount,
+            OrbitL10n.Drive.you,
+            OrbitL10n.Drive.agentInSession,
+            OrbitL10n.Drive.anAgent,
+            OrbitL10n.Drive.anotherMachine,
+            OrbitL10n.Drive.markNew,
+            OrbitL10n.Drive.markMoved,
+            OrbitL10n.Drive.markRenamed,
+        ] {
+            XCTAssertTrue(changes.contains("'\(key)'"), "driveChanges.ts no longer references \(key)")
         }
-        for (kind, label) in DriveChatCopy.kindLabels {
-            XCTAssertTrue(changes.contains("\(kind): '\(label)'"), "driveChanges.ts names \(kind) other than \(label)")
+        XCTAssertTrue(changes.contains("export const DRIVE_CHANGES_PREVIEW = 4;"))
+        for (kind, key) in DriveChatCopy.kindLabelKeys {
+            XCTAssertTrue(changes.contains("\(kind): '\(key)'"), "driveChanges.ts maps \(kind) to a different key than \(key)")
         }
-        for mark in [DriveChatCopy.markNew, DriveChatCopy.markMoved, DriveChatCopy.markRenamed] {
-            XCTAssertTrue(changes.contains("'\(mark)'"), "the mark \(mark) is not the web's")
-        }
+
         let cards = try read(Self.cards)
-        for sentence in [DriveChatCopy.alreadyThere, DriveChatCopy.incoming, DriveChatCopy.replaced, DriveChatCopy.staleQuestion] {
-            XCTAssertTrue(cards.contains(sentence), "DriveChangeCards.tsx no longer says \(sentence)")
+        for key in [
+            OrbitL10n.Drive.replaceAlreadyThere,
+            OrbitL10n.Drive.replaceIncoming,
+            OrbitL10n.Drive.replaceReplaced,
+            OrbitL10n.Drive.replaceKeptBoth,
+            OrbitL10n.Drive.replaceKeptBothSavedAs,
+            OrbitL10n.Drive.replaceStale,
+        ] {
+            XCTAssertTrue(cards.contains("'\(key)'"), "DriveChangeCards.tsx no longer references \(key)")
         }
-        XCTAssertTrue(cards.contains("`Kept both${question.outcome ? ` · saved as ${question.outcome.name}` : ''}.`"))
+
         XCTAssertEqual(DriveChatCopy.done(24), "Done · 24 changes")
         XCTAssertEqual(DriveChatCopy.pending(212), "212 changes waiting for Apply")
         XCTAssertEqual(DriveChatCopy.more(20), "and 20 more")
         XCTAssertEqual(DriveChatCopy.skipped(2), "2 left as they are")
+        XCTAssertEqual(DriveChatCopy.done(24, l10n: OrbitL10n(.zhHans)), "已完成 · 24 项变更")
+        XCTAssertEqual(DriveChatCopy.pending(212, l10n: OrbitL10n(.zhHans)), "212 项变更等待应用")
+        XCTAssertEqual(DriveChatCopy.more(20, l10n: OrbitL10n(.zhHans)), "另有 20 项")
+        XCTAssertEqual(DriveChatCopy.skipped(2, l10n: OrbitL10n(.zhHans)), "2 项保持原样")
         XCTAssertEqual(DriveChatLogic.preview, 4)
         XCTAssertEqual(DriveChatLogic.panelWidth, 400)
     }

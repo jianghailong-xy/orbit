@@ -3,7 +3,9 @@ import { BranchesOutlined, FileTextOutlined } from '@ant-design/icons';
 import { OrbitLinkCard, OrbitLinkCardsCtx } from './OrbitLinkCard';
 import { statusLabel } from './WorkspaceView';
 import { decodeId } from '../lib/idCodec';
-import { WIKI_QUOTE_UNVERIFIED, WIKI_QUOTE_VERIFIED, shortSha, type WikiSource } from '../lib/wiki';
+import { shortSha, type WikiSource } from '../lib/wiki';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * An entry's sources: the first-hand records it was compiled from, each with the words it took.
@@ -57,7 +59,22 @@ const SOURCE_WORDS: Partial<Record<string, string>> = {
 };
 
 export function wikiSourceWord(source: Pick<WikiSource, 'kind'>): string {
-  return SOURCE_WORDS[source.kind] ?? source.kind;
+  const t = currentTranslator().t;
+  switch (source.kind) {
+    case 'turn': return t('wiki.sourceTurn');
+    case 'event': return t('wiki.sourceEvent');
+    case 'tool_call': return t('wiki.sourceToolCall');
+    case 'task': return t('wiki.fnKindTask');
+    case 'task_comment': return t('wiki.sourceTaskComment');
+    case 'approval': return t('wiki.fnKindApproval');
+    case 'evidence': return t('wiki.evidenceLabel');
+    case 'owner_decision': return t('wiki.sourceYourDecision');
+    case 'merge_receipt': return t('wiki.sourceMergeReceipt');
+    case 'criterion': return t('wiki.sourceCriterion');
+    case 'commit': return t('wiki.sourceCommit');
+    case 'note': return t('wiki.fnKindNote');
+    default: return SOURCE_WORDS[source.kind] ?? source.kind;
+  }
 }
 
 /** The mono hint under a source's own line: the record's id, or the path it names. */
@@ -70,6 +87,7 @@ export function wikiSourceRefText(source: WikiSource): string {
 }
 
 export function WikiSourceList({ sources }: { sources: readonly WikiSource[] }) {
+  useLocale();
   return (
     <div className="wk-dsrc">
       {sources.map((source) => {
@@ -99,6 +117,7 @@ export function WikiSourceList({ sources }: { sources: readonly WikiSource[] }) 
  * nobody: either way the card sits at its loading skeleton forever.
  */
 export function WikiSourceCard({ kind, id }: { kind: 'task' | 'session'; id: string }) {
+  useLocale();
   const cards = useContext(OrbitLinkCardsCtx);
   const link = useMemo(
     () => ({ target: { kind, id: decodeId(id) ?? id }, source: { kind: 'ref' as const, ref: id } }),
@@ -119,6 +138,7 @@ export function WikiSourceCard({ kind, id }: { kind: 'task' | 'session'; id: str
 
 /** A source with no Orbit page: its kind, its record, and the words it was cited for. */
 function WikiSourceLine({ source }: { source: WikiSource }) {
+  useLocale();
   const isCommit = source.kind === 'commit';
   return (
     <div className="wk-commit">
@@ -141,6 +161,7 @@ function WikiSourceLine({ source }: { source: WikiSource }) {
  * not earn.
  */
 function WikiSourceQuote({ source }: { source: WikiSource }) {
+  useLocale();
   if (!source.quote) return null;
   return (
     <div className="olc-quote">
@@ -148,9 +169,9 @@ function WikiSourceQuote({ source }: { source: WikiSource }) {
       <div className="who">
         <span>{wikiSourceWord(source)}</span>
         {source.quoteVerified ? (
-          <span className="ver">{WIKI_QUOTE_VERIFIED}</span>
+          <span className="ver">{currentTranslator().t('wiki.quoteVerified')}</span>
         ) : (
-          <span className="unverified">{WIKI_QUOTE_UNVERIFIED}</span>
+          <span className="unverified">{currentTranslator().t('wiki.quoteUnverified')}</span>
         )}
       </div>
     </div>

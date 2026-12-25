@@ -26,6 +26,7 @@ enum BriefRestLogic {
 /// "Is this project done?", or the coordinator conversation — and nothing is approved from here.
 struct ProjectsBriefView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let store: ProjectsModel
     let now: Date
     /// Phone width: the short buttons, the severity beside the label, the coordinator press in the menu.
@@ -47,8 +48,8 @@ struct ProjectsBriefView: View {
             await store.loadBriefReads()
         }
         .onDisappear { store.briefShown = false }
-        .alert("Couldn't do that", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button("OK", role: .cancel) { notice = nil }
+        .alert(l10n.t(OrbitL10n.Projects.projectNativeNoticeTitle), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
         } message: {
             Text(notice ?? "")
         }
@@ -109,8 +110,8 @@ struct BriefFilterState: Equatable {
         return chip
     }
 
-    func resolved(for input: BriefInput) -> (view: BriefView, activeKind: BriefItemKind?, projects: [BriefProject], groups: [BriefGroupView]) {
-        let view = ProjectsBrief.view(input)
+    func resolved(for input: BriefInput, l10n: OrbitL10n = OrbitL10n(.en)) -> (view: BriefView, activeKind: BriefItemKind?, projects: [BriefProject], groups: [BriefGroupView]) {
+        let view = ProjectsBrief.view(input, l10n: l10n)
         let active = activeKind(in: view)
         let projects = active.map { kind in
             input.projects.map { project in
@@ -121,7 +122,8 @@ struct BriefFilterState: Equatable {
         } ?? input.projects
         let groups = active == nil ? view.groups : ProjectsBrief.view(
             BriefInput(projects: projects, now: input.now, checkedAt: input.checkedAt,
-                       refreshFailed: input.refreshFailed, checkedClock: input.checkedClock)).groups
+                       refreshFailed: input.refreshFailed, checkedClock: input.checkedClock),
+            l10n: l10n).groups
         return (view, active, projects, groups)
     }
 }
@@ -129,6 +131,7 @@ struct BriefFilterState: Equatable {
 /// The Brief as drawn from its input: no reads and no navigation of its own, so the screenshots can
 /// draw it from the shared fixture.
 struct ProjectsBriefContent: View {
+    @Environment(\.l10n) private var l10n
     let input: BriefInput
     var compact = false
     let press: (BriefTarget) -> Void
@@ -138,7 +141,7 @@ struct ProjectsBriefContent: View {
     @State private var filter = BriefFilterState()
 
     var body: some View {
-        let state = filter.resolved(for: input)
+        let state = filter.resolved(for: input, l10n: l10n)
         let view = state.view
         let projects = state.projects
         let groups = state.groups
@@ -225,8 +228,8 @@ struct ProjectsBriefContent: View {
 
     private func groupBlock(_ group: BriefGroupView, projects: [BriefProject], now: String) -> some View {
         let all = filter.showingAll.contains(group.group)
-        let rows = all ? ProjectsBrief.rowsUncapped(projects, group: group.group, now: now) : group.rows
-        let uncapped = ProjectsBrief.rowsUncapped(projects, group: group.group, now: now)
+        let rows = all ? ProjectsBrief.rowsUncapped(projects, group: group.group, now: now, l10n: l10n) : group.rows
+        let uncapped = ProjectsBrief.rowsUncapped(projects, group: group.group, now: now, l10n: l10n)
         return VStack(alignment: .leading, spacing: 0) {
             groupHead(group, cut: !all && group.showAll != nil)
             ForEach(rows) { row in
@@ -251,9 +254,10 @@ struct ProjectsBriefContent: View {
         }
     }
 
-    static func groupNoteText(_ group: BriefGroupView, compact: Bool, cut: Bool) -> String? {
+    static func groupNoteText(_ group: BriefGroupView, compact: Bool, cut: Bool,
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard !compact || cut else { return nil }
-        return cut ? ProjectsBrief.firstShown : ProjectsBrief.groupNote(group.group)
+        return cut ? ProjectsBrief.firstShown(l10n: l10n) : ProjectsBrief.groupNote(group.group, l10n: l10n)
     }
 
     private func groupHead(_ group: BriefGroupView, cut: Bool) -> some View {
@@ -268,7 +272,7 @@ struct ProjectsBriefContent: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(BriefPalette.rule, in: Capsule())
-            if let note = Self.groupNoteText(group, compact: compact, cut: cut) {
+            if let note = Self.groupNoteText(group, compact: compact, cut: cut, l10n: l10n) {
                 Text(note)
                     .font(.orbitMeta)
                     .foregroundStyle(BriefPalette.text3)

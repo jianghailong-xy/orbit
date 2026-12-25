@@ -3,6 +3,9 @@ package io.orbitd.android.directory
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.toast.OrbitToasts
@@ -29,12 +32,14 @@ import kotlinx.serialization.json.contentOrNull
 internal class SessionActions(private val api: DirectoryApi, private val scope: CoroutineScope, private val trashing: TrashingSessions,
     private val reread: suspend () -> Unit, private val changed: () -> Unit,
     /** How many questions a Complete of this session would withdraw ([OwnerRequests.questionsCompleteEnds]). */
-    private val waitingQuestions: (String) -> Int = { 0 }) {
+    private val waitingQuestions: (String) -> Int = { 0 }, private val words: () -> OrbitL10n = { OrbitL10n(UiLanguage.EN) }) {
+    private val l10n get() = words()
+
     constructor(api: DirectoryApi, app: OrbitApplication, changed: () -> Unit) :
         this(api, app.processScope, app.trashing, app.realtime::rereadDirectory, changed, { id ->
             val handle = (app.session.state.value as? AuthState.SignedIn)?.handle
             if (handle == null) 0 else OwnerRequestStore.of(app.session, handle, app.processScope).questionsCompleteEnds(id).size
-        })
+        }, { app.l10nStore.l10n })
 
     /** [done] once it is: the session page asking takes itself away (iOS `dropIfOpen`). A session with a question waiting on the owner
      * asks first: Complete would withdraw it, and only [CompleteAsk]'s Complete and withdraw goes on; Keep it open sends nothing. */
@@ -49,9 +54,9 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
         try {
             api.complete(id, withdraw)
             done()
-            OrbitToasts.show("Session completed", toastTitle(title), id, canUndo = true)
+            OrbitToasts.show(l10n.t(Sessions.listCompletedToast), toastTitle(title), id, canUndo = true)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { OrbitToasts.show("Couldn't complete the session", toastTitle(title), id, toastDetail(failure), ToastTone.ERROR) }
+        catch (failure: Exception) { OrbitToasts.show(l10n.t(Sessions.listCompleteFailed), toastTitle(title), id, toastDetail(failure, l10n), ToastTone.ERROR) }
         changed()
     }
 
@@ -61,7 +66,7 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
         try { api.completeProject(projectId) }
         catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) {
-            OrbitToasts.show("Couldn't complete the project's sessions", toastTitle(title), detail = toastDetail(failure), tone = ToastTone.ERROR)
+            OrbitToasts.show(l10n.t(Sessions.listCompleteProjectFailed), toastTitle(title), detail = toastDetail(failure, l10n), tone = ToastTone.ERROR)
         }
         changed()
     }
@@ -71,8 +76,8 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
     fun pauseProject(row: SessionProjectRow) = scope.launch {
         try {
             api.pauseProject(row.projectId)
-            OrbitToasts.show(ProjectPauseCopy.pausedTitle, toastTitle(row.title), detail = ProjectPauseCopy.pausedDetail(row.runningCount),
-                undo = ToastUndo(ProjectPauseCopy.undoDescription) { resumeProject(row.copy(pause = ProjectPause.NONE)) })
+            OrbitToasts.show(ProjectPauseCopy.pausedTitle(l10n), toastTitle(row.title), detail = ProjectPauseCopy.pausedDetail(row.runningCount, l10n),
+                undo = ToastUndo(ProjectPauseCopy.undoDescription(l10n)) { resumeProject(row.copy(pause = ProjectPause.NONE)) })
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) { refused(row, false, failure) }
         ProjectSidebarNudge.nudge()
@@ -86,7 +91,7 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
             val episode = row.pause.fuseEpisodeId?.takeIf { row.pause.fusePaused }
             if (episode != null) {
                 api.resumeFuse(row.projectId, episode)
-                OrbitToasts.show(ProjectPauseCopy.resumedTitle, toastTitle(row.title), detail = ProjectPauseCopy.limitNotRaised)
+                OrbitToasts.show(ProjectPauseCopy.resumedTitle(l10n), toastTitle(row.title), detail = ProjectPauseCopy.limitNotRaised(l10n))
             } else api.resumeProject(row.projectId)
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) { refused(row, true, failure) }
@@ -96,17 +101,17 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
 
     private fun refused(row: SessionProjectRow, resume: Boolean, failure: Exception) {
         val error = failure as? ApiError
-        OrbitToasts.show(ProjectPauseCopy.couldNot(resume), toastTitle(row.title), tone = ToastTone.ERROR,
-            detail = ProjectPauseCopy.refusal(resume, error?.status, error?.code, error?.messages?.joinToString("\n")) ?: toastDetail(failure))
+        OrbitToasts.show(ProjectPauseCopy.couldNot(resume, l10n), toastTitle(row.title), tone = ToastTone.ERROR,
+            detail = ProjectPauseCopy.refusal(resume, error?.status, error?.code, error?.messages?.joinToString("\n"), l10n) ?: toastDetail(failure, l10n))
     }
 
     /** Also every Undo: the server's `restore` clears both completion and trash. An Undo can come while the move to Trash is still
      * reading the lists again; the row is coming back, so nothing may keep it out now (iOS `moveSessionToOpen`). */
     fun restore(id: String, title: String?): Job {
         trashing.reveal(id)
-        return act(id, title, "Couldn't move to Open") {
+        return act(id, title, l10n.t(Sessions.listMoveToOpenFailed)) {
             api.restore(id)
-            OrbitToasts.show("Moved to Open", toastTitle(title), id, tone = ToastTone.INFO)
+            OrbitToasts.show(l10n.t(Sessions.listMovedToOpen), toastTitle(title), id, tone = ToastTone.INFO)
         }
     }
 
@@ -124,11 +129,11 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
             catch (cancel: CancellationException) { trashing.reveal(id); throw cancel }
             catch (failure: Exception) {
                 trashing.reveal(id)
-                OrbitToasts.show("Couldn't move to Trash", toastTitle(title), id, toastDetail(failure), ToastTone.ERROR)
+                OrbitToasts.show(l10n.t(Sessions.listMoveToTrashFailed), toastTitle(title), id, toastDetail(failure, l10n), ToastTone.ERROR)
                 changed()
                 return@launch
             }
-            OrbitToasts.show("Moved to Trash", toastTitle(title), id, tone = ToastTone.NEUTRAL, glyph = ToastGlyph.TRASH, canUndo = true)
+            OrbitToasts.show(l10n.t(Sessions.listMovedToTrash), toastTitle(title), id, tone = ToastTone.NEUTRAL, glyph = ToastGlyph.TRASH, canUndo = true)
             changed()
             try { reread() } finally { trashing.reveal(id) }
         }
@@ -147,20 +152,20 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
     }
 
     /** No toast once it is renamed: the new name on the row and the page says so. */
-    fun rename(id: String, title: String?, name: String) = act(id, title, "Couldn't rename the session") { api.rename(id, name) }
+    fun rename(id: String, title: String?, name: String) = act(id, title, l10n.t(Sessions.listRenameFailed)) { api.rename(id, name) }
 
     /** Filed in [folder] of its workspace, or in none: where it went — or, filed in none, the folder it left. */
     fun file(id: String, title: String?, folder: MoveFolder?, from: MoveFolder?) = scope.launch {
         try {
             api.move(id, null, folder?.id)
             OrbitToasts.show(when {
-                folder != null -> "Moved to “${folder.name}”"
-                from != null -> "Moved out of “${from.name}”"
-                else -> "Moved out of its folder"
+                folder != null -> l10n.t(Sessions.folderMovedTo, mapOf("folder" to folder.name))
+                from != null -> l10n.t(Sessions.folderMovedOut, mapOf("folder" to from.name))
+                else -> l10n.t(Sessions.folderMovedOutOfFolder)
             }, toastTitle(title), id, tone = ToastTone.INFO, glyph = ToastGlyph.FOLDER)
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) {
-            OrbitToasts.show("Couldn't move the session", toastTitle(title), id, failureReason(failure), ToastTone.ERROR)
+            OrbitToasts.show(l10n.t(Sessions.folderMoveFailed), toastTitle(title), id, failureReason(failure, l10n), ToastTone.ERROR)
         }
         changed()
     }
@@ -168,16 +173,16 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
     private fun act(id: String, title: String?, failed: String, write: suspend () -> Unit) = scope.launch {
         try { write() }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { OrbitToasts.show(failed, toastTitle(title), id, toastDetail(failure), ToastTone.ERROR) }
+        catch (failure: Exception) { OrbitToasts.show(failed, toastTitle(title), id, toastDetail(failure, l10n), ToastTone.ERROR) }
         changed()
     }
 
     companion object {
         /** The server's own words for a failure's diagnostic line, as web shows `e.message`; none when it sent none
          * (iOS `AppModel.toastDetail`). */
-        fun toastDetail(failure: Throwable): String? {
+        fun toastDetail(failure: Throwable, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
             val error = failure as? ApiError ?: return null
-            if (error.status == 401) return "Session expired — sign in again."
+            if (error.status == 401) return l10n.t(Sessions.listSessionExpired)
             return error.messages.joinToString("\n").ifEmpty { null }
                 ?: ((error.body as? JsonObject)?.get("error") as? JsonPrimitive)?.contentOrNull?.ifEmpty { null }
         }

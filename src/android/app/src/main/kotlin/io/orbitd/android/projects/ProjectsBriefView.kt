@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.cards.ProjectsBrief
 import io.orbitd.android.core.cards.ProjectsBrief.Group
 import io.orbitd.android.core.cards.ProjectsBrief.Kind
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 
 /**
@@ -38,7 +39,8 @@ import io.orbitd.android.ui.LocalOrbitColors
 @Composable
 internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.Target, ProjectsBrief.Row) -> Unit, rest: (ProjectsBriefData.RestFilter) -> Unit,
     retry: () -> Unit, retrying: Boolean, modifier: Modifier = Modifier) {
-    val view = remember(input) { ProjectsBrief.view(input) }
+    val l10n = LocalOrbitL10n.current
+    val view = remember(input, l10n.language) { ProjectsBrief.view(input, l10n) }
     // The many state's chip, and what "Show all" and "+N more" opened in place; all of it is the reader's, not the read's.
     var chip by rememberSaveable { mutableStateOf<String?>(null) }
     var shownGroups by rememberSaveable { mutableStateOf(setOf<String>()) }
@@ -49,7 +51,7 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
     val drawn = remember(input, kind) {
         if (kind == null) input else input.copy(projects = input.projects.map { p -> p.copy(items = p.items.filter { it.kind == kind }) })
     }
-    val groups = remember(drawn) { ProjectsBrief.view(drawn).groups }
+    val groups = remember(drawn, l10n.language) { ProjectsBrief.view(drawn, l10n).groups }
     val warning = LocalOrbitColors.current.needsYou
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // Refresh failed: what was last true stays on the page, dimmed under the warning bar, and its buttons still work.
@@ -102,16 +104,16 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
                         Text("${group.count}", Modifier.background(muted.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp),
                             style = MaterialTheme.typography.labelSmall, color = muted)
                         if (wide || cut) {
-                            Text(if (cut) ProjectsBrief.FIRST_SHOWN else group.group.note, Modifier.weight(1f).testTag("brief-group-note:${group.group.name}"),
+                            Text(if (cut) ProjectsBrief.firstShown(l10n) else ProjectsBrief.groupNote(group.group, l10n), Modifier.weight(1f).testTag("brief-group-note:${group.group.name}"),
                                 style = MaterialTheme.typography.labelSmall, color = muted)
                         }
                     }
                     HorizontalDivider(stale)
                 }
-                val rows = if (showsAll) ProjectsBrief.rowsUncapped(drawn.projects, group.group, drawn.now)
+                val rows = if (showsAll) ProjectsBrief.rowsUncapped(drawn.projects, group.group, drawn.now, l10n)
                     else group.rows.flatMap { row ->
                         if (row.more != null && "${group.group.name}:${row.projectId}" in shownProjects)
-                            ProjectsBrief.rowsUncapped(drawn.projects.filter { it.id == row.projectId }, group.group, drawn.now)
+                            ProjectsBrief.rowsUncapped(drawn.projects.filter { it.id == row.projectId }, group.group, drawn.now, l10n)
                         else listOf(row)
                     }
                 items(rows, key = { "row:${group.group.name}:${it.itemId}" }) { row ->

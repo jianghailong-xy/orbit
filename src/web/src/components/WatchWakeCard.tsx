@@ -1,24 +1,49 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { CloseCircleFilled, EyeOutlined, RightOutlined } from '@ant-design/icons';
-import { describeReason, linkId, targetHref, type WatchWake } from '../lib/watches';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+import { LEAF_COPY, describeReason, linkId, targetHref, type WatchWake } from '../lib/watches';
+import { useLocale } from '../lib/locale';
 import { SameOriginLink } from './SameOriginLink';
 import { relTime } from './Transcript';
 
 /** How many changed targets the card names before "+N more". */
 const SHOWN_CHANGES = 5;
 
-const TITLE: Record<WatchWake['kind'], string> = {
-  MATCHED: 'Watch triggered',
-  EXPIRED: 'Watch expired',
-  REVOKED: 'Watch stopped: access lost',
-  UNRESOLVABLE: 'Watch stopped: every target is gone',
-};
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
-const WHY: Record<Exclude<WatchWake['kind'], 'MATCHED'>, string> = {
-  EXPIRED: 'Its deadline passed before its condition held. It will not wake this session again.',
-  REVOKED: 'This account can no longer read one of its targets, so it reports nothing about them.',
-  UNRESOLVABLE: 'Every target it watched was deleted, so its condition can never be decided.',
-};
+/** What happened and why, as catalog keys. */
+const TITLE = {
+  MATCHED: 'projects.watchWakeTriggered',
+  EXPIRED: 'projects.watchWakeExpired',
+  REVOKED: 'projects.watchWakeRevoked',
+  UNRESOLVABLE: 'projects.watchWakeUnresolvable',
+} as const satisfies Record<WatchWake['kind'], string>;
+
+const WHY = {
+  EXPIRED: 'projects.watchWakeWhyExpired',
+  REVOKED: 'projects.watchWakeWhyRevoked',
+  UNRESOLVABLE: 'projects.watchWakeWhyUnresolvable',
+} as const satisfies Record<Exclude<WatchWake['kind'], 'MATCHED'>, string>;
+
+const KIND = { SESSION: 'sessions.listSession', TASK: 'sessions.ownerRequestTask' } as const;
+const kindWord = (kind: string, t: TranslateFn): string => t(kind === 'SESSION' ? KIND.SESSION : KIND.TASK);
+
+/** A target's status as the wake spells it, in the reader's language; one this build does not know, as it came. */
+const STATUS = {
+  DONE: 'projects.watchWakeStatusDone',
+  FAILED: 'projects.watchWakeStatusFailed',
+  CANCELLED: 'projects.watchWakeStatusCancelled',
+  SUCCEEDED: 'projects.watchWakeStatusSucceeded',
+  ENDED: 'projects.watchWakeStatusEnded',
+  INTERRUPTED: 'projects.watchWakeStatusInterrupted',
+  AWAITING_INPUT: 'projects.watchWakeStatusAwaitingInput',
+  RUNNING: 'projects.watchWakeStatusRunning',
+  QUEUED: 'projects.watchWakeStatusQueued',
+  IN_PROGRESS: 'projects.watchWakeStatusInProgress',
+  OPEN: 'projects.watchWakeStatusOpen',
+} as const;
+const statusWord = (status: string, t: TranslateFn): string =>
+  Object.hasOwn(STATUS, status) ? t(STATUS[status as keyof typeof STATUS]) : status;
 
 type ChangedTarget = WatchWake['changedTargets'][number];
 
@@ -33,15 +58,15 @@ export const WatchWakeNamesCtx = createContext<((watchId: string, target: Change
 );
 
 /** What happened, at a glance. Also what a folded exchange says (Transcript `orbitTurnOf`). */
-export function watchWakeTitle(kind: WatchWake['kind']): string {
-  return TITLE[kind];
+export function watchWakeTitle(kind: WatchWake['kind'], t: TranslateFn = englishT): string {
+  return t(TITLE[kind]);
 }
 
 /** Why the watch queued this turn: a Match's own account of the condition, or the sentence one of
  *  the three ends is. */
-function watchWakeWhy(wake: WatchWake): string {
-  if (wake.kind !== 'MATCHED') return WHY[wake.kind];
-  return wake.reason ? describeReason(wake.reason) : 'Its condition held.';
+function watchWakeWhy(wake: WatchWake, t: TranslateFn): string {
+  if (wake.kind !== 'MATCHED') return t(WHY[wake.kind]);
+  return wake.reason ? describeReason(wake.reason, t) : t('projects.watchWakeWhyHeld');
 }
 
 /** A target the line draws in its error tone: one the watch saw fail. A watch that ran out or lost
@@ -51,23 +76,30 @@ const isFailed = (target: ChangedTarget) => target.status === 'FAILED';
 /** What the line names after its title: the one target that moved — by its title alone, or by its
  *  kind and the end of its id where this page holds no title — or how many moved, in the noun the
  *  Watching strip counts in (`targetNoun`). Nothing when none did. */
-function lineName(wake: WatchWake, name: string | undefined): string | null {
+function lineName(wake: WatchWake, name: string | undefined, t: TranslateFn): string | null {
   const changed = wake.changedTargets;
   if (changed.length === 1) {
-    return name || `${changed[0].kind === 'SESSION' ? 'Session' : 'Task'} ${linkId(changed[0].id).slice(-8)}`;
+    return name || `${kindWord(changed[0].kind, t)} ${linkId(changed[0].id).slice(-8)}`;
   }
   if (changed.length === 0) return null;
-  const kinds = new Set(changed.map((t) => t.kind));
-  const noun = kinds.size !== 1 ? 'target' : kinds.has('TASK') ? 'task' : 'session';
-  return `${changed.length} ${noun}s`;
+  const kinds = new Set(changed.map((target) => target.kind));
+  const noun = t(
+    kinds.size !== 1 ? 'projects.watchNounTarget' : kinds.has('TASK') ? 'projects.watchNounTask' : 'projects.watchNounSession',
+    { count: changed.length },
+  );
+  return t('projects.watchTargetCount', { count: String(changed.length), noun });
 }
 
 /** The word the line closes on: the one target's status, or how many of several failed. */
-function lineStatus(wake: WatchWake): string | null {
+function lineStatus(wake: WatchWake, t: TranslateFn): string | null {
   const changed = wake.changedTargets;
-  if (changed.length === 1) return changed[0].status || null;
+  if (changed.length === 1) return changed[0].status ? statusWord(changed[0].status, t) : null;
   const failed = changed.filter(isFailed);
-  return failed.length > 0 ? `${failed.length} of ${changed.length} failed` : null;
+  return failed.length > 0
+    ? t('projects.watchReasonPart', {
+        held: String(failed.length), total: String(changed.length), met: t(LEAF_COPY.TASK_FAILED.met),
+      })
+    : null;
 }
 
 /** One target the wake reports moved, by the title this page holds for it, linking to it. */
@@ -78,18 +110,19 @@ function ChangedRows({
 }: {
   targets: ChangedTarget[];
   more: number;
-  name: (t: ChangedTarget) => string | undefined;
+  name: (target: ChangedTarget) => string | undefined;
 }) {
+  const { t } = useLocale();
   return (
     <ul className="watch-wake-changed">
-      {targets.map((t) => (
-        <li key={`${t.kind}:${t.id}`} className={isFailed(t) ? 'is-failed' : undefined}>
-          {t.kind === 'SESSION' ? 'Session' : 'Task'}{' '}
-          <SameOriginLink href={targetHref(t.kind, t.id)}>{name(t) ?? linkId(t.id)}</SameOriginLink>
-          {t.status ? ` is now ${t.status}` : ''}
+      {targets.map((target) => (
+        <li key={`${target.kind}:${target.id}`} className={isFailed(target) ? 'is-failed' : undefined}>
+          {kindWord(target.kind, t)}{' '}
+          <SameOriginLink href={targetHref(target.kind, target.id)}>{name(target) ?? linkId(target.id)}</SameOriginLink>
+          {target.status ? ` ${t('projects.watchWakeIsNow', { status: statusWord(target.status, t) })}` : ''}
         </li>
       ))}
-      {more > 0 && <li>+{more} more</li>}
+      {more > 0 && <li>{t('common.moreCount', { count: String(more) })}</li>}
     </ul>
   );
 }
@@ -129,12 +162,13 @@ export function WatchWakeCard({
   /** The queued tail's status line, while the wake still waits for its turn. */
   queued?: ReactNode;
 }) {
+  const { t } = useLocale();
   const names = useContext(WatchWakeNamesCtx);
-  const name = (t: ChangedTarget) => names?.(wake.watchId, t);
+  const name = (target: ChangedTarget) => names?.(wake.watchId, target);
   const changed = wake.changedTargets;
   const failed = changed.some(isFailed);
-  const title = lineName(wake, changed.length === 1 ? name(changed[0]) : undefined);
-  const closing = lineStatus(wake);
+  const title = lineName(wake, changed.length === 1 ? name(changed[0]) : undefined, t);
+  const closing = lineStatus(wake, t);
   // The failures that stay out of the fold where several moved — a lone one is the line itself.
   const failures = changed.length > 1 ? changed.filter(isFailed) : [];
   return (
@@ -142,26 +176,26 @@ export function WatchWakeCard({
       <details className="bgwake-fold">
         <summary className="bgwake-row">
           <span className="bgwake-mark">{failed ? <CloseCircleFilled /> : <EyeOutlined />}</span>
-          <span className="bgwake-title">{watchWakeTitle(wake.kind)}</span>
+          <span className="bgwake-title">{watchWakeTitle(wake.kind, t)}</span>
           {title && <span className="bgwake-name">{title}</span>}
           {closing && <span className="bgwake-status">{closing}</span>}
-          {ts && <span className="bgwake-time">{relTime(ts)}</span>}
+          {ts && <span className="bgwake-time">{relTime(ts, t)}</span>}
           <span className="bgwake-details-label">
-            Details
+            {t('sessions.transcriptDetails')}
             <RightOutlined className="bgwake-caret" />
           </span>
         </summary>
         <div className="bgwake-body">
-          <div className="watch-wake-why">{watchWakeWhy(wake)}</div>
+          <div className="watch-wake-why">{watchWakeWhy(wake, t)}</div>
           {changed.length > 0 && (
             <ChangedRows targets={changed.slice(0, SHOWN_CHANGES)} more={changed.length - SHOWN_CHANGES} name={name} />
           )}
           <div className="bgwake-meta">
-            Queued by a watch, not typed by you
-            {wake.generation !== null ? ` · generation ${wake.generation}` : ''}
+            {t('projects.watchWakeQueuedBy')}
+            {wake.generation !== null ? ` · ${t('projects.watchWakeGeneration', { number: String(wake.generation) })}` : ''}
           </div>
           <details className="bgwake-raw">
-            <summary>What the agent received</summary>
+            <summary>{t('projects.watchWakeReceived')}</summary>
             <pre>{text}</pre>
           </details>
         </div>
@@ -172,7 +206,7 @@ export function WatchWakeCard({
           <ChangedRows targets={failures.slice(0, SHOWN_CHANGES)} more={failures.length - SHOWN_CHANGES} name={name} />
         </div>
       )}
-      {undelivered && <div className="bgwake-undelivered">The session has not confirmed it received this.</div>}
+      {undelivered && <div className="bgwake-undelivered">{t('sessions.messageUndelivered')}</div>}
       {queued && <div className="bgwake-queued">{queued}</div>}
     </div>
   );

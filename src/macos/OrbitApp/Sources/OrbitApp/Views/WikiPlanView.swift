@@ -48,6 +48,7 @@ struct WikiPlanActions {
 /// and the ⋯ menu, the job's card, the gate's report, the changes proposed, and the categories and documents —
 /// `WikiPlanLogic.PageSection`'s order, which is the web phone's.
 struct WikiPlanPage: View {
+    @Environment(\.l10n) private var l10n
     let state: WikiPlanState
     /// The version shown, or nil: the empty page.
     let shown: WikiPlanLogic.Shown?
@@ -90,7 +91,7 @@ struct WikiPlanPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
     }
@@ -103,7 +104,7 @@ struct WikiPlanPage: View {
             EmptyView()
         case .title:
             HStack(alignment: .center, spacing: 10) {
-                Text(WikiPlanCopy.title)
+                Text(WikiPlanCopy.title(l10n))
                     .font(.largeTitle.bold())
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
@@ -123,14 +124,14 @@ struct WikiPlanPage: View {
                 HStack(spacing: 10) {
                     if let shown, shown.status == .draft {
                         Button { actions.confirm(shown.version) } label: {
-                            Text(WikiPlanCopy.confirm).frame(maxWidth: .infinity, minHeight: 30)
+                            Text(WikiPlanCopy.confirm(l10n)).frame(maxWidth: .infinity, minHeight: 30)
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(busy)
                     }
                     if shown?.status != .superseded {
                         Button(action: actions.redraft) {
-                            Label(WikiPlanCopy.redraft, systemImage: "arrow.clockwise")
+                            Label(WikiPlanCopy.redraft(l10n), systemImage: "arrow.clockwise")
                                 .frame(maxWidth: .infinity, minHeight: 30)
                         }
                         .buttonStyle(.bordered)
@@ -149,20 +150,20 @@ struct WikiPlanPage: View {
             }
         case .gate:
             if let shown, shown.status == .draft {
-                WikiPlanGateView(gate: WikiPlanLogic.gate(shown, base: base, job: state.job))
+                WikiPlanGateView(gate: WikiPlanLogic.gate(shown, base: base, job: state.job, l10n: l10n))
             }
         case .changes:
             let proposals = state.proposals ?? []
             if let shown, shown.status != .superseded, !proposals.isEmpty {
                 Section {
                     ForEach(proposals, id: \.id) { proposal in
-                        WikiPlanChangeCard(proposal: proposal, change: WikiPlanLogic.change(proposal, base: changesBase),
-                                           acceptNote: WikiPlanLogic.acceptNote(state, op: WikiPlanLogic.change(proposal, base: changesBase).op),
+                        WikiPlanChangeCard(proposal: proposal, change: WikiPlanLogic.change(proposal, base: changesBase, l10n: l10n),
+                                           acceptNote: WikiPlanLogic.acceptNote(state, op: WikiPlanLogic.change(proposal, base: changesBase, l10n: l10n).op, l10n: l10n),
                                            refused: refused[proposal.id], busy: busy, actions: actions)
                     }
                 } header: {
                     HStack(spacing: 6) {
-                        Text(WikiPlanCopy.changes)
+                        Text(WikiPlanCopy.changes(l10n))
                         Text("\(proposals.count)").foregroundStyle(.secondary)
                     }
                 }
@@ -178,7 +179,7 @@ struct WikiPlanPage: View {
                                 .foregroundStyle(.secondary)
                             Text(category.title)
                             Spacer(minLength: 4)
-                            Text(WikiPlanLogic.categoryLine(category))
+                            Text(WikiPlanLogic.categoryLine(category, l10n: l10n))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -194,14 +195,14 @@ struct WikiPlanPage: View {
         if let shown {
             return WikiPlanLogic.meta(shown, job: open ?? state.job, docs: inForce ? written : nil).joined(separator: " · ")
         }
-        if let job = open ?? failed { return WikiPlanLogic.jobHead(job) }
-        return WikiPlanCopy.none
+        if let job = open ?? failed { return WikiPlanLogic.jobHead(job, l10n: l10n) }
+        return WikiPlanCopy.none(l10n)
     }
 
     /// The ⋯ menu beside the head's actions: a fresh draft over the version stored, behind its own confirmation.
     private func moreMenu(_ version: Int) -> some View {
         OrbitMenu(align: .trailing, minWidth: 180) {
-            OrbitMenuAction(WikiPlanCopy.startOver, systemImage: "arrow.counterclockwise") {
+            OrbitMenuAction(WikiPlanCopy.startOver(l10n), systemImage: "arrow.counterclockwise") {
                 actions.startOver(version)
             }
         } label: { isOpen in
@@ -215,7 +216,7 @@ struct WikiPlanPage: View {
         }
         .fixedSize()
         .disabled(busy)
-        .accessibilityLabel(WikiPlanCopy.more)
+        .accessibilityLabel(WikiPlanCopy.more(l10n))
     }
 
     /// The version beside the title: a menu of every version, the shown one ticked, each with where it came from.
@@ -223,7 +224,7 @@ struct WikiPlanPage: View {
         OrbitMenu(align: .leading, minWidth: 300, maxWidth: 400, compact: true) {
             for row in versions {
                 OrbitMenuAction(
-                    "\(WikiPlanCopy.versionLabel(row.version)) · \(row.status.label)",
+                    "\(WikiPlanCopy.versionLabel(row.version)) · \(row.status.label(l10n))",
                     subtitle: row.note,
                     selected: row.version == shown.version
                 ) {
@@ -234,7 +235,7 @@ struct WikiPlanPage: View {
             HStack(spacing: 4) {
                 Text(WikiPlanCopy.versionLabel(shown.version))
                     .font(.orbitLabel.weight(.semibold))
-                Text("· \(shown.status.label)")
+                Text("· \(shown.status.label(l10n))")
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                 Image(systemName: "chevron.up.chevron.down")
@@ -257,19 +258,19 @@ struct WikiPlanPage: View {
             Image(systemName: "list.bullet.rectangle")
                 .font(.largeTitle)
                 .foregroundStyle(.secondary)
-            Text(WikiPlanCopy.emptyTitle)
+            Text(WikiPlanCopy.emptyTitle(l10n))
                 .font(.title3.bold())
-            Text(WikiPlanCopy.emptyText)
+            Text(WikiPlanCopy.emptyText(l10n))
                 .font(.orbitSubtext)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: actions.draft) {
-                Text(WikiPlanCopy.draft).frame(maxWidth: .infinity, minHeight: 34)
+                Text(WikiPlanCopy.draft(l10n)).frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy)
-            Text(WikiPlanCopy.emptyNoteServer)
+            Text(WikiPlanCopy.emptyNoteServer(l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -285,8 +286,8 @@ struct WikiPlanPage: View {
         let missing = WikiPlanLogic.docMissing(shown, doc: doc).count
         return WikiDocRow(mark: .number(doc.number), title: doc.title, line: doc.question, locked: doc.protected,
                           action: { actions.openDoc(doc.slug) }) {
-            ((missing > 0 ? Text(WikiPlanCopy.notFoundCount(missing)).foregroundColor(.orange).bold() + Text(" · ") : Text(""))
-                + Text(WikiPlanLogic.docLine(doc)))
+            ((missing > 0 ? Text(WikiPlanCopy.notFoundCount(missing, l10n: l10n)).foregroundColor(.orange).bold() + Text(" · ") : Text(""))
+                + Text(WikiPlanLogic.docLine(doc, l10n: l10n)))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
         }
@@ -452,6 +453,7 @@ struct WikiDocFoldedRow: View {
 
 /// The job's card (mock 22 ⑩): grey queued, blue drafting and writing, amber held, red failed.
 struct WikiPlanJobCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiPlanLogic.JobCard
     var actions = WikiPlanActions()
 
@@ -503,7 +505,7 @@ struct WikiPlanJobCardView: View {
                 ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
                     .tint(.blue)
                 if let now = progress.now {
-                    (Text(WikiPlanCopy.writingNow) + Text(" ") + Text(now).bold())
+                    (Text(WikiPlanCopy.writingNow(l10n)) + Text(" ") + Text(now).bold())
                         .font(.orbitLabel)
                 }
             }
@@ -518,6 +520,7 @@ struct WikiPlanJobCardView: View {
 /// The gate's report (mock 22 ②, mock 40 ①): passed in green, or Ready for review in amber with its four rows
 /// and the draft's notes, and the references not found, the first few listed where they stand.
 struct WikiPlanGateView: View {
+    @Environment(\.l10n) private var l10n
     let gate: WikiPlanLogic.Gate
 
     @State private var allRefs = false
@@ -570,7 +573,7 @@ struct WikiPlanGateView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if gate.refs.count > shown.count {
-                Button(WikiArticleCopy.showMore(gate.refs.count - shown.count)) { allRefs = true }
+                Button(WikiArticleCopy.showMore(gate.refs.count - shown.count, l10n: l10n)) { allRefs = true }
                     .font(.orbitSubtext)
                     .buttonStyle(.borderless)
             }
@@ -585,6 +588,7 @@ struct WikiPlanGateView: View {
 /// to the document's sections, the new sections' sources, the facts it came from, the gate it passed — and
 /// Accept, Edit, Reject, with what Accept will do said under them.
 struct WikiPlanChangeCard: View {
+    @Environment(\.l10n) private var l10n
     let proposal: WikiPlanProposal
     let change: WikiPlanLogic.Change
     let acceptNote: String
@@ -607,7 +611,7 @@ struct WikiPlanChangeCard: View {
         switch part {
         case .head:
             HStack(spacing: 6) {
-                Text(change.op.label)
+                Text(change.op.label(l10n))
                     .font(.system(.caption2, design: .monospaced).weight(.bold))
                     .foregroundStyle(.green)
                     .padding(.horizontal, 5)
@@ -623,21 +627,21 @@ struct WikiPlanChangeCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            (Text(WikiPlanCopy.proposedBy).foregroundColor(.secondary) + Text(" ") + Text(WikiCopy.historyMaintenance).foregroundColor(.accentColor))
+            (Text(WikiPlanCopy.proposedBy(l10n)).foregroundColor(.secondary) + Text(" ") + Text(WikiCopy.historyMaintenance(l10n)).foregroundColor(.accentColor))
                 .font(.orbitLabel)
         case .title:
             Text(change.title)
                 .font(.orbitProse.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
         case .why:
-            field(WikiPlanCopy.why) {
+            field(WikiPlanCopy.why(l10n)) {
                 Text(proposal.reason ?? "")
                     .font(.orbitSubtext)
                     .fixedSize(horizontal: false, vertical: true)
             }
         case .change:
             if !change.rows.isEmpty || change.renumber != nil {
-                field(WikiPlanCopy.change) {
+                field(WikiPlanCopy.change(l10n)) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(change.rows.enumerated()), id: \.offset) { _, row in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -668,7 +672,7 @@ struct WikiPlanChangeCard: View {
         case .sources:
             let lines = change.added.flatMap { WikiPlanLogic.sourceLines($0.sources) }
             if !lines.isEmpty {
-                field(WikiPlanCopy.sources) {
+                field(WikiPlanCopy.sources(l10n)) {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                             Text(line)
@@ -681,13 +685,13 @@ struct WikiPlanChangeCard: View {
         case .from:
             let facts = proposal.facts ?? []
             if !facts.isEmpty {
-                field(WikiPlanCopy.from) {
+                field(WikiPlanCopy.from(l10n)) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(facts.prefix(WikiPlanCopy.factsShown).enumerated()), id: \.offset) { _, fact in
                             factRow(fact)
                         }
                         if facts.count > WikiPlanCopy.factsShown {
-                            Text(WikiPlanCopy.andMore(facts.count - WikiPlanCopy.factsShown))
+                            Text(WikiPlanCopy.andMore(facts.count - WikiPlanCopy.factsShown, l10n: l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(Color.accentColor)
                         }
@@ -695,10 +699,10 @@ struct WikiPlanChangeCard: View {
                 }
             }
         case .check:
-            field(WikiPlanCopy.check) {
+            field(WikiPlanCopy.check(l10n)) {
                 if let refused {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(WikiPlanCopy.acceptRefused)
+                        Text(WikiPlanCopy.acceptRefused(l10n))
                             .font(.orbitLabel.weight(.semibold))
                             .foregroundStyle(.red)
                         ForEach(Array(refused.prefix(8).enumerated()), id: \.offset) { _, error in
@@ -709,7 +713,7 @@ struct WikiPlanChangeCard: View {
                         }
                     }
                 } else {
-                    Label(WikiPlanCopy.passed, systemImage: "checkmark.circle")
+                    Label(WikiPlanCopy.passed(l10n), systemImage: "checkmark.circle")
                         .font(.orbitSubtext.weight(.semibold))
                         .foregroundStyle(.green)
                 }
@@ -718,15 +722,15 @@ struct WikiPlanChangeCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Button { actions.accept(proposal, false) } label: {
-                        Text(WikiPlanCopy.accept).frame(maxWidth: .infinity, minHeight: 30)
+                        Text(WikiPlanCopy.accept(l10n)).frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.borderedProminent)
                     Button { actions.accept(proposal, true) } label: {
-                        Text(WikiPlanCopy.edit).frame(maxWidth: .infinity, minHeight: 30)
+                        Text(WikiPlanCopy.edit(l10n)).frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.bordered)
                     Button { actions.reject(proposal) } label: {
-                        Text(WikiPlanCopy.reject).frame(maxWidth: .infinity, minHeight: 30)
+                        Text(WikiPlanCopy.reject(l10n)).frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.bordered)
                 }
@@ -776,6 +780,7 @@ struct WikiPlanChangeCard: View {
 /// length; its fields — question, readers, what it covers and leaves out, length, protection, what it draws
 /// on — and its sections — `WikiPlanLogic.DocSection`'s order.
 struct WikiPlanDocPage: View {
+    @Environment(\.l10n) private var l10n
     let shown: WikiPlanLogic.Shown
     let doc: WikiPlanLogic.ShownDoc
     var canEdit = false
@@ -805,7 +810,7 @@ struct WikiPlanDocPage: View {
         .toolbar {
             if canEdit {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(WikiPlanCopy.edit) { actions.editDoc(doc.slug) }
+                    Button(WikiPlanCopy.edit(l10n)) { actions.editDoc(doc.slug) }
                 }
             }
         }
@@ -832,30 +837,30 @@ struct WikiPlanDocPage: View {
             .accessibilityAddTraits(.isHeader)
         case .meta:
             let missing = WikiPlanLogic.docMissing(shown, doc: doc).count
-            (Text("\(WikiPlanCopy.versionLabel(shown.version)) · \(shown.status.label) · ")
-                + (missing > 0 ? Text(WikiPlanCopy.notFoundCount(missing)).foregroundColor(.orange).bold() + Text(" · ") : Text(""))
-                + Text(WikiPlanLogic.docLine(doc)))
+            (Text("\(WikiPlanCopy.versionLabel(shown.version)) · \(shown.status.label(l10n)) · ")
+                + (missing > 0 ? Text(WikiPlanCopy.notFoundCount(missing, l10n: l10n)).foregroundColor(.orange).bold() + Text(" · ") : Text(""))
+                + Text(WikiPlanLogic.docLine(doc, l10n: l10n)))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         case .fields:
             Section {
-                field(WikiPlanCopy.question) { Text(doc.question).font(.orbitSubtext.weight(.semibold)) }
-                field(WikiPlanCopy.writtenFor) { bullets(doc.audience) }
-                field(WikiPlanCopy.covers) {
+                field(WikiPlanCopy.question(l10n)) { Text(doc.question).font(.orbitSubtext.weight(.semibold)) }
+                field(WikiPlanCopy.writtenFor(l10n)) { bullets(doc.audience) }
+                field(WikiPlanCopy.covers(l10n)) {
                     let shownCovers = allCovers ? doc.scopeIn : Array(doc.scopeIn.prefix(4))
                     VStack(alignment: .leading, spacing: 3) {
                         bullets(shownCovers)
                         if doc.scopeIn.count > shownCovers.count {
-                            Button(WikiArticleCopy.moreArticles(doc.scopeIn.count - shownCovers.count)) { allCovers = true }
+                            Button(WikiArticleCopy.moreArticles(doc.scopeIn.count - shownCovers.count, l10n: l10n)) { allCovers = true }
                                 .font(.orbitSubtext)
                                 .buttonStyle(.borderless)
                         }
                     }
                 }
                 if !doc.scopeOut.isEmpty {
-                    field(WikiPlanCopy.notCovered) {
+                    field(WikiPlanCopy.notCovered(l10n)) {
                         let numbers = Dictionary(shown.docs.map { ($0.slug, $0.number) }, uniquingKeysWith: { first, _ in first })
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(Array(doc.scopeOut.enumerated()), id: \.offset) { _, out in
@@ -866,15 +871,15 @@ struct WikiPlanDocPage: View {
                         }
                     }
                 }
-                field(WikiPlanCopy.length) { Text(WikiPlanCopy.chars(doc.length)).font(.orbitSubtext) }
-                field(WikiPlanCopy.protected) {
+                field(WikiPlanCopy.length(l10n)) { Text(WikiPlanCopy.chars(doc.length, l10n: l10n)).font(.orbitSubtext) }
+                field(WikiPlanCopy.protected(l10n)) {
                     if doc.protected {
-                        Label(WikiPlanCopy.protectedNote, systemImage: "lock.fill").font(.orbitSubtext)
+                        Label(WikiPlanCopy.protectedNote(l10n), systemImage: "lock.fill").font(.orbitSubtext)
                     } else {
-                        Text(WikiPlanCopy.notProtectedNote).font(.orbitSubtext).foregroundStyle(.secondary)
+                        Text(WikiPlanCopy.notProtectedNote(l10n)).font(.orbitSubtext).foregroundStyle(.secondary)
                     }
                 }
-                field(WikiPlanCopy.drawsOn) { Text(WikiPlanLogic.drawsOn(doc)).font(.orbitSubtext) }
+                field(WikiPlanCopy.drawsOn(l10n)) { Text(WikiPlanLogic.drawsOn(doc, l10n: l10n)).font(.orbitSubtext) }
             }
         case .sections:
             Section {
@@ -889,7 +894,7 @@ struct WikiPlanDocPage: View {
                                     .font(.orbitProse)
                                     .foregroundStyle(Color.primary)
                                     .fixedSize(horizontal: false, vertical: true)
-                                Text(WikiPlanLogic.sectionLine(section))
+                                Text(WikiPlanLogic.sectionLine(section, l10n: l10n))
                                     .font(.orbitListSubtitle)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -905,7 +910,7 @@ struct WikiPlanDocPage: View {
                 }
             } header: {
                 HStack(spacing: 6) {
-                    Text(WikiPlanCopy.sections)
+                    Text(WikiPlanCopy.sections(l10n))
                     Text("\(doc.sections.count)").foregroundStyle(.secondary)
                 }
             }
@@ -937,6 +942,7 @@ struct WikiPlanDocPage: View {
 /// design docs, code and contracts each found or not at the sha, and where to look in sessions for the
 /// words — `WikiPlanLogic.SectionSection`'s order.
 struct WikiPlanSectionPage: View {
+    @Environment(\.l10n) private var l10n
     let shown: WikiPlanLogic.Shown
     let doc: WikiPlanLogic.ShownDoc
     let index: Int
@@ -967,7 +973,7 @@ struct WikiPlanSectionPage: View {
         .toolbar {
             if canEdit {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(WikiPlanCopy.edit) { actions.editSection(doc.slug, index) }
+                    Button(WikiPlanCopy.edit(l10n)) { actions.editSection(doc.slug, index) }
                 }
             }
         }
@@ -986,13 +992,13 @@ struct WikiPlanSectionPage: View {
                 .listRowSeparator(.hidden)
                 .accessibilityAddTraits(.isHeader)
         case .meta:
-            Text(WikiPlanLogic.sectionMeta(shown, section: section))
+            Text(WikiPlanLogic.sectionMeta(shown, section: section, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         case .covers:
-            Section(WikiPlanCopy.covers) {
+            Section(WikiPlanCopy.covers(l10n)) {
                 Text(section.covers)
                     .font(.orbitSubtext)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1000,7 +1006,7 @@ struct WikiPlanSectionPage: View {
         case .sources:
             let sources = section.sources
             if !sources.docs.isEmpty {
-                Section(WikiPlanCopy.sourceDocs) {
+                Section(WikiPlanCopy.sourceDocs(l10n)) {
                     ForEach(Array(sources.docs.enumerated()), id: \.offset) { k, source in
                         sourceRow(source.path, detail: source.section.map { "§ \($0)" },
                                   found: WikiPlanLogic.sourceFound(shown, doc: doc, section: index, kind: "docs", at: k))
@@ -1008,7 +1014,7 @@ struct WikiPlanSectionPage: View {
                 }
             }
             if !sources.code.isEmpty {
-                Section(WikiPlanCopy.sourceCode) {
+                Section(WikiPlanCopy.sourceCode(l10n)) {
                     ForEach(Array(sources.code.enumerated()), id: \.offset) { k, source in
                         sourceRow(source.path, detail: source.symbols.isEmpty ? nil : source.symbols.joined(separator: " · "),
                                   found: WikiPlanLogic.sourceFound(shown, doc: doc, section: index, kind: "code", at: k))
@@ -1016,28 +1022,28 @@ struct WikiPlanSectionPage: View {
                 }
             }
             if !sources.contracts.isEmpty {
-                Section(WikiPlanCopy.sourceContracts) {
+                Section(WikiPlanCopy.sourceContracts(l10n)) {
                     ForEach(Array(sources.contracts.enumerated()), id: \.offset) { k, path in
                         sourceRow(path, detail: nil, found: WikiPlanLogic.sourceFound(shown, doc: doc, section: index, kind: "contracts", at: k))
                     }
                 }
             }
             if let sessions = sources.sessions {
-                Section(WikiPlanCopy.sourceSessions) {
+                Section(WikiPlanCopy.sourceSessions(l10n)) {
                     if !sessions.projects.isEmpty {
-                        condition(WikiPlanCopy.sessionProjects) { chips(sessions.projects.map(\.title)) }
+                        condition(WikiPlanCopy.sessionProjects(l10n)) { chips(sessions.projects.map(\.title)) }
                     }
-                    condition(WikiPlanCopy.sessionTime) { Text(WikiPlanCopy.time(since: sessions.since, until: sessions.until)) }
-                    if !sessions.keywords.isEmpty { condition(WikiPlanCopy.sessionKeywords) { chips(sessions.keywords) } }
+                    condition(WikiPlanCopy.sessionTime(l10n)) { Text(WikiPlanCopy.time(since: sessions.since, until: sessions.until, l10n: l10n)) }
+                    if !sessions.keywords.isEmpty { condition(WikiPlanCopy.sessionKeywords(l10n)) { chips(sessions.keywords) } }
                     if !sessions.anchorPaths.isEmpty {
-                        condition(WikiPlanCopy.sessionAnchors) {
+                        condition(WikiPlanCopy.sessionAnchors(l10n)) {
                             Text(sessions.anchorPaths.joined(separator: "\n")).font(.system(.footnote, design: .monospaced))
                         }
                     }
-                    if !sessions.entryKinds.isEmpty { condition(WikiPlanCopy.sessionKinds) { Text(sessions.entryKinds.joined(separator: " · ")) } }
-                    if !sessions.topics.isEmpty { condition(WikiPlanCopy.sessionTopics) { Text(sessions.topics.joined(separator: " · ")) } }
+                    if !sessions.entryKinds.isEmpty { condition(WikiPlanCopy.sessionKinds(l10n)) { Text(sessions.entryKinds.joined(separator: " · ")) } }
+                    if !sessions.topics.isEmpty { condition(WikiPlanCopy.sessionTopics(l10n)) { Text(sessions.topics.joined(separator: " · ")) } }
                     if !sessions.evidence.isEmpty {
-                        condition(WikiPlanCopy.sessionEvidence) { Text(sessions.evidence).fixedSize(horizontal: false, vertical: true) }
+                        condition(WikiPlanCopy.sessionEvidence(l10n)) { Text(sessions.evidence).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
             }
@@ -1049,7 +1055,7 @@ struct WikiPlanSectionPage: View {
     private func sourceRow(_ path: String, detail: String?, found: Bool?) -> some View {
         (Text(path).font(.system(.footnote, design: .monospaced))
             + Text(detail.map { " \($0)" } ?? "").foregroundColor(.secondary)
-            + (found.map { Text(" \($0 ? WikiPlanCopy.found : WikiPlanCopy.notFound)").foregroundColor($0 ? .green : .orange).bold() } ?? Text("")))
+            + (found.map { Text(" \($0 ? WikiPlanCopy.found(l10n) : WikiPlanCopy.notFound(l10n))").foregroundColor($0 ? .green : .orange).bold() } ?? Text("")))
             .font(.orbitSubtext)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -1084,6 +1090,7 @@ struct WikiPlanSectionPage: View {
 /// draft over one is Start over…'s — and the protected documents a redraft keeps as they are. It opens holding
 /// the words of the run that failed.
 struct WikiPlanRedraftSheet: View {
+    @Environment(\.l10n) private var l10n
     let state: WikiPlanState
     let note: String
     let protectedDocs: [String]
@@ -1110,7 +1117,7 @@ struct WikiPlanRedraftSheet: View {
                         .frame(minHeight: 120)
                         .overlay(alignment: .topLeading) {
                             if words.isEmpty {
-                                Text(WikiPlanCopy.redraftPlaceholder)
+                                Text(WikiPlanCopy.redraftPlaceholder(l10n))
                                     .foregroundStyle(.tertiary)
                                     .padding(.top, 8)
                                     .padding(.leading, 5)
@@ -1122,19 +1129,19 @@ struct WikiPlanRedraftSheet: View {
                         .textCase(nil)
                         .fixedSize(horizontal: false, vertical: true)
                 } footer: {
-                    if !protectedDocs.isEmpty { Text(WikiPlanCopy.protectedKept(protectedDocs)) }
+                    if !protectedDocs.isEmpty { Text(WikiPlanCopy.protectedKept(protectedDocs, l10n: l10n)) }
                 }
             }
-            .navigationTitle(WikiPlanCopy.redraftTitle)
+            .navigationTitle(WikiPlanCopy.redraftTitle(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(WikiPlanCopy.cancel) { dismiss() }
+                    Button(WikiPlanCopy.cancel(l10n)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(WikiPlanCopy.redraftGo) {
+                    Button(WikiPlanCopy.redraftGo(l10n)) {
                         sending = true
                         Task {
                             let done = await redraft(words)
@@ -1155,6 +1162,7 @@ struct WikiPlanRedraftSheet: View {
 /// out, dragged into a new order, or added. Saving makes a new draft, which goes through the gate again;
 /// the sections it kept keep their sources, and the next run finds material for the ones it added.
 struct WikiPlanEditSheet: View {
+    @Environment(\.l10n) private var l10n
     let number: String
     let stored: WikiPlanDoc
     let nextVersion: Int
@@ -1178,15 +1186,15 @@ struct WikiPlanEditSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent(WikiPlanCopy.editTitleField) {
-                        TextField(WikiPlanCopy.editTitleField, text: $form.title)
+                    LabeledContent(WikiPlanCopy.editTitleField(l10n)) {
+                        TextField(WikiPlanCopy.editTitleField(l10n), text: $form.title)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(WikiPlanCopy.question).font(.orbitLabel).foregroundStyle(.secondary)
-                        TextField(WikiPlanCopy.question, text: $form.question, axis: .vertical)
+                        Text(WikiPlanCopy.question(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
+                        TextField(WikiPlanCopy.question(l10n), text: $form.question, axis: .vertical)
                     }
                     HStack(spacing: 6) {
-                        Text(WikiPlanCopy.length)
+                        Text(WikiPlanCopy.length(l10n))
                         Spacer(minLength: 8)
                         TextField("", value: $form.length.min, format: .number)
                             .frame(maxWidth: 70)
@@ -1194,12 +1202,12 @@ struct WikiPlanEditSheet: View {
                         Text("–")
                         TextField("", value: $form.length.max, format: .number)
                             .frame(maxWidth: 70)
-                        Text("chars").foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Wiki.planCharsUnit)).foregroundStyle(.secondary)
                     }
                     Toggle(isOn: $form.protected) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(WikiPlanCopy.protected)
-                            Text(WikiPlanCopy.protectedSwitch).font(.orbitLabel).foregroundStyle(.secondary)
+                            Text(WikiPlanCopy.protected(l10n))
+                            Text(WikiPlanCopy.protectedSwitch(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -1207,14 +1215,14 @@ struct WikiPlanEditSheet: View {
                     ForEach($form.sections) { $row in
                         HStack(spacing: 8) {
                             if row.key == nil {
-                                TextField(WikiPlanCopy.editTitleField, text: $row.title)
+                                TextField(WikiPlanCopy.editTitleField(l10n), text: $row.title)
                             } else {
                                 Text(row.title).lineLimit(1)
                             }
                             Spacer(minLength: 4)
-                            Picker(WikiPlanCopy.editKind, selection: $row.kind) {
+                            Picker(WikiPlanCopy.editKind(l10n), selection: $row.kind) {
                                 ForEach(WikiPlanSectionKind.allCases.filter { $0 != .unknown }, id: \.self) { kind in
-                                    Text(WikiDocCopy.sectionKind(kind)).tag(kind)
+                                    Text(WikiDocCopy.sectionKind(kind, l10n: l10n)).tag(kind)
                                 }
                             }
                             .labelsHidden()
@@ -1226,12 +1234,12 @@ struct WikiPlanEditSheet: View {
                     Button {
                         form.sections.append(.init(key: nil, title: "", kind: .other))
                     } label: {
-                        Label(WikiPlanCopy.addSection, systemImage: "plus.circle.fill")
+                        Label(WikiPlanCopy.addSection(l10n), systemImage: "plus.circle.fill")
                     }
                 } header: {
-                    Text(WikiPlanCopy.sections)
+                    Text(WikiPlanCopy.sections(l10n))
                 } footer: {
-                    Text(WikiPlanCopy.saveNote(nextVersion))
+                    Text(WikiPlanCopy.saveNote(nextVersion, l10n: l10n))
                 }
                 if let refused {
                     Section {
@@ -1245,13 +1253,13 @@ struct WikiPlanEditSheet: View {
             .environment(\.editMode, .constant(.active))
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .navigationTitle(WikiPlanCopy.editTitle(number))
+            .navigationTitle(WikiPlanCopy.editTitle(number, l10n: l10n))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(WikiPlanCopy.cancel) { dismiss() }
+                    Button(WikiPlanCopy.cancel(l10n)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(WikiPlanCopy.saveDraft) {
+                    Button(WikiPlanCopy.saveDraft(l10n)) {
                         saving = true
                         Task {
                             let answer = await save(WikiPlanLogic.docEdit(stored, form: form))
@@ -1268,6 +1276,7 @@ struct WikiPlanEditSheet: View {
 
 /// One section, edited from its own page: title, kind, what it covers, length.
 struct WikiPlanSectionEditSheet: View {
+    @Environment(\.l10n) private var l10n
     let index: Int
     let stored: WikiPlanSection
     let nextVersion: Int
@@ -1297,24 +1306,24 @@ struct WikiPlanSectionEditSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent(WikiPlanCopy.editTitleField) {
-                        TextField(WikiPlanCopy.editTitleField, text: $title)
+                    LabeledContent(WikiPlanCopy.editTitleField(l10n)) {
+                        TextField(WikiPlanCopy.editTitleField(l10n), text: $title)
                     }
-                    Picker(WikiPlanCopy.editKind, selection: $kind) {
+                    Picker(WikiPlanCopy.editKind(l10n), selection: $kind) {
                         ForEach(WikiPlanSectionKind.allCases.filter { $0 != .unknown }, id: \.self) { kind in
-                            Text(WikiDocCopy.sectionKind(kind)).tag(kind)
+                            Text(WikiDocCopy.sectionKind(kind, l10n: l10n)).tag(kind)
                         }
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(WikiPlanCopy.covers).font(.orbitLabel).foregroundStyle(.secondary)
-                        TextField(WikiPlanCopy.covers, text: $covers, axis: .vertical)
+                        Text(WikiPlanCopy.covers(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
+                        TextField(WikiPlanCopy.covers(l10n), text: $covers, axis: .vertical)
                     }
-                    LabeledContent(WikiPlanCopy.length) {
+                    LabeledContent(WikiPlanCopy.length(l10n)) {
                         TextField("", value: $length, format: .number)
                             .multilineTextAlignment(.trailing)
                     }
                 } footer: {
-                    Text(WikiPlanCopy.saveNote(nextVersion))
+                    Text(WikiPlanCopy.saveNote(nextVersion, l10n: l10n))
                 }
                 if let refused {
                     Section {
@@ -1324,16 +1333,16 @@ struct WikiPlanSectionEditSheet: View {
                     }
                 }
             }
-            .navigationTitle(WikiPlanCopy.editTitle("§\(index + 1)"))
+            .navigationTitle(WikiPlanCopy.editTitle("§\(index + 1)", l10n: l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(WikiPlanCopy.cancel) { dismiss() }
+                    Button(WikiPlanCopy.cancel(l10n)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(WikiPlanCopy.saveDraft) {
+                    Button(WikiPlanCopy.saveDraft(l10n)) {
                         saving = true
                         Task {
                             let answer = await save((title, kind, covers, length))
