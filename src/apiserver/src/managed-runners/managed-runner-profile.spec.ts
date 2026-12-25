@@ -360,6 +360,44 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
   }
 });
 
+test('the sandbox preview section is optional, and a complete one is accepted as it is', () => {
+  const profile = testManagedRunnerProfile({ sandbox: true });
+  assert.ok(profile.sandbox?.preview, 'the fixture carries a preview section');
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(profile)), { ok: true, profile });
+  const { preview: _preview, ...noPreview } = profile.sandbox!;
+  const without = { ...profile, sandbox: noPreview };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(without)), { ok: true, profile: without }, 'absent: no previews');
+});
+
+test('every sandbox preview field is checked, and a malformed value is refused', () => {
+  const withPreview = (change: (sandbox: Record<string, any>) => void) => {
+    const profile = structuredClone(testManagedRunnerProfile({ sandbox: true })) as unknown as Record<string, any>;
+    change(profile.sandbox);
+    return parseManagedRunnerProfile(profile);
+  };
+  const cases: Array<[string, (s: Record<string, any>) => void, RegExp]> = [
+    ['not an object', (s) => (s.preview = 'on'), /sandbox\.preview must be an object with domain, edgeNamespace, hmacKey and edgePublicKey/],
+    ['an unknown field', (s) => (s.preview.edge = 'orbit-cloud-ingress'), /sandbox\.preview\.edge is not a preview field/],
+    ['no domain', (s) => delete s.preview.domain, /sandbox\.preview\.domain must be a non-empty string/],
+    ['a bare label', (s) => (s.preview.domain = 'preview'), /sandbox\.preview\.domain must name a registrable domain with a dot/],
+    ['no dot', (s) => (s.preview.domain = 'LOCALHOST'), /sandbox\.preview\.domain must be a DNS subdomain/],
+    ['orbitd.io', (s) => (s.preview.domain = 'tenant.orbitd.io'), /sandbox\.preview\.domain must not be orbitd\.io/],
+    ['no edge namespace', (s) => delete s.preview.edgeNamespace, /sandbox\.preview\.edgeNamespace must be a non-empty string/],
+    ['a namespace that is no label', (s) => (s.preview.edgeNamespace = 'Orbit_Preview'), /sandbox\.preview\.edgeNamespace must be a DNS label/],
+    ['no HMAC key', (s) => delete s.preview.hmacKey, /sandbox\.preview\.hmacKey must be a non-empty string/],
+    ['a short HMAC key', (s) => (s.preview.hmacKey = 'abc'), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
+    ['an HMAC key that is no hex', (s) => (s.preview.hmacKey = 'g'.repeat(64)), /sandbox\.preview\.hmacKey must be the 64 lowercase hex digits/],
+    ['no edge public key', (s) => delete s.preview.edgePublicKey, /sandbox\.preview\.edgePublicKey must be a non-empty string/],
+    ['a short edge public key', (s) => (s.preview.edgePublicKey = 'abc'), /sandbox\.preview\.edgePublicKey must be the 64 lowercase hex digits/],
+    ['a placeholder domain', (s) => (s.preview.domain = 'REPLACE_ME'), /sandbox\.preview\.domain is still a placeholder/],
+  ];
+  for (const [what, change, expected] of cases) {
+    const result = withPreview(change);
+    assert.equal(result.ok, false, what);
+    assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
+  }
+});
+
 test('the optional sandbox example is the section\'s shape, and is refused as it stands', () => {
   const example = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../deploy/managed-runner/manager-profile-sandbox.example.json'), 'utf8'));
   const keys = (value: unknown, prefix = ''): string[] =>
@@ -388,4 +426,28 @@ test('the volume pool is optional and off unless sized: absent or 0 keeps every 
   }
   const missing = withChange((p) => (p.volumePool = {}));
   assert.equal(missing.ok, false, 'a section without a size is a mistake, not a pool of 0');
+});
+
+test('storage.previousClassNames is optional and validates DNS subdomains without repeating className', () => {
+  const valid = withChange((p) => {
+    p.storage.className = 'runner-data-xfs-ssd';
+    p.storage.previousClassNames = ['runner-data-xfs'];
+  });
+  assert.ok(valid.ok, JSON.stringify(valid));
+  assert.deepEqual((valid.profile as ManagedRunnerProfile).storage.previousClassNames, ['runner-data-xfs']);
+
+  const cases: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['not an array', (p) => (p.storage.previousClassNames = 'runner-data-xfs'), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['empty array', (p) => (p.storage.previousClassNames = []), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['too many entries', (p) => (p.storage.previousClassNames = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']), /storage\.previousClassNames must be a list of 1 to 8/],
+    ['invalid DNS subdomain', (p) => (p.storage.previousClassNames = ['Bad_Class']), /storage\.previousClassNames\[0\] must be a DNS subdomain/],
+    ['placeholder', (p) => (p.storage.previousClassNames = ['REPLACE_ME']), /storage\.previousClassNames\[0\] is still a placeholder/],
+    ['repeats className', (p) => (p.storage.previousClassNames = [p.storage.className]), /storage\.previousClassNames\[0\] must not repeat storage\.className/],
+    ['duplicate entry', (p) => (p.storage.previousClassNames = ['old-a', 'old-a']), /storage\.previousClassNames must not repeat old-a/],
+  ];
+  for (const [what, change, expected] of cases) {
+    const result = withChange(change);
+    assert.equal(result.ok, false, what);
+    assert.ok(!result.ok && result.problems.some((problem) => expected.test(problem)), `${what}: ${JSON.stringify(result)}`);
+  }
 });

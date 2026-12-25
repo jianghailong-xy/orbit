@@ -1,9 +1,11 @@
-/* ---- Home (signed out at orbitd.io's root): the public front page. Drawn with the app's own tokens, so it
+/* ---- Home (signed out at the root, with ORBIT_HOMEPAGE on): the public front page. Drawn with the app's own tokens, so it
    follows the theme; the product pictures on it are drawn here too, not screenshots. ---- */
 .home-page {
   height: var(--app-vh);
   overflow-x: hidden;
   overflow-y: auto;
+  /* Kept whether or not the page scrolls, so the top bar stays put from one public page to the next. */
+  scrollbar-gutter: stable;
   background: var(--bg-base);
   color: var(--text-1);
   font-size: 15px;
@@ -20,6 +22,11 @@
 
 .home-page:focus {
   outline: none;
+}
+
+/* The decided light text-3 (docs/mocks/ui-spec/F1-colour.md): small grey text reads at 4.5:1 or better. */
+:root:not([data-theme='dark']) .home-page {
+  --text-3: #6d7178;
 }
 
 :root[data-theme='dark'] .home-page {
@@ -122,8 +129,8 @@
 }
 
 .home-pill--muted {
-  border-color: var(--border-subtle);
-  background: var(--bg-sunken);
+  border-color: transparent;
+  background: transparent;
   color: var(--text-2);
 }
 
@@ -190,6 +197,11 @@
   align-items: center;
   gap: 10px;
   margin-top: 28px;
+}
+
+/* The apps button reads as text beside the two pills, so its padding is tighter at every pill size. */
+.home-cta .home-pill--muted {
+  padding: 0 12px;
 }
 
 .home-cta-mark {
@@ -840,6 +852,7 @@
 .home-choice:focus-visible,
 button.home-btn:focus-visible,
 button.home-send:focus-visible,
+.home-mtray-act:focus-visible,
 .home-demo-reset:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
@@ -2289,6 +2302,16 @@ button.home-send:disabled {
   padding: 12px 14px;
 }
 
+/* Held at its first height once a visitor has pressed something: what the demo adds scrolls in here. */
+.home-mbody--held {
+  flex: none;
+  overflow-y: auto;
+}
+
+.home-mbody--held > * {
+  flex-shrink: 0;
+}
+
 .home-me--desk {
   max-width: 460px;
   margin-left: auto;
@@ -2337,6 +2360,10 @@ button.home-send:disabled {
   width: 22px;
   height: 22px;
   font-size: 10px;
+}
+
+.home-mcomposer:focus-within {
+  border-color: var(--brand-border);
 }
 
 /* Desktop two-column project & session workspace */
@@ -2453,6 +2480,14 @@ button.home-send:disabled {
   padding: 8px 10px 10px;
 }
 
+.home-mbody .home-demo-entry + .home-demo-reply {
+  margin-top: 8px;
+}
+
+.home-mbody .home-demo-reply + .home-mtray {
+  margin-top: 12px;
+}
+
 /* Queued / steer pending tray above mobile composer */
 .home-mtray {
   margin-top: auto;
@@ -2473,14 +2508,24 @@ button.home-send:disabled {
 }
 
 .home-mtray-act {
+  position: relative;
   margin-left: auto;
   padding: 1px 7px;
   border: 1px solid var(--brand-border);
   border-radius: 999px;
   background: var(--brand-tint);
   color: var(--brand);
+  font: inherit;
   font-size: 10.5px;
   font-weight: 500;
+  cursor: pointer;
+}
+
+/* The pill is small; a finger gets a larger target than it draws. */
+.home-mtray-act::after {
+  position: absolute;
+  inset: -12px;
+  content: '';
 }
 
 .home-mtray p {
@@ -2488,9 +2533,45 @@ button.home-send:disabled {
   color: var(--text-1);
 }
 
+.home-mdiff {
+  margin-top: 8px;
+  padding: 6px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-sunken);
+  overflow-x: auto;
+  font: 400 11px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  white-space: pre;
+}
+
+.home-mdiff > div {
+  width: max-content;
+  min-width: 100%;
+  padding: 0 8px;
+}
+
+.home-mdiff-file {
+  color: var(--text-3);
+}
+
+.home-mdiff-del {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.home-mdiff-add {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
 /* ---- Pricing ---- */
 .home-plans {
   align-items: stretch;
+}
+
+/* The notes under the plans start on the cards' own columns. */
+.home-plans ~ .home-points {
+  column-gap: 20px;
 }
 
 .home-plan {
@@ -2504,7 +2585,7 @@ button.home-send:disabled {
 }
 
 .home-plan-top {
-  padding: 20px 18px 18px;
+  padding: 20px 15px 18px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -2566,7 +2647,7 @@ button.home-send:disabled {
 }
 
 .home-plan-foot {
-  padding: 14px 18px 16px;
+  padding: 14px 15px 16px;
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -2632,8 +2713,8 @@ button.home-send:disabled {
   color: var(--text-2);
 }
 
-/* ---- Larger displays: command 1080p, QHD and 5K/6K monitors with edge-anchored navigation, an editorial
-   two-column hero masthead, a framed studio control-plane stage, and proportional interior density. Vertical
+/* ---- Larger displays: command 1080p, QHD and 5K/6K monitors with edge-anchored navigation, a larger
+   hero masthead, a framed studio control-plane stage, and proportional interior density. Vertical
    growth inside .home-window stays gated on viewport height so wide-but-short windows never clip. ---- */
 @media (min-width: 1680px) {
   .home-page {
@@ -2651,7 +2732,7 @@ button.home-send:disabled {
   }
 
   .home-hero h1 {
-    font-size: clamp(62px, 3.35vw, 94px);
+    font-size: clamp(62px, 3.9vw, 104px);
     line-height: 1.02;
     letter-spacing: -0.044em;
   }
@@ -2737,6 +2818,10 @@ button.home-send:disabled {
   .home-three {
     gap: clamp(24px, 1.8vw, 36px);
     margin-top: 48px;
+  }
+
+  .home-plans ~ .home-points {
+    column-gap: clamp(24px, 1.8vw, 36px);
   }
 
   .home-panel {
@@ -2829,44 +2914,24 @@ button.home-send:disabled {
   }
 }
 
-@media (min-width: 1800px) {
-  .home-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.44fr) minmax(420px, 0.76fr);
-    grid-template-rows: 1fr auto;
-    column-gap: clamp(48px, 3.8vw, 92px);
+/* Where the first two phrases fit on one line, the masthead is centered over the stage. */
+@media (min-width: 1228px) {
+  .home-hero > h1,
+  .home-hero > .home-sub {
+    text-align: center;
   }
 
-  .home-hero > h1 {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    align-self: end;
-    max-width: 12em;
+  .home-hero > h1 span {
+    display: block;
   }
 
   .home-hero > .home-sub {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: end;
-    max-width: 44ch;
-    margin-top: 0;
-    padding-left: clamp(28px, 2vw, 44px);
-    border-left: 1px solid var(--border);
+    max-width: 36em;
+    margin-inline: auto;
   }
 
   .home-hero > .home-cta {
-    grid-column: 2;
-    grid-row: 2;
-    align-self: start;
-    margin-top: 0;
-    padding-top: 24px;
-    padding-left: clamp(28px, 2vw, 44px);
-    border-left: 1px solid var(--border);
-  }
-
-  .home-hero > .home-pin,
-  .home-hero > .home-engines {
-    grid-column: 1 / -1;
+    justify-content: center;
   }
 }
 
@@ -2883,9 +2948,9 @@ button.home-send:disabled {
     font-size: 17px;
   }
 
-  .home-brand .login-icon {
-    width: 26px;
-    height: 26px;
+  .home-brand .home-logo {
+    width: 30px;
+    height: 30px;
   }
 
   .home-nav-links {
@@ -3051,7 +3116,7 @@ button.home-send:disabled {
   }
 
   .home-sec {
-    padding: 100px 0;
+    padding-block: 100px;
   }
 
   .home-panel {
@@ -3115,9 +3180,9 @@ button.home-send:disabled {
     font-size: 19px;
   }
 
-  .home-brand .login-icon {
-    width: 30px;
-    height: 30px;
+  .home-brand .home-logo {
+    width: 34px;
+    height: 34px;
   }
 
   .home-nav-links {
@@ -3209,9 +3274,9 @@ button.home-send:disabled {
     font-size: 16px;
   }
 
-  .home-side-app .login-icon {
-    width: 22px;
-    height: 22px;
+  .home-side-app .home-logo {
+    width: 25px;
+    height: 25px;
   }
 
   .home-item {
@@ -3444,7 +3509,7 @@ button.home-send:disabled {
   }
 
   .home-sec {
-    padding: 118px 0;
+    padding-block: 118px;
   }
 
   .home-cmdbar {
@@ -3604,7 +3669,7 @@ button.home-send:disabled {
 
   .home-plan-rows .home-row {
     min-height: 46px;
-    padding: 9px 22px;
+    padding: 9px 24px;
   }
 
   .home-plan-foot {
@@ -3679,9 +3744,9 @@ button.home-send:disabled {
     font-size: 20px;
   }
 
-  .home-brand .login-icon {
-    width: 32px;
-    height: 32px;
+  .home-brand .home-logo {
+    width: 36px;
+    height: 36px;
   }
 
   .home-nav-links {
@@ -3763,9 +3828,9 @@ button.home-send:disabled {
     font-size: 17.5px;
   }
 
-  .home-side-app .login-icon {
-    width: 24px;
-    height: 24px;
+  .home-side-app .home-logo {
+    width: 27px;
+    height: 27px;
   }
 
   .home-item {
@@ -3998,7 +4063,7 @@ button.home-send:disabled {
   }
 
   .home-sec {
-    padding: 132px 0;
+    padding-block: 132px;
   }
 
   .home-cmdbar {
@@ -4130,7 +4195,7 @@ button.home-send:disabled {
 
   .home-plan-rows .home-row {
     min-height: 50px;
-    padding: 10px 26px;
+    padding: 10px 28px;
   }
 
   .home-plan-foot {
@@ -4507,10 +4572,6 @@ button.home-send:disabled {
     justify-content: flex-end;
     max-width: 100%;
     text-align: right;
-  }
-
-  .home-plan-rows .home-row {
-    padding: 7px 14px;
   }
 
   .home-cloud-stage {

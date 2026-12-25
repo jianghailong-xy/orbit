@@ -175,9 +175,10 @@ func codexTurnEndPayload(result codexTurnResult, numTurns int, costUsd float64, 
 }
 
 type codexPreparedTurn struct {
-	Prompt         string
-	AttachmentRefs []map[string]interface{}
-	ImagePaths     []string
+	Prompt            string
+	AttachmentRefs    []map[string]interface{}
+	ImagePaths        []string
+	FailedAttachments []string
 }
 
 func runCodexSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Transport, job *ClaimedSession, leaseGeneration, execDir, scratchDir string, emit emitFn, emitFor emitTurnFn, setTurn func(string), firstSpawn bool, bg *bgTailer, onRateLimits codexRateLimitSink, completeTurn turnCompleter, waitTurnPermit turnPermitWaiter, onLeaseLost leaseLossHandler) (string, bool, bool) {
@@ -225,6 +226,7 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 			setTurn(resp.TurnID)
 			prepared := prepareCodexTurn(ctx, t, job, resp, pendingShellCtx)
 			pendingShellCtx = nil
+			emitAttachmentFailureNotice(emit, prepared.FailedAttachments)
 			userEv := map[string]interface{}{"text": resp.Content}
 			if len(prepared.AttachmentRefs) > 0 {
 				userEv["attachments"] = prepared.AttachmentRefs
@@ -411,11 +413,13 @@ func prepareCodexTurn(ctx context.Context, t *Transport, job *ClaimedSession, re
 		data, ferr := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if ferr != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", ferr)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		abs, werr := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if werr != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", werr)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		if isCodexImage(att.MimeType) {
@@ -430,12 +434,9 @@ func prepareCodexTurn(ctx context.Context, t *Transport, job *ClaimedSession, re
 	if len(writtenPaths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(writtenPaths), strings.Join(writtenPaths, ", "))
-		if feedText != "" {
-			feedText = note + "\n\n" + feedText
-		} else {
-			feedText = note
-		}
+		feedText = prependPromptNote(note, feedText)
 	}
+	feedText = prependPromptNote(attachmentFailurePromptNote(prepared.FailedAttachments), feedText)
 	prepared.Prompt = feedText
 	return prepared
 }
@@ -504,7 +505,7 @@ const codexOrbitProviderID = "orbit"
 // Codex session started by another session waits as long as a root one, and can outlast the wait above it.
 // ORBIT_RUNNER_CHILD is the runner's mark on the processes it starts (runnerChildEnv): it is how Orbit's Plan gate
 // tells a session process with no socket, whose writes it refuses, from a terminal the runner did not start.
-const codexOrbitMCPEnvVarsConfig = `mcp_servers.orbit.env_vars=["ORBIT_HOME","ORBIT_SESSION_ID","ORBIT_AGENT_ID","ORBIT_TASK_ID","ORBIT_ALLOW_ORCHESTRATION","ORBIT_WATCHES","ORBIT_WIKI","ORBIT_DOCUMENTS","ORBIT_BROWSER","ORBIT_SANDBOX","ORBIT_WORKFLOWS","ORBIT_SCHEDULE_RUN","ORBIT_SESSION_ROLE","ORBIT_MCP_PERMISSION_PROMPT","ORBIT_SPAWN_DEPTH","ORBIT_RUNNER_CHILD","ORBIT_BG_SOCKET","ORBIT_BG_TOKEN","ORBIT_MANAGED_RUNNER_GENERATION","ORBIT_MANAGED_RUNNER_POD_UID","ORBIT_SUBAGENT_RUN_ID","ORBIT_SUBAGENT_REMOTE_MODE","ORBIT_TOOL_OOM_BASELINE"]`
+const codexOrbitMCPEnvVarsConfig = `mcp_servers.orbit.env_vars=["ORBIT_HOME","ORBIT_SESSION_ID","ORBIT_AGENT_ID","ORBIT_TASK_ID","ORBIT_ALLOW_ORCHESTRATION","ORBIT_WATCHES","ORBIT_WIKI","ORBIT_DOCUMENTS","ORBIT_BROWSER","ORBIT_SANDBOX","ORBIT_PREVIEW","ORBIT_SERVICES","ORBIT_WORKFLOWS","ORBIT_SCHEDULE_RUN","ORBIT_SESSION_ROLE","ORBIT_MCP_PERMISSION_PROMPT","ORBIT_SPAWN_DEPTH","ORBIT_RUNNER_CHILD","ORBIT_BG_SOCKET","ORBIT_BG_TOKEN","ORBIT_MANAGED_RUNNER_GENERATION","ORBIT_MANAGED_RUNNER_POD_UID","ORBIT_SUBAGENT_RUN_ID","ORBIT_SUBAGENT_REMOTE_MODE","ORBIT_TOOL_OOM_BASELINE"]`
 
 // codexOrbitSessionEnv is the session context both Codex spawn paths export, for `orbit mcp` to read: which
 // session, agent and task it acts for, what it may orchestrate, which optional tools it serves, that Claude's
@@ -522,6 +523,8 @@ func codexOrbitSessionEnv(job *ClaimedSession) []string {
 		envDocuments + "=" + documentsEnv(job.DocumentsDisabled),
 		envBrowser + "=" + browserEnv(job.BrowserEnabled),
 		envSandbox + "=" + sandboxEnv(job.SandboxEnabled),
+		envPreview + "=" + previewEnv(job.PreviewEnabled),
+		envServices + "=" + servicesEnv(job.ServicesEnabled),
 		envWorkflows + "=" + workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun + "=" + scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt + "=0",

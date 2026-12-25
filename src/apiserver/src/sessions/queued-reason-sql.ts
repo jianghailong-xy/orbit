@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 
 import { RUNNER_DISK_BELOW_FLOOR, sessionDiskHoldSql } from '../common/runner-disk-gate';
+import { RUNNER_DISK_BUSY, sessionDiskPressureHoldSql } from '../common/runner-disk-pressure-gate';
 import { RUNNER_MEMORY_LOW, runnerMemoryLowSql } from '../common/runner-memory-gate';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
 import {
@@ -48,6 +49,10 @@ export function queuedReasonSql(): Prisma.Sql {
               -- capacity: a free slot would not start this session, and Run now does not lift it on a Cloud Runner.
               WHEN ${runnerMemoryLowSql('r')}
                 THEN ${RUNNER_MEMORY_LOW}::text
+              -- Saturated disk (runner-disk-pressure-gate.ts): holds never-run sessions on a busy runner while
+              -- I/O full avg60 is above the hold threshold, releasing on recovery, at 15 minutes, or on Start anyway.
+              WHEN ${sessionDiskPressureHoldSql('s')}
+                THEN ${RUNNER_DISK_BUSY}::text
               -- Turns plus the slots other sessions' background jobs hold: what the runner itself
               -- admits against, and the claim's own gate (runnerBackgroundHeldSessions). Turns alone read
               -- 10 of 16 on a machine whose other 6 slots were held by bg_run jobs, and this row said
@@ -77,19 +82,38 @@ export const CAPACITY_QUEUED_REASONS: ReadonlySet<string> = new Set([
   'batch_at_capacity',
 ]);
 
-/** Whether a full runner, run or batch holds this session now: PENDING, no cancel asked, and that gate first. */
-export async function sessionHeldByCapacity(
-  db: { $queryRaw<T = unknown>(query: Prisma.Sql): Prisma.PrismaPromise<T> },
-  sessionId: string,
-): Promise<boolean> {
-  const rows = await db.$queryRaw<Array<{ reason: string | null }>>(Prisma.sql`
-    SELECT ${queuedReasonSql()} AS reason
+type QueuedReasonDb = { $queryRaw<T = unknown>(query: Prisma.Sql): Prisma.PrismaPromise<T> };
+
+type QueuedReasonRow = { id: string; reason: string | null };
+
+async function queuedReasonRows(db: QueuedReasonDb, where: Prisma.Sql): Promise<QueuedReasonRow[]> {
+  return db.$queryRaw<QueuedReasonRow[]>(Prisma.sql`
+    SELECT s.id::text AS id, ${queuedReasonSql()} AS reason
       FROM "session" s
       LEFT JOIN runner r ON r.id = s.assigned_runner_id
-     WHERE s.id = ${sessionId}::uuid
+     WHERE ${where}
        AND ${sessionTurnStateSql('s')} = 'QUEUED'
        AND s.cancel_requested_at IS NULL`);
-  const reason = rows[0]?.reason ?? null;
+}
+
+/** The list's gate for one PENDING session, or null when it is not queued or no gate holds it. */
+export async function sessionQueuedReason(db: QueuedReasonDb, sessionId: string): Promise<string | null> {
+  const rows = await queuedReasonRows(db, Prisma.sql`s.id = ${sessionId}::uuid`);
+  return rows[0]?.reason ?? null;
+}
+
+/** Every queued row on one runner and its current gate, for change detection around a heartbeat. */
+export async function runnerQueuedReasons(db: QueuedReasonDb, runnerId: string): Promise<Map<string, string | null>> {
+  const rows = await queuedReasonRows(db, Prisma.sql`s.assigned_runner_id = ${runnerId}::uuid`);
+  return new Map(rows.map((row) => [row.id, row.reason]));
+}
+
+/** Whether a full runner, run or batch holds this session now: PENDING, no cancel asked, and that gate first. */
+export async function sessionHeldByCapacity(
+  db: QueuedReasonDb,
+  sessionId: string,
+): Promise<boolean> {
+  const reason = await sessionQueuedReason(db, sessionId);
   return reason !== null && CAPACITY_QUEUED_REASONS.has(reason);
 }
 

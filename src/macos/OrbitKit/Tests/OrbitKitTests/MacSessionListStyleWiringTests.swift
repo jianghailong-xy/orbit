@@ -169,16 +169,9 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         let header = try slice(page, from: "private var macColumnHeader:", to: "#endif")
         XCTAssertTrue(header.contains(".font(.orbitCardTitle)"), "header title uses 15pt semibold like web")
         XCTAssertTrue(header.contains(".foregroundStyle(OrbitTokens.Palette.text4)"), "header subtitle uses --text-4")
-        XCTAssertTrue(header.contains(".modifier(MacProjectColumnHeadPlacement(onBar: headOnBar))"),
-                      "header is placed on the window bar while docked and inside the card while floating")
-        let placement = try slice(page, from: "private struct MacProjectColumnHeadPlacement: ViewModifier {", to: "#endif")
-        XCTAssertTrue(placement.contains(".macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter)"),
-                      "docked, the header sits on the window bar (center_y = 30pt) level with list and conversation heads")
-        XCTAssertTrue(placement.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)")
-                          && placement.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
-                      "floating, the header heads the card in its 44pt band at the 12pt session column gutter")
-        XCTAssertTrue(page.contains(".macWindowBarHeadAbove {\n            if headOnBar { macColumnHeader }\n        }"),
-                      "docked, the header stands above the list's frame, so no scrolled row shows through it on the bar")
+        XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"), "header aligns to 12pt session column gutter")
+        XCTAssertTrue(header.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
+                      "header is the 44pt band level with list and conversation headers")
         XCTAssertFalse(header.contains("OrbitTokens.Palette.borderSubtle"), "header has no bottom divider line, matching web")
 
         let progress = try slice(page, from: "private var progressCard: some View {", to: "private var startLine:")
@@ -230,22 +223,32 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertFalse(phoneRow.contains("Text(\"\\(sessionCount)\")"), "iOS folder rows omit the session count")
 
         let highlight = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
-        XCTAssertTrue(highlight.contains("if showsDivider && !hovering"),
-                      "folder row hairline hides on hover and on the last folder row")
+        XCTAssertFalse(highlight.contains(".frame(height: 1)"), "stacked folder rows read as one block: no line between them")
+        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(32), height: OrbitTokens.ListRow.folderHeight)"),
+                      "the triangle's target is web's: 32px wide, the row's height")
+        XCTAssertTrue(highlight.contains(".frame(width: OrbitTextScale.points(28), height: OrbitTextScale.points(28))"),
+                      "and what hover lights is web's 28px box")
+        XCTAssertTrue(highlight.contains("private var lit: Bool { (hovering && !hoveringToggle) || menuOpen }"),
+                      "the row does not light while the pointer is on its triangle")
+        XCTAssertTrue(macRow.contains(".padding(.leading, OrbitTokens.ListRow.folderIndent)"),
+                      "the icon leaves the triangle its room, in an empty folder too, so names line up")
         XCTAssertTrue(highlight.contains(".environment(\\.orbitListRowHorizontalInset, 0)"),
                       "folder hover pill aligns flush with paneGutter")
 
         let agents = code(try appSource("Views/AgentsView.swift"))
-        let listRow = try slice(agents, from: "private func folderListRow(", to: "private func timeSection(")
-        XCTAssertTrue(listRow.contains(".environment(\\.folderRowShowsDivider, !last)"),
-                      "the last folder row drops its bottom divider above Pinned / Today")
+        let listRow = try slice(agents, from: "private func folderBlockRow(", to: "private func loadOpenFolders(")
+        XCTAssertTrue(listRow.contains(".padding(.leading, OrbitTokens.ListRow.folderIndent)"),
+                      "an open folder's rows step in under its icon")
+        XCTAssertTrue(listRow.contains(".environment(\\.sessionRowShowsHairline, false)"), "and draw no line between them")
+        XCTAssertTrue(listRow.contains(".padding(.bottom, item.endsFolder ? 8 : 0)"), "an open folder ends in space, not a line")
+        XCTAssertTrue(listRow.contains(".selectionDisabled(item.selectionID == nil)"), "only a session's row is selected")
         XCTAssertTrue(listRow.contains(".padding(.leading, OrbitTokens.Space.listRowPaneLeading)"),
                       "folder rows compensate for NSTableView's 8pt leading inset to align flush with the 20pt pane gutter")
         XCTAssertTrue(listRow.contains(".padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)"),
                       "folder rows compensate for NSTableView's 9pt trailing inset to align flush with the 20pt pane gutter")
-        let macHeader = try slice(agents, from: "@ViewBuilder private var macListHead: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macHeader.contains(".macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter, leftmost: true)"),
-                      "the list's head sits on the window bar at the 12pt session column gutter, clearing the chrome")
+        let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
+        XCTAssertTrue(macHeader.contains(".padding(.leading, OrbitTokens.Space.sessionColGutter)"),
+                      "macListHeader aligns its leading edge to the 12pt session column gutter")
         XCTAssertTrue(macHeader.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"),
                       "macListHeader controls align to the 12pt session column gutter")
         XCTAssertTrue(macHeader.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"),

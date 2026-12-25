@@ -1,6 +1,6 @@
 import type { ManagedSandbox, ManagedSandboxState, Prisma } from '@prisma/client';
 
-import { KubeApiError, type Pod } from './kube-client';
+import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import { quantityUnits } from './managed-runner-capacity';
 import { spokenDuration } from './sandbox-deadlines';
 
@@ -10,8 +10,8 @@ import { spokenDuration } from './sandbox-deadlines';
  *
  * Orbit never learns how much room the namespace has: "no room" is Kubernetes refusing a volume or a Pod (§5), or,
  * since S33, the scheduler reporting a Pod `Unschedulable` (§16.11). Both are answers about one Pod, never a figure,
- * and "refused" below means either. So the order is kept without a figure, by two rules over what the queued
- * sandboxes ask for:
+ * and "refused" below means either. (The one count it reads is the KVM Node's slots, `kvmSlotFree`.) So the order is
+ * kept without a figure, by two rules over what the queued sandboxes ask for:
  *
  *   the gate   a sandbox about to ask for a volume or a Pod joins the queue without asking when an earlier request is
  *              queued for the same kind of room and is no larger than it (`queuedAheadNoLarger`);
@@ -65,6 +65,32 @@ export function unschedulableAt(pod: Pod, now: Date): boolean {
 /** The scheduler's message about `pod`, whole, for the operator's log only (§16.11). */
 export function schedulerMessage(pod: Pod): string {
   return pod.status?.conditions?.find((c) => c.type === 'PodScheduled')?.message ?? 'no message';
+}
+
+/**
+ * Whether the KVM Node has a slot left for the Pod `podName` (§16.11): its allocatable devices, less the Pods in the
+ * namespace, pending ones included, that ask for one there. The Pod's own name is not counted: another apiserver may
+ * have just made it. Asked before an Android or Windows Pod is made, so that a sandbox with no slot waits QUEUED and
+ * not as a Pending Pod, which holds quota. True when it cannot be told: the scheduler then answers, as for any Pod.
+ */
+export async function kvmSlotFree(
+  kube: Pick<SandboxKubeClient, 'getNode' | 'pods'>,
+  config: { nodeSelector: Record<string, string>; kvmResourceName: string },
+  podName: string,
+): Promise<boolean> {
+  const hostname = config.nodeSelector['kubernetes.io/hostname'];
+  try {
+    const slots = (await kube.getNode(hostname))?.status?.allocatable?.[config.kvmResourceName];
+    if (!slots || !/^[0-9]+$/.test(slots)) return true;
+    const held = (await kube.pods.list()).filter((pod) =>
+      pod.metadata.name !== podName
+      && pod.status?.phase !== 'Succeeded' && pod.status?.phase !== 'Failed'
+      && ((pod.spec.nodeSelector as Record<string, string> | undefined)?.['kubernetes.io/hostname'] ?? pod.spec.nodeName) === hostname
+      && (pod.spec.containers as Array<{ resources?: { limits?: Record<string, string> } }>).some((c) => c.resources?.limits?.[config.kvmResourceName] !== undefined));
+    return held.length < Number(slots);
+  } catch {
+    return true;
+  }
 }
 
 /** The namespace's ResourceQuota refused the object: 403 Forbidden, "exceeded quota: …" (Kubernetes' quota admission). */
@@ -132,8 +158,16 @@ export function roomQueuedFor(from: ManagedSandboxState | null): SandboxRoom {
 /** What a request asks for, in the columns its Pods and its volume are sized from. */
 export type SandboxAsk = Pick<ManagedSandbox, 'reservedCpu' | 'reservedMemoryMiB' | 'diskGiB'> & Partial<Pick<ManagedSandbox, 'kind'>>;
 
-/** Whether `ask` is no smaller than `than` in `room`: as much CPU and memory or more; for a volume, as many GiB or more. */
+/** An Android or Windows request: it needs one of the KVM Node's slots, and no volume. */
+const needsKvm = (ask: SandboxAsk) => ask.kind === 'ANDROID' || ask.kind === 'WINDOWS';
+
+/**
+ * Whether `ask` is no smaller than `than` in `room`: as much CPU and memory or more; for a volume, as many GiB or more.
+ * A Linux request is always smaller than an Android or Windows one: its Pod needs no KVM slot and less ephemeral
+ * storage, and requests only a part of its CPU and memory (`cpuRequestFactor`, `memoryRequestFactor`).
+ */
 export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk): boolean {
+  if (needsKvm(than) && !needsKvm(ask)) return false;
   return room === 'volume' ? ask.diskGiB >= than.diskGiB : ask.reservedCpu >= than.reservedCpu && ask.reservedMemoryMiB >= than.reservedMemoryMiB;
 }
 
@@ -141,9 +175,10 @@ export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk):
  * The gate (§16.2): whether a request queued earlier for `room` is no larger than `ask`. `before` is the asking
  * sandbox's own place in the order; absent, at a create or wake call, every queued request was asked for earlier.
  *
- * An Android or Windows request that waits for its canary (BEHIND) or for a KVM slot (SCHEDULER) could not use the
- * room yet, so it holds back no Linux request, nor one of the other KVM kind, except that an Android request still
- * waits behind a Windows one that waits for a slot: they share the slots.
+ * An Android or Windows request holds back no Linux one, whatever it waits for (`noSmaller`). The two share the KVM
+ * slots, so each waits behind the other, except behind one that waits for its canary (BEHIND) and could not use the
+ * room yet. A macOS request takes a Mac's slot and nothing of the cluster: it waits behind every earlier macOS one, and
+ * no other kind waits behind it.
  */
 export async function queuedAheadNoLarger(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
@@ -156,10 +191,8 @@ export async function queuedAheadNoLarger(
     where: {
       deploymentId,
       state: 'QUEUED',
-      NOT: {
-        kind: { in: (['ANDROID', 'WINDOWS'] as const).filter((kind) => kind !== ask.kind) },
-        queueCause: { in: ask.kind === 'ANDROID' ? ['BEHIND'] : ['BEHIND', 'SCHEDULER'] },
-      },
+      ...(needsKvm(ask) ? { kind: { not: 'MACOS' }, NOT: { kind: ask.kind === 'ANDROID' ? 'WINDOWS' : 'ANDROID', queueCause: 'BEHIND' } }
+        : { kind: ask.kind === 'MACOS' ? 'MACOS' : 'LINUX' }),
       ...(room === 'volume'
         ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
         : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),
@@ -197,15 +230,19 @@ export async function sandboxQueuedSessions(
   return queued;
 }
 
-/** A queued sandbox's position (§16.5): the queued requests of its deployment asked for earlier, plus one. */
+/**
+ * A queued sandbox's position (§16.5): the queued requests of its deployment asked for earlier, plus one. macOS
+ * sandboxes wait for a Mac and every other one for the cluster, so each is counted among its own.
+ */
 export async function sandboxQueuePosition(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
-  row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'>,
+  row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'> & Partial<Pick<ManagedSandbox, 'kind'>>,
 ): Promise<number> {
   const ahead = await db.managedSandbox.count({
     where: {
       deploymentId: row.deploymentId,
       state: 'QUEUED',
+      kind: row.kind === 'MACOS' ? 'MACOS' : { not: 'MACOS' },
       OR: [{ requestedAt: { lt: row.requestedAt } }, { requestedAt: row.requestedAt, id: { lt: row.id } }],
     },
   });
@@ -265,6 +302,8 @@ const ON_THE_WAY: ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKI
  *                  is being freed or given out, and the queue has not been tried against it. Once a pass has tried the
  *                  queue, what is left fits nothing it was allowed to try, and the canary may have it.
  *
+ * A macOS sandbox is none of them: it takes nothing of the cluster.
+ *
  * `linuxHeld`: this apiserver's Linux readiness refuses, so its passes try no Linux sandbox, and none is waited for.
  */
 export async function kvmCanaryGivesWay(
@@ -278,13 +317,14 @@ export async function kvmCanaryGivesWay(
   // before its release is written: a release too early for the first read has made a pass due by the second. A pass
   // that ended before the second has moved what it gave room by the third. (A stop with no reason is a reset, which
   // keeps its Pod.)
-  const stopping = await db.managedSandbox.count({ where: { deploymentId, state: 'STOPPING', stopReason: { not: null } } });
+  const stopping = await db.managedSandbox.count({ where: { deploymentId, kind: { not: 'MACOS' }, state: 'STOPPING', stopReason: { not: null } } });
   const queue = await db.managedSandboxQueue.findUnique({ where: { deploymentId } });
   const others = await db.managedSandbox.groupBy({
     by: ['state', 'kind'],
     where: {
       deploymentId,
       state: { in: [...ON_THE_WAY, 'QUEUED'] },
+      kind: { not: 'MACOS' },
       NOT: own.kind === 'ANDROID' ? { kind: 'ANDROID', androidProfile: own.profile } : { kind: 'WINDOWS', windowsProfile: own.profile },
     },
   });

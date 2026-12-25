@@ -139,6 +139,35 @@ final class AppModel {
     /// folder's page only where the list would have drawn the folder's row. The default is the list
     /// a cold launch draws, before any pane has said otherwise.
     var sessionListShowsFolders = true
+    /// The folders open in place on each workspace's list on this Mac, by workspace, remembered as the
+    /// web remembers them per device. The phone's rows don't open in place, so there it stays empty.
+    private(set) var openFolderIDs = UserDefaults.standard.dictionary(forKey: AppModel.openFoldersKey) as? [String: [String]] ?? [:]
+    private static let openFoldersKey = "orbit.sessionFolders.open"
+
+    func folderIsOpenInPlace(_ folderID: String, in workspaceID: String) -> Bool {
+        openFolderIDs[workspaceID]?.contains(folderID) == true
+    }
+
+    func setFolderOpenInPlace(_ folderID: String, in workspaceID: String, open: Bool) {
+        guard folderIsOpenInPlace(folderID, in: workspaceID) != open else { return }
+        var ids = (openFolderIDs[workspaceID] ?? []).filter { $0 != folderID }
+        if open { ids.append(folderID) }
+        openFolderIDs[workspaceID] = ids.isEmpty ? nil : ids
+        UserDefaults.standard.set(openFolderIDs, forKey: Self.openFoldersKey)
+    }
+
+    /// Whether the workspace's list shows `session` under its folder's row, open in place: the list then
+    /// stays, as on the web (`conversationListPage`). Open's list holds every row of the folder;
+    /// Completed's and All's only the ones read so far.
+    private func listShowsInOpenFolder(_ session: Session) -> Bool {
+        guard let folderID = session.folderId, let workspaceID = session.agent?.id ?? session.agentId,
+              folderIsOpenInPlace(folderID, in: workspaceID) else { return false }
+        let view = sessionListView(for: workspaceID)
+        if view == .open { return session.effectiveLifecycleState == .open }
+        let scope = SessionListScope(agentID: workspaceID, view: view, folderID: folderID)
+        return agents?.pages(scope)?.holdsEntry(session.id) == true
+    }
+
     /// The session whose folder page an open from outside its list has already shown, so leaving
     /// the folder afterwards is not undone by a later refresh of the same open — the web's
     /// `folderShownForRef`. Cleared when another session is opened.
@@ -339,6 +368,29 @@ final class AppModel {
                 nav.pop()
             }
         }
+    }
+    /// iOS: the scheduled row's page (a run's session, or the schedule's Not started column) —
+    /// pushed on a phone's Scheduled stack and drawn in a regular iPad's detail column. A read of
+    /// the section's stack, so a pushed session leaves the leading edge to the system back-swipe
+    /// instead of opening the drawer.
+    var selectedScheduleColumn: ScheduleColumnAddress? {
+        get { nav.scheduleColumnOnTop }
+        set {
+            if let address = newValue {
+                nav.replaceTop(with: .scheduleColumn(address))
+            } else if case .scheduleColumn = nav.path.last {
+                nav.pop()
+            }
+        }
+    }
+    /// The session Scheduled's column draws (a run's, or the schedule's change conversation): read
+    /// from the Scheduled stack on iOS and from `ScheduledModel`'s inspector selection on macOS.
+    var scheduledColumnSessionID: String? {
+        #if os(iOS)
+        return scheduled?.columnSessionID(for: selectedScheduleColumn)
+        #else
+        return scheduled?.columnSessionID
+        #endif
     }
     /// iOS only: whether Tasks has pushed the searchable directory of every named task list.
     /// The drawer shows only a compact preview; the directory is the second page this section
@@ -751,6 +803,12 @@ final class AppModel {
     func installSandboxesForTests(_ store: SandboxesModel) {
         sandboxes = store
     }
+    /// The account's own Feishu or Lark app: Settings → Feishu on the Mac.
+    private(set) var feishu: FeishuModel?
+
+    func installFeishuForTests(_ store: FeishuModel) {
+        feishu = store
+    }
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
     private(set) var sharedPools: SharedPoolsModel?
     /// The account's watches: Following, the console's Watching card, and every session's row and header.
@@ -871,6 +929,7 @@ final class AppModel {
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
+        feishu = FeishuModel(baseURL: url, tokenStore: tokenStore)
         sharedPools = SharedPoolsModel(baseURL: url, tokenStore: tokenStore)
         let managedRunnerModel = ManagedRunnerModel(baseURL: url, tokenStore: tokenStore)
         // A managed runner set up from Machines & models brings its runner and default workspace with it.
@@ -900,7 +959,11 @@ final class AppModel {
         ownerRequests = ownerRequestsModel
         projects = ProjectsModel(baseURL: url, tokenStore: tokenStore)
         wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
-        scheduled = ScheduledModel(baseURL: url, tokenStore: tokenStore)
+        let scheduledModel = ScheduledModel(baseURL: url, tokenStore: tokenStore)
+        scheduledModel.onDeleted = { [weak self] id in
+            self?.nav.clearScheduleColumn(scheduleID: id)
+        }
+        scheduled = scheduledModel
         let driveModel = DriveModel(baseURL: url, tokenStore: tokenStore)
         driveModel.onToast = { [weak self] message, subtitle, tone, undo in
             self?.showToast(message, subtitle: subtitle, tone: tone, undo: undo)
@@ -1573,9 +1636,17 @@ final class AppModel {
         scheduled?.draftPanel = nil
         scheduled?.changeDraft = nil
         scheduled?.inspectedFromChat = false
-        // A phone lands on the list with the schedule's sheet over it, not on a page a row pushed earlier.
-        scheduled?.column = nil
         scheduled?.inspectedID = id
+    }
+
+    /// Show a scheduled run's session in the Scheduled column (Run now, Open run ›): on the
+    /// Scheduled stack on iOS, in the Mac's detail column on macOS.
+    func showScheduleRun(_ scheduleID: String, runID: String) {
+        #if os(iOS)
+        selectedScheduleColumn = ScheduleColumnAddress(scheduleID: scheduleID, runID: runID)
+        #else
+        scheduled?.showRun(scheduleID, runID: runID)
+        #endif
     }
 
     /// A schedule's name in a Scheduled chat's change line (board scheduled-chat 01 part 4 ③): in a column the
@@ -2261,10 +2332,14 @@ final class AppModel {
     /// the primary snapshot and need no extra request. Stable cold Completed / Trash consoles cost
     /// at most one bounded GET per poll tick; control events refresh them immediately. A 404 is an
     /// authoritative remote purge, so remove the fallback and close its now-nonexistent console.
-    private func refreshFocusedSessionDetailIfNeeded() async {
-        guard let id = focusedConsoleSessionID,
+    ///
+    /// The session Scheduled's column draws is read here too, its first read included: the server
+    /// keeps a scheduled run's session out of every list, so no row ever brings its record.
+    func refreshFocusedSessionDetailIfNeeded() async {
+        let column = focusedConsoleSessionID == nil && selectedSection == .scheduled ? scheduledColumnSessionID : nil
+        guard let id = focusedConsoleSessionID ?? column,
               let api,
-              sessionDetails.needsExactRefresh(
+              (column != nil && sessionDetails.resolve(id) == nil) || sessionDetails.needsExactRefresh(
                 id,
                 preferring: sessions,
                 agents?.agentSessions ?? []
@@ -2282,7 +2357,8 @@ final class AppModel {
             consoleRegistry?.existing(id)?.adoptServerSnapshot(resolved)
         } catch APIError.http(let status, _) where status == 404 {
             guard apiGeneration == generation, self.api === api else { return }
-            discardMissingSession(id)
+            // The column keeps its console: its run is still on the page, only the session is gone.
+            if column == nil { discardMissingSession(id) }
         } catch APIError.unauthorized {
             guard apiGeneration == generation, self.api === api else { return }
             logout()
@@ -2315,7 +2391,7 @@ final class AppModel {
             : selectedSection == .drive ? driveChat?.focusedSessionID : nil)
             // The Scheduled page's chat streams the same way while it is open on Scheduled, and else the session its
             // right-hand column draws (a run's, or a schedule's change conversation).
-            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID ?? scheduled?.columnSessionID : nil)
+            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID ?? scheduledColumnSessionID : nil)
         // Every focused console needs an exact-detail fallback, not only cold deep links. If an
         // Open row is filed or purged on another client, the next list refresh removes it; retaining
         // this last loaded snapshot makes `needsExactRefresh` detect that absence and GET the new
@@ -2700,6 +2776,10 @@ final class AppModel {
         registerCreatedAgentSession(session)
         if composingAgentSession {
             nav.replaceTop(with: .console(sessionID: session.id, origin: .list))
+            #if os(macOS)
+            // The draft may have been opened over a project's column: a session outside it closes it.
+            syncProjectColumn(for: session.id)
+            #endif
         } else {
             // The draft an iPad draws at its pane's root has no frame to replace
             // (`AgentConsoleDetail.showsDraft`): its session is selected as a row's is — over a
@@ -2907,16 +2987,13 @@ final class AppModel {
     }
 
     /// Model routing, where the web has it, under Providers: on iOS the Settings sheet's Providers page with Model
-    /// routing pushed over it, so back lands on Providers; on the Mac the Machines & models section with the page in
-    /// its detail pane, as a selected machine's record would be.
+    /// routing pushed over it, so back lands on Providers; on the Mac Settings' Model routing page.
     func openModelRouting() {
         #if os(iOS)
         nav.openSettings(at: .providers)
         nav.push(.settingsPage(.modelRouting))
         #else
-        selectedSection = .runners
-        nav.popRunnerPages()
-        nav.replaceTop(with: .settingsPage(.modelRouting))
+        openSettings(page: .routing)
         #endif
     }
 
@@ -3418,6 +3495,7 @@ final class AppModel {
     /// retains the pre-capability behavior.
     var canCompleteCurrentSession: Bool {
         guard let id = currentSessionID else { return false }
+        if finishedProject(coordinatedBy: id) != nil { return true }
         return session(id: id)?.capabilities?.canComplete ?? true
     }
 
@@ -3484,9 +3562,14 @@ final class AppModel {
         }
     }
 
-    /// ⌘D: complete the open session. The server also ends any live run.
+    /// ⌘D: complete the open session. The server also ends any live run. A finished project's
+    /// coordinator stands for the project's row, so it completes as that row's menu does.
     func completeCurrentSession() {
         guard let id = currentSessionID else { return }
+        if let project = finishedProject(coordinatedBy: id) {
+            completeProjectSessions(project)
+            return
+        }
         guard canCompleteCurrentSession else {
             errorText = "This session can't be completed right now."
             return
@@ -3563,14 +3646,23 @@ final class AppModel {
 
     /// The Agents list's sessions in on-screen order, published by the three-column list
     /// (`AgentPanes.leaveOrder`); empty in the compact shape.
-    @ObservationIgnored var listedSessionOrder: [String] = []
+    @ObservationIgnored var listedSessionOrder = SessionLeaveOrder()
+
+    /// The project rows of that list whose menu offers Complete. Observed: ⌘D's menu item is enabled by it.
+    var listedFinishedProjects: [SessionProjectRow] = []
+
+    /// The finished project whose listed row the session stands for, as its coordinator. The row can
+    /// still be in Open after the coordinator itself is completed, while other members are open.
+    private func finishedProject(coordinatedBy id: String) -> SessionProjectRow? {
+        listedFinishedProjects.first { $0.coordinator?.id == id }
+    }
 
     /// A session leaving the list (completed or moved to Trash) while its console is open opens the
     /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
     /// pane fall back to the new session page.
     private func leaveIfOpen(_ id: String) {
         if currentSessionID == id,
-           let next = KeyboardStepLogic.sessionAfterLeaving(id, orderedIDs: listedSessionOrder) {
+           let next = listedSessionOrder.session(afterLeaving: id) {
             selectedAgentSessionID = next
         }
         dropIfOpen(id)
@@ -3846,9 +3938,9 @@ final class AppModel {
                           detail: Self.toastDetail(error), tone: .error)
                 return
             }
-            for id in members {
+            for id in Set(members + [row.coordinator?.id].compactMap { $0 }) {
                 sessionDetails.remove(id)
-                dropIfOpen(id)
+                leaveIfOpen(id)
             }
             await reloadSessionLists()
         }
@@ -4711,13 +4803,18 @@ final class AppModel {
         nav.selectConsole(.console(sessionID: session.id, origin: .list))
     }
 
+    /// Have a conversation about to open land on the card it is waiting on you with.
+    func focusWaitingCard(in session: Session) {
+        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+    }
+
     /// A project row whose line says a member is waiting on you (owner 2026-11-14,
     /// `SessionProjectSheet.RowTap.waitingMember`): that member's conversation, opened at the top of
     /// its waiting card rather than at the transcript's end. A phone pushes it over the list, as it
     /// pushes the coordinator; a column shell opens the project's page in its session column and
     /// selects the member beside it, as the web desktop does.
     func openWaitingMember(_ session: Session, project: SessionProjectAddress, push: Bool) {
-        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+        focusWaitingCard(in: session)
         if !push { openProjectSessions(project) }
         openProjectMember(session, push: push)
     }
@@ -5611,6 +5708,17 @@ final class AppModel {
         show(.console(sessionID: id, origin: .list), agent: agent)
     }
 
+    #if os(macOS)
+    /// A blocked merge's Chat about this, pressed outside the coordinator's conversation: that conversation opens with
+    /// its composer armed, as web's `coordinatorChatPath` does.
+    func chatAboutMerge(_ view: ProjectPromotionView, item: ProjectOpenItemRow?, coordinator: Session) {
+        let id = PublicID.toPublic(coordinator.id)
+        let agent = (coordinator.agent?.id ?? coordinator.agentId).map(PublicID.toPublic) ?? agentID(for: id)
+        consoleRegistry?.model(for: id, agentID: agent).startPromotionReply(view, item: item)
+        openProjectCoordinator(sessionID: id, agentID: agent)
+    }
+    #endif
+
     /// Open one wiki entry's page from outside the Wiki's home — an `orbit-wiki:` link. On a phone a
     /// link in a conversation pushes it over that console, so the back swipe returns to it; anywhere
     /// else it opens in the Wiki section, the home at the root and the entry on top.
@@ -5627,14 +5735,60 @@ final class AppModel {
     /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
     /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
     func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
-        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
-        if overConsole { return push(node) }
+        if entry.isFolder { return openDriveFolder(entry.id, name: entry.name, overConsole: overConsole) }
+        if overConsole { return push(.driveFile(entryID: entry.id)) }
         selectedSection = .drive
         #if os(macOS)
-        if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
+        drive?.reveal(entry)
         #else
-        nav.path = [node]
+        nav.path = [.driveFile(entryID: entry.id)]
         #endif
+    }
+
+    /// A drive link inside prose, a list or a table, where it is not drawn as a card (`DriveLinkCard`), and whether
+    /// `url` was one. The link does not say whether it names a file or a folder, so the entry is read first; a phone
+    /// whose reader has moved on by the time it answers is left where it is.
+    func openDriveLink(_ url: URL, overConsole: Bool = false) -> Bool {
+        guard let id = DriveLogic.linkedEntryID(url.absoluteString), drive != nil else { return false }
+        openDriveEntry(id: id, overConsole: overConsole)
+        return true
+    }
+
+    /// A drive entry known by its id alone: a link's, or a transfer card's file.
+    func openDriveEntry(id: String, overConsole: Bool = false) {
+        withDriveEntry(id) { self.openDriveEntry($0, overConsole: overConsole) }
+    }
+
+    private func withDriveEntry(_ id: String, _ open: @escaping @MainActor (DriveEntry) -> Void) {
+        guard let drive else { return }
+        let from = nav
+        Task {
+            let entry = await drive.entry(id)
+            guard nav == from else { return }
+            guard let entry else { return showToast("Couldn't open that in Drive", tone: .error) }
+            guard entry.trashedAt == nil else { return showToast(DriveLogic.cardGone(trashed: true), tone: .error) }
+            open(entry)
+        }
+    }
+
+    /// A drive folder a conversation names — a reply's link, a sync card's Open folder — by the rule above. The phone
+    /// and the iPad show the folder on the stack; `DriveModel.open(folder:)` moves only the Mac's list.
+    func openDriveFolder(_ id: String, name: String, overConsole: Bool = false) {
+        if overConsole { return push(.driveFolder(entryID: id, name: name)) }
+        selectedSection = .drive
+        #if os(macOS)
+        drive?.open(folder: id)
+        #else
+        nav.path = [.driveFolder(entryID: id, name: name)]
+        #endif
+    }
+
+    /// The folder a transfer card's file sits in, `name` its title.
+    func openDriveFolder(ofFile id: String, name: String, overConsole: Bool = false) {
+        withDriveEntry(id) { entry in
+            guard let folder = entry.parentId else { return }
+            self.openDriveFolder(folder, name: name, overConsole: overConsole)
+        }
     }
 
     /// The project's page on the web — a signed-in address, for the project menu's Copy Link.
@@ -5677,6 +5831,9 @@ final class AppModel {
         } else {
             nav.replaceTop(with: node)
         }
+        #if os(macOS)
+        if case .console(let id, _) = node { syncProjectColumn(for: id) }
+        #endif
     }
 
     /// The app's only door for navigation that arrives from *outside* it: an `orbit://` URL, a
@@ -5813,6 +5970,7 @@ final class AppModel {
         // Settled for this open whether or not a folder comes of it, as the web marks its ref before
         // it asks about the folder.
         folderShownForSessionID = key
+        if listShowsInOpenFolder(session) { return nil }
         return SessionFolderAddress.forOpening(session, folders: sessionFolders,
                                                listShowsFolders: sessionListShowsFolders,
                                                alreadyShowing: nav.folderColumn != nil)
@@ -5980,6 +6138,10 @@ final class AppModel {
                 if let folder = self.folderForOpening(resolved) {
                     self.nav.path = [.folder(folder)] + openingPath.suffix(1)
                 }
+                #if os(macOS)
+                // Opened before its record was known, which left the project's column as it was.
+                self.syncProjectColumn(for: id)
+                #endif
             } catch APIError.http(let status, _) where status == 404 {
                 guard self.apiGeneration == generation, self.api === api else { return }
                 // No session of yours: it may be one somebody shared with you. The web asks the guest

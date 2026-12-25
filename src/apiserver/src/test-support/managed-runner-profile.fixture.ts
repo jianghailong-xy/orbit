@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from '../managed-runners/managed-runner-profile';
+import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile, ManagedRunnerServicesProfile } from '../managed-runners/managed-runner-profile';
 
 /** The Kubernetes identity the fake cluster gives the manager's client, and the profile admits. */
 export const TEST_MANAGER_USERNAME = 'system:serviceaccount:orbit-cloud-test:orbit-runner-manager';
@@ -21,6 +21,8 @@ export function testManagedRunnerProfile(overrides: {
   files?: boolean;
   /** Orbit Cloud sandboxes (docs/sandbox-design.md): the profile carries the sandbox section. */
   sandbox?: boolean;
+  /** Orbit Cloud hosted services (docs/cloud-services-design.md): the profile carries the services section (implies sandbox). */
+  services?: boolean;
   /** A runner's volume per core. Default 10, so the profile's 2 cores are its 20 GiB floor, as before volumes followed CPU. */
   diskGiBPerCore?: number;
 } = {}): ManagedRunnerProfile {
@@ -38,7 +40,8 @@ export function testManagedRunnerProfile(overrides: {
     },
     storage: { className: 'runner-data', capacity: '20Gi', diskGiBPerCore: overrides.diskGiBPerCore ?? 10 },
     ...(overrides.files ? { files: { namespace: 'orbit-drive-test' } } : {}),
-    ...(overrides.sandbox ? { sandbox: testSandboxProfile() } : {}),
+    ...(overrides.sandbox || overrides.services ? { sandbox: testSandboxProfile() } : {}),
+    ...(overrides.services ? { services: testServicesProfile() } : {}),
     runner: {
       image: `registry.invalid/orbit-cloud-runner@sha256:${'a'.repeat(64)}`,
       serverUrl: 'https://orbit.invalid',
@@ -101,6 +104,14 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
     sandboxBlockedCidrs: ['203.0.113.10/32', '198.51.100.0/24'],
     sandboxProbeTargets: ['10.0.0.1:6443', '192.168.1.5:22', '169.254.169.254:80'],
     sandboxResolvers: ['1.1.1.1', '8.8.8.8'],
+    // Preview routes (docs/cloud-services-design.md §2–§3): the dedicated domain, the edge namespace,
+    // and the HMAC and Ed25519 keys below. Absent in environments without previews.
+    preview: {
+      domain: 'preview.invalid',
+      edgeNamespace: 'orbit-preview-test',
+      hmacKey: 'c'.repeat(64),
+      edgePublicKey: 'd'.repeat(64),
+    },
     // §6's defaults, written out as an operator would (sandbox-deadlines.ts).
     deadlines: {
       resolvingSeconds: 60,
@@ -120,6 +131,19 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
       cpuRequestFactor: 0.5,
       cpuLimitFactor: 2,
       memoryRequestFactor: 0.5,
+    },
+  };
+}
+
+/** The hosted services section of a complete test profile: dedicated namespace and service-manager identity. */
+export function testServicesProfile(): ManagedRunnerServicesProfile {
+  return {
+    context: {
+      kubeconfig: '/nonexistent/orbit-cloud-services-test/kubeconfig.json',
+      context: 'orbit-fake',
+      apiServer: 'https://kube.invalid:6443',
+      namespace: 'orbit-cloud-services',
+      username: 'system:serviceaccount:orbit-cloud-services:orbit-service-manager',
     },
   };
 }

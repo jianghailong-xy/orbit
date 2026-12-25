@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Headers,
+  Inject,
   Logger,
   NotFoundException,
   Optional,
@@ -33,6 +34,7 @@ import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withC
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import { MANAGED_RUNNER_PREVIEW_GATE, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -84,6 +86,9 @@ export class UsersController {
     // The account's sandbox switch acts here: turning it off stops what runs (docs/sandbox-design.md §3). Optional
     // for the same harnesses; the global ManagedRunnerModule provides it.
     @Optional() private readonly sandboxes?: SandboxControl,
+    // The preview switch acts here: Settings › Sandboxes lists previews only while it is on
+    // (docs/cloud-services-design.md §6). Optional for the same harnesses; the global preview gate module provides it.
+    @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly previews?: ManagedRunnerPreviewGate,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -100,16 +105,23 @@ export class UsersController {
    */
   private async answer(account: Prisma.UserGetPayload<{ select: typeof ME_SELECT }>) {
     const marks = changedByOf((account.preferences ?? {}) as Record<string, unknown>);
-    const sessionIds = [...new Set(Object.values(marks).map((mark) => mark.sessionId))];
+    const sessionIds = [...new Set(Object.values(marks).flatMap((mark) => mark.sessionId ?? []))];
     const sessions = sessionIds.length === 0 ? [] : await this.prisma.session.findMany({
       where: { id: { in: sessionIds }, ownerId: account.id, deletedAt: null },
       select: { id: true, title: true },
     });
     const titles = new Map(sessions.map((session) => [session.id, session.title]));
     const changedBy: Record<string, SettingChangedBy & { sessionTitle: string | null }> = {};
-    for (const [key, mark] of Object.entries(marks)) changedBy[key] = { ...mark, sessionTitle: titles.get(mark.sessionId) ?? null };
+    // A setting changed from one of the guide's cards (help/help-ask-actions.ts) is listed apart, by its Ask, so
+    // `changedBy` stays what every client reads it as: conversations' marks.
+    const changedByGuide: Record<string, { askId: string; at: string; from: unknown }> = {};
+    for (const [key, mark] of Object.entries(marks)) {
+      if (mark.sessionId) changedBy[key] = { ...mark, sessionTitle: titles.get(mark.sessionId) ?? null };
+      else if (mark.helpAskId) changedByGuide[key] = { askId: mark.helpAskId, at: mark.at, from: mark.from };
+    }
     // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
-    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, changedBy };
+    // Whether it serves preview routes: the previews list is drawn only while it does.
+    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, changedBy, changedByGuide };
   }
 
   /**

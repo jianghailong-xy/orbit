@@ -43,6 +43,7 @@ Tokens are listed under **Active** and **Revoked & expired**. Revoke a token as 
 
 No token can make your own decisions: confirmations, evidence verdicts, approvals, starting or finishing a project, account settings, administration, or managing tokens. Those stay in the app.
 
+<!-- why: token.invalid -->
 A `401` answer means the token is invalid, revoked or expired. Create a new one or run `orbit login` again.
 
 Full guide: [Runner CLI: personal access tokens](../../runner-cli.md#personal-access-tokens).

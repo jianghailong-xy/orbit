@@ -313,10 +313,10 @@ Orbit holds one limit per account, which one namespace's quota cannot say
 ([design §5](sandbox-design.md#5-resources-and-admission)). It is not configured: it is the same on every
 deployment.
 
-- **Running cap.** Since 2026-12-06 Linux sandboxes have no per-account cap on concurrent running or queued sandboxes: creates
-  and wakes are accepted leniently and queued for room when the namespace's ResourceQuota is full. Android devices hold a
-  per-account cap of **2** concurrent compute reservations (`409 SANDBOX_RUNNING_LIMIT`) and are ephemeral (discarded on
-  stop, no PVC, never counted against the 1000 kept stopped-volume limit).
+- **No running limit, for any kind** (owner, 2026-12-06 for Linux, 2026-12-22 for every kind). Creates and wakes are
+  accepted however many sandboxes the account runs, and queued while there is no room: the namespace's ResourceQuota is
+  full, or, for Android and Windows, no KVM slot is free. Android devices and Windows machines are ephemeral (discarded
+  on stop, no PVC, never counted against the 1000 kept limit).
 - **1000 kept,** running and stopped together (owner, 2026-12-04; it was 5, and a sixth create was refused). A create
   at the limit is not refused while any stopped sandbox can be recycled. It **recycles**: the account's oldest stopped
   sandbox, by its last stop, is purged in the create's own transaction with the purge reason `RECYCLED`, its PVC and
@@ -574,7 +574,6 @@ disables Android alone (`ANDROID_PROFILE_INVALID`) and does not stop Linux gViso
 | `ANDROID_PROFILE_FIXED` (400) | Caller passed a custom image or size (`cpu`) for an Android device | Nothing for the operator; Android size and image are fixed by profile |
 | `ANDROID_KVM_UNAVAILABLE` (503) | Approved node could not be read or reports `0` allocatable KVM devices | Check `orbit-kvm-device-plugin` DaemonSet, `/dev/kvm`, and `orbit-sandbox-manager-android-node` RBAC |
 | `ANDROID_READINESS_UNPROVEN` (503) | The profile's Android canary has not passed since startup or its last run failed | Read the canary reason in `docker logs orbit-apiserver`; check pre-pulled image, ADB Secret, NetworkPolicy, webhook, and quota headroom |
-| `SANDBOX_RUNNING_LIMIT` (409) | Account already holds two concurrent compute reservations for Android | Stop a running device before creating another |
 | `SANDBOX_ANDROID_ACTION_UNSUPPORTED` (400) | Caller tried a Linux-only operation (`wake`, `seed`, `mount`, `cp`, `exec`/`bg_run`) on an Android sandbox | Nothing for the operator; Android devices are ephemeral and accessed via `orbit sandbox adb` / `screenshot` / `reset` |
 | `SANDBOX_ANDROID_REQUIRED` (400) | Caller tried an Android-only operation (`adb`, `screenshot`, `reset`) on a Linux sandbox | Nothing for the operator |
 | `ANDROID_RESET_IN_PROGRESS` (409) | A reset is already running for this Android device | Wait for the active reset to complete |
@@ -618,7 +617,8 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
 ### Prerequisites for Windows on the KVM node
 
 1. **KVM, the device plugin and node-read RBAC,** as for Android ([above](#prerequisites-on-the-kvm-node)). Windows
-   and Android share the plugin's slots (`count: 2` on `.3`), so two KVM sandboxes of either kind run at once.
+   and Android share the plugin's slots (`count: 2` on `.3`), so two KVM sandboxes of either kind run at once
+   and the next ones wait `QUEUED` for a slot, with no Pod.
 2. **The passt security profiles.** Every Windows Pod names the seccomp profile
    `/var/lib/kubelet/seccomp/profiles/orbit-win-passt.json` and the AppArmor profile `orbit-win-passt`. Without them
    the Pod stays in `CreateContainerError`. Install them with
@@ -756,7 +756,6 @@ with `--seed none` there and copy the files in with `orbit sandbox cp <dir> <id>
 | `WINDOWS_READINESS_UNPROVEN` (503) | No canary has passed since startup, the last failed, a breach came later, or the evaluation ends within 14 days | Read the canary's reason in the apiserver's log. Check the pre-pull, the security profiles, the policy, the webhooks and the quota. For an expiring evaluation, roll out a rebuilt image |
 | `WINDOWS_RESET_IN_PROGRESS` (409) | Another reset of the machine is running | Wait for it |
 | `SANDBOX_WINDOWS_ACTION_UNSUPPORTED` (400) | `wake`, a worktree mount or `adb` on a Windows sandbox | Nothing for the operator |
-| `SANDBOX_RUNNING_LIMIT` (409) | The account already holds two compute reservations of any kind | Stop one first |
 
 PID 1 (`orbit-win-init`) records one of these reasons when a machine ends: `BOOT_TIMEOUT`, `RESTORE_FAILED`,
 `AGENT_OFFLINE`, `AGENT_PROTOCOL`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`, `GUEST_CHECK_FAILED`,
@@ -792,11 +791,9 @@ What to do about the ones an operator meets:
 
 ### What limits a Windows sandbox in v1
 
-- **The account cap counts every kind.** A Windows or Android create is refused with `SANDBOX_RUNNING_LIMIT` (409)
-  once the account holds two compute reservations, and two running Linux sandboxes are enough. It is refused, not
-  queued. A create that only lacks room in the namespace quota does queue, and its session is told when it starts.
-  The cap is read at the create: a stopped sandbox of the same account that wakes afterwards takes the account to
-  three, and nothing then asks the newer machine to give way.
+- **Two KVM slots, shared with Android.** There is no limit per account: a create past the two slots, or past the
+  quota, waits in the queue with its position, and its session is told when it starts. Linux sandboxes that fit start
+  meanwhile. `orbit_sandbox_queue_length{cause="scheduler"}` counts the ones that wait for a slot.
 - **The disk fills before Windows says so.** The supervisor ends a machine with `DISK_FULL` when its overlay, the file
   on the node that holds everything the guest has written since its restore, reaches 14 GiB. Space that Windows has
   freed still counts until a retrim gives it back, so `C:` can show free space when it happens. The first image on
@@ -862,7 +859,231 @@ On `.3`, deleting anything needs the owner's approval of the exact list first.
    webhooks and the quota in place.
 4. Then retire the image pins and free their disk (above). The migrations and the kind-aware sweeps stay.
 
+## macOS sandboxes
+
+macOS sandboxes run one curated profile, `macos26-dev`, as Tart VMs on a Mac. They have no Pod: the apiserver reaches each
+Mac through its host channel, installed as its [README](../deploy/managed-runner/mac-channel/README.md) says. They
+are ephemeral, with no wake, and take nothing of the namespace's quota. The profile's `sandbox.macos` section turns
+them on independently of Linux, Android and Windows. The design is [macos-sandbox-plan.md](macos-sandbox-plan.md).
+
+**Licensing.** Only the account that `ownerAccountId` names can create one ([plan §1](macos-sandbox-plan.md)). Every other account,
+an administrator's too, is answered `403 MACOS_OWNER_ONLY`.
+
+### Profile configuration (`sandbox.macos`)
+
+```json
+"macos": {
+  "enabled": true,
+  "ownerAccountId": "<the owner's account id>",
+  "hosts": [
+    { "name": "mac-mini-1", "url": "http://10.66.0.5:7400", "tokenSecret": "/run/secrets/orbit-mac-mini-1.token" }
+  ],
+  "profiles": {
+    "macos26-dev": { "image": "10.66.0.3:30500/orbit/macos26-dev@sha256:<digest>", "guestCpus": 4, "guestMemoryMiB": 4096 }
+  },
+  "canary": { "intervalSeconds": 600, "deadlineSeconds": 180 }
+}
+```
+
+- `hosts[].name` is the `instanceId` of the Mac's channel. A sandbox's row keeps it, so never give one Mac's name to another.
+- `hosts[].url` may be plain HTTP only to a private IPv4 address.
+- `hosts[].tokenSecret` is the path, in the apiserver's container, of a file with the channel's `tokenFile` value. Only its
+  owner may read it (mode 0600), and it is read again for every request.
+- `guestCpus` and `guestMemoryMiB` say what the Mac's channel gives a guest. The channel decides; these are what Orbit shows and meters.
+- One channel serves one deployment: a machine has only its name, so another deployment's sweep would delete it as an orphan.
+
+How many machines run at once is the channel's `maxMachines`. With no free slot, a sandbox waits in the queue. Check the file
+with `parseManagedRunnerProfile` ([before switching on](#before-switching-on)), then recreate the apiserver. An invalid
+section turns off macOS alone.
+
+### Readiness, refusals and reasons
+
+Every minute the apiserver asks each Mac how it is. At startup and every `canary.intervalSeconds` it makes a canary machine there:
+the channel proves the guest's network before it calls it ready, and the apiserver then checks the guest agent and its clock.
+The canary needs a free slot. On a Mac that is already proven, it gives way to waiting sandboxes.
+`docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows both.
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `MACOS_SANDBOX_DISABLED` (403) | `sandbox.macos` is absent or `enabled: false` | Add the section, or set `enabled: true`, and recreate the apiserver |
+| `MACOS_OWNER_ONLY` (403) | The account is not `ownerAccountId` | Nothing for the operator |
+| `MACOS_PROFILE_INVALID` (503) | `sandbox.macos` failed parsing | Fix the field the message names, and recreate the apiserver |
+| `MACOS_PROFILE_UNKNOWN`, `MACOS_PROFILE_FIXED` (400) | Another profile, or an image or a size, was asked for | Nothing for the operator |
+| `CONSOLE_LOCKED` (503) | Every Mac's console is locked | Unlock the Mac, then create the sandbox again |
+| `MACOS_HOST_UNAVAILABLE` (503) | Every Mac is out of reach or has not baked the image | The message says which. Bake the image if that is what it names |
+| `MACOS_READINESS_UNPROVEN` (503) | No canary has passed since startup, the last failed, or a breach came later | Read the canary's reason in the log |
+| `MACOS_RESET_IN_PROGRESS` (409) | Another reset of the machine is running | Wait for it |
+| `SANDBOX_MACOS_ACTION_UNSUPPORTED` (400) | `wake`, a worktree mount or `adb` on a macOS sandbox | Nothing for the operator |
+
+A sandbox already accepted fails when every Mac is locked at its turn; one accepted while a Mac still has a slot waits in the
+queue when that Mac is full. A Mac that does not answer for five minutes has lost
+its machines: their sandboxes are `LOST`, and the sweep deletes what is still there ten minutes after the Mac is back.
+
+### Turning off macOS sandboxes
+
+Stop the running macOS sandboxes first. Then set `sandbox.macos.enabled` to `false` and recreate the apiserver. Once it is off
+the apiserver no longer reaches the Macs, so a machine still running stays until its channel is restarted, which deletes it.
+
+## Sandbox previews
+
+Linux sandboxes can expose a high TCP port (`1024–65535`, excluding `7420` and `7421`) on an HTTPS preview URL under
+a dedicated registrable domain (`*.PREVIEW_DOMAIN`, never `orbitd.io`; [cloud-services-design.md](cloud-services-design.md)).
+Traffic flows from Cloudflare to the gateway (`gateway/preview-listener/`), which calls `apiserver` `GET /api/preview/authorize`
+via `auth_request`, strips `__Host-orbit_preview`, and proxies to `orbit-preview-edge` over a WireGuard-only NodePort
+(`10.66.0.3:30742`). `orbit-preview-edge` verifies the short-lived HMAC-signed `X-Orbit-Preview-Target` header and opens
+a key-pinned Ed25519 TLS 1.3 (`ALPN: orbit-ingress/1`) tunnel to `<podIP>:7421` inside `orbit-sandbox-init`, which
+forwards to `127.0.0.1:<port>`. `sandbox-egress` is never edited.
+
+The cluster manifests live in [deploy/managed-runner/preview/README.md](../deploy/managed-runner/preview/README.md) and
+the gateway templates in [gateway/preview-listener/README.md](../gateway/preview-listener/README.md).
+
+### Prerequisites and turning on
+
+1. **Dedicated preview domain (`PREVIEW_DOMAIN`).** Provision a separate registrable domain (`.3` uses `orbitd.app`) as
+   a Cloudflare-proxied wildcard (`A *.<PREVIEW_DOMAIN>`) in `Full (strict)` SSL mode, and install an origin TLS
+   certificate for `*.<PREVIEW_DOMAIN>` on the gateway host.
+2. **Confirm NetworkPolicy RBAC and admission webhook.** Previews reuse the mount-direct kit's Role, RoleBinding, and
+   validating webhook ([deploy/managed-runner/mount-direct/README.md](../deploy/managed-runner/mount-direct/README.md)).
+   Confirm both exist before enabling previews:
+
+   ```bash
+   $S get role,rolebinding orbit-sandbox-manager-mount-peer
+   $K get validatingwebhookconfiguration orbit-cloud-sandbox-network-policy
+   ```
+
+   If either is missing, apply `policy-admission-webhook.template.json` first (so the manager's NetworkPolicy rights are
+   bounded before they are granted) and then `manager-rbac.json`.
+3. **Publish digest-pinned images** on the build host (with WireGuard access to `ORBIT_REGISTRY`):
+
+   ```bash
+   ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-preview-edge.sh v<version>
+   ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh v<version>
+   ```
+
+   Record the printed `orbit-preview-edge@sha256:...` digest for the Deployment and the new `orbit-sandbox-base@sha256:...`
+   digest for `sandbox.baseImage` in `profile.json`. Older `orbit-sandbox-base` images without `ctl expose` answer
+   `PREVIEW_BASE_IMAGE_TOO_OLD` until the sandbox is stopped and woken on the new base image.
+4. **Apply `deploy/managed-runner/preview/`** in order (`--dry-run=server` first on every manifest):
+   - `namespace.json` (`orbit-cloud-ingress`, Pod Security `restricted`).
+   - Create Secret `orbit-cloud-ingress/orbit-preview-edge-keys` from a temporary `0700` directory with `hmac.key`
+     (64 lowercase hex digits = 256-bit key; both `apiserver` and `orbit-preview-edge` hex-decode it to the same 32 raw
+     bytes) and `ed25519.key` (PKCS#8 PEM). Extract `edgePublicKey` as 64 lowercase hex digits and confirm it matches
+     `edgePubKeyHex=...` in the Deployment's startup log. Never commit or log either private key.
+   - Render and apply `network-policy.template.json` (`orbit-preview-edge-lockdown`: ingress TCP `8080` from the gateway
+     host `10.66.0.4/32` only; egress TCP `7421` to `orbit-cloud-sandboxes` Pods labelled `orbit.dev/sandbox-pod=run` only).
+   - Render and apply `deployment.template.json` pinned by `nodeSelector["kubernetes.io/hostname"]` to the NodePort host
+     (`workstation` on `.3`, required by `externalTrafficPolicy: Local`), with `--pod-cidr=10.42.0.0/16` and
+     `--allowed-namespaces=orbit-cloud-sandboxes`, and `service.template.json` (`NodePort` `30742`).
+5. **Configure the apiserver profile, switch, and gateway:**
+   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the new `orbit-sandbox-base@sha256:...`,
+     and add `sandbox.preview`:
+
+     ```json
+     "preview": {
+       "domain": "orbitd.app",
+       "edgeNamespace": "orbit-cloud-ingress",
+       "hmacKey": "<64 lowercase hex digits matching orbit-preview-edge-keys/hmac.key>",
+       "edgePublicKey": "<64 lowercase hex digits matching orbit-preview-edge-keys/ed25519.key>"
+     }
+     ```
+
+   - Check the profile with `parseManagedRunnerProfile` ([Before switching on](#before-switching-on)).
+   - Render `gateway/preview-listener/http/preview.conf` (and `server/listen.conf` for origin TLS) pointing at
+     `10.66.0.3:30742`, mount `./gateway/preview-listener:/etc/nginx/preview-listener:ro`, check `nginx -t`, and
+     recreate `gateway`.
+   - Set `ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED=true` in `.env` (requires `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`) and
+     recreate `apiserver` (`docker compose up -d --no-deps --force-recreate apiserver`).
+   - Leave **Admin → Sandboxes → Public previews** **off** until owner-only previews and isolation checks pass.
+
+### Verify
+
+Run after enabling previews and after any change to `orbit-preview-edge`, `orbit-sandbox-base`, or network policies:
+
+- **Edge deployment and lockdown:**
+  ```bash
+  $K -n orbit-cloud-ingress get deploy,pod,svc,networkpolicy -o wide
+  $K -n orbit-cloud-ingress get pod -l app.kubernetes.io/name=orbit-preview-edge \
+    -o jsonpath='{.items[0].spec.automountServiceAccountToken}{"\n"}'   # must print false
+  $K -n orbit-cloud-ingress logs deployment/orbit-preview-edge --tail=5 # check version & edgePubKeyHex
+  ```
+  From `orbit-prod` (`10.66.0.4`), `curl -sS -o /dev/null -w '%{http_code}\n' http://10.66.0.3:30742/` must print `403`
+  (missing `X-Orbit-Preview-Target`). From any other WireGuard peer (such as `hpc` `10.66.0.2`), connecting to
+  `10.66.0.3:30742` must fail (refused/timed out by `orbit-preview-edge-lockdown`).
+- **Readiness canary with `:7421` mTLS probes:**
+  Check `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` for `the sandbox network is ready`. Each Linux
+  readiness canary (`/.orbit/init canary`) proves egress confinement first, then starts `ingressForwarder` on `:7421`
+  and proves both `validMtlsReached: true` (pinned-key Ed25519 mTLS reaches `:7421` and proxies to `127.0.0.1`) and
+  `wrongKeyRefused: true` (a wrong-key peer is refused with a TLS alert).
+- **`sandbox-egress` byte-identical:**
+  Compare the canonical spec hash before and after any rollout:
+  ```bash
+  $S get networkpolicy sandbox-egress -o json | jq -S .spec | sha256sum
+  ```
+  It must remain unchanged (`4b744ac09a2eb9bc22bb5547127ddd2509f82458dea00c58325637711140d17a` on `.3`).
+- **Admission refuses forged policies and `sandbox-egress` edits:**
+  Every command below (run as `orbit-sandbox-manager` with `--dry-run=server`) must be denied by
+  `networkpolicies.sandboxes.orbit.dev`:
+  ```bash
+  M=system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager
+  $S --as="$M" delete networkpolicy sandbox-egress --dry-run=server
+  printf '%s\n' '{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"expose-00000000-0000-0000-0000-000000000001"},"spec":{"podSelector":{},"policyTypes":["Ingress"],"ingress":[{}]}}' \
+    | $S --as="$M" create -f - --dry-run=server
+  ```
+- **Isolation with a route open:**
+  While a sandbox exposes a port (`orbit sandbox expose <id> <port>`), confirm from inside the sandbox that every
+  `sandboxProbeTargets` entry, cluster DNS (`10.43.0.10:53` TCP and UDP), and `orbit-preview-edge` `:8080` are refused
+  while `1.1.1.1:443` succeeds; confirm a non-edge Pod (missing edge labels or outside `orbit-cloud-ingress`) is refused
+  at TCP `7421` and a wrong-key peer is refused at TLS `7421`; and confirm `curl -sI https://<preview-host>/` without a
+  cookie is refused (`401` for non-HTML / `302` challenge for HTML navigation) and never forwards `__Host-orbit_preview`
+  to the sandbox app.
+
+### Turn off
+
+- **Turn off public previews only** (keeps owner-only previews working): toggle **Admin → Sandboxes → Public previews**
+  off in the web UI. Takes effect on the next request with no apiserver restart; public routes immediately require owner
+  authentication.
+- **Turn off previews for one account:** the owner turns off **Previews** in **Settings → Sandboxes** (agents cannot turn
+  it on). The apiserver's sweep closes the account's open ports via `ctl unexpose` and deletes its `expose-<id>` policies.
+- **Turn off previews deployment-wide:**
+  1. Set `ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED=false` (or remove it) in `.env` and recreate `apiserver`
+     (`docker compose up -d --no-deps --force-recreate apiserver`). Running sandboxes keep running, preview routes return
+     `404`, and the next sweep (within a minute) calls `ctl unexpose` on every open port and deletes every `expose-<id>`
+     NetworkPolicy.
+  2. Unmount `gateway/preview-listener/` from `gateway` and recreate `gateway`.
+  3. To stop all edge forwarding immediately without waiting for the sweep or apiserver:
+     ```bash
+     $K -n orbit-cloud-ingress scale deployment/orbit-preview-edge --replicas=0
+     ```
+  4. Keep `orbit-cloud-sandbox-network-policy` and `orbit-sandbox-manager-mount-peer` in place if `sandbox.mountDirect`
+     is still enabled; never delete `sandbox-egress`.
+
+### Revoke
+
+- **Normal admin revoke (preferred):** Open **Admin → Sandboxes**, find the route in the active previews table, and click
+  **Revoke**. Orbit records `revokedAt` on the route (preventing the account from re-exposing that port on the same
+  sandbox), runs `ctl unexpose` inside the run Pod (actively closing all open HTTP/SSE/WebSocket connections on that
+  port), and deletes `expose-<id>` once no live route remains on that sandbox. Revocation takes effect within seconds.
+- **Revoke an entire account:** Disabling the account in **Admin → Users** revokes all its preview routes and stops its
+  running sandboxes (`ACCOUNT_DISABLED`).
+- **Emergency cluster-side revoke (if the apiserver is unreachable):**
+  Deleting `expose-<id>` alone blocks **new** TCP dials within ~0.2 s but does **not** terminate already-established
+  conntrack streams. Always run `ctl unexpose` first (or delete the run Pod):
+
+  ```bash
+  $S exec sandbox-<sandbox-id>-run -- /.orbit/init ctl unexpose <port>
+  $S delete networkpolicy expose-<sandbox-id> --ignore-not-found
+  ```
+
+  To cut off every preview on the cluster immediately while investigating an incident:
+
+  ```bash
+  $K -n orbit-cloud-ingress scale deployment/orbit-preview-edge --replicas=0
+  ```
+
 ## Not verified here
+
+Nothing under [macOS sandboxes](#macos-sandboxes) was run against a real Mac: the apiserver's side was tested against a fake channel.
+
 
 The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
 files are `.3`'s as read. The effect of a full quota on the canary is read from the code, not tried. That a 4-core

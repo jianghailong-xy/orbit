@@ -38,11 +38,23 @@ data class RunEvent(
 }
 
 @Serializable
-data class EventPage(val events: List<RunEvent>, val hasMore: Boolean = false, val after: Long? = null,
-    val before: Long? = null, val anchor: RecordAnchor? = null)
+data class EventPage(
+    val events: List<RunEvent>,
+    val hasMore: Boolean = false,
+    val after: Long? = null,
+    val before: Long? = null,
+    val anchor: RecordAnchor? = null,
+    val markers: List<TimelineMarker> = emptyList(),
+)
 
 @Serializable
-data class RecordAnchor(val kind: String, val id: String, val seq: Long)
+data class RecordAnchor(
+    val kind: String,
+    val id: String,
+    val seq: Long? = null,
+    val afterSeq: TimelineMarkerPlacement? = null,
+    val at: String? = null,
+)
 
 /** [agentId] is the envelope's own: the workspace of the session the event is about, null for an account-scoped event. */
 @Serializable
@@ -100,7 +112,99 @@ internal fun ControlEvent.concerns(session: SessionState?): Boolean {
     }
 }
 
-private fun sameId(a: String?, b: String?): Boolean = a != null && b != null && a.isNotEmpty() && (a == b || canonicalId(a)?.let { it == canonicalId(b) } == true)
+private val SUMMARY_MERGE_KEYS = listOf(
+    "status", "runStatus", "sessionState", "runState", "lifecycleState", "filingState",
+    "error", "queuedReason", "phase", "released", "lastTurnOutcome", "waitingOn",
+    "holdReason", "workFinished", "sourceState", "sourceRefusalCode", "sourceRefusalDetail",
+    "retryAt", "endReason", "failureReason",
+)
+
+private val KNOWN_STATUS_VALUES = setOf(
+    "PENDING", "RUNNING", "AWAITING_INPUT", "SUCCEEDED", "FAILED", "INTERRUPTED", "CANCELLED",
+)
+
+/** Merges live `session.updated` summary fields into an existing session row or detail object.
+ * Returns [existing] unchanged when no tracked field moved so unchanged summaries avoid churn. */
+internal fun mergeSessionSummary(existing: JsonObject, summary: JsonObject): JsonObject {
+    var updates: MutableMap<String, kotlinx.serialization.json.JsonElement>? = null
+    for (key in SUMMARY_MERGE_KEYS) {
+        if (key !in summary) continue
+        val next = summary[key]!!
+        if (existing[key] != next) {
+            if (updates == null) updates = existing.toMutableMap()
+            updates[key] = next
+        }
+    }
+    if ("numTurns" in summary) {
+        val next = summary["numTurns"]!!
+        if (next != JsonNull && existing["numTurns"] != next) {
+            if (updates == null) updates = existing.toMutableMap()
+            updates["numTurns"] = next
+        }
+    }
+    return if (updates == null) existing else JsonObject(updates)
+}
+
+/** Applies a live SSE `status` event payload (`status`, `reason`) onto a session detail or list row.
+ * Preserves existing `error` on `FAILED` when `reason` is absent (e.g. `announceSettled`). */
+internal fun applyStatusEvent(existing: JsonObject, payload: JsonObject): JsonObject {
+    val status = payload.text("status")?.takeIf { it.isNotEmpty() }
+    val reason = payload.text("reason")?.trim()?.takeIf { it.isNotEmpty() }
+    if (status == null && reason == null) return existing
+    var updates: MutableMap<String, kotlinx.serialization.json.JsonElement>? = null
+    fun putIfChanged(key: String, value: kotlinx.serialization.json.JsonElement) {
+        if (existing[key] != value) {
+            if (updates == null) updates = existing.toMutableMap()
+            updates[key] = value
+        }
+    }
+    if (status != null) {
+        putIfChanged("status", JsonPrimitive(status))
+        putIfChanged("runStatus", JsonPrimitive(status))
+        if (status in KNOWN_STATUS_VALUES) {
+            val runState = when (status) {
+                "PENDING" -> "QUEUED"
+                "CANCELLED" -> "ENDED"
+                else -> status
+            }
+            putIfChanged("runState", JsonPrimitive(runState))
+        }
+        if (status != "PENDING" && existing["queuedReason"] != null && existing["queuedReason"] != JsonNull) {
+            putIfChanged("queuedReason", JsonNull)
+        }
+        if ("phase" in existing || "released" in existing) {
+            when (status) {
+                "FAILED" -> {
+                    putIfChanged("phase", JsonPrimitive("IDLE"))
+                    putIfChanged("released", JsonPrimitive(true))
+                    putIfChanged("lastTurnOutcome", JsonPrimitive("FAILED"))
+                }
+                "PENDING" -> {
+                    putIfChanged("phase", JsonPrimitive("PENDING"))
+                    putIfChanged("released", JsonPrimitive(false))
+                }
+                "RUNNING" -> {
+                    putIfChanged("phase", JsonPrimitive("RUNNING"))
+                    putIfChanged("released", JsonPrimitive(false))
+                }
+                "AWAITING_INPUT" -> {
+                    putIfChanged("phase", JsonPrimitive("IDLE"))
+                    putIfChanged("released", JsonPrimitive(false))
+                }
+            }
+        }
+    }
+    if (reason != null) {
+        putIfChanged("error", JsonPrimitive(reason))
+    } else if (status != null && status !in setOf("FAILED", "PENDING")) {
+        if (existing["error"] != null && existing["error"] != JsonNull) {
+            putIfChanged("error", JsonNull)
+        }
+    }
+    return if (updates == null) existing else JsonObject(updates)
+}
+
+internal fun sameId(a: String?, b: String?): Boolean = a != null && b != null && a.isNotEmpty() && (a == b || canonicalId(a)?.let { it == canonicalId(b) } == true)
 
 /** A UUID or its public Base62 spelling, as a lower-case UUID; null for anything else. */
 internal fun canonicalId(value: String): String? {

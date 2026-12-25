@@ -8,7 +8,7 @@ import type { HelpArticle, HelpIndex } from '@orbit/shared';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
 import { ThemeProvider } from './lib/theme';
-import { HELP_DRAWER_EVENT } from './lib/help/openHelpDrawer';
+import { HELP_DRAWER_EVENT } from './lib/helpDrawer';
 import { HELP_FAQ } from './lib/homeSeo';
 
 /**
@@ -100,6 +100,8 @@ interface Account {
 const NEW_ACCOUNT: Account = { runners: [], workspaces: [], keys: [], pools: [], doneTasks: [] };
 let account: Account = NEW_ACCOUNT;
 let sessionAlive = true;
+/** Whether the server holds a DeepSeek key, as `GET /auth/capabilities` says (`helpAsk`). */
+let guideKey = true;
 /** What `GET /users/me` says under `preferences`. */
 let mePreferences: Record<string, unknown> = {};
 
@@ -107,7 +109,6 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let requests: Array<{ url: string; auth: string | null }> = [];
 let sentTo: string[] = [];
-let currentHostname = 'localhost';
 /** Every POST /api/help/feedback body, in order. */
 let votes: unknown[] = [];
 
@@ -116,11 +117,12 @@ beforeEach(() => {
   localStorage.clear();
   requests = [];
   sentTo = [];
-  currentHostname = 'localhost';
+  document.documentElement.removeAttribute('data-homepage');
   votes = [];
   account = NEW_ACCOUNT;
   sessionAlive = true;
   mePreferences = {};
+  guideKey = true;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -144,6 +146,12 @@ beforeEach(() => {
                   ? [200, ZH_OFFLINE]
                   : url.startsWith('/api/help/articles/')
                     ? [404, { statusCode: 404, message: 'no such help article' }]
+                    : url.startsWith('/api/help/search?q=')
+                      ? [200, { query: decodeURIComponent(url.slice('/api/help/search?q='.length)), hits: [] }]
+                    : url === '/api/auth/capabilities' && signedIn
+                      ? [200, { managedRunners: { enabled: false, contractVersion: 1 }, helpAsk: { enabled: guideKey } }]
+                    : url === '/api/help/ask/conversations' && signedIn
+                      ? [200, { questions: [] }]
                     : url === '/api/users/me' && signedIn
                       ? [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: mePreferences }]
                     : url === '/api/runners' && signedIn
@@ -177,7 +185,6 @@ beforeEach(() => {
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
-        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(real, key, real);
         return typeof value === 'function' ? value.bind(real) : value;
       },
@@ -240,6 +247,19 @@ const addressBar = (): string => window.location.pathname + window.location.sear
 const body = () => container.querySelector('.help-md') as HTMLElement;
 const actions = () => [...container.querySelectorAll('a.help-md-action')].map((a) => [a.textContent, a.getAttribute('href')]);
 const signIn = () => localStorage.setItem('orbit_token', 'access-token');
+
+/** Type into /help's search, then wait out its pause before searching. */
+async function search(words: string): Promise<void> {
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Search help"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, words);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  });
+  await settle();
+}
 
 describe('an article page', () => {
   it('renders signed out at its own address, asking the help door with no credential', async () => {
@@ -350,6 +370,25 @@ describe('an article page', () => {
     expect(addressBar()).toBe('/help/machines-and-engines/machine-offline');
   });
 
+  it('signed in, an article ends with Ask the assistant about this, which opens the guide holding it (board 04 ④ ④)', async () => {
+    signIn();
+    await visit('/help/machines-and-engines/machine-offline');
+    const ask = container.querySelector<HTMLElement>('.help-article > .guide-handoff')!;
+    expect(container.querySelector('.help-article')!.lastElementChild).toBe(ask);
+    expect(ask.textContent).toBe('Still not sure what to do?✦ Ask the assistant about this');
+    await act(async () => ask.querySelector<HTMLButtonElement>('.guide-pill')!.click());
+    await settle();
+    const panel = container.querySelector<HTMLElement>('aside.guide-panel')!;
+    expect(panel.getAttribute('aria-label')).toBe('Assistant');
+    expect(panel.querySelector('[data-help-pane="ask"]')?.getAttribute('data-help-article')).toBe('machine-offline');
+    expect(panel.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
+  });
+
+  it('signed out, an article does not offer the guide', async () => {
+    await visit('/help/machines-and-engines/machine-offline');
+    expect(container.querySelector('.guide-handoff')).toBeNull();
+  });
+
   it('says so for an article that does not exist', async () => {
     await visit('/help/wiki/nothing-here');
     expect(container.querySelector('h1')?.textContent).toBe("This article doesn't exist");
@@ -416,6 +455,8 @@ describe('the /help home', () => {
     expect([...container.querySelectorAll('.help-list-row')].map((r) => [r.textContent, r.getAttribute('href')])).toEqual([
       ['A machine shows Offline', '/help/machines-and-engines/machine-offline'],
     ]);
+    expect(container.querySelectorAll('.help-brand .orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(
       [...container.querySelectorAll('.help-top-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
@@ -443,8 +484,8 @@ describe('the /help home', () => {
     expect(jsonLd.url).toBe('https://orbitd.io/help');
   });
 
-  it('shows Pricing link in the help header on orbitd.io and renders without a footer', async () => {
-    currentHostname = 'orbitd.io';
+  it('shows Pricing link in the help header with the homepage on and renders without a footer', async () => {
+    document.documentElement.setAttribute('data-homepage', 'on');
     await visit('/help');
 
     expect(
@@ -518,47 +559,105 @@ describe('the /help home', () => {
     expect(container.querySelector('.help-get-started'), 'still hidden after a reload').toBeNull();
   });
 
-  it("Ask opens the help drawer's Ask tab", async () => {
-    signIn();
-    const opened: unknown[] = [];
-    const listen = (event: Event) => opened.push((event as CustomEvent).detail);
-    window.addEventListener(HELP_DRAWER_EVENT, listen);
-    try {
-      await visit('/help');
-      await act(async () => (container.querySelector('.help-ask') as HTMLButtonElement).click());
-      expect(opened).toEqual([{ tab: 'ask', query: null }]);
-    } finally {
-      window.removeEventListener(HELP_DRAWER_EVENT, listen);
-    }
-  });
-
-  it('signed in, Ask opens the help drawer docked beside the page on its Ask tab, and Esc closes it', async () => {
+  it('Ask the assistant beside the search hands the guide the words typed there', async () => {
     signIn();
     await visit('/help');
-    const drawer = () => container.querySelector('aside.help-drawer[aria-label="Help"]');
-    expect(drawer(), 'closed until asked').toBeNull();
+    expect(container.querySelector('.help-sub')?.textContent).toBe('Search the articles, or ask the assistant, which has read them.');
+    await search('pool account');
+    const ask = container.querySelector<HTMLButtonElement>('.help-search-row .help-ask')!;
+    expect(ask.textContent).toBe('✦ Ask the assistant');
+    await act(async () => ask.click());
+    await settle();
+    const pane = container.querySelector<HTMLElement>('aside.guide-panel [data-help-pane="ask"]')!;
+    expect(pane.dataset.helpQuery).toBe('pool account');
+    expect(pane.querySelector('textarea')!.value).toBe('pool account');
+  });
+
+  it('a search with no match says so and, signed in, offers the guide the same words (board 04 ⑤)', async () => {
+    signIn();
+    await visit('/help');
+    await search('machine keeps sleeping');
+    const results = container.querySelector<HTMLElement>('section[aria-label="Search results"]')!;
+    expect(results.querySelector('.help-count')!.textContent).toBe('No articles match');
+    const offer = results.querySelector<HTMLButtonElement>('.help-result--ask')!;
+    expect(offer.textContent).toBe('Ask the assistant “machine keeps sleeping”It reads the articles and your account, and answers.');
+    await act(async () => offer.click());
+    await settle();
+    expect(container.querySelector<HTMLElement>('aside.guide-panel [data-help-pane="ask"]')!.dataset.helpQuery).toBe('machine keeps sleeping');
+
+    await unmount();
+    localStorage.clear();
+    await visit('/help');
+    await search('machine keeps sleeping');
+    expect(container.querySelector('.help-count')!.textContent).toBe('No articles match');
+    expect(container.querySelector('.help-result--ask'), 'signed out, no guide to offer').toBeNull();
+  });
+
+  it('signed in, Ask the assistant opens the guide’s panel docked beside the page, and Esc closes it', async () => {
+    signIn();
+    await visit('/help');
+    const guide = () => container.querySelector('aside.guide-panel[aria-label="Assistant"]');
+    expect(guide(), 'closed until asked').toBeNull();
 
     await act(async () => (container.querySelector('.help-ask') as HTMLButtonElement).click());
     // Docked: the shell's last child, a sibling of the page's main area, not an overlay.
     const shell = container.querySelector('.help-shell')!;
-    expect(drawer()).not.toBeNull();
-    expect(shell.lastElementChild).toBe(drawer());
-    expect(drawer()!.previousElementSibling?.classList.contains('help-main')).toBe(true);
-    expect(drawer()!.querySelector('[data-help-pane]')?.getAttribute('data-help-pane')).toBe('ask');
+    expect(guide()).not.toBeNull();
+    expect(shell.lastElementChild).toBe(guide());
+    // Only the panel's drag handle stands between them.
+    const handle = guide()!.previousElementSibling;
+    expect(handle?.getAttribute('aria-label')).toBe('Resize Assistant');
+    expect(handle?.previousElementSibling?.classList.contains('help-main')).toBe(true);
+    expect(guide()!.querySelector('[data-help-pane]')?.getAttribute('data-help-pane')).toBe('ask');
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(drawer(), 'closed by Esc').toBeNull();
+    expect(guide(), 'closed by Esc').toBeNull();
   });
 
-  it('signed out, renders with no drawer, and the drawer event opens none', async () => {
+  it('on a server with no DeepSeek key (§8 Q1 = A), offers the guide nowhere: not by the search, in its results, under an article or on Your questions', async () => {
+    guideKey = false;
+    signIn();
+    await visit('/help');
+    expect(requests.map((r) => r.url)).toContain('/api/auth/capabilities');
+    expect(container.querySelector('.help-sub')?.textContent).toBe('Search the articles.');
+    expect(container.querySelector('.help-ask'), 'no Ask the assistant beside the search').toBeNull();
+    await search('machine keeps sleeping');
+    expect(container.querySelector('.help-count')!.textContent).toBe('No articles match');
+    expect(container.querySelector('.help-result--ask'), 'no guide offered the words').toBeNull();
+
+    await visit('/help/machines-and-engines/machine-offline');
+    expect(container.querySelector('h1')?.textContent).toBe('A machine shows Offline');
+    expect(container.querySelector('.guide-handoff'), 'no Ask the assistant about this').toBeNull();
+
+    await visit('/help/questions');
+    expect(container.querySelector('h1')?.textContent).toBe('Your questions');
+    expect(container.querySelector('.help-ask-pill'), 'no Ask the assistant pill').toBeNull();
+    expect(container.textContent).not.toContain('✦');
+    expect(container.querySelector('.guide-panel')).toBeNull();
+  });
+
+  it('on a server with the key, the same pages offer the guide everywhere', async () => {
+    signIn();
+    await visit('/help');
+    expect(container.querySelector('.help-search-row .help-ask')?.textContent).toBe('✦ Ask the assistant');
+    await search('machine keeps sleeping');
+    expect(container.querySelector('.help-result--ask')).not.toBeNull();
+    await visit('/help/machines-and-engines/machine-offline');
+    expect(container.querySelector('.guide-handoff')).not.toBeNull();
+    await visit('/help/questions');
+    expect(container.querySelector('.help-ask-pill')?.textContent).toBe('✦ Ask the assistant');
+  });
+
+  it('signed out, renders with no drawer or guide, and the drawer event opens none', async () => {
     await visit('/help');
     expect(container.querySelector('.help-shell')!.lastElementChild?.classList.contains('help-main')).toBe(true);
     await act(async () => {
-      window.dispatchEvent(new CustomEvent(HELP_DRAWER_EVENT, { detail: { tab: 'ask' } }));
+      window.dispatchEvent(new CustomEvent(HELP_DRAWER_EVENT, { detail: { slug: 'machine-offline' } }));
     });
     expect(container.querySelector('.help-drawer')).toBeNull();
+    expect(container.querySelector('.guide-panel')).toBeNull();
   });
 
   it('lists the categories and More in its nav, the open category listing its articles', async () => {

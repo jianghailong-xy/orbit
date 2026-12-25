@@ -419,17 +419,18 @@ func TestContractCreateAndStartReceiptCarriesTheStartedSession(t *testing.T) {
 	}
 }
 
-// What a create's note says follows from what became of its start: the owner's "Create and start" is said to be
-// the owner's, started or deferred, and a start the server answered without making is never called started.
+// What a create's note says follows from what became of its start: a start the server answered
+// without making is never called started.
 func TestContractCreateAndStartNoteSaysWhoStartedItAndOnlyWhenItStarted(t *testing.T) {
 	for _, tc := range []struct {
 		name, decision, execute string
-		startNow, started       bool
-		note                    string
+		autoRun, startNow       bool
+		started                 bool
+		wantBy, note            string
 	}{
-		{"the owner's start", `{"status":"ALLOWED","startAfterCreate":true}`, `{"id":"s9","status":"PENDING"}`, false, true, startedByOwnerNote},
-		{"the owner's start, skipped", `{"status":"ALLOWED","startAfterCreate":true}`, `{"ok":false,"skipped":"superseded"}`, false, false, startDeferredByOwnerNote},
-		{"a startNow the server skipped", `{"status":"ALLOWED"}`, `{"ok":false,"skipped":"superseded"}`, true, false, ""},
+		{"standalone autoRun started", `{"status":"ALLOWED"}`, `{"id":"s9","status":"PENDING"}`, true, false, true, "autoRun", startedAtOnceNote},
+		{"standalone autoRun skipped", `{"status":"ALLOWED"}`, `{"ok":false,"skipped":"superseded"}`, true, false, false, "autoRun", ""},
+		{"a startNow the server skipped", `{"status":"ALLOWED"}`, `{"ok":false,"skipped":"superseded"}`, false, true, false, "startNow", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, srv := newContractServer(t, tc.decision, func(r *http.Request, _ map[string]interface{}) (int, string) {
@@ -439,11 +440,14 @@ func TestContractCreateAndStartNoteSaysWhoStartedItAndOnlyWhenItStarted(t *testi
 				return 200, `{"id":"t1","status":"OPEN"}`
 			})
 			args := map[string]interface{}{"title": "Now", "completionCriterion": "EVIDENCE_JUDGMENT"}
+			if tc.autoRun {
+				args["autoRunWhenReady"] = true
+			}
 			if tc.startNow {
 				args["startNow"] = true
 			}
 			_, receipt := rpcCall(t, contractMCP(srv.URL), "task_create", args)
-			if !receipt.OK || receipt.Start == nil || receipt.Start.Started != tc.started {
+			if !receipt.OK || receipt.Start == nil || receipt.Start.Started != tc.started || receipt.Start.By != tc.wantBy {
 				t.Fatalf("receipt = %+v, start = %+v", receipt, receipt.Start)
 			}
 			var want []string
@@ -556,6 +560,9 @@ func TestContractServerRefusalsCarryTheirCodeAndRetryRule(t *testing.T) {
 	}{
 		{"forbidden", 403, `{"code":"PROJECT_SCOPE_MISMATCH","message":"another project","requiredAction":"FILE_IN_OWN_PROJECT_OR_REQUEST_HANDOFF"}`, "", outcomeRefused, "PROJECT_SCOPE_MISMATCH", retryDoNot, false},
 		{"conflict", 409, `{"code":"TASK_ALREADY_RUNNING","message":"running"}`, "", outcomeRefused, "TASK_ALREADY_RUNNING", retryRereadFirst, false},
+		{"landing policy", 409, `{"code":"MERGE_REFUSED_LANDING_POLICY","message":"This project has a sealed PLATFORM landing policy; agents cannot merge directly into main. Submit a landing candidate with landing_submit_candidate instead."}`, "", outcomeRefused, "MERGE_REFUSED_LANDING_POLICY", retryRereadFirst, false},
+		{"project reopen required", 403, `{"code":"PROJECT_REOPEN_REQUIRED","rule":"R8_SETTLED_PROJECT","requiredAction":"REOPEN_PROJECT_FIRST","nextTool":"project_request_reopen","message":"Cannot submit landing candidate: project is DONE and takes no new work until the account owner reopens it. To ask them, call project_request_reopen with the project id, why, and the work you plan to add, then retry this write once the request is answered."}`, "", outcomeRefused, "PROJECT_REOPEN_REQUIRED", retryDoNot, false},
+		{"landing policy unconfirmed", 409, `{"code":"LANDING_POLICY_UNCONFIRMED","message":"Cannot submit landing candidate: project landing policy has not been confirmed by the owner."}`, "", outcomeRefused, "LANDING_POLICY_UNCONFIRMED", retryRereadFirst, false},
 		{"bad request", 400, `{"message":["title must be a string"]}`, "", outcomeRefused, "HTTP_400", retryFixInput, false},
 		{"rate limited", 429, `{"code":"RATE_LIMITED","message":"slow down"}`, "30", outcomeRefused, "RATE_LIMITED", retryResend, true},
 		{"server error", 503, `upstream unavailable`, "", outcomeUnknown, "HTTP_503", retryResend, true},
@@ -902,7 +909,7 @@ func TestReceiptOutputSchemaIsAdvertisedOnTheFiveObjectsWrites(t *testing.T) {
 		}
 		if isReceiptSchema(schema) {
 			advertised[name] = true
-		} else if !strings.HasPrefix(name, "wiki_") && name != "guide" && !browserToolNames[name] && !sandboxToolNames[name] {
+		} else if !strings.HasPrefix(name, "wiki_") && name != "guide" && !browserToolNames[name] && !sandboxToolNames[name] && !serviceToolNames[name] {
 			t.Errorf("%s advertises an outputSchema that is neither the receipt's nor a wiki answer's", name)
 		}
 	}

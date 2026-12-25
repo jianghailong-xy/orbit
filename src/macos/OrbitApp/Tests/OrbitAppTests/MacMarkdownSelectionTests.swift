@@ -391,6 +391,20 @@ final class MacMarkdownSelectionTests: XCTestCase {
         XCTAssertEqual(cellFont, NSFont.orbitTableCellStrong)
     }
 
+    /// An upload and a drive file in a table cell are both a paperclip and a live link over the whole label.
+    func testTableCellFileLinksCarryAPaperclipAndStayLive() throws {
+        for href in ["orbit-attachment:att-1", "orbit-drive:35K1Gjai2F4NkWN41uxfr"] {
+            let built = SelectableText.buildAttributedString(
+                segments: [ProseSegment(text: "[talk.pdf](\(href))", role: .tableCell, markdown: true)],
+                defaultInk: .transcript
+            )
+            XCTAssertEqual(built.string, "\u{FFFC}\u{202F}talk.pdf", href)
+            for index in 0..<built.length {
+                XCTAssertEqual(built.attribute(.link, at: index, effectiveRange: nil) as? URL, URL(string: href), href)
+            }
+        }
+    }
+
     func testCrossMessageDragSelectionAcrossMultipleMessagesAndStepsRows() throws {
         let tailShown = MarkdownTail(
             lead: "Translated",
@@ -663,5 +677,56 @@ final class MacMarkdownSelectionTests: XCTestCase {
         let copied = second.selectedPlainText()
         XCTAssertTrue(copied.contains("Alpha first message"))
         XCTAssertTrue(copied.contains("Beta second message"))
+    }
+
+    func testOrbitSettingsInlineLinksStayClickableAndUnmappedStripToProse() throws {
+        let md = """
+        Inline [Theme](orbit-settings:theme), bold **[Model routing](orbit-settings:modelRouting)**, and ⚙️ [Agents](orbit-settings:agentLanguage).
+
+        - List [Notifications](orbit-settings:notifyAgentMessage)
+        - Unmapped [Ghost](orbit-settings:nonsense) and **[Rowless](orbit-settings:defaultModel)**
+        """
+        let (_, host) = hostView(MarkdownView(source: md))
+        let tv = try XCTUnwrap(findSelectableViews(in: host).first)
+        let storage = try XCTUnwrap(tv.textStorage)
+        let ns = storage.string as NSString
+
+        func linkAt(_ phrase: String) -> URL? {
+            let range = ns.range(of: phrase)
+            guard range.location != NSNotFound else { return nil }
+            return storage.attribute(.link, at: range.location, effectiveRange: nil) as? URL
+        }
+
+        XCTAssertEqual(linkAt("Theme")?.absoluteString, "orbit-settings:theme")
+        XCTAssertEqual(linkAt("Model routing")?.absoluteString, "orbit-settings:modelRouting")
+        XCTAssertEqual(linkAt("Agents")?.absoluteString, "orbit-settings:agentLanguage")
+        XCTAssertEqual(linkAt("Notifications")?.absoluteString, "orbit-settings:notifyAgentMessage")
+        XCTAssertNil(linkAt("Ghost"), "unmapped orbit-settings: link must render as plain prose")
+        XCTAssertNil(linkAt("Rowless"), "rowless orbit-settings: link must render as plain prose")
+
+        let app = AppModel()
+        let coordinator = SelectableText.Coordinator()
+        coordinator.app = app
+
+        XCTAssertTrue(coordinator.handleLinkClick(URL(string: "orbit-settings:modelRouting")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .routing)
+        XCTAssertEqual(app.settingsAnchor, "modelRouting")
+
+        XCTAssertTrue(coordinator.handleLinkClick(URL(string: "orbit-settings:agentLanguage")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .general)
+        XCTAssertEqual(app.settingsAnchor, "translationAgentLanguage")
+
+        XCTAssertTrue(coordinator.handleLinkClick(URL(string: "orbit-settings:theme")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .appearance)
+        XCTAssertEqual(app.settingsAnchor, "theme")
+
+        XCTAssertTrue(app.openOrbitLink(URL(string: "orbit-settings:notifySessionFinished")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .notifications)
+        XCTAssertEqual(app.settingsAnchor, "notifySessionFinished")
+        XCTAssertFalse(app.openOrbitLink(URL(string: "orbit-settings:nonsense")!))
     }
 }

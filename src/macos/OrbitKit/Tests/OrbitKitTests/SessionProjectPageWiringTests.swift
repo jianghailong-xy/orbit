@@ -206,27 +206,32 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
     /// Owner 2026-11-14: the waiting member's conversation opens at the top of its card. The model
     /// points the console at the card before the frame goes up; the console spends that once the
-    /// card is read; the transcript places the card's top under the bar, off the live tail. Every
-    /// other way into a conversation keeps its bottom pin.
+    /// card is read; the transcript places the card's top under the bar, off the live tail. So does a
+    /// row of the project's page that needs you, the coordinator's included. Every other way into a
+    /// conversation keeps its bottom pin.
     func testTheWaitingMemberOpensAtTheTopOfItsCard() throws {
         let app = code(try appSource("AppModel.swift"))
         let open = try slice(app, from: "func openWaitingMember(_ session: Session, project: SessionProjectAddress, push: Bool) {",
                              to: "\n    }")
-        XCTAssertTrue(open.contains(".focusWaitingCard()"))
+        XCTAssertTrue(open.contains("focusWaitingCard(in: session)"))
         XCTAssertTrue(open.contains("if !push { openProjectSessions(project) }"),
                       "a column shell shows the project's page beside the member")
         XCTAssertTrue(open.contains("openProjectMember(session, push: push)"))
         XCTAssertEqual(app.components(separatedBy: ".focusWaitingCard()").count - 1, 1,
-                       "only the project row's waiting tap lands on the card")
+                       "one door, for the project row's waiting tap and the project page's rows that need you")
+        let member = try slice(code(try appSource("Views/SessionProjectPage.swift")),
+                               from: "private func openMember(_ session: Session) {", to: "\n    }")
+        XCTAssertTrue(member.contains("if (session.pendingApprovals ?? 0) > 0 || session.waitingKind != nil { app.focusWaitingCard(in: session) }"),
+                      "a member that is not waiting on you keeps its bottom pin")
 
         let console = code(try appSource("ConsoleModel.swift"))
         let follow = try slice(console, from: "private func followPendingWaitingCard() {", to: "\n    }")
         XCTAssertTrue(follow.contains("let rows = TranscriptRows.build(state: state, statusCards: localStatusCards,"),
                       "the rows the transcript draws, so the request waits until the card is one of them")
-        XCTAssertTrue(follow.contains("decisionCards: decisionCards,"))
+        XCTAssertTrue(follow.contains("decisionCards: placedDecisionCards + permissionModeCards,"))
         XCTAssertTrue(follow.contains("conversationCreatedAt: conversationCreatedAt)"),
                       "the same conversation boundary as the transcript, so earlier records stay hidden")
-        XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)"))
+        XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows + waitingLandingRows)"))
         XCTAssertTrue(follow.contains("cardRequest = ScrollRequest(rowID: rowID, tick: scrollTick)"))
         let publish = try slice(console, from: "private func publishStateNow(deltaOnly: Bool = false) {", to: "\n    }")
         XCTAssertTrue(publish.contains("followPendingWaitingCard()"), "an approval read lands on its card")
@@ -242,7 +247,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let view = code(try appSource("Views/Console/ConsoleView.swift"))
         // The transcript's rows are built in `builtRows`; `rows` folds settled cards on top of them.
         let rows = try slice(view, from: "private var builtRows: [TranscriptRow] {", to: "\n    }")
-        XCTAssertTrue(rows.contains("decisionCards: console.decisionCards + console.permissionModeCards,"))
+        XCTAssertTrue(rows.contains("decisionCards: console.placedDecisionCards + console.permissionModeCards,"))
         XCTAssertTrue(rows.contains("conversationCreatedAt: conversationCreatedAt,"))
         XCTAssertTrue(view.contains("console.conversationCreatedAt ?? app.session(id: console.sessionID)?.createdAt"))
         let card = try slice(view, from: ".onChange(of: console.cardRequest, initial: true) { _, request in",
@@ -454,7 +459,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let complete = try slice(model, from: "func completeProjectSessions(_ row: SessionProjectRow) {", to: "\n    }\n")
         XCTAssertTrue(complete.contains("api.completeProjectSessions(row.projectId)"))
         XCTAssertFalse(complete.contains("api.completeSession("))
-        XCTAssertTrue(complete.contains("dropIfOpen(id)"))
+        XCTAssertTrue(complete.contains("leaveIfOpen(id)"))
         XCTAssertTrue(complete.contains("await reloadSessionLists()"))
     }
 

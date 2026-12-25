@@ -6,6 +6,7 @@ import {
   CoordinatorDeliveryService,
   type CoordinatorDeliveryOutcome,
 } from './coordinator-delivery.service';
+import { deliveryRecordOf } from './coordinator-evidence-queue';
 import {
   WakeFact,
   projectSettledUnmergedFact,
@@ -119,12 +120,19 @@ export class ProjectSettledUnmergedProducer {
    * After the commit and never inside it, for the reason every door on this router gives: the facts
    * are derived from the rows that actually committed, and a delivery writes a turn on another
    * conversation, which no write of a receipt may hold its locks across.
+   *
+   * Batching: when a previous `PROJECT_SETTLED_UNMERGED` delivery's turn is still sitting unread on
+   * the project's standing coordinator conversation (`status !== 'ANSWERED'` and `deliveredAt === null`),
+   * suppress further deliveries until the coordinator takes that turn up — stopping N-1 wake storms
+   * when several receipts land in quick succession on a settled project.
    */
   async afterCommit(
     projectIds: ReadonlyArray<string | null | undefined>,
   ): Promise<SettledUnmergedDelivery[]> {
     const delivered: SettledUnmergedDelivery[] = [];
     for (const fact of await this.factsFor(projectIds)) {
+      if (await this.alreadyTold(fact)) continue;
+      if (await this.hasUnreadSettledUnmergedDelivery(fact.projectId)) continue;
       const answer = await this.deliveries.deliver(fact, this.authorize);
       delivered.push({
         projectId: fact.projectId,
@@ -133,6 +141,58 @@ export class ProjectSettledUnmergedProducer {
       });
     }
     return delivered;
+  }
+
+  /**
+   * Whether the project's standing coordinator conversation still holds an unread turn from an
+   * earlier `PROJECT_SETTLED_UNMERGED` delivery (`status !== 'ANSWERED'` and `deliveredAt === null`).
+   */
+  private async hasUnreadSettledUnmergedDelivery(projectId: string): Promise<boolean> {
+    if (!this.prisma.projectCoordinatorWake || !this.prisma.conversationTurn) return false;
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { coordinatorSessionId: true },
+    });
+    if (!project?.coordinatorSessionId) return false;
+    const latest = await this.prisma.projectCoordinatorWake.findFirst({
+      where: {
+        projectId,
+        event: 'PROJECT_SETTLED_UNMERGED',
+        status: 'DELIVERED',
+        sessionId: project.coordinatorSessionId,
+      },
+      select: { delivery: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    const record = latest ? deliveryRecordOf(latest.delivery) : null;
+    if (!record) return false;
+    const turn = await this.prisma.conversationTurn.findUnique({
+      where: {
+        sessionId_clientTurnId: {
+          sessionId: project.coordinatorSessionId,
+          clientTurnId: record.clientTurnId,
+        },
+      },
+      select: { status: true, deliveredAt: true },
+    });
+    return turn !== null && turn.status !== 'ANSWERED' && turn.deliveredAt === null;
+  }
+
+  /**
+   * Whether every piece of work this fact names was named by a delivery the coordinator already has.
+   *
+   * The message asks for the leftover to be landed with a receipt for each task, and every such
+   * receipt leaves a shorter list. The list is the fact's version, so without this each receipt told
+   * the coordinator again about the work it was in the middle of landing. Only a commit nobody was
+   * told about is news.
+   */
+  private async alreadyTold(fact: WakeFact): Promise<boolean> {
+    const delivered = await this.prisma.projectCoordinatorWake.findMany({
+      where: { projectId: fact.projectId, event: fact.event, status: 'DELIVERED' },
+      select: { detail: true },
+    });
+    const told = new Set(delivered.flatMap((wake) => workNamedBy(wake.detail)));
+    return workNamedBy(fact.detail).every((work) => told.has(work));
   }
 
   /**
@@ -213,6 +273,12 @@ export class ProjectSettledUnmergedProducer {
     if (!project) return { allowed: false, refusalCode: PROJECT_SETTLED_UNMERGED_WAKE_PROJECT_GONE };
     return this.convergence.authorizeWake(fact, claim);
   };
+}
+
+/** The `(taskId, sha)` pairs a fact's `detail` names, each as one comparable string. */
+function workNamedBy(detail: unknown): string[] {
+  const { tasks } = detail as { tasks: UnmergedLineWork[] };
+  return tasks.map((work) => `${work.taskId}:${work.sha}`);
 }
 
 /**

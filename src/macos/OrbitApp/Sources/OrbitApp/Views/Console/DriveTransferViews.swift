@@ -11,8 +11,11 @@ struct DriveTransferCardView: View {
     let cards: [ToolCard]
     /// Whether the session's turn is at work: a call with no answer in one that is not was cut off.
     let live: Bool
-    /// Opens a file an upload made where it lives in Drive; nil where there is no Drive page to open.
+    /// Opens a file an upload made in Drive; nil where there is no Drive page to open.
     var showInDrive: ((String) -> Void)? = nil
+    /// Opens the run's folder, from a file right in it and the folder's name: the path is the press on a phone, whose
+    /// head has no room for "Show in Drive".
+    var openFolder: ((_ entryID: String, _ name: String) -> Void)? = nil
 
     private struct Sample: Equatable {
         let at: Date
@@ -73,7 +76,11 @@ struct DriveTransferCardView: View {
     private func card(_ files: [DriveTransfer.File], _ summary: DriveTransfer.Summary, rate: Double?,
                       stalledFor: TimeInterval?) -> some View {
         let words = DriveTransfer.words(kind)
+        #if os(macOS)
         let firstEntry = files.first { $0.entryID != nil }?.entryID
+        #endif
+        let folderEntry = summary.folder == "/" ? nil
+            : files.first { $0.entryID != nil && Self.dir(of: $0, under: summary.folder).isEmpty }?.entryID
         // A run that ended with a failure shows the share that went, green; one cut off is grey.
         let tint: Color = summary.finished ? (summary.clean || summary.failed > 0 ? .green : .secondary)
             : stalledFor != nil ? .orange : .accentColor
@@ -88,12 +95,21 @@ struct DriveTransferCardView: View {
                                  : kind == .get ? Color.green : Color.accentColor).opacity(0.14),
                                 in: RoundedRectangle(cornerRadius: 5))
                 Text(DriveTransfer.title(summary)).font(.orbitLabel.weight(.semibold))
-                Text(summary.folder).font(.orbitMono).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let folderEntry, let openFolder {
+                    Button { openFolder(folderEntry, DriveLogic.folderLabel(summary.folder)) } label: {
+                        Text(summary.folder).font(.orbitMono).lineLimit(1).truncationMode(.middle)
+                    }
+                    .transferLinkStyle()
+                } else {
+                    Text(summary.folder).font(.orbitMono).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
                 Spacer(minLength: 8)
+                #if os(macOS)
                 if summary.finished, kind == .put, let firstEntry, let showInDrive {
                     Button("Show in Drive") { showInDrive(firstEntry) }
                         .transferLinkStyle().font(.orbitLabel)
                 }
+                #endif
                 Button(showFiles ? "Hide files" : "Show files") { showFiles.toggle() }
                     .transferLinkStyle().font(.orbitLabel)
             }
@@ -154,20 +170,46 @@ struct DriveTransferCardView: View {
         return String(rest[...slash])
     }
 
+    @ViewBuilder
     private func row(_ file: DriveTransfer.File) -> some View {
+        #if os(iOS)
+        // The whole row is the press: a finger has no hover to find the name by.
+        if file.status == .done, let entry = file.entryID, let showInDrive {
+            Button { showInDrive(entry) } label: { rowBody(file).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+        } else {
+            rowBody(file)
+        }
+        #else
+        rowBody(file)
+        #endif
+    }
+
+    private func nameText(_ file: DriveTransfer.File) -> some View {
+        var tint = file.status == .waiting || file.status == .stopped ? Color.secondary : Color.primary
+        #if os(iOS)
+        if file.status == .done, file.entryID != nil, showInDrive != nil { tint = .accentColor }
+        #endif
+        return Text(file.name).lineLimit(1).truncationMode(.middle).foregroundStyle(tint)
+    }
+
+    private func rowBody(_ file: DriveTransfer.File) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 Self.mark(file.status, kind: kind)
                     .frame(width: 16)
+                #if os(macOS)
                 if file.status == .done, let entry = file.entryID, let showInDrive {
                     Button(file.name) { showInDrive(entry) }
                         .buttonStyle(.plain)
                         .lineLimit(1).truncationMode(.middle)
                         .help("Show in Drive")
                 } else {
-                    Text(file.name).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(file.status == .waiting || file.status == .stopped ? Color.secondary : Color.primary)
+                    nameText(file)
                 }
+                #else
+                nameText(file)
+                #endif
                 Spacer(minLength: 8)
                 Text(DriveTransfer.rowSize(file))
                     .font(.orbitMeta).monospacedDigit()

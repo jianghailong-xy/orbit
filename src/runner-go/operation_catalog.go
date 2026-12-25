@@ -32,11 +32,11 @@ import (
 // of the canonical catalogue and is emitted with `orbit capabilities --json`, so a client can tell
 // which catalogue answered it.
 
-const operationCatalogVersion = "1.13.0"
+const operationCatalogVersion = "1.14.0"
 
 // sessionStateFieldsNote is how an agent reads the session-state fields session_list and session_get
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
-const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. A server that does not send them leaves them out: then read `status`."
+const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. `failureReason` says why its last turn failed (null when it did not): `class` is who acts next (HARNESS: Orbit broke, not the work; PROVIDER_LIMIT; PROVIDER_UNAVAILABLE; AUTH; SETUP; REQUEST: the provider refused the message; TASK_CHECK: the task's command disagreed; POLICY_GATE: a project rule stopped it before it started, a wait and not a failed attempt; null: unclassified), `code` is the fact behind it, `said` the provider's own words, and `canRetry` false means the same run would be refused again. Read the class, not the text of `error`. A server that does not send them leaves them out: then read `status`."
 
 const delegatePlacementGuide = "For an attached GitHub workspace machine, use machine (name or id) or needs (capabilities such as os:darwin). " +
 	"If placement crosses machines, Orbit checkpoints vetted uncommitted changes to a temporary Git ref and brings back vetted edits. " +
@@ -67,6 +67,7 @@ const (
 	objectSchedule      operationObject = "schedule"
 	objectBrowser       operationObject = "browser"
 	objectSandbox       operationObject = "sandbox"
+	objectService       operationObject = "service"
 	// The catalogue itself: what the guide reads to say which operation answers a request.
 	objectCatalog operationObject = "catalog"
 )
@@ -266,7 +267,6 @@ var catalogCLIExemptions = map[string]string{
 	"model_tier_list":                 "reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers",
 	"model_tier_add":                  "adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers",
 	"open_item_resolve":               "closes an item as the project's coordinator session: a terminal outside one is refused by the server",
-	"open_item_hand_over":             "hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server",
 	"project_ruling_record":           "records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server",
 	"integration_retry":               "reruns a landing as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_abandon":             "abandons a running job as the project's coordinator session: a terminal outside one is refused by the server",
@@ -297,7 +297,6 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"policy_gate_record_verdict":      true,
 	"policy_gate_amend_plan":          true,
 	"verifier_report_step_result":     true,
-	"open_item_hand_over":             true,
 	"project_ruling_record":           true,
 	"open_item_resolve":               true,
 	"permission_prompt":               false,
@@ -845,8 +844,10 @@ func buildOperationCatalog() []*operation {
 		"Omit for the one-hour default, which holds an ordinary test suite — declare a number to " +
 		"bound the command more tightly than that, or to buy a suite that needs longer than an hour. " +
 		"Applies only to this task's acceptance command; an interactive `!`-shell " +
-		"is unaffected. Exceeding it kills the command and reports -1, which derives FAILED like any " +
-		"other disagreeing exit code — a budget is not a second chance, so size it above a passing run."
+		"is unaffected. An expired budget leaves the task pending and asks for a longer limit or a faster command."
+	acceptanceExitDescription := "Only a command that exits normally is compared. A match derives DONE and a mismatch derives FAILED. " +
+		"Orbit retries a killed check or a failed start after 30 seconds, 2 minutes and 5 minutes. " +
+		"Exhausted retries, an expired budget or a missing tool leave the task pending for attention. "
 	acceptanceTimeoutSecondsProp := map[string]interface{}{
 		"type": "integer", "minimum": 1, "maximum": 86400,
 		"description": acceptanceTimeoutSecondsDescription,
@@ -862,15 +863,13 @@ func buildOperationCatalog() []*operation {
 		"A time already past is started by the next scan. " +
 		"task_start ignores runAt and starts the task immediately, and that run clears runAt as well."
 	runAtProp := map[string]interface{}{"type": "string", "description": runAtDescription}
-	// What autoRunWhenReady never does, stated once for task_create, every task_create_batch item and
-	// task_update. No automatic starter selects a task in no project that has no prerequisites — the
-	// dependency sweep wants an edge, the independent release a project — and "all of its zero
-	// prerequisites are DONE" reads as ready to anybody who has not been told (2026-10-16: two such
-	// tasks, left on the default true, sat OPEN for 12 minutes and 4 hours until somebody started them).
+	// What autoRunWhenReady does on create vs update. On create, a standalone task (no project,
+	// no prerequisites, no runAt/startWhen) with autoRunWhenReady: true starts automatically once
+	// created; on update, toggling autoRunWhenReady on an existing standalone task with no
+	// prerequisites still does not trigger a sweep (use task_start or runAt).
 	autoRunUnfiledNoPrerequisites := "A task in no project that has no prerequisites is never started by this flag, however ready it looks: start it with task_start, or give it a runAt."
-	// startNow, on the two create doors (task_start_now.go). Kept apart from autoRunWhenReady, which
-	// answers when prerequisites finish: startNow answers "the person wants this run now".
-	autoRunIsNotStartNow := "This flag waits for prerequisites; when the person wants the work run now, pass startNow instead."
+	// startNow, on the two create doors (task_start_now.go).
+	autoRunIsNotStartNow := "For a standalone task with no project, prerequisites, runAt or startWhen, true starts it automatically once created (you can also pass startNow: true explicitly)."
 	startNowProp := map[string]interface{}{
 		"type": "boolean",
 		"description": "Start this task as soon as it is created. Pass it when the person wants the work run now: " +
@@ -991,13 +990,11 @@ func buildOperationCatalog() []*operation {
 			"acceptanceCommand": map[string]interface{}{
 				"type":        "string",
 				"minLength":   1,
-				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server derives DONE/FAILED from the exit code without an LLM judgement. If one command is not enough, split the task.",
+				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server compares the code if the command finishes. A machine interruption leaves the task pending. If one command is not enough, split the task.",
 			},
 			"acceptanceExpectedExitCode": map[string]interface{}{
-				"type": "integer",
-				"description": "The exit code that derives DONE for acceptanceCommand. The command runs once and its exit code is compared with this one: equal derives DONE, anything else derives FAILED. " +
-					"The comparison is literal and covers every way the command can end: a command killed at its budget, cancelled, signalled, or that failed to start is reported as -1 and derives FAILED too, indistinguishably from a run that returned the wrong code. " +
-					"Size acceptanceTimeoutSeconds so a passing suite fits inside it. Set both fields together.",
+				"type":        "integer",
+				"description": acceptanceExitDescription + "Set both fields together.",
 			},
 			"acceptanceTimeoutSeconds": acceptanceTimeoutSecondsProp,
 			"dueDate":                  str,
@@ -1015,7 +1012,7 @@ func buildOperationCatalog() []*operation {
 			},
 			"autoRunWhenReady": map[string]interface{}{
 				"type":        "boolean",
-				"description": "Start this task without a manual start once it is ready (required: true starts it by itself, false holds it): once all its prerequisites are DONE, and — for a task in a project — once the project has started, even with no prerequisites at all. " + autoRunUnfiledNoPrerequisites + " " + autoRunIsNotStartNow + " Needs an assignee bound to a runner. Set false to leave it OPEN for a human/agent to start.",
+				"description": "Start this task without a manual start once it is ready (required: true starts it by itself, false holds it): once all its prerequisites are DONE, and — for a task in a project — once the project has started, even with no prerequisites at all. " + autoRunIsNotStartNow + " Needs an assignee bound to a runner. Set false to leave it OPEN for a human/agent to start.",
 			},
 			"completionPolicy": map[string]interface{}{
 				"type":        "string",
@@ -2193,32 +2190,6 @@ func buildOperationCatalog() []*operation {
 			}, "projectId", "itemId", "note"),
 		},
 		{
-			"name": "open_item_hand_over",
-			"description": "Hand one of this project's open coordinator items to the account owner, and " +
-				"say why. This is a deliberate decision, not the escalation clock: the item becomes OWNER " +
-				"/ HANDED_OVER, the explanation and this coordinator session stay on the row, and the owner " +
-				"is notified after the compare-and-set commits. Only the conversation coordinating this " +
-				"project may call it; an item that is already closed, already the owner's, or has no hand-over " +
-				"door in the open-item matrix is refused. Use integration_retry for a retryable task landing or promotion " +
-				"check, and ask_owner when the owner must choose; use this door when the coordinator cannot " +
-				"settle the item and needs to hand it over. It does not rerun or close the item. The note is " +
-				"required and is limited to 2000 characters.",
-			"inputSchema": obj(map[string]interface{}{
-				"projectId": map[string]interface{}{
-					"type":        "string",
-					"description": "The project you coordinate, as shown in its web UI URL (/projects/<id>).",
-				},
-				"itemId": map[string]interface{}{
-					"type":        "string",
-					"description": "The open item to hand to the owner, as project_get or the open-items list spells it.",
-				},
-				"note": map[string]interface{}{
-					"type":        "string",
-					"description": "Why the coordinator cannot settle it. Required, up to 2000 characters, and kept on the item.",
-				},
-			}, "projectId", "itemId", "note"),
-		},
-		{
 			"name": "project_ruling_record",
 			"description": "Record an owner ruling given in this conversation as a project record, so it outlives " +
 				"this conversation and every handoff. A ruling is what the owner told the coordinator, in one " +
@@ -2283,16 +2254,13 @@ func buildOperationCatalog() []*operation {
 				"about the failure stay open and " +
 				"read as being handled until that job reports — if it lands or passes they are marked " +
 				"handled in your name with your reason, and if it fails again they are marked superseded " +
-				"by the new item its failure opens. If the coordinator cannot settle the item, use " +
-				"open_item_hand_over with an explanation; if changing a merge-check command, time limit or " +
-				"another owner-only choice is required, use ask_owner with options. This tool never hands " +
-				"an item to the owner and never answers that choice. Refused with the reason when the task's landing or the " +
+				"by the new item its failure opens. The item stays yours: if changing a merge-check command, time limit or " +
+				"another owner-only choice is required, use ask_owner with options, and for something only the " +
+				"owner can do, request_owner_action. This tool never answers that choice. Refused with the reason when the task's landing or the " +
 				"candidate is already queued or running (a task's landing whose runner stopped reporting " +
 				"past its limit is the exception: it is ended as ERROR first — RUNNER_LOST, or " +
 				"PUSH_OUTCOME_UNKNOWN for a landing whose legacy claim cannot prove nothing was pushed — " +
-				"and run again), when " +
-				"the failure's item is the account owner's " +
-				"(escalated to them), when the owner has an open blocker on " +
+				"and run again), when the owner has an open blocker on " +
 				"the task, or when the task or candidate is not this project's. Only the conversation the " +
 				"project is coordinated from may call it.",
 			"inputSchema": obj(map[string]interface{}{
@@ -2355,7 +2323,7 @@ func buildOperationCatalog() []*operation {
 		},
 		{
 			"name":        "integration_request_promotion",
-			"description": "Request a promotion of this project's integration branch into main before all criteria are satisfied. Only the project's current coordinator conversation may ask. Give a nonblank reason of at most 2000 characters. The request remains pending until one candidate consumes it in the candidate's transaction. The landing queue must still be empty and the tip uncovered. Normal promotion checks and merge authorization still apply; this request does not authorize a merge.",
+			"description": "Request a promotion of this project's integration branch into main before all criteria are satisfied. Applies only to projects without a sealed Landing Policy; projects with a sealed Landing Policy must use landing_submit_candidate instead. Only the project's current coordinator conversation may ask, and it creates no owner approval card. Give a nonblank reason of at most 2000 characters. The request remains pending until one candidate consumes it in the candidate's transaction. The landing queue must still be empty and the tip uncovered. Normal promotion checks and merge authorization still apply; this request does not authorize a merge.",
 			"inputSchema": obj(map[string]interface{}{
 				"projectId": map[string]interface{}{"type": "string", "description": "project whose integration branch should be promoted"},
 				"reason":    map[string]interface{}{"type": "string", "description": "why this promotion is needed now; 1 to 2000 characters after trimming"},
@@ -2589,10 +2557,8 @@ func buildOperationCatalog() []*operation {
 					"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; null/null clears executable acceptance. Omit both to preserve them. One command only — split the task if that is insufficient.",
 				},
 				"acceptanceExpectedExitCode": map[string]interface{}{
-					"type": []string{"integer", "null"},
-					"description": "The exit code that mechanically derives DONE. The recorded exit code is compared with this one; anything else derives FAILED. " +
-						"The comparison is literal and covers every way the command can end: killed at its budget, cancelled, signalled, or failed to start is reported as -1 and derives FAILED too. " +
-						"Set or clear it together with acceptanceCommand.",
+					"type":        []string{"integer", "null"},
+					"description": acceptanceExitDescription + "Set or clear it together with acceptanceCommand.",
 				},
 				"acceptanceTimeoutSeconds": map[string]interface{}{
 					"type":        []string{"integer", "null"},
@@ -3078,7 +3044,7 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "session_merge",
-				"description": "Merge a session's git worktree branch into its target branch (default: the runner's main/master). Only for worktree-isolated sessions; fails cleanly on conflict. Without waitSeconds this only QUEUES the merge: the reply is outcome PENDING with no receipt, and its next names the read to make (session_get after afterSeconds, or merge_receipts) — it never says the merge worked. With waitSeconds the reply waits for the outcome and carries the receipt itself. A merge does not wait for the session's turn: it lands what the branch has committed when it starts, so commit first, and a session can merge itself mid-turn and wait for its own receipt. Only on a runner too old to merge beside a turn is a session's merge of itself queued for when its turn ends (mergeAfterTurn, or outcome AFTER_TURN with waitSeconds), with merge_receipts holding the outcome afterwards.",
+				"description": "Merge a session's git worktree branch into its target branch (default: the runner's main/master). Only for worktree-isolated sessions; fails cleanly on conflict. On a project with a sealed PLATFORM landing policy, agent-requested merges targeting upstreamRef are refused with MERGE_REFUSED_LANDING_POLICY — use landing_submit_candidate instead. Without waitSeconds this only QUEUES the merge: the reply is outcome PENDING with no receipt, and its next names the read to make (session_get after afterSeconds, or merge_receipts) — it never says the merge worked. With waitSeconds the reply waits for the outcome and carries the receipt itself. A merge does not wait for the session's turn: it lands what the branch has committed when it starts, so commit first, and a session can merge itself mid-turn and wait for its own receipt. Only on a runner too old to merge beside a turn is a session's merge of itself queued for when its turn ends (mergeAfterTurn, or outcome AFTER_TURN with waitSeconds), with merge_receipts holding the outcome afterwards.",
 				"inputSchema": obj(map[string]interface{}{
 					"sessionId":    sessionIDProp,
 					"targetBranch": str,
@@ -3336,6 +3302,8 @@ func buildOperationCatalog() []*operation {
 	add(gateAlways, browserToolDescriptors(obj)...)
 	// The Orbit Cloud sandboxes (sandbox_tools.go): left out of the tool list while the server's switch is off.
 	add(gateAlways, sandboxToolDescriptors(obj)...)
+	// The Orbit Cloud hosted services (service_tools.go): left out of the tool list while the server's switch is off.
+	add(gateAlways, serviceToolDescriptors(obj)...)
 	// Always advertised: an agent that cannot see the tool falls back to
 	// Bash(run_in_background), and a session without the runner socket gets a
 	// refusal that says why rather than a silently engine-owned process.
@@ -3909,9 +3877,8 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 				"a manifest of its relative paths, and each file is listed with its own id. Symbolic links are not " +
 				"followed; they, empty files and anything else that cannot be kept are listed under skipped. One file may " +
 				"be 25 MiB and a folder " + strconv.Itoa(fileBundleMaxFiles) + " files; a folder over either is refused whole. " +
-				"A file expires 14 days after upload unless evidence cites it; once a version citing it is sent back or " +
-				"replaced, 30 days after that. Its name, size, sha256 and test summary stay; only the bytes go. Use pin or " +
-				"file_pin for a file that has to outlast that.",
+				"A file does not expire: it stays until a person deletes it or its session is deleted for good, 30 days " +
+				"after it goes to Trash. Use pin or file_pin for a file whose session has to stay in Trash past that.",
 			"inputSchema": obj(map[string]interface{}{
 				"path": map[string]interface{}{
 					"type": "string",
@@ -3936,12 +3903,12 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 					"enum": []string{fileAsTestReport},
 					"description": "test-report reads one Playwright JSON or JUnit XML report and keeps a summary with the " +
 						"file, answered as testReport: total, passed, failed, skipped, duration, and failed and skipped test " +
-						"names. It stays after the file expires, and evidence citing the file shows it. Anything else, a " +
+						"names. It stays after the file is deleted, and evidence citing the file shows it. Anything else, a " +
 						"directory included, is kept as a plain file and note says so.",
 				},
 				"pin": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Keep it past the date it would expire on, as file_pin does. On a directory it covers the whole bundle.",
+					"description": "Keep its session in Trash past the 30 days, as file_pin does. On a directory it covers the whole bundle.",
 				},
 			}, "path"),
 			"annotations": map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
@@ -3964,9 +3931,9 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 		},
 		{
 			"name": "file_pin",
-			"description": "Keep a file past the date it would expire on, or with unpin let that date apply again: one " +
+			"description": "Keep a file's session in Trash past its 30 days, or with unpin let it go again. The file is one " +
 				"this session uploaded, or one cited by completion evidence this session judges. A folder bundle's id covers " +
-				"the files in it. Pinning an expired file brings it back while its bytes are still kept, and says so if they " +
+				"the files in it. Pinning a deleted file brings it back while its bytes are still kept, and says so if they " +
 				"have gone.",
 			"inputSchema": obj(map[string]interface{}{
 				"id": map[string]interface{}{
@@ -3975,7 +3942,7 @@ func fileToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 				},
 				"unpin": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Take the pin away. If its date has passed, the file expires at the next cleanup, within the hour.",
+					"description": "Take the pin away, so that it no longer keeps its session in Trash.",
 				},
 			}, "id"),
 			"annotations": map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
@@ -4091,7 +4058,8 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 					"type": "string",
 					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
 						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
-						" machine's environment, so cwd and env are not taken with it. The output, exit code, bg_output, wakes and" +
+						" machine's environment, so cwd and env are not taken with it. A sandbox that is queued for room, starting," +
+						" waking or copying its checkout is waited for, up to 2 hours. The output, exit code, bg_output, wakes and" +
 						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
 						" card, when this session's mode asks, shows this command and the sandbox.",
 				},
@@ -4328,7 +4296,7 @@ var projectCLICapabilities = []cliCapabilitySpec{
 	{Tool: "project_ensure_coordinator", Argv: []string{"orbit", "project", "ensure-coordinator"}, Usage: "orbit project ensure-coordinator PROJECT_ID [--json]", Arguments: []string{"[project-id] (required)", "--json"}, Description: "The session that coordinates this project, opening a replacement ONLY when the conversation the project points at can no longer be handed a message — no runner, an offline runner, a run that never started, a row in Trash, or a run that was replaced (§13.6 SU6) — and never displacing a conversation that can still receive one: alive, or ended in a way its runner can still revive, comes back as created:false with that same sessionId and not one row written. So created:false means that session is the one to send to (`orbit session send --resume-if-ended`), and created:true carries replacedSessionId and replaceReason saying what the replacement left behind. The refusal that stays is COORDINATOR_UNAVAILABLE (owner: USER, requiredAction: rebind): the project's coordination workspace is disabled, trashed or no longer recorded, and where a project's coordination lives is the account owner's decision (§8.2) — so that refusal is theirs to act on, and a retry answers the same thing. The acting session is never the one replaced, and a project with no coordinator at all gets its FIRST one, freely landed where its work already runs. This command acts for the session it runs in, and it is advertised only where the orchestration grant it spends exists.", Mutates: true, RequiresOrchestration: true},
 	{Tool: "project_send", Argv: []string{"orbit", "project", "send"}, Usage: "orbit project send PROJECT_ID (--message TEXT | --message-file -) [--client-turn-id ID] [--json]", Arguments: []string{"[project-id] (required)", "--message <text> | --message-file - (required)", "--client-turn-id <id> (idempotency key: repeat it on a retry to get the same turn back)", "--expect-reply", "--reply-options <json array of {label, description}>", "--reply-within-seconds <n> (60-2592000)", "--json"}, Description: "Hand one message to this project's coordinator, addressed by the PROJECT rather than by a session id: the conversation is resolved at the moment the message is DELIVERED, which is the whole of what this adds to project_ensure_coordinator — the id that call answers with is invalidated by a rotation the caller cannot see, and a message sent to it then reaches a reader instead of the project. A conversation that can be handed the message is delivered to and NOT displaced, an ended one whose runner can still revive it included: that case is a REVIVE (what `orbit session send --resume-if-ended` does) rather than a replacement. Only a conversation that cannot take a message at all is replaced — by the same rotation ensure-coordinator performs — and the message goes to the replacement in the same call. The response says what happened rather than what was asked for: created and sessionId name the conversation the message is on, and replacedSessionId/replaceReason are present only when this call rotated to get there. The refusal that stays is COORDINATOR_UNAVAILABLE (409, owner: USER, requiredAction: rebind) — where a project's coordination lives is the account owner's decision, so that one is theirs to act on and a retry answers the same thing — while a write refused after a coordinator WAS found comes back as COORDINATOR_MESSAGE_UNDELIVERED with the sentence that refused it inside. --client-turn-id is the key the message is written under and what makes a retry safe: repeat a call whose answer you never saw with the same key and the same message, and you get that same turn back instead of a second copy; omitted, a new key is drawn for the call and printed with the answer or the error, and every call is a new message. The acting session is the authority and there is no headless form: an agent delivers from a session this runner is running, and this command is advertised only where the orchestration grant it spends exists. --expect-reply makes it a request to the coordinator it is delivered to: the call returns at once with requestId and replyBy, and the outcome comes back to this session as a turn.", Mutates: true, RequiresOrchestration: true},
 	{Tool: "project_blocker_resolve", Argv: []string{"orbit", "project", "resolve-blocker"}, Usage: "orbit project resolve-blocker PROJECT_ID --blocker-id ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--blocker-id <id> (required; as 'orbit project get' spells it in blockers.open[].id)", "--reason <text> (required; why this no longer blocks)", "--json"}, Description: "End one of a project's open blockers, saying why it no longer blocks — the write half of what `orbit project get` shows in blockers.open. Run from inside a session it first puts the blocker and your reason on a confirmation card and waits for the account owner's answer: nothing is written if they decline, and the reason they give says what they want instead. Typed at a terminal outside a session there is nobody to ask and the resolution is written straight away, because that caller is the owner. Resolve one when you can say what changed — the work landed, the question was answered elsewhere, the condition no longer holds — and not to get past a wait you disagree with: a HUMAN_DECISION_REQUIRED blocker is the project asking for a judgment, and the card is where you argue for it rather than a formality around it. An agent's resolution records resolved_by = COORDINATOR with the reason it gave; a resolution is final, so an already-resolved blocker is refused rather than restated, and a condition that returns raises a new episode.", Mutates: true},
-	{Tool: "integration_request_promotion", Argv: []string{"orbit", "project", "request-promotion"}, Usage: "orbit project request-promotion PROJECT_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--reason <text> (required; why this promotion is needed now)", "--json"}, Description: "Request a promotion as the project's current coordinator conversation. Consumed once a candidate is created; normal checks and merge authorization still apply.", Mutates: true, SessionOnly: true},
+	{Tool: "integration_request_promotion", Argv: []string{"orbit", "project", "request-promotion"}, Usage: "orbit project request-promotion PROJECT_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "--reason <text> (required; why this promotion is needed now)", "--json"}, Description: "Request a promotion as the project's current coordinator conversation on a project without a sealed Landing Policy (projects with a sealed Landing Policy must use landing_submit_candidate). Creates no owner approval card; consumed once a candidate is created; normal checks and merge authorization still apply.", Mutates: true, SessionOnly: true},
 	{Tool: "integration_skip_merge_check", Argv: []string{"orbit", "project", "skip-merge-check"}, Usage: "orbit project skip-merge-check PROJECT_ID TASK_ID --reason TEXT [--json]", Arguments: []string{"[project-id] (required)", "[task-id] (required; the DONE task whose failed landing should go on without the project's merge check)", "--reason <text> (required; why this check should not hold up this landing)", "--json"}, Description: "Queue ONE landing of a DONE task again with the project's merge check NOT RUN — skipped, never passed — and only with the account owner's yes. For the red that is about the check rather than the delivery: a command that cannot pass where the runner runs it. Every other door is wrong for that red: integration_retry runs the same command against the same machine and is red again by construction, task_reopen sends back work that is not at fault, and the check COMMAND is the owner's to change. Inside a session it first puts the project, the task, the check command and your reason on a confirmation card and waits for the owner's answer: a decline queues nothing and the landing stands as it failed. Typed at a terminal as yourself (`orbit login`) there is no card, because you are the person it would ask, and the row records you as the one who approved it. Only a landing that stopped on a check qualifies; a conflict is the branch's and an integration error is the machinery's (integration_retry answers those). The project's mergeCheckCommand setting is untouched: the next landing and every merge into main are checked as before, and the generation this queues records the skipped check, the reason and who approved it. Only the conversation the project is coordinated from may ask, and only where the failure is still the coordinator's to decide.", Mutates: true},
 	{Tool: "project_request_start", Argv: []string{"orbit", "project", "request-start"}, Usage: "orbit project request-start PROJECT_ID [--line LINE] --max-concurrent-tasks N --why TEXT [options]", Arguments: []string{"[project-id] (required)", "--line <PROJECT_BRANCH|MAIN> (leave it out to start with no line and no repository; the project lands on its own branch once a task commits)", "--project-branch-name <ref> (PROJECT_BRANCH only; a full refs/heads/... ref)", "--upstream-ref <ref> (the project's main branch, a full refs/heads/... ref and a suggestion: leave it out when project get shows integration.lastMainBranch; when that is null, read `git symbolic-ref --short refs/remotes/origin/HEAD` and pass origin/<name> as refs/heads/<name>)", "--max-concurrent-tasks <n> (required, 1-100)", "--merge-check-command <text>", "--merge-check-timeout-seconds <n> (that check's budget in seconds; leave it out for the one-hour default)", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--landing-policy <json object> | --landing-policy-file <path|-> ({policyText, authority?, hardGuardrails?, upstreamRef?}: the landing policy the owner seals at Start; for a repository-backed project, in place of --merge-check-command)", "--why <text> (required; shown to the owner on the card)", "--json"}, Description: "Ask the account owner to start the project this session coordinates. Until they start it, task_start is refused for its tasks; run this once the plan is written — the criteria stated, the work filed as tasks under the project, and every acceptance criterion served by at least one task. Orbit checks the plan first: a plan that is not ready is refused (START_REQUEST_NOT_READY) with every reason at once and what to do about each — no criteria or no tasks, a criterion no task serves, a task whose assignee is not on a runner, a project branch with no repository — and nothing is filed. A ready plan is filed and the command returns at once with the request's itemId and any warnings (tasks set to start by hand, a project branch with no merge check) — the coordinator's to act on, which the owner's card does not show; the owner sees a \"Start this project?\" card with the settings as suggestions, and the coordinator is told when the project starts. Asking again replaces the open request; changing the plan before the start voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
 	{Tool: "project_request_done", Argv: []string{"orbit", "project", "request-done"}, Usage: "orbit project request-done PROJECT_ID --judgment TEXT (--gaps JSON | --gaps-file -) [--json]", Arguments: []string{"[project-id] (required)", "--judgment <text> (required; your call, shown first on the card)", "--gaps <json array> | --gaps-file - (required; one {criterionKey, title, whyNotProven, coordinatorChecked, evidenceRefs} per thing Orbit cannot prove, [] for none)", "--json"}, Description: "Ask the account owner to record the project this session coordinates done. Orbit records a project done by itself when it can prove every criterion; run this when it cannot and you have checked the project is done anyway, with your call in a sentence or two and one gap per thing Orbit cannot prove — the criterion's key, why Orbit cannot prove it, what you checked instead, and where that evidence is. Orbit checks the project first: one that is not ready is refused (DONE_REQUEST_NOT_READY) with every reason at once and what to do about each — a criterion its work has not met, a task running, queued or IN_PROGRESS, an item waiting on the owner, a landing or a merge into main in flight — and nothing is filed. A ready project is filed and the command returns at once with the request's itemId and a warning for every criterion not landed on main, with why; the owner sees an \"Is this project done?\" card and records the project done on it. Asking again replaces the open request; the project moving before the owner answers voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
@@ -4592,7 +4560,7 @@ var fileCLICapabilities = []cliCapabilitySpec{
 			"--task-id <id> (this session's own task; any other is refused)",
 			"--label <text>",
 			"--as test-report (keep a summary of a Playwright JSON or JUnit XML report)",
-			"--pin (keep it past the date it would expire on)",
+			"--pin (keep its session in Trash past the 30 days)",
 			"--json",
 		},
 		Mutates:     true,
@@ -4716,7 +4684,7 @@ var baseCLICapabilities = withTaskCompletionCapabilityArgs([]cliCapabilitySpec{
 	{Tool: "task_get", Argv: []string{"orbit", "task", "get"}, Usage: "orbit task get [task-id] [--json]", Arguments: []string{"[task-id] (defaults to ORBIT_TASK_ID)", "--json"}},
 	{Tool: "task_evidence_list", Argv: []string{"orbit", "task", "evidence-list"}, Usage: "orbit task evidence-list [task-id] [--summary [--before N]] [--revision N] [--json]", Arguments: []string{"[task-id] (defaults to ORBIT_TASK_ID)", "--summary (the newest 10 revisions in summary form under 20,000 characters; what the MCP tool answers by default, where summary=false asks for the whole ledger)", "--before <n> (with --summary: the page of revisions older than n)", "--revision <n> (one revision in full)", "--json"}, Description: "List immutable structured completion-evidence revisions in task-local order. Reads no comments and depends on no Session lifecycle state."},
 	{Tool: "task_evidence_submit", Argv: []string{"orbit", "task", "evidence-submit"}, Usage: "orbit task evidence-submit [task-id] (--evidence JSON | --evidence-file -) [--source-session-id ID] [--idempotency-key KEY] [--json]", Arguments: []string{"[task-id] (defaults to ORBIT_TASK_ID)", "--evidence <JSON object> | --evidence-file - (required)", "--source-session-id <id> (defaults to ORBIT_SESSION_ID)", "--idempotency-key <key> (max 200 characters)", "--json"}, Description: "Submit an explicit structured completion-evidence fact from a task Session. It appends or replays a revision without changing Task or Session state and without adding a comment.", Mutates: true},
-	{Tool: "task_create", Argv: []string{"orbit", "task", "create"}, Usage: "orbit task create --title TITLE [options]", Arguments: []string{"--title <text> (required)", "--description <text> | --description-file -", "--assignee-id <id> | --unassigned", "--list-id <id>", "--project-id <id> (file the task under this project; orthogonal to --list-id, must be owned by the caller)", "--handoff-reason <text> (handoff: DECLARE that this create crosses into the project --project-id names, and why. Only meaningful beside an explicit --project-id — a crossing has to name where it is going — and it carries no authority: it makes the crossing askable, and the ACCOUNT OWNER answers. Undeclared, a write into another project is refused PROJECT_SCOPE_MISMATCH; declared, it waits as CROSS_PROJECT_APPROVAL_REQUIRED or APPROVAL_PENDING, read back with `orbit project crossings`)", "--parent-task-id <id> (create it as a subtask of this existing task; must be owned by the caller and in the same project)", "--verifies-task-id <id> (file it as a verification of this existing task: what makes a check a structured relation, and the precondition for a verdict; same project, not itself, and not itself a verification)", "--supersedes-task-id <id> (record in this same write that the new task REPLACES that stopped attempt: the predecessor must be CANCELLED or FAILED, owned by you and in the same project, and must not already have been replaced)", "--acceptance-criteria <text> | --acceptance-criteria-file - (what would settle that this task is done; max 4,000 characters)", "--criterion-key <key> (criterionKey: which of the PROJECT's stated acceptance criteria this work serves, as a key from project_get; required of a project's judgment session and optional for everybody else)", "--codeless[=true|false] (codeless: this work produces no code — a rollout, a walkthrough, research — so it resolves no source and its run gets a checkout with no branch until it has something to commit; it does not decide landing; no reason is needed at creation)", "--due-date <ISO date>", "--run-at <ISO 8601 date-time> (runAt: a one-time scheduled start, not a deadline — the server's once-a-minute scan starts the task once the time has come, whether or not --auto-run-when-ready is set, and only while it is OPEN, not held, with an assignee bound to a runner, its prerequisites satisfied and no session occupying it; the run it starts clears it)", "--start-now (startNow: start the task as soon as it is created, for work the person wants run now — one approval covers the create and the start, so do not ask them again or run orbit task start after; it writes a --run-at of now, so it cannot be combined with --run-at, and a refused start leaves the task created with the start deferred to the server's once-a-minute scan)", "--start-when <json> (startWhen: start the task once, when something outside Orbit becomes true — {text, command, compare, holdSeconds?, intervalSeconds?, timeoutSeconds?, unit?, baseline}; the command is a read-only probe the assignee's runner runs unattended and the card shows verbatim, with no secret in it; baseline is what it read when you ran it, and a condition without one is refused; not with --run-at or --start-now)", "--fork-from-session (forkFromSession: start the task from this session's work, its uncommitted edits included, on this machine and in its own checkout; refused with FORK_SUBMODULE_NOT_SHAREABLE when a submodule has work the snapshot cannot carry)", "--idempotency-key <key> (idempotencyKey: " + taskCreateIdempotencyKeyDescription + ")", engineArgument() + " (pin the CLI its runs use)", "--provider <slug> (pin where their credential comes from: an engine's own sign-in, opencode, an account pool or an API key; named alone it pins the engine it runs on by default too)", "--model <model> (on Claude Code it must have Auto on the assignee's runner, or the create is refused TASK_MODEL_HAS_NO_AUTO)", "--depends-on <id[,id...]> (repeatable)", "--attachment-id <id[,id...]> (repeatable; attachmentIds: copy uploaded attachments you own as task inputs, preserving the originals)", "--label <labels[,labels...]> (repeatable)", "--auto-run-when-ready[=true|false] (autoRunWhenReady: start the task without a manual start once it is ready. " + taskAutoRunUnfiledNoPrerequisites + ")", "--completion-policy <MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED> (how this task's own completion is decided once it has subtasks; MANUAL, the default, never completes it automatically)", "--json"}, Description: "Create a task. Creating is not starting, and --auto-run-when-ready is required: =true means a task with an assignee starts by itself once it is ready — every prerequisite DONE and, in a project, the project started — and =false keeps it recorded until someone starts it, which is what you pass when the person said it must not run until they say so; a call without it is refused. Inside a session it is attributed to this agent (ORBIT_AGENT_ID), the same as the MCP task tools; the runner's machine credential has no card-free form of this write, so a headless process must act as the account owner with a personal access token (`ORBIT_USER_TOKEN`) or `orbit login`, which writes through the user route and is recorded as the person. ORBIT_AGENT_ID is also the default assignee. Nothing runs in this call unless --start-now is passed; otherwise call task_start when it should run. Inside a session it first puts a confirmation card in front of the user and waits for the answer: nothing is written if they decline. The exception is a session's first few tasks: while this session's creates, counted with this call's, stay within the account's allowance (8 unless the owner set another number; 0 cards every create), the card is answered at once with no one asked, unless the session may not start work in Auto; the create that would go past it, and every one after it, waits for the person. Before a project starts, its coordinator's creates into it are never asked and take nothing from that allowance, however many there are: every item names that projectId, and the start card reviews them all. Every runner task creation requires --completion-criterion explicitly; EVIDENCE_JUDGMENT remains available when intended but is never inferred from omission, and verifier, executable, or policy flags do not replace the declaration. --project-id files the task under a project you own, which is orthogonal to --list-id: the project says what the work is for, the list decides how it is dispatched. --parent-task-id makes it a subtask of an existing task, which must be in the same project as this one — pass both flags for a subtask under a project's task, since the project is not inherited from the parent. --acceptance-criteria states what would settle that this task is done — the observable, verifiable result, as opposed to --description, which says what work to perform, and to the project's own acceptance criteria, which settle the whole goal; the server accepts up to 4,000 characters. --acceptance-criteria-file reads it from stdin ('-' only) and cannot be combined with --description-file, which reads the same stream. --supersedes-task-id records, in the same transaction that creates this task, that it replaces an attempt that already stopped: the predecessor keeps the CANCELLED or FAILED it ended with and gains a pointer to this task plus terminalReason SUPERSEDED. Use it instead of creating the replacement and remembering to link it afterwards — the link is what every downstream reader actually consults, and an attempt that never got one is re-dispatched by the control loop as an ordinary unfinished failure.", Mutates: true},
+	{Tool: "task_create", Argv: []string{"orbit", "task", "create"}, Usage: "orbit task create --title TITLE [options]", Arguments: []string{"--title <text> (required)", "--description <text> | --description-file -", "--assignee-id <id> | --unassigned", "--list-id <id>", "--project-id <id> (file the task under this project; orthogonal to --list-id, must be owned by the caller)", "--handoff-reason <text> (handoff: DECLARE that this create crosses into the project --project-id names, and why. Only meaningful beside an explicit --project-id — a crossing has to name where it is going — and it carries no authority: it makes the crossing askable, and the ACCOUNT OWNER answers. Undeclared, a write into another project is refused PROJECT_SCOPE_MISMATCH; declared, it waits as CROSS_PROJECT_APPROVAL_REQUIRED or APPROVAL_PENDING, read back with `orbit project crossings`)", "--parent-task-id <id> (create it as a subtask of this existing task; must be owned by the caller and in the same project)", "--verifies-task-id <id> (file it as a verification of this existing task: what makes a check a structured relation, and the precondition for a verdict; same project, not itself, and not itself a verification)", "--supersedes-task-id <id> (record in this same write that the new task REPLACES that stopped attempt: the predecessor must be CANCELLED or FAILED, owned by you and in the same project, and must not already have been replaced)", "--acceptance-criteria <text> | --acceptance-criteria-file - (what would settle that this task is done; max 4,000 characters)", "--criterion-key <key> (criterionKey: which of the PROJECT's stated acceptance criteria this work serves, as a key from project_get; required of a project's judgment session and optional for everybody else)", "--codeless[=true|false] (codeless: this work produces no code — a rollout, a walkthrough, research — so it resolves no source and its run gets a checkout with no branch until it has something to commit; it does not decide landing; no reason is needed at creation)", "--due-date <ISO date>", "--run-at <ISO 8601 date-time> (runAt: a one-time scheduled start, not a deadline — the server's once-a-minute scan starts the task once the time has come, whether or not --auto-run-when-ready is set, and only while it is OPEN, not held, with an assignee bound to a runner, its prerequisites satisfied and no session occupying it; the run it starts clears it)", "--start-now (startNow: start the task as soon as it is created, for work the person wants run now — one approval covers the create and the start, so do not ask them again or run orbit task start after; it writes a --run-at of now, so it cannot be combined with --run-at, and a refused start leaves the task created with the start deferred to the server's once-a-minute scan)", "--start-when <json> (startWhen: start the task once, when something outside Orbit becomes true — {text, command, compare, holdSeconds?, intervalSeconds?, timeoutSeconds?, unit?, baseline}; the command is a read-only probe the assignee's runner runs unattended and the card shows verbatim, with no secret in it; baseline is what it read when you ran it, and a condition without one is refused; not with --run-at or --start-now)", "--fork-from-session (forkFromSession: start the task from this session's work, its uncommitted edits included, on this machine and in its own checkout; refused with FORK_SUBMODULE_NOT_SHAREABLE when a submodule has work the snapshot cannot carry)", "--idempotency-key <key> (idempotencyKey: " + taskCreateIdempotencyKeyDescription + ")", engineArgument() + " (pin the CLI its runs use)", "--provider <slug> (pin where their credential comes from: an engine's own sign-in, opencode, an account pool or an API key; named alone it pins the engine it runs on by default too)", "--model <model> (on Claude Code it must have Auto on the assignee's runner, or the create is refused TASK_MODEL_HAS_NO_AUTO)", "--depends-on <id[,id...]> (repeatable)", "--attachment-id <id[,id...]> (repeatable; attachmentIds: copy uploaded attachments you own as task inputs, preserving the originals)", "--label <labels[,labels...]> (repeatable)", "--auto-run-when-ready[=true|false] (autoRunWhenReady: start the task without a manual start once it is ready. " + taskAutoRunCreateStandalone + ")", "--completion-policy <MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED> (how this task's own completion is decided once it has subtasks; MANUAL, the default, never completes it automatically)", "--json"}, Description: "Create a task. Creating is not starting, and --auto-run-when-ready is required: =true means a task with an assignee starts by itself once it is ready — every prerequisite DONE and, in a project, the project started — and =false keeps it recorded until someone starts it, which is what you pass when the person said it must not run until they say so; a call without it is refused. Inside a session it is attributed to this agent (ORBIT_AGENT_ID), the same as the MCP task tools; the runner's machine credential has no card-free form of this write, so a headless process must act as the account owner with a personal access token (`ORBIT_USER_TOKEN`) or `orbit login`, which writes through the user route and is recorded as the person. ORBIT_AGENT_ID is also the default assignee. Nothing runs in this call unless --start-now is passed; otherwise call task_start when it should run. Inside a session it first puts a confirmation card in front of the user and waits for the answer: nothing is written if they decline. The exception is a session's first few tasks: while this session's creates, counted with this call's, stay within the account's allowance (8 unless the owner set another number; 0 cards every create), the card is answered at once with no one asked, unless the session may not start work in Auto; the create that would go past it, and every one after it, waits for the person. Before a project starts, its coordinator's creates into it are never asked and take nothing from that allowance, however many there are: every item names that projectId, and the start card reviews them all. Every runner task creation requires --completion-criterion explicitly; EVIDENCE_JUDGMENT remains available when intended but is never inferred from omission, and verifier, executable, or policy flags do not replace the declaration. --project-id files the task under a project you own, which is orthogonal to --list-id: the project says what the work is for, the list decides how it is dispatched. --parent-task-id makes it a subtask of an existing task, which must be in the same project as this one — pass both flags for a subtask under a project's task, since the project is not inherited from the parent. --acceptance-criteria states what would settle that this task is done — the observable, verifiable result, as opposed to --description, which says what work to perform, and to the project's own acceptance criteria, which settle the whole goal; the server accepts up to 4,000 characters. --acceptance-criteria-file reads it from stdin ('-' only) and cannot be combined with --description-file, which reads the same stream. --supersedes-task-id records, in the same transaction that creates this task, that it replaces an attempt that already stopped: the predecessor keeps the CANCELLED or FAILED it ended with and gains a pointer to this task plus terminalReason SUPERSEDED. Use it instead of creating the replacement and remembering to link it afterwards — the link is what every downstream reader actually consults, and an attempt that never got one is re-dispatched by the control loop as an ordinary unfinished failure.", Mutates: true},
 	{Tool: "task_evidence_decide", Argv: []string{"orbit", "task", "evidence-decide"}, Usage: "orbit task evidence-decide [task-id] --decision CONFIRM|SEND_BACK --evidence-revision N [--note TEXT] [--json]", Arguments: []string{"[task-id] (defaults to ORBIT_TASK_ID)", "--decision <CONFIRM|SEND_BACK> (required)", "--evidence-revision <N> (required, as evidence-list returns it)", "--note <text> (required for SEND_BACK, max 4000 characters)", "--json"}, Description: "Record this session's decision about ONE version of a task's completion evidence, as one row and nothing else — no task status, no session state, no comment. The revision answered must still be the task's latest, the criterion the evidence quotes must still be worded the way the project states it today, the deciding session must not have done the work, a session acting for one project may not decide a task in another — a moved task's evidence is decided by the project it is in now — and a run of another task may not decide evidence that is not addressed to it: each refusal carries its code and the action that would clear it. SEND_BACK carries a note saying what the next revision must show and leaves the task OPEN. The deciding Session is ORBIT_SESSION_ID, never a flag.", Mutates: true},
 	{Tool: "task_attribution", Argv: []string{"orbit", "task", "attribution"}, Usage: "orbit task attribution [task-id] [--json]", Arguments: []string{"[task-id] (defaults to ORBIT_TASK_ID)", "--json"}, Description: "Read one task's attribution boundary — where this work COUNTS (the project's title, Base62 id and status: the only authoritative attribution there is), where it was NOTICED (the discovery project, trigger event, source task and source session — evidence, and labelled as evidence, because finding work somewhere grants nothing about where it may be filed), the declared cross-project crossing that touches it with the stable code and required action a writer meeting it is given, and the attribution blocker holding it up. The acceptance lane went with migration 0229, which removed the project acceptance judgment: the criteria are still stated, and nothing judges them. Every absent fact is null beside a reason, so \"nothing is holding this up\" and \"this build cannot tell you\" read differently. Read it BEFORE writing where you are not certain the work belongs: the alternative is learning it from the refusal, which is after the decision was made."},
 	{Tool: "task_create_batch", Argv: []string{"orbit", "task", "create-batch"}, Usage: "orbit task create-batch (--tasks JSON | --tasks-file -) [--json]", Arguments: []string{"--tasks <json array> | --tasks-file - (required; every item requires explicit completionCriterion, an item that crosses into another project carries \"handoff\": {\"reason\": \"...\"} beside its own projectId, and an OWNER_CONFIRMED item in no project carries \"ownerConfirmationReason\")", "--dry-run (judge the plan and write nothing; report where each item would land)", "--idempotency-key <key> (idempotencyKey: " + taskBatchIdempotencyKeyDescription + ")", "--json"}, Description: "Create several tasks in one atomic call — the batch form of task_create. JSON is an array of task objects taking the same fields as task_create, including \"attachmentIds\" (copy uploaded attachments you own as task inputs, preserving the originals) \"runAt\" (an item's one-time scheduled start, as --run-at is on task create) and \"startNow\" (the item's runAt becomes now, so the server's once-a-minute scan starts it after the create; not with \"runAt\") among them; nothing is written unless every item is valid. Creating is not starting, but each item's \"autoRunWhenReady\" defaults to true, as --auto-run-when-ready does on task create: give an item the person wants held \"autoRunWhenReady\": false. Every item declares completionCriterion explicitly; EVIDENCE_JUDGMENT is available but never inferred, and verifier, executable, or policy fields do not replace the declaration. An item may carry \"ref\", and a later item may list that ref in \"dependsOnRefs\" to depend on it without knowing its id yet, or name it in \"parentRef\" to be created as a subtask of it — so a plan lands as a tree in one call. The two answer different questions: dependsOnRefs is when an item may run, parentRef is what it is a part of. \"parentTaskId\" is the same link to a task that already exists (same project as the item); one item cannot carry both. Attribution matches task_create: this agent inside a session. Inside a session a real write (not --dry-run) first puts the batch on a confirmation card and waits for the user's answer; nothing is written if they decline. The exception is a session's first few tasks: while this session's creates, counted with this call's, stay within the account's allowance (8 unless the owner set another number; 0 cards every create), the card is answered at once with no one asked, unless the session may not start work in Auto; the create that would go past it, and every one after it, waits for the person. Before a project starts, its coordinator's creates into it are never asked and take nothing from that allowance, however many there are: every item names that projectId, and the start card reviews them all. The runner's machine credential has no card-free form of this write — a headless process must act as the account owner with a personal access token (`ORBIT_USER_TOKEN`) or `orbit login`. ORBIT_AGENT_ID is also each item's default assignee. --dry-run judges the plan and writes none of it — not one task, and not even the approval question a declared cross-project crossing would otherwise file — answering instead with where every item WOULD land (project id, title and status), every finding that refuses or warns, and how many rows the real call would add. Use it before filing a plan whose attribution you are not certain of: a refusal tells you which item is wrong, and a dry run tells you where the ones that are RIGHT would go.", Mutates: true},
@@ -4823,6 +4791,7 @@ func finishOperationCatalog(ops []*operation) []*operation {
 		{"settings", settingsCLICapabilities},
 		{"browser", browserCLICapabilities},
 		{"sandbox", sandboxCLICapabilities},
+		{"service", serviceCLICapabilities},
 		{"account", userCLICapabilities},
 		{"guide", guideCLICapabilities},
 	}
@@ -5303,11 +5272,6 @@ var catalogMetadata = map[string]operationMeta{
 		Object: objectProject,
 		Intent: "Close an open integration or task-failure item.",
 	},
-	"open_item_hand_over": {
-		Object:   objectOwner,
-		Intent:   "Hand an open item to the account owner.",
-		Approval: approvalKindOwner,
-	},
 	"integration_retry": {
 		Object:    objectProject,
 		Intent:    "Retry a failed landing as the project's coordinator.",
@@ -5319,9 +5283,8 @@ var catalogMetadata = map[string]operationMeta{
 		Destructive: true,
 	},
 	"integration_request_promotion": {
-		Object:   objectProject,
-		Intent:   "Ask the account owner to promote an integration branch.",
-		Approval: approvalKindOwner,
+		Object: objectProject,
+		Intent: "Request promotion of an unsealed project's integration branch without creating an owner approval card.",
 	},
 	"integration_observe": {
 		Object: objectProject,
@@ -5837,10 +5800,12 @@ var catalogMetadata = map[string]operationMeta{
 		Object:          objectSandbox,
 		Intent:          "List or search the account's sandboxes (paginated, filterable by query, state or mine).",
 		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for, plus total and nextCursor.",
-		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure and mount when present, plus total and nextCursor.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure, mount and previews when present, plus total and nextCursor.",
 	},
-	"sandbox_mount":   {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
-	"sandbox_unmount": {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
+	"sandbox_mount":    {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
+	"sandbox_unmount":  {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
+	"sandbox_expose":   {Object: objectSandbox, Intent: "Expose a Linux sandbox port (1024-65535) on a live HTTPS preview URL.", SuccessEvidence: "A preview receipt with id, url, port, visibility and state.", Returns: "preview (JSON): id, sandboxId, url, port, visibility, state, publicUntil, pendingPublicApproval."},
+	"sandbox_unexpose": {Object: objectSandbox, Intent: "Close an exposed preview port on a sandbox and tear down its active connections.", SuccessEvidence: "Confirmation that the port was unexposed.", Returns: "JSON: sandboxId, port, unexposed."},
 	"sandbox_extend": {
 		Object:          objectSandbox,
 		Intent:          "Add minutes to a running sandbox's time to live, up to 8 hours per run.",
@@ -5859,6 +5824,86 @@ var catalogMetadata = map[string]operationMeta{
 		Destructive:     true,
 		SuccessEvidence: "A receipt with state DELETING.",
 		Returns:         "The sandbox (JSON): id, state.",
+	},
+
+	// ── Orbit Cloud hosted services ──
+	"service_create": {
+		Object:          objectService,
+		Intent:          "Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceCreateApprovalToolName,
+		SuccessEvidence: "A receipt with the service's id, url, state (PROVISIONING or AWAITING_SECRETS), and write-only secret status.",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets (names and set/missing only).",
+	},
+	"service_deploy": {
+		Object:          objectService,
+		Intent:          "Deploy a new release to an existing hosted service using single-PVC recreate cutover.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceDeployApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING and the updated command/source.",
+		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, secrets.",
+	},
+	"service_list": {
+		Object:          objectService,
+		Intent:          "List the account's hosted services with state, URL, visibility, and write-only secret names (set/missing only).",
+		SuccessEvidence: "An array of services with their states, URLs, and secret statuses (never secret values).",
+		Returns:         "JSON: services[] of id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+	},
+	"service_get": {
+		Object:          objectService,
+		Intent:          "Inspect one hosted service's state, URL, visibility, and write-only secret names (set/missing only).",
+		SuccessEvidence: "The service record with its state, URL, and secret statuses (never secret values).",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+	},
+	"service_logs": {
+		Object:          objectService,
+		Intent:          "Read bounded, secret-redacted stdout/stderr logs from a hosted service's rotated ring buffer.",
+		SuccessEvidence: "The log window with offsets, truncation flag, and redacted data.",
+		Returns:         "JSON: startOffset, nextOffset, oldestOffset, endOffset, truncated, hasMore, data.",
+	},
+	"service_restart": {
+		Object:          objectService,
+		Intent:          "Restart a hosted service on a fresh Pod, reloading current secrets into supervisor RAM.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceRestartApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING or AWAITING_SECRETS.",
+		Returns:         "The service (JSON): id, name, state, url.",
+	},
+	"service_stop": {
+		Object:          objectService,
+		Intent:          "Stop a hosted service (ending compute metering while preserving its volume and secrets).",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceStopApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state STOPPED or STOPPING.",
+		Returns:         "The service (JSON): id, name, state, stopReason.",
+	},
+	"service_start": {
+		Object:          objectService,
+		Intent:          "Start a stopped, failed, or crash-looped hosted service using its existing volume and secrets.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceStartApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING or AWAITING_SECRETS.",
+		Returns:         "The service (JSON): id, name, state, url.",
+	},
+	"service_delete": {
+		Object:          objectService,
+		Intent:          "Permanently delete a hosted service, its volume, its route, and all stored secrets.",
+		Destructive:     true,
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceDeleteApprovalToolName,
+		SuccessEvidence: "A receipt with state DELETED.",
+		Returns:         "The service (JSON): id, name, state.",
+	},
+	"service_secret_request": {
+		Object:          objectService,
+		Intent:          "File a write-only SECRET owner card storing values in ManagedServiceSecret; agents see names and set/missing only.",
+		Approval:        approvalKindOwner,
+		SuccessEvidence: "A receipt with requestId, state PENDING, requested names, and set/missing statuses.",
+		Returns:         "JSON: requestId, state, serviceId, names, secrets (names and set/missing only).",
 	},
 
 	// ── the guide ──
@@ -5928,6 +5973,8 @@ func catalogSurfaceSwitch(parts []string, op *operation) []string {
 		parts = append(parts, "wiki_switch")
 	case op.CLIFamily == "browser":
 		parts = append(parts, "browser_switch")
+	case op.CLIFamily == "service":
+		parts = append(parts, "services_switch")
 	}
 	if len(parts) > 1 && parts[0] == "always" {
 		return parts[1:]

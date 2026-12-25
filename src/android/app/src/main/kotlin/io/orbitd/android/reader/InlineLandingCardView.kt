@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.OwnerReview
 import io.orbitd.android.core.cards.text
@@ -516,10 +518,12 @@ internal fun InlineLandingCandidateCard(
 
         // In-flight, Awaiting Owner, or Failed/Terminal card
         val isApproval = candidate.isAwaitingOwner
+        val isQueuedToLand = candidate.isQueuedToLand
+        val isOwnerQueued = isQueuedToLand && candidate.queuedBy == "OWNER"
         val isApprovalQueued = isApproval && candidate.approvalQueued
         val isFailed = candidate.isFailed
         val cardTint = when {
-            isApprovalQueued -> success
+            isApprovalQueued || isOwnerQueued -> success
             reviewMode == OwnerReviewMode.UNTRUSTED -> danger
             reviewMode != null -> warning
             isApproval -> AgentTone
@@ -530,12 +534,14 @@ internal fun InlineLandingCandidateCard(
         val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
         val statusText = buildString {
             append(when {
+                isQueuedToLand && isOwnerQueued -> LandingCandidateCopy.approvedQueuedPos(candidate.queuePosition)
+                isQueuedToLand -> LandingCandidateCopy.queuedToLandPos(candidate.queuePosition, priority = candidate.isCatchUp)
                 isApprovalQueued -> ReviewCopy.approved
                 reviewMode == OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
                 reviewMode == null -> LandingCandidateCopy.statePill(candidate.state)
                 else -> ReviewCopy.needsYou
             })
-            if (!candidate.isTerminal && !isApproval && elapsed != null) append(" · $elapsed")
+            if (!candidate.isTerminal && !isApproval && !isQueuedToLand && elapsed != null) append(" · $elapsed")
         }
 
         Column(
@@ -609,8 +615,19 @@ internal fun InlineLandingCandidateCard(
             if (reviewMode != null) ReviewerFold(candidate, onOpenSession, "$tag:reviewer")
             LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
 
-            // Smart Catch-Up badge if child candidate
-            if (candidate.isCatchUp) {
+            // Fast-carried or Smart Catch-Up badge if child candidate
+            if (candidate.fastCarried) {
+                Text(
+                    "${LandingCandidateCopy.fastCarriedOnto(candidate.targetBranch, candidate.fastCarryFromBaseSha?.take(7), candidate.shortBaseSha)} — ${LandingCandidateCopy.fastCarriedRationale}",
+                    Modifier
+                        .fillMaxWidth()
+                        .background(success.copy(alpha = 0.09f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("$tag:fast-carried"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = success,
+                )
+            } else if (candidate.isCatchUp) {
                 Text(
                     "⚡ ${LandingCandidateCopy.catchUpBanner(candidate.catchUpAttempt.coerceAtLeast(1), candidate.targetBranch)}",
                     Modifier
@@ -620,6 +637,31 @@ internal fun InlineLandingCandidateCard(
                         .testTag("$tag:catchup"),
                     style = MaterialTheme.typography.labelSmall,
                     color = accent,
+                )
+            }
+            if (isQueuedToLand) {
+                val queueLine = when {
+                    isOwnerQueued -> LandingCandidateCopy.approvedQueuedSubtitle(candidate.targetBranch)
+                    candidate.isCatchUp -> LandingCandidateCopy.queuedPrioritySubtitle(candidate.targetBranch)
+                    else -> LandingCandidateCopy.queuedWaitingSubtitle(candidate.targetBranch)
+                }
+                Text(
+                    queueLine,
+                    Modifier
+                        .fillMaxWidth()
+                        .background(accent.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("$tag:queued-banner"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted,
+                )
+            }
+            if (candidate.approvalCarried) {
+                Text(
+                    LandingCandidateCopy.approvalCarried(candidate.candidatePatchDigest?.take(8)),
+                    Modifier.testTag("$tag:approval-carried"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = success,
                 )
             }
 
@@ -769,12 +811,14 @@ private fun CompactLandingCandidateCard(
     var declineOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
 
     val isApproval = candidate.isAwaitingOwner
+    val isQueuedToLand = candidate.isQueuedToLand
+    val isOwnerQueued = isQueuedToLand && candidate.queuedBy == "OWNER"
     val isApprovalQueued = isApproval && candidate.approvalQueued
     val isDeclined = candidate.state == LandingCandidateStates.DECLINED
     val agentsFixing = candidate.isAgentsFixing
     val tint = when {
         isDeclined || agentsFixing -> muted
-        isApprovalQueued -> success
+        isApprovalQueued || isOwnerQueued -> success
         reviewMode == OwnerReviewMode.UNTRUSTED -> danger
         reviewMode != null -> warning
         candidate.isLanded -> success
@@ -794,6 +838,8 @@ private fun CompactLandingCandidateCard(
     }
     val statusText = when {
         isDeclined -> ReviewCopy.declined
+        isQueuedToLand && isOwnerQueued -> LandingCandidateCopy.approvedQueuedPos(candidate.queuePosition)
+        isQueuedToLand -> LandingCandidateCopy.queuedToLandPos(candidate.queuePosition, priority = candidate.isCatchUp)
         isApprovalQueued -> ReviewCopy.approved
         agentsFixing -> ReviewCopy.agentsFixing
         reviewMode == OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
@@ -858,9 +904,16 @@ private fun CompactLandingCandidateCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (candidate.isCatchUp) {
+                if (candidate.fastCarried) {
                     Text(
-                        "⚡ ${LandingCandidateCopy.smartCatchUpPrefix} · ${candidate.catchUpAttempt.coerceAtLeast(1)} of 3",
+                        LandingCandidateCopy.badgeFastCarried,
+                        Modifier.testTag("$tag:fast-carried"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = success,
+                    )
+                } else if (candidate.isCatchUp) {
+                    Text(
+                        "⚡ ${LandingCandidateCopy.smartCatchUpPrefix} · cycle ${candidate.catchUpAttempt.coerceAtLeast(1)}",
                         Modifier.testTag("$tag:catchup"),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = warning,
@@ -1276,6 +1329,9 @@ internal fun CandidateStepRow(
                 if (needsDecision) {
                     Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(LandingCandidateCopy.needsADecision, warning, "$tag:needs-decision") }
                 }
+                if (step.isFastCarried) {
+                    Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(LandingCandidateCopy.badgeFastCarried, success, "$tag:fast-carried") }
+                }
                 if (step.isPreexisting) {
                     Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(ReviewCopy.onMainBadge, muted, "$tag:on-main") }
                 }
@@ -1302,7 +1358,10 @@ internal fun CandidateStepRow(
                 }
             } else {
                 val baseline = step.baseline
+                val origBase = step.originalReceiptBaseSha?.takeIf { it.isNotBlank() }
                 val sub = when {
+                    step.isFastCarried && origBase != null ->
+                        LandingCandidateCopy.fastCarriedStepDetail(origBase.take(7))
                     step.isPreexisting -> ReviewCopy.failsSameOnMain(
                         baseline?.baseSha7?.takeIf { it.isNotBlank() },
                         baseline?.summary?.trim()?.takeIf { it.isNotEmpty() } ?: step.summary?.trim()?.takeIf { it.isNotEmpty() },
@@ -1352,8 +1411,8 @@ internal fun CandidateStepRow(
     }
 }
 
-/** One stored evidence picture and the name it was stored under. */
-internal class LandingEvidencePicture(val image: ImageBitmap, val name: String)
+/** One stored evidence picture and the name it was stored under: [image] is scaled down for the card, [bytes] is the stored file. */
+internal class LandingEvidencePicture(val image: ImageBitmap, val name: String, val mime: String, val bytes: ByteArray)
 
 /**
  * The card's evidence row ([LandingNoResult.evidence]): a tile per step and text, drawn only once one of its files has loaded as a
@@ -1443,6 +1502,7 @@ private fun LandingEvidencePreviewDialog(
             val pager = rememberPagerState { pictures.size }
             val light = MaterialTheme.colorScheme.onSurface
             val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            var zoomed by remember { mutableStateOf<Int?>(null) }
             Column(
                 Modifier
                     .fillMaxSize()
@@ -1470,7 +1530,10 @@ private fun LandingEvidencePreviewDialog(
                             bitmap = pic.image,
                             contentDescription = pic.name.ifEmpty { tile.caption },
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(role = Role.Button) { zoomed = page }
+                                .testTag("$tag:preview:image:$page"),
                         )
                     }
                 }
@@ -1501,6 +1564,15 @@ private fun LandingEvidencePreviewDialog(
                         )
                     }
                 }
+            }
+            zoomed?.let { page ->
+                ImageViewer(
+                    pages = pictures.mapIndexed { i, pic ->
+                        ImageViewerPage("$i", pic.name.ifEmpty { "Screenshot" }, pic.mime) { pic.bytes }
+                    },
+                    startIndex = page,
+                    close = { zoomed = null },
+                )
             }
         }
     }

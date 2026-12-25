@@ -62,18 +62,15 @@ class SessionSandboxTest {
         assertNull(terminal.runsForSessionId)
     }
 
-    @Test fun everyCapturedImageShortensToItsLastNameAndTagWithTwelveDigitsOfDigest() {
+    @Test fun everyCapturedImageShortensToItsLastNameAndTag() {
         assertEquals("Run the apiserver pg specs for the canary fix", running.purposeLine)
-        assertEquals("orbit-sandbox @eeeeeeeeeeee", running.imageLine)
+        assertEquals("orbit-sandbox", running.image)
         assertNull(stopped.purposeLine)
-        assertEquals("postgres:17 @e711be2c7ff6", stopped.imageLine)
+        assertEquals("postgres:17", stopped.image)
         assertEquals("Try the release build on Ubuntu 24.04", terminal.purposeLine)
-        assertEquals("ubuntu:24.04 @bbbbbbbbbbbb", terminal.imageLine)
+        assertEquals("ubuntu:24.04", terminal.image)
         assertEquals("Build the web client", others.purposeLine)
-        assertEquals("web-builder:2 @dddddddddddd", others.imageLine)
-        // Before the registry has answered there is no digest; a reference pinned by digest says its own.
-        assertEquals("postgres:17", stopped.copy(imageDigest = null).imageLine)
-        assertEquals("orbit-sandbox @eeeeeeeeeeee", running.copy(imageDigest = null).imageLine)
+        assertEquals("web-builder:2", others.image)
         // A registry with a port and no path is not taken for a tag.
         assertEquals("orbit-sandbox",
             running.copy(imageRef = "10.66.0.1:5000/orbit-sandbox@${running.imageDigest}").image)
@@ -196,7 +193,7 @@ class SessionSandboxTest {
     @Test fun deletedOnlyIsNamedWithNoCountAndNoMark() {
         val row = folded(afterDelete.filter { it.deleted })!!
         val name = row.name as BackgroundRow.Name.One
-        assertEquals("postgres:17", name.item.name)
+        assertEquals("Linux · postgres:17", name.item.name)
         assertEquals(BackgroundRow.Mark.KILLED, name.item.mark)
         assertNull(row.countLine)
     }
@@ -219,7 +216,7 @@ class SessionSandboxTest {
         val rows = windowsRows("runningAndQueued")
         assertEquals(listOf("QUEUED", "RUNNING", "PURGED", "PURGED"), rows.map { it.state })
         for (row in rows) {
-            assertEquals("Windows · win11-dev", row.machineLine)
+            assertEquals("Windows · win11-dev", row.machineLabel)
             assertNull("a Windows machine keeps no disk", row.diskLine)
             assertTrue(row.isEphemeral)
         }
@@ -240,8 +237,37 @@ class SessionSandboxTest {
         // An Android device's reset reads the same (web W7); a Linux one stopping is stopping.
         assertEquals("Resetting", running.copy(state = "STOPPING", kind = "ANDROID", profile = "api36-phone").stateLine(windowsNow))
         assertEquals("Stopping", running.copy(state = "STOPPING", kind = "LINUX").stateLine(windowsNow))
-        assertEquals("Android · api36-phone", running.copy(kind = "ANDROID", profile = "api36-phone").machineLine)
+        assertEquals("Android · api36-phone", running.copy(kind = "ANDROID", profile = "api36-phone").machineLabel)
         assertEquals("Stopped · Files deleted", byYou.copy(stopReason = null, purgedAt = null).stateLine(windowsNow))
+    }
+
+    /** macOS sandboxes as a real apiserver answered them (macos-sandbox-clients.pg.spec.ts → sandboxMacosPayloads.json), in the
+     *  words of the owner's board (docs/mocks/macos-sandbox). */
+    @Test fun macosRowsReadAsWeb() {
+        val macos = read(MACOS_FIXTURE)
+        fun rows(scene: String) = SessionSandbox.ordered(
+            macos[scene]!!.jsonObject["session"]!!.jsonArray.map { SessionSandbox.of(it.jsonObject) },
+            macos["sessionId"]!!.jsonPrimitive.content,
+        )
+        val now = Instant.parse(macos["runningAndQueued"]!!.jsonObject["usage"]!!.jsonObject["asOf"]!!.jsonPrimitive.content)
+        val rows = rows("runningAndQueued")
+        assertEquals(listOf("Queued", "Running", "Stopped: stopped by you · Files deleted 45m ago",
+            "Stopped: its time ran out · Files deleted 1h ago", "Stopped · Files deleted 2h ago"), rows.map { it.stateLine(now) })
+        for (row in rows) {
+            assertEquals("macOS · macos26-dev", row.machineLabel)
+            assertNull(row.diskLine)
+            assertNull(row.failureLine)
+        }
+        assertTrue(rows[0].timeLine(now)!!.startsWith("Waiting for room · position 2 · since "))
+        assertTrue(rows[1].timeLine(now)!!.endsWith("1h 15m left"))
+        assertEquals("Stopping this macOS sandbox deletes its files and installed programs.", rows[1].stopMessage)
+        assertEquals(listOf("Resetting", "Stopping"), rows("resettingAndStopping").take(2).map { it.stateLine(now) })
+
+        // The one new line of the board (Q2): why it failed, for macOS alone.
+        val failed = rows("locked").single { it.state == "FAILED" }
+        assertEquals("Failed", failed.stateLine(now))
+        assertEquals("The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again", failed.failureLine)
+        assertNull(failed.copy(kind = "WINDOWS").failureLine)
     }
 
     /** A payload from before kinds is Linux: image and digest, its disk, the stop body that promises 30 days. The
@@ -254,12 +280,11 @@ class SessionSandboxTest {
         val running = byDisk(kindless("list"), 10)
         for (row in accountList + afterDelete) {
             assertNull(row.kind)
-            assertNull(row.machineLabel)
             assertFalse(row.isEphemeral)
-            assertEquals(row.imageLine, row.machineLine)
+            assertEquals("Linux · ${row.image}", row.machineLabel)
             assertNull("Linux keeps the tray's own stop body", row.stopMessage)
         }
-        assertEquals("postgres:17 @e711be2c7ff6", stopped.machineLine)
+        assertEquals("Linux · postgres:17", stopped.machineLabel)
         assertNotNull(running.diskLine)
         assertTrue(afterDelete.first { it.deleted }.stateLine(capturedNow).startsWith("Deleted"))
     }
@@ -267,6 +292,7 @@ class SessionSandboxTest {
     private companion object {
         const val FIXTURE = "src/web/src/test/sandboxPayloads.json"
         const val QUEUE_FIXTURE = "src/web/src/test/sandboxQueuePayloads.json"
+        const val MACOS_FIXTURE = "src/web/src/test/sandboxMacosPayloads.json"
         const val WINDOWS_FIXTURE = "src/web/src/test/sandboxWindowsPayloads.json"
     }
 }

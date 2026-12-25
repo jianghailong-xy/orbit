@@ -83,6 +83,7 @@ export async function readCoordinatorDeliveryCards(
         select: { id: true, title: true },
       })).map((task) => [task.id, task.title]));
       for (const notice of notices) {
+        if (notice.orphanKey.startsWith('LANDING_WORK_READY_REMIND:')) continue;
         const turn = notice.clientTurnId ? byKey.get(notice.clientTurnId) : undefined;
         const title = titles.get(notice.taskId);
         if (!turn || !title || title.trim() === '') continue;
@@ -203,6 +204,10 @@ export function coordinatorDeliveryCardOf(
       return counting('CRITERION_UNLANDED', counted(detail.taskCount));
     case 'PROJECT_MERGED_INTO_UPSTREAM':
       return counting('MERGED_INTO_MAIN', counted(detail.taskCount));
+    case 'LANDING_WORK_READY':
+      return counting('LANDING_WORK_READY', counted(detail.taskCount));
+    case 'LANDING_CANDIDATE_DECLINED':
+      return { kind: 'LANDING_CANDIDATE_DECLINED', task: null, revision: null, count: null, deliveredAt, toCoordinator: true };
     case 'PROJECT_ACCEPTANCE_LANDED': {
       const reading = acceptanceLandedReadingOf(content);
       return counting(

@@ -226,6 +226,16 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     expect(el.querySelectorAll('[data-seq]').length, 'the bubble is the echo, not the placeholder').toBeGreaterThan(0);
   });
 
+  it('renders session.waiting-to-resume when the assigned runner is offline', async () => {
+    sessionRow = sessionDetail = { ...SESSION, queuedReason: 'runner_offline' };
+    const el = await openConsole();
+    await drawn(() => {
+      const card = el.querySelector('.chat-queued-state, .chat-slot-wait');
+      expect(card?.getAttribute('data-help-error')).toBe('session.waiting-to-resume');
+      expect(card?.querySelector('[data-help-article="sessions-that-pause-and-resume"]')).toBeTruthy();
+    });
+  });
+
   it('offers Start anyway on a Low disk space hold, and posts it', async () => {
     sessionRow = { ...SESSION, queuedReason: 'disk_below_floor' };
     const fetchMock = vi.fn(async (url: string) => {
@@ -236,6 +246,25 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     vi.stubGlobal('fetch', fetchMock);
     const el = await openConsole();
     await drawn(() => expect(el.textContent).toContain('Low disk space'));
+    const button = el.querySelector<HTMLButtonElement>('.queued-start-anyway button')!;
+    expect(button.textContent).toBe('Start anyway');
+    await act(async () => button.click());
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/sessions/${SESSION_PUBLIC}/start-anyway`, expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('offers Start anyway on a Runner disk busy hold, and posts it', async () => {
+    sessionRow = { ...SESSION, queuedReason: 'runner_disk_busy' };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === `/api/sessions/${SESSION_PUBLIC}`) return new Response(JSON.stringify(sessionDetail));
+      if (url !== `/api/sessions/${SESSION_PUBLIC}/start-anyway`) return new Response('[]');
+      return new Response(JSON.stringify({ ok: true, alreadyWaived: false }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const el = await openConsole();
+    await drawn(() => expect(el.textContent).toContain('Runner disk busy'));
+    expect(el.textContent).toContain("This machine's disk is overloaded.");
     const button = el.querySelector<HTMLButtonElement>('.queued-start-anyway button')!;
     expect(button.textContent).toBe('Start anyway');
     await act(async () => button.click());

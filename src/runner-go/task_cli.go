@@ -77,10 +77,8 @@ a provider pin always meant. --engine alone leaves the credential to the run: th
 sign-in, OpenCode's own configuration, or for DeepSeek Harness the account's first enabled DeepSeek
 key. With neither, the task starts where its assignee's project last started.`
 
-// What --auto-run-when-ready never does, in the sentence the MCP task tools' autoRunWhenReady says
-// it in (mcp.go), so the two doors cannot disagree. No automatic starter selects a task in no
-// project that has no prerequisites — the dependency sweep wants an edge, the independent release a
-// project — and "all of its zero prerequisites are DONE" reads as ready to anybody not told.
+// What --auto-run-when-ready does on create vs update, matching the MCP task tools' descriptions.
+const taskAutoRunCreateStandalone = "For a standalone task with no project, prerequisites, runAt or startWhen, true starts it automatically once created."
 const taskAutoRunUnfiledNoPrerequisites = "A task in no project that has no prerequisites is never started by this flag, however ready it looks: start it with task_start, or give it a runAt."
 
 var taskActionHelp = map[string]string{
@@ -289,7 +287,7 @@ Options:
                               One sentence beside that reason (max 500 characters)
   --acceptance-command SHELL  EXECUTABLE's one command; requires the expected exit code
   --acceptance-expected-exit-code N
-                              Exit code that derives DONE; any other exit derives FAILED
+                              Expected code for DONE. Only a real mismatch derives FAILED
   --acceptance-timeout-seconds N
                               How long that command may run, 1..86400. Omit for the one-hour
                               default; declare one to bound it tighter, or to buy longer
@@ -429,12 +427,10 @@ task get; it is audit material, not completion evidence.
 
 For EXECUTABLE, --acceptance-command and --acceptance-expected-exit-code must be passed together.
 --acceptance-timeout-seconds is optional and bounds only that command; omitted, it runs under the
-runner's one-hour default. Exceeding whichever budget applies kills the command and reports -1,
-which derives FAILED like any other disagreeing code, so size it above a passing run.
-After the execution turn, that same task session runs the command once and records its untrimmed
-combined output and exit code. That exit code is compared with the declared expectation: equal
-derives DONE, anything else derives FAILED. A run that never produced an exit code at all is not
-distinguishable from one that failed. If one command is not enough, split the task instead of
+runner's one-hour default. Only a command that finishes supplies a verdict. A matching
+code derives DONE and a mismatch derives FAILED. Kills and start failures are retried after
+30 seconds, 2 minutes and 5 minutes. After those retries, or immediately for an expired budget
+or missing tool, the task stays pending for attention. If one command is not enough, split the task instead of
 encoding a workflow in the command fields. The exact cwd, environment, and PostgreSQL boundary are documented in
 docs/task-completion-criteria.md.
 
@@ -464,11 +460,10 @@ unattended every intervalSeconds, the card shows it to the owner verbatim, and n
 written into it. Run it once first and pass what it read as baseline ({"value": N}, or
 {"exitCode": N} under EXIT_ZERO): a condition without one is refused. It needs an assignee.
 
---auto-run-when-ready, on by default, starts the task without a manual start once it is ready:
+--auto-run-when-ready starts the task without a manual start once it is ready:
 once all its prerequisites are DONE, and — for a task in a project — once the project has started,
-even with no prerequisites at all. A task in no project that has no prerequisites is never started
-by this flag, however ready it looks: start it with task_start, or give it a runAt. At a terminal
-those are 'orbit task start' and --run-at.
+even with no prerequisites at all. For a standalone task with no project, prerequisites, runAt or
+startWhen, true starts it automatically once created; false leaves it recorded until someone starts it.
 `,
 	"create-batch": `orbit task create-batch — create several tasks in one atomic call
 
@@ -514,8 +509,8 @@ observable result somebody else can check — where "description" says what work
 perform; the server accepts up to 4,000 characters each.
 
 "acceptanceCommand" and "acceptanceExpectedExitCode" are the optional EXECUTABLE pair: one shell
-command and the one exit code that derives DONE. Set both or neither. A different exit code
-derives FAILED; needing several commands means the task should be split.
+command and the one exit code that derives DONE. Set both or neither. Only a real mismatch derives FAILED.
+A check that cannot finish leaves the task pending. Split tasks that need several commands.
 
 "runAt" is an item's one-time scheduled start, an ISO 8601 date-time, with the rules --run-at has
 on 'orbit task create': the server's once-a-minute scan starts that task once the time has come,
@@ -864,9 +859,8 @@ The executable acceptance declaration is --acceptance-command and --acceptance-e
 which must be set or cleared together; either flag may replace its stored half, while
 --clear-executable-acceptance clears both. --acceptance-timeout-seconds is an optional third field
 bounding how long that command may run, and --clear-acceptance-timeout returns it to the runner's
-one-hour default; clearing the pair clears the budget with it. A budget buys wall-clock and
-nothing else — a command killed at one reports -1, which derives FAILED like any other exit code
-that disagrees with the declared expectation.
+one-hour default. Clearing the pair clears the budget with it. Exceeding the budget leaves the
+task pending. Raise the limit or shorten the command, then run the check again.
 
 --parent-task-id moves this task under another task you own, and --clear-parent detaches it and
 leaves it standing on its own; omitting both leaves the parent it already has alone. A
@@ -1826,7 +1820,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	fs.Var(&attachmentIDs, "attachment-id", "uploaded attachment ids to copy as task inputs (comma-separated, repeatable)")
 	var labels csvFlag
 	fs.Var(&labels, "label", "grouping label, orthogonal to --list-id (comma-separated, repeatable)")
-	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunUnfiledNoPrerequisites)
+	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunCreateStandalone)
 	completionPolicy := fs.String("completion-policy", "", "how this task's completion is decided (MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED)")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(args); err != nil {
@@ -2124,6 +2118,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	if err := requireHandoffNamesItsDestination(body); err != nil {
 		return err
 	}
+	autoStarted := !*startNow && applyStandaloneAutoStart(body, time.Now())
 	t, err := cliTaskTransport()
 	if err != nil {
 		return err
@@ -2146,9 +2141,8 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	// door the tool keeps closed. Headless there is no session, and so nobody to ask — the server
 	// refuses that write outright (task-write-approval.ts): the runner credential is the agent's,
 	// and only a person's own credential (ORBIT_USER_TOKEN / orbit login) files work card-free.
-	startAfterCreate := false
 	if runner, ok := t.(*Transport); ok {
-		declined, start, err := askBeforeTaskCreate(runner, sessionID, body)
+		declined, err := askBeforeTaskCreate(runner, sessionID, body)
 		if err != nil {
 			fork.release()
 			return fmt.Errorf("create task: %w", err)
@@ -2158,11 +2152,6 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 			// as the command's error, so the exit code is non-zero and the reason survives.
 			return errors.New(declinedCardRefusal(taskCreateApprovalToolName, "this task", declined))
 		}
-		startAfterCreate = start
-	}
-	// The owner's "Create and start" on the card, exactly as on the MCP tool.
-	if startAfterCreate && !*startNow {
-		body["runAt"] = dueNow(time.Now())
 	}
 	cliRecord().sentBody(body)
 	raw, err := t.createTask(agentID, sessionID, body)
@@ -2174,7 +2163,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 		// handoff as the way through.
 		return fmt.Errorf("create task: %w%s", err, crossProjectCrossingGuidance(err))
 	}
-	if !*startNow && !startAfterCreate {
+	if !*startNow && !autoStarted {
 		return writeCLIRawJSON(out, raw, *jsonOut)
 	}
 	// The created task stays the whole of stdout, so --json is still one document; what became of the
@@ -2182,7 +2171,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	started, deferred := startCreatedTask(t, raw)
 	startedBy := "startNow"
 	if !*startNow {
-		startedBy = "owner"
+		startedBy = "autoRun"
 	}
 	cliRecord().setEntity(raw)
 	cliRecord().startOutcome(startedBy, started, deferred)
@@ -2203,11 +2192,6 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	if json.Compact(&compact, started) != nil {
 		compact.Reset()
 		compact.Write(started)
-	}
-	if startedBy == "owner" {
-		fmt.Fprintln(cliNoticeOut, "orbit task create: the owner answered the card with Create and start, so it was "+
-			"started at once; that is their decision, so do not clear its start or run 'orbit task start' for it: "+compact.String())
-		return nil
 	}
 	fmt.Fprintln(cliNoticeOut, "orbit task create: started at once, as 'orbit task start' would have started it: "+compact.String())
 	return nil
@@ -2531,9 +2515,11 @@ func parseTaskBatchItems(raw string) ([]map[string]interface{}, error) {
 		}
 		// "startNow" as on task_create_batch: the item's runAt becomes now and the server's scan
 		// starts it. The key itself is the runner's and goes no further — the server knows the schedule.
+		itemStartNow := false
 		if value, present := item["startNow"]; present {
 			delete(item, "startNow")
 			if on, _ := value.(bool); on {
+				itemStartNow = true
 				if err := applyStartNow(item, time.Now()); err != nil {
 					return nil, fmt.Errorf("tasks[%d]: %w", i, err)
 				}
@@ -2547,6 +2533,9 @@ func parseTaskBatchItems(raw string) ([]map[string]interface{}, error) {
 		}
 		if err := requireHandoffNamesItsDestination(item); err != nil {
 			return nil, fmt.Errorf("tasks[%d]: %w", i, err)
+		}
+		if !itemStartNow {
+			applyStandaloneAutoStart(item, time.Now())
 		}
 	}
 	return items, nil
@@ -2608,7 +2597,7 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 	var labels csvFlag
 	fs.Var(&labels, "label", "replace all labels (comma-separated, repeatable)")
 	clearLabels := fs.Bool("clear-labels", false, "clear all labels")
-	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunUnfiledNoPrerequisites)
+	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunCreateStandalone)
 	priority := fs.Int("priority", 0, "where this task stands in its list's queue: higher is dispatched first")
 	clearPriority := fs.Bool("clear-priority", false, "return this task's priority to the default, 0")
 	completionPolicy := fs.String("completion-policy", "", "how this task's completion is decided (MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED)")
@@ -3645,7 +3634,16 @@ func buildCLICapabilities(executable string) cliCapabilitiesDocument {
 	}
 	// The sandbox commands behind their own switch in a session, and always in the owner's own shell (S17).
 	if sandboxCLIOffered() {
-		specs = append(specs, sandboxCLICapabilities...)
+		for _, spec := range sandboxCLICapabilities {
+			if sandboxPreviewToolNames[spec.Tool] && !previewCLIOffered() {
+				continue
+			}
+			specs = append(specs, spec)
+		}
+	}
+	// The hosted service commands behind ORBIT_SERVICES in a session (service_tools.go).
+	if serviceCLIOffered() {
+		specs = append(specs, serviceCLICapabilities...)
 	}
 	// The guide reads the catalogue and asks the server nothing, so every process is offered it.
 	specs = append(specs, guideCLICapabilities...)

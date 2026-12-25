@@ -51,9 +51,9 @@ func assertEveryRuleSampled(t *testing.T, rules []failureRule, samples []failure
 	}
 }
 
-// The census (§5.3 item 3): every engine of AgentProvider has a table, read from the enum itself so an engine added
-// there fails here until its table — empty, if nothing is mapped — exists.
-func TestEngineFailureCensus(t *testing.T) {
+// agentProviderEngines is every engine of @orbit/shared's AgentProvider, read from the enum itself.
+func agentProviderEngines(t *testing.T) []string {
+	t.Helper()
 	source, err := os.ReadFile(filepath.Join("..", "shared", "src", "enums.ts"))
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +69,13 @@ func TestEngineFailureCensus(t *testing.T) {
 	if len(engines) < 7 {
 		t.Fatalf("read %d engines from AgentProvider (%q): the census reads the enum wrong", len(engines), engines)
 	}
+	return engines
+}
+
+// The census (§5.3 item 3): every engine of AgentProvider has a table, read from the enum itself so an engine added
+// there fails here until its table — empty, if nothing is mapped — exists.
+func TestEngineFailureCensus(t *testing.T) {
+	engines := agentProviderEngines(t)
 	for _, engine := range engines {
 		if _, ok := engineFailureRules[engine]; !ok {
 			t.Errorf("engine %q of AgentProvider has no failure table: add one to engineFailureRules (an empty one says nothing is mapped)", engine)
@@ -248,7 +255,13 @@ func TestEveryRuleTextKeepsTodaysServerMarkers(t *testing.T) {
 					t.Errorf("%s %s: %q no longer reads as a sign-in failure", engine, sample.where, got.Text)
 				}
 			case failureCapacity:
-				if !isCodexCapacityError(got.Text) {
+				// agy's rejected model never read as capacity: only the kind says so, and an older server must not
+				// read it as a quota or a sign-in instead.
+				if got.Text == agyUnknownModel {
+					if usage || auth {
+						t.Errorf("%s %s: %q now reads as a quota or a sign-in", engine, sample.where, got.Text)
+					}
+				} else if !isCodexCapacityError(got.Text) {
 					t.Errorf("%s %s: %q no longer reads as capacity", engine, sample.where, got.Text)
 				}
 			default:

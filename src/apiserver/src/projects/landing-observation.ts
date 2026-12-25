@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
-import { runnerOfflineSql } from '../runners/runner-presence';
+import { runnerClaimsJobsSql } from './integration-job-runners';
 import {
   LANDED_RESULTS,
   branchName,
@@ -14,7 +14,6 @@ import {
 } from './project-criterion-landing';
 import { appendIntegrationJobEvent, enqueuedText } from './project-integration-event';
 import {
-  INTEGRATION_JOB_CLAIM,
   INTEGRATION_OBSERVE_CLAIM,
   endTimedOutLanding,
   integrationIdempotencyKey,
@@ -443,14 +442,7 @@ export async function answersDeployRound(
  * conditions the claim itself reads off its own heartbeat.
  */
 function observingRunnerAvailableSql(alias: string): Prisma.Sql {
-  const runner = Prisma.raw(alias);
-  return Prisma.sql`(${runner}."id" IS NOT NULL
-      AND NOT ${runnerOfflineSql(alias)}
-      AND ${runner}."status" <> 'DRAINING'
-      AND ${runner}."heartbeat_draining" IS NOT TRUE
-      AND ${runner}."heartbeat_lease_owner" IS NOT NULL
-      AND ${INTEGRATION_JOB_CLAIM} = ANY(${runner}."capabilities")
-      AND ${INTEGRATION_OBSERVE_CLAIM} = ANY(${runner}."capabilities"))`;
+  return Prisma.sql`(${runnerClaimsJobsSql(alias)} AND ${INTEGRATION_OBSERVE_CLAIM} = ANY(${Prisma.raw(alias)}."capabilities"))`;
 }
 
 /**
@@ -524,14 +516,16 @@ interface ReceiptDetail {
  * asked in the transaction that recorded it, beside M-T13's retirement. Every condition is the
  * receipt's or its project's, so each door that records a landing asks the same question here:
  *
- *  - the project is a `PLATFORM` project on a `MAIN` line (on `AGENT_PUSH` the push is the owner's
- *    standing authorization, O-L2; a project branch is not main);
+ *  - the project is a `PLATFORM` project on a `MAIN` line, OR has a sealed `ProjectLandingPolicy`
+ *    (even on a project branch, per `docs/design/agent-first-landing.md` §9.2; on `AGENT_PUSH` the
+ *    push is the owner's standing authorization, O-L2, and on an unsealed project branch the project
+ *    branch is not main);
  *  - the receipt is a landing on the upstream, and the first that puts this task there — reaching main
  *    happens once, and a later receipt of work already there is not that event;
- *  - it is not an M9 receipt (a confirmed promotion's own landing), and not the owner's own act: a
- *    receipt the owner recorded, or a Merge whose request carried the owner's credential
- *    (`detail.requestedBy = 'USER'`). A Merge receipt that names no requester is an operation queued
- *    before the door recorded one, and is not judged;
+ *  - it is not an M9 receipt (a confirmed promotion's or landing candidate's own landing), and not the
+ *    owner's own act: a receipt the owner recorded, or a Merge whose request carried the owner's
+ *    credential (`detail.requestedBy = 'USER'`). A Merge receipt that names no requester is an
+ *    operation queued before the door recorded one, and is not judged;
  *  - it is not an empty branch's receipt (O-R2): nothing of the task's own reached main.
  *
  * Idempotent per receipt: an item about it, in any state, is never owed twice. Answers the task and
@@ -559,14 +553,21 @@ export async function landedWithoutConfirmationOwed(
       where: { id: detail.integrationJobId },
       select: { kind: true },
     });
-    if (job?.kind === 'LAND_PROMOTION') return null;
+    if (job?.kind === 'LAND_PROMOTION' || job?.kind === 'LAND_CANDIDATE') return null;
   }
   const line = await tx.projectCodebase.findFirst({
     where: { projectId: receipt.projectId, slot: 'primary' },
     select: { deliveryMode: true, integrationRef: true, upstreamRef: true },
   });
-  if (!line || line.deliveryMode !== 'PLATFORM' || line.integrationRef !== line.upstreamRef) return null;
-  if (receipt.targetBranch !== branchName(line.upstreamRef)) return null;
+  if (!line || line.deliveryMode !== 'PLATFORM') return null;
+  if (line.integrationRef !== line.upstreamRef) {
+    const sealedPolicy = await tx.projectLandingPolicy.findFirst({
+      where: { projectId: receipt.projectId, confirmedAt: { not: null } },
+      select: { id: true },
+    });
+    if (!sealedPolicy) return null;
+  }
+  if (branchName(receipt.targetBranch) !== branchName(line.upstreamRef)) return null;
   const earlier = await tx.sessionMergeReceipt.count({
     where: {
       taskId: receipt.taskId,

@@ -30,7 +30,8 @@ describe('the conversation’s card width', () => {
     const scoped = /\.workspace-scroll-wrap :is\(([^)]*)\)\s*\{([^}]*)\}/u.exec(css);
     expect(scoped, 'the scoped cap is missing').not.toBeNull();
     for (const card of ['.approval-card', '.review-card', '.chat-error-card', '.chat-session-card',
-      '.owner-request-card', '.cu-rc-card']) {
+      '.owner-request-card', '.owner-request-resolved', '.owner-request-snoozed', '.settings-change-folded',
+      '.cu-rc-card']) {
       expect(scoped![1]).toContain(card);
     }
     expect(scoped![2]).toContain('max-width: var(--chat-card-max)');
@@ -48,5 +49,14 @@ describe('the conversation’s card width', () => {
     }
     expect(scheduled).toContain('max-width: var(--chat-card-max, 560px)');
     expect(rule(machine, '.msc-draft')).toContain('var(--chat-card-max, 620px) + 48px');
+  });
+
+  it('exempts the centered merge-into-main pill from the card cap so it aligns with the other pills', () => {
+    const lineRule = rule(css, '.review-card:has(> .promotion-line)');
+    expect(lineRule).toContain('max-width: none');
+    // Both rules have specificity (0, 2, 0), so the exemption must appear after the cap.
+    expect(css.indexOf('.review-card:has(> .promotion-line)')).toBeGreaterThan(
+      css.indexOf('.workspace-scroll-wrap :is('),
+    );
   });
 });

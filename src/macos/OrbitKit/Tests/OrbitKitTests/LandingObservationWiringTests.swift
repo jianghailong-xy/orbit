@@ -78,7 +78,7 @@ final class LandingObservationWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("ApprovalActions(stacked: true) {"), "the card's doors stack")
         let stack = try section(try source(Self.cards), from: "struct ApprovalActions<Content: View>: View {",
                                 to: "/// Answer an approval.")
-        XCTAssertTrue(stack.contains("if stacked {\n            VStack(alignment: .leading, spacing: 8) { content() }"),
+        XCTAssertTrue(stack.contains("if stacked || stackedInCard {\n            VStack(alignment: .leading, spacing: 8) { content() }"),
                       "stacked is a column on the Mac too")
         XCTAssertTrue(stack.contains("HStack(spacing: 8) { content() }"), "and every other card keeps its row")
     }
@@ -92,7 +92,7 @@ final class LandingObservationWiringTests: XCTestCase {
                       "with the merge's mark, as the banner and Android draw it")
         XCTAssertTrue(card.contains(".onChange(of: standing, initial: true) { _, now in"),
                       "and keeps it once the item has gone")
-        let body = try section(card, from: "factBlock(row)\n", to: "if askingToHandle { markHandledPanel() }")
+        let body = try section(card, from: "                factBlock(row)\n", to: "if askingToHandle { markHandledPanel() }")
         XCTAssertTrue(body.contains("handlingBlock(row)"), "the handling rows come right after the facts")
         let block = try section(card, from: "@ViewBuilder private func handlingBlock(",
                                 to: "/// One row of the fact block")
@@ -173,9 +173,9 @@ final class LandingObservationWiringTests: XCTestCase {
     /// facts the page already reads, and its press opens the project's How it runs.
     func testTheAskingMergeCardSaysWhyAndOpensHowItRuns() throws {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift")
-        XCTAssertTrue(page.contains("askReason: PromotionCards.askReason("))
+        XCTAssertTrue(page.contains("askReason: mergeAskReason(merge),"))
         XCTAssertTrue(page.contains("merge.current, line: app.projectSessionsIntegration?.line,"))
-        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode),"))
+        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode)"))
         XCTAssertTrue(page.contains("onLetAgentPush: { openProject() },"))
         let asking = try section(page, from: "@ViewBuilder private func asking(", to: "@ViewBuilder private func merging(")
         let reason = try XCTUnwrap(asking.range(of: "if let askReason {")?.lowerBound)

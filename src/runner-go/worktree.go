@@ -1106,6 +1106,13 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 	if reason := managedCheckoutDamage(baseDir, job.SessionID); reason != "" {
 		return refuseSourceWorktree(job, repositoryDamagedRefusal, reason+repositoryDamagedAdvice)
 	}
+	if job.MoveSyncRef != "" || job.MoveSyncSha != "" {
+		dir, err := setupMovedCheckout(context.Background(), job, baseDir, false)
+		if err != nil {
+			return refuseSourceWorktree(job, "SESSION_MOVE_SYNC_FAILED", err.Error())
+		}
+		return dir
+	}
 	if needsSourcePin(job) {
 		return setupSourceWorktree(job, baseDir, atRest)
 	}
@@ -1296,15 +1303,7 @@ func freshWorkspaceBaseFailure(target, base string) string {
 }
 
 func fetchWorkspaceBase(ctx context.Context, repo, localRef, fetchedRef string) error {
-	args := []string{"fetch", "--no-tags", "--refmap=", "origin", localRef + ":" + fetchedRef}
-	_, err := networkGitWithContext(ctx, repo, nil, args)
-	if !errors.Is(err, errGitAuthFailed) || ctx.Err() != nil {
-		return err
-	}
-	// The machine's GitHub App credential retry shares the fetch's original deadline.
-	if credential, _ := orbitGitCredentialForContext(ctx, repo); credential != nil {
-		_, err = networkGitWithContext(ctx, repo, credential, args)
-	}
+	_, err := networkGitContext(ctx, repo, "fetch", "--no-tags", "--refmap=", "origin", localRef+":"+fetchedRef)
 	return err
 }
 
@@ -1637,7 +1636,7 @@ func tipUnderParkCheckpoint(wt *Worktree) string {
 	if err != nil {
 		return ""
 	}
-	if !strings.Contains(msg, parkCheckpointTrailer+": "+wt.Session) {
+	if !strings.Contains(msg, parkCheckpointTrailer+": "+wt.Session) || receivedMoveTip(wt.RepoDir, wt.Session) == tip {
 		return tip
 	}
 	parent, err := git(wt.RepoDir, "rev-parse", "--verify", "--quiet", tip+"^")
@@ -1657,6 +1656,11 @@ func tipUnderParkCheckpoint(wt *Worktree) string {
 func uncommitParkCheckpoint(wt *Worktree) {
 	msg, err := git(wt.Path, "log", "-1", "--format=%B")
 	if err != nil || !strings.Contains(msg, parkCheckpointTrailer+": "+wt.Session) {
+		return
+	}
+	// A checkpoint received from another machine is the published branch tip.
+	// Keep it in history, including across subsequent restarts of this runner.
+	if received := receivedMoveTip(wt.RepoDir, wt.Session); received != "" && received == effectiveBranchSha(wt) {
 		return
 	}
 	if _, err := git(wt.Path, "reset", "--soft", "HEAD~1"); err != nil {
@@ -2087,7 +2091,9 @@ func checkoutWorkIsCaptured(wt *Worktree) bool {
 	return err == nil && out == ""
 }
 
-// A clean detached checkout can be reclaimed if its HEAD is reachable from a named ref.
+// A clean detached checkout can be reclaimed if its HEAD is reachable from a named ref, or is still the commit
+// the runner checked out for it (its base ref): the session made no commit there. A Policy Gate's checkout is
+// the second kind: its candidate commit is fetched through a ref that goes at once, so no named ref ever has it.
 // A recovery checkout stays unless we can prove its HEAD reached the session branch.
 func checkoutHeadIsCaptured(wt *Worktree) bool {
 	if checkoutAbsent(wt.Path) {
@@ -2110,6 +2116,9 @@ func checkoutHeadIsCaptured(wt *Worktree) bool {
 	ref, err := git(wt.Path, "for-each-ref", "--count=1", detachedRecoveryRef(wt.Session, head))
 	if err != nil || ref != "" {
 		return false
+	}
+	if base, err := git(wt.Path, "rev-parse", "--verify", "--quiet", baseRefName(wt.Session)); err == nil && base == head {
+		return true
 	}
 	named, err := detachedHeadHasNamedRef(wt.Path, head)
 	return err == nil && named
@@ -4335,11 +4344,18 @@ func (p *sessionPool) checkoutDriven(id string) bool {
 	return state != nil && state.fenced
 }
 
+// restingSession is a session at rest whose checkout gcResumableCheckouts may judge.
+type restingSession struct {
+	branch string // the one its next message brings the checkout back on
+	ended  bool   // it is over, though not Completed: nobody is waiting on its checkout
+}
+
 // worktreesResumable asks the sweep's question and reads the other half of the answer: which of these
-// sessions are at rest and can be resumed on this runner, each with the branch it would come back on, as
-// opposed to removable, which no longer have a use for a checkout at all. A control plane too old to answer
-// leaves the field out, and nothing is resumable (see docs/runner-troubleshooting.md).
-func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) {
+// sessions are at rest on this runner, each with the branch it would come back on, as opposed to removable, which no
+// longer have a use for a checkout at all. Those are the ones a message would resume, and the ones that are over,
+// whether or not one would. An ended session with no branch is left out: nothing could bring its checkout back. A
+// control plane too old to answer leaves the fields out, and nothing is resumable (see docs/runner-troubleshooting.md).
+func (t *Transport) worktreesResumable(ids []string) (map[string]restingSession, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -4347,16 +4363,23 @@ func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	branches := make(map[string]string, len(r.Resumable))
+	resting := make(map[string]restingSession, len(r.Resumable))
 	for _, session := range r.Resumable {
-		branches[session.ID] = session.Branch
+		resting[session.ID] = restingSession{branch: session.Branch}
 	}
-	return branches, nil
+	for _, session := range r.Ended {
+		if session.Branch != "" {
+			resting[session.ID] = restingSession{branch: session.Branch, ended: true}
+		}
+	}
+	return resting, nil
 }
 
-// gcResumableCheckouts is the second half of a sweep. It reclaims the checkouts of sessions that can resume, oldest
-// first, while the disk is still under its floor after gcWorktrees or more than maxRetainedResumableCheckouts of them
-// are on disk, and stops once neither holds. A session comes back from one of these with a new checkout of its branch,
+// gcResumableCheckouts is the second half of a sweep. It reclaims the checkouts of sessions that can resume, those of
+// ended sessions first and the oldest first within each, while the disk is still under its floor after gcWorktrees or
+// more than maxRetainedResumableCheckouts of them are on disk, and stops once neither holds. Ended ones go first because
+// nobody is waiting on them, and by the same rule, because nobody marked them Completed: a message may still resume
+// one, and what only its checkout holds would be gone. A session comes back from one of these with a new checkout of its branch,
 // so what it loses is installed dependencies and build output, which a reinstall and a rebuild put back. Nothing that
 // exists nowhere else goes.
 //
@@ -4420,16 +4443,22 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		return false, pressure
 	}
 	type candidate struct {
-		name, branch string
-		active       time.Time
+		name    string
+		session restingSession
+		active  time.Time
 	}
 	var candidates []candidate
 	for _, name := range names {
-		if branch, canResume := resumable[name]; canResume && !occupied[name] {
-			candidates = append(candidates, candidate{name: name, branch: branch, active: checkoutLastActivity(filepath.Join(root, name))})
+		if session, ok := resumable[name]; ok && !occupied[name] {
+			candidates = append(candidates, candidate{name: name, session: session, active: checkoutLastActivity(filepath.Join(root, name))})
 		}
 	}
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].active.Before(candidates[j].active) })
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if a, b := candidates[i].session.ended, candidates[j].session.ended; a != b {
+			return a
+		}
+		return candidates[i].active.Before(candidates[j].active)
+	})
 	// spending is when the first checkout began that went, or that could not be judged or taken. It stays zero for
 	// as long as the rule has kept every one.
 	var spending time.Time
@@ -4445,7 +4474,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		}
 		// The first look, git's questions before the walk, which reads the whole checkout.
 		path := filepath.Join(root, c.name)
-		if !checkoutHasNothingToLose(path, c.branch, false, true) {
+		if !checkoutHasNothingToLose(path, c.session.branch, false, true) {
 			return false, false
 		}
 		if _, idle := checkoutIdleSince(path, 0); !idle {
@@ -4548,10 +4577,11 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 		logln("gc: worktrees-removable query failed, keeping checkout", name+":", err)
 		return false, err
 	}
-	branch, canResume := answer[name]
-	if !canResume {
+	session, ok := answer[name]
+	if !ok {
 		return false, nil
 	}
+	branch := session.branch
 	occupied, err := occupiedCheckouts(root)
 	if err != nil {
 		return false, err
@@ -4584,8 +4614,12 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 	if repo != "" {
 		_, _ = git(repo, "worktree", "prune")
 	}
-	logln(fmt.Sprintf("gc: reclaimed checkout %s — resumable session, clean, its work on its branch, last written %s ago, no process or job in it; %s; its branch and base ref are kept",
-		name, humanDuration(time.Since(lastWrite)), reason))
+	kind := "resumable"
+	if session.ended {
+		kind = "ended"
+	}
+	logln(fmt.Sprintf("gc: reclaimed checkout %s — %s session, clean, its work on its branch, last written %s ago, no process or job in it; %s; its branch and base ref are kept",
+		name, kind, humanDuration(time.Since(lastWrite)), reason))
 	return true, nil
 }
 

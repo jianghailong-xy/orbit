@@ -211,6 +211,7 @@ export const SESSION_PROJECT_COORDINATOR_COPY: Record<CoordinatorLeadKind, strin
   INTEGRATION_CHECK_FAILED: 'Checks failed',
   INTEGRATION_ERROR: 'Handling an integration error',
   TASK_FAILED: 'Handling a failed task',
+  CHECK_UNAVAILABLE: 'Handling an unavailable check',
   DELIVERY_REVIEW: 'Reviewing a delivery',
   LANDING_UNOBSERVED: 'Handling work not on the line yet',
 };
@@ -230,6 +231,9 @@ export const SESSION_PROJECT_TIMED_OUT = 'timed out';
 /** The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the lease,
  *  so not a timeout. OrbitKit: `SessionProjectCopy.landingNoWordFromRunner`. */
 export const SESSION_PROJECT_NO_WORD = 'no word from runner';
+/** A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner will
+ *  take it, so it is not "queued". OrbitKit: `SessionProjectCopy.landingBlockedByConflict`. */
+export const SESSION_PROJECT_BLOCKED = 'blocked by merge conflict';
 
 /** The project page's landing line, shortened for a row that is not redrawn every second:
  *  "Merge to main · queued · 13m", "Landing · checking · 4m · <task>". Null when nothing is in
@@ -318,6 +322,15 @@ export function sessionProjectLandingLine(
           text: ['Merge check', 'reviewing results', elapsed].filter(Boolean).join(' · '),
           tone: 'running',
         };
+      case 'QUEUED_TO_LAND': {
+        const queuedLabel = candidate.queuePosition != null && candidate.queuePosition > 0
+          ? `queued (#${candidate.queuePosition})`
+          : 'queued';
+        return {
+          text: [`Merge to ${branch}`, queuedLabel, elapsed].filter(Boolean).join(' · '),
+          tone: 'queued',
+        };
+      }
       case 'LANDING':
         return {
           text: [`Merge to ${branch}`, 'landing', elapsed].filter(Boolean).join(' · '),
@@ -366,13 +379,14 @@ export function sessionProjectLandingLine(
   // verdict about the work.
   const silent = job.state === 'RUNNING' && (!reported || now - heartbeat > INTEGRATION_CLAIM_STALE_MS);
   const running = job.state === 'RUNNING' && !silent;
-  const state = job.state !== 'RUNNING' ? 'queued'
+  const blocked = job.state === 'QUEUED' && job.blockingReason?.code === 'WAITING_MAIN_SYNC';
+  const state = blocked ? SESSION_PROJECT_BLOCKED : job.state !== 'RUNNING' ? 'queued'
     : silent ? landingSilentWord(reported ? Math.max(0, Math.floor((now - heartbeat) / 60_000)) : null)
       : (job.phase && jobPhases(main)[job.phase as keyof typeof JOB_PHASES]) || 'running';
   return {
     text: [head, state, elapsedLabel(job.startedAt, now),
       count > 1 ? null : job.taskTitle].filter(Boolean).join(' · '),
-    tone: running ? 'running' : 'queued',
+    tone: blocked ? 'warning' : running ? 'running' : 'queued',
   };
 }
 
@@ -474,16 +488,24 @@ export function sessionProjectListing<T extends SessionProjectSession>(
     rows.add(projectId ? `project:${projectId}` : session.id);
     rowsByFolder.set(session.folderId, rows);
   }
+  const summaries = new Map(projects.map((project) => [project.id, project]));
+  // A landing is no session: the folder its project is filed in runs with it, as the project's row says.
+  const landingFolders = new Set([...groups.keys()]
+    .filter((id) => projectIsLanding(summaries.get(id), opts.now))
+    .map((id) => coordinators.get(id)?.folderId));
   const folderListing = {
     ...grouped,
-    folders: grouped.folders.map((row) => ({ ...row, sessionCount: rowsByFolder.get(row.folder.id)?.size ?? 0 })),
+    folders: grouped.folders.map((row) => ({
+      ...row,
+      sessionCount: rowsByFolder.get(row.folder.id)?.size ?? 0,
+      running: row.running || (!opts.runnerOffline && landingFolders.has(row.folder.id)),
+    })),
   };
   const knownFolders = new Set(folders.map((folder) => folder.id));
   const inScope = (folderId: string | null | undefined) => opts.folderId
     ? folderId === opts.folderId
     : !folderId || !knownFolders.has(folderId);
   const loose = sessions.filter((session) => !heldBy(session) && inScope(session.folderId));
-  const summaries = new Map(projects.map((project) => [project.id, project]));
   const looseEntries = loose.map((session) => sessionEntry(session, summaries));
   if (!groups.size) {
     return { folders: opts.folderId ? [] : folderListing.folders, projects: [], sessions: loose, entries: looseEntries };
@@ -542,6 +564,11 @@ export function sessionEntry<T extends SessionProjectSession>(
   sessionEntries.set(session, entry);
   return entry;
 }
+
+/** Whether a project's landing is at work now, as its row's landing line says it: one queued, silent or
+ *  timed out is not. */
+export const projectIsLanding = (summary: SidebarProject | undefined, now: number = Date.now()): boolean =>
+  sessionProjectLandingLine(summary?.integration, now)?.tone === 'running';
 
 /** What a project row is worked out with: `sessionProjectListing`'s options, as far as one row reads them. */
 export type SessionProjectRowOptions<T> = {

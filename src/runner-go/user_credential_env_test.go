@@ -239,8 +239,8 @@ func userTokenEnvCases() []userTokenEnvCase {
 			// EXECUTABLE acceptance command run, and an agent can write the latter.
 			name: "shell turn", holds: []string{runner, agent},
 			env: func(t *testing.T, job *ClaimedSession, dir string) []string {
-				out, exit := runShellTurn(context.Background(), dir, "/usr/bin/env", ignore, "user-token-env",
-					job.Agent.Env, shellTurnTimeout, "")
+				out, exit, _ := runShellTurn(context.Background(), dir, "/usr/bin/env", ignore, "user-token-env",
+					job.Agent.Env, shellTurnTimeout, "", false)
 				if exit != 0 {
 					t.Fatalf("env exited %d: %s", exit, out)
 				}

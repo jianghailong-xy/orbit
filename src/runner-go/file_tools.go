@@ -88,7 +88,7 @@ type sessionFile struct {
 	SizeBytes int64  `json:"sizeBytes"`
 	SHA256    string `json:"sha256"`
 	CreatedAt string `json:"createdAt"`
-	// When it expires, when it did, and when it was pinned, which keeps it past that date. Empty where there is no such date.
+	// When it expires, from a server older than files not expiring; when it was deleted; and when it was pinned.
 	ExpiresAt string `json:"expiresAt"`
 	ExpiredAt string `json:"expiredAt"`
 	PinnedAt  string `json:"pinnedAt"`
@@ -119,7 +119,7 @@ type fileAnswer struct {
 	SHA256    string `json:"sha256,omitempty"`
 	Link      string `json:"link"`
 	CreatedAt string `json:"createdAt,omitempty"`
-	// When it expires, unless evidence holds it or it is pinned; when it did; and when it was pinned.
+	// The same three.
 	ExpiresAt string `json:"expiresAt,omitempty"`
 	ExpiredAt string `json:"expiredAt,omitempty"`
 	PinnedAt  string `json:"pinnedAt,omitempty"`
@@ -851,7 +851,7 @@ func fetchFile(t *Transport, tool fileToolContext, id string) (fileAnswer, error
 	return out, nil
 }
 
-// pinFile is file_pin: a file this session may read stays past the date it would expire on, or goes back to that date.
+// pinFile is file_pin: a file this session may read keeps its session in Trash past the 30 days, or stops doing so.
 func pinFile(t *Transport, tool fileToolContext, id string, unpin bool) (fileAnswer, error) {
 	var out fileAnswer
 	sessionID, err := fileSessionOf(tool, "file_pin")

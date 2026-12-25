@@ -6,27 +6,33 @@
  * is held to:
  *
  *   (1) with no default workspace, a new message is answered with a card to choose one; the owner's click on a
- *       workspace of their own writes defaultWorkspaceId, and a click naming another account's workspace writes nothing;
+ *       workspace of their own writes defaultWorkspaceId and starts that message there, once, and a click naming another account's workspace writes nothing;
  *   (2) a new message opens a session in the default workspace, in the account's default permission mode, and the bot
- *       answers that message with `Started · <title> · <workspace>`; the chain is the session's (feishu_thread) and the
+ *       answers that message with `Started · <title>`; the chain is the session's (feishu_thread) and the
  *       start is recorded as an activity with credential_kind FEISHU;
  *   (3) the same event handled again opens no second session, writes no second chain or activity, and its receipt
  *       carries the same Feishu uuid;
  *   (4) a reply in that chain (to the receipt) is a turn of the session;
  *   (5) a reply to an alert card (feishu_message) is a turn of the card's session — the same handled twice is one turn —
  *       and the card's chain becomes the session's;
- *   (6) a reply to a card of an ended session sends nothing and is answered as the App is answered: the session has ended;
+ *   (6) a reply to a card of an ended session revives it with that turn, as the App does; one in Trash is refused;
  *   (7) a refusal before the session is written (the default workspace has no runner) is answered with the reason and
  *       opens no session;
  *   (8) `help`, `status` (the session waiting on an approval, with Open in Orbit), a reply to a message no session
- *       owns, and an image each get their answer and write nothing;
+ *       owns, and a sticker each get their answer and write nothing;
  *   (9) PATCH /api/integrations/feishu sets and clears the default workspace, and refuses another account's as one
- *       that does not exist.
+ *       that does not exist;
+ *  (10) an image alone opens a session with the image as its first message; the same event handled again keeps one file;
+ *  (11) a file sent as a reply, and rich text with an image, are turns carrying them; a replay adds nothing;
+ *  (12) a file the app may not download, or one over 25 MB, starts nothing, keeps nothing and is answered with why.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-direct.pg.spec.ts
  */
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -57,8 +63,10 @@ const CHAT = `oc_p2p_${RUN}`;
 const ACCOUNT_MODE = 'plan';
 
 /** The words §7.3 prescribes, spelled out here so the spec pins the words themselves. */
-const NON_TEXT = 'Only text messages are supported for now.';
-const ENDED = "Orbit didn't send this to the session: the session has ended.";
+const UNSUPPORTED = "This kind of message isn't supported. Send text, images, files, audio or video.";
+const NOT_PERMITTED = "the bot isn't allowed to download files yet. Its owner needs to add the im:message:readonly permission to the app in the developer console and publish a new version";
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const TRASHED = "Orbit didn't send this to the session: the session is in Trash; restore it before sending a message.";
 const NOT_LINKED = "This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.";
 
 async function until<T>(what: string, probe: () => Promise<T> | T, ms = 30_000): Promise<NonNullable<T>> {
@@ -80,10 +88,12 @@ test('Feishu: the owner replies to a session and starts one from their direct me
   await sql.connect();
   const db: PrismaClient = prismaClientFor(url);
   const fake = new FakeOpenPlatform();
+  const filesDir = await mkdtemp(path.join(tmpdir(), 'feishu-direct-'));
   let server: Apiserver | undefined;
   t.after(async () => {
     await server?.stop();
     await fake.stop();
+    await rm(filesDir, { recursive: true, force: true });
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
@@ -112,7 +122,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
   });
 
   const jwtSecret = `feishu-direct-${randomUUID()}`;
-  server = await startApiserver(url, jwtSecret, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl });
+  server = await startApiserver(url, jwtSecret, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl, ORBIT_DRIVE_DIR: filesDir });
   const connection: FakeConnection = await until('X connected', () => fake.openConnections(X.appId)[0]).catch((error) => {
     throw new Error(`${(error as Error).message}; the apiserver said:\n${server!.output().slice(-4000)}`);
   });
@@ -133,7 +143,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
 
   let seq = 0;
   /** Push one direct message from the owner and wait until the inbox processed it and the bot answered it. */
-  async function dm(content: { text: string } | { image: true }, reply?: { root: string; parent?: string }, { answered = true } = {}) {
+  async function dm(content: { text: string } | { type: string; content: object }, reply?: { root: string; parent?: string }, { answered = true } = {}) {
     const eventId = `ev-direct-${RUN}-${++seq}`;
     const messageId = `om_${eventId}`;
     const envelope = {
@@ -146,8 +156,8 @@ test('Feishu: the owner replies to a session and starts one from their direct me
           chat_id: CHAT,
           chat_type: 'p2p',
           ...(reply ? { root_id: reply.root, parent_id: reply.parent ?? reply.root } : {}),
-          message_type: 'image' in content ? 'image' : 'text',
-          content: JSON.stringify('image' in content ? { image_key: 'img_v2_x' } : { text: content.text }),
+          message_type: 'type' in content ? content.type : 'text',
+          content: JSON.stringify('type' in content ? content.content : { text: content.text }),
         },
       },
     };
@@ -200,7 +210,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
 
   let started: { messageId: string; eventId: string; sessionId: string } | undefined;
 
-  await t.test('(1) no default workspace: a card to choose one; the click writes it, another account\'s workspace writes nothing', async () => {
+  await t.test('(1) no default workspace: a card to choose one; the click writes it and starts the message, another account\'s workspace writes nothing', async () => {
     const hello = await dm({ text: 'Fix the export bug' });
     const [picker] = repliesTo(hello.messageId);
     assert.equal(picker!.body && (picker!.body as { msg_type: string }).msg_type, 'interactive');
@@ -217,6 +227,21 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.ok(chosen.card, 'the picker is redrawn');
     assert.ok(!JSON.stringify(chosen.card).includes('"button"'), 'with no buttons');
     assert.equal((await appRow()).defaultWorkspaceId, main.id);
+
+    // The message that was answered with the picker starts by itself, and a second click starts nothing more.
+    const receipt = await until('the receipt of the message', () => textsTo(hello.messageId).find((words) => words?.startsWith('Started · ')));
+    const [session, ...more] = await sessionsIn(main.id);
+    assert.equal(more.length, 0);
+    assert.equal(session!.id, feishuDerivedUuid('feishu-session', X.appId, hello.messageId));
+    assert.equal(session!.prompt, 'Fix the export bug');
+    assert.equal(receipt, `Started · ${session!.title}`);
+    await processed(hello.eventId);
+    await click(buttons.find((b) => b.text.content === main.name)!.behaviors[0].value);
+    await processed(hello.eventId);
+    assert.equal((await sessionsIn(main.id)).length, 1, 'a second click starts no second session');
+    // The cases below count the sessions of the workspace from none.
+    await db.feishuThread.deleteMany({ where: { sessionId: session!.id } });
+    await db.session.delete({ where: { id: session!.id } });
   });
 
   await t.test('(2) a new message opens a session in the default workspace, in the account\'s mode, answered in the same chain', async () => {
@@ -230,7 +255,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.equal(session.permissionMode, ACCOUNT_MODE, "the account's default mode: the bot names none");
     const receipts = repliesTo(m.messageId);
     assert.equal(receipts.length, 1, 'the receipt is a reply to that message');
-    assert.equal(contentOf(receipts[0]!).text, `Started · ${session.title} · ${main.name}`);
+    assert.equal(contentOf(receipts[0]!).text, `Started · ${session.title}`);
     const thread = await db.feishuThread.findMany({ where: { appId: X.appId, rootMessageId: m.messageId } });
     assert.deepEqual(thread.map((r) => [r.chatId, r.sessionId, r.ownerId]), [[CHAT, session.id, ownerId]]);
     const recorded = (await feishuActivity()).slice(before.length);
@@ -244,7 +269,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     await again(started!.eventId);
     await until('the receipt sent again', () => fake.requestsTo(`/open-apis/im/v1/messages/${started!.messageId}/reply`).length > before.replies);
     assert.equal((await sessionsIn(main.id)).length, 1, 'still one session');
-    assert.equal(await db.feishuThread.count({ where: { appId: X.appId } }), 1, 'still one chain');
+    assert.equal(await db.feishuThread.count({ where: { appId: X.appId } }), 2, 'still one chain, and the receipt in it');
     assert.equal((await feishuActivity()).length, before.activity, 'no second activity');
     const [first, repeat] = fake.requestsTo(`/open-apis/im/v1/messages/${started!.messageId}/reply`);
     assert.equal((repeat!.body as { uuid: string }).uuid, (first!.body as { uuid: string }).uuid, 'the receipt carries the same uuid, so Feishu delivers it once');
@@ -288,13 +313,27 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.deepEqual(textsTo(m.messageId), []);
   });
 
-  await t.test('(6) a reply to a card of an ended session is answered as the App is, and sends nothing', async () => {
+  await t.test('(6) a reply to a card of an ended session revives it with that turn; one in Trash is refused', async () => {
+    await db.runner.update({ where: { id: runnerId }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
     const ended = await parked(`ended ${RUN}`, RunStatus.SUCCEEDED);
     const alert = await card(ended.id, 'finished');
-    const turnsBefore = await db.conversationTurn.count({ where: { sessionId: ended.id } });
-    const m = await dm({ text: 'One more thing' }, { root: alert });
-    assert.deepEqual(textsTo(m.messageId), [ENDED]);
-    assert.equal(await db.conversationTurn.count({ where: { sessionId: ended.id } }), turnsBefore);
+    const m = await dm({ text: 'One more thing' }, { root: alert }, { answered: false });
+    const turnKey = feishuTurnKey(X.appId, m.eventId);
+    const turns = () => db.conversationTurn.findMany({ where: { sessionId: ended.id, clientTurnId: turnKey } });
+    assert.deepEqual((await turns()).map((turn) => turn.content), ['One more thing'], JSON.stringify(textsTo(m.messageId)));
+    const revived = await db.session.findUniqueOrThrow({ where: { id: ended.id } });
+    assert.deepEqual([revived.turnState, revived.finishedAt, revived.completedAt], ['QUEUED', null, null], 'the session is open again, its turn queued');
+    const chain = await db.feishuThread.findUnique({ where: { appId_chatId_rootMessageId: { appId: X.appId, chatId: CHAT, rootMessageId: alert } } });
+    assert.equal(chain?.sessionId, ended.id, 'its answer goes back to this chain');
+    await again(m.eventId);
+    assert.equal((await turns()).length, 1, 'handled twice, one turn');
+    assert.deepEqual(textsTo(m.messageId), []);
+
+    const trashed = await parked(`trashed ${RUN}`, RunStatus.SUCCEEDED);
+    await db.session.update({ where: { id: trashed.id }, data: { deletedAt: new Date() } });
+    const refused = await dm({ text: 'And this' }, { root: await card(trashed.id, 'finished') });
+    assert.deepEqual(textsTo(refused.messageId), [TRASHED]);
+    assert.equal(await db.conversationTurn.count({ where: { sessionId: trashed.id } }), 0);
   });
 
   await t.test('(7) a refusal before the session is written is answered, and no session is made', async () => {
@@ -308,7 +347,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     await db.feishuApp.update({ where: { appId: X.appId }, data: { defaultWorkspaceId: main.id } });
   });
 
-  await t.test('(8) help, status, a reply nobody owns and an image each get their answer and write nothing', async () => {
+  await t.test('(8) help, status, a reply nobody owns and a sticker each get their answer and write nothing', async () => {
     const running = await parked(`needs approval ${RUN}`, RunStatus.RUNNING);
     await db.approval.create({ data: { sessionId: running.id, toolName: 'Bash', input: { command: 'ls' }, status: 'PENDING' } });
     const counts = async () => [await db.session.count({ where: { ownerId } }), await db.conversationTurn.count(), await db.feishuThread.count(), (await feishuActivity()).length];
@@ -330,8 +369,8 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     const stray = await dm({ text: 'what about this?' }, { root: `om_unknown_${RUN}` });
     assert.deepEqual(textsTo(stray.messageId), [NOT_LINKED]);
 
-    const image = await dm({ image: true });
-    assert.deepEqual(textsTo(image.messageId), [NON_TEXT]);
+    const sticker = await dm({ type: 'sticker', content: { file_key: 'file_v2_x' } });
+    assert.deepEqual(textsTo(sticker.messageId), [UNSUPPORTED]);
 
     assert.deepEqual(await counts(), before, 'nothing was written');
   });
@@ -349,5 +388,61 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.equal(cleared.status, 200, cleared.text);
     assert.equal(cleared.json.app.defaultWorkspaceId, null);
     assert.equal((await appRow()).defaultWorkspaceId, null);
+  });
+
+  const attachmentsOf = (where: object) => db.attachment.findMany({ where: { ownerId, ...where }, orderBy: { createdAt: 'asc' } });
+
+  await t.test('(10) an image alone opens a session with the image as its first message', async () => {
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { defaultWorkspaceId: main.id } });
+    // Feishu calls it a plain binary; its own bytes say PNG, which is what an engine must be told.
+    fake.resources.set('img_shot', { type: 'image', bytes: PNG, contentType: 'application/octet-stream' });
+    const m = await dm({ type: 'image', content: { image_key: 'img_shot' } });
+    const sessionId = feishuDerivedUuid('feishu-session', X.appId, m.messageId);
+    assert.deepEqual(textsTo(m.messageId), ['Started · image.png']);
+    const [file, ...more] = await attachmentsOf({ sessionId });
+    assert.equal(more.length, 0);
+    assert.deepEqual([file!.mimeType, file!.fileName, file!.sizeBytes, file!.width], ['image/png', 'image.png', PNG.length, 1]);
+    const opening = await db.conversationTurn.findFirstOrThrow({ where: { sessionId } });
+    assert.equal(file!.turnId, opening.id, 'it goes with the opening message');
+    assert.equal(file!.sha256, createHash('sha256').update(PNG).digest('hex'), 'the bytes Feishu served');
+
+    await again(m.eventId);
+    assert.equal((await attachmentsOf({ sessionId })).length, 1);
+    started = { ...m, sessionId };
+  });
+
+  await t.test('(11) a file as a reply, and rich text with an image, are turns carrying them', async () => {
+    const { sessionId, messageId: root } = started!;
+    fake.resources.set('file_log', { type: 'file', bytes: Buffer.from('boom'), contentType: 'text/plain' });
+    const file = await dm({ type: 'file', content: { file_key: 'file_log', file_name: 'crash.log' } }, { root }, { answered: false });
+    const post = await dm({ type: 'post', content: { title: '', content: [[{ tag: 'text', text: 'It looks like this' }], [{ tag: 'img', image_key: 'img_shot' }]] } },
+      { root }, { answered: false });
+    const turnOf = (eventId: string) => db.conversationTurn.findUniqueOrThrow({
+      where: { sessionId_clientTurnId: { sessionId, clientTurnId: feishuTurnKey(X.appId, eventId) } }, include: { attachments: true },
+    });
+    const sent = await turnOf(file.eventId);
+    assert.equal(sent.content, '');
+    assert.deepEqual(sent.attachments.map((a) => [a.fileName, a.mimeType]), [['crash.log', 'text/plain']]);
+    const rich = await turnOf(post.eventId);
+    assert.equal(rich.content, 'It looks like this');
+    assert.deepEqual(rich.attachments.map((a) => a.fileName), ['image.png']);
+
+    await again(file.eventId);
+    assert.deepEqual(textsTo(file.messageId), [], 'a replay is not refused');
+    assert.deepEqual((await turnOf(file.eventId)).attachments.map((a) => a.id), sent.attachments.map((a) => a.id));
+  });
+
+  await t.test('(12) a file that cannot be downloaded starts nothing, keeps nothing, and is answered with why', async () => {
+    const before = [await db.session.count({ where: { ownerId } }), (await attachmentsOf({})).length, await db.conversationTurn.count()];
+    // The first image downloads and the second does not: neither is kept.
+    const denied = await dm({ type: 'post', content: { title: 'Two', content: [[{ tag: 'img', image_key: 'img_shot' }, { tag: 'img', image_key: 'img_denied' }]] } });
+    assert.deepEqual(textsTo(denied.messageId), [`Orbit didn't start a session: ${NOT_PERMITTED}.`]);
+    const reply = await dm({ type: 'image', content: { image_key: 'img_denied' } }, { root: started!.messageId });
+    assert.deepEqual(textsTo(reply.messageId), [`Orbit didn't send this to the session: ${NOT_PERMITTED}.`]);
+    fake.resources.set('file_big', { type: 'file', bytes: Buffer.alloc(25 * 1024 * 1024 + 1), contentType: 'application/zip' });
+    const big = await dm({ type: 'file', content: { file_key: 'file_big', file_name: 'big.zip' } });
+    assert.deepEqual(textsTo(big.messageId), ["Orbit didn't start a session: a file is larger than 25 MB, the most that can be sent here."]);
+    assert.deepEqual([await db.session.count({ where: { ownerId } }), (await attachmentsOf({})).length, await db.conversationTurn.count()], before);
+    assert.deepEqual(await readdir(path.join(filesDir, 'tmp')), [], 'no temporary file is left');
   });
 });

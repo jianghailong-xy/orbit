@@ -107,7 +107,7 @@ class RemoveDefaultTest {
         assertEquals(listOf("Work", "Personal"), lines(two).map { it.name })
         assertEquals(listOf("yes", "no"), lines(two).map { it.auth })
         assertEquals("each signs in as itself", listOf(WORK, PERSONAL), lines(two).map { it.signInAccount })
-        assertEquals(listOf(8), RunnerPage.accountWindows(two, "codex", WORK).map { it.percent })
+        assertEquals(listOf(8), RunnerPage.accountWindows(two, "codex", WORK, now).map { it.percent })
         assertEquals("Default · ~/.codex isn’t used by Orbit", RunnerPage.removedDefaultLine(RunnerPage.removedDefault(health(two))!!))
         // One that remains is a line of its own, never the engine's: its name, its directory, its own sign-in.
         val one = lines(removed(work("no"))).single()

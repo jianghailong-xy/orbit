@@ -7,6 +7,7 @@ import {
   SETTING_ROWS,
   SETTING_TIERS,
   SETTING_TIER_KEYS,
+  settingLink,
   settingOwnerOnlyBody,
   settingTier,
   settingValueInForce,
@@ -55,6 +56,8 @@ describe('settings tier census', () => {
       'subagentBlockedProviders',
       'cardFreeTaskCreates',
       'sandboxesEnabled',
+      'previewsEnabled',
+      'servicesEnabled',
     ]);
     expect(SETTING_TIERS.theme).toBe(1);
     expect(SETTING_TIERS.translationAgentLanguage).toBe(1);
@@ -70,6 +73,13 @@ describe('settings tier census', () => {
     for (const key of tiered) {
       expect(Object.prototype.hasOwnProperty.call(SETTING_DEFAULTS, key), key).toBe(true);
       expect(SETTING_ROWS[key].title, key).toBeTruthy();
+    }
+  });
+
+  it('gives every Tier 3 key a non-null path and anchor', () => {
+    for (const key of SETTING_TIER_KEYS[3]) {
+      expect(SETTING_ROWS[key].path, `${key} path`).not.toBeNull();
+      expect(SETTING_ROWS[key].anchor, `${key} anchor`).not.toBeNull();
     }
   });
 });
@@ -101,6 +111,10 @@ describe('direction rules (design §3.2)', () => {
     ['cardFreeTaskCreates', 3, null, true],
     ['sandboxesEnabled', true, false, false],
     ['sandboxesEnabled', false, true, true],
+    ['previewsEnabled', true, false, false],
+    ['previewsEnabled', false, true, true],
+    ['servicesEnabled', true, false, false],
+    ['servicesEnabled', false, true, true],
   ];
   for (const [key, from, to, widens] of rows) {
     it(`${key} ${JSON.stringify(from)} → ${JSON.stringify(to)} ${widens ? 'widens' : 'narrows'}`, () => {
@@ -121,6 +135,8 @@ describe('direction rules (design §3.2)', () => {
     expect(settingValueInForce('subagentBlockedProviders', {})).toEqual([]);
     expect(settingValueInForce('cardFreeTaskCreates', {})).toBe(8);
     expect(settingValueInForce('sandboxesEnabled', {})).toBe(true);
+    expect(settingValueInForce('previewsEnabled', {})).toBe(true);
+    expect(settingValueInForce('servicesEnabled', {})).toBe(true);
     expect(settingValueInForce('cardFreeTaskCreates', { cardFreeTaskCreates: 0 })).toBe(0);
   });
 });
@@ -141,13 +157,20 @@ describe('the SETTING_OWNER_ONLY body (design §6)', () => {
 
   it('names every refused key', () => {
     const body = settingOwnerOnlyBody(['defaultPermissionMode', 'subagentBlockedProviders']);
-    expect(body.settings.map((s) => [s.key, s.title, s.path])).toEqual([
-      ['defaultPermissionMode', PERSONAL_SETTINGS.defaultPermissionMode.title, '/settings/general'],
-      ['subagentBlockedProviders', 'SubAgent providers', null],
+    expect(body.settings.map((s) => [s.key, s.title, s.path, s.link])).toEqual([
+      ['defaultPermissionMode', PERSONAL_SETTINGS.defaultPermissionMode.title, '/settings/general', 'orbit-settings:defaultPermissionMode'],
+      ['subagentBlockedProviders', 'SubAgent providers', '/settings/providers/routing', 'orbit-settings:subagentBlockedProviders'],
     ]);
     expect(body.message).toBe(
       'These changes give agents more reach; only you can make them, in Settings: "Default permission mode", "SubAgent providers".',
     );
+  });
+
+  it('returns null link for rowless keys', () => {
+    for (const key of ['coordinatorLivenessWindowSeconds', 'defaultModel', 'defaultModels', 'defaultEffort'] as const) {
+      expect(settingLink(key), key).toBeNull();
+      expect(settingOwnerOnlyBody([key]).settings[0]!.link, key).toBeNull();
+    }
   });
 });
 

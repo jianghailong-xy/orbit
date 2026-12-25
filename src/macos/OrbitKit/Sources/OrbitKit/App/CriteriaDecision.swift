@@ -486,15 +486,38 @@ public struct CriteriaDecisionResult: Codable, Equatable, Sendable {
     public let resultingSeal: String
     /// True for an APPROVE and only an APPROVE: whether any criterion actually moved.
     public let applied: Bool
+    /// Where the answer went; nil when no session asked for the change, or from an older server.
+    public let reply: CriteriaDecisionReply?
 
     public init(intentId: String, decision: CriteriaDecisionAnswer, decidedAt: String,
-                baseSeal: String, resultingSeal: String, applied: Bool) {
+                baseSeal: String, resultingSeal: String, applied: Bool,
+                reply: CriteriaDecisionReply? = nil) {
         self.intentId = intentId
         self.decision = decision
         self.decidedAt = decidedAt
         self.baseSeal = baseSeal
         self.resultingSeal = resultingSeal
         self.applied = applied
+        self.reply = reply
+    }
+}
+
+/// Where Orbit sent the answer to the session that asked for the change: `SESSION`, `TASK_COMMENT`
+/// when that session had already ended, or `NOT_SENT` with the reason.
+public struct CriteriaDecisionReply: Codable, Equatable, Sendable {
+    public let channel: String
+    public let sessionTitle: String?
+    public let taskTitle: String?
+    public let sentAt: String?
+    public let reason: String?
+
+    public init(channel: String, sessionTitle: String? = nil, taskTitle: String? = nil,
+                sentAt: String? = nil, reason: String? = nil) {
+        self.channel = channel
+        self.sessionTitle = sessionTitle
+        self.taskTitle = taskTitle
+        self.sentAt = sentAt
+        self.reason = reason
     }
 }
 
@@ -724,10 +747,8 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     public let doneAt: String?
     public let acceptedGaps: [AcceptedGap]
     /// The conversation that coordinates the project, if it has one — what the start card reads to
-    /// say a start opens one — and how long a problem waits on it before it reaches
-    /// the owner. Nil from a server that did not say.
+    /// say a start opens one. Nil from a server that did not say.
     public let coordinatorSessionId: String?
-    public let exceptionEscalationSeconds: Int?
     /// The settings half of the project's integration line, for the main branch the done cards name
     /// where its work landed. Nil from a server that did not say, and then they say main.
     public let integration: ProjectIntegrationSettings?
@@ -736,6 +757,8 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// Settings › Translation: the title and criteria in the owner's language, which the done cards
     /// draw (`ProjectDoneSubject.shown`). Nil with translation off and from an older server.
     public var translation: ProjectTextTranslation? = nil
+    /// The blockers still open, for the merge review's Blockers row. Empty from a server that did not say.
+    public var openBlockers: [ProjectBlocker] = []
 
     /// What the done cards read off this document.
     public var doneSubject: ProjectDoneSubject {
@@ -775,7 +798,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
                 startedAt: String? = nil, startedAtRead: Bool = false,
                 derivedDone: ProjectDerivedDone? = nil, doneBy: ProjectDoneBy? = nil,
                 doneAt: String? = nil, acceptedGaps: [AcceptedGap] = [],
-                coordinatorSessionId: String? = nil, exceptionEscalationSeconds: Int? = nil,
+                coordinatorSessionId: String? = nil,
                 integration: ProjectIntegrationSettings? = nil,
                 followUps: ProjectDoneFollowUpFields = ProjectDoneFollowUpFields()) {
         self.id = id
@@ -790,7 +813,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         self.doneAt = doneAt
         self.acceptedGaps = acceptedGaps
         self.coordinatorSessionId = coordinatorSessionId
-        self.exceptionEscalationSeconds = exceptionEscalationSeconds
         self.integration = integration
         self.followUps = followUps
     }
@@ -811,10 +833,10 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         doneAt = try? c.decodeIfPresent(String.self, forKey: .doneAt)
         acceptedGaps = ((try? c.decodeIfPresent([AcceptedGap].self, forKey: .acceptedGaps)) ?? nil) ?? []
         coordinatorSessionId = try? c.decodeIfPresent(String.self, forKey: .coordinatorSessionId)
-        exceptionEscalationSeconds = try? c.decodeIfPresent(Int.self, forKey: .exceptionEscalationSeconds)
         integration = try? c.decodeIfPresent(ProjectIntegrationSettings.self, forKey: .integration)
         followUps = (try? ProjectDoneFollowUpFields(from: decoder)) ?? ProjectDoneFollowUpFields()
         translation = (try? c.decodeIfPresent(ProjectTextTranslation.self, forKey: .translation)) ?? nil
+        openBlockers = ((try? c.decodeIfPresent(ProjectBlockers.self, forKey: .blockers)) ?? nil)?.open ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -831,15 +853,15 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(doneAt, forKey: .doneAt)
         if !acceptedGaps.isEmpty { try c.encode(acceptedGaps, forKey: .acceptedGaps) }
         try c.encodeIfPresent(coordinatorSessionId, forKey: .coordinatorSessionId)
-        try c.encodeIfPresent(exceptionEscalationSeconds, forKey: .exceptionEscalationSeconds)
         try c.encodeIfPresent(integration, forKey: .integration)
         try c.encodeIfPresent(translation, forKey: .translation)
+        if !openBlockers.isEmpty { try c.encode(ProjectBlockers(open: openBlockers), forKey: .blockers) }
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, acceptanceCriteriaItems, title, status, startedAt
+        case id, acceptanceCriteriaItems, title, status, startedAt, blockers
         case derivedDone, doneBy, doneAt, acceptedGaps
-        case coordinatorSessionId, exceptionEscalationSeconds, integration, translation
+        case coordinatorSessionId, integration, translation
         case counts = "_count"
     }
 }
@@ -1155,6 +1177,30 @@ public enum CriteriaDecisions {
     public static func receiptLine(_ settled: SettledCriteriaDecision, now: Date = Date()) -> String {
         let verdict = settled.decision == .approve ? "Approved" : "Refused"
         return "✓ \(verdict) by you at \(receiptClock(settled.decidedAt, now: now))"
+    }
+
+    public static let replySentToSession = "sent to the proposing session"
+    public static let replyWrittenOnTask = "the proposing session had ended — written on its task"
+    /// Web's `REPLY_NOT_SENT`, by the door's own code.
+    public static let replyNotSent = [
+        "SESSION_GONE": "not sent — the proposing session no longer exists",
+        "SESSION_ENDED_WITHOUT_TASK": "not sent — the proposing session had ended and ran no task",
+        "DELIVERY_FAILED": "not sent — the reply could not be delivered",
+    ]
+
+    /// Where the proposing session was told, after the receipt's line: the lead web draws bold, and
+    /// the rest. Web's `ReplyReceipt`. Nil for a channel this client does not know.
+    public static func replyClause(_ reply: CriteriaDecisionReply,
+                                   now: Date = Date()) -> (lead: String, rest: String)? {
+        func to(_ title: String?) -> String {
+            " (\(title ?? "")) at \(receiptClock(reply.sentAt ?? "", now: now))"
+        }
+        switch reply.channel {
+        case "SESSION": return (replySentToSession, to(reply.sessionTitle))
+        case "TASK_COMMENT": return (replyWrittenOnTask, to(reply.taskTitle))
+        case "NOT_SENT": return ("", replyNotSent[reply.reason ?? ""] ?? "not sent")
+        default: return nil
+        }
     }
 
     /// A receipt's moment: the reader's short clock when it is today, `M/D` before it otherwise —

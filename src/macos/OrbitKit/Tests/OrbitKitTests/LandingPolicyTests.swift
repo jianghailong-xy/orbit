@@ -702,9 +702,10 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertEqual(OwnerReviewLanding.treeSeal(older), "verified tree 4fa1906")
         XCTAssertEqual(LandingPlanStepStatus(rawValue: "PREEXISTING"), .preexisting)
         let response = try JSONDecoder().decode(ApproveLandingCandidateResponse.self, from: Data("""
-        {"candidateId":"c1","state":"AWAITING_OWNER","landJobId":"","candidateTreeSha":"t","policyRevision":1,"approvalQueued":true}
+        {"candidateId":"c1","state":"AWAITING_OWNER","landJobId":null,"candidateTreeSha":"t","policyRevision":1,"approvalQueued":true}
         """.utf8))
         XCTAssertEqual(response.approvalQueued, true)
+        XCTAssertNil(response.landJobId)
     }
 
     /// The conversation's capsule counts a landing card only while it waits on the owner's own press.
@@ -1034,6 +1035,17 @@ final class LandingPolicyTests: XCTestCase {
             catchUpFromId: PublicID.toPublic(originUUID))
         XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUp, in: items), "toolu_submit_origin")
 
+        // Caught up twice: its parent has no call of its own, the one before that does.
+        let caughtUpTwice = ProjectLandingCandidate(
+            id: "0196b800-0000-7000-8000-00000000eeee",
+            projectId: "p1",
+            upstreamRef: "refs/heads/main",
+            state: .awaitingOwner,
+            catchUpFromId: caughtUp.id)
+        XCTAssertNil(LandingCandidateCall.mountedItemID(for: caughtUpTwice, in: items))
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUpTwice, ancestors: [originUUID], in: items),
+                       "toolu_submit_origin")
+
         let unanchored = ProjectLandingCandidate(id: "0196b800-0000-7000-8000-00000000dddd",
                                                  projectId: "p1",
                                                  upstreamRef: "refs/heads/main",
@@ -1041,10 +1053,110 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertNil(LandingCandidateCall.mountedItemID(for: unanchored, in: items))
     }
 
+    /// A landing that caught up with main is a new candidate: the call's card draws it, not "moved on".
+    func testACallsCardDrawsTheCatchUpThatTookItsPlace() throws {
+        let json = #"{"projectId":"p1","candidates":[{"id":"c1","projectId":"p1","upstreamRef":"refs/heads/main","state":"SUPERSEDED"}],"latestInLineage":{"id":"c3","projectId":"p1","upstreamRef":"refs/heads/main","state":"AWAITING_OWNER","catchUpFromId":"c2","catchUpAttempt":2}}"#
+        let resp = try JSONDecoder().decode(ProjectLandingsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(resp.shown(for: "c1")?.id, "c3")
+
+        let alone = ProjectLandingsResponse(projectId: "p1", candidates: resp.candidates)
+        XCTAssertEqual(alone.shown(for: "c1")?.id, "c1")
+
+        let card = try appSource("Views/Console/InlineLandingCandidateCardView.swift")
+        XCTAssertTrue(card.contains("resp.shown(for: call.candidateId)"))
+    }
+
+    /// The server clips a tool result to 2,048 characters, which cuts the receipt of a twelve-task landing.
+    func testAClippedReceiptStillNamesItsCandidate() throws {
+        let commits = (0..<12).map { #"{"taskId":"task-\#($0)","sha":"\#(String(repeating: "a", count: 40))","ref":"refs/heads/task-\#($0)"}"# }
+        let whole = #"{"projectId": "p1", "candidateId": "4OgqBIRRth39k53hZussEw", "landingId": "land-1", "landingSessionId": "sess-1", "state": "PREPARING", "note": "\#(String(repeating: "n", count: 1000))", "sourceCommits": [\#(commits.joined(separator: ","))]}"#
+        let clipped = String(whole.prefix(2048))
+        XCTAssertLessThan(clipped.count, whole.count)
+        let input = JSONValue.object(["projectId": .string("p1")])
+        let call = try XCTUnwrap(LandingCandidateCall.parse(name: "landing_submit_candidate", input: input, result: clipped))
+        XCTAssertEqual(call.candidateId, "4OgqBIRRth39k53hZussEw")
+        XCTAssertEqual(call.landingId, "land-1")
+        XCTAssertEqual(call.landingSessionId, "sess-1")
+
+        let refused = #"landing_submit_candidate failed: 409 {"candidateId":"other"}"#
+        XCTAssertNil(LandingCandidateCall.parse(name: "landing_submit_candidate", input: input, result: refused)?.candidateId)
+
+        let card = ToolCard(id: "toolu_clipped", name: "mcp__orbit__landing_submit_candidate", input: input,
+                            result: clipped, status: .ok, inputSeq: 1, resultSeq: 2, resultTruncated: true)
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(candidateID: "4OgqBIRRth39k53hZussEw", in: [.toolCall(card)]),
+                       "toolu_clipped")
+    }
+
+    func testTheLandingCardDrawnApartFromACallIsWired() throws {
+        let kind = DeliveredDecisionCard.Kind.landingCandidate(projectID: "p1", candidateID: "0196b800-0000-7000-8000-00000000aaaa")
+        let spelled = DeliveredDecisionCard.Kind.landingCandidate(
+            projectID: "p1", candidateID: PublicID.toPublic("0196b800-0000-7000-8000-00000000aaaa"))
+        XCTAssertEqual(DeliveredDecisionCard(kind: kind).id, DeliveredDecisionCard(kind: spelled).id)
+
+        let console = try appSource("ConsoleModel.swift")
+        XCTAssertTrue(console.contains("deliver(.landingCandidate(projectID: projectID, candidateID: awaiting.id))"))
+        XCTAssertTrue(console.contains("openCards: openBelowRows + waitingLandingRows"))
+        XCTAssertTrue(try appSource("Views/ApprovalCards.swift").contains("case .landingCandidate(let projectID, let candidateID):"))
+        XCTAssertTrue(try appSource("Views/SessionProjectPage.swift").contains("app.focusWaitingCard(in: session)"))
+    }
+
     func testConsoleModelWiresAwaitingLandingCandidateForNavCapsuleReminder() throws {
         let console = try appSource("ConsoleModel.swift")
         XCTAssertTrue(console.contains("items.awaitingLandingCandidate"))
-        XCTAssertTrue(console.contains("waitingLandingRowIDs.contains(rowID)"))
+        XCTAssertTrue(console.contains("let ids = waitingLandingRowIDs"))
+        XCTAssertTrue(console.contains("NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,"))
         XCTAssertTrue(console.contains("LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)"))
+    }
+
+    func testQueuedToLandAndFastCarriedFieldsDecodeAndFormat() throws {
+        let queuedJSON = """
+        {
+          "id": "cand-q2",
+          "upstreamRef": "refs/heads/main",
+          "state": "QUEUED_TO_LAND",
+          "queuedToLandAt": "2026-12-22T12:00:00.000Z",
+          "queuePosition": 2,
+          "queueLength": 3,
+          "queuedBy": "OWNER",
+          "candidatePatchDigest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "approvalCarried": true,
+          "fastCarried": true,
+          "fastCarryFromBaseSha": "1111111222222233333333444444445555555566",
+          "baseSha": "aaaaaaabbbbbbbcccccccddddddddeeeeeeeffff",
+          "plan": {
+            "id": "plan-q2",
+            "origin": "FAST_CARRY_ATTESTED",
+            "steps": [
+              {
+                "id": "s1",
+                "kind": "SHELL",
+                "name": "Unit tests",
+                "status": "FAST_CARRIED",
+                "originalReceiptBaseSha": "1111111222222233333333444444445555555566"
+              }
+            ]
+          }
+        }
+        """
+        let c = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data(queuedJSON.utf8))
+        XCTAssertEqual(c.state, .queuedToLand)
+        XCTAssertEqual(c.queuePosition, 2)
+        XCTAssertEqual(c.queueLength, 3)
+        XCTAssertEqual(c.queuedBy, "OWNER")
+        XCTAssertTrue(c.fastCarried)
+        XCTAssertTrue(c.approvalCarried)
+        XCTAssertEqual(c.plan?.origin, "FAST_CARRY_ATTESTED")
+        XCTAssertEqual(c.plan?.steps.first?.status, .fastCarried)
+        XCTAssertEqual(InlineLandingCopy.stateBadge(c), "Approved · Queued (#2)")
+        XCTAssertEqual(InlineLandingCopy.stages(for: c)[2].label, "Verify 1/1")
+        XCTAssertEqual(InlineLandingCopy.stages(for: c).last?.state, .pending)
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: c), .plain("Approved — waiting for another landing on main to finish."))
+        XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(c))
+
+        let autoQueued = ProjectLandingCandidate(
+            id: "cand-q1", upstreamRef: "refs/heads/main", state: .queuedToLand,
+            catchUpFromId: "cand-parent", catchUpAttempt: 1, queuePosition: 1, queueLength: 2, queuedBy: "AUTOMATIC")
+        XCTAssertEqual(InlineLandingCopy.stateBadge(autoQueued), "Queued to land (#1 · priority)")
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: autoQueued), .plain("Caught up with main — next in line to land."))
     }
 }

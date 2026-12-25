@@ -180,6 +180,8 @@ private struct ScheduleColumnSession: View {
         .task(id: sessionID) {
             _ = model.consoleRegistry?.model(for: sessionID, agentID: model.agentID(for: sessionID))
             model.syncConsoleFocus()
+            // The record Stop and the head read; the app's poll and session events keep it fresh from here.
+            await model.refreshFocusedSessionDetailIfNeeded()
         }
     }
 }
@@ -212,8 +214,10 @@ struct ScheduleRunPane: View {
         let view = ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding)
         let started = run.startedAt.flatMap(ScheduleDisplay.parse)
         let minutes = { (from: Date, to: Date) in max(0, Int((to.timeIntervalSince(from) / 60).rounded())) }
+        // Whole minutes gone by, as the timeline's row counts them.
         let state: String = run.state == "RUNNING" && started != nil
-            ? capitalFirst(ScheduleDisplay.fill(SC.Row.runningFor, ["minutes": "\(minutes(started!, now))"]))
+            ? capitalFirst(ScheduleDisplay.fill(
+                SC.Row.runningFor, ["minutes": "\(max(0, Int(now.timeIntervalSince(started!) / 60)))"]))
             : view.tag?.text ?? SC.runStates[run.state] ?? run.state
         let took = !underWay ? started.flatMap { s in
             run.endedAt.flatMap(ScheduleDisplay.parse).map {
@@ -430,7 +434,7 @@ struct ScheduleNotStartedCard: View {
                 door(SC.Actions.runNow, prominent: true) {
                     let (_, started) = await scheduled?.runNowRun(s.id) ?? (nil, nil)
                     // The column becomes that run's session (02 ⑤).
-                    if let started { scheduled?.showRun(s.id, runID: started.id) }
+                    if let started { model.showScheduleRun(s.id, runID: started.id) }
                 }
                 if s.state == "PAUSED" || s.state == "HELD" {
                     door(SC.Actions.resume) { await scheduled?.resume(s.id) }
@@ -500,7 +504,7 @@ struct ScheduleNotStartedCard: View {
                                             ?? OrbitTokens.Palette.text1)
                 if lastRun.sessionId != nil {
                     Text(" ")
-                    Button(SC.Inspector.openRun) { model.scheduled?.showRun(schedule.id, runID: lastRun.id) }
+                    Button(SC.Inspector.openRun) { model.showScheduleRun(schedule.id, runID: lastRun.id) }
                     .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-card-open-run")
                 }

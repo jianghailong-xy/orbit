@@ -15,6 +15,7 @@ struct ProjectReopenCardView: View {
     var onChat: ((OwnerRequest) -> Void)? = nil
     var onProjectPage = false
 
+    @Environment(\.opensPagesOverConsole) private var overConsole
     @State private var declining = false
     @State private var reason = ""
     @State private var busy = false
@@ -35,12 +36,57 @@ struct ProjectReopenCardView: View {
         .accessibilityIdentifier("owner-request-\(request.id)")
     }
 
+    private var heading: String { request.title.hasPrefix("↺") ? request.title : "↺ \(request.title)" }
+
+    #if os(macOS)
+    private var card: some View {
+        MacAskCard(title: heading, face: MacCardFace()) {
+            if onProjectPage {
+                Text(ProjectReopenCopy.projectPageRow).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            if let facts {
+                HStack(spacing: 6) {
+                    Text(ProjectReopenCopy.settledLine(status: facts.statusAtAsk, settledAt: facts.settledAt))
+                    if !onProjectPage {
+                        Text("·")
+                        Button(ProjectReopenCopy.openProject) {
+                            appModel.openProjectFromConversation(facts.projectId, overConsole: overConsole)
+                        }
+                        .buttonStyle(.plain).underline()
+                        .accessibilityIdentifier("project-reopen-open-project")
+                    }
+                }
+                .font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
+            }
+            if !request.why.isEmpty {
+                Text(ProjectReopenCopy.agentSays(request.why))
+                    .font(.orbitProse).foregroundStyle(OrbitTokens.Palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let plan = facts?.plannedWork, !plan.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    CardCaption(ProjectReopenCopy.plannedWorkLabel)
+                    Text(plan).font(.orbitProse).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(ProjectReopenCopy.foot).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+                .fixedSize(horizontal: false, vertical: true)
+            if let asker = askerLine {
+                Text(asker).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            failureLine
+        } actions: {
+            if declining { declineForm } else { actions }
+        }
+    }
+    #else
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             if onProjectPage {
                 Text(ProjectReopenCopy.projectPageRow).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
             }
-            Text(request.title.hasPrefix("↺") ? request.title : "↺ \(request.title)").font(.headline)
+            Text(heading).font(.headline)
             if let facts {
                 Text(ProjectReopenCopy.settledLine(status: facts.statusAtAsk, settledAt: facts.settledAt))
                     .font(.orbitSubtext).foregroundStyle(.secondary)
@@ -52,12 +98,7 @@ struct ProjectReopenCardView: View {
                 labelled(ProjectReopenCopy.plannedWorkLabel, plan)
             }
             if let asker = askerLine { Text(asker).font(.orbitLabel).foregroundStyle(.secondary) }
-            if let failure {
-                Label { Text("\(OwnerRequests.notRecorded): \(failure)") } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                }
-                .font(.orbitLabel).foregroundStyle(.red)
-            }
+            failureLine
             if declining { declineForm } else { actions }
         }
         .padding(16)
@@ -72,6 +113,16 @@ struct ProjectReopenCardView: View {
             Text(text).font(.orbitProse).fixedSize(horizontal: false, vertical: true)
         }
     }
+    #endif
+
+    @ViewBuilder private var failureLine: some View {
+        if let failure {
+            Label { Text("\(OwnerRequests.notRecorded): \(failure)") } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .font(.orbitLabel).foregroundStyle(.red)
+        }
+    }
 
     /// "Asked by <session>" outside that session, then "Also asked by …" for the others.
     private var askerLine: String? {
@@ -84,18 +135,29 @@ struct ProjectReopenCardView: View {
     private var actions: some View {
         ApprovalActions {
             Button { reopen() } label: {
-                Text(ProjectReopenCopy.reopen).bold().approvalActionLabel()
+                HStack(spacing: 6) {
+                    Text(ProjectReopenCopy.reopen).bold().approvalActionLabel()
+                    #if os(macOS)
+                    // The key that presses it, as web's button says.
+                    if !busy { Text(StartProject.enterHint).font(.orbitCardFoot).opacity(0.8) }
+                    #endif
+                }
             }
-            .buttonStyle(.borderedProminent)
+            .cardAction(.primary)
             .keyboardShortcut(.defaultAction)
             .disabled(busy)
             .accessibilityIdentifier("project-reopen-reopen")
             Button {
+                #if os(macOS)
+                // The card's own form, as web's: an answer that closes the request, not a message.
+                declining = true
+                #else
                 if let onChat { onChat(request) } else { declining = true }
+                #endif
             } label: {
                 Text(ProjectReopenCopy.chat).approvalActionLabel()
             }
-            .buttonStyle(.bordered)
+            .cardAction(.secondary)
             .disabled(busy)
             .accessibilityIdentifier("project-reopen-chat")
         }
@@ -109,17 +171,21 @@ struct ProjectReopenCardView: View {
                 .textFieldStyle(.roundedBorder)
             HStack(spacing: 12) {
                 Button(ProjectReopenCopy.decline) { decline() }
-                    .buttonStyle(.borderedProminent)
+                    .cardAction(.primary)
                     .disabled(busy || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(ProjectReopenCopy.keep) { declining = false }.buttonStyle(.borderless)
+                Button(ProjectReopenCopy.keep) { declining = false }.keepAction()
             }
         }
     }
 
     private func folded(symbol: String, tint: Color) -> some View {
+        #if os(macOS)
+        Text(request.state == .done ? ProjectReopenCopy.reopenedLine(request) : ProjectReopenCopy.outcomeLine(request))
+            .foldedRequestRow(done: request.state == .done)
+        #else
         Label { Text(ProjectReopenCopy.outcomeLine(request)) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
-            .font(.orbitSubtext)
-            .padding(.vertical, 8)
+            .foldedRequestRow()
+        #endif
     }
 
     private func reopen() {

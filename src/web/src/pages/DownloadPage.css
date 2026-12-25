@@ -8,6 +8,7 @@
   flex-direction: column;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   background: var(--bg-base);
   color: var(--text-1);
   font-size: 15px;
@@ -37,8 +38,22 @@
 
 /* ---- Top bar: mirrors .home-bar / .home-nav ---- */
 .download-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   flex: none;
   width: 100%;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.download-bar--scrolled {
+  border-bottom-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-base) 88%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
 }
 
 .download-nav {
@@ -57,10 +72,11 @@
   color: var(--text-1);
 }
 
-.download-nav-brand .login-icon {
-  width: 24px;
-  height: 24px;
-  filter: none;
+.download-nav-brand .orbit-mark {
+  display: block;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
 }
 
 .download-nav-links {
@@ -119,11 +135,11 @@
   opacity: 0.88;
 }
 
-/* ---- Main content ---- */
+/* ---- Main content: shares the 1228px .home-wrap grid ---- */
 .download-shell {
   flex: 1;
   width: 100%;
-  max-width: 1048px;
+  max-width: 1228px;
   margin: 0 auto;
   padding: 52px 24px 56px;
 }
@@ -423,6 +439,321 @@
 
 .download-origin-chip .orbit-button {
   border-radius: 999px;
+}
+
+/* ---- Larger displays: mirrors HomePage's edge-anchored top bar and fluid content scale ---- */
+@media (min-width: 1680px) {
+  .download-bar > .download-wrap {
+    max-width: clamp(1600px, 94vw, 2840px);
+    padding: 0 clamp(36px, 3vw, 76px);
+  }
+
+  .download-shell {
+    max-width: clamp(1480px, 86vw, 2560px);
+    padding: 64px clamp(36px, 2.8vw, 68px) 72px;
+  }
+
+  .download-hero {
+    max-width: 720px;
+    margin-bottom: 48px;
+  }
+
+  .download-hero h1 {
+    font-size: clamp(46px, 2.5vw, 64px);
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+  }
+
+  .download-hero-sub {
+    margin-top: 14px;
+    font-size: clamp(17px, 0.9vw, 21px);
+  }
+
+  .download-grid {
+    gap: clamp(24px, 1.8vw, 36px);
+  }
+
+  .download-card {
+    border-radius: 15px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 14px 36px -22px rgba(15, 23, 42, 0.12);
+  }
+
+  :root[data-theme='dark'] .download-card {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 16px 36px -22px rgba(0, 0, 0, 0.55);
+  }
+
+  .download-card--featured {
+    box-shadow: var(--download-shadow);
+  }
+}
+
+@media (min-width: 1680px) and (min-height: 900px) {
+  .download-page {
+    font-size: 15.5px;
+  }
+
+  .download-nav {
+    height: 66px;
+  }
+
+  .download-nav-brand {
+    font-size: 17px;
+  }
+
+  .download-nav-brand .orbit-mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .download-nav-links {
+    gap: 32px;
+    font-size: 14.5px;
+  }
+
+  .download-pill {
+    height: 36px;
+    padding: 0 17px;
+    font-size: 14.5px;
+  }
+
+  .download-release-pill {
+    margin-top: 20px;
+    padding: 6px 15px;
+    font-size: 13.5px;
+  }
+
+  .download-card {
+    padding: 28px;
+    gap: 24px;
+  }
+
+  .download-plat-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    font-size: 20px;
+  }
+
+  .download-card h2 {
+    margin-top: 16px;
+    font-size: 19px;
+  }
+
+  .download-card-req {
+    font-size: 14px;
+  }
+
+  .download-card-desc {
+    font-size: 14.5px;
+  }
+
+  .download-qr {
+    padding: 12px;
+    gap: 14px;
+  }
+
+  .download-qr-svg {
+    width: 66px;
+    height: 66px;
+  }
+
+  .download-qr-copy {
+    font-size: 13px;
+  }
+
+  .download-qr-copy strong {
+    font-size: 13.5px;
+  }
+
+  .download-cta.orbit-button {
+    height: 46px;
+    font-size: 15px;
+  }
+
+  .download-file-meta {
+    font-size: 12.5px;
+  }
+
+  .download-file-meta code {
+    font-size: 12px;
+  }
+
+  .download-card-foot {
+    font-size: 13px;
+  }
+}
+
+@media (min-width: 2200px) and (min-height: 1120px) {
+  .download-page {
+    font-size: 16px;
+  }
+
+  .download-nav {
+    height: 72px;
+  }
+
+  .download-nav-brand {
+    gap: 11px;
+    font-size: 19px;
+  }
+
+  .download-nav-brand .orbit-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .download-nav-links {
+    gap: 38px;
+    margin-left: 48px;
+    font-size: 15.5px;
+  }
+
+  .download-pill {
+    height: 40px;
+    padding: 0 19px;
+    font-size: 15px;
+  }
+
+  .download-shell {
+    padding-top: 76px;
+    padding-bottom: 84px;
+  }
+
+  .download-hero {
+    max-width: 800px;
+    margin-bottom: 56px;
+  }
+
+  .download-release-pill {
+    padding: 7px 17px;
+    font-size: 14px;
+  }
+
+  .download-card {
+    padding: 32px;
+    gap: 28px;
+    border-radius: 16px;
+  }
+
+  .download-plat-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    font-size: 22px;
+  }
+
+  .download-device-pill {
+    padding: 4px 11px;
+    font-size: 12.5px;
+  }
+
+  .download-card h2 {
+    margin-top: 18px;
+    font-size: 21px;
+  }
+
+  .download-card-req {
+    font-size: 15px;
+  }
+
+  .download-card-desc {
+    font-size: 15.5px;
+  }
+
+  .download-qr {
+    padding: 14px;
+    gap: 16px;
+    border-radius: 12px;
+  }
+
+  .download-qr-svg {
+    width: 74px;
+    height: 74px;
+  }
+
+  .download-qr-copy {
+    font-size: 13.5px;
+  }
+
+  .download-qr-copy strong {
+    font-size: 14px;
+  }
+
+  .download-cta.orbit-button {
+    height: 50px;
+    font-size: 16px;
+  }
+
+  .download-file-meta {
+    font-size: 13px;
+  }
+
+  .download-file-meta code {
+    font-size: 12.5px;
+  }
+
+  .download-card-foot {
+    margin-top: 16px;
+    padding-top: 14px;
+    font-size: 13.5px;
+  }
+
+  .download-selfhost {
+    margin-top: 32px;
+    padding: 18px 22px;
+    font-size: 14.5px;
+  }
+}
+
+@media (min-width: 2600px) and (min-height: 1320px) {
+  .download-page {
+    font-size: 16.5px;
+  }
+
+  .download-nav {
+    height: 76px;
+  }
+
+  .download-nav-brand {
+    gap: 12px;
+    font-size: 20px;
+  }
+
+  .download-nav-brand .orbit-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .download-nav-links {
+    gap: 42px;
+    margin-left: 52px;
+    font-size: 16.5px;
+  }
+
+  .download-pill {
+    height: 42px;
+    padding: 0 21px;
+    font-size: 15.5px;
+  }
+
+  .download-shell {
+    padding-top: 84px;
+    padding-bottom: 96px;
+  }
+
+  .download-card {
+    padding: 36px;
+    border-radius: 18px;
+  }
+
+  .download-card h2 {
+    font-size: 22px;
+  }
+
+  .download-cta.orbit-button {
+    height: 54px;
+    font-size: 17px;
+  }
 }
 
 @media (max-width: 860px) {

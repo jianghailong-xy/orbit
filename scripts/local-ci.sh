@@ -150,7 +150,8 @@ pg_specs() {
   if [ "$pg_all" = 1 ]; then
     list=$(git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort)
   else
-    list=$(git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort | awk 'NR % 35 == 1' | head -24)
+    local service_spec=src/apiserver/src/managed-runners/service-lifecycle.pg.spec.ts
+    list=$({ git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort | awk 'NR % 35 == 1' | head -24; echo "$service_spec"; } | sort -u)
   fi
   # shellcheck disable=SC2086 # the specs are paths with no spaces
   bash scripts/run-pg-spec.sh $list

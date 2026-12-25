@@ -1,6 +1,7 @@
 package io.orbitd.android.core.realtime
 
 import io.orbitd.android.core.auth.*
+import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.coroutines.*
@@ -35,6 +36,7 @@ class RealtimeStoreTest {
         val data = MemoryData()
         val streams = Streams { reads.size }
         val reads = mutableListOf<HttpRequest>()
+        var markers = "[]"
         var rows = listOf("""{"seq":1,"type":"user","payload":{"text":"initial"}}""")
         /** One-shot statuses for `after=` page reads, keyed by their cursor. */
         val pageFailures = mutableMapOf<Long, Int>()
@@ -105,7 +107,7 @@ class RealtimeStoreTest {
                     val limit = query["limit"]?.toInt()
                     val page = if (limit != null) selected.take(limit) else selected.takeLast(query["tail"]?.toInt() ?: selected.size)
                     val next = if (limit != null && selected.size > limit) seq(page.last()) else null
-                    response("""{"events":[${page.joinToString()}],"hasMore":false,"after":$next}""")
+                    response("""{"events":[${page.joinToString()}],"hasMore":false,"after":$next,"markers":$markers}""")
                 }
                 path == listOf("sessions", "s1") || path == listOf("sessions", "s2") -> {
                     val captured = detailError
@@ -198,6 +200,22 @@ class RealtimeStoreTest {
 
     /** A07-14 (iOS 0588fe262): the snapshot reads the turns in their active view, which lists the head a runner has taken beside the
      * queue — the bare view leaves it out — and every read of it does, a re-read included. */
+    /** The stream never carries a marker: this read is how one projected after the tail page reaches the open conversation. */
+    @Test fun refreshedMarkersJoinTheOpenTranscriptWithoutMovingItsEvents() = runTest {
+        val rig = Rig(this)
+        val (auth, store) = rig.start()
+        val before = store.state.value.session!!.transcript
+        assertTrue(before.markers.isEmpty())
+        rig.markers = """[{"id":"open_item:i1","kind":"open_item","refId":"i1","at":"2026-12-22T08:00:00.000Z","afterSeq":1}]"""
+        store.refreshMarkers((auth.state.value as AuthState.SignedIn).handle, "s2"); runCurrent()
+        assertTrue("another session's read is not this one's", store.state.value.session!!.transcript.markers.isEmpty())
+        store.refreshMarkers((auth.state.value as AuthState.SignedIn).handle, "s1"); runCurrent()
+        val after = store.state.value.session!!.transcript
+        assertEquals(listOf("open_item:i1"), after.markers.map { it.id })
+        assertSame(before.events, after.events)
+        assertEquals(before.resumeSeq, after.resumeSeq)
+    }
+
     @Test fun theTurnsAreReadInTheirActiveView() = runTest {
         val rig = Rig(this)
         val (_, store) = rig.start()
@@ -1395,5 +1413,112 @@ class RealtimeStoreTest {
         assertEquals(101L, reopened.state.value.session!!.transcript.events.first().seq)
         assertEquals(300L, reopened.state.value.session!!.transcript.events.last().seq)
         reopened.close(); runCurrent()
+    }
+
+    @Test fun sessionUpdatedMergesErrorNumTurnsAndQueuedReasonLiveAndClearsNulls() = runTest {
+        val rig = Rig(this)
+        rig.openResponse = """{"full":true,"sessions":[{"id":"s1","title":"original","status":"PENDING","runStatus":"PENDING","runState":"QUEUED","numTurns":0,"error":null,"queuedReason":null}],"cursor":"c0"}"""
+        rig.heldDetail = CompletableDeferred()
+        val (_, store) = rig.start()
+        // Release initial snapshot read cleanly.
+        rig.heldDetail!!.complete(Unit)
+        rig.heldDetail = null
+        runCurrent()
+        // Hold subsequent REST refreshes so we assert live merge before REST lands.
+        rig.heldDetail = CompletableDeferred()
+        rig.heldDirectory = CompletableDeferred()
+
+        rig.event("session.updated", "s1", """{"id":"s1","status":"PENDING","runStatus":"PENDING","runState":"QUEUED","error":"runner busy","numTurns":2,"queuedReason":"runner_memory_low"}""")
+        val openRow = store.state.value.directory!!.sessions["open"]!!.single()
+        val detail = store.state.value.session!!.snapshot!!.detail
+        assertEquals("runner busy", openRow.text("error"))
+        assertEquals("runner_memory_low", openRow.text("queuedReason"))
+        assertEquals("2", openRow.text("numTurns"))
+        assertEquals("runner busy", detail.text("error"))
+        assertEquals("runner_memory_low", detail.text("queuedReason"))
+        assertEquals("2", detail.text("numTurns"))
+
+        // Explicit nulls clear stale error and queuedReason immediately.
+        rig.event("session.updated", "s1", """{"id":"s1","status":"PENDING","runStatus":"PENDING","runState":"QUEUED","error":null,"numTurns":2,"queuedReason":null}""")
+        val clearedRow = store.state.value.directory!!.sessions["open"]!!.single()
+        val clearedDetail = store.state.value.session!!.snapshot!!.detail
+        assertNull(clearedRow.text("error"))
+        assertNull(clearedRow.text("queuedReason"))
+        assertNull(clearedDetail.text("error"))
+        assertNull(clearedDetail.text("queuedReason"))
+
+        // The failure's class arrives with the error it classes.
+        rig.event("session.updated", "s1", """{"id":"s1","status":"FAILED","runStatus":"FAILED","runState":"FAILED","error":"engine exited","failureReason":{"class":"HARNESS","code":"ENGINE_EXITED","said":null,"canRetry":true}}""")
+        assertEquals("HARNESS", store.state.value.directory!!.sessions["open"]!!.single().obj("failureReason")!!.text("class"))
+        assertEquals("HARNESS", store.state.value.session!!.snapshot!!.detail.obj("failureReason")!!.text("class"))
+
+        rig.heldDetail!!.complete(Unit)
+        rig.heldDirectory!!.complete(Unit)
+    }
+
+    @Test fun liveQueuedReasonSurvivesOpenListDeltaThatDoesNotUpsertRow() = runTest {
+        val rig = Rig(this)
+        rig.openResponse = """{"full":true,"sessions":[{"id":"s1","title":"original","status":"PENDING","runStatus":"PENDING","runState":"QUEUED","queuedReason":null}],"cursor":"c0"}"""
+        val (_, store) = rig.start()
+        // Merge runner_memory_low into openBase + state.
+        rig.event("session.updated", "s1", """{"id":"s1","queuedReason":"runner_memory_low"}""")
+        assertEquals("runner_memory_low", store.state.value.directory!!.sessions["open"]!!.single().text("queuedReason"))
+
+        // A subsequent delta touching only s2 must not revert s1's live-merged queuedReason.
+        rig.openResponse = """{"full":false,"upserts":[{"id":"s2","title":"other","status":"RUNNING"}],"removedIds":[],"order":["s1","s2"],"cursor":"c1"}"""
+        rig.event("sessions.list_changed", "", """{"version":"v1"}""")
+        runCurrent()
+        val s1AfterDelta = store.state.value.directory!!.sessions["open"]!!.first { it.text("id") == "s1" }
+        assertEquals("runner_memory_low", s1AfterDelta.text("queuedReason"))
+
+        // Clearing back to null also survives a later unrelated delta.
+        rig.event("session.updated", "s1", """{"id":"s1","queuedReason":null}""")
+        rig.openResponse = """{"full":false,"upserts":[{"id":"s2","title":"other 2","status":"RUNNING"}],"removedIds":[],"order":["s1","s2"],"cursor":"c2"}"""
+        rig.event("sessions.list_changed", "", """{"version":"v2"}""")
+        runCurrent()
+        val s1Cleared = store.state.value.directory!!.sessions["open"]!!.first { it.text("id") == "s1" }
+        assertNull(s1Cleared.text("queuedReason"))
+    }
+
+    @Test fun liveSseStatusUpdatesReasonAndPreservesErrorOnBareFailed() = runTest {
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        // Hold subsequent snapshot refresh so we verify immediate SSE adoption.
+        rig.heldDetail = CompletableDeferred()
+        rig.streams.session().emit("""{"type":"status","seq":9007199254740991,"payload":{"status":"FAILED","final":true,"reason":"antigravity runtime not initialized"}}""")
+        runCurrent()
+        val failedDetail = store.state.value.session!!.snapshot!!.detail
+        assertEquals("FAILED", failedDetail.text("status"))
+        assertEquals("FAILED", failedDetail.text("runStatus"))
+        assertEquals("FAILED", failedDetail.text("runState"))
+        assertEquals("antigravity runtime not initialized", failedDetail.text("error"))
+        assertEquals("antigravity runtime not initialized", store.state.value.directory!!.sessions["open"]!!.single().text("error"))
+
+        // Bare FAILED with no reason (e.g. announceSettled) must preserve the existing error.
+        rig.streams.session().emit("""{"type":"status","seq":9007199254740991,"payload":{"status":"FAILED","final":true}}""")
+        runCurrent()
+        assertEquals("antigravity runtime not initialized", store.state.value.session!!.snapshot!!.detail.text("error"))
+
+        // Transitioning back to RUNNING clears stale error and queuedReason.
+        rig.event("session.updated", "s1", """{"id":"s1","queuedReason":"runner_memory_low","phase":"RUNNING","released":false}""")
+        rig.streams.session().emit("""{"type":"status","seq":9007199254740991,"payload":{"status":"RUNNING"}}""")
+        runCurrent()
+        val runningDetail = store.state.value.session!!.snapshot!!.detail
+        assertEquals("RUNNING", runningDetail.text("status"))
+        assertEquals("RUNNING", runningDetail.text("phase"))
+        assertEquals("false", runningDetail.text("released"))
+        assertNull(runningDetail.text("error"))
+        assertNull(runningDetail.text("queuedReason"))
+
+        // FAILED updates phase/released/lastTurnOutcome when phase/released are present.
+        rig.streams.session().emit("""{"type":"status","seq":9007199254740991,"payload":{"status":"FAILED","reason":"runner offline"}}""")
+        runCurrent()
+        val failedAgain = store.state.value.session!!.snapshot!!.detail
+        assertEquals("IDLE", failedAgain.text("phase"))
+        assertEquals("true", failedAgain.text("released"))
+        assertEquals("FAILED", failedAgain.text("lastTurnOutcome"))
+        assertEquals("runner offline", failedAgain.text("error"))
+
+        rig.heldDetail!!.complete(Unit)
     }
 }

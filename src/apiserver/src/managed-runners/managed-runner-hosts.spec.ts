@@ -486,6 +486,7 @@ test('the loop drives every host; one whose channel cannot be reached does not s
   const visited: string[] = [];
   const errors: string[] = [];
   const managerOf = (name: string, fail = false) => ({
+    releaseAbandonedStopReports: async () => 0,
     backend: { location: { clusterKey: 'k', namespace: name } },
     sweepDemand: async () => {
       visited.push(`${name}:sweep`);
@@ -520,6 +521,7 @@ test('while a host stays marked unreachable after its recheck, the loop drives n
     },
   };
   const managerOf = (name: string, backend: object) => ({
+    releaseAbandonedStopReports: async () => 0,
     backend,
     sweepDemand: async () => 0,
     dueMappings: async () => {

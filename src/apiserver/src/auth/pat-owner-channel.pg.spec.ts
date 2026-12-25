@@ -283,8 +283,18 @@ test('the owner channel refuses a personal access token door by door and field b
     },
     // The owner's Reopen on a PROJECT_REOPEN card; project-reopen-request.pg.spec.ts (5) presses it for real.
     { route: 'POST /owner-requests/:id/reopen-project', path: `/owner-requests/${nobody()}/reopen-project`, login: 404 },
+    { route: 'POST /owner-requests/:id/confirm-public-preview', path: `/owner-requests/${nobody()}/confirm-public-preview`, login: 404 },
     // The owner's Confirm on a LANDING_POLICY_CHANGE card; project-landing-policy.pg.spec.ts presses it for real.
     { route: 'POST /owner-requests/:id/apply-landing-policy', path: `/owner-requests/${nobody()}/apply-landing-policy`, login: 404 },
+    // The guide's machine checks; help-ask-probes.pg.spec.ts presses each for real, with a token and for a session.
+    {
+      route: 'POST /help/ask/:id/checks', path: `/help/ask/${nobody()}/checks`,
+      body: { machineId: nobody(), probes: [{ name: 'runner-log' }] }, login: 404,
+    },
+    { route: 'POST /help/ask/:id/checks/:checkId/send', path: `/help/ask/${nobody()}/checks/${nobody()}/send`, login: 404 },
+    { route: 'POST /help/ask/:id/checks/:checkId/discard', path: `/help/ask/${nobody()}/checks/${nobody()}/discard`, login: 404 },
+    { route: 'POST /help/ask/:id/actions/:actionId/approve', path: `/help/ask/${nobody()}/actions/${nobody()}/approve`, login: 404 },
+    { route: 'POST /help/ask/:id/actions/:actionId/dismiss', path: `/help/ask/${nobody()}/actions/${nobody()}/dismiss`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {
@@ -312,6 +322,8 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     { route: 'POST /tasks/:taskId/evidence/:revision/restart', path: `/tasks/${nobody()}/evidence/1/restart`, body: {}, login: 404 },
+    // A missing route is the same 404 to a login as a foreign one; preview-auth.pg.spec.ts redeems a real grant.
+    { route: 'POST /previews/grant', path: '/previews/grant', body: { host: 'missing.preview.invalid' }, login: 404 },
     {
       route: 'POST /sessions/:id/approvals/:approvalId/decision',
       path: `/sessions/${sessionId}/approvals/${nobody()}/decision`,
@@ -430,11 +442,6 @@ test('the owner channel refuses a personal access token door by door and field b
       route: 'POST /projects/:id/open-items/:itemId/answer',
       path: `/projects/${anyProject}/open-items/${nobody()}/answer`,
       body: { text: 'yes' },
-      login: 404,
-    },
-    {
-      route: 'POST /projects/:id/open-items/:itemId/return-to-coordinator',
-      path: `/projects/${anyProject}/open-items/${nobody()}/return-to-coordinator`,
       login: 404,
     },
     {
@@ -570,6 +577,7 @@ test('the owner channel refuses a personal access token door by door and field b
     // A card that names nothing: the login is answered the door's 404 for another owner's card, or none — an Edit with no
     // ops is refused for its shape first, before any card is read.
     { route: 'POST /wiki/chat-drafts/:id/apply', path: `/wiki/chat-drafts/${nobody()}/apply`, login: 404 },
+    { route: 'POST /wiki/chat-drafts/:id/check', path: `/wiki/chat-drafts/${nobody()}/check`, body: { dropped: [] }, login: 404 },
     { route: 'POST /wiki/chat-drafts/:id/edit', path: `/wiki/chat-drafts/${nobody()}/edit`, body: {}, login: 400 },
     { route: 'POST /wiki/chat-drafts/:id/discard', path: `/wiki/chat-drafts/${nobody()}/discard`, login: 404 },
     { route: 'POST /wiki/chat-drafts/:id/undo', path: `/wiki/chat-drafts/${nobody()}/undo`, login: 404 },

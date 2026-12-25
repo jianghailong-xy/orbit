@@ -1,6 +1,8 @@
+import { AgentProvider } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 
 import { isTerminalResumeHandoffOwner, retireSessionInboxGeneration } from '../common/session-inbox-fence';
+import { sessionEngine, type SessionEngineFacts } from '../providers/session-engine';
 import { turnStateOf, type TurnStateFacts } from './session-turn-state';
 
 /**
@@ -25,8 +27,8 @@ import { turnStateOf, type TurnStateFacts } from './session-turn-state';
  *
  *  - the runner returns while the retry is armed: the auto-retry re-sends on THIS session (AutoRetryService), and the
  *    runner keys a checkout by session id, so the run goes on in the same worktree and branch, and its spool is sent;
- *  - the retry is spent — the runner silent for MAX_OFFLINE_WAIT_MS, the auto-retry's 30-minute give-up, or the retry
- *    turned off: the task scheduler starts a replacement (TasksService.replaceLostRuns), and the old run is released
+ *  - the retry is spent — the runner silent for MAX_OFFLINE_WAIT_MS, the auto-retry's 30-minute give-up (60 minutes
+ *    for an Orbit Cloud runner, MANAGED_RUNNER_OFFLINE_WAIT_MS), or the retry turned off: the task scheduler starts a replacement (TasksService.replaceLostRuns), and the old run is released
  *    by `releaseLostRun` in the transaction that inserts the replacement's session. Until then the scheduler stands
  *    aside (RUN_RETRY_ARMED): every scan of it asks that nothing holds the task, and this run does. A runner present
  *    again by the time that pass reaches the run still came back first: the pass arms its retry again instead, and
@@ -71,6 +73,39 @@ export function heldForLostRunnerSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
   return Prisma.sql`(${s}."runner_lost_at" IS NOT NULL AND ${s}."finished_at" IS NULL AND ${s}."turn_state" IS NULL
     AND substr(${s}."inbox_lease_owner"::text, 15, 1) = '5')`;
+}
+
+/** The engines whose inbox lease the database guards by engine (guard_<engine>_runner_acquisition, migration 0377 on). */
+const LEASE_GUARDED_ENGINES: ReadonlySet<AgentProvider> = new Set([
+  AgentProvider.DSH, AgentProvider.CURSOR, AgentProvider.GROK, AgentProvider.PI,
+]);
+
+/**
+ * Before the hold's write, in its transaction: what the acquisition guards on `session` ask of whoever writes a new
+ * inbox lease owner. They exempt the lease a revive reserves, but not this one, whose session was never released, and
+ * a write they refuse is dropped without an error. So this declares that this replica reads the session's engine
+ * (migration 0414) and, for an engine with a guard of its own, that engine too. The guard still asks the runner's
+ * persisted capabilities, so a run whose runner no longer declares the engine is not held.
+ *
+ * False when somebody else holds the runner's row, which the guard would answer by dropping the hold: the runner may
+ * be coming back at this very moment, so the caller leaves the run for its next sweep. Otherwise the row is held
+ * FOR SHARE from here on, as the guard takes it. Lock order: the session row first (rank 30), then the runner's without
+ * waiting, so this cannot deadlock with a runner's deletion, which takes them the other way round.
+ */
+export async function declareHoldLease(tx: Prisma.TransactionClient, sessionId: string): Promise<boolean> {
+  await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
+  const [session] = await tx.$queryRaw<Array<SessionEngineFacts & { runnerId: string }>>`
+    SELECT "engine", "provider", "provider_builtin" AS "providerBuiltin", "owner_id"::text AS "ownerId",
+           "assigned_runner_id"::text AS "runnerId"
+      FROM "session" WHERE "id" = ${sessionId}::uuid
+       FOR NO KEY UPDATE`;
+  const engine = session ? await sessionEngine(tx, session) : null;
+  if (!engine || !LEASE_GUARDED_ENGINES.has(engine)) return true;
+  const runner = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id"::text AS "id" FROM "runner" WHERE "id" = ${session.runnerId}::uuid FOR SHARE SKIP LOCKED`;
+  if (runner.length === 0) return false;
+  await tx.$executeRaw`SELECT set_config(${`orbit.runner_supports_${engine}`}, '1', true)`;
+  return true;
 }
 
 /**

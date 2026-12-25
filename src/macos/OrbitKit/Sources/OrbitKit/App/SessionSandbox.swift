@@ -4,7 +4,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let state: String
     public let kind: String?
-    /// An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux.
+    /// An Android, Windows or macOS machine's profile (`api36-phone`, `win11-dev`, `macos26-dev`); null for Linux.
     public let profile: String?
     public var runsForSessionId: String?
     public let createdAt: String
@@ -48,8 +48,8 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     }
 
     public var deleted: Bool { state == "PURGED" }
-    /// Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
-    public var isEphemeral: Bool { kind == "ANDROID" || kind == "WINDOWS" }
+    /// Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
+    public var isEphemeral: Bool { kind == "ANDROID" || kind == "WINDOWS" || kind == "MACOS" }
     private var rank: Int {
         if deleted { return 2 }
         return state == "STOPPED" || state == "CANCELLED" || state == "FAILED" ? 1 : 0
@@ -66,48 +66,33 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         guard let line = purpose?.trimmingCharacters(in: .whitespacesAndNewlines), !line.isEmpty else { return nil }
         return line
     }
-    public var image: String {
-        let named = imageRef.components(separatedBy: "@")[0]
-        let short = named.components(separatedBy: "/").last ?? ""
-        return short.isEmpty ? imageRef : short
-    }
-    public var imageLine: String {
-        guard let full = imageDigest ?? imageRef.components(separatedBy: "@").dropFirst().first,
-              !full.isEmpty else { return image }
-        let digest = full.hasPrefix("sha256:") ? full.dropFirst(7) : full[...]
-        return "\(image) @\(digest.prefix(12))"
+    public var image: String { AccountSandboxes.imageName(imageRef) }
+
+    /// What it runs, after its system's name: an Android, Windows or macOS machine's profile, else its image.
+    public var machineDetail: String? {
+        guard isEphemeral else { return image }
+        return profile.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
-    /// (web `machineLabel`). Nil for Linux, and for a payload from before kinds, which is Linux.
-    public var machineLabel: String? {
-        let name: String
-        switch kind {
-        case "WINDOWS": name = "Windows"
-        case "ANDROID": name = "Android"
-        default: return nil
-        }
-        guard let profile, !profile.isEmpty else { return name }
-        return "\(name) · \(profile)"
-    }
+    /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`).
+    public var machineLabel: String { SandboxOS.label(kind: kind, detail: machineDetail) }
 
-    /// The machine said once: its label for Android and Windows, else the image with its digest.
-    public var machineLine: String { machineLabel ?? imageLine }
-
-    /// What Stop's question says it does (web `SessionSandboxesStrip`): Android and Windows machines are discarded.
+    /// What Stop's question says it does (web `SessionSandboxesStrip`): Android, Windows and macOS machines are discarded.
     public var stopMessage: String {
         switch kind {
         case "WINDOWS": return Self.windowsStopCopy
+        case "MACOS": return Self.macosStopCopy
         case "ANDROID": return Self.androidStopCopy
         default: return "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
         }
     }
     public static let androidStopCopy = "The Android device and its data are discarded. It cannot be woken."
     public static let windowsStopCopy = "Stopping this Windows sandbox deletes its files and installed programs."
+    public static let macosStopCopy = "Stopping this macOS sandbox deletes its files and installed programs."
 
     public static func fold(_ rows: [Self]) -> BackgroundRowRule.Row? {
         let inputs = rows.map { row in
-            BackgroundRowRule.Input(shellId: row.id, command: row.machineLabel ?? row.image, description: row.purposeLine,
+            BackgroundRowRule.Input(shellId: row.id, command: row.machineLabel, description: row.purposeLine,
                                     startedSeq: Int(((RelativeTime.parse(row.createdAt)?.timeIntervalSince1970 ?? 0) * 1000).rounded()),
                                     status: row.rank == 0 ? "running" : row.state == "FAILED" ? "failed" : "killed",
                                     endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt)
@@ -130,7 +115,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         return folded
     }
 
-    /// Its disk as the row says it; nil for an Android or Windows machine, which keeps none (web `accountDiskLine`).
+    /// Its disk as the row says it; nil for an Android, Windows or macOS machine, which keeps none (web `accountDiskLine`).
     public var diskLine: String? {
         if isEphemeral { return nil }
         guard !deleted, let raw = diskUsedBytes, let bytes = Double(raw) else { return "\(diskGiB) GB disk" }
@@ -176,12 +161,27 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         return nil
     }
 
+    /// Why a macOS sandbox failed, for its row's second line: a person may have to put it right (its Mac is locked). Nil
+    /// for every other kind and state (web `SandboxRow`; docs/mocks/macos-sandbox, Q2).
+    public var failureLine: String? {
+        kind == "MACOS" && state == "FAILED" ? Self.failureReason(failure, kind: kind) : nil
+    }
+
+    /// A failure without the state it failed in, nor a macOS one's reason code after it (web `failureReason`).
+    static func failureReason(_ raw: String?, kind: String?) -> String? {
+        let why = (raw ?? "")
+            .replacingOccurrences(of: kind == "MACOS" ? #"^(?:[A-Z_]+: )+"# : #"^[A-Z_]+: "#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"\.$"#, with: "", options: .regularExpression)
+        return why.isEmpty ? nil : why
+    }
+
     public func stateLine(now: Date) -> String {
         if deleted, isEphemeral {
-            // A discarded Android or Windows machine keeps why it stopped (web `stateLine`), then when.
-            let gone = kind == "WINDOWS" ? "Files deleted" : "Device discarded"
+            // A discarded Android, Windows or macOS machine keeps why it stopped (web `stateLine`), then when.
+            let gone = kind == "ANDROID" ? "Device discarded" : "Files deleted"
             let what = stopReason.map { "Stopped: \(Self.stopWords[$0] ?? $0) · \(gone)" }
-                ?? (kind == "WINDOWS" ? "Stopped · Files deleted" : gone)
+                ?? (kind == "ANDROID" ? gone : "Stopped · Files deleted")
             guard let at = purgedAt.flatMap(RelativeTime.parse) else { return what }
             let seconds = now.timeIntervalSince(at)
             return seconds < 10 ? "\(what) just now" : "\(what) \(WatchProjection.duration(seconds)) ago"
@@ -190,7 +190,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
             let seconds = now.timeIntervalSince(at)
             return seconds < 10 ? "Deleted just now" : "Deleted \(WatchProjection.duration(seconds)) ago"
         }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its time kept
         // (docs/windows-sandbox-design.md §D2).
         if isEphemeral, state == "STOPPING", stopReason == nil { return "Resetting" }
         if (state == "STOPPED" || state == "CANCELLED"), let reason = stopReason {

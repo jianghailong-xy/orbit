@@ -359,7 +359,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": landingSubmitCandidateTool,
 			"description": "Submit a set of completed tasks or commits as a Landing Candidate for upstream verification " +
-				"and landing as the project's coordinator session. Runs prepare_candidate -> POLICY_GATE (PLANNING) -> " +
+				"and landing as the project's coordinator session. This is the only route to main on a project with a sealed Landing Policy. Runs prepare_candidate -> POLICY_GATE (PLANNING) -> " +
 				"execute_plan -> POLICY_GATE (JUDGING) -> land_tree (or AWAITING_OWNER).",
 			"inputSchema": obj(map[string]interface{}{
 				"projectId": str("The project to submit the landing candidate for."),
@@ -461,6 +461,12 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 						"reason": str("Why owner review is required before landing."),
 					},
 					"required": []string{"reason"},
+				},
+				"scopeWidenedToAll": map[string]interface{}{
+					"type": "boolean",
+					"description": "true when any change to the target could change what this plan proves, beyond what " +
+						"the base's .orbit/landing-scopes.json says: a target that moves then always sends the candidate " +
+						"through its checks again. It can only add checks.",
 				},
 			}, "projectId", "candidateId", "riskLevel", "rationale", "stages"),
 		},
@@ -635,7 +641,8 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 			"riskLevel": riskLevel,
 			"rationale": rationale,
 		}
-		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped", "requiresOwnerReview")
+		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped",
+			"requiresOwnerReview", "scopeWidenedToAll")
 		raw, err := s.t.policyGateSubmitPlan(s.sessionID, projectID, candidateID, body)
 		if err != nil {
 			return toolResult("policy_gate_submit_plan failed: "+err.Error(), true), true

@@ -89,17 +89,97 @@ public enum RunnerPageFormat {
     public struct Slots: Equatable, Sendable {
         public let active: Int
         public let max: Int
+        public let queued: Int
+        public let queuedHoldReason: String?
+
+        public init(active: Int, max: Int, queued: Int = 0, queuedHoldReason: String? = nil) {
+            self.active = active
+            self.max = max
+            self.queued = queued
+            self.queuedHoldReason = queuedHoldReason
+        }
 
         /// How much of the bar is filled, 0…1.
-        public var fraction: Double { max > 0 ? min(1, Double(active) / Double(max)) : 0 }
+        public var fraction: Double { max > 0 ? min(1, Swift.max(0, Double(active) / Double(max))) : 0 }
+        /// How much of the remaining bar is queued, clamped to `0 ... max(0, 1 - fraction)`.
+        public var queuedFraction: Double {
+            guard max > 0, queued > 0 else { return 0 }
+            let remaining = Swift.max(0, 1 - fraction)
+            return min(remaining, Swift.max(0, Double(queued) / Double(max)))
+        }
         /// Every slot taken: the bar turns amber.
         public var full: Bool { active >= max }
         public var text: String { RunnerPageCopy.runnerSlots(active: active, max: max) }
+        /// `N of M running` or `N of M running · Q queued` when `queued > 0`.
+        public var runningOfText: String {
+            let base = RunnerPageCopy.runnerRunningOf(active: active, max: max)
+            guard queued > 0 else { return base }
+            return base + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerQueuedCount(queued: queued)
+        }
+        /// Single-line hold note below the bar, non-nil only when `queued > 0 && active < max`.
+        public var holdNote: String? {
+            guard queued > 0, active < max, let reason = queuedHoldReason else { return nil }
+            return RunnerPageFormat.holdReasonCopy(reason)
+        }
     }
 
     public static func slots(_ runner: Runner, now: Date) -> Slots? {
         guard !isOffline(runner, now: now), let max = runner.maxConcurrent, max > 0 else { return nil }
-        return Slots(active: runner.activeSessions ?? 0, max: max)
+        return Slots(
+            active: runner.activeSessions ?? 0,
+            max: max,
+            queued: Swift.max(0, runner.queuedSessions ?? 0),
+            queuedHoldReason: runner.queuedHoldReason
+        )
+    }
+
+    public static func holdReasonCopy(_ reason: String) -> String? {
+        switch reason {
+        case "runner_memory_low": return RunnerPageCopy.RUNNER_HOLD_MEMORY_LOW
+        case "disk_below_floor": return RunnerPageCopy.RUNNER_HOLD_DISK_LOW
+        case "runner_updating": return RunnerPageCopy.RUNNER_HOLD_UPDATING
+        case "runner_stopping": return RunnerPageCopy.RUNNER_HOLD_STOPPING
+        case "checkout_busy": return RunnerPageCopy.RUNNER_HOLD_CHECKOUT_BUSY
+        case "limit_held": return RunnerPageCopy.RUNNER_HOLD_LIMIT_HELD
+        case "runner_at_capacity": return RunnerPageCopy.RUNNER_HOLD_AT_CAPACITY
+        default: return nil
+        }
+    }
+
+    /// Read-only Landing Jobs pool usage on a runner, hidden when offline or `running + queued == 0`.
+    public struct LandingJobs: Equatable, Sendable {
+        public let running: Int
+        public let queued: Int
+        public let maxConcurrent: Int
+
+        public init(running: Int, queued: Int, maxConcurrent: Int) {
+            self.running = running
+            self.queued = queued
+            self.maxConcurrent = maxConcurrent
+        }
+
+        public var fraction: Double {
+            maxConcurrent > 0 ? min(1, Swift.max(0, Double(running) / Double(maxConcurrent))) : 0
+        }
+        public var queuedFraction: Double {
+            guard maxConcurrent > 0, queued > 0, running < maxConcurrent else { return 0 }
+            let remaining = Swift.max(0, 1 - fraction)
+            return min(remaining, Swift.max(0, Double(queued) / Double(maxConcurrent)))
+        }
+        public var full: Bool { running >= maxConcurrent }
+        public var text: String {
+            let base = RunnerPageCopy.runnerRunningOf(active: running, max: maxConcurrent)
+            guard queued > 0 else { return base }
+            return base + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerQueuedCount(queued: queued)
+        }
+    }
+
+    public static func landingJobs(_ runner: Runner, now: Date) -> LandingJobs? {
+        guard !isOffline(runner, now: now), let jobs = runner.integrationJobs else { return nil }
+        let running = Swift.max(0, jobs.running)
+        let queued = Swift.max(0, jobs.queued)
+        guard running + queued > 0 else { return nil }
+        return LandingJobs(running: running, queued: queued, maxConcurrent: Swift.max(0, jobs.maxConcurrent))
     }
 
     /// Valid bounds for a runner's Max Concurrent limit in the native editor.
@@ -116,11 +196,15 @@ public enum RunnerPageFormat {
         count == 1 ? "session at once" : RunnerPageCopy.RUNNER_MAX_CONCURRENT_UNIT
     }
 
-    /// Caption beneath the Max Concurrent hero numeral: unit alone while offline, or with live running count while online.
-    public static func maxConcurrentCaption(count: Int, active: Int?) -> String {
+    /// Caption beneath the Max Concurrent hero numeral: unit alone while offline, or with live running and queued counts while online.
+    public static func maxConcurrentCaption(count: Int, active: Int?, queued: Int? = nil) -> String {
         let unit = maxConcurrentUnit(count: count)
         guard let active else { return unit }
-        return unit + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerRunningNow(active: active)
+        var caption = unit + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerRunningNow(active: active)
+        if let queued, queued > 0 {
+            caption += RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerQueuedCount(queued: queued)
+        }
+        return caption
     }
 
     /// Amber card under the Max Concurrent hero stepper when the limit is below the active sessions; none otherwise.
@@ -625,11 +709,12 @@ public enum RunnerPageFormat {
     /// One account's own windows: Default's are the engine snapshot's, another's its entry under
     /// `accounts` (`CodexAccounts.snapshot`, web `codexAccountSnapshot`) — Antigravity's snapshot being
     /// the one its engine health carries (`CodexAccounts.usage`), where Default's buckets are there only
-    /// while the runner's own Google sign-in is.
-    public static func accountWindows(_ runner: Runner, engine: String, account: String) -> [PlanUsageRow] {
+    /// while the runner's own Google sign-in is. As they stand at `now` (`currentRows`), as the usage
+    /// sheet reads them.
+    public static func accountWindows(_ runner: Runner, engine: String, account: String, now: Date) -> [PlanUsageRow] {
         guard !claudeRegionBlocked(runner, engine: engine) else { return [] }
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
-        return CodexAccounts.snapshot(usage, account: account)?.rows ?? []
+        return CodexAccounts.snapshot(usage, account: account)?.currentRows(at: now) ?? []
     }
 
     /// The one window an open Engines group's account row shows (web `AccountRow`'s QuotaCell): the one
@@ -670,7 +755,7 @@ public enum RunnerPageFormat {
     public static func accountQuotaReadFailure(_ runner: Runner, engine: String, account: String, auth: String,
                                                now: Date = Date()) -> QuotaReadFailure? {
         guard engine == "antigravity", auth != "no",
-              accountWindows(runner, engine: engine, account: account).isEmpty else { return nil }
+              accountWindows(runner, engine: engine, account: account, now: now).isEmpty else { return nil }
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
         guard let failed = CodexAccounts.reportedSnapshot(usage, account: account)?.readError,
               !failed.message.isEmpty else { return nil }

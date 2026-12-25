@@ -1,5 +1,5 @@
 import { LANDING_CHECK_COPY } from '../lib/landingCheck';
-import { useRef, useState, type JSX } from 'react';
+import { Fragment, useRef, useState, type JSX } from 'react';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApprovalInfo, PermissionRule } from '../api';
@@ -21,7 +21,10 @@ import {
   OWNER_CONFIRMATION_SHOW_LESS,
   REPORT_CLAMP,
 } from './OwnerConfirmationCard';
-import { bashCommandRules, type ApprovalTranslation } from '@orbit/shared';
+import {
+  AGY_HOOKS_TRUST_COPY, agyHooksTrustCard, bashCommandRules, shortSha256,
+  type AgyHooksTrustCardInput, type ApprovalTranslation,
+} from '@orbit/shared';
 import { shownQuestions } from '../lib/translation';
 import type { HeldDecision } from '../lib/approvalDecisions';
 import { CardTranslationFoot, UntranslatedDecisionFoot } from './TranslationParts';
@@ -215,36 +218,6 @@ export function createDetail(input: CreateInput): string {
 
 /** The caption over the field the owner is agreeing to. macOS/iOS: `Approvals.createDoneWhen`. */
 export const CREATE_DONE_WHEN = 'Done when';
-
-/** The single-task card's second yes: create the task and start its run in the same press, so the
- *  owner is not asked again to start it. macOS/iOS: `Approvals.createAndStartAction`; Android:
- *  `CardVerb.CREATE_AND_START`. */
-export const CREATE_AND_START = 'Create and start';
-
-/**
- * Whether the single-task card offers Create and start: only when the server's forecast says nothing
- * would start the task by itself (`needsManualStart` is 1). A task that starts on its own (now or at
- * its runAt), waits on a prerequisite, cannot run, or waits for its project to start has nothing for
- * the press to add, and a card whose forecast could not be read says nothing either way. Nor a card
- * the server did not mark `acceptsStartAfterCreate`: its runner, or the server itself, predates the
- * choice and would only create the task.
- * macOS/iOS: `Approvals.offersCreateAndStart`; Android: `ApprovalRules.offersCreateAndStart`.
- */
-export function offersCreateAndStart(a: ApprovalInfo): boolean {
-  if (!isTaskCreate(a)) return false;
-  const input = (a.input ?? {}) as { preview?: BatchPreview; acceptsStartAfterCreate?: unknown };
-  return input.acceptsStartAfterCreate === true && input.preview?.needsManualStart === 1;
-}
-
-/**
- * Whether Create and start is the card's primary answer, Enter included, with Create it beside it:
- * whenever it is offered, except on a task the agent filed with `autoRunWhenReady: false`. That is a
- * hold someone asked for, and pressing Enter out of habit should not start what they held.
- * macOS/iOS: `Approvals.createAndStartLeads`; Android: `ApprovalRules.createAndStartLeads`.
- */
-export function createAndStartLeads(a: ApprovalInfo): boolean {
-  return offersCreateAndStart(a) && (a.input as { autoRunWhenReady?: unknown }).autoRunWhenReady !== false;
-}
 
 /** Under a new project's criteria: approving the create is not confirming them — the project's
  *  start card asks that, once its coordinator has a plan to start. */
@@ -691,6 +664,8 @@ export function rememberRulesFor(a: ApprovalInfo): PermissionRule[] {
   // standing yes would answer nothing — and each delete is a different runner or workspace anyway.
   // Nor a workspace write, which the server takes on the same terms, and each one writes other values.
   // Nor clearing the browser's saved logins (browser_clear_logins): the server clears only on a card a person answered.
+  // Nor trusting a hooks.json: the server records trust only on a card a person answered, for that file's bytes.
+  if (agyHooksTrustCard(a.toolName, a.input)) return [];
   if (isTaskCreate(a) || isProjectCreate(a) || isBlockerResolve(a) || isProviderWrite(a)
     || isSkipMergeCheck(a) || isMergeCheckChange(a) || isRunnerDelete(a) || isWorkspaceDelete(a)
     || isWorkspaceCreate(a) || isWorkspaceUpdate(a) || a.toolName === 'orbit_browser_clear_logins') {
@@ -777,7 +752,98 @@ type OnDecide = (
   startAfterCreate?: boolean,
   /** Settings › Translation's Send as written, after the decision was refused 422 TRANSLATION_FAILED. */
   sendAsWritten?: boolean,
+  /** The hooks trust card's Use Bypass for this session, on a deny; every other press leaves it out. */
+  useBypass?: boolean,
 ) => unknown;
+
+/**
+ * Antigravity found a `.agents/hooks.json` in the session's folder and holds the message until the owner answers
+ * (docs/antigravity-runtime-contract.md §3.7). The card is the server's reading of the file: each hook's whole command
+ * line and which tool calls it runs before, and the programs pinned with the file. Trusting it is one press and has no
+ * shortcut and no standing rule; Open file shows the bytes the SHA-256 is of.
+ */
+function HooksTrustCard({
+  approval,
+  input,
+  onDecide,
+  answerable,
+}: {
+  approval: ApprovalInfo;
+  input: AgyHooksTrustCardInput;
+  onDecide: OnDecide;
+  answerable: boolean;
+}): JSX.Element {
+  const [fileOpen, setFileOpen] = useState(false);
+  const copy = AGY_HOOKS_TRUST_COPY;
+  const executables = Array.isArray(input.executables) ? input.executables : [];
+  return (
+    <div className="approval-card">
+      {approval.childSession && (
+        <div className="approval-subagent">
+          Session · <Link to={`/sessions/${encodeId(approval.childSession.id)}`}>{approval.childSession.title}</Link>
+        </div>
+      )}
+      <div className="approval-head">{copy.title}</div>
+      <div className="approval-body is-plan">
+        <div className="dag-approval">
+          <p className="dag-approval-note">{copy.lead(input.path)}</p>
+          {input.hooks.map((hook, i) => (
+            <Fragment key={i}>
+              <p className="dag-approval-caption is-verbatim">
+                {copy.before(hook.matcher)}
+                {typeof hook.timeoutSeconds === 'number' ? ` · ${copy.timeout(hook.timeoutSeconds)}` : ''}
+              </p>
+              <pre className="approval-input">{hook.command}</pre>
+            </Fragment>
+          ))}
+          {executables.length > 0 && (
+            <>
+              <p className="dag-approval-caption">{copy.pinned}</p>
+              <ul className="dag-approval-ops">
+                {executables.map((exe) => (
+                  <li key={exe.path} className="dag-op">
+                    <span className="dag-op-text">{exe.path}</span>
+                    <span className="dag-op-noop">sha256 {shortSha256(exe.sha256)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {fileOpen && (
+            <>
+              <p className="dag-approval-caption is-verbatim">{input.path} · sha256 {shortSha256(input.sha256)}</p>
+              <pre className="approval-input">{input.content}</pre>
+            </>
+          )}
+          <p className="create-criteria-note">{copy.footnote}</p>
+        </div>
+      </div>
+      {!answerable && <UnanswerableNote />}
+      <CardActions className="approval-actions">
+        <CardActionButton tone="primary" disabled={!answerable} onClick={() => onDecide(approval.id, 'allow')}>
+          {copy.trust}
+        </CardActionButton>
+        <CardActionButton tone="secondary" onClick={() => setFileOpen((open) => !open)}>
+          {fileOpen ? copy.hideFile : copy.openFile}
+        </CardActionButton>
+        <CardActionButton
+          tone="secondary"
+          disabled={!answerable || input.bypassUnavailable === true}
+          title={input.bypassUnavailable ? copy.bypassUnavailable : copy.useBypassHint}
+          onClick={() => onDecide(approval.id, 'deny', undefined, undefined, undefined, undefined, undefined, true)}
+        >
+          {approval.childSession ? copy.useBypassThere : copy.useBypass}
+        </CardActionButton>
+      </CardActions>
+      {answerable && (
+        <p className="dag-approval-foot">
+          {copy.waiting}
+          {input.bypassUnavailable ? ` · ${copy.bypassUnavailable}` : ''}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** "Couldn't translate, so it wasn't sent · Retry · Send as written" under a card whose decision the
  *  server refused 422 TRANSLATION_FAILED, its first sentence saying why when the refusal did (frame 5):
@@ -847,6 +913,7 @@ export function ApprovalPanel({
   onDecline?: (id: string, toolName: string, subject: string) => void;
 }): JSX.Element {
   const isQuestion = approval.toolName === 'AskUserQuestion';
+  const hooksTrust = agyHooksTrustCard(approval.toolName, approval.input);
   const narrow = useIsMobile();
   const [reviewOpen, setReviewOpen] = useState(false);
   // One flip for the whole card (board 04-owner-cards, mark A), never persisted.
@@ -867,13 +934,11 @@ export function ApprovalPanel({
   // the screen holds them first, and this one holds them over every card below it (`CardHotkey.ts`)
   // — the hint goes with the keys, because it and the keys are one fact.
   const anchor = useRef<HTMLDivElement>(null);
-  const keys = useCardKeyClaim(armed && !isQuestion, anchor);
+  // Nor does trusting a hooks.json: a yes to code that runs before every tool call is pressed, not typed past.
+  const keys = useCardKeyClaim(armed && !isQuestion && !hooksTrust, anchor);
   // Plain card: Enter approves; ⌘/Ctrl + Enter always-allows (only when that option exists).
   // Questions have no submit hotkey — they submit only via the Submit button.
-  // Where Create and start leads, Enter presses it: the hint and the key go with the filled button.
-  const startLeads = createAndStartLeads(approval);
-  const startAfterCreate = () => onDecide(approval.id, 'allow', undefined, undefined, undefined, true);
-  useApproveHotkey(keys, () => (startLeads ? startAfterCreate() : onDecide(approval.id, 'allow')), {
+  useApproveHotkey(keys, () => onDecide(approval.id, 'allow'), {
     requireMod: false,
     anchor,
   });
@@ -882,9 +947,27 @@ export function ApprovalPanel({
   }, { anchor });
   if (approval.status === 'ALLOWED' && isProjectCreate(approval) && approval.createdProject) {
     const { id, coordinatorSessionId } = approval.createdProject;
-    return <div className="approval-card"><Link to={coordinatorSessionId ? `/sessions/${encodeId(coordinatorSessionId)}` : `/projects/${encodeId(id)}`}>
-      Created · {coordinatorSessionId ? 'Open coordinator' : 'Open project'}
-    </Link></div>;
+    const title = (approval.input as { title?: string } | null)?.title;
+    return (
+      <div className="approval-card evidence-decision-receipt">
+        <div className="evidence-decision-receipt-main">
+          <div className="evidence-decision-receipt-top">
+            <span className="evidence-decision-receipt-mark" aria-hidden="true">✓</span>
+            <span className="evidence-decision-receipt-verdict">Project created</span>
+            {title && <span className="evidence-decision-receipt-meta">· {title}</span>}
+            <span className="evidence-decision-receipt-right">
+              <Link
+                className="evidence-decision-receipt-title"
+                to={coordinatorSessionId ? `/sessions/${encodeId(coordinatorSessionId)}` : `/projects/${encodeId(id)}`}
+              >
+                {coordinatorSessionId ? 'Open coordinator' : 'Open project'}
+                <span className="evidence-decision-receipt-ext" aria-hidden="true">↗</span>
+              </Link>
+            </span>
+          </div>
+        </div>
+      </div>
+    );
   }
   if (isQuestion) {
     // A form over options, whatever the options say. The completion decision is Orbit's own card
@@ -899,6 +982,9 @@ export function ApprovalPanel({
         untranslated={untranslated}
       />
     );
+  }
+  if (hooksTrust) {
+    return <HooksTrustCard approval={approval} input={hooksTrust} onDecide={onDecide} answerable={answerable} />;
   }
   // Settings › Translation (3A): the plan and a tool card's description as the owner reads them.
   const shown = approval.translation && !approval.translation.failed ? approval.translation : undefined;
@@ -964,17 +1050,6 @@ export function ApprovalPanel({
                           : provider
                             ? `🔌 Confirm: ${provider.verb} provider${provider.name ? ` “${provider.name}”` : ''}?`
                             : toolCallHeading(approval.toolName, approval.input);
-  const createAndStartButton = (tone: 'primary' | 'accent') => (
-    <CardActionButton
-      tone={tone}
-      disabled={!answerable}
-      title="Create the task and start its run now, so you are not asked again to start it."
-      onClick={startAfterCreate}
-    >
-      {CREATE_AND_START}
-      {keys && tone === 'primary' && <span className="approval-kbd">{ENTER_HINT}</span>}
-    </CardActionButton>
-  );
   const allRuleNames = ruleNames(rules);
   const shownRuleNames = allRuleNames.slice(0, MAX_SHOWN_RULES);
   const hiddenRuleNames = allRuleNames.slice(MAX_SHOWN_RULES);
@@ -1040,9 +1115,8 @@ export function ApprovalPanel({
       {!answerable && <UnanswerableNote />}
       {untranslated && answerable && <UntranslatedFoot id={approval.id} held={untranslated} onDecide={onDecide} />}
       <CardActions className={rules.length > 0 ? 'approval-actions has-remember-scope' : 'approval-actions'}>
-        {startLeads && createAndStartButton('primary')}
         <CardActionButton
-          tone={startLeads ? 'accent' : 'primary'}
+          tone="primary"
           disabled={!answerable}
           onClick={() => onDecide(approval.id, 'allow')}
         >
@@ -1069,10 +1143,8 @@ export function ApprovalPanel({
                             : provider
                               ? PROVIDER_ACTIONS[provider.verb]
                               : 'Approve'}
-          {keys && !startLeads && <span className="approval-kbd">{ENTER_HINT}</span>}
+          {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
-        {/* On a held task Create and start is still offered, but second: Create it keeps Enter. */}
-        {offersCreateAndStart(approval) && !startLeads && createAndStartButton('accent')}
         {rules.length > 0 && (
           <CardActionButton
             tone="accent"

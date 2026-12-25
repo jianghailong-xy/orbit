@@ -12,11 +12,12 @@ import OrbitKit
 struct WikiContentsColumn: View {
     @Environment(AppModel.self) private var model
     #if os(macOS)
-    @Environment(\.macWindowBarLeadingClearance) private var windowBarClearance
     /// The foot's Share opens the space's link panel, as the web column's Share button does.
     @State private var sharing = false
     /// The space's public link, so the foot shows the green `Shared · Live` pill when one is open.
     @State private var shareRead: ShareLinkRead?
+    /// The search panel, from the line under the name.
+    @State private var searching = false
     #endif
 
     var body: some View {
@@ -26,14 +27,18 @@ struct WikiContentsColumn: View {
             #if os(macOS)
             VStack(spacing: 0) {
                 if wiki.currentSpace != nil {
-                    // The space switcher on the window bar above the directory's card (project "macOS one window bar",
-                    // layout A): the directory is the leftmost column, so the row clears the traffic lights and the
-                    // sidebar toggle where they share its stretch of the bar.
+                    // The pre-bar 44pt band centred on the 21pt space switcher; the 7 under it keeps the rows' spacing.
                     columnHead(wiki)
+                        .frame(height: MacChromeLayout.panelHeaderHeight)
+                        .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 21) / 2)
+                        .padding(.leading, 16)
                         .padding(.trailing, 16)
-                        .macWindowBarHead(leading: 16, leftmost: true)
+                        .padding(.top, 25 + 5)
+                        .padding(.bottom, 7)
+                    MacWikiSearchButton { searching = true }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
                 }
-                VStack(spacing: 0) {
                 ScrollView {
                     // The web's `.wk-toc-item` rows are 32pt and touch: no gap between them.
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -47,21 +52,23 @@ struct WikiContentsColumn: View {
                                          pick: select)
                     }
                     .padding(.horizontal, 8)
-                    // The rows start 7pt under the card's top edge, as they started 7pt under the head.
-                    .padding(.top, 7)
                     .padding(.bottom, 12)
                 }
                 macFoot
-                }
-                // The card's white under the head, not across the window bar it stands on.
-                .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
             }
+            .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
             .sheet(isPresented: $sharing) {
                 if let baseURL = model.baseURL, let space = wiki.currentSpace {
                     ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) {
                         shareRead = $0
                     }
                 }
+            }
+            .sheet(isPresented: $searching) {
+                MacWikiSearchView(wikiName: wiki.currentSpace.map { WikiSpaceLogic.names(wiki.spaces)[$0.id] ?? $0.title ?? $0.slug } ?? "",
+                                  search: { await wiki.search($0) },
+                                  openEntry: { open(.wikiEntry(entryID: $0)) },
+                                  openSection: { open(.wikiDoc(slug: $0, section: $1)) })
             }
             .task(id: wiki.currentSpace?.id) {
                 shareRead = await readShareLink(wiki.currentSpace?.id)
@@ -115,8 +122,7 @@ struct WikiContentsColumn: View {
     private func head(_ space: WikiSpace, _ wiki: WikiModel) -> some View {
         HStack(spacing: 10) {
             #if os(macOS)
-            // The web column's page title, aligned with the rows beneath it (margin-left: -6px on web), unless it has
-            // the traffic lights or the sidebar toggle to clear on the window bar.
+            // The web column's page title, aligned with the rows beneath it (margin-left: -6px on web).
             WikiSpacePicker(space: space, spaces: wiki.spaces, title: .orbitPageTitle,
                             pick: { slug in
                                 model.nav.popToRoot()
@@ -124,7 +130,7 @@ struct WikiContentsColumn: View {
                             },
                             manage: { open(.wikiSettings) },
                             create: { wiki.creating = true })
-                .padding(.leading, windowBarClearance > 0 ? 0 : -6)
+                .padding(.leading, -6)
             #else
             WikiSpacePicker(space: space, spaces: wiki.spaces, title: .title3.weight(.semibold),
                             pick: { slug in

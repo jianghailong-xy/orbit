@@ -215,6 +215,14 @@ export interface ProjectListActiveCandidate<Instant = string> {
   stepProgress?: { completed: number; total: number } | null;
   quiet: boolean;
   quietSeconds: number | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates sharing `serialKey`. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base. */
+  fastCarried?: boolean;
 }
 
 /** One task's current `LAND_TASK` on the project's integration view (§2.7a). */
@@ -1036,6 +1044,7 @@ export type OpenItemKind =
   | 'INTEGRATION_CHECK_FAILED'
   | 'INTEGRATION_ERROR'
   | 'TASK_FAILED'
+  | 'CHECK_UNAVAILABLE'
   | 'PROMOTION_APPROVAL'
   | 'COORDINATOR_QUESTION'
   | 'FUSE_PAUSED'
@@ -1071,6 +1080,7 @@ export const COORDINATOR_LEAD_KINDS = [
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'DELIVERY_REVIEW',
   'LANDING_UNOBSERVED',
 ] as const;
@@ -1110,12 +1120,13 @@ export type OpenItemDeliveryState =
  * the card draws what it is given.
  */
 export type OpenItemAction =
+  | 'RERUN_CHECK'
+  | 'EDIT_CHECK'
   | 'REVIEW'
   | 'OPEN_COORDINATOR'
   | 'OPEN_TASK_SESSION'
   | 'RETRY'
   | 'CANCEL_TASK'
-  | 'ASK_COORDINATOR_AGAIN'
   | 'RESUME'
   | 'ANSWER'
   | 'OPEN_LANDING'
@@ -1435,8 +1446,6 @@ export interface ProjectOpenItemRow<Instant = string> {
   handling?: OpenItemHandling<Instant> | null;
   /** How it ended — only on a row of `settled`, and null on every open one. */
   outcome?: OpenItemOutcome<Instant> | null;
-  /** The coordinator's explanation when it deliberately handed the item to the owner. */
-  handoverNote?: string | null;
   /** "Chat about this": where the item's handling stands, and whether a message about it can reach
    *  the project's coordinator conversation. Absent from a server that predates it. */
   chat?: OpenItemChat | null;
@@ -1444,42 +1453,6 @@ export interface ProjectOpenItemRow<Instant = string> {
    *  still holds it or handed it back; null for an item never offered to one, and absent from a
    *  server that predates it. */
   workSession?: OpenItemWorkSession<Instant> | null;
-  /** Whether the project's coordinator can be neither asked again nor messaged right now, as the
-   *  server read it with the list. An escalated item's heading says so ("the coordinator can’t take
-   *  messages") instead of "no one acted on this", because its doors already say it. Absent from a
-   *  server that predates it, which reads as false. */
-  coordinatorUnreachable?: boolean;
-  /** Platform Dead-Man's Switch trigger metadata (Agent-First Landing §8.2, R6): present on an
-   *  escalated item that surfaced to OWNER because the coordinator failed, ended, was deleted,
-   *  its runner was offline >15m, or it had zero turns/tool activity past the account liveness
-   *  window. */
-  deadMansSwitch?: DeadMansSwitchEscalation<Instant> | null;
-  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
-  coordinatorHealthReason?: CoordinatorHealthReason | null;
-  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
-  coordinatorHealthDetail?: string | null;
-}
-
-/**
- * Why the G3 Platform Dead-Man's Switch escalated an open coordinator item to the account owner
- * (Agent-First Landing §8.2, R6).
- */
-export const COORDINATOR_HEALTH_REASONS = [
-  'NO_COORDINATOR',
-  'COORDINATOR_SESSION_DELETED',
-  'COORDINATOR_SESSION_FAILED',
-  'COORDINATOR_SESSION_ENDED',
-  'COORDINATOR_RUNNER_OFFLINE',
-  'COORDINATOR_IDLE_NO_ACTIVITY',
-] as const;
-export type CoordinatorHealthReason = (typeof COORDINATOR_HEALTH_REASONS)[number];
-
-/** Durable metadata written onto an open item when the Platform Dead-Man's Switch triggers. */
-export interface DeadMansSwitchEscalation<Instant = string> {
-  reason: CoordinatorHealthReason;
-  detail: string;
-  livenessWindowSeconds: number;
-  triggeredAt: Instant;
 }
 
 /**
@@ -1767,6 +1740,10 @@ export const COORDINATOR_DELIVERY_KINDS = [
   'SETTLED_UNMERGED',
   /** `PROJECT_MERGED_INTO_UPSTREAM`: one of the project's promotions merged its line into main. */
   'MERGED_INTO_MAIN',
+  /** `LANDING_WORK_READY`: staged code tasks settled with commits awaiting a landing candidate. */
+  'LANDING_WORK_READY',
+  /** `LANDING_CANDIDATE_DECLINED`: the account owner declined a landing candidate. */
+  'LANDING_CANDIDATE_DECLINED',
   /** The owner approved the session's criteria proposal. */
   'CRITERIA_APPROVED',
   /** The owner refused the session's criteria proposal. */
@@ -2256,10 +2233,6 @@ export interface SessionOwnerItem<Instant = string> {
    * repository bound.
    */
   mainBranch?: string | null;
-  /** Coordinator health reason code when surfaced by the G3 Platform Dead-Man's Switch (§8.2). */
-  coordinatorHealthReason?: CoordinatorHealthReason;
-  /** Human-readable coordinator health reason sentence when surfaced by the Dead-Man's Switch. */
-  coordinatorHealthDetail?: string;
 }
 
 /**
@@ -2296,7 +2269,7 @@ export type SessionWaitingKind =
  * that asked for them and on the target project's coordinator (`taskMoves`). A group is one
  * session's moves from one project into another; the row counts groups but says the moves.
  */
-export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE';
+export type SessionOwnerRequestKind = 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE' | 'PUBLIC_PREVIEW';
 
 /** One open owner request on the session that asked it, oldest first. */
 export interface SessionOwnerRequest<Instant = string> {
@@ -2331,6 +2304,7 @@ export const OWNER_REQUEST_ROW_WORDS: Readonly<Record<SessionOwnerRequestKind, s
   CONFIRM: 'Confirm for you',
   // An agent asking for a wiki (4424f65ed): the card's own action, "Create wiki".
   WIKI_CREATE: 'Create wiki',
+  PUBLIC_PREVIEW: 'Public preview',
 };
 
 /** The row's word for `moves` waiting task moves. */

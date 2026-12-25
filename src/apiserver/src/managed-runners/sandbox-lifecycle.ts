@@ -14,6 +14,10 @@ import type {
 } from '@prisma/client';
 
 import { KubeApiError, sandboxPodState, type KubeEvent, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
+import { MacChannelError, MacChannelUnreachable, macMachineName } from './mac-channel-client';
+import { MAC_CONTAINER, MAC_RESET_ANNOTATION, macHasNoRoom, MacHosts } from './mac-sandbox-hosts';
+import { MACOS_DISABLED, MACOS_LOCKED, type MacReadiness } from './mac-sandbox-readiness';
+import { MACOS_DEFAULT_PROFILE, macosProfiles, macosSandboxSize, type MacosImage } from './macos-sandbox-profile';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes } from './sandbox-sizes';
 import {
@@ -47,6 +51,7 @@ import {
 import { WINDOWS_DEFAULT_PROFILE, windowsProfiles } from './windows-sandbox-profile';
 import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
+import { SandboxPreviews } from './sandbox-preview';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
 import {
   parseImageReference,
@@ -58,6 +63,7 @@ import {
 } from './sandbox-registry';
 import type { AndroidRefusal, KvmProfile, SandboxRefusal, WindowsRefusal } from './sandbox-readiness';
 import {
+  kvmSlotFree,
   noSmaller,
   queuedAheadNoLarger,
   quotaRefused,
@@ -149,6 +155,11 @@ export function gibOf(quantity: string | undefined): number | null {
  *     when it is RUNNING or SEEDING and ended when its stop is recorded, in the transaction that moves it
  *     (sandbox-history.ts): the history and the core-hours are of what was committed.
  *
+ * A macOS sandbox is a machine on a Mac instead of a Pod (docs/macos-sandbox-plan.md §4): STARTING → SEEDING? → RUNNING
+ * → STOPPING → PURGED, with no volume. Its Mac's channel shows the machine as a Pod is shown (mac-sandbox-hosts.ts), so
+ * it is watched, stopped and settled as the others are; `podsOf` says where to look. It takes a slot of a Mac
+ * (`mac_host`) and nothing of the cluster: with none free it is QUEUED, SCHEDULER, and gives its Mac up.
+ *
  * The manager never reads the volume (§4.2): what it knows of the image comes from the registry and is on the row.
  */
 
@@ -176,6 +187,9 @@ const GIB = 2 ** 30;
 export const SANDBOX_ROOM_SETTLE_MS = 30_000;
 /** How long the manager waits for the supervisor's `ctl status`; unanswered, it asks again on the next step. */
 const STATUS_TIMEOUT_MS = 15_000;
+
+/** How long a step waits for a Mac's reset, which goes on without it: the next step asks again. */
+const MAC_RESET_WAIT_MS = 2_000;
 
 /** Before the first run: a failure or cancel here deletes the volume (§6). */
 const BEFORE_RUN: readonly ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING'];
@@ -223,7 +237,7 @@ export function extractLandingStepIdFromPurpose(purpose: string | null | undefin
 
 /** What sandbox_create asks for (§7.1), once the route has settled who asks and for which session. */
 export interface SandboxCreateRequest {
-  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
+  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
   profile?: string;
   accountId: string;
   createdBySessionId: string | null;
@@ -302,6 +316,10 @@ export interface SupervisorStatus {
    * attached or not, does not keep a sandbox from idling.
    */
   mounts: SupervisorMount[];
+  /** The ports its preview forwarder lets through (sandbox-preview.ts); none on a base image without one. */
+  ingressPorts: number[];
+  /** When a preview's owner last reached it, signed in: activity for S12's idle. A public visitor's time is not read. */
+  ownerIngressAt: Date | null;
   /** The sandbox volume's used and total bytes (statfs), when the supervisor reported them. */
   disk?: { usedBytes: number; totalBytes: number };
 }
@@ -317,6 +335,7 @@ export interface SandboxLifecycleReadiness {
   windowsCanaryPending?(profile: 'win11-dev'): boolean;
   windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
   windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
+  macos?: Pick<MacReadiness, 'refusal' | 'waitingForRoom' | 'proven' | 'refreshConsoleLocks' | 'hasUnlockedMacBesides'>;
   afterQueuePass?(gating: KvmProfile[]): Promise<void>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
@@ -345,6 +364,10 @@ export class SandboxLifecycle {
   onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
+  /** The sandboxes' preview routes: exposed again on each run, and deleted with their sandbox. */
+  readonly previews: SandboxPreviews;
+  /** The Macs of `sandbox.macos`; the exec relay (sandbox-exec.ts) and the sweep reach a macOS sandbox through them too. */
+  readonly macs: MacHosts;
   private readonly readiness?: SandboxLifecycleReadiness;
   /** The most sandboxes one account keeps (§5); a create at it recycles the oldest stopped one. */
   private readonly keptLimit: number;
@@ -364,8 +387,12 @@ export class SandboxLifecycle {
       enabled?: boolean;
       /** Runtime readiness (sandbox-readiness.ts): a create or a wake is refused while it gives a refusal. */
       readiness?: SandboxLifecycleReadiness;
+      /** The Macs, shared with readiness. Absent, made from the profile. */
+      macs?: MacHosts;
       /** The kept limit, for a spec that reaches it with a few sandboxes. Default 1000 (SANDBOX_KEPT_CAP). */
       keptLimit?: number;
+      /** The preview switch (managed-runner-preview-gate.ts). Default false. */
+      previewsEnabled?: boolean;
     } = {},
   ) {
     if (!profile.sandbox) throw new Error('the managed runner profile has no sandbox section');
@@ -377,7 +404,10 @@ export class SandboxLifecycle {
     this.log = options.log ?? new Logger('Sandboxes');
     this.enabled = options.enabled ?? true;
     this.readiness = options.readiness;
+    this.macs = options.macs ?? new MacHosts(profile.sandbox.macos);
+    this.macs.onAnswer = (sandboxId) => this.onChange(sandboxId);
     this.keptLimit = options.keptLimit ?? SANDBOX_KEPT_CAP;
+    this.previews = new SandboxPreviews(prisma, kube, this.deploymentId, this.sandbox, options.previewsEnabled ?? false, this.log);
   }
 
   // ---- the calls -------------------------------------------------------------------------------------------------
@@ -390,10 +420,15 @@ export class SandboxLifecycle {
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
     const android = request.kind === 'ANDROID';
     const windows = request.kind === 'WINDOWS';
+    const macos = request.kind === 'MACOS';
+    let macosImage: MacosImage | undefined;
     let imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     let noRoom: boolean;
-    const profile = request.profile ?? (windows ? WINDOWS_DEFAULT_PROFILE : 'api36-phone');
-    if (windows) {
+    const profile = request.profile ?? (windows ? WINDOWS_DEFAULT_PROFILE : macos ? MACOS_DEFAULT_PROFILE : 'api36-phone');
+    if (macos) {
+      ({ image: macosImage, noRoom } = await this.macosGate(request, profile));
+      imageRef = macosImage.image;
+    } else if (windows) {
       ({ imageRef, noRoom } = await this.windowsGate(request, profile));
     } else if (android) {
       if (request.seed) throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
@@ -410,7 +445,7 @@ export class SandboxLifecycle {
       imageRef = this.sandbox.android.profiles[profile].image;
       noRoom = this.readiness?.androidWaitingForRoom?.(profile) ?? false;
     } else {
-      if (request.profile !== undefined) throw new BadRequestException('Only Android and Windows creates accept a profile.');
+      if (request.profile !== undefined) throw new BadRequestException('Only Android, Windows and macOS creates accept a profile.');
       noRoom = (await this.mayStart()).noRoom;
     }
     try {
@@ -436,8 +471,9 @@ export class SandboxLifecycle {
       imageRef,
       ...(android && { kind: 'ANDROID', androidProfile: profile, imageDigest: imageRef.split('@')[1], podName: sandboxRunPodName(id) }),
       ...(windows && { kind: 'WINDOWS', windowsProfile: profile, imageDigest: imageRef.split('@')[1], podName: sandboxRunPodName(id) }),
-      pvcName: android || windows ? null : sandboxPvcName(id),
-      stateDeadlineAt: deadlineOf(this.deadlines, android || windows ? 'STARTING' : 'RESOLVING', now),
+      ...(macosImage && { kind: 'MACOS', macosProfile: profile, macosSize: macosSandboxSize(macosImage), imageDigest: imageRef.split('@')[1], podName: macMachineName(id) }),
+      pvcName: android || windows || macos ? null : sandboxPvcName(id),
+      stateDeadlineAt: deadlineOf(this.deadlines, android || windows || macos ? 'STARTING' : 'RESOLVING', now),
       seedRequested: request.seed === true,
       ttlMinutes,
       cpuMillis: request.cpuMillis,
@@ -473,13 +509,42 @@ export class SandboxLifecycle {
   }
 
   /**
+   * A macOS create's gate (docs/macos-sandbox-plan.md §4), read from the Macs' readiness alone. Whether macOS is on and
+   * the profile is known is said to anyone; what state the Macs are in, only to the owner, whose account alone may have
+   * a macOS sandbox. Passed, it is queued at the call (BEHIND) while the only canary that can prove a Mac waits for a slot.
+   */
+  private async macosGate(request: SandboxCreateRequest, profile: string): Promise<{ image: MacosImage; noRoom: boolean }> {
+    if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
+      throw new BadRequestException({ code: 'MACOS_PROFILE_FIXED', message: "A macOS sandbox's image and size come from its profile." });
+    }
+    if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
+    const readiness = this.readiness?.macos;
+    const refusal = readiness ? await readiness.refusal(request.profile) : MACOS_DISABLED;
+    if (refusal?.code === 'MACOS_SANDBOX_DISABLED') throw new ForbiddenException(refusal);
+    if (refusal?.code === 'MACOS_PROFILE_UNKNOWN') throw new BadRequestException(refusal);
+    if (refusal?.code === 'MACOS_PROFILE_INVALID') throw new ServiceUnavailableException(refusal);
+    if (!this.mayRunMacos(request.accountId)) throw new ForbiddenException({ code: 'MACOS_OWNER_ONLY', message: MACOS_OWNER_ONLY });
+    if (refusal) throw new ServiceUnavailableException(refusal);
+    const name = macosProfiles.find(known => known === profile);
+    const config = this.sandbox.macos;
+    if (!config?.enabled || !name) throw new ForbiddenException(MACOS_DISABLED);
+    return { image: config.profiles[name], noRoom: await readiness!.waitingForRoom() };
+  }
+
+  /** Whether this account is the one macOS sandboxes are for. */
+  private mayRunMacos(accountId: string): boolean {
+    return this.sandbox.macos?.enabled === true && this.sandbox.macos.ownerAccountId === accountId;
+  }
+
+  /**
    * sandbox_wake: compute again, at the size it asks for, and WAKING; the worker starts the run Pod. Like a create, it
    * is QUEUED at the call instead when it may not pass an earlier queued request, or the canary waits for room (§16.1).
    */
   async wake(request: SandboxWakeRequest): Promise<ManagedSandbox> {
-    const device = await this.prisma.managedSandbox.findFirst({ where: { id: request.sandboxId, accountId: request.accountId, deploymentId: this.deploymentId, kind: { in: ['ANDROID', 'WINDOWS'] } }, select: { kind: true } });
+    const device = await this.prisma.managedSandbox.findFirst({ where: { id: request.sandboxId, accountId: request.accountId, deploymentId: this.deploymentId, kind: { in: ['ANDROID', 'WINDOWS', 'MACOS'] } }, select: { kind: true } });
     if (device?.kind === 'ANDROID') throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'wake', message: 'Android devices are discarded on stop. Create a new Android sandbox.' });
     if (device?.kind === 'WINDOWS') throw new BadRequestException({ code: 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', operation: 'wake', message: 'Windows sandboxes are discarded on stop. Create a new Windows sandbox.' });
+    if (device?.kind === 'MACOS') throw new BadRequestException({ code: 'SANDBOX_MACOS_ACTION_UNSUPPORTED', operation: 'wake', message: 'macOS sandboxes are discarded on stop. Create a new macOS sandbox.' });
     const { noRoom } = await this.mayStart();
     const now = this.now();
     const row = await wakeSandbox(this.prisma, {
@@ -568,7 +633,7 @@ export class SandboxLifecycle {
   }
 
   /** A queued sandbox's position (§16.5): the queued requests of the deployment asked for earlier, plus one. */
-  queuePosition(row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'>): Promise<number> {
+  queuePosition(row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'> & Partial<Pick<ManagedSandbox, 'kind'>>): Promise<number> {
     return sandboxQueuePosition(this.prisma, row);
   }
 
@@ -866,7 +931,17 @@ export class SandboxLifecycle {
     return row.kind === 'ANDROID' ? buildAndroidSandboxRunPod(row, this.sandbox) : buildSandboxRunPod(row, this.sandbox);
   }
 
+  /** Where the row's run Pod is: the cluster, or, for a macOS sandbox, its Mac, which shows its machine as one. */
+  private podsOf(row: Pick<ManagedSandbox, 'kind' | 'macHost'>): Pick<SandboxKubeClient['pods'], 'get' | 'delete'> {
+    return row.kind === 'MACOS' ? this.macs.machinesOn(row.macHost) : this.kube.pods;
+  }
+
+  private runNameOf(row: Pick<ManagedSandbox, 'id' | 'kind'>): string {
+    return row.kind === 'MACOS' ? macMachineName(row.id) : sandboxRunPodName(row.id);
+  }
+
   private async start(row: ManagedSandbox): Promise<boolean> {
+    if (row.kind === 'MACOS') return this.startMac(row);
     // The unpack Pod is done with the volume before the run Pod mounts it.
     const unpackPod = isEphemeralSandbox(row.kind) ? null : await this.kube.pods.get(sandboxUnpackPodName(row.id));
     if (unpackPod) {
@@ -905,11 +980,113 @@ export class SandboxLifecycle {
       await this.requeueUnschedulable(row, pod);
       return false;
     }
+    return this.runsOrEnded(row, pod);
+  }
+
+  /**
+   * STARTING of a macOS sandbox: a Mac with a free slot chosen and written on the row, then its machine asked for. The
+   * create is answered once the machine is proven, so the steps meanwhile read it by name. A Mac that turns out to have
+   * no room gives the sandbox back to the queue; when every Mac is locked the sandbox fails with CONSOLE_LOCKED. Any
+   * other refusal is the machine's own failure, and only that answer carries its reason.
+   */
+  private async startMac(row: ManagedSandbox): Promise<boolean> {
+    // The owner named by the profile may have changed since the create.
+    if (!this.mayRunMacos(row.accountId)) {
+      await this.fail(row, `STARTING: ${this.sandbox.macos?.enabled ? MACOS_OWNER_ONLY : MACOS_DISABLED.message}`);
+      return true;
+    }
+    const name = this.runNameOf(row);
+    let machine = await this.podsOf(row).get(name);
+    if (!machine) {
+      let refusal = this.macs.takeRefusal(row.id);
+      if (!refusal) {
+        let macHost = row.macHost;
+        if (macHost === null) {
+          if (await this.gated(row, 'compute')) {
+            await this.enqueue(row, { cause: 'BEHIND' });
+            return false;
+          }
+          macHost = await this.freeMac(row);
+          if (macHost === null) {
+            if (await this.readiness?.macos?.refreshConsoleLocks()) {
+              await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
+              return true;
+            }
+            if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: no Mac has a free slot; it is queued for room`);
+            return false;
+          }
+          const chosen = macHost;
+          // Another apiserver may have chosen a Mac for it since: that choice stands.
+          if (!(await inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, { macHost: chosen }, { macHost: null })))) return true;
+        }
+        row = { ...row, macHost };
+        refusal = await this.macs.create(macHost, row.id, row.macosProfile ?? MACOS_DEFAULT_PROFILE);
+      }
+      if (refusal instanceof MacChannelError && refusal.code === 'CONSOLE_LOCKED') {
+        await this.readiness?.macos?.refreshConsoleLocks();
+        const refusedOn = row.macHost;
+        if (refusedOn !== null && this.readiness?.macos?.hasUnlockedMacBesides(refusedOn)) {
+          if (!(await inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, { macHost: null }, { macHost: refusedOn })))) return true;
+          row = { ...row, macHost: null };
+          if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${refusedOn} refused a locked create; it is queued for another Mac`);
+          return false;
+        }
+        await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
+        return true;
+      }
+      if (refusal && macHasNoRoom(refusal)) {
+        if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: the Mac ${row.macHost} has no room for it, and it is queued: ${refusal.message}`);
+        return false;
+      }
+      if (refusal instanceof MacChannelUnreachable) {
+        // It may be making the machine: the next step looks, and asks again if there is none.
+        this.waiting.set(row.id, `waiting for the Mac ${row.macHost} (${refusal.message})`);
+        return true;
+      }
+      if (refusal) {
+        if (refusal instanceof MacChannelError && refusal.code === 'NETWORK_UNCONFINED') await this.note(row, { networkBreachAt: this.now() });
+        await this.fail(row, `STARTING: ${refusal.message.replace(/([^.])$/, '$1.')}`);
+        return true;
+      }
+      machine = await this.podsOf(row).get(name);
+    }
+    if (!machine || sandboxPodState(machine).state === 'PENDING') {
+      this.waiting.set(row.id, `waiting for the Mac ${row.macHost} to restore its machine and prove its network`);
+      return true;
+    }
+    return this.runsOrEnded(row, machine);
+  }
+
+  /** A Mac that may run this sandbox now and has a slot no other sandbox was given; null when there is none. */
+  private async freeMac(row: ManagedSandbox, except: string | null = null): Promise<string | null> {
+    const profile = macosProfiles.find((known) => known === row.macosProfile);
+    if (!profile) return null;
+    for (const host of await this.readiness?.macos?.proven() ?? []) {
+      if (except !== null && host === except) continue;
+      const promised = await this.prisma.managedSandbox.findMany({
+        where: { deploymentId: this.deploymentId, kind: 'MACOS', macHost: host, state: 'STARTING', id: { not: row.id } },
+        select: { id: true },
+      });
+      try {
+        if (await this.macs.free(host, profile, promised.map(({ id }) => id)) > 0) return host;
+      } catch (error) {
+        this.log.warn(`sandbox ${row.id}: the Mac ${host} could not be asked for a slot: ${(error as Error).message}`);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The end of STARTING and WAKING, for a run Pod that is there: FAILED when it ended, and RUNNING, or SEEDING, once its
+   * supervisor accepts commands.
+   */
+  private async runsOrEnded(row: ManagedSandbox, pod: Pod): Promise<boolean> {
+    const runName = this.runNameOf(row);
     const seen = sandboxPodState(pod);
     if (seen.state === 'ENDED') {
       // Before its first readiness a machine fails with its supervisor's reason (docs/windows-sandbox-design.md §6).
-      const detail = row.kind === 'WINDOWS' ? windowsFailure(pod) : podFailure(pod, "the sandbox's supervisor");
-      const breach = row.kind === 'WINDOWS' ? windowsReason(pod) === 'NETWORK_UNCONFINED' : row.kind === 'ANDROID' && detail.includes('NETWORK_UNCONFINED');
+      const detail = isMachine(row.kind) ? machineFailure(pod, row.kind) : podFailure(pod, "the sandbox's supervisor");
+      const breach = isMachine(row.kind) ? machineReason(pod) === 'NETWORK_UNCONFINED' : row.kind === 'ANDROID' && detail.includes('NETWORK_UNCONFINED');
       if (breach) await this.note(row, { networkBreachAt: this.now() });
       await this.fail(row, `${row.state}: ${detail}`);
       return true;
@@ -918,12 +1095,12 @@ export class SandboxLifecycle {
       this.waiting.set(row.id, `waiting for its run Pod (${describePod(pod)})`);
       return true;
     }
-    const status = await this.supervisorState(runName, row.kind);
+    const status = await this.supervisorState(row);
     if (status !== 'confined') {
       this.waiting.set(row.id, `waiting for its supervisor to accept commands (${status})`);
       return true;
     }
-    if (isEphemeralSandbox(row.kind) && (!pod.metadata.uid || (await this.kube.pods.get(runName))?.metadata.uid !== pod.metadata.uid)) return true;
+    if (isEphemeralSandbox(row.kind) && (!pod.metadata.uid || (await this.podsOf(row).get(runName))?.metadata.uid !== pod.metadata.uid)) return true;
     const now = this.now();
     const seeding = row.state === 'STARTING' && row.seedRequested;
     const moved = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
@@ -943,7 +1120,10 @@ export class SandboxLifecycle {
       return started;
     });
     if (moved) this.waiting.delete(row.id);
-    if (moved && !seeding) await this.tell(row.id, 'RUNNING');
+    if (moved && !seeding) {
+      await this.previews.restore(row.id);
+      await this.tell(row.id, 'RUNNING');
+    }
     return seeding;
   }
 
@@ -953,18 +1133,18 @@ export class SandboxLifecycle {
    * does not when every node is down), so it is not billed on to its stop time.
    */
   private async watch(row: ManagedSandbox): Promise<boolean> {
-    const pod = await this.kube.pods.get(sandboxRunPodName(row.id));
+    const pod = await this.podsOf(row).get(this.runNameOf(row));
     const seen = sandboxPodState(pod);
     const lostAt = pod && (seen.state === 'RUNNING' || seen.state === 'UNKNOWN') ? nodeLostAt(pod) : null;
     const nodeLost = lostAt !== null && this.now().getTime() - lostAt.getTime() >= NODE_LOST_AFTER_MS;
     if (!nodeLost && (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN')) return row.state === 'SEEDING';
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
-    // A Windows machine that was ready records its watchdog's reason as LOST, unless it is a proven network breach or a
+    // A Windows or macOS machine that was ready records its watchdog's reason as LOST, unless it is a proven network breach or a
     // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6). Every kind records what
     // its Pod said, so the reason is readable after the stop.
-    const detail = !pod || nodeLost ? RUN_POD_GONE : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : podFailure(pod, 'The sandbox supervisor');
-    const breach = row.kind === 'WINDOWS' ? !!pod && !nodeLost && windowsReason(pod) === 'NETWORK_UNCONFINED' : row.kind === 'ANDROID' && !!pod && detail.includes('NETWORK_UNCONFINED');
+    const detail = !pod || nodeLost ? (row.kind === 'MACOS' ? MACHINE_GONE : RUN_POD_GONE) : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : isMachine(row.kind) ? machineFailure(pod, row.kind) : podFailure(pod, 'The sandbox supervisor');
+    const breach = isMachine(row.kind) ? !!pod && !nodeLost && machineReason(pod) === 'NETWORK_UNCONFINED' : row.kind === 'ANDROID' && !!pod && detail.includes('NETWORK_UNCONFINED');
     const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
     // Its run is billed to the moment its Pod ended, when Kubernetes says when, not to the moment this step saw it.
@@ -981,10 +1161,10 @@ export class SandboxLifecycle {
   }
 
   /**
-   * A reset of an Android device or a Windows machine (docs/windows-sandbox-design.md §3): its ID recorded as a
+   * A reset of an Android device, or a Windows or macOS machine (docs/windows-sandbox-design.md §3): its ID recorded as a
    * `reset-R` exec row, RUNNING → STOPPING with a null stop reason, under the account's lock. The same ID returns the
-   * same operation; another while one is pending is 409 ANDROID_RESET_IN_PROGRESS or WINDOWS_RESET_IN_PROGRESS. A
-   * Windows reset is bounded by its profile's canary deadline: a restore and §5's checks, as a canary proves them.
+   * same operation; another while one is pending is 409 ANDROID_RESET_IN_PROGRESS, WINDOWS_RESET_IN_PROGRESS or MACOS_RESET_IN_PROGRESS. A
+   * machine's reset is bounded by its profile's canary deadline: a restore and §5's checks, as a canary proves them.
    */
   async beginReset(accountId: string, sandboxId: string, sessionId: string | null, resetId: string) {
     if (!/^[0-9a-f]{32}$/.test(resetId)) throw new BadRequestException('Invalid reset ID.');
@@ -992,7 +1172,8 @@ export class SandboxLifecycle {
     const operation = await inSandboxAccount(this.prisma, accountId, async tx => {
       const row = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!row) throw new NotFoundException('sandbox not found');
-      if (!isEphemeralSandbox(row.kind)) throw new BadRequestException({ code: 'SANDBOX_ANDROID_REQUIRED', message: 'This operation requires an Android or Windows sandbox.' });
+      if (!isEphemeralSandbox(row.kind)) throw new BadRequestException({ code: 'SANDBOX_ANDROID_REQUIRED', message: 'This operation requires an Android, Windows or macOS sandbox.' });
+      const macos = row.kind === 'MACOS';
       const windows = row.kind === 'WINDOWS';
       const prior = await tx.managedSandboxExec.findUnique({ where: { sandboxId_commandId: { sandboxId, commandId } } });
       if (prior) {
@@ -1000,11 +1181,11 @@ export class SandboxLifecycle {
         return prior;
       }
       if (row.state === 'STOPPING' && !row.stopReason) {
-        throw new ConflictException(windows ? { code: 'WINDOWS_RESET_IN_PROGRESS', message: 'This Windows sandbox is already resetting.' }
+        throw new ConflictException(macos ? { code: 'MACOS_RESET_IN_PROGRESS', message: 'This macOS sandbox is already resetting.' } : windows ? { code: 'WINDOWS_RESET_IN_PROGRESS', message: 'This Windows sandbox is already resetting.' }
           : { code: 'ANDROID_RESET_IN_PROGRESS', message: 'The device is already resetting.' });
       }
-      if (row.state !== 'RUNNING') throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: windows ? 'Only a running Windows sandbox can reset.' : 'Only a running Android device can reset.' });
-      const seconds = windows
+      if (row.state !== 'RUNNING') throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: macos ? 'Only a running macOS sandbox can reset.' : windows ? 'Only a running Windows sandbox can reset.' : 'Only a running Android device can reset.' });
+      const seconds = macos ? (this.sandbox.macos?.enabled ? this.sandbox.macos.canary.deadlineSeconds : 180) : windows
         ? (this.sandbox.windows?.enabled ? this.sandbox.windows.canary.deadlineSeconds : 180)
         : (this.sandbox.android?.enabled ? this.sandbox.android.canary.bootTimeoutSeconds : 120);
       const now = this.now();
@@ -1021,6 +1202,7 @@ export class SandboxLifecycle {
       where: { sandboxId: row.id, state: 'RUNNING', commandId: { startsWith: 'reset-' } },
     });
     const reset = pending?.commandId?.slice(6);
+    if (row.kind === 'MACOS') return this.finishMacReset(row, pending?.id ?? null, reset ?? '', now);
     const pod = row.podName ? await this.kube.pods.get(row.podName) : null;
     let ready = false;
     if (reset && /^[0-9a-f]{32}$/.test(reset) && pod?.metadata.uid && sandboxPodState(pod).state === 'RUNNING'
@@ -1032,33 +1214,80 @@ export class SandboxLifecycle {
       timer.unref();
       try {
         const result = await exec.done;
-        ready = result.exitCode === 0 && await this.supervisorState(pod.metadata.name, row.kind) === 'confined'
+        ready = result.exitCode === 0 && await this.supervisorState(row) === 'confined'
           && (await this.kube.pods.get(pod.metadata.name))?.metadata.uid === pod.metadata.uid;
       } finally { clearTimeout(timer); exec.close(); }
     }
+    await this.endReset(row, pending?.id ?? null, ready ? { back: true, exitCode: 0 } : { back: false });
+    return true;
+  }
+
+  /**
+   * A Mac carries a reset through whoever waits for it, and answers the same ID again with how it ended. So a step waits
+   * a moment and leaves: every other sandbox is stepped meanwhile. One the Mac refused (its console is locked) left the
+   * machine as it was, and the sandbox runs on.
+   */
+  private async finishMacReset(row: ManagedSandbox, pending: string | null, reset: string, now: Date): Promise<boolean> {
+    if (!/^[0-9a-f]{32}$/.test(reset) || !row.stateDeadlineAt || now >= row.stateDeadlineAt) {
+      await this.endReset(row, pending, { back: false });
+      return true;
+    }
+    const name = this.runNameOf(row);
+    const machine = await this.podsOf(row).get(name);
+    if (sandboxPodState(machine).state !== 'RUNNING') {
+      await this.endReset(row, pending, { back: false, failure: machine ? machineFailure(machine, 'MACOS') : MACHINE_GONE,
+        breach: machine !== null && machineReason(machine) === 'NETWORK_UNCONFINED' });
+      return true;
+    }
+    const said: Buffer[] = [];
+    const exec = await this.macs.exec(row.macHost, name, { command: ['reset', reset], onStderr: (chunk) => said.push(chunk) });
+    const timer = setTimeout(() => exec.close(), MAC_RESET_WAIT_MS);
+    timer.unref();
+    let exitCode: number | null;
+    try {
+      ({ exitCode } = await exec.done);
+    } catch {
+      return true; // it goes on, or the Mac went: the next step finds which
+    } finally {
+      clearTimeout(timer);
+      exec.close();
+    }
+    if (exitCode === 0) {
+      if (await this.supervisorState(row) === 'confined') await this.endReset(row, pending, { back: true, exitCode: 0 });
+      return true;
+    }
+    const after = await this.podsOf(row).get(name);
+    // One that began and failed took the machine with it, which the next step reads.
+    if (sandboxPodState(after).state !== 'RUNNING' || after?.metadata.annotations?.[MAC_RESET_ANNOTATION] === reset) return true;
+    this.log.warn(`sandbox ${row.id}: the Mac ${row.macHost} refused its reset, and it runs on: ${Buffer.concat(said).toString('utf8').trim()}`);
+    await this.endReset(row, pending, { back: true, exitCode: 1 });
+    return true;
+  }
+
+  /** A reset is over: the sandbox runs again, with the reset's exit code recorded, or it is lost. A terminal stop wins. */
+  private async endReset(row: ManagedSandbox, pending: string | null, how: { back: true; exitCode: number } | { back: false; failure?: string; breach?: boolean }): Promise<void> {
     const lost = await inSandboxAccount(this.prisma, row.accountId, async tx => {
       const current = await tx.managedSandbox.findUniqueOrThrow({ where: { id: row.id } });
       if (current.state !== 'STOPPING' || current.stopReason !== null) return false;
-      if (pending && !(await tx.managedSandboxExec.updateMany({ where: { id: pending.id, state: 'RUNNING' },
-        data: { state: 'EXITED', endedAt: this.now(), exitCode: ready ? 0 : 1, attachedCount: 0 } })).count) return false;
-      if (ready) await this.move(tx, current, { state: 'RUNNING', stateDeadlineAt: null });
-      else if (await this.stopIn(tx, current, 'LOST', this.now())) {
-        await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: RESET_NOT_READY } });
+      if (pending && !(await tx.managedSandboxExec.updateMany({ where: { id: pending, state: 'RUNNING' },
+        data: { state: 'EXITED', endedAt: this.now(), exitCode: how.back ? how.exitCode : 1, attachedCount: 0 } })).count) return false;
+      if (how.back) await this.move(tx, current, { state: 'RUNNING', stateDeadlineAt: null });
+      else if (await this.stopIn(tx, current, how.breach ? 'NETWORK_UNCONFINED' : 'LOST', this.now())) {
+        await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: (how.failure ?? RESET_NOT_READY).slice(0, 4000), ...(how.breach && { networkBreachAt: this.now() }) } });
         return true;
       }
       return false;
     });
     if (lost) await this.tell(row.id, 'STOPPED');
-    return true;
   }
 
   /** STOPPING: the run Pod deleted, with its grace, or past the deadline with none; STOPPED once it is gone. */
   private async finishStop(row: ManagedSandbox, now: Date): Promise<boolean> {
-    const pod = await this.kube.pods.get(sandboxRunPodName(row.id));
+    const pod = await this.podsOf(row).get(this.runNameOf(row));
     if (pod) {
       const late = row.stateDeadlineAt !== null && now >= row.stateDeadlineAt;
       // The supervisor's SIGTERM, its 20 s wait and its sync (§4.3); past STOPPING's deadline, no grace (§6).
-      if (late || !pod.metadata.deletionTimestamp) await this.deletePod(pod, late ? 0 : SANDBOX_TERMINATION_GRACE_SECONDS);
+      if (late || !pod.metadata.deletionTimestamp) await this.deletePod(pod, late ? 0 : SANDBOX_TERMINATION_GRACE_SECONDS, this.podsOf(row));
       this.waiting.set(row.id, late ? 'waiting for its run Pod to go after a delete with no grace' : 'waiting for its run Pod to stop');
       return true;
     }
@@ -1091,11 +1320,12 @@ export class SandboxLifecycle {
    */
   private async settle(row: ManagedSandbox): Promise<boolean> {
     let podsLeft = false;
-    for (const name of [sandboxUnpackPodName(row.id), sandboxRunPodName(row.id)]) {
-      const pod = await this.kube.pods.get(name);
+    const pods = this.podsOf(row);
+    for (const name of row.kind === 'MACOS' ? [this.runNameOf(row)] : [sandboxUnpackPodName(row.id), sandboxRunPodName(row.id)]) {
+      const pod = await pods.get(name);
       if (!pod) continue;
       podsLeft = true;
-      await this.deletePod(pod, 0);
+      await this.deletePod(pod, 0, pods);
     }
     if (isSandboxUnkept(row) && row.reservedDiskGiB > 0) await this.dropVolume(row);
     if (!podsLeft && row.podName !== null) await this.transition(row, { podName: null });
@@ -1132,7 +1362,8 @@ export class SandboxLifecycle {
 
   /**
    * PURGED, in the account's transaction, as read there: compute given back if it held some, a queued one taken out
-   * of the queue, and its line of history. True when this moved it. Its Pods and volume go once it has committed.
+   * of the queue, its preview routes deleted, and its line of history. True when this moved it. Its Pods and volume go
+   * once it has committed.
    */
   private async purgeIn(tx: Prisma.TransactionClient, found: ManagedSandbox, reason: ManagedSandboxPurgeReason, now: Date): Promise<boolean> {
     const running = found.reservedPods > 0;
@@ -1147,6 +1378,7 @@ export class SandboxLifecycle {
     });
     // A delete takes a queued sandbox out of the queue (§16.4).
     if (moved && queued) await this.queueEndedIn(tx, found, 'CANCELLED', now);
+    if (moved) await tx.managedSandboxRoute.deleteMany({ where: { sandboxId: found.id } });
     if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
     if (moved && running) {
       await releaseSandboxCompute(tx, found.id, now);
@@ -1400,6 +1632,12 @@ export class SandboxLifecycle {
     }
   }
 
+  /** Whether the row's run Pod can be given what it needs of the KVM Node: always for Linux (`kvmSlotFree`, §16.11). */
+  private async hasSlot(row: ManagedSandbox): Promise<boolean> {
+    const config = row.kind === 'WINDOWS' ? this.sandbox.windows : row.kind === 'ANDROID' ? this.sandbox.android : undefined;
+    return !config?.enabled || kvmSlotFree(this.kube, config, sandboxRunPodName(row.id));
+  }
+
   /**
    * QUEUED, from the state the row is in, which it goes back to: its Pod's name and its reservation stay as they are,
    * and it has no deadline (S35). `cause` says why (§16.11); `lone` is the first of the cannot-fit rule's two refusals,
@@ -1422,6 +1660,8 @@ export class SandboxLifecycle {
         stateDeadlineAt: null,
         // A queued sandbox has no stop time (§16.1): a wake's is its last run's until it runs again.
         stopsAt: null,
+        // The slot it was given, or hoped for, is anyone's.
+        ...(row.kind === 'MACOS' && { macHost: null }),
       }, { queuedMs: row.queuedMs });
       if (!moved) return false;
       if (first) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUED', queueCause: how.cause, at: now });
@@ -1438,11 +1678,12 @@ export class SandboxLifecycle {
    * Room was found: the row goes back to the state it left, with that state's deadline counted afresh and this wait
    * added to the request's total (§16.1). A compare-and-set, as every move is, so a row leaves the queue once.
    */
-  private async dequeue(row: ManagedSandbox): Promise<boolean> {
+  private async dequeue(row: ManagedSandbox, given: { macHost?: string } = {}): Promise<boolean> {
     const from = row.queuedFrom ?? 'RESOLVING';
     const now = this.now();
     const moved = await this.transition(row, {
       state: from,
+      ...given,
       ...NOT_QUEUED,
       queuedMs: waitedMs(row, now),
       stateDeadlineAt: deadlineOf(this.deadlines, from as DeadlineState, now, { imageBytes: row.imageSizeBytes }),
@@ -1521,6 +1762,8 @@ export class SandboxLifecycle {
    *      row expects;
    *   3. given the object, or finding it already there, the row goes back to the state it left; refused, it stays and
    *      its size is noted for the skip rule;
+   *      The macOS ones come last: each is given the first proven Mac with a free slot, and once one finds none the
+   *      later ones wait with it. They share no room with the rest, and a Mac that is slow to answer holds none up;
    *   4. the lease is cleared;
    *   5. the KVM canaries that are due are asked for, in what room is left, and not waited for: each gates only its
    *      own profile's queued sandboxes, which step 2 passed over.
@@ -1534,7 +1777,7 @@ export class SandboxLifecycle {
     if (!this.enabled) return pass;
     const kinds = await this.prisma.managedSandbox.findMany({ distinct: ['kind'], select: { kind: true }, where: { deploymentId: this.deploymentId, state: 'QUEUED' } });
     if (!kinds.length) return pass;
-    // Android and Windows (KVM) requests are gated by their own readiness, never by Linux's (docs/windows-sandbox-design.md §5).
+    // Android, Windows and macOS requests are gated by their own readiness, never by Linux's (docs/windows-sandbox-design.md §5).
     const hasAndroid = kinds.some(row => isEphemeralSandbox(row.kind));
     const hasLinux = kinds.some(row => row.kind === 'LINUX');
     const canaryDue = () => hasLinux && (this.readiness?.canaryIsDueForQueue?.() ?? false);
@@ -1560,7 +1803,31 @@ export class SandboxLifecycle {
       });
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
       const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
-      for (const row of queued) {
+      let macsFull = false;
+      let macsConsoleLocked: boolean | undefined;
+      const allMacsConsoleLocked = async () => {
+        if (macsConsoleLocked === undefined) macsConsoleLocked = await this.readiness?.macos?.refreshConsoleLocks() ?? false;
+        return macsConsoleLocked;
+      };
+      for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
+        if (row.kind === 'MACOS') {
+          if (await allMacsConsoleLocked()) {
+            if (!(await this.renewPassLease())) break;
+            pass.tried.push(row.id);
+            await this.fail(row, `STARTING: CONSOLE_LOCKED: ${MACOS_LOCKED}`);
+            continue;
+          }
+          if (macsFull || !(await this.readiness?.macos?.proven())?.length) continue;
+          if (!(await this.renewPassLease())) break;
+          pass.tried.push(row.id);
+          const host = await this.freeMac(row);
+          if (host !== null && await this.dequeue(row, { macHost: host })) pass.moved.push(row.id);
+          else if (host === null) {
+            macsFull = true;
+            if (row.queueCause !== 'SCHEDULER') await this.transition(row, { queueCause: 'SCHEDULER' });
+          }
+          continue;
+        }
         if (row.kind === 'ANDROID') {
           const profile = row.androidProfile;
           if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal) continue;
@@ -1582,23 +1849,27 @@ export class SandboxLifecycle {
           if (await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
         } else if (linuxWaiting || linuxRefused) continue;
         const room = roomQueuedFor(row.queuedFrom);
-        // The node's KVM slots are shared by Android and Windows: one refused by the scheduler holds back the other.
-        if (isEphemeralSandbox(row.kind) && waiting.kvm.length > 0) continue;
+        // The node's KVM slots are shared by Android and Windows: one that found none free holds back the other.
+        if (isEphemeralSandbox(row.kind) && waiting.kvm.length > 0) {
+          if (row.queueCause !== 'SCHEDULER') await this.transition(row, { queueCause: 'SCHEDULER', queueEmptyRefusedAt: null });
+          continue;
+        }
         if (waiting[room].some((earlier) => noSmaller(room, row, earlier))) continue;
         if (!(await this.renewPassLease())) break;
         pass.tried.push(row.id);
-        let given: 'room' | 'none' | 'place';
+        let given: 'room' | 'none' | 'place' | 'no-slot';
         try {
           given = await this.tryQueued(row);
         } catch (error) {
           this.log.error(`sandbox ${row.id}: asking for its room failed and is tried again on the next pass: ${(error as Error).message}`);
           given = 'none';
         }
-        if (given !== 'none') pass.moved.push(row.id);
+        if (given === 'room' || given === 'place') pass.moved.push(row.id);
         // One that was not given room is not passed by a later one that is no smaller; nor is one that went back to
         // RESOLVING, which holds its place and has not asked for its room yet; nor, in this pass, one the scheduler
         // refused before, which is presumed refused again once given its Pod: the scheduler answers 30 s later (§16.11).
-        if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[isEphemeralSandbox(row.kind) && row.queueCause === 'SCHEDULER' ? 'kvm' : room].push(row);
+        if (given === 'no-slot') waiting.kvm.push(row);
+        else if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[isEphemeralSandbox(row.kind) && row.queueCause === 'SCHEDULER' ? 'kvm' : room].push(row);
       }
       return pass;
     } finally {
@@ -1608,19 +1879,20 @@ export class SandboxLifecycle {
   }
 
   /**
-   * A queued Android or Windows sandbox the pass went by waits for its canary and no longer for the room it was
-   * refused, so it holds back no request of another kind until it is tried again (`queuedAheadNoLarger`).
+   * A queued Android or Windows sandbox the pass went by waits for its canary and no longer for the room or the slot it
+   * was refused, so it holds back no request of another kind until it is tried again (`queuedAheadNoLarger`).
    */
   private async behindItsCanary(row: ManagedSandbox): Promise<void> {
-    if (row.queueCause === 'QUOTA') await this.transition(row, { queueCause: 'BEHIND' });
+    if (row.queueCause !== 'BEHIND') await this.transition(row, { queueCause: 'BEHIND' });
   }
 
   /**
    * Ask Kubernetes for the object a queued sandbox waits for, under the name its row expects (§16.3). `room`: it was
    * given, or was already there, and the row went back to the state it left. `place`: the row was queued at the call
    * and has nothing to ask for yet, so it went back to RESOLVING. `none`: refused, or not to be asked for yet.
+   * `no-slot`: an Android or Windows one, and no KVM slot is free, so no Pod was asked for.
    */
-  private async tryQueued(row: ManagedSandbox): Promise<'room' | 'none' | 'place'> {
+  private async tryQueued(row: ManagedSandbox): Promise<'room' | 'none' | 'place' | 'no-slot'> {
     const from = row.queuedFrom;
     if (from === 'RESOLVING' || from === null) return (await this.dequeue(row)) ? 'place' : 'none';
     if (from === 'PROVISIONING') {
@@ -1673,6 +1945,10 @@ export class SandboxLifecycle {
       }
     }
     if (!pod) {
+      if (!(await this.hasSlot(row))) {
+        if (row.queueCause !== 'SCHEDULER' || row.queueEmptyRefusedAt) await this.transition(row, { queueCause: 'SCHEDULER', queueEmptyRefusedAt: null });
+        return 'no-slot';
+      }
       try {
         pod = await this.kube.pods.create(expected);
       } catch (error) {
@@ -1762,7 +2038,9 @@ export class SandboxLifecycle {
 
   /** SEEDING ends: RUNNING, and the seed's failure, if any, recorded where the session reads it (§6). */
   private async endSeed(row: ManagedSandbox, failure: string | null): Promise<void> {
-    if (await this.transition(row, { state: 'RUNNING', seedFailure: failure, stateDeadlineAt: null })) await this.tell(row.id, 'RUNNING');
+    if (!(await this.transition(row, { state: 'RUNNING', seedFailure: failure, stateDeadlineAt: null }))) return;
+    await this.previews.restore(row.id);
+    await this.tell(row.id, 'RUNNING');
   }
 
   /** `onEvent`, with the row as it is now; what it does never fails the step that moved the sandbox. */
@@ -1838,12 +2116,17 @@ export class SandboxLifecycle {
 
   /**
    * Create a Pod the row expects; one already there is read back. Behind an earlier, no larger request queued for
-   * compute, the sandbox joins the queue without asking (the gate, §16.2); refused by the namespace's ResourceQuota,
-   * it joins it too (`refusedRoom`); refused otherwise, the refusal is what the state waits on.
+   * compute, the sandbox joins the queue without asking (the gate, §16.2); so does an Android or Windows one while no
+   * KVM slot is free (§16.11). Refused by the namespace's ResourceQuota, it joins it too (`refusedRoom`); refused
+   * otherwise, the refusal is what the state waits on.
    */
   private async createPod(row: ManagedSandbox, pod: Pod): Promise<Pod | null> {
     if (await this.gated(row, 'compute')) {
       await this.enqueue(row, { cause: 'BEHIND' });
+      return null;
+    }
+    if (!(await this.hasSlot(row))) {
+      if (await this.enqueue(row, { cause: 'SCHEDULER' })) this.log.warn(`sandbox ${row.id}: no KVM slot is free for its ${pod.metadata.name} Pod (${row.state}); it is queued for room`);
       return null;
     }
     try {
@@ -1866,9 +2149,9 @@ export class SandboxLifecycle {
     }
   }
 
-  private async deletePod(pod: Pod, gracePeriodSeconds: number): Promise<void> {
+  private async deletePod(pod: Pod, gracePeriodSeconds: number, pods: Pick<SandboxKubeClient['pods'], 'delete'> = this.kube.pods): Promise<void> {
     try {
-      await this.kube.pods.delete(pod.metadata.name, { uid: pod.metadata.uid, gracePeriodSeconds });
+      await pods.delete(pod.metadata.name, { uid: pod.metadata.uid, gracePeriodSeconds });
     } catch (error) {
       // A successor under the same name is not this one to delete.
       if (!(error instanceof KubeApiError && error.status === 409)) throw error;
@@ -1932,21 +2215,24 @@ export class SandboxLifecycle {
   }
 
   /** The supervisor's own state, from `ctl status` (T4): `confined` once it accepts commands. */
-  private async supervisorState(podName: string, kind: ManagedSandbox['kind']): Promise<string> {
-    const status = await this.supervisorStatus(podName, kind);
+  private async supervisorState(row: Pick<ManagedSandbox, 'id' | 'kind' | 'macHost'>): Promise<string> {
+    const status = await this.supervisorStatus(this.runNameOf(row), row.kind, row.macHost);
     return typeof status === 'string' ? status : status.state;
   }
 
   /**
    * What the run Pod's supervisor says of itself (`ctl status`, T4): its state and the probe targets its re-probes
-   * reached. A string: why it could not be read, which proves nothing either way.
+   * reached. A string: why it could not be read, which proves nothing either way. A macOS machine's guest agent answers
+   * for itself, and only while its Mac holds it ready; its re-probes are the Mac's, which ends the machine on a breach.
    */
-  async supervisorStatus(podName: string, kind: ManagedSandbox['kind'] = 'LINUX'): Promise<SupervisorStatus | string> {
+  async supervisorStatus(podName: string, kind: ManagedSandbox['kind'] = 'LINUX', macHost: string | null = null): Promise<SupervisorStatus | string> {
     const out: Buffer[] = [];
     let exec: KubeExec;
     try {
       const [container, init] = kind === 'ANDROID' ? ['emulator', '/.orbit/orbit-emu-init'] : kind === 'WINDOWS' ? [WINDOWS_CONTAINER, WINDOWS_INIT] : [undefined, SANDBOX_INIT];
-      exec = await this.kube.exec(podName, { ...(container && { container }), command: [init, 'ctl', 'status'], onStdout: (chunk) => out.push(chunk) });
+      const onStdout = (chunk: Buffer) => out.push(chunk);
+      exec = kind === 'MACOS' ? await this.macs.exec(macHost, podName, { command: ['status'], onStdout })
+        : await this.kube.exec(podName, { ...(container && { container }), command: [init, 'ctl', 'status'], onStdout });
     } catch (error) {
       return `ctl status could not be run: ${(error as Error).message}`;
     }
@@ -1955,19 +2241,25 @@ export class SandboxLifecycle {
     try {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return `ctl status exited ${exitCode}`;
-      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { ready?: unknown; state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
-      if (isEphemeralSandbox(kind)) status.state = status.ready === true ? 'confined' : 'booting';
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { ready?: unknown; state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; ingress?: { ports?: unknown }; lastIngressAt?: { owner?: unknown }; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
+      if (kind === 'MACOS') {
+        status.state = 'confined';
+        status.commandsRunning = Array.isArray(status.commands) ? status.commands.filter((c) => (c as { state?: unknown })?.state === 'running').length : 0;
+      } else if (isEphemeralSandbox(kind)) status.state = status.ready === true ? 'confined' : 'booting';
       if (typeof status.state !== 'string') return 'ctl status named no state';
       const breaches = Array.isArray(status.breaches)
         ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
         : [];
       const commands = Array.isArray(status.commands) ? (status.commands as Array<{ attached?: unknown }>) : [];
+      const ownerIngressAt = typeof status.lastIngressAt?.owner === 'string' ? new Date(status.lastIngressAt.owner) : null;
       return {
         state: status.state,
         breaches,
         commandsRunning: typeof status.commandsRunning === 'number' ? status.commandsRunning : 0,
         attached: commands.reduce((n, c) => n + (typeof c.attached === 'number' ? c.attached : 0), 0),
         mounts: supervisorMounts(status),
+        ingressPorts: Array.isArray(status.ingress?.ports) ? status.ingress.ports.filter((port): port is number => Number.isInteger(port)) : [],
+        ownerIngressAt: ownerIngressAt && !Number.isNaN(ownerIngressAt.getTime()) ? ownerIngressAt : null,
         ...(typeof status.disk?.usedBytes === 'number' && typeof status.disk.totalBytes === 'number'
           ? { disk: { usedBytes: status.disk.usedBytes, totalBytes: status.disk.totalBytes } }
           : {}),
@@ -2008,6 +2300,8 @@ export class SandboxLifecycle {
    */
   private async deadlineClause(row: ManagedSandbox): Promise<string | null> {
     if (row.state !== 'UNPACKING' && row.state !== 'STARTING' && row.state !== 'WAKING') return null;
+    // A Mac says why it made no machine in the create's own answer.
+    if (row.kind === 'MACOS') return null;
     const unpacking = row.state === 'UNPACKING';
     if (!unpacking && !isEphemeralSandbox(row.kind) && (await this.kube.pods.get(sandboxUnpackPodName(row.id)))) return 'it was waiting for the unpack Pod to go';
     const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : this.runPod(row);
@@ -2075,7 +2369,7 @@ export class SandboxLifecycle {
   private seedTimeout(row: ManagedSandbox, now: Date): string {
     const capMs = this.deadlines.seeding.capSeconds * 1000;
     // A copy of the whole checkout crosses the same link the seed just stalled on; a mount fetches only what is read.
-    const next = row.kind === 'WINDOWS'
+    const next = isMachine(row.kind)
       ? 'The sandbox is running: copy what you need in with orbit sandbox cp.'
       : 'The sandbox is running: mount this session\'s worktree with sandbox_mount, which reads files as they are needed '
         + '(not from a Mac), or copy what you need in with orbit sandbox cp.';
@@ -2124,6 +2418,9 @@ function checkedTtl(minutes: number | undefined): number {
 
 /** A LOST stop's failure when its run Pod was not there to say anything. */
 const RUN_POD_GONE = 'Its run Pod is gone: it was deleted, or its node was lost.';
+/** The same for a macOS machine, which its Mac no longer has, or which went with its Mac. */
+const MACHINE_GONE = 'Its machine is gone: its Mac restarted or stopped answering.';
+const MACOS_OWNER_ONLY = "macOS sandboxes are available only to this server's owner.";
 /** A LOST stop's failure when a reset did not bring the machine back ready before its deadline. */
 const RESET_NOT_READY = 'Its reset did not bring it back ready before its deadline.';
 
@@ -2192,12 +2489,18 @@ function podFailure(pod: Pod, what: string): string {
   return `${what} ended${parts.length ? ` (${parts.join(', ')})` : ''}${message ? `: ${message}` : '.'}`.replace(/([^.])$/, '$1.');
 }
 
+/** Windows and macOS: a machine whose supervisor ends it with a reason of its own. */
+function isMachine(kind: ManagedSandbox['kind']): boolean {
+  return kind === 'WINDOWS' || kind === 'MACOS';
+}
+
 /**
- * The Windows supervisor's own words (docs/windows-sandbox-design.md §6): one bounded `{"reason","message"}` in its
- * termination log, read from the `vm` container. Null when it wrote none, as when the kubelet killed it.
+ * A machine's supervisor's own words (docs/windows-sandbox-design.md §6): one bounded `{"reason","message"}` in its
+ * termination log, read from the `vm` container; a Mac's channel says the same of a macOS machine. Null when it wrote
+ * none, as when the kubelet killed it.
  */
-function windowsTermination(pod: Pod): { reason: string; message: string } | null {
-  const ended = pod.status?.containerStatuses?.find((c) => c.name === WINDOWS_CONTAINER)?.state?.terminated;
+function machineTermination(pod: Pod): { reason: string; message: string } | null {
+  const ended = pod.status?.containerStatuses?.find((c) => c.name === WINDOWS_CONTAINER || c.name === MAC_CONTAINER)?.state?.terminated;
   try {
     const parsed = JSON.parse(ended?.message ?? '') as { reason?: unknown; message?: unknown };
     if (typeof parsed.reason === 'string' && /^[A-Z_]{1,40}$/.test(parsed.reason)) {
@@ -2207,15 +2510,16 @@ function windowsTermination(pod: Pod): { reason: string; message: string } | nul
   return null;
 }
 
-function windowsReason(pod: Pod): string | null {
-  return windowsTermination(pod)?.reason ?? null;
+function machineReason(pod: Pod): string | null {
+  return machineTermination(pod)?.reason ?? null;
 }
 
-/** A Windows machine's end, in English: its watchdog's reason and message, or what Kubernetes said of the Pod. */
-function windowsFailure(pod: Pod): string {
-  const said = windowsTermination(pod);
-  if (!said) return podFailure(pod, 'The Windows supervisor');
-  return `The Windows supervisor ended: ${said.reason}${said.message ? `: ${said.message}` : '.'}`.replace(/([^.])$/, '$1.');
+/** A machine's end, in English: its watchdog's reason and message, or what Kubernetes said of the Pod. */
+function machineFailure(pod: Pod, kind: ManagedSandbox['kind']): string {
+  const who = kind === 'MACOS' ? 'The macOS supervisor' : 'The Windows supervisor';
+  const said = machineTermination(pod);
+  if (!said) return podFailure(pod, who);
+  return `${who} ended: ${said.reason}${said.message ? `: ${said.message}` : '.'}`.replace(/([^.])$/, '$1.');
 }
 
 /** A Pod's phase and what its containers wait on, for a person reading why a state waited. */

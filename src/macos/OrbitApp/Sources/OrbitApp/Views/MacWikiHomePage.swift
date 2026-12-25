@@ -5,7 +5,7 @@ import OrbitKit
 /// The macOS desktop Wiki home page, matching `src/web/src/components/WikiHome.tsx` and the desktop
 /// `@media (min-width: 961px)` `.wk-home` rules in `src/web/src/index.css`:
 ///
-/// - No inline search bar (`.wk-page--railed > .wk-search { display: none; }` — ⌘K searches the wiki globally).
+/// - No inline search bar (`.wk-page--railed > .wk-search { display: none; }`): the directory column has it.
 /// - Starts with the content state line (`31 documents · 31 written`), then bordered cards with 16pt gaps.
 /// - Switches from 1 column to 2 columns when the main column reaches 1100pt, with Principles and Setup spanning full width.
 /// - Document leads are rendered as plain text (`WikiArticleLogic.plainWords`), stripping raw markdown backticks and bold markers.
@@ -35,8 +35,7 @@ struct MacWikiHomePage: View {
 
     var body: some View {
         ScrollView {
-            // The line starts 16 pt under the card's top edge (the window bar above holds the directory's head), and
-            // its first card 6 pt under it; the cards keep their 16 pt gaps (parity run 48233256689).
+            // The pre-bar line starts 33pt into the white panel, with its first card 6pt under it and 16pt card gaps.
             VStack(alignment: .leading, spacing: 6) {
                 stateLine
                 VStack(alignment: .leading, spacing: 16) {
@@ -47,11 +46,10 @@ struct MacWikiHomePage: View {
                 }
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.top, 16)
+            .padding(.top, 25 + 8)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // Not into the top safe area: windowed, that is the window bar's band above the card.
         .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .onGeometryChange(for: Bool.self) { proxy in
             let contentWidth = proxy.size.width

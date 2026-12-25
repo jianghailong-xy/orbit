@@ -430,13 +430,17 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let page = try detail()
         let capacity = try slice(page, from: "private func capacitySection(", to: "private func enginesSection(")
         for piece in ["MaxConcurrentSheet(",
-                      "RunnerPageCopy.runnerRunningOf(active: $0.active, max: $0.max)",
+                      "capacityValueLabel(active: slots.active, max: slots.max, queued: slots.queued)",
                       "Button(RunnerPageCopy.RUNNER_EDIT) {",
                       "Picker(RunnerPageCopy.RUNNER_KEEP_FREE, selection: $keepFree)",
                       "RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb)", ".pickerStyle(.menu)",
                       "Text(RunnerPageCopy.RUNNER_CAPACITY_FOOTER)",
                       "let slots = RunnerPageFormat.slots(runner, now: now)",
-                      "RunnerGauge(fraction: slots.fraction, tint: slots.full ? RunnerInk.full : Color.accentColor, height: 7)"] {
+                      "let landingJobs = RunnerPageFormat.landingJobs(runner, now: now)",
+                      "RunnerGauge(fraction: slots.fraction,",
+                      "queuedFraction: slots.queuedFraction,",
+                      "if let holdNote = slots.holdNote {",
+                      "Text(RunnerPageCopy.RUNNER_LANDING_JOBS)"] {
             XCTAssertTrue(capacity.contains(piece), "Capacity lost \(piece)")
         }
         XCTAssertTrue(page.contains(".sheet(isPresented: $editingMax) { maxConcurrentSheet }"),
@@ -448,6 +452,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let sheet = String(text[sheetStart.lowerBound...])
         for piece in [".font(.orbitHeroFigure)",
                       "RunnerPageFormat.maxConcurrentCaption(count: draft, active: activeRunning)",
+                      "RunnerPageCopy.runnerQueuedCount(queued: queued)",
                       "RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)",
                       ".presentationDetents([fitted, .large], selection: $detent)",
                       ".onDisappear(perform: flushSave)"] {
@@ -538,7 +543,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testTheEnginePageSignsInEachAccount() throws {
         let page = code(try appSource("Views/RunnerEnginePage.swift"))
         for piece in ["RunnerPageFormat.accountLines(health, usage:",
-                      "RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id)",
+                      "RunnerPageFormat.accountWindows(runner, engine: engine, account: line.id, now: now)",
                       "RunnerSignInView(runnerID: runner.id, engine: login, account: line.signInAccount, autoStart: true,",
                       "onClose: { closeSignIn() }, onSignedIn: { landed(line.id) })",
                       "Button(\"Add Account\")",
@@ -708,7 +713,11 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         XCTAssertTrue(swipe.contains("perform: { pausing = line }"), "Pause opens the Pause Account sheet")
         XCTAssertTrue(swipe.contains("perform: { resume(line) }"), "Resume resumes at once")
         XCTAssertFalse(swipe.contains("Sign In Again"), "a swipe performs; signing in again opens a card")
-        XCTAssertTrue(page.contains("AccountPauseSheet(name: line.name, scope: Self.pauseScope) { minutes in"))
+        XCTAssertTrue(page.contains("AccountPauseSheet(name: line.name, scope: Self.pauseScope,"))
+        let sheet = try slice(code(try appSource("Views/AccountPauseControls.swift")),
+                              from: "struct AccountPauseSheet: View", to: "private func pause()")
+        try assertInOrder(sheet, [".toolbar {", "ToolbarItem(placement: .confirmationAction)", "action: pause"],
+                          "the sheet's Pause is in its bar, always in reach")
 
         let actions = try slice(page, from: "private func withActions<", to: "private func systemSwipeActions<")
         XCTAssertTrue(actions.contains("if #available(iOS 26.0, *), horizontalSizeClass == .compact, !trailing.isEmpty {"))

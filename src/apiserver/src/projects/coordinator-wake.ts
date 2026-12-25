@@ -969,9 +969,9 @@ export function unmergedLineVersion(work: readonly UnmergedLineWork[]): string {
  * later commit, an acceptance task's own branch, a task that serves no criterion at all. This is
  * the fact about THAT, and it is why it is cut on the project and not on a criterion.
  *
- * The version moves when the leftover MOVES — a second commit, another task joining it — and stands
- * still while anything else is written, so a settled project does not wake its coordinator twice
- * about one situation. It is `null` for no leftover at all, which is the ordinary end of a project
+ * The version moves when the leftover MOVES — a second commit, another task joining it, one of them
+ * landing — and stands still while anything else is written. A leftover that only got shorter is a
+ * new version but no news, and the producer does not deliver it. It is `null` for no leftover at all, which is the ordinary end of a project
  * that merged everything it made, and the whole of the negative half of this rule.
  */
 export function projectSettledUnmergedFact(
@@ -1003,15 +1003,47 @@ export interface StagedLandingTask {
 }
 
 /**
- * §2's digest for `LANDING_WORK_READY`: sha256 over the sorted `(taskId, sha)` pairs, and nothing
- * else — so retitling a task does not re-wake the coordinator, while a newly staged task or commit
- * moves the digest (agent-first-landing.md §5.1).
+ * What separates one episode of the same uncovered staged task set from an earlier one:
+ *   - `reopenedAt`: when the owner reopened the project (present while the reopen stands);
+ *   - `latestUncoveringCandidateId`: newest terminal non-landed candidate (excluding `DECLINED`,
+ *     which has its own `LANDING_CANDIDATE_DECLINED` wake) that covered any of these staged tasks.
+ *
+ * When both are absent/null, `landingWorkReadyVersion` hashes the bare `(taskId, sha)` pairs so
+ * existing keys stay byte-identical.
  */
-export function landingWorkReadyVersion(tasks: readonly StagedLandingTask[]): string {
+export interface LandingWorkReadyEpisode {
+  reopenedAt?: Date | string | null;
+  latestUncoveringCandidateId?: string | null;
+}
+
+function normalizeEpisodeReopenedAt(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return value.toISOString();
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * §2's digest for `LANDING_WORK_READY`: sha256 over the sorted `(taskId, sha)` pairs, plus an
+ * optional episode component (`reopenedAt` and/or newest uncovering terminal candidate id) when
+ * present — so retitling a task does not re-wake the coordinator, a newly staged task or commit
+ * moves the digest, and reopening a project or cancelling/superseding a candidate with no
+ * replacement wakes the coordinator once for the new episode instead of permanently deduping as
+ * `ALREADY_AWAKE` (agent-first-landing.md §5.1).
+ */
+export function landingWorkReadyVersion(
+  tasks: readonly StagedLandingTask[],
+  episode?: LandingWorkReadyEpisode,
+): string {
   const pairs = tasks
     .map((entry): [string, string] => [entry.taskId, entry.sha])
     .sort((left, right) => compare(left[0], right[0]) || compare(left[1], right[1]));
-  return createHash('sha256').update(canonicalJson(pairs)).digest('hex');
+  const reopenedAt = normalizeEpisodeReopenedAt(episode?.reopenedAt);
+  const candidateId = episode?.latestUncoveringCandidateId?.trim() || null;
+  const material = reopenedAt !== null || candidateId !== null
+    ? [pairs, { reopenedAt, candidateId }]
+    : pairs;
+  return createHash('sha256').update(canonicalJson(material)).digest('hex');
 }
 
 /**
@@ -1023,15 +1055,18 @@ export function landingWorkReadyVersion(tasks: readonly StagedLandingTask[]): st
 export function landingWorkReadyFact(
   projectId: string,
   staged: readonly StagedLandingTask[],
+  episode?: LandingWorkReadyEpisode,
 ): WakeFact | null {
   if (staged.length === 0) return null;
   const commits = [...new Set(staged.map((entry) => entry.sha))].sort();
+  const reopenedAt = normalizeEpisodeReopenedAt(episode?.reopenedAt);
+  const latestUncoveringCandidateId = episode?.latestUncoveringCandidateId?.trim() || null;
   return {
     event: 'LANDING_WORK_READY',
     projectId,
     subjectType: 'PROJECT',
     subjectId: projectId,
-    subjectVersion: landingWorkReadyVersion(staged),
+    subjectVersion: landingWorkReadyVersion(staged, episode),
     detail: {
       taskCount: staged.length,
       commits,
@@ -1041,6 +1076,8 @@ export function landingWorkReadyFact(
         sha: entry.sha,
         ...(entry.targetRef ? { targetRef: entry.targetRef } : {}),
       })),
+      ...(reopenedAt ? { reopenedAt } : {}),
+      ...(latestUncoveringCandidateId ? { latestUncoveringCandidateId } : {}),
     },
   };
 }

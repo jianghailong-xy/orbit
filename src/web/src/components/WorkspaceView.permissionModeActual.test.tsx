@@ -450,11 +450,12 @@ describe('the mode a session is actually running in (docs/mocks/permission-mode-
     await mount(`/sessions/${LONG}`, 'Auto');
     const lines = () => mounted().querySelectorAll('.chat-mode-line');
     await act(async () => {
-      await vi.waitFor(() => expect(lines().length).toBe(50), { timeout: 10_000, interval: 20 });
+      await vi.waitFor(() => expect(lines().length).toBe(20), { timeout: 10_000, interval: 20 });
     });
-    // The detail's oldest change (at 0:15) is older than the oldest event loaded (the question at 2:00): nothing more
-    // is needed for the window shown, so nothing more is read.
+    // Older changes remain hidden above the paging boundary until their transcript page is loaded.
     await settle();
+    expect([...lines()].map((line) => line.querySelector('time')?.getAttribute('dateTime')))
+      .toEqual(longChanges.slice(41).map((change) => change.at));
     expect(modePagesAsked).toEqual([]);
 
     // The transcript pages back to the start: the changes before the detail's are read with it, from its oldest.

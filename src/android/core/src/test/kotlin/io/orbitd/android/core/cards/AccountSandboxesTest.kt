@@ -3,6 +3,7 @@ package io.orbitd.android.core.cards
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.booleanOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,7 +75,7 @@ class AccountSandboxesTest {
         val purged = rows.first { it.state == "PURGED" }
 
         assertEquals("Run the apiserver pg specs for the canary fix", AccountSandboxes.billName(running))
-        assertEquals("orbit-sandbox @eeeeeeeeeeee", AccountSandboxes.imageLine(running))
+        assertEquals("Linux · orbit-sandbox", AccountSandboxes.machineLabel(running))
         assertEquals("1.2 GB of 20 GB", AccountSandboxes.accountDiskLine(running))
         assertEquals("Cancelled: stopped by an agent", AccountSandboxes.stateLine(cancelled))
         assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(cancelled))
@@ -285,8 +286,40 @@ class AccountSandboxesTest {
 
         // The switch's description: the owner's choice (W10 Q1), the same words as web's settingsIndex.ts.
         assertEquals("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this " +
-            "off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows " +
-            "sandboxes are discarded with their files and installed programs.", AccountSandboxes.ENABLE_DESCRIPTION)
+            "off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and " +
+            "macOS sandboxes are discarded with their files and installed programs.", AccountSandboxes.ENABLE_DESCRIPTION)
+    }
+
+    /** macOS sandboxes as a real apiserver answered them (sandboxMacosPayloads.json), in the words of the owner's board
+     *  (docs/mocks/macos-sandbox). */
+    @Test fun macosRowsReadAsWeb() {
+        val macos = Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxMacosPayloads.json").readText()) as JsonObject
+        fun items(scene: String, list: String) =
+            AccountSandboxes.decodeSandboxes(((macos[scene] as JsonObject)[list] as JsonObject)["items"]!!)
+        // The server keeps a queued one out of History, so it is on the active page alone.
+        val queued = items("runningAndQueued", "active").single { it.state == "QUEUED" }
+        val all = items("runningAndQueued", "all") + queued
+        assertEquals(5, all.size)
+        for (row in all) {
+            assertTrue(row.isMacos)
+            assertTrue(row.isEphemeral)
+            assertEquals("macOS · macos26-dev", AccountSandboxes.machineLabel(row))
+            assertNull(AccountSandboxes.accountDiskLine(row))
+            assertEquals("4 cores · 6 GB", AccountSandboxes.sandboxSizeLine(row))
+        }
+        assertEquals("It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.",
+            AccountSandboxes.stopDescription(all.single { it.state == "RUNNING" }))
+        assertEquals("Queued · position 2", AccountSandboxes.queuedPlaceLine(queued))
+        assertEquals(setOf("Stopped · Files deleted", "Stopped: its time ran out · Files deleted", "Stopped: stopped by you · Files deleted"),
+            all.filter { it.deleted }.map { AccountSandboxes.stateLine(it) }.toSet())
+        assertEquals(setOf("Resetting", "Stopping"), items("resettingAndStopping", "active").map { AccountSandboxes.stateLine(it) }.toSet())
+        assertEquals("Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again",
+            AccountSandboxes.failureLine(items("locked", "all").single { it.state == "FAILED" }))
+        assertEquals("2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. " +
+            "Agents cannot create a sandbox or wake a Linux sandbox until you turn this on again.",
+            AccountSandboxes.turnOffQuestion(running = 2, macos = 2).description)
+        assertTrue(AccountSandboxes.turnOffQuestion(running = 3, android = 1, windows = 1, macos = 1).description.contains(
+            "Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs."))
     }
 
     /** A payload from before kinds is Linux: its image, its disk, and the stop that keeps the disk. The capture's rows
@@ -297,11 +330,24 @@ class AccountSandboxesTest {
         for (row in rows) {
             assertNull(row.kind)
             assertFalse(row.isEphemeral)
-            assertNull(AccountSandboxes.machineLabel(row))
+            assertTrue(AccountSandboxes.machineLabel(row).startsWith("Linux · "))
             assertTrue(AccountSandboxes.sandboxSizeLine(row).endsWith("GB disk"))
         }
         val running = rows.first { it.state == "RUNNING" }
         assertTrue(AccountSandboxes.stopDescription(running).startsWith("It stops adding core-hours. Its disk is kept for 30 days"))
         assertTrue(AccountSandboxes.deletedLine(rows.single { it.deleted }, ZoneOffset.UTC)!!.startsWith("Deleted"))
+    }
+
+    /** The types on offer, their words the web's; a kind this build does not know has no name rather than Linux's. */
+    @Test fun theTypesOfSandboxReadAsWeb() {
+        val web = File(root, "src/web/src/lib/sandboxRows.ts").readText()
+        for (os in SandboxOs.entries) assertTrue(web.contains("${os.name}: { name: '${os.title}', use: '${os.use}' }"))
+        val usage = Wire.json.parseToJsonElement("""{"asOf":"2026-12-22T00:00:00Z","kinds":["LINUX","WINDOWS","PLAN9"]}""")
+        assertEquals(listOf("LINUX", "WINDOWS", "PLAN9"), AccountSandboxes.decodeUsage(usage).kinds)
+        // Dropping the field gives what an apiserver from before kinds answered.
+        val old = JsonObject(capture()["emptyUsage"]!!.jsonObject - "kinds")
+        assertEquals(emptyList<String>(), AccountSandboxes.decodeUsage(old).kinds)
+        assertEquals(SandboxOs.LINUX, SandboxOs.of(null))
+        assertNull(SandboxOs.of("PLAN9"))
     }
 }

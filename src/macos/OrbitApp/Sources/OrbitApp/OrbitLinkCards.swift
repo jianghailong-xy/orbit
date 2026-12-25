@@ -210,6 +210,11 @@ extension AppModel {
     @discardableResult
     func openOrbitLink(_ url: URL, overConsole: Bool = false, overPage: Bool = false) -> Bool {
         if openEnrollLink(url) { return true }
+        if let place = SettingsFromConversation.place(for: url) {
+            openSettings(at: place)
+            return true
+        }
+        if openDriveLink(url, overConsole: overConsole) { return true }
         guard let ref = orbitRef(for: url) else {
             guard let baseURL, let page = OrbitPageLink.page(forPageURL: url.absoluteString, host: baseURL.absoluteString),
                   open(page) else { return false }

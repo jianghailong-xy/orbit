@@ -147,7 +147,7 @@ config and state file: 0.02–0.03 s), resumed the clone, checked it, wrote `/tm
 
 So the Windows D1 lifetime carries over: one checkpoint, a CoW clone per create, about 6–10 s to a working guest,
 nothing leaking between creates, and the checkpoint never consumed. Each clone keeps the checkpoint's MAC address,
-so the helper must give concurrent clones their own MAC (and machine identifier) before restoring.
+and M3 found that it must: a state restores only under the identity it was saved with (see M3 results below).
 
 **Clock.** Each restored guest's uptime read 23–26 s, the checkpoint's. Trials 1–3 showed the host's time, but trial
 4's guest clock still read the checkpoint's (26 min behind) when checked. The helper sends `set-time` after every
@@ -162,6 +162,268 @@ on a Secure Enclave key (`sepk:p256`). The same four succeeded once it was unloc
 agent exec with stdin and exit codes, a real build, stop, at usable speed on the internal SSD. **Not yet proven:**
 two VMs at once (clones need their own MAC), and the network filter.
 
+### M1a results (2026-12-22, one VM)
+
+Phase M1 (a), (d) and (e) of the [plan](macos-sandbox-plan.md), on the same Mac (host macOS 27.2.1, guest 26.6.2, 4 vCPU / 4 GiB).
+Each result names its `bg_run` job (`bgj_…`). Free space on `/` never fell below 20.1 GiB, and every clone was deleted.
+
+**The VM and its clean state are back on the SSD** (`bgj_ae6e0863015b`).
+
+| Step | Measured |
+| --- | --- |
+| Copy the 50 GB disk from the spinning disk, all-zero 4 KiB blocks kept as holes | 369 s; 28.49 GiB written, 28.59 GiB allocated; source and copy have the same SHA-256 (`f95bc35b…`) |
+| Boot to `exec` | 26.7 s |
+| Save the clean state | 2.4 s, 1.51 GB, SHA-256 `24672fc1…` |
+| Clone, then restore the clone to `exec` | 0.03 s, then **6.09 s**; marker file and the background `sleep` (same PID 771) present |
+| Clean state afterwards | unchanged, and unchanged again after every clone below |
+
+Skipping a 4 KiB block with a seek does not make a hole on APFS: the copier (`m1a-copy4k.py`) writes and then punches each hole with
+`F_PUNCHHOLE` as it goes.
+
+**1 GiB through `tart exec -i`, tar on stdin/stdout** (`bgj_688cbda2fbe6`). Random data was generated on the host and hashed as it
+came back, never stored there. In all three rounds the hash sent, the guest file's and the one that came back were equal.
+
+| | Round 1 | Round 2 | Round 3 | No disk or tar |
+| --- | --- | --- | --- | --- |
+| Into the guest, its `sync` included | 273 MB/s | 323 MB/s | 340 MB/s | 363 MB/s (to `/dev/null`) |
+| Out of the guest | 204 MB/s | 197 MB/s | 222 MB/s | 160 MB/s (from `/dev/zero`) |
+
+**This needs a `tart exec` client that is not 2.43.0.** The rounds used 2.42.0's client against the VM run by 2.43.0. With 2.43.0's own client
+16 MiB of stdin arrives, and 64 MiB or more fails every time with `Transport became inactive`, at any rate from 50 MB/s up
+(`bgj_c15cda0ef371`, `bgj_ed0bb93c14fc`). It is a known Tart bug, [openai/tart#1492](https://github.com/openai/tart/issues/1492): its HTTP/2 library now closes a
+connection after 200 control frames in 30 s. The fix, [#1493](https://github.com/openai/tart/pull/1493), was not merged on 2026-12-22. Until a release has it, the driver
+ships 2.42.0's client, or sends stdin in parts of at most 16 MiB, one `exec` each (the issue's workaround, not tried here). The issue
+reports output as unaffected; we measured output with 2.42.0's client only.
+
+**Screenshot.** Both ways work headless, with `--no-graphics` from an SSH session. **The plan should use `screencapture` in the guest.**
+
+| Method | Works | Time | Notes |
+| --- | --- | --- | --- |
+| `screencapture -x` from our own LaunchAgent, as the image ships | **No**, exit 1, "could not create image from display" | — | It has no Screen Recording permission (`bgj_9655f32de14c`, `bgj_2dc92631b688`). |
+| The same, after adding its program to the guest's `TCC.db` | Yes, 5 of 5 | 0.45–1.18 s with the PNG on the host; capture alone 0.10–0.82 s | SIP is off in this image, so root can write the grant (`bgj_2dc92631b688`). |
+| `screencapture -x` through `tart exec` | Yes, 5 of 5 | 0.11–0.34 s with the PNG on the host | Tart's agent is itself a LaunchAgent in the autologin session, and the image already grants it (`bgj_9655f32de14c`). |
+| A frame from `--vnc-experimental` | Yes, 10 of 10, plus 6 of 6 from the first moment after a restore | **0.02–0.03 s** | Restored and cold-booted guests; a frame also came 6 s into a boot, before `exec` answered, still a single colour (`bgj_dee9aedc94d1`, `bgj_2dc92631b688`). |
+
+Why the guest: VNC is faster and does not need the guest's help, but it is a private Apple server inside the `tart run` process, and **a
+client can kill the VM through it**. A client that asked for raw frames only, without the pseudo-encodings the server expects, ended `tart run`
+with SIGTRAP on both tries (`bgj_3dac8fe5012a`, `bgj_9655f32de14c`), and [openai/tart#1382](https://github.com/openai/tart/issues/1382) reports crashes with ordinary clients.
+So the v1 driver leaves `--vnc-experimental` off, and a hung guest has no screenshot. A capture that `orbit-mac-agent ctl` runs itself, as a child of
+`tart exec`, should need no new permission, as `bash` needed none; one made by `orbit-mac-agent serve` needs the image (M4) to grant that binary Screen Recording.
+
+**Lume 0.11.0** (`trycua/cua`, MIT, commit `4c39ae2`). Installed under `~/orbit-macvm/lume` with its home redirected there. `lume serve` ran our own VM: an
+APFS clone of its disk and NVRAM, plus a `config.json` in Lume's format. No image was pulled. Rows marked *run* are from
+`bgj_ac9a0b74d4aa`, *read* from its source at that commit.
+
+| `VmDriver` verb | `lume serve` HTTP API | Covered | How we know |
+| --- | --- | --- | --- |
+| `clone` | `POST /lume/vms/clone`, under 0.01 s | **Yes** | run |
+| `run` | `POST …/:name/run {"noDisplay": true}`: 202 at once, SSH answered 7.1 s after a cold start | **Yes**, but a failed start shows only by polling | run |
+| `suspend` | `POST …/:name/suspend`, 2.2 s, with the default devices | **Yes** | run |
+| restore into a clone | `clone` with `withSavedState: true`, then `run`: SSH in 6.1 s, twice; marker and PID kept, nothing left from the first clone, source state unchanged | **Yes, with two gaps** (below) | run |
+| `exec` with stdin and exit code | No route (`POST …/exec` is 404). The CLI's `lume ssh` returns exit codes (7 came back) but never sends stdin: `cat` timed out | **No** | run |
+| `stop` | `POST …/:name/stop`, 6.3 s even with `force`: the handler always waits 5 s | **Yes**, slow | run; the wait is read |
+| `delete` | `DELETE /lume/vms/:name`, 0.2 s | **Yes** | run |
+| `ip` | `ipAddress` in `GET /lume/vms/:name` | **Yes** | run |
+| `screenshot` | No route (404). `GET /lume/vms/:name` gives a `vncUrl`, and frames came from it in 0.04–0.08 s (`bgj_c3999a1472e7`) | **No**, only through the same private VNC server | run |
+
+The gaps a Lume driver has to close:
+
+1. **`exec`.** `run` takes `forwards`, guest TCP ports published on the host's loopback over vsock, if the guest answers Cua's small protocol on vsock port 1024
+   (read). `orbit-mac-agent` could speak it, which needs no guest SSH. The CLI's `--vsock-unix` connects the other way, guest to host, and is not in the HTTP API (read).
+2. **A failed restore boots instead.** Given a damaged state, Lume logged the error, deleted the clone's state and cold-booted; the API reported a
+   running VM (run). The source reads the same for any restore error, so a locked console would look like a slow, unclean create.
+   The driver must check `CONSOLE_LOCKED` first and prove the clean marker after.
+3. **Two restored clones at once.** A clone with a saved state keeps its source's MAC address and machine identifier, and Lume cold-boots a second one
+   while the first runs (read). M1c decides whether Tart can do better.
+4. **`screenshot`**: use the guest's `screencapture` through gap 1's `exec`, as with Tart.
+5. **It logs in to the guest.** With VNC on, `serve` runs `ssh lume@<guest>` to write the VNC password into the guest (read); two of those processes
+   outlived `serve` and had to be stopped by hand. `vnc: "disabled"` avoids it (read).
+
+Also read: `run` takes `network: "gateway:<socket>"`, which hands the guest's frames to a socket as Tart's `--net-fd` does (relevant to M1b), and a third macOS guest
+is refused with 409. Not tested: whether a state saved by Tart restores under Lume.
+
+**End state** (`bgj_974cf1648ebd`): no VM running, `orbit-spike-1` and its clean state on the SSD, no clones, 22.0 GiB free on `/`.
+
+### M1b results: the network filter (2026-12-22, one VM)
+
+Phase M1 (c) of the [plan](macos-sandbox-plan.md), on the same Mac (host now macOS 27.3), as its ordinary user (uid 501), with no sudo.
+**The plan should use Tart `--net-fd` with our own filter on gvisor-tap-vsock.** It needs no root, refused every private target we tried and
+costs no measurable speed. Softnet does not start without root.
+
+| Option | Runs without root | Public HTTPS | Private targets | 100 MiB public download, 3 runs |
+| --- | --- | --- | --- | --- |
+| Default NAT, the control (`bgj_85474d06f125`) | Yes | 200 | **Reached** the host, the router and the k3s node | 51.1, 52.1, 47.7 MB/s |
+| **`--net-fd` + filter**, cold boot (`bgj_4629877b5c71`) | **Yes** | 200 | **All refused** | 46.2, 47.2, 55.1 MB/s |
+| The same, restored from a saved state (`bgj_4629877b5c71`) | **Yes** | 200 | **All refused** | 51.6, 43.7, 55.9 MB/s |
+| `--net-softnet-block` (`bgj_965bdea66434`, `bgj_1c3a99ae6805`) | **No** | not run | not run | not run |
+
+The host itself downloaded the same file at 52.0–56.5 MB/s, so the internet line sets these numbers and the filter's own ceiling was not measured. It used
+about 0.5 s of CPU per 100 MiB, and 78 MB of memory.
+
+**The matrix, from inside the guest.** The host, LAN and mesh ports below all answered the host itself in the same job as the NAT column, except on
+192.168.64.1. Nothing answered it at 169.254.169.254, 172.16.0.1 or 100.64.0.1, so for those three only the refusal says anything.
+
+| Target | Default NAT | `--net-fd` + filter |
+| --- | --- | --- |
+| `https://www.apple.com`, `github.com`, `one.one.one.one` | 200 | 200 |
+| Host, 192.168.64.1 ports 22, 5000 | **reached** | refused |
+| Host, its LAN address 192.168.1.35 ports 22, 5000 | **reached** | refused |
+| Host, its mesh address 10.66.0.5 ports 22, 5000 | **reached** | refused |
+| LAN router 192.168.1.1, TCP 53, 80, 443 and UDP 53 | **reached** | refused |
+| LAN gateway 192.168.1.254 ports 80, 443 | **reached** | refused |
+| k3s node 192.168.1.11 port 445 | **reached** | refused |
+| 10.66.0.2 ports 22, 8443; 10.66.0.4 port 22; 10.66.0.3 ports 6443, 30500 | no answer | refused |
+| 169.254.169.254 | no answer | refused (see below) |
+| 172.16.0.1, 100.64.0.1 port 80 | no answer | refused |
+| A public name that resolves to 192.168.1.1 (`192.168.1.1.nip.io`) port 80 | **reached** | refused |
+| IPv6 `2606:4700:4700::1111` | no route | no route |
+
+- 192.168.64.1 did not answer the host before the VM started, because the NAT creates it; in the filter runs that address is the filter's own gateway.
+- **169.254.169.254:** macOS treats 169.254/16 as on-link and asks for it by ARP, which the filter does not answer, so an ordinary connect timed out. With a guest route
+  sending it to the gateway, the filter refused it on ports 80 and 443 (`bgj_1c3a99ae6805`).
+- A refused target gets a TCP reset, or "port unreachable" for UDP, in about 1 ms, and a line in the filter's log.
+
+**The filter** is now [`src/mac-netfilter`](../src/mac-netfilter/main.go) (M3 moved it from the spike's `scratch/macvm-netfilter`), about 300 lines of Go on gvisor-tap-vsock v0.9.1. It starts `tart run … --net-fd 3` as its child and holds
+the other end of the NIC's datagram socket. It takes the library's switch, DHCP server and UDP proxy, but not its `virtualnetwork` package, whose TCP and UDP forwarders
+call `net.Dial` with no hook for a policy. Each guest flow ends in the filter's own stack and is dialled again from the host user's sockets. One function checks the address of
+each of those sockets just before `connect`, so a DNS name cannot get around it. DNS sent to the gateway goes to 1.1.1.1.
+
+What M3 and M5 must do with it:
+
+1. **Bake `clean` with `--net-fd`.** The state saved on the default NAT does not restore onto a socket: both tries logged `VZErrorDomain Code=1 "Internal Network Error."` and the VM
+   stopped; on the second we read Tart's exit status, which was 0 (`bgj_3db2aec9a223`, `bgj_1c3a99ae6805`). A state saved under the filter restored under a new filter process in 3.3 s, and HTTPS
+   worked 0.3 s later with no DHCP renewal. Keep the gateway's address and MAC fixed, since the guest remembers both.
+2. **Run one filter per VM and watch it.** With the filter killed the guest had no network at all, so it fails closed, but Tart keeps running (`bgj_1c3a99ae6805`).
+3. **Know what it leaves out.** `ping` gets no reply from anywhere, because ICMP is not forwarded, and there is no IPv6. The router's own public address counts as public; whether the
+   router answers on it from inside was not tested.
+4. **Choose the resolver.** The spike used 1.1.1.1. Sent one at a time with a fixed query ID, 82 and 95 of 150 queries to it went unanswered from the host, and 86 of 150 and 53 of 100
+   from the guest. 8.8.8.8 lost 1 of 300 from the host and 0 of 250 from the guest. So the loss is not the filter's, and it explains the one unanswered query in each matrix run
+   (`bgj_c03eeea2c6a8`). With random IDs nothing was lost to either (`bgj_1c3a99ae6805`). We suggest 8.8.8.8.
+
+**Softnet 0.26.0** stops before it creates an interface, both alone and started by Tart with the plan's ranges blocked:
+
+```text
+root privileges are required to run and passwordless sudo was not available
+RuntimeFailed(why: "Softnet process terminated prematurely")
+```
+
+The first line is Softnet's and the second is Tart's, which exits 1. Its README asks for the SUID bit on a root-owned binary, or passwordless sudo, so we stopped there. `sudo` was kept
+out of its `PATH`, so nothing asked for it. Tart's help also says Softnet lets the guest reach the bridge's gateway, which is the host, unless that is blocked too (read, not run).
+
+**End state** (`bgj_f7a91104dbd4`): no VM or filter running, no clones, `orbit-spike-1` and its clean state unchanged (`24672fc1…`), 19.96 GiB free on `/`; the lowest recorded during the
+runs was 18.25 GiB. That clean state was saved on the default NAT, so M3 has to bake a new one under the filter. The filter's binary and the `m1b-*` scripts stay in `~/orbit-macvm`.
+
+### M3 results: the agent and the driver (2026-12-22, one VM)
+
+Phase M3 of the [plan](macos-sandbox-plan.md), on the same Mac (macOS 27.3). The guest agent is `src/vm-init/cmd/orbit-mac-agent`, and the driver is
+`src/vm-init/internal/macvm`, whose `lab_test.go` holds the tests below. **Every `ctl` verb passes through `tart exec -i` against a VM restored
+from a clean state saved under the filter** (`bgj_c9d39aa866f6`).
+
+| Check | Result |
+| --- | --- |
+| Create, from the clone to a proven guest | 5.9–7.1 s. The agent answers after 5.4–5.6 s; the rest is `set-time` and the network matrix |
+| `status` | The agent instance the clean state was saved with, which is the driver's proof that the guest was restored and not booted |
+| `run` with stdin, stdout, stderr and an exit code; `run` on a terminal | Pass, exit code 7 came back |
+| `attach` from an offset, then `kill` | Output resumed at the offset asked for; both processes ended, one of them a child that had left the group |
+| `tar-in` and `tar-out` of a directory | Names, contents, modes and a link kept |
+| `tar-in` and `tar-out` of 300 MiB | 213 MB/s in, 110 MB/s out, same SHA-256 |
+| Screenshot by `screencapture` as a child of `tart exec` | 205 KB of PNG in 0.48 s |
+| `set-time` with the guest's clock 354 days off | 20 ms off afterwards |
+| The clean state after all of it | Unchanged (SHA-256) |
+
+| Fault (`bgj_01563392289e`) | Reported as | After |
+| --- | --- | --- |
+| The network filter is killed | `HELPER_EXIT` | 1.3 s |
+| Tart is killed | `VM_EXIT` | 0.2 s |
+| The guest agent is killed; launchd starts it again | `AGENT_OFFLINE` | 5.9 s |
+| A public address listed as private, so that the guest does reach it | `NETWORK_UNCONFINED`, at create | — |
+
+A reset took 6.25 s, with eight busy loops running on the four vCPUs until then; under that load the slowest of 20 `status` calls took 2.3 s. The
+job also proved that a file and the processes from before the reset were gone.
+
+**A saved state is bound to its VM's identity** (`bgj_3373af3c20d9`). Clones of one clean state, restored one after another:
+
+| Changed in the clone | Restore |
+| --- | --- |
+| Nothing | Works, 6.7 s |
+| MAC address (`tart set --random-mac`) | `VZErrorDomain Code=12 "The virtual machine failed to restore with error “invalid argument”."` |
+| Machine identifier (`--random-serial`) | The same |
+| Both | The same |
+
+So a clone of a saved state keeps both, and the driver gives a new identity only to a clone of an image, which is what a bake starts from. The shared MAC address
+does no harm, because each VM is alone on its own filter's network. Two VMs at once with one machine identifier were not tried (M1c). If macOS refuses them, a Mac
+with two slots bakes one clean state per slot, each with an identity of its own.
+
+**The clean state** (`bgj_477cbe27cde9`): the base image with the agent, its LaunchAgent and a new identity booted in 18.2 s. The bake took 51 s, 30 s of it
+letting the desktop settle, and the state is 1.58 GB. The guest's own `shutdown -h now` had not ended the VM after 60 s (`bgj_e7153c3f6fdc`), so the image is synced and then stopped by Tart.
+
+**The console lock** (`bgj_dd523e96ae1b`). With the screen locked by the Mac's owner, a create was refused with `CONSOLE_LOCKED` in 21 ms, and nothing was cloned. This Mac
+never locks by itself, because its display-sleep and screen-saver timers are both 0. The production host needs the same two settings (plan §2).
+
+**Also found:**
+
+- The host's `tar` packs extended attributes as `._` files, and the guest extracts them as ordinary files. Whatever packs a copy on a Mac should set `COPYFILE_DISABLE=1`.
+- From the lab Mac itself, the router did not answer on its own public address on the ten TCP ports tried or on UDP 53, so the filter has no extra rule for it. Another router might.
+
+### M4 results: the guest image (2026-12-25, one VM)
+
+Phase M4 of the [plan](macos-sandbox-plan.md), on the same Mac (macOS 27.3.1). The recipe is
+[`deploy/managed-runner/macos-sandbox-image`](../deploy/managed-runner/macos-sandbox-image/README.md).
+**The image is `10.66.0.3:30500/orbit/macos26-dev@sha256:74c6ac8e0d7507e6ce5d6dcde6d78411d040c9a781458482cd7125db4fbb4075`** (tag `0008e8436c`).
+
+| Step | Measured |
+| --- | --- |
+| The pinned base on the SSD: a clone of `orbit-spike-1`, then only the blocks that differ from the archive (`bgj_3fdeac754c2a`) | 362 s, 1.57 GiB written; all 94 chunks match the manifest of `sha256:f747a198…` |
+| Build: Packer, first login, second boot and its checks (`bgj_40491f121a38`) | about 3 min 20 s |
+| Push, then compare the VM with the registry's manifest (`bgj_31bcf9e9bff0`) | about 4 min; 23.2 GiB, of which 6.0 GiB is not in the image that was published before it; all 95 parts match |
+| Pull it back by digest, over the parts that the Mac already had (`bgj_1e30bbb3375c`) | all 95 parts match; 23.0 GiB of the SSD free after it |
+| The pulled image boots and its agent answers (`bgj_3c9c61a2d654`) | hello after 27 s, on a busy Mac |
+| `ssh admin@<guest>` from the Mac (`bgj_3c9c61a2d654`) | connection refused; the guest has no user `admin` |
+| Clean state and every `ctl` verb, through the driver and the network filter (`bgj_01309834f1f8`) | baked in 63 s; all eight verbs pass |
+| Sleep, screen saver and screen lock, after a restore and after a 36 h clock jump (`bgj_26af353db675`) | still off in 5 of 5 restores |
+
+What the build found:
+
+- **The base answers on ports 22 and 5900**, with Remote Login and Screen Sharing on (`bgj_3c194823d2c1`). Both refuse in the finished image.
+- **macOS does not delete its last administrator.** `dscl` answers `eDSPermissionError`, and `sysadminctl` says that it is the last admin or secure token user. With its
+  record file removed and `opendirectoryd` started again, the account is gone (`bgj_7c3073e2d61e`).
+- **macOS 26 ignores `softwareupdate --schedule off`** and drops `AutomaticCheckEnabled`. Disabling the service `com.apple.softwareupdated` works.
+- **`sysadminctl -screenLock off` early in a first login changes nothing and exits 0.** The lock stayed at 300 s (`bgj_c40acf06f949`), so the recipe repeats it until
+  the status says off.
+- **Deleting files in the guest gives their blocks back to the Mac**, so a smaller guest is a smaller image with no zeroing.
+- **A bake loses the screen's settings.** macOS files the screen saver and screen lock settings under the machine's UUID, and a bake gives its VM a new one: in the first
+  image's clean state the lock was back to "immediate" (`bgj_10ca5744d740`). Defaults for every host, in `/Library/Preferences` or in `/Library/Managed Preferences`, did
+  not carry over either (`bgj_27780ad94157`). A root daemon now sets them at every boot.
+- **A screenshot right after a clock jump can still fail,** and the screen's settings are not why. With them right, `screencapture` exited 1 on the first screenshot in 2 of 5
+  restores (`bgj_0f7b23e71055`); then 4 of 4 restores took all ten (`bgj_14558b70b9a6`). Clones that were booted, not restored, never failed. `TestLabScreenshotAfterJump`
+  tries it. The cause is open.
+- **`tart exec -i` can fail a command that worked.** Once, `ctl status` exited 1 with "close |1: file already closed" (`bgj_01309834f1f8`). The driver no longer does this; see M4b.
+- **`tart delete` of one cached image also removed the seeded base.** Tart clears every cached digest that it did not pull itself. A base that Tart pulled stays.
+
+### M4b results: a command's end and its stdin (2026-12-25, one VM)
+
+By its source, Tart's guest agent answers with an error in place of the command's exit code when it cannot pass stdin on, and any of it that arrives after the command
+has exited is such a case. In 0.15.0, which the image has, that is both the end of stdin (`close |1: file already closed`) and data (`write |1: broken pipe`); 0.16.0 forgives
+the data only. Every call with input can meet it, because `run`, `attach`, `tar-in` and `check-network` may all exit before their input ends. The driver now avoids it:
+
+- **A call without input has no `-i`**, so its stdin is `/dev/null` in the guest. That includes the driver's own `status` and `set-time`, which used to pass an empty input.
+- **A call with input runs under `/bin/sh` in the guest,** which marks the command's end on stderr, reads what is left of stdin, and exits with the command's code. The driver
+  takes the mark out and ends stdin when it sees it, so the end always finds a reader. No error text is matched and nothing runs twice.
+
+| On one restored guest | Driver before (`bgj_f72cb90fb05e`) | Driver now (`bgj_ac76ca4153a3`) |
+| --- | --- | --- |
+| 200 × `status` | 200 right, about 41 ms each | 200 right, about 42 ms each |
+| 220 calls with input that ends at once, never ends, or is read | All right | All right |
+| 50 × `run` that exits 7 with 4 MiB of input unread | **All 50 exit 1, "broken pipe"** | 29 exit 7; `ctl` itself answers 255 to 21 |
+
+The close race is rare: it did not come up in the lab with the driver before, and a unit test shows it instead. Six creates in a row worked, each guest without the file and the process that
+the one before had left, and the clean state kept its SHA-256 (`bgj_ac76ca4153a3`).
+
+**Open: `ctl` can miss the end of a command while its client still sends input.** It is a second race, in `orbit-mac-agent` and not in Tart: it also happens on Linux, without a VM. The agent closes
+the call's socket when the command has ended; `ctl`, whose next write to it fails, takes that for a client that went and closes before it reads the exit record, and `serve` drops the
+record in the same way when its own write fails. The call then ends with 255 and no exit record, which says that the command's state is unknown; `attach` still gives the code. The fix is in
+`internal/ctl` and `cmd/orbit-mac-agent`, so it needs a new image.
+
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |
@@ -175,10 +437,10 @@ two VMs at once (clones need their own MAC), and the network filter.
 
 ## 7. Next steps once M1–M3 are decided
 
-1. On 10.66.0.5's SSD, now that restoring one `clean` state into fresh clones is proven (6–10 s): a 1 GiB copy over
-   vsock, two VMs at once with their own MACs and the host's memory, and a third VM refused.
-2. Network: Tart `--net-fd` with a userspace stack, proving the §4 readiness matrix with 0 private targets reached.
+1. On 10.66.0.5's SSD, now that restoring one `clean` state into fresh clones is proven (6–10 s) and the 1 GiB copy is
+   measured (§5, M1a): two VMs at once with their own MACs and the host's memory, and a third VM refused.
+2. Network: settled (§5, M1b): Tart `--net-fd` with our filter on gvisor-tap-vsock. 0 private targets reached, no root.
 3. The [integration plan](macos-sandbox-plan.md) carries these as phase M1.
 
-Lab files on 10.66.0.5: `~/orbit-macvm` (Tart, VM `orbit-spike-1`, 28 GB, scripts) and `/Volumes/long/orbit-macvm`
+Lab files on 10.66.0.5: `~/orbit-macvm` (Tart 2.43.0 and 2.42.0, Lume, VM `orbit-spike-1`, 30 GB, scripts) and `/Volumes/long/orbit-macvm`
 (the 33 GB OCI image, the spinning-disk copy of the VM). Removable with `rm -rf` of both.

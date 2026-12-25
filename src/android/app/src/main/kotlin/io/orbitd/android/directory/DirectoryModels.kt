@@ -128,6 +128,10 @@ data class DirectorySession(
     val tags: List<Tag> = emptyList(), val capabilities: SessionCapabilities? = null,
     // What SessionLine reads beyond the above (OrbitKit `Session`): null from a server that does not send it.
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
+    /** The server's read of why a failed session failed (`{class, code, said, canRetry}`, contracts/session-state.contract.json);
+     * absent from an older server, whose failures the row reads as before. Kept as the JSON it came as. */
+    val failureReason: JsonObject? = null,
+    val numTurns: Int? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
     /** The server's `runnerUnreachable`: a turn running on a runner that is not answering ([SessionMark.RUNNER_UNREACHABLE]); null
@@ -230,10 +234,27 @@ data class MoveFolder(val id: String, val name: String, val sessionCount: Int = 
 data class MoveTarget(val workspaceId: String, val name: String, val reason: String? = null,
     val conversation: String? = null, val runnerOnline: Boolean = true, val folders: List<MoveFolder> = emptyList())
 @Serializable
+data class SessionMoveMachine(
+    val machineId: String, val runnerName: String, val runnerOnline: Boolean? = null,
+    val current: Boolean = false, val available: Boolean = false, val reason: String? = null, val workDir: String? = null,
+) {
+    val status: String? get() = runnerOnline?.let { (if (it) "Online" else "Offline") + (if (current) " · this session" else "") }
+}
+
+@Serializable
 data class MoveTargets(val workspaceId: String? = null, val folderId: String? = null,
     val folders: List<MoveFolder> = emptyList(), val reason: String? = null,
     val needsEnd: Boolean = false, val branch: String? = null, val changedFiles: Int = 0,
-    val unmergedFiles: Int = 0, val mergeTarget: String? = null, val targets: List<MoveTarget> = emptyList())
+    val unmergedFiles: Int = 0, val mergeTarget: String? = null, val targets: List<MoveTarget> = emptyList(),
+    val machineReason: String? = null, val machines: List<SessionMoveMachine> = emptyList(),
+) {
+    val currentMachine: SessionMoveMachine? get() = machines.firstOrNull { it.current }
+    val offersMachinePicker: Boolean get() = machines.size > 1
+
+    fun canMoveTo(machine: SessionMoveMachine): Boolean =
+        offersMachinePicker && machineReason == null &&
+            machines.any { it.machineId == machine.machineId && !it.current && it.available }
+}
 
 /** iOS's order (AgentListLogic.ordered): the server's — placed workspaces by position, then never-placed ones
  * (position null) oldest first — with the workspaces that have no runner moved to the bottom; a GitHub workspace waiting for a machine

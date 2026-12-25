@@ -100,6 +100,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'createdBySessionId',
   'runsForSessionId',
   'createdByRunnerId',
+  // `managed_sandbox_route_auth_code.route_id` (2379): the preview route a sign-in code is for. An address, as `sandboxId`.
+  'routeId',
   'id',
   'ownerId',
   'userId',
@@ -130,6 +132,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // back: the item in `GET /projects/:id/open-items`, and the job, promotion or pause behind it.
   'itemId',
   'askedBySessionId',
+  // The Ask a card of the guide's was filed from (migration 2330): the id `GET /help/ask/:id` is read by.
+  'askedByHelpAskId',
   'resolvedBySessionId',
   'supersededByItemId',
   'integrationJobId',
@@ -570,6 +574,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'adminId',
   // The admin's task an Ask was sent as (`help_ask_conversation`, migration 1668).
   'adminTaskId',
+  // The Ask a collection of machine checks is for (`help_ask_probe`, migration 2329): the address /help/ask/:id takes.
+  'askId',
   'mentions',
   // Wire-only aggregates: no column of their own, but they carry the same ids in request and
   // response bodies, so they follow the same rule (see the `@IsPublicId({ each: true })` DTOs).
@@ -825,6 +831,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'sourceEntryId',
   'targetEntryId',
   'destParentId',
+  // Orbit Cloud hosted services (migration 2445, docs/cloud-services-design.md §1, §4.2): a hosted service,
+  // the sandbox a release was promoted from, and the service's current release. Addresses routes and tools
+  // accept and return; never a fence.
+  'serviceId',
+  'sourceSandboxId',
+  'currentReleaseId',
 ]);
 
 /** `@db.Uuid` columns that are NOT public ids. They are opaque lease/fence tokens: the runner
@@ -923,4 +935,8 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // SQL (managed-runner-instance.ts, drive-mount-credential.ts), and in activity payloads. No route takes it, and it was
   // never translated; this keeps it so.
   'mappingId',
+  // `dingtalk_link.app_id` and `dingtalk_inbound_event.app_id` (migration 2412): the dingtalk_app row a link or a message
+  // belongs to. No row is handed to a caller with it and no request carries it, so the generic codec never meets it; the
+  // name is shared with Feishu's and GitHub's app ids, which this keeps untranslated as they were.
+  'appId',
 ]);

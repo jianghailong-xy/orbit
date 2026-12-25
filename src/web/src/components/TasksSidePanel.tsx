@@ -115,6 +115,8 @@ import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
+import { useGuide } from '../lib/guide';
+import { useGuideAvailable } from '../lib/guideSwitch';
 import { OPTIMIZE_LABELS } from '../lib/settingsChange';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
 
@@ -249,6 +251,15 @@ export function workspaceStepDirection(
   return dir;
 }
 
+export type RunnerQueuedHoldReason =
+  | 'runner_at_capacity'
+  | 'runner_memory_low'
+  | 'disk_below_floor'
+  | 'runner_updating'
+  | 'runner_stopping'
+  | 'checkout_busy'
+  | 'limit_held';
+
 export interface Runner {
   id: string;
   name: string;
@@ -261,6 +272,14 @@ export interface Runner {
   position?: number | null;
   // Live sessions currently occupying this runner's slots (of maxConcurrent).
   activeSessions?: number;
+  // Queued sessions waiting on this runner (including LANDING_VERIFIER + online queuedSubagentRunIds).
+  queuedSessions?: number;
+  // Why queued sessions are waiting when activeSessions < maxConcurrent (or runner_at_capacity transiently).
+  queuedHoldReason?: RunnerQueuedHoldReason | null;
+  // Relay pool for landing/integration jobs on this runner.
+  integrationJobs?: { running: number; queued: number; maxConcurrent: number } | null;
+  // Whether this runner has any active or queued sessions or landing jobs.
+  hasActiveWork?: boolean;
   // Extra fields returned by GET /runners, shown read-only on the runner detail page.
   hostname?: string | null;
   labels?: string[];
@@ -564,6 +583,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     if (!folded) setUnfolded(false);
   }, [folded]);
   const collapsed = kept || (folded && !unfolded);
+  // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
+  const { open: guideOpen, toggleGuide } = useGuide();
+  const guideAvailable = useGuideAvailable();
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
@@ -1428,6 +1450,23 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             </button>
           }
         />
+        {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
+            closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
+            with no guide (no DeepSeek key, lib/guideSwitch). */}
+        {guideAvailable && <Tooltip content="Assistant">
+          <button
+            type="button"
+            className={`tp-guide${guideOpen ? ' active' : ''}`}
+            aria-label="Assistant"
+            aria-pressed={guideOpen}
+            onClick={() => {
+              toggleGuide();
+              onNavigate?.();
+            }}
+          >
+            <span aria-hidden>✦</span>
+          </button>
+        </Tooltip>}
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />

@@ -149,6 +149,8 @@ extension Font {
     static var orbitBrandLogo: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.brandLogo)) }
     /// The sidebar's `[🔍]` and the window bar's `[◧]` beside the traffic lights: window chrome, so it keeps its size at every text size.
     static let orbitChromeGlyph: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
+    /// The window bar's status pill copy. Window chrome, so it keeps its size at every text size, as the glyphs do.
+    static let orbitChromeLabel: Font = .system(size: 12, weight: .medium)
     static var orbitSidebarIcon: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.sidebarIcon)) }
     static var orbitShortcutHint: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.shortcutHint)) }
     /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
@@ -166,6 +168,8 @@ extension Font {
     /// A watch card's target kind tag (`.watch-target-kind`): 10 semibold.
     static var orbitTargetKind: Font { .system(size: OrbitTextScale.points(10), weight: .semibold) }
     static var orbitLabel: Font { .system(size: OrbitTextScale.points(12)) }
+    /// The quiet line at the foot of a question card's part (`.dag-approval-foot`): 11.5.
+    static var orbitCardFoot: Font { .system(size: OrbitTextScale.points(11.5)) }
     /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
     /// trailing chevron.
     static var orbitCardTitle: Font { .system(size: OrbitTextScale.points(15), weight: .semibold) }

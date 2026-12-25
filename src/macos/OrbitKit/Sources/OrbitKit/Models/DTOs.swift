@@ -412,10 +412,34 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// The newer beta the account's Beta updates holds this self-managed runner back from
     /// (docs/runner-beta-updates-design.md, "What the owner sees"). Nil when nothing is held back, and from an older server.
     public var betaHeld: RunnerBetaHeld? = nil
+    /// Number of queued session turns (including LANDING_VERIFIER and online queued subagent runs).
+    /// Nil from an older server.
+    public var queuedSessions: Int? = nil
+    /// Why queued work on this runner is currently held (e.g. `runner_memory_low`, `disk_below_floor`),
+    /// or nil when nothing is queued or from an older server.
+    public var queuedHoldReason: String? = nil
+    /// Integration / Landing Job pool usage on this runner. Nil from an older server.
+    public var integrationJobs: RunnerIntegrationJobs? = nil
+    /// Whether this runner currently has active or queued work (active sessions, queued turns, or landing jobs).
+    /// Nil from an older server.
+    public var hasActiveWork: Bool? = nil
 
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
+    }
+}
+
+/// Integration / Landing Job pool usage on a runner, separate from session `activeSessions` / `maxConcurrent`.
+public struct RunnerIntegrationJobs: Codable, Equatable, Sendable {
+    public let running: Int
+    public let queued: Int
+    public let maxConcurrent: Int
+
+    public init(running: Int, queued: Int, maxConcurrent: Int) {
+        self.running = running
+        self.queued = queued
+        self.maxConcurrent = maxConcurrent
     }
 }
 
@@ -1012,12 +1036,20 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// session never re-resolves, and its recovery is a new run (SR34). Absent from older servers,
     /// which reads as "nothing to say", never as a refusal.
     public var sourceState: String? { storage.fields.sourceState }
+    /// Why the last turn failed, as a class (`SessionFailureReason`, contracts/session-state
+    /// failureFields): the card's and the mark's fact. Nil when the row carries no failure, and
+    /// absent from an older control plane — both read as unclassified, never as a class.
+    public var failureReason: SessionFailureReason? { storage.fields.failureReason }
     /// §10.1's code. Present exactly when `sourceState` is `REFUSED`, which is the DB's own rule
     /// (`session_source_refusal_chk`).
     public var sourceRefusalCode: String? { storage.fields.sourceRefusalCode }
     /// §10.1's fifth column with `fixAction` folded in — what the refusal was about, in the ref's
     /// and the runner's own words.
     public var sourceRefusalDetail: SourceRefusalDetail? { storage.fields.sourceRefusalDetail }
+    /// The resolved ref for a ref-valued SOURCE selector (e.g. `refs/heads/project/x`).
+    public var sourceRef: String? { storage.fields.sourceRef }
+    /// When the engine first spoke for the current run, or nil if no engine has spoken yet.
+    public var engineStartedAt: String? { storage.fields.engineStartedAt }
     /// SR18's sentence for a session of a task forked from another session
     /// (docs/task-fork-from-session-design.md §2.3), finished by the server — "Forked from session
     /// «title» at abc1234 (includes uncommitted changes)" — and drawn as it is. The detail read's
@@ -1172,6 +1204,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 engineTurnActive: Bool? = nil,
                 activity: String? = nil,
                 error: String? = nil, endReason: String? = nil, agent: SessionAgentRef? = nil,
+                failureReason: SessionFailureReason? = nil,
                 sourceState: String? = nil, sourceRefusalCode: String? = nil,
                 sourceRefusalDetail: SourceRefusalDetail? = nil, forkSource: String? = nil,
                 pinnedAt: String? = nil, createdAt: String? = nil, lastTurnAt: String? = nil,
@@ -1192,7 +1225,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 confirmationUnderReview: ConfirmationUnderReview? = nil,
                 projectMembership: SessionProjectMembership? = nil,
                 projectIntegrationRef: String? = nil,
-                sessionKind: String? = nil, landing: SessionLandingView? = nil) {
+                sessionKind: String? = nil, landing: SessionLandingView? = nil,
+                sourceRef: String? = nil, engineStartedAt: String? = nil) {
         var f = Fields(id: id, status: status)
         f.title = title
         f.runStatus = runStatus
@@ -1267,6 +1301,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         f.error = error
         f.endReason = endReason
         f.sourceState = sourceState
+        f.failureReason = failureReason
         f.sourceRefusalCode = sourceRefusalCode
         f.sourceRefusalDetail = sourceRefusalDetail
         f.forkSource = forkSource
@@ -1282,6 +1317,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         f.folderId = folderId
         f.sessionKind = sessionKind
         f.landing = landing
+        f.sourceRef = sourceRef
+        f.engineStartedAt = engineStartedAt
         self.storage = Storage(f)
     }
 
@@ -1388,8 +1425,11 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var error: String? = nil
         var endReason: String? = nil
         var sourceState: String? = nil
+        var failureReason: SessionFailureReason? = nil
         var sourceRefusalCode: String? = nil
         var sourceRefusalDetail: SourceRefusalDetail? = nil
+        var sourceRef: String? = nil
+        var engineStartedAt: String? = nil
         var forkSource: String? = nil
         var retryAt: String? = nil
         var agent: SessionAgentRef? = nil
@@ -1522,9 +1562,14 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             error = try values.decodeIfPresent(String.self, forKey: .error)
             endReason = try? values.decodeIfPresent(String.self, forKey: .endReason)
             sourceState = try values.decodeIfPresent(String.self, forKey: .sourceState)
+            // A shape this build cannot read (a newer server's extra field of another kind) is
+            // treated as absent, the contract's own rule for unknown values.
+            failureReason = try? values.decodeIfPresent(SessionFailureReason.self, forKey: .failureReason)
             sourceRefusalCode = try values.decodeIfPresent(String.self, forKey: .sourceRefusalCode)
             sourceRefusalDetail = try? values.decodeIfPresent(SourceRefusalDetail.self,
                                                               forKey: .sourceRefusalDetail)
+            sourceRef = try? values.decodeIfPresent(String.self, forKey: .sourceRef)
+            engineStartedAt = try? values.decodeIfPresent(String.self, forKey: .engineStartedAt)
             forkSource = try? values.decodeIfPresent(String.self, forKey: .forkSource)
             retryAt = try values.decodeIfPresent(String.self, forKey: .retryAt)
             agent = try values.decodeIfPresent(SessionAgentRef.self, forKey: .agent)
@@ -1759,7 +1804,7 @@ public struct ArmAutoRetryRequest: Codable, Sendable {
 /// by the same server code the automatic retry re-sends with. Empty when there is nothing to
 /// re-send. Asked only when the loaded transcript window cannot answer; see
 /// `ConsoleModel.retryMessageText`.
-public struct RetryMessage: Codable, Sendable {
+public struct RetryMessage: Codable, Equatable, Sendable {
     public let text: String
     /// Attachments carried by the failed turn on the server (`{id, mime, name}`), so a manual retry
     /// from a window holding no echoed `user` bubble still re-sends the images/files of that turn.
@@ -1768,17 +1813,33 @@ public struct RetryMessage: Codable, Sendable {
     /// apiserver session-message.ts): the Retry then asks the server to re-send them
     /// (`APIClient.resendRetryMessage`, `RetryRoute`). Nil for the owner's own words.
     public let sessionMessage: SessionMessage?
+    /// The message these words answer, when they are a Feishu reply: only the server's re-send keeps it (`RetryRoute`).
+    public let repliedTo: String?
+    /// Who outside Orbit wrote these words: only the server's re-send keeps them that person's (`RetryRoute`).
+    public let externalSender: ExternalMessageFrom?
     /// Nothing of anybody's waits to go out — not the owner's words, and not a reply or
     /// confirmation turn the sweep re-sends on its own (`AutoRetryService.retryMessage`). The card
     /// swaps its verb for the platform's continue (`AutoRetryLogic.continueMessage`): sent by hand
     /// now, or by the server at the reset through the switch, which is the arm that owns it.
     public let nothingToResend: Bool?
+    /// The person's original authored words when an update continuation changes `text`.
+    public let displayPrompt: String?
+    /// The durable turn id behind this retry message, when one exists.
+    public let turnId: String?
+    /// The words to render for the failed turn, preferring `displayPrompt` when present.
+    public var effectiveDisplayPrompt: String { displayPrompt ?? text }
     public init(text: String, attachments: [TurnAttachment]? = nil,
-                sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil) {
+                sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil,
+                displayPrompt: String? = nil, turnId: String? = nil, repliedTo: String? = nil,
+                externalSender: ExternalMessageFrom? = nil) {
         self.text = text
         self.attachments = attachments
         self.sessionMessage = sessionMessage
+        self.repliedTo = repliedTo
+        self.externalSender = externalSender
         self.nothingToResend = nothingToResend
+        self.displayPrompt = displayPrompt
+        self.turnId = turnId
     }
 }
 
@@ -2002,6 +2063,9 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     /// from a server that predates the field.
     public let externalSender: JSONValue?
     public var externalSenderFrom: ExternalMessageFrom? { ExternalSender.parse(externalSender) }
+    /// The start of the message a Feishu reply was made to (`repliedTo`), held raw for `RepliedTo.parse`, the reader
+    /// the echo's payload is read by. Nil on every other turn, and from a server that predates the field.
+    public let repliedTo: JSONValue?
     /// The outcomes a reply turn hands back (`sessionReplies`) — held raw for `SessionReply.parse`,
     /// the reader the echo's payload is read by, so the queue draws the reply cards the echo will be
     /// drawn as. Nil on every other turn, and from a server that predates the field.
@@ -2041,7 +2105,8 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public var cards: TurnCards {
         TurnCards(itemCard: itemCard, ownerAnswer: ownerAnswerCard, coordinatorDelivery: coordinatorDeliveryCard,
                   taskStart: taskStartCard, startedCard: startedCard,
-                  sessionMessage: senderCard, externalSender: externalSenderFrom, sessionReplies: replyCards,
+                  sessionMessage: senderCard, externalSender: externalSenderFrom, repliedTo: RepliedTo.parse(repliedTo),
+                  sessionReplies: replyCards,
                   reviewRequest: reviewRequestCard, reviewReturn: reviewReturnCard,
                   reviewAnswers: reviewAnswersCard,
                   evidenceReview: EvidenceReviewCard.parseCard(evidenceReview),
@@ -2069,7 +2134,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                 attachments: [Attachment]? = nil, openItemDelivery: JSONValue? = nil,
                 ownerAnswer: JSONValue? = nil, coordinatorDelivery: JSONValue? = nil, taskStart: JSONValue? = nil,
                 projectStarted: JSONValue? = nil, sessionMessage: JSONValue? = nil,
-                externalSender: JSONValue? = nil,
+                externalSender: JSONValue? = nil, repliedTo: JSONValue? = nil,
                 sessionReplies: JSONValue? = nil, authoredByOrbit: Bool? = nil, confirmationReviewRequest: JSONValue? = nil,
                 confirmationReturn: JSONValue? = nil, confirmationAnswers: JSONValue? = nil,
                 evidenceReview: JSONValue? = nil, evidenceSendBack: JSONValue? = nil,
@@ -2096,6 +2161,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
         self.projectStarted = projectStarted
         self.sessionMessage = sessionMessage
         self.externalSender = externalSender
+        self.repliedTo = repliedTo
         self.sessionReplies = sessionReplies
         self.authoredByOrbit = authoredByOrbit
         self.confirmationReviewRequest = confirmationReviewRequest
@@ -2214,6 +2280,8 @@ public struct ApprovalInfo: Codable, Equatable, Sendable, Identifiable {
     public let input: JSONValue?
     /// The engine's call this card asks about: an answered question's record finds its card by it.
     public let toolUseId: String?
+    /// The SubAgent run that asked under this session; absent on a card the session asked itself.
+    public let subagentRunId: String?
     /// Settings › Translation (3A): what the card shows in the owner's language. Raw, read by
     /// `ApprovalTranslation.parse`.
     public let translation: JSONValue?
@@ -2305,15 +2373,20 @@ public struct ApprovalDecisionRequest: Codable, Sendable {
     /// Settings › Translation: send the owner's own words untranslated — the Send as written of a
     /// decision refused 422 TRANSLATION_FAILED. Nil leaves the key out.
     public let sendAsWritten: Bool?
+    /// Antigravity hooks trust (`orbit_agy_hooks_trust`): deny trust and switch this session to
+    /// Bypass instead. Nil leaves the key out of the JSON altogether.
+    public let useBypass: Bool?
     public init(behavior: ApprovalBehavior, message: String? = nil,
                 answers: [String: [String]]? = nil, rememberRules: [PermissionRule]? = nil,
-                startAfterCreate: Bool? = nil, sendAsWritten: Bool? = nil) {
+                startAfterCreate: Bool? = nil, sendAsWritten: Bool? = nil,
+                useBypass: Bool? = nil) {
         self.sendAsWritten = sendAsWritten
         self.behavior = behavior
         self.message = message
         self.answers = answers
         self.rememberRules = rememberRules
         self.startAfterCreate = startAfterCreate
+        self.useBypass = useBypass
     }
 }
 

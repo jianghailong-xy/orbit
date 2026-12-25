@@ -145,6 +145,19 @@ class RealtimeStore(
         directoryLanded.first { it >= asked }
     }
     fun refreshSession() { sessionRevision.update { it + 1 } }
+    /** Reads the open conversation's tail page again for its [EventPage.markers] alone. The stream carries events and never
+     * markers, so a card its door served after the page was read has no place until this lands. The events and the frontier the
+     * stream resumes from are left as they are. */
+    suspend fun refreshMarkers(handle: SessionHandle, sessionId: String) {
+        val focus = selection.value
+        if (!current(handle) || focus.handle !== handle || focus.id != sessionId) return
+        val page = rest.page(handle, sessionId)
+        updateSession(handle, focus) { session ->
+            if (session.accessDenied || !session.transcript.seeded) session
+            else session.copy(transcript = session.transcript.copy(markers = TimelineMarker.merge(
+                session.transcript.markers, page.markers, hasOlder = session.transcript.hasMore)))
+        }
+    }
     /** Mutations check the live inputs too: collectors may not yet have withdrawn `fresh`. */
     fun canAct(handle: SessionHandle, sessionId: String): Boolean {
         val focus = selection.value
@@ -428,6 +441,32 @@ class RealtimeStore(
                                 val open = state.value.directory?.sessions?.get("open")
                                 if (rest.resetOpenForSandboxQueue(handle, event.data, open)) want(setOf(DirectoryList.OPEN))
                             }
+                            if (event.type == "session.updated" && event.data.isNotEmpty()) {
+                                val id = event.data.text("id")?.takeIf { it.isNotEmpty() } ?: event.sessionId.takeIf { it.isNotEmpty() }
+                                if (id != null) {
+                                    rest.mergeOpenSession(handle, id) { mergeSessionSummary(it, event.data) }
+                                    publish(handle) { old ->
+                                        val dir = old.directory?.let { d ->
+                                            val rows = d.sessions["open"] ?: return@let d
+                                            var rowChanged = false
+                                            val nextRows = rows.map { row ->
+                                                if (!sameId(row.text("id"), id)) row
+                                                else mergeSessionSummary(row, event.data).also { if (it !== row) rowChanged = true }
+                                            }
+                                            if (rowChanged) d.copy(sessions = d.sessions + ("open" to nextRows)) else d
+                                        }
+                                        val ses = old.session?.let { s ->
+                                            val snap = s.snapshot
+                                            if (s.accessDenied || snap == null || !sameId(s.id, id)) s
+                                            else {
+                                                val nextDetail = mergeSessionSummary(snap.detail, event.data)
+                                                if (nextDetail === snap.detail) s else s.copy(snapshot = snap.copy(detail = nextDetail))
+                                            }
+                                        }
+                                        if (dir === old.directory && ses === old.session) old else old.copy(directory = dir, session = ses)
+                                    }
+                                }
+                            }
                             if (event.concerns(state.value.session)) touched.value = true
                             held.update { it + event.type }
                             window.trySend(Unit)
@@ -582,7 +621,33 @@ class RealtimeStore(
                     // An opening heartbeat alone does not prove that the replay window works.
                     if (event.type != "ping") policy.healthy()
                     val before = state.value.session?.transcript
-                    updateSession(handle, focus) { if (it.accessDenied) it else it.copy(transcript = it.transcript.apply(event)) }
+                    if (event.type == "status") {
+                        publish(handle) { old ->
+                            val ses = old.session?.let { s ->
+                                if (selection.value != focus || s.id != focus.id || s.accessDenied) s
+                                else {
+                                    val nextTranscript = s.transcript.apply(event)
+                                    val nextSnapshot = s.snapshot?.let { snap ->
+                                        val nextDetail = applyStatusEvent(snap.detail, event.fields)
+                                        if (nextDetail === snap.detail) snap else snap.copy(detail = nextDetail)
+                                    }
+                                    s.copy(transcript = nextTranscript, snapshot = nextSnapshot)
+                                }
+                            }
+                            val dir = old.directory?.let { d ->
+                                val rows = d.sessions["open"] ?: return@let d
+                                var rowChanged = false
+                                val nextRows = rows.map { row ->
+                                    if (!sameId(row.text("id"), id)) row
+                                    else applyStatusEvent(row, event.fields).also { if (it !== row) rowChanged = true }
+                                }
+                                if (rowChanged) d.copy(sessions = d.sessions + ("open" to nextRows)) else d
+                            }
+                            if (ses === old.session && dir === old.directory) old else old.copy(session = ses, directory = dir)
+                        }
+                    } else {
+                        updateSession(handle, focus) { if (it.accessDenied) it else it.copy(transcript = it.transcript.apply(event)) }
+                    }
                     // A durable frame the window kept as it was is one it held already (or one older than the trimmed window).
                     if (event.durable && witness?.enabled == true && state.value.session?.accessDenied == false)
                         witness.durable(id, event.seq, state.value.session?.transcript === before, "sse")

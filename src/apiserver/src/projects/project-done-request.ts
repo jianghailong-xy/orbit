@@ -188,7 +188,7 @@ export async function readDoneState(
           state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { id: true, landingId: true, state: true, sourceTaskIds: true },
+        select: { id: true, landingId: true, state: true, sourceTaskIds: true, queuedBy: true },
       })
     : [];
   const coveredLandingIds = new Set(

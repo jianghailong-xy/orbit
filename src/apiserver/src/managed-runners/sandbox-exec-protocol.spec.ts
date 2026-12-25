@@ -16,6 +16,7 @@ import {
   parseExecQuery,
   SANDBOX_EXEC_RELEASE,
   stoppedWhy,
+  macosRunRecord,
   windowsRunRecord,
   type ExecRequest,
   type SandboxKind,
@@ -185,10 +186,11 @@ test('Android query parameters are unique and resume offsets must be safe intege
 
 // ---- Windows (docs/windows-sandbox-design.md §7) ------------------------------------------------------------------------
 
-test('the kind/op matrix: run, attach, kill and the copies on Linux and Windows, mounts on Linux, adb on Android, screenshot and reset on Android and Windows', () => {
+test('the kind/op matrix: run, attach, kill and the copies on Linux and Windows, mounts on Linux, adb on Android, screenshot and reset on Android and Windows, and macOS as Windows', () => {
   const ops: Array<ExecRequest['op']> = ['run', 'attach', 'kill', 'tar-in', 'tar-out', 'mount', 'mount-attach', 'mount-direct', 'unmount', 'adb', 'emu-screenshot', 'emu-reset'];
   const code = (op: ExecRequest['op'], kind: SandboxKind) => execKindRefusal(op, kind)?.code ?? 'ok';
   const table = Object.fromEntries(ops.map((op) => [op, [code(op, 'LINUX'), code(op, 'ANDROID'), code(op, 'WINDOWS')]]));
+  for (const op of ops) assert.equal(code(op, 'MACOS'), code(op, 'WINDOWS').replace('_WINDOWS_', '_MACOS_'), op);
   const A = 'SANDBOX_ANDROID_ACTION_UNSUPPORTED';
   const W = 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED';
   const R = 'SANDBOX_ANDROID_REQUIRED';
@@ -199,13 +201,16 @@ test('the kind/op matrix: run, attach, kill and the copies on Linux and Windows,
     'emu-screenshot': [R, 'ok', 'ok'], 'emu-reset': [R, 'ok', 'ok'],
   });
   // Every refusal names its operation, with the English message §8 gives it.
-  assert.deepEqual(execKindRefusal('emu-screenshot', 'LINUX'), { code: R, operation: 'emu-screenshot', message: 'This operation requires an Android or Windows sandbox.' });
-  assert.deepEqual(execKindRefusal('emu-reset', 'LINUX'), { code: R, operation: 'emu-reset', message: 'This operation requires an Android or Windows sandbox.' });
+  assert.deepEqual(execKindRefusal('emu-screenshot', 'LINUX'), { code: R, operation: 'emu-screenshot', message: 'This operation requires an Android, Windows or macOS sandbox.' });
+  assert.deepEqual(execKindRefusal('emu-reset', 'LINUX'), { code: R, operation: 'emu-reset', message: 'This operation requires an Android, Windows or macOS sandbox.' });
   assert.deepEqual(execKindRefusal('adb', 'LINUX'), { code: R, operation: 'adb', message: 'This operation requires an Android device.' });
   assert.deepEqual(execKindRefusal('adb', 'WINDOWS'), { code: W, operation: 'adb', message: 'This sandbox runs Windows. Use orbit sandbox exec.' });
   for (const op of ['mount', 'mount-attach', 'unmount'] as const) {
     assert.deepEqual(execKindRefusal(op, 'WINDOWS'), { code: W, operation: op, message: 'Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp.' });
   }
+  const M = 'SANDBOX_MACOS_ACTION_UNSUPPORTED';
+  assert.deepEqual(execKindRefusal('adb', 'MACOS'), { code: M, operation: 'adb', message: 'This sandbox runs macOS. Use orbit sandbox exec.' });
+  assert.deepEqual(execKindRefusal('mount', 'MACOS'), { code: M, operation: 'mount', message: 'Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp.' });
   assert.equal(execKindRefusal('tar-in', 'ANDROID')?.message, 'Sandbox copy requires Linux. Use adb push or adb pull for Android files.');
 });
 
@@ -231,6 +236,22 @@ test('a Windows row takes drive-absolute paths only, and a Linux row POSIX ones 
   assert.doesNotThrow(() => pathsFor([['v', '1'], ['argv', 'dir']], 'WINDOWS'), 'no cwd: the guest agent picks it');
 });
 
+test('a macOS machine takes the verbs with no program, POSIX paths, and the terminal\'s name in the run record', () => {
+  const none = { env: [], workingDir: null };
+  assert.deepEqual(ctlCommand({ op: 'run', argv: ['sw_vers'], tty: false }, none, 'MACOS'), ['run', '--frames']);
+  assert.deepEqual(ctlCommand({ op: 'attach', commandId: '0123456789abcdef', offset: 7 }, none, 'MACOS'), ['attach', '--frames', '0123456789abcdef', '7']);
+  assert.deepEqual(ctlCommand({ op: 'kill', commandId: '0123456789abcdef' }, none, 'MACOS'), ['kill', '0123456789abcdef']);
+  assert.deepEqual(ctlCommand({ op: 'tar-out', path: '/Users/orbit/work' }, none, 'MACOS'), ['tar-out', '/Users/orbit/work']);
+  assert.deepEqual(ctlCommand({ op: 'emu-screenshot' }, none, 'MACOS'), ['screenshot']);
+  assert.throws(() => ctlCommand({ op: 'emu-reset', id: 'a'.repeat(32) }, none, 'MACOS'), /reset runs through the sandbox lifecycle/);
+  assert.doesNotThrow(() => pathsFor([['v', '1'], ['op', 'tar-in'], ['path', '/Users/orbit/work']], 'MACOS'));
+  refusedFor([['v', '1'], ['op', 'tar-in'], ['path', 'C:/work']], 'MACOS', /path must be an absolute path in the sandbox/);
+  const said = (record: Buffer) => JSON.parse(record.subarray(5).toString('utf8')) as Record<string, unknown>;
+  assert.deepEqual(said(macosRunRecord({ op: 'run', argv: ['sw_vers'], tty: false, cwd: '/tmp' }, [])), { argv: ['sw_vers'], cwd: '/tmp', tty: false });
+  assert.deepEqual(said(macosRunRecord({ op: 'run', argv: null, tty: true, rows: 40, cols: 120 }, [])), { env: ['TERM=xterm-256color'], tty: true, rows: 40, cols: 120 });
+  assert.deepEqual(said(macosRunRecord({ op: 'run', argv: null, tty: true, term: 'vt100' }, ['A=b'])), { env: ['A=b', 'TERM=vt100'], tty: true });
+});
+
 test('what runs in a Windows Pod is orbit-win-init ctl, with the command in the first stdin record and never in the argv', () => {
   const init = '/.orbit/orbit-win-init';
   const none = { env: [], workingDir: null };
@@ -246,7 +267,7 @@ test('what runs in a Windows Pod is orbit-win-init ctl, with the command in the 
   assert.throws(() => ctlCommand({ op: 'mount', mountId: 'a'.repeat(32), readOnly: false }, none, 'WINDOWS'), /no mount/);
   assert.throws(() => ctlCommand({ op: 'adb', id: 'a'.repeat(32), resume: false, offset: 0 }, none, 'WINDOWS'), /no adb/);
 
-  // The run record: one kind-3 frame, as src/win-init/internal/wire.RunRequest reads it.
+  // The run record: one kind-3 frame, as src/vm-init/internal/wire.RunRequest reads it.
   const frames = new FrameReader().push(windowsRunRecord(run as Extract<ExecRequest, { op: 'run' }>, ['A=1']));
   assert.equal(frames.length, 1);
   assert.equal(frames[0].kind, 3);

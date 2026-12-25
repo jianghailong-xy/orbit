@@ -53,6 +53,7 @@ import { WikiJobsController } from '../wiki/wiki-jobs.controller';
 import { WikiPlanController } from '../wiki/wiki-plan.controller';
 import { WikiDocsController } from '../wiki/wiki-docs.controller';
 import { WikiChatController } from '../wiki/wiki-chat.controller';
+import { DingTalkAdminController } from '../dingtalk/dingtalk-admin.controller';
 import { FeishuAdminController } from '../feishu/feishu-admin.controller';
 import { FeishuController } from '../feishu/feishu.controller';
 
@@ -169,6 +170,9 @@ const CONTROLLERS = [
   // sessions other people start open in.
   FeishuAdminController,
   FeishuController,
+  // Each account's own DingTalk app (migration 2412, docs/design/dingtalk-bot.md §3): an administrator's removal names
+  // the account by its id. The account's own routes name nothing.
+  DingTalkAdminController,
 ];
 
 // Nest records one entry per decorated argument under `__routeArguments__`, keyed

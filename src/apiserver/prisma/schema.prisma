@@ -337,6 +337,7 @@ model User {
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
+  helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2329)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
@@ -397,10 +398,18 @@ model User {
   managedRunner    ManagedRunner?
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
+  /// Its Orbit Cloud hosted services (migration 2445; docs/cloud-services-design.md §1, §4.2).
+  managedServices  ManagedService[]
+  /// Write-only encrypted secrets owned by this account for its hosted services (migration 2445; §3.4).
+  managedServiceSecrets ManagedServiceSecret[]
+  /// Single-use preview auth codes granted to it (migration 2379; docs/cloud-services-design.md §3.1).
+  managedSandboxRouteAuthCodes ManagedSandboxRouteAuthCode[]
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
 
+  /// The account's own DingTalk app, when it connected one (migration 2412).
+  dingtalkApp      DingTalkApp?
   /// The account's own Feishu (Lark) app, when it connected one (migration 0489).
   feishuApp        FeishuApp?
   /// The GitHub account connected through the deployment's App, and connections in flight (migration 0820).
@@ -841,6 +850,9 @@ model GithubPullRequest {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   mergedAt       DateTime? @map("merged_at") @db.Timestamptz(3)
   closedAt       DateTime? @map("closed_at") @db.Timestamptz(3)
+  /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
+  /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
+  headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")
@@ -1258,6 +1270,8 @@ model Runner {
   accountHealth     AccountHealth[]
   // The directory syncs into Drive this runner runs (migration 1560).
   driveSyncs     DriveSync[]
+  // The owner's approvals of a checkout's own .agents/hooks.json on this machine (migration 2315).
+  agyHookTrusts  AgyHookTrust[]
 
   @@index([ownerId])
   /// The tenancy fence `project_codebase` hangs off: naming BOTH the runner and the owner in one
@@ -1716,6 +1730,8 @@ model Workspace {
   feishuAppOpenAccess FeishuApp[] @relation("FeishuAppOpenWorkspace")
   /// Feishu groups whose sessions open here (migration 0496).
   feishuChatRoutes FeishuChatRoute[]
+  /// The DingTalk app whose direct-message sessions open here, when its owner chose this one (migration 2440).
+  dingtalkAppDefaults DingTalkApp[]
   /// Compute machines attached to this workspace, ordered by `position` (migration 2276,
   /// docs/workspace-machines-design.md §3.1).
   machines WorkspaceMachine[]
@@ -2168,10 +2184,53 @@ model WorkspacePermissionRule {
   @@map("workspace_permission_rule")
 }
 
+model SessionMachineMove {
+  sessionId   String   @id @map("session_id") @db.Uuid
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  operationId String   @map("operation_id")
+  runnerId    String   @map("runner_id") @db.Uuid
+  phase       String
+  workDir     String   @map("work_dir")
+  branch      String
+  ref         String?
+  sha         String?
+  error       String?
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([runnerId, expiresAt])
+  @@map("session_machine_move")
+}
+
+/// The account owner's approval of a checkout's own `.agents/hooks.json` for Antigravity sessions on one runner
+/// (migration 2315, sessions/agy-hook-trust.ts): the file at `path` — its real path on that machine — with this
+/// SHA-256, and the SHA-256 of each program its hooks run. Written only by the owner's "Review and trust" on an
+/// `orbit_agy_hooks_trust` card, and sent to the runner with each Antigravity claim: the runner keeps none of it,
+/// since a command a session runs unasked could write one there. One row per file; approving it again replaces the row.
+model AgyHookTrust {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// No FK, like Approval.decidedById: the rows go with their runner, which goes with its owner.
+  ownerId     String   @map("owner_id") @db.Uuid
+  runnerId    String   @map("runner_id") @db.Uuid
+  runner      Runner   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+  path        String
+  sha256      String
+  /// [{ path, sha256 }]: what the hooks run, as the runner resolved it when the card was asked.
+  executables Json
+  /// The card the owner answered (no FK: its session may be deleted long before the trust is).
+  approvalId  String?  @map("approval_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([ownerId, runnerId, path])
+  @@map("agy_hook_trust")
+}
+
 // A first-class interactive chat session (Route B): a long-lived conversation
 // driven by one claude process on a runner. Chat events, user-input turns, tool
 // calls, and llm usage hang directly off the Session.
 model Session {
+  machineMove SessionMachineMove?
+  moveSyncRef String? @map("move_sync_ref")
+  moveSyncSha String? @map("move_sync_sha")
   id                   String    @id @default(uuid(7)) @db.Uuid
   /// The key a person's POST /sessions carried, so a repeat of the same request (a Retry whose first answer was
   /// lost) returns the session it made instead of opening a second. Unique per owner over the rows that have one
@@ -2268,6 +2327,12 @@ model Session {
   // Codex/Kimi/OpenCode/Antigravity mint their own after process initialization, so it stays
   // null then.
   runtimeSessionId     String?   @map("runtime_session_id")
+  // The seed-from-record flag (migration 2377): set by a move that hands the conversation over (sessions/session-move.ts
+  // moveIsHandoff), which also clears runtimeSessionId, to where the session came from — {workspace, branch} — for the
+  // note the handoff opens with. While it is set, the claim carries it: the runner starts the engine's new-session path
+  // and opens that conversation's first prompt with Orbit's record of the old one (runner-go session_handoff.go). The
+  // runner's `session_handoff` event clears it and stores the new conversation's id.
+  seedFromRecord       Json?     @map("seed_from_record")
   // For a session created by importing a local Claude transcript: the transcript's original cwd
   // (CLI import) or the workspace workDir used to locate and verify the transcript against (web
   // import). Non-null marks the import PENDING: the runner copies the transcript into the
@@ -2399,7 +2464,7 @@ model Session {
   phase                String?
   /// Who opened this conversation (migration 0670, docs/workspace-default-model-design.md §2.2):
   /// PERSON, or the Orbit door that opened it on its own — COORDINATOR, COORDINATOR_JUDGMENT,
-  /// TASK_LIST_CONSOLE, WIKI_CHAT, DRIVE_CHAT, FEISHU, SERVICE_TOKEN, MENTION_REPLY, or ORBIT for a row 0670 knew
+  /// TASK_LIST_CONSOLE, WIKI_CHAT, DRIVE_CHAT, FEISHU, DINGTALK, SERVICE_TOKEN, MENTION_REPLY, or ORBIT for a row 0670 knew
   /// was Orbit's but not through which door. Held to that set by `session_opened_by_check`. Written by
   /// the creating door, never from a title; the workspace default (workspace-provider.ts) counts only
   /// PERSON, through the partial index `session_workspace_person_opened_idx` (SQL only).
@@ -2462,6 +2527,10 @@ model Session {
   // older runner, or a failure no adapter rule matched). A null failureScope is the whole account; a null
   // admissionFailure: the runner did not say.
   failureKind          String?   @map("failure_kind")
+  // The code the failure was recorded with (migration 2324): the carrying turn's failureCode, copied in the write that
+  // copies its outcome to lastTurnOutcome, and cleared with `error` on a revive. One of Orbit's codes, a source refusal
+  // code or UNCLASSIFIED; the class is derived from it by sessionFailureReason (@orbit/shared) and never stored.
+  failureCode          String?   @map("failure_code")
   failureScope         String?   @map("failure_scope")
   failureSaid          String?   @map("failure_said")
   admissionFailure     Boolean?  @map("admission_failure")
@@ -2485,6 +2554,8 @@ model Session {
   // (migration 1201, CHECK session_last_turn_outcome_chk). Backfilled from status and endReason (1202); null
   // when no turn has settled since, or when the old row could not say.
   lastTurnOutcome      String?   @map("last_turn_outcome")
+  /// True while the latest turn ended without an acceptance verdict because of its environment.
+  checkUnavailable     Boolean   @default(false) @map("check_unavailable")
   // Denormalized preview: the text of the most recent `assistant` RunEvent, written on
   // event ingestion. Lets the session list show a last-reply line without querying the
   // (high-volume, append-only) run_event table per row. null until the first reply.
@@ -2982,6 +3053,11 @@ model Session {
   runningManagedSandboxes  ManagedSandbox[]     @relation("ManagedSandboxRunsFor")
   managedSandboxExecs      ManagedSandboxExec[]
   managedSandboxEvents     ManagedSandboxEvent[]
+  /// Preview routes this session created (migration 2379; docs/cloud-services-design.md §4.1).
+  createdManagedSandboxRoutes ManagedSandboxRoute[] @relation("ManagedSandboxRouteCreatedBy")
+  /// Hosted services and releases this session created (migration 2445; docs/cloud-services-design.md §4.2).
+  createdManagedServices        ManagedService[]        @relation("ManagedServiceCreatedBy")
+  createdManagedServiceReleases ManagedServiceRelease[] @relation("ManagedServiceReleaseCreatedBy")
   // The auto-retry sweeper's only query: armed retries that have come due.
   @@index([retryAt])
   // What a folder delete's ON DELETE SET NULL looks its sessions up by.
@@ -3298,7 +3374,7 @@ model Approval {
   startAfterCreate Boolean @default(false) @map("start_after_create")
   // User who decided it (no FK; cf. Activity.actorId).
   decidedById  String?   @map("decided_by_id") @db.Uuid
-  /// The credential the decider used (0500, 0505, 0661): `LOGIN` | `PAT` | `IMPERSONATION` | `FEISHU` | `COORDINATOR` | `TERMINAL` — a click on a Feishu card
+  /// The credential the decider used (0500, 0505, 0661): `LOGIN` | `PAT` | `IMPERSONATION` | `FEISHU` | `DINGTALK` (2441) | `COORDINATOR` | `TERMINAL` — a click on a Feishu card
   /// (docs/feishu-bot-design.md §7.2). NULL on a row nobody decided and on every row decided before 0500.
   decidedCredentialKind String? @map("decided_credential_kind")
   /// The clicker's open_id and the card's message_id when `decidedCredentialKind` is `FEISHU`, and only then
@@ -3489,6 +3565,9 @@ model ConversationTurn {
   /// A Scheduled page chat's message: the workspace filter and selected schedule (`{ scheduleFilter?, scheduleId? }`,
   /// migration 2248), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
   scheduleContext Json?     @map("schedule_context")
+  /// The start of the message a Feishu reply was made to (feishu/feishu-quoted-message.ts, migration 2378). Delivery
+  /// appends it as `<orbit-replied-to>`. Null for every other turn.
+  quotedMessage   String?   @map("quoted_message")
   answeredAt      DateTime? @map("answered_at")
   /// How this turn's latest completion ended (migration 1201, CHECK conversation_turn_outcome_chk):
   /// ANSWERED | FAILED | INTERRUPTED | CANCELLED, written by runner turn-complete in the write that settles
@@ -3496,6 +3575,10 @@ model ConversationTurn {
   /// control turns), and on every turn written before 1201. `error` is what it failed or was stopped with.
   outcome         String?
   error           String?
+  /// The code the place that decided this turn's failure recorded (migration 2324): one of Orbit's codes
+  /// (SESSION_FAILURE_CODE_CLASSES in @orbit/shared), a source refusal code, or UNCLASSIFIED. Null on a turn that
+  /// did not fail and on every turn written before 2324. Copied to the session beside its outcome.
+  failureCode     String?   @map("failure_code")
   createdAt       DateTime  @default(now()) @map("created_at")
 
   // Image blobs sent with this turn (web composer). Linked when the turn is enqueued;
@@ -3891,9 +3974,9 @@ model Attachment {
   blob      FileBlob?         @relation(fields: [sha256], references: [sha256], onDelete: Restrict)
   /// Columns of the retention rules (§2.8), folder bundles (§2.2) and FILE evidence (§2.4), created by
   /// 0462 for the tasks that build those. NULL: the row follows its session or task, as every attachment
-  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row can expire,
-  /// `expiresAt` when, NULL while evidence holds it; `expiredAt` is its tombstone; `pinnedAt` keeps it past
-  /// `expiresAt` for as long as it is set.
+  /// did before them. Of the retention rules (files/file-retention.ts): `retention` says the row is an agent's file,
+  /// `expiresAt` when evidence stops keeping its session in Trash, NULL while evidence holds it; `expiredAt` is
+  /// its tombstone; `pinnedAt` keeps its session in Trash for as long as it is set.
   retention String?
   expiresAt DateTime?         @map("expires_at")
   expiredAt DateTime?         @map("expired_at")
@@ -4386,7 +4469,7 @@ model Activity {
   type           String
   payload        Json?
   /// The door the write came in through (docs/personal-access-token-design.md §6.4): `LOGIN` |
-  /// `PAT` | `FEISHU` (the account's Feishu bot, docs/feishu-bot-design.md §7.2, 0499) | `GUEST` (0560) | `TERMINAL`
+  /// `PAT` | `FEISHU` (the account's Feishu bot, docs/feishu-bot-design.md §7.2, 0499) | `DINGTALK` (2441) | `GUEST` (0560) | `TERMINAL`
   /// (an approval answered from `orbit` in a terminal, 0663). NULL on a row no user credential wrote.
   credentialKind String?  @map("credential_kind")
   /// The personal access token's id when `credentialKind` is `PAT`, and only then
@@ -4834,6 +4917,9 @@ model ProjectIntegrationJob {
   claimLeaseOwner   String?   @map("claim_lease_owner")
   claimGeneration   BigInt    @default(0) @map("claim_generation")
   claimedAt         DateTime? @map("claimed_at") @db.Timestamptz(3)
+  /// The checkout the current claim runs in, written by the claim (2355): a PREPARE_CANDIDATE or LAND_CANDIDATE on a
+  /// REMOTE codebase may run on another of the owner's runners than its source session's. NULL on an older claim.
+  claimedWorkDir    String?   @map("claimed_work_dir")
   heartbeatAt       DateTime? @map("heartbeat_at") @db.Timestamptz(3)
   /// A stop somebody asked of this claim (J-T8). A QUEUED row never carries one — the transaction
   /// that asks ends it CANCELLED on the spot (`project_integration_job_queued_cancel_chk`, 0433),
@@ -4951,8 +5037,10 @@ model ProjectIntegrationJob {
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT
-  /// only, never updated — so J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
+  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT, and
+  /// changed at most once, while the attempt is RUNNING: a LAND_CANDIDATE whose candidate is fast-carried
+  /// moves to the carried candidate's landing (2376, `attestFastCarry`). Never on a terminal row, so
+  /// J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
   /// RELATION, for 0423/0424's reason: a landing row is never deleted while its attempts outlive it,
   /// and a foreign key would turn that into a cascade or a refused delete.
   landingId String? @map("landing_id") @db.Uuid
@@ -5150,7 +5238,8 @@ model ProjectLandingCandidate {
   landingId          String    @map("landing_id") @db.Uuid
   /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique indexes:
   /// `project_landing_candidate_landing_serial_key` (WHERE state = 'LANDING', 2230) and
-  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274).
+  /// `project_landing_candidate_active_serial_key` (on (project_id, serial_key) WHERE non-terminal, 2274/2355);
+  /// `project_landing_candidate_queue_fifo_idx` (WHERE state = 'QUEUED_TO_LAND', 2355) orders each key's queue.
   serialKey          String    @map("serial_key")
   policyRevision     Int       @map("policy_revision")
   upstreamRef        String    @map("upstream_ref")
@@ -5162,12 +5251,14 @@ model ProjectLandingCandidate {
   candidateTreeSha   String?   @map("candidate_tree_sha") @db.Char(40)
   /// Holding ref on origin: refs/heads/orbit/candidate/<id> (cleaned on settlement).
   candidateRef       String?   @map("candidate_ref")
-  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
+  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | QUEUED_TO_LAND | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
   state              String
   failureCode        String?   @map("failure_code")
   /// Parent candidate created before Smart Catch-Up (D3); FK-free history ref.
   catchUpFromId      String?   @map("catch_up_from_id") @db.Uuid
   catchUpAttempt     Int       @default(0) @map("catch_up_attempt")
+  /// Catch-up cycles in a row that went wrong (2355); green ones do not count. Ends at MAX_NON_CLEAN_CATCH_UPS.
+  nonCleanCatchUpCount Int     @default(0) @map("non_clean_catch_up_count")
   /// Active POLICY_GATE session (FK-free history ref); retry count capped at 1.
   policySessionId    String?   @map("policy_session_id") @db.Uuid
   policyRetryCount   Int       @default(0) @map("policy_retry_count")
@@ -5191,8 +5282,32 @@ model ProjectLandingCandidate {
   /// When and by whom the owner cleared a flagged prompt injection (2307).
   injectionClearedAt DateTime? @map("injection_cleared_at") @db.Timestamptz(3)
   injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
-  /// An owner approval recorded while the J1 serial line was busy (2307); lands when the line frees.
+  /// Its place in the serial line's queue (2355): when this work was first ready to land. Written once, and
+  /// carried to its Smart Catch-Up child, so a candidate that has to catch up keeps its place.
+  queuedToLandAt     DateTime? @map("queued_to_land_at") @db.Timestamptz(3)
+  /// What lets it land without asking again (2355): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL.
+  queuedBy           String?   @map("queued_by")
+  /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
+  approvalQueuedBy   String?   @map("approval_queued_by")
+  /// The platform carried `catchUpFromId`'s checked change onto a target that had moved without touching what
+  /// it depends on (2376, `attestFastCarry`); no policy agent looked at this candidate. The two below are set
+  /// with it and only with it (`project_landing_candidate_fast_carry_chk`).
+  fastCarried        Boolean   @default(false) @map("fast_carried")
+  /// The target commit the candidate it came from was built on; `baseSha` is the one it was carried to.
+  fastCarryFromBaseSha String? @map("fast_carry_from_base_sha") @db.Char(40)
+  /// What decided it (`FastCarryProof`): the tree the checks ran on, the scopes file, both changes' digests.
+  fastCarryProof     Json?     @map("fast_carry_proof")
+  /// Canonical SHA-256 over sorted per-file `(path, oldMode, newMode, status, normalizedUnifiedPatch)` of base..candidate (2377).
+  candidatePatchDigest     String?   @map("candidate_patch_digest") @db.Char(64)
+  /// Durable owner `/approve` binding persisted on interactive approval (2377); never set for PROMPT_INJECTION.
+  approvedPatchDigest      String?   @map("approved_patch_digest") @db.Char(64)
+  approvedPolicyRevision   Int?      @map("approved_policy_revision")
+  approvedRiskLevel        String?   @map("approved_risk_level")
+  approvedAt               DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedByUserId         String?   @map("approved_by_user_id") @db.Uuid
+  approvedGateVerdict      String?   @map("approved_gate_verdict")
+  approvedNeedsOwnerReason String?   @map("approved_needs_owner_reason")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5217,7 +5332,8 @@ model ProjectLandingCandidateRefCleanup {
 }
 
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
-/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+/// (docs/design/agent-first-landing.md §10.1, migration 2230), or the platform's copy of one for a
+/// fast-carried candidate (2376).
 model ProjectLandingPlan {
   id                 String   @id @default(uuid(7)) @db.Uuid
   candidateId        String   @unique @map("candidate_id") @db.Uuid
@@ -5235,6 +5351,10 @@ model ProjectLandingPlan {
   revision           Int      @default(1)
   /// One entry per amendment: { round, reason, replaced[{ stepId, byStepId, why }], at } (2307).
   amendments         Json     @default("[]")
+  /// POLICY_GATE | FAST_CARRY_ATTESTED (2376)
+  origin             String   @default("POLICY_GATE")
+  /// The reviewer said any move of the target can change what this plan proves: never fast-carried (2376).
+  scopeWidenedToAll  Boolean  @default(false) @map("scope_widened_to_all")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("project_landing_plan")
@@ -5257,7 +5377,7 @@ model ProjectLandingPlanStep {
   spec                   Json
   fromHardGuardrail      Boolean   @default(false) @map("from_hard_guardrail")
   /// PENDING | RUNNING | PASSED | FAILED | INCONCLUSIVE | NEEDS_OWNER | REUSED | SKIPPED_UPSTREAM_FAIL | CANCELLED
-  /// | PREEXISTING | AMENDED (2307)
+  /// | PREEXISTING | AMENDED (2307) | FAST_CARRIED (2376)
   status                 String    @default("PENDING")
   /// Backing ProjectIntegrationJob (for SHELL) or VERIFIER Session (for AGENT_CHECK); FK-free.
   integrationJobId       String?   @map("integration_job_id") @db.Uuid
@@ -6531,7 +6651,7 @@ model TaskDispatchEpoch {
 /// from a transcript or from a shell's output: progress is what a reporter states.
 model TaskAcceptanceRound {
   /// One EXECUTABLE acceptance round, recorded by POST /runner/sessions/:id/turn-complete outside the exit-code
-  /// comparison (migration 1672, tasks/task-acceptance-round.ts). A record of what ran: nothing derives state from it.
+  /// comparison (migration 1672, tasks/task-acceptance-round.ts). The retry sweep consumes retryAt under the session lock.
   id               String           @id @default(uuid(7)) @db.Uuid
   ownerId          String           @map("owner_id") @db.Uuid
   taskId           String           @map("task_id") @db.Uuid
@@ -6539,6 +6659,13 @@ model TaskAcceptanceRound {
   sessionId        String           @map("session_id") @db.Uuid
   turnId           String           @unique @map("turn_id") @db.Uuid
   turn             ConversationTurn @relation(fields: [sessionId, turnId], references: [sessionId, id], onDelete: Cascade, map: "task_acceptance_round_turn_fkey")
+  /// End reason and elapsed wall time are absent on legacy reports. Keep the runner id even after retirement.
+  endReason        String?          @map("end_reason")
+  durationMs       Int?             @map("duration_ms")
+  runnerId         String?          @map("runner_id") @db.Uuid
+  /// A pending shell-only retry, consumed when queued. Otherwise one round per task can need attention.
+  retryAt          DateTime?        @map("retry_at") @db.Timestamptz(3)
+  needsAction      Boolean          @default(false) @map("needs_action")
   /// Null when the runner reported no exit code.
   exitCode         Int?             @map("exit_code")
   /// The code the turn was queued to expect (its client_turn_id).
@@ -7410,8 +7537,6 @@ model Task {
   dependsOn    TaskDependency[] @relation("DependencyFromTask")
   // Dependency edges where THIS task is the prerequisite: tasks blocked until it's DONE.
   dependedOnBy TaskDependency[] @relation("DependencyToTask")
-  /// The dispatch version of this task's prerequisite set (0132). Always present.
-  dependencyRevision TaskDependencyRevision?
   /// The automatic doors' request identity (0137). Always present.
   dispatchEpoch      TaskDispatchEpoch?
   /// Structured progress and the lifecycle epoch it belongs to (0271). Absent until the task first
@@ -8588,22 +8713,6 @@ model TaskDependency {
   @@map("task_dependency")
 }
 
-/// The dispatch version boundary for one task's prerequisite set (migration 0132).
-///
-/// An edge carries no version and an empty edge set has no row to lock, so a dispatch decision
-/// had nothing to hold while it read the prerequisites — 0122 borrowed the dependent Task's row
-/// for that, at the cost of an unrelated `updated_at` write, its creator-session FK re-check and
-/// every Task trigger. This row is the thing to hold instead: one per task, created with the task
-/// and advanced once per statement that changes any of its edges, entirely in the database
-/// (`task_dependency_revision_advance`). No application code writes it.
-model TaskDependencyRevision {
-  taskId   String @id @map("task_id") @db.Uuid
-  task     Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  revision BigInt @default(0)
-
-  @@map("task_dependency_revision")
-}
-
 // A control-plane-configured model provider (e.g. DeepSeek) that borrows a built-in
 // runtime CLI instead of shipping its own. Sessions/agents keep its `slug` in their
 // `provider` column as a first-class identity (shown in pickers). At dispatch the queue
@@ -9226,7 +9335,14 @@ model OwnerRequest {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
   owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  askedBySessionId    String    @map("asked_by_session_id") @db.Uuid
+  /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2330): exactly one of this
+  /// and `askedByHelpAskId` is set (`owner_request_origin_chk`).
+  askedBySessionId    String?   @map("asked_by_session_id") @db.Uuid
+  /// The Ask whose answer proposed it (docs/guide-in-ask-design.md §4.3): a SETTINGS_CHANGE or a GUIDE_RESEND, at most
+  /// one PENDING per Ask (`owner_request_help_ask_pending_key`). Such a request is read and decided only through the
+  /// guide's own doors (help/help-ask-actions.ts), never the session cards' ones.
+  askedByHelpAskId    String?   @map("asked_by_help_ask_id") @db.Uuid
+  askedByHelpAsk      HelpAskConversation? @relation(fields: [askedByHelpAskId], references: [id], onDelete: Cascade)
   projectId           String?   @map("project_id") @db.Uuid
   kind                String
   state               String    @default("PENDING")
@@ -9255,8 +9371,11 @@ model OwnerRequest {
   conditionId             String?   @map("condition_id") @db.Uuid
   /// SETTINGS_CHANGE (migration 1273): `{ changes: [{ key, from, to, tier }] }`, written by the server.
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
+  /// GUIDE_RESEND (migration 2330): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
-  /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
+  /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card.
+  /// PUBLIC_PREVIEW (migration 2381): `{ routeId, host, publicMinutes }`, written by the server;
+  /// `owner_request_public_preview_pending_key` holds a route to one PENDING card. NULL for every other kind.
   payload             Json?
   /// BROWSER_SIGN_IN (migration 1393): the site the agent asked the owner to sign in to, and the Orbit Cloud runner
   /// whose browser they sign in on. Nothing else of the browser is stored. History, no FK.
@@ -10312,7 +10431,7 @@ model WikiPlanJob {
   space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_plan_job_space_fkey")
   /// `draft` | `revise` | `build`.
   kind         String
-  /// `space_created` | `owner` | `support` (an administrator, 0429): what asked for it.
+  /// `space_created` | `owner` | `support` (an administrator, 0429) | `maintenance` (2375): what asked for it.
   trigger      String
   /// A revision's instructions: the owner's words.
   instructions String?
@@ -10850,6 +10969,205 @@ model WikiRepoFile {
   @@map("wiki_repo_file")
 }
 
+/// An account's own DingTalk internal app (docs/design/dingtalk-bot.md §3.3, migration 2412): at most one per account, and a
+/// Client ID reaches at most one account of this deployment, because DingTalk serves one Stream service per Client ID.
+/// Written by dingtalk/dingtalk-app.service.ts, and only after DingTalk traded these credentials for an access token.
+/// The Client Secret is kept encrypted (providers/provider-crypto.ts), and no response carries it in either form. Another
+/// Client ID is another app, so it replaces the row, and the owner's identity and the status go with the old one.
+model DingTalkApp {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  ownerId         String    @unique(map: "dingtalk_app_owner_id_key") @map("owner_id") @db.Uuid
+  owner           User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "dingtalk_app_owner_id_fkey")
+  clientId        String    @unique(map: "dingtalk_app_client_id_key") @map("client_id")
+  /// AES-256-GCM ciphertext of the Client Secret ("iv:tag:ct", each base64).
+  clientSecretEnc String    @map("client_secret_enc")
+  /// The bot's robotCode, learned from the messages it receives; until the first one, the Client ID stands in for it.
+  robotCode       String?   @map("robot_code")
+  /// The app's own switch: off, Orbit neither connects it nor sends through it.
+  enabled         Boolean   @default(true)
+  /// The owner's userId in the app's organization (senderStaffId), once they bound it (§4).
+  ownerStaffId    String?   @map("owner_staff_id")
+  /// The organization they were bound in (senderCorpId).
+  ownerCorpId     String?   @map("owner_corp_id")
+  ownerName       String?   @map("owner_name")
+  /// Where a direct message starts a session; null is the account's only workspace, when it has one.
+  defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
+  defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
+  lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)
+  lastMessageAt   DateTime? @map("last_message_at") @db.Timestamptz(3)
+  /// DingTalk's error code and message, never a credential.
+  lastError       String?   @map("last_error")
+  /// When DingTalk last said the organization is over its monthly quota (§6); null once a call or a message shows it is not.
+  quotaExceededAt DateTime? @map("quota_exceeded_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  link            DingTalkLink?
+  inboundEvents   DingTalkInboundEvent[]
+  connectCode     DingTalkConnectCode?
+  threads         DingTalkThread[]
+  messages        DingTalkMessage[]
+  outbox          DingTalkOutbox[]
+
+  @@map("dingtalk_app")
+}
+
+/// The one live connect code of an app (docs/design/dingtalk-bot.md §4, migration 2440), written by
+/// dingtalk/dingtalk-owner.service.ts. Only the code's SHA-256 is kept; the row goes when the code is used.
+model DingTalkConnectCode {
+  appId     String      @id(map: "dingtalk_connect_code_pkey") @map("app_id") @db.Uuid
+  app       DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_connect_code_app_id_fkey")
+  codeHash  String      @map("code_hash")
+  expiresAt DateTime    @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("dingtalk_connect_code")
+}
+
+/// A session that belongs to a direct chat (docs/design/dingtalk-bot.md §5, migration 2440), written by
+/// dingtalk/dingtalk-direct.service.ts. The chat's current session is the one with the latest `lastSpokenAt`.
+model DingTalkThread {
+  appId          String      @map("app_id") @db.Uuid
+  app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_thread_app_id_fkey")
+  /// The chat, as its messages name it.
+  conversationId String      @map("conversation_id")
+  /// No foreign key, as FeishuThread.sessionId has none: every reader scopes it by the app's owner.
+  sessionId      String      @map("session_id") @db.Uuid
+  /// The person in the chat (senderStaffId): where a reply is sent.
+  staffId        String      @map("staff_id")
+  /// When the owner last spoke to the session here, by the message's createAt; null until its opening is applied.
+  lastSpokenAt   DateTime?   @map("last_spoken_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([appId, conversationId, sessionId], map: "dingtalk_thread_pkey")
+  @@index([sessionId], map: "dingtalk_thread_session_id_idx")
+  @@map("dingtalk_thread")
+}
+
+/// A session's message in a chat (docs/design/dingtalk-bot.md §5, migration 2440), written by dingtalk/dingtalk-outbox.ts
+/// before the send. Kept as long as the app: a quoted reply names one by `messageKey`.
+model DingTalkMessage {
+  /// The dingtalk_outbox row it was sent from.
+  id             String      @id(map: "dingtalk_message_pkey") @db.Uuid
+  appId          String      @map("app_id") @db.Uuid
+  app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_message_app_id_fkey")
+  conversationId String      @map("conversation_id")
+  sessionId      String      @map("session_id") @db.Uuid
+  /// The processQueryKey the send answered; null while there is none, and for good when no answer came.
+  messageKey     String?     @map("message_key")
+  /// When the send was answered, or given up on without an answer; null while it is under way.
+  postedAt       DateTime?   @map("posted_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([appId, messageKey], map: "dingtalk_message_app_id_message_key_key")
+  @@index([appId, conversationId, postedAt], map: "dingtalk_message_app_id_conversation_id_posted_at_idx")
+  @@map("dingtalk_message")
+}
+
+/// A session's reply on its way to DingTalk (docs/design/dingtalk-bot.md §6, migration 2440): one row per finished turn of a
+/// session with a dingtalk_thread. turn-complete writes it after its own transaction committed
+/// (dingtalk/dingtalk-outbox-register.ts); a worker on any replica sends it (dingtalk/dingtalk-outbox.ts). `status` is
+/// PENDING | FAILED | SENDING | SENT | UNKNOWN | GAVE_UP (a CHECK); `dingtalk_outbox_due_idx` is partial and cannot be
+/// spelled here. Settled rows go after 7 days.
+model DingTalkOutbox {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  appId          String      @map("app_id") @db.Uuid
+  app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_outbox_app_id_fkey")
+  sessionId      String      @map("session_id") @db.Uuid
+  turnId         String      @unique(map: "dingtalk_outbox_turn_id_key") @map("turn_id") @db.Uuid
+  conversationId String      @map("conversation_id")
+  staffId        String      @map("staff_id")
+  /// The turn's last assistant text.
+  text           String
+  status         String      @default("PENDING")
+  attempts       Int         @default(0)
+  /// When it is next due: now, a claim's lease, or the backoff after a refusal.
+  dueAt          DateTime    @default(now()) @map("due_at") @db.Timestamptz(3)
+  /// Why the last attempt did not deliver it, never a credential or the text.
+  lastError      String?     @map("last_error")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([sessionId, createdAt], map: "dingtalk_outbox_session_id_created_at_idx")
+  @@index([appId, updatedAt], map: "dingtalk_outbox_app_id_updated_at_idx")
+  @@map("dingtalk_outbox")
+}
+
+/// An app's one Stream connection (docs/design/dingtalk-bot.md §3.2, migration 2412), written by the control-plane leader that
+/// holds it (dingtalk/dingtalk-link.service.ts). A row whose heartbeat stopped counts as not connected.
+model DingTalkLink {
+  appId         String      @id(map: "dingtalk_link_pkey") @map("app_id") @db.Uuid
+  app           DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_link_app_id_fkey")
+  /// ControlPlaneLeader.processId of the apiserver holding it.
+  holderId      String      @map("holder_id")
+  /// `CONNECTING` | `CONNECTED` | `RETRYING` (waiting for `nextAttemptAt`).
+  state         String
+  /// Failures in a row.
+  failures      Int         @default(0)
+  nextAttemptAt DateTime?   @map("next_attempt_at") @db.Timestamptz(3)
+  heartbeatAt   DateTime    @default(now()) @map("heartbeat_at") @db.Timestamptz(3)
+
+  @@map("dingtalk_link")
+}
+
+/// A message an app's connection delivered (docs/design/dingtalk-bot.md §3.3, migration 2412): written before it is
+/// acknowledged, once per (app, data.msgId), then processed by a worker on any replica (dingtalk/dingtalk-inbox.service.ts).
+/// Rows go 7 days after they were processed or given up on.
+model DingTalkInboundEvent {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  appId       String      @map("app_id") @db.Uuid
+  app         DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_inbound_event_app_id_fkey")
+  /// `data.msgId`, the same on a redelivery; the frame's `headers.messageId` is not.
+  msgId       String      @map("msg_id")
+  /// The frame's `data`, parsed, as DingTalk sent it.
+  payload     Json        @db.JsonB
+  receivedAt  DateTime    @default(now()) @map("received_at") @db.Timestamptz(3)
+  receivedBy  String      @map("received_by")
+  processedAt DateTime?   @map("processed_at") @db.Timestamptz(3)
+  processedBy String?     @map("processed_by")
+  /// Claims so far, the one in flight included.
+  attempts    Int         @default(0)
+  /// Until when the claim in flight holds it; a retry waits for it too.
+  leaseUntil  DateTime?   @map("lease_until") @db.Timestamptz(3)
+  /// Why the last attempt failed.
+  error       String?
+  /// What the router decided (migration 2440), written before it is carried out, so a message routed again does the same:
+  /// `START` | `CURRENT` | `QUOTED` a session's turn, `ANSWER` a line in the chat, `NONE`. A CHECK holds the set.
+  decision    String?
+  /// The session START, CURRENT and QUOTED are about.
+  sessionId   String?     @map("session_id") @db.Uuid
+  /// The line said back in the chat, when there is one.
+  answer      String?
+  /// How far `answer` got: null not tried, `SENDING` the request may be out, `SENT`, `UNKNOWN` no answer came, `FAILED`.
+  answerState String?     @map("answer_state")
+
+  @@unique([appId, msgId], map: "dingtalk_inbound_event_app_id_msg_id_key")
+  @@map("dingtalk_inbound_event")
+}
+
+/// The administrators' switch "Allow accounts to connect DingTalk bots" (migration 2412): at most one row, id 1. No row is
+/// the same as a row that does not allow it. `dingtalk_deployment_setting_one_row_chk` lives only in the migration.
+model DingTalkDeploymentSetting {
+  id          Int      @id @default(1) @db.SmallInt
+  allowed     Boolean
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The administrator who switched it. An id rather than a relation, so deleting them writes nothing here.
+  updatedById String?  @map("updated_by_id") @db.Uuid
+
+  @@map("dingtalk_deployment_setting")
+}
+
+/// Calls to DingTalk in the current second (docs/design/dingtalk-bot.md §6, migration 2412), counted across every apiserver:
+/// `*` for the deployment, and one row per Client ID. On `*`, `blockedUntil` is the breaker: until then DingTalk refuses
+/// this server's address and nothing calls it. Written by dingtalk/dingtalk-limiter.ts alone.
+model DingTalkCallLimit {
+  scope        String    @id(map: "dingtalk_call_limit_pkey")
+  windowStart  DateTime  @map("window_start") @db.Timestamptz(3)
+  calls        Int
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz(3)
+
+  @@map("dingtalk_call_limit")
+}
+
 /// An account's own Feishu (Lark) self-built app (docs/feishu-bot-design.md §4.1, migration 0489): at most one per
 /// account, and an app reaches at most one account of this deployment, because an app's long connection has one
 /// consumer (§3.2). The account's Settings → Integrations → Feishu writes it (feishu/feishu-app.service.ts), and only
@@ -11059,6 +11377,9 @@ model FeishuThread {
   /// The non-owner whose request opened this chain's session while the bot was open (migration 1140, §14.4); null for
   /// every other chain. The open-access limits count these. Their partial index lives in the migration.
   openAccessOpenId String? @map("open_access_open_id")
+  /// The start of a session's answer, on the row of the bot's own message (feishu/feishu-bot-message.ts, migration
+  /// 2378): what a reply to it quotes for the agent. Null for every other row.
+  messageText   String?   @map("message_text")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -11731,6 +12052,10 @@ model HelpAskConversation {
   owner         User      @relation("HelpAskConversationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   title         String
   page          Json?
+  origin        Json?
+  stuckRetry    Int       @default(0) @map("stuck_retry")
+  stuckGithub   Int       @default(0) @map("stuck_github")
+  stuckAdmin    Int       @default(0) @map("stuck_admin")
   messages      Json      @default("[]")
   status        String
   adminId       String?   @map("admin_id") @db.Uuid
@@ -11740,9 +12065,38 @@ model HelpAskConversation {
   sentToAdminAt DateTime? @map("sent_to_admin_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+  /// The machine checks collected for this Ask (migration 2329).
+  probes        HelpAskProbe[]
+  /// The action cards the guide filed from this Ask (migration 2330).
+  actions       OwnerRequest[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
+}
+
+/// One collection of the guide's machine checks for an Ask (migration 2329, help/help-ask-probes.ts; design
+/// docs/guide-in-ask-design.md §4.4). `state`: PENDING → COLLECTING (handed to the machine on one heartbeat) →
+/// COLLECTED (the person can read `result`; nothing was sent) → SENT (the person sent it to the guide) or DISCARDED
+/// (`result` is NULL again). `probes` is `[{ name, engine?, workspaceId?, label }]`, names from @orbit/shared
+/// GUIDE_PROBES; `result` is the runner's redacted outputs. `runnerId` is history, not a foreign key. SQL holds a
+/// runner to one PENDING or COLLECTING collection (`help_ask_probe_runner_open_key`), which Prisma does not model.
+model HelpAskProbe {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  ownerId     String              @map("owner_id") @db.Uuid
+  owner       User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  askId       String              @map("ask_id") @db.Uuid
+  ask         HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
+  runnerId    String              @map("runner_id") @db.Uuid
+  machine     String
+  probes      Json
+  state       String              @default("PENDING")
+  result      Json?
+  createdAt   DateTime            @default(now()) @map("created_at")
+  collectedAt DateTime?           @map("collected_at")
+  decidedAt   DateTime?           @map("decided_at")
+
+  @@index([askId, createdAt])
+  @@map("help_ask_probe")
 }
 
 /// Yes / No on one article (`kind` article, `itemId` its slug) or one Ask answer (`kind` answer, `itemId`
@@ -11976,6 +12330,7 @@ enum ManagedSandboxKind {
   LINUX
   ANDROID
   WINDOWS
+  MACOS
 
   @@map("managed_sandbox_kind")
 }
@@ -12076,7 +12431,7 @@ enum ManagedSandboxQueueOutcome {
 enum ManagedSandboxQueueCause {
   /// The namespace's ResourceQuota refused its volume or a Pod.
   QUOTA
-  /// The scheduler reported its Pod Unschedulable for 30 seconds (S33).
+  /// The node has no room: the scheduler reported its Pod Unschedulable for 30 seconds (S33), or no KVM slot is free.
   SCHEDULER
   /// Queued at the call, or by the gate, behind an earlier request, without a refusal of its own.
   BEHIND
@@ -12128,6 +12483,9 @@ model ManagedSandbox {
   kind                  ManagedSandboxKind         @default(LINUX)
   androidProfile        String?                    @map("android_profile")
   windowsProfile        String?                    @map("windows_profile")
+  macosProfile          String?                    @map("macos_profile")
+  /// The Mac host channel its machine is on (docs/macos-sandbox-plan.md §4): null until one is chosen, and in the queue.
+  macHost               String?                    @map("mac_host")
   pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
@@ -12188,6 +12546,8 @@ model ManagedSandbox {
   execs                 ManagedSandboxExec[]
   events                ManagedSandboxEvent[]
   runs                  ManagedSandboxRun[]
+  /// Preview routes exposing its ports (migration 2379; docs/cloud-services-design.md §4.1).
+  routes                ManagedSandboxRoute[]
 
   @@unique([deploymentId, pvcName], map: "managed_sandbox_pvc_key")
   /// The per-account caps and the lists a tool reads.
@@ -12222,6 +12582,8 @@ model SandboxDeploymentSetting {
   id               Int      @id @default(1) @db.SmallInt
   /// The most CPU one sandbox may ask for, in millicores; null: no limit.
   largestCpuMillis Int?     @map("largest_cpu_millis")
+  /// Whether the administrator allows owners to make previews public; false, including when no row exists.
+  publicPreviews    Boolean  @default(false) @map("public_previews")
   updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
   updatedById      String?  @map("updated_by_id") @db.Uuid
@@ -12315,4 +12677,246 @@ model ManagedSandboxRun {
 
   @@index([sandboxId, startedAt])
   @@map("managed_sandbox_run")
+}
+
+/// Who a preview route serves (docs/cloud-services-design.md §3): the owner behind Orbit auth by
+/// default, or anyone while a time-boxed public grant is in force (gated by an owner card, never
+/// written by a runner route). Migration 2379.
+enum ManagedSandboxRouteVisibility {
+  OWNER
+  PUBLIC
+
+  @@map("managed_sandbox_route_visibility")
+}
+
+/// One HTTPS route exposing a port of either a running Linux sandbox (Phase 1, migration 2379) or a
+/// hosted service (Phase 2, migration 2445; docs/cloud-services-design.md §2.3, §4). Exactly one of
+/// `sandboxId` or `serviceId` is set (`managed_sandbox_route_target_chk`, kept in migration 2445).
+/// `host` is the single-label hostname under PREVIEW_DOMAIN, globally unique across both kinds.
+/// `pendingPublicApproval` marks a runner-requested PUBLIC route waiting on the owner's card;
+/// `revokedAt` ends serving at once. `peerPublicKey` is the Ed25519 key (hex) the run Pod's
+/// supervisor answered with, and `peerRunStartedAt` the `runStartedAt` of the run it is of: a key
+/// of an earlier run opens nothing (migration 2380).
+model ManagedSandboxRoute {
+  id                    String                         @id @default(uuid(7)) @db.Uuid
+  sandboxId             String?                        @map("sandbox_id") @db.Uuid
+  sandbox               ManagedSandbox?                @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  serviceId             String?                        @map("service_id") @db.Uuid
+  service               ManagedService?                @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  port                  Int
+  host                  String
+  visibility            ManagedSandboxRouteVisibility  @default(OWNER)
+  publicUntil           DateTime?                      @map("public_until") @db.Timestamptz(3)
+  pendingPublicApproval Boolean                        @default(false) @map("pending_public_approval")
+  createdBySessionId    String?                        @map("created_by_session_id") @db.Uuid
+  createdBySession      Session?                       @relation("ManagedSandboxRouteCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  lastIngressAt         DateTime?                      @map("last_ingress_at") @db.Timestamptz(3)
+  revokedAt             DateTime?                      @map("revoked_at") @db.Timestamptz(3)
+  peerPublicKey         String?                        @map("peer_public_key")
+  peerRunStartedAt      DateTime?                      @map("peer_run_started_at") @db.Timestamptz(3)
+  createdAt             DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+  authCodes             ManagedSandboxRouteAuthCode[]
+
+  @@unique([sandboxId, port], map: "managed_sandbox_route_sandbox_port_key")
+  @@unique([serviceId], map: "managed_sandbox_route_service_key")
+  @@unique([host], map: "managed_sandbox_route_host_key")
+  @@index([sandboxId])
+  @@index([serviceId])
+  @@map("managed_sandbox_route")
+}
+
+/// A single-use owner-auth handshake code for a preview or service route (docs/cloud-services-design.md §3.1;
+/// migration 2379). Only its SHA-256 hash is stored; `consumedAt` marks a code that has been
+/// redeemed, and expired rows are swept.
+model ManagedSandboxRouteAuthCode {
+  id         String              @id @default(uuid(7)) @db.Uuid
+  codeHash   String              @unique @map("code_hash")
+  routeId    String              @map("route_id") @db.Uuid
+  route      ManagedSandboxRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  userId     String              @map("user_id") @db.Uuid
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  host       String
+  nonceHash  String              @map("nonce_hash")
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?           @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([routeId])
+  @@index([expiresAt])
+  @@map("managed_sandbox_route_auth_code")
+}
+
+/// Lifecycle state of an Orbit Cloud hosted service (docs/cloud-services-design.md §4.2, §6; migration 2445).
+enum ManagedServiceState {
+  AWAITING_SECRETS
+  PROVISIONING
+  DEPLOYING
+  RUNNING
+  STOPPING
+  STOPPED
+  CRASH_LOOP
+  QUEUED
+  FAILED
+  DELETED
+
+  @@map("managed_service_state")
+}
+
+/// How a hosted service release's filesystem is populated (docs/cloud-services-design.md §4.2; migration 2445).
+enum ManagedServiceSourceKind {
+  SANDBOX
+  IMAGE
+
+  @@map("managed_service_source_kind")
+}
+
+/// Lifecycle state of one hosted service release (migration 2445).
+enum ManagedServiceReleaseState {
+  PENDING
+  DEPLOYING
+  LIVE
+  SUPERSEDED
+  FAILED
+
+  @@map("managed_service_release_state")
+}
+
+/// Why a hosted service stopped (migration 2445).
+enum ManagedServiceStopReason {
+  OWNER
+  AGENT
+  ADMIN
+  CRASH_LOOP
+  ACCOUNT_DISABLED
+  ACCOUNT_DELETED
+  TURNED_OFF_IN_SETTINGS
+  SWITCHED_OFF
+
+  @@map("managed_service_stop_reason")
+}
+
+/// A long-lived Orbit Cloud hosted service (docs/cloud-services-design.md §1, §4.2, §4.3; migration 2445).
+/// Runs in `orbit-cloud-services` on a single chrooted PVC (`svc-<id>`) with recreate cutover (C6),
+/// outliving the session that created it. Deleting an account with services is refused (Restrict).
+/// Active service names are unique per account (`managed_service_account_name_active_key` partial
+/// unique index WHERE `deleted_at IS NULL`, kept in migration 2445).
+model ManagedService {
+  id                   String                     @id @default(uuid(7)) @db.Uuid
+  accountId            String                     @map("account_id") @db.Uuid
+  account              User                       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  deploymentId         String                     @map("deployment_id")
+  name                 String
+  purpose              String?
+  state                ManagedServiceState        @default(PROVISIONING)
+  queuedFrom           ManagedServiceState?       @map("queued_from")
+  queuedAt             DateTime?                  @map("queued_at") @db.Timestamptz(3)
+  pvcName              String                     @map("pvc_name")
+  podName              String?                    @map("pod_name")
+  podUid               String?                    @map("pod_uid")
+  sourceKind           ManagedServiceSourceKind   @map("source_kind")
+  sourceSandboxId      String?                    @map("source_sandbox_id") @db.Uuid
+  imageRef             String?                    @map("image_ref")
+  imageDigest          String?                    @map("image_digest")
+  command              String
+  port                 Int
+  healthPath           String?                    @map("health_path")
+  requiredSecrets      String[]                   @default([]) @map("required_secrets")
+  /// Requested CPU in millicores (e.g. 250 = 0.25 core).
+  cpu                  Int
+  memoryMiB            Int                        @map("memory_mib")
+  diskGiB              Int                        @map("disk_gib")
+  reservedCpu          Int                        @default(0) @map("reserved_cpu")
+  reservedMemoryMiB    Int                        @default(0) @map("reserved_memory_mib")
+  reservedEphemeralMiB Int                        @default(0) @map("reserved_ephemeral_mib")
+  reservedDiskGiB      Int                        @default(0) @map("reserved_disk_gib")
+  reservedPods         Int                        @default(0) @map("reserved_pods")
+  reservedAttachments  Int                        @default(0) @map("reserved_attachments")
+  currentReleaseId     String?                    @map("current_release_id") @db.Uuid
+  runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
+  lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
+  podFailureTimes      DateTime[]                 @default([]) @map("pod_failure_times") @db.Timestamptz(3)
+  crashCount           Int                        @default(0) @map("crash_count")
+  crashWindowStartedAt DateTime?                  @map("crash_window_started_at") @db.Timestamptz(3)
+  stopReason           ManagedServiceStopReason?  @map("stop_reason")
+  stoppedAt            DateTime?                  @map("stopped_at") @db.Timestamptz(3)
+  failure              String?
+  stateDeadlineAt      DateTime?                  @map("state_deadline_at") @db.Timestamptz(3)
+  createdBySessionId   String?                    @map("created_by_session_id") @db.Uuid
+  createdBySession     Session?                   @relation("ManagedServiceCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt            DateTime?                  @map("deleted_at") @db.Timestamptz(3)
+  releases             ManagedServiceRelease[]
+  secrets              ManagedServiceSecret[]
+  runs                 ManagedServiceRun[]
+  routes               ManagedSandboxRoute[]
+
+  @@unique([deploymentId, pvcName], map: "managed_service_pvc_key")
+  @@index([accountId, state])
+  @@index([deploymentId, state])
+  @@map("managed_service")
+}
+
+/// One deploy/release of a hosted service (docs/cloud-services-design.md §1, §4.2; migration 2445).
+model ManagedServiceRelease {
+  id                 String                     @id @default(uuid(7)) @db.Uuid
+  serviceId          String                     @map("service_id") @db.Uuid
+  service            ManagedService             @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  sequence           Int
+  state              ManagedServiceReleaseState @default(PENDING)
+  sourceKind         ManagedServiceSourceKind   @map("source_kind")
+  sourceSandboxId    String?                    @map("source_sandbox_id") @db.Uuid
+  imageRef           String?                    @map("image_ref")
+  imageDigest        String?                    @map("image_digest")
+  command            String
+  port               Int
+  healthPath         String?                    @map("health_path")
+  failure            String?
+  createdBySessionId String?                    @map("created_by_session_id") @db.Uuid
+  createdBySession   Session?                   @relation("ManagedServiceReleaseCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
+  startedAt          DateTime?                  @map("started_at") @db.Timestamptz(3)
+  filesystemReadyAt  DateTime?                  @map("filesystem_ready_at") @db.Timestamptz(3)
+  liveAt             DateTime?                  @map("live_at") @db.Timestamptz(3)
+  endedAt            DateTime?                  @map("ended_at") @db.Timestamptz(3)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([serviceId, sequence], map: "managed_service_release_seq_key")
+  @@index([serviceId, createdAt])
+  @@map("managed_service_release")
+}
+
+/// A write-only secret of a hosted service (docs/cloud-services-design.md §3.4; migration 2445).
+/// `name` matches `^[A-Z][A-Z0-9_]{0,63}$` (`managed_service_secret_name_chk`). `valueEnc` holds
+/// AES-256-GCM ciphertext (`iv:tag:ct`) under HKDF-SHA-256 (`orbit:service-secret:v1`) with AAD
+/// binding `(id, serviceId, ownerId)`. Plaintext is never returned by any API and never written to
+/// a Pod spec, Kubernetes Secret, or PVC.
+model ManagedServiceSecret {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  serviceId String         @map("service_id") @db.Uuid
+  service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  ownerId   String         @map("owner_id") @db.Uuid
+  owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String
+  valueEnc  String         @map("value_enc")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([serviceId, name], map: "managed_service_secret_name_key")
+  @@index([ownerId])
+  @@map("managed_service_secret")
+}
+
+/// One running interval of a hosted service for core-hour metering (docs/cloud-services-design.md
+/// §4.3; migration 2445), mirroring `ManagedSandboxRun`. `cpu` is in millicores; `endedAt` is null
+/// while the service is running.
+model ManagedServiceRun {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  serviceId String         @map("service_id") @db.Uuid
+  service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  cpu       Int
+  startedAt DateTime       @map("started_at") @db.Timestamptz(3)
+  endedAt   DateTime?      @map("ended_at") @db.Timestamptz(3)
+
+  @@index([serviceId, startedAt])
+  @@map("managed_service_run")
 }

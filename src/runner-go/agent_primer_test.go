@@ -84,6 +84,9 @@ var agentPrimerHashes = map[string]string{
 	// 1.8.2 (Agent Contract 1.16.0, route R1.15): the settings paragraph says a runner's own settings (Max Concurrent)
 	// are not account Settings and are proposed with request_owner_action kind CHANGE; the first line names the contract.
 	"1.8.2": "8020f76d2fd2dc3462f3bd9d55d708e1e303320dd511ad3eb723f18653341729",
+	// 1.8.3: the settings paragraph instructs agents to put non-null [title](orbit-settings:key) on its own line
+	// and not to invent a link when null.
+	"1.8.3": "5e42d9973e3457fbb0ded38f0b7f97e69ff3b582e43343063a2dce2ffb67dd5a",
 }
 
 // The snapshots: the primer exactly as `initialize` sends it, and the four shapes of the instructions
@@ -624,6 +627,7 @@ func TestOrbitMCPHelpMatchesTheRuntimesAndTheCatalogue(t *testing.T) {
 	}
 	t.Setenv(envBrowser, "on")
 	t.Setenv(envSandbox, "on")
+	t.Setenv(envServices, "on")
 	help := mcpHelp()
 	for _, argv := range [][]string{{"mcp", "help"}, {"mcp", "--help"}, {"mcp", "-h"}, {"help", "mcp"}} {
 		var out, errW bytes.Buffer

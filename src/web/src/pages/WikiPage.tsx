@@ -349,11 +349,14 @@ function WikiFrame({
   // top-right `.wk-chat-corner` slot when `.wk-title-row` is hidden (railed desktop, or phone reading/activity/review).
   const titleRowHidden = isMobile ? reading || activity || (!at && Boolean(space)) : railed && !(wikiChat?.folds ?? false);
   // A desktop draws the space's name and the directory as one column (boards docs/mocks/wiki-rail ③, wiki-rail-name); the
-  // head row and the search line above stay for a phone and for a docked chat that folds the column away.
+  // head row and the search line above stay for a phone and for a docked chat that folds the column away; the column has
+  // the same line under the name. Only one of the two is ever drawn (index.css).
+  const openSearch = () =>
+    openWikiSearch(space && { spaceId: space.id, name: wikiSpaceNames(rows).get(space.id) ?? space.title });
   const search = (
     <div className="wk-search" role="search">
-      {/* Opens the search palette over the wiki: ⌘K itself lists sessions only. */}
-      <button type="button" className="wk-search-open" onClick={openWikiSearch}>
+      {/* Opens the search palette over this wiki: ⌘K itself lists sessions only. */}
+      <button type="button" className="wk-search-open" onClick={openSearch}>
         <SearchOutlined className="ic" />
         <span className="grow">{WIKI_SEARCH_PLACEHOLDER}</span>
       </button>
@@ -401,7 +404,7 @@ function WikiFrame({
         <div className={`wk-layout${home ? ' home' : ''}`}>
           <div className="wk-dir-col autohide-scrollbar">
             {/* The space's name alone, in the heading's type (board docs/mocks/wiki-rail-name B): the app's sidebar
-                already lights Wiki, and ⌘K opens the search from any page. */}
+                already lights Wiki. The search under it stays put while the rows scroll (docs/mocks/wiki-page-search). */}
             <div className="wk-rail-top">
               <Link className="wk-all-wikis-back" to={WIKI_PATH}>
                 <ArrowLeftOutlined className="ic" />
@@ -410,11 +413,13 @@ function WikiFrame({
               <h1 className="page-title wk-name-title wk-rail-head">
                 <WikiHeadSpace space={space} spaces={rows} />
               </h1>
+              {search}
             </div>
             <WikiDirectory
               spaceId={space.id}
               spaceSlug={space.slug}
               at={at}
+              draftSlot
               activity={<WikiActivityRow space={space} waiting={wikiWaitingIn(space)} on={activity} />}
             />
             <div className="wk-rail-foot">
@@ -432,6 +437,8 @@ function WikiFrame({
       {space && titleRowHidden && (
         <div className="wk-chat-corner">
           {home && <WikiHomeRunNow spaceId={space.id} />}
+          {/* These are a phone's pages without the search line: a reading page, Activity and Review. */}
+          {isMobile && <Button className="wk-corner-search" icon={<SearchOutlined />} aria-label={WIKI_SEARCH_PLACEHOLDER} onClick={openSearch} />}
           <WikiChatTrigger />
         </div>
       )}

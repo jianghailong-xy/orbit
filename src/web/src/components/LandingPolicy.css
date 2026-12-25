@@ -607,6 +607,54 @@
   background: rgba(22, 163, 74, 0.12);
 }
 
+.candidate-fast-carried-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.candidate-fast-carried-banner {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #166534;
+  background: rgba(22, 163, 74, 0.1);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.candidate-queue-banner {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-secondary, #475569);
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+}
+
+.candidate-approval-carried-chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.1);
+}
+
+.candidate-status-pill.is-queued {
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.12);
+}
+
 /* A SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1) */
 .candidate-sandbox-badge {
   display: inline-flex;

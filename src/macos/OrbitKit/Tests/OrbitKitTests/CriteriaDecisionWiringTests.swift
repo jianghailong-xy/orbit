@@ -294,12 +294,8 @@ final class CriteriaDecisionWiringTests: XCTestCase {
         let console = try source(Self.consolePath)
         XCTAssertTrue(console.contains("CriteriaDecisions.receipts(queue: queue)"),
                       "the receipts are derived from the read's own answers")
-        XCTAssertTrue(console.contains("placement: .at(receipt.moment)"),
-                      "each carrying the door's own clock — the transcript resolves the row against "
-                      + "the items it holds at RENDER time, which is what a trimmed window cannot "
-                      + "outlive")
-        XCTAssertTrue(console.contains("kind: .criteriaDecisionReceipt(settled: receipt.settled)"),
-                      "and delivered as rows of their own, carrying the answer they record")
+        XCTAssertTrue(console.contains("deliverTimeline(.criteriaDecisionReceipt(settled: receipt.settled)"),
+                      "delivered as server-projected timeline markers placed by afterSeq")
         // The press itself writes nothing: the re-read draws the record, and a press that also
         // wrote its own line would put a second, in-memory copy beside it — the one that did not
         // survive the console. Asserted over the press's OWN body, cut at the next declaration:
@@ -333,7 +329,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
         XCTAssertFalse(card.contains("CriteriaDecisions.approveLabel"),
                        "and no button that would send a second decision to the door")
         // D1 A: the frame and head in the warning tone, the verdict in the success tone.
-        XCTAssertTrue(card.contains(".approvalChrome(Self.color(CriteriaDecisions.receiptTone))"),
+        XCTAssertTrue(card.contains(".approvalChrome(Self.color(CriteriaDecisions.receiptTone),"),
                       "the receipt is framed in OrbitKit's receipt tone")
         XCTAssertTrue(card.contains("tone: Self.color(CriteriaDecisions.receiptTone)"),
                       "and its head is in it too")

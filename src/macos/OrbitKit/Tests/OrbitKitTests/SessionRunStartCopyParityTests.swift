@@ -20,8 +20,10 @@ import XCTest
 final class SessionRunStartCopyParityTests: XCTestCase {
 
     private static let refusal = "src/shared/src/source-refusal.ts"
+    private static let sourceContract = "src/shared/src/source.ts"
     private static let providerSupport = "src/apiserver/src/runner-api/runner-provider-support.ts"
     private static let workspace = "src/web/src/components/WorkspaceView.tsx"
+    private static let sessionState = "src/web/src/lib/sessionState.ts"
 
     private struct Missing: Error, CustomStringConvertible {
         let file: String
@@ -126,11 +128,15 @@ final class SessionRunStartCopyParityTests: XCTestCase {
         XCTAssertEqual(card.why, "OpenCode isn't installed on machine")
     }
 
-    /// The word for a run the machine stopped reporting under, in the web file it comes from.
+    /// The word for a run the machine stopped reporting under, in the web file it comes from. The
+    /// text check itself lives in `sessionFailedOffline` (sessionState.ts) since the failure
+    /// classes: only a control plane too old to send `failureReason` reads the error's text.
     func testTheOfflineLabelIsWebs() throws {
         let web = try source(Self.workspace)
         assertSays(web, "Disconnected — runner went offline", in: Self.workspace)
-        assertSays(web, "'offline'", in: Self.workspace)
+        let state = try source(Self.sessionState)
+        assertSays(state, "includes('offline')", in: Self.sessionState)
+        assertSays(state, "failureReason === undefined", in: Self.sessionState)
         XCTAssertEqual(SessionStatusGlyph.offlineLabel, "Disconnected — runner went offline")
         let card = try XCTUnwrap(SessionRunStart.card(for: session(error: "runner offline")))
         XCTAssertEqual(card.lines, [SessionStatusGlyph.offlineLabel])
@@ -144,6 +150,24 @@ final class SessionRunStartCopyParityTests: XCTestCase {
         XCTAssertEqual(EngineAuth.antigravityBody(.notInstalled, runnerName: nil, runnerVersion: nil), existing)
         XCTAssertEqual(EngineAuth.antigravityTitle(.updateRunner, runnerName: nil),
                        "Waiting for a newer runner")
+    }
+
+    func testSourceFixActionsMatchSharedTable() throws {
+        let shared = try source(Self.sourceContract)
+        let start = try XCTUnwrap(shared.range(of: "export const SOURCE_FIX_ACTIONS"))
+        let open = try XCTUnwrap(shared.range(of: "= {", range: start.upperBound..<shared.endIndex))
+        let close = try XCTUnwrap(shared.range(of: "};", range: open.upperBound..<shared.endIndex))
+        let body = String(shared[open.upperBound..<close.lowerBound])
+        let regex = try NSRegularExpression(pattern: "([A-Z_]+):\\s*'([A-Z_]+)'")
+        var parsed: [String: String] = [:]
+        for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+            if let k = Range(match.range(at: 1), in: body),
+               let v = Range(match.range(at: 2), in: body) {
+                parsed[String(body[k])] = String(body[v])
+            }
+        }
+        XCTAssertFalse(parsed.isEmpty)
+        XCTAssertEqual(SessionRunStart.sourceFixActions, parsed)
     }
 
     private func session(error: String?) -> Session {

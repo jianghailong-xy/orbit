@@ -52,6 +52,22 @@ public enum TailPinning {
     /// Within this many points of the end still reads as pinned (web uses the same 80px).
     public static let nearBottom: Double = 80
 
+    /// Within this many points of the top of the transcript triggers loading the next older history
+    /// page (web parity: `LOAD_OLDER_AT = 400`).
+    public static let loadOlderOffset: Double = 400
+
+    /// Whether a scroll reading near the top should trigger `loadOlder()`.
+    /// Fires when `canPageOlder` is true and `offset < loadOlderOffset`, provided either the reader
+    /// is off the live tail (`!pinned`) or the loaded transcript fits near the tail (`bottomGap <=
+    /// nearBottom`) so a tall list briefly reporting `offset == 0` before pinning does not fetch.
+    public static func shouldLoadOlder(canPageOlder: Bool,
+                                       offset: Double,
+                                       pinned: Bool,
+                                       bottomGap: Double) -> Bool {
+        guard canPageOlder, offset < loadOlderOffset else { return false }
+        return !pinned || bottomGap <= nearBottom
+    }
+
     /// Whether the platform says who moved the transcript, which decides what a fallen offset has to
     /// explain before it may un-pin the tail.
     ///

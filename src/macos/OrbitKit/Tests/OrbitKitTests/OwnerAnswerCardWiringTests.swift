@@ -104,9 +104,9 @@ final class OwnerAnswerCardWiringTests: XCTestCase {
     func testTheAnsweredCardIsGreyAndItsSheetFoldsTheWords() throws {
         let cards = try source(Self.cardsPath)
         let record = try section(cards, from: "struct CoordinatorQuestionRecordView: View {",
-                                 to: "/// The exception that became the owner's without anybody asking")
+                                 to: "/// The owner's open items — a landing whose runner stopped reporting")
         let code = statements(record)
-        for line in [".approvalChrome(.gray, dashed: queued)", ".foregroundStyle(Color.gray)",
+        for line in [".recordChrome(dashed: queued)", ".foregroundStyle(Color.gray)",
                      ".font(.orbitMeta).foregroundStyle(Color.green)",
                      "Text(CoordinatorQuestions.queuedForCoordinator)", "if let notice {",
                      "if let told { toldFold(told) }", "Text(OwnerAnswerCard.told)", "Text(told.text)"] {
@@ -121,7 +121,9 @@ final class OwnerAnswerCardWiringTests: XCTestCase {
                                to: "private var previewSummary: String {")
         XCTAssertTrue(open.contains("symbol: \"questionmark.bubble.fill\", tone: .blue,"),
                       "the open question card no longer wears the brand tone while it waits")
-        XCTAssertTrue(open.contains("dimmed: !open, emphasized: open)"),
+        XCTAssertTrue(open.contains("dimmed: !open, emphasized: open,"),
                       "the open question card no longer draws its heavier edge while it waits")
+        XCTAssertTrue(open.contains("mac: MacCardFace(tone: .question,"),
+                      "the Mac's open question card no longer wears the tone that draws the heavier edge")
     }
 }

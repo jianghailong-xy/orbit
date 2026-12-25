@@ -343,7 +343,7 @@ not created again. A declined card stops at the owner, and a CLI call cannot ove
 §0 is also the first thing every agent Orbit runs reads. The text is not one constant: it is a registry of **units**
 composed per **session shape** and **engine profile** (`src/runner-go/instruction_units.go`; design:
 [`agent-instructions-design.md`](./agent-instructions-design.md), §8 is how to extend it). The first unit is the
-**agent primer** (`agent_primer.go`; primer `1.8.2`, written from contract `1.16.0`): its first line names both versions, it
+**agent primer** (`agent_primer.go`; primer `1.8.3`, written from contract `1.16.0`): its first line names both versions, it
 says the rules of §0 in short paragraphs, names tools by their MCP names and carries no engine's spelling of them and
 no path. The units after it are the paragraphs only some sessions need, each with its owner, its kind, the sessions it
 applies to, the Orbit tools it names and the eval scenarios that fail without it.
@@ -1116,7 +1116,7 @@ exact byte count moves by a few dozen with them; the counts are stable.
 | Document identity | `schemaVersion` 2 (unchanged: the new fields are additive), plus `catalogVersion` and a 64-hex `catalogHash` over the whole operation catalogue |
 | Fields the catalogue now supplies (P0-02) | `risk`, `approval`, `successEvidence`, `nextStep`, `object`, `intent`, `idempotency`, `retry`; graded discovery (`--summary` / `--family` / `--id` / guide) since v1.7.0 (P1-01, §2.5) |
 | Every advertised command | `<argv> --help` prints that command's leaf help, and `<argv>` reaches its own flag parser; `operation_catalog_test.go` executes each one (it found four commands advertised in capabilities with no reachable leaf help, now fixed) |
-| MCP-only tools, orchestration-on context (no CLI capability) | 18 on the current `main` (the v1.0.0 baseline measured 14 before the four `criterion_*` tools landed): `ask_owner`, `bg_kill`, `bg_list`, `bg_output`, `bg_run`, `criterion_check_report`, `criterion_check_start`, `criterion_confirm`, `criterion_confirmation_withdraw`, `integration_abandon`, `integration_observe`, `integration_retry`, `open_item_hand_over`, `open_item_resolve`, `permission_prompt`, `request_owner_action`, `schedule_wakeup`, `withdraw_owner_request`. Each is declared with its reason in the operation catalogue |
+| MCP-only tools, orchestration-on context (no CLI capability) | 17 on the current `main` (the v1.0.0 baseline measured 14 before the four `criterion_*` tools landed): `ask_owner`, `bg_kill`, `bg_list`, `bg_output`, `bg_run`, `criterion_check_report`, `criterion_check_start`, `criterion_confirm`, `criterion_confirmation_withdraw`, `integration_abandon`, `integration_observe`, `integration_retry`, `open_item_resolve`, `permission_prompt`, `request_owner_action`, `schedule_wakeup`, `withdraw_owner_request`. Each is declared with its reason in the operation catalogue |
 | CLI-only capabilities, same context (no MCP tool) | 3 agent-facing (`session_import`, `wiki_import`, `wiki_verify`), plus the person's four HeadlessOnly account commands (`login`, `logout`, `whoami`, `api`); all seven are declared with their reason |
 | Orchestration-gated families | 22 tools: `session_*` (12), `agent_*` (4), `runner_*` (4), `project_send`, `project_ensure_coordinator` |
 

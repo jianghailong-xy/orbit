@@ -36,6 +36,7 @@ var mcpHelpObjects = []struct {
 	{objectSchedule, "scheduled tasks"},
 	{objectBrowser, "the Orbit Cloud browser"},
 	{objectSandbox, "Orbit Cloud sandboxes"},
+	{objectService, "Orbit Cloud hosted services"},
 	{objectCatalog, "the operation catalogue itself (the guide)"},
 }
 

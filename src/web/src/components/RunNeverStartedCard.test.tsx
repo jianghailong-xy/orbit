@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { dispatchRefusalNextStep } from '@orbit/shared';
+import { dispatchRefusalNextStep, isRetryableApiErrorText } from '@orbit/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   NEVER_STARTED_TITLE,
@@ -219,6 +221,86 @@ describe('a session with no SOURCE refusal', () => {
     expect(card.cause).toBe('ENGINE_DIED');
   });
 
+  describe('an Antigravity .agents refusal', () => {
+    // The runner's own sentences, out of its source: a rewording there that the card no longer reads fails here.
+    const go = readFileSync(path.resolve(import.meta.dirname, '../../../runner-go/antigravity_home.go'), 'utf8');
+    const said = (start: string, ...values: string[]): string => {
+      const format = [...go.matchAll(/fmt\.Errorf\("([^"]+)"/g)].map((m) => m[1]!).find((f) => f.startsWith(start));
+      if (!format) throw new Error(`antigravity_home.go no longer says ${start}`);
+      return format.replace(/%[sw]/g, () => values.shift()!);
+    };
+    const refusal = (path: string, noun: string, removal: string) =>
+      said("Antigravity didn't start. ", path, noun, removal);
+    const row = { status: 'FAILED', numTurns: 0, engineStartedAt: null };
+    const antigravity = { runtime: 'antigravity' };
+
+    it('says Orbit refused, names the file, shows the refusal and does not offer to send it again', () => {
+      for (const [path, noun, removal] of [
+        ['/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file'],
+        ['/srv/repo/.agents/hooks.json', 'hooks', 'the file'],
+        ['/srv/repo/.agents/plugins.json', 'plugins', 'the file'],
+        ['/srv/repo/.agents/plugins', 'plugins', 'the directory'],
+        // Words other causes are read by, in the path.
+        ['/srv/offline not installed/.agents/mcp_config.json', 'MCP servers', 'the file'],
+      ] as const) {
+        const error = refusal(path, noun, removal);
+        for (const taskId of [null, TASK]) {
+          const card = facts({ ...row, taskId, error }, antigravity);
+          expect(card.cause).toBe('PROJECT_CONFIG_REFUSED');
+          expect(card.why).toBe(`Orbit refused to start Antigravity because of ${path}`);
+          expect(card.body).toBe(error);
+          expect(card.actions).toEqual(['open-runner']);
+          expect(card.foot).toBe('No engine ran · your message is still here');
+        }
+      }
+    });
+
+    it('leaves a configuration the runner could not read to the AutoRetryCard, and still refuses one it read', () => {
+      for (const error of [
+        said("cannot safely inspect the checkout's .agents configuration: ", 'input/output error'),
+        said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'input/output error'),
+        said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'permission denied'),
+        // Words other causes are read by, in the path.
+        said('cannot safely inspect %s: ', '/srv/offline not installed/.agents/plugins', 'input/output error'),
+      ]) {
+        expect(isRetryableApiErrorText(error)).toBe(true);
+        expect(runNeverStarted(input({ ...row, retryAt: null, error }, antigravity))).toBeNull();
+      }
+      // What inspecting the same file says when it is there, a symlink included (the runner reads it with Lstat).
+      const refused = refusal('/srv/repo/.agents/hooks.json', 'hooks', 'the file');
+      expect(isRetryableApiErrorText(refused)).toBe(false);
+      expect(facts({ ...row, retryAt: null, error: refused }, antigravity).cause).toBe('PROJECT_CONFIG_REFUSED');
+    });
+
+    it('draws no "engine died" and no Send it again, though the host can send', () => {
+      const error = refusal('/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file');
+      const html = renderToStaticMarkup(
+        <RunNeverStartedCard
+          never={facts({ ...row, error }, antigravity)}
+          actions={{ sendAgain: () => {}, startAgain: () => {}, openRunner: () => {} }}
+        />,
+      );
+      expect(html).toContain('/srv/repo/.agents/mcp_config.json defines MCP servers');
+      expect(html).not.toContain('engine died');
+      expect(html).not.toContain('it again');
+      expect(html).toContain('Open the runner');
+    });
+
+    it('says nothing of a refusal that is not this run’s, or that stopped an engine that had spoken', () => {
+      const error = refusal('/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file');
+      expect(runNeverStarted(input({ ...row, status: 'QUEUED', error }, antigravity))).toBeNull();
+      expect(runNeverStarted(input({ ...row, status: 'RUNNING', error }, antigravity))).toBeNull();
+      expect(runNeverStarted(input({ ...row, engineStartedAt: '2026-12-18T10:00:00.000Z', error }, antigravity))).toBeNull();
+    });
+
+    it('leaves an Antigravity that really failed to start to the engine-died card', () => {
+      const card = facts({ ...row, error: 'failed to start Antigravity: exit status 1' }, antigravity);
+      expect(card.cause).toBe('ENGINE_DIED');
+      expect(card.why).toBe('The engine died before it could read your message');
+      expect(card.actions).toEqual(['send-again', 'open-runner']);
+    });
+  });
+
   it('claims an engine that died on startup only for a run that produced no turn', () => {
     expect(facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: '' }).cause).toBe('ENGINE_DIED');
     // A failed run with turns behind it is a conversation that broke, not a run that never started.
@@ -389,14 +471,47 @@ describe('the card as it is drawn', () => {
     expect(node.textContent).toContain(NEVER_STARTED_TITLE);
   });
 
-  it('renders a static card for the machine half too', () => {
+  it.each([
+    ['runner.outdated', 'opencode', 'OpenCode requires Orbit runner 0.1.82 or newer; update this runner first', 'add-a-machine'],
+    ['engine.not-installed', 'dsh', 'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner', 'install-or-update-an-engine'],
+    ['provider.key-invalid', 'dsh', 'DSH_CREDENTIAL_INVALID: DeepSeek rejected the key', 'api-keys'],
+  ] as const)('renders %s on the start failure card', (slug, runtime, error, article) => {
+    const never = facts({ status: 'QUEUED', numTurns: 0, engineStartedAt: null, error }, { runtime });
+    const card = paint(never).querySelector('.chat-authfix')!;
+    expect(card.getAttribute('data-help-error')).toBe(slug);
+    expect(card.querySelector('.help-learn-more')?.getAttribute('data-help-article')).toBe(article);
+  });
+
+  it('renders runner.offline on the machine failure card', () => {
     const machine = facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: 'runner offline' });
     const html = renderToStaticMarkup(
       <RunNeverStartedCard never={machine} actions={{ sendAgain: () => {}, openRunner: () => {} }} />,
     );
+    expect(html).toContain('data-help-error="runner.offline"');
+    expect(html).toContain('data-help-article="machine-offline"');
     expect(html).toContain('The runner holding this session went offline');
     expect(html).toContain('Disconnected — runner went offline');
     expect(html).toContain('Send it again');
+  });
+
+  it.each(['runner_memory_low', 'runner_disk_busy'])(
+    'leaves a run its machine’s memory or disk holds (%s) to the queued notice, whatever an earlier run said',
+    (queuedReason) => {
+      expect(
+        runNeverStarted({ session: { status: 'PENDING', queuedReason, error: 'runner offline' }, runtime: 'claude' }),
+      ).toBeNull();
+    },
+  );
+
+  it('reads a blocked or dropped connection as that, not as a signed-out engine', () => {
+    for (const error of [
+      'Failed to authenticate. API Error: 403 <title>Attention Required! | Cloudflare</title>',
+      'Failed to authenticate: read ECONNRESET',
+    ]) {
+      expect(
+        runNeverStarted({ session: { status: 'FAILED', numTurns: 0, engineStartedAt: null, error }, runtime: 'claude' }),
+      ).toBeNull();
+    }
   });
 
   it('flips a signed-out run to ready and promotes Send it again once signed back in', () => {
@@ -413,5 +528,10 @@ describe('the card as it is drawn', () => {
     expect(after.why).toBe('Claude Code is signed in on “Orbit Cloud”');
     expect(after.body).toBe('This runner is ready. Send your message again to continue.');
     expect(after.actions).toEqual(['send-again', 'open-providers']);
+
+    // The guide explains the failure while there is one, and not on the ready card.
+    const html = (never: typeof after) => renderToStaticMarkup(<RunNeverStartedCard never={never} actions={{}} />);
+    expect(html(before)).toContain('data-help-error="engine.signed-out"');
+    expect(html(after)).not.toContain('data-help-');
   });
 });

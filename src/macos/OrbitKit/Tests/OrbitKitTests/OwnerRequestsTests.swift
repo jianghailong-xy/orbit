@@ -515,7 +515,8 @@ final class OwnerRequestsTests: XCTestCase {
     }
 
     func testTheCardIsPlacedWhereItWasAsked() {
-        let card = DeliveredDecisionCard(kind: .ownerRequest(requestID: requestID), placement: .at("2026-11-07T10:53:00Z"))
+        let card = DeliveredDecisionCard(kind: .ownerRequest(requestID: requestID),
+                                         placement: .afterSeq(.seq(5), at: "2026-11-07T10:53:00Z"))
         XCTAssertEqual(card.id, "owner-request-\(PublicID.storageKey(requestID))")
         XCTAssertEqual(DeliveredDecisionCard(kind: .ownerRequest(requestID: PublicID.toPublic(requestID))).id, card.id)
     }

@@ -16,4 +16,7 @@ RUN case "$MOUNT_ACCESS_ENOSYS" in true|false) ;; *) exit 1 ;; esac \
 
 FROM scratch
 COPY --from=build /out/init /.orbit/init
+LABEL org.opencontainers.image.title="orbit-sandbox-base" \
+      org.opencontainers.image.description="Supervisor base image for Orbit Cloud sandboxes" \
+      org.orbit.sandbox-init.features="mount-direct,ingress-v1,service-v1"
 ENTRYPOINT ["/.orbit/init"]

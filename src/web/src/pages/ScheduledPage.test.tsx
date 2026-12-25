@@ -186,7 +186,8 @@ describe('the Scheduled page: a timeline by date (board 1/2 ①)', () => {
     serve();
     await open();
     expect(LIST_ROWS).toHaveLength(9);
-    const reads = () => calls.filter((c) => c.method === 'GET' && c.path.startsWith('/schedules')).map((c) => c.path);
+    // The earlier days' read-ahead is its own (the earlier days above Today, below).
+    const reads = () => calls.filter((c) => c.method === 'GET' && /^\/schedules(?!\/runs)/.test(c.path)).map((c) => c.path);
     expect(reads().filter((p) => p !== '/schedules/drafts')).toEqual(['/schedules']);
     // Today's ended runs and findings the timeline draws came with that one read.
     expect(rows(group('TODAY')).filter((r) => r.classList.contains('is-past'))).toHaveLength(3);
@@ -970,5 +971,183 @@ describe('Rename… (§8.4 Rename; board docs/mocks/schedule-rename)', () => {
     await press('Enter');
     expect(inspector().querySelector('[role="alert"]')!.textContent).toBe('The schedule has ended.');
     expect(title()).toBe('Codex stable check');
+  });
+});
+
+describe('the earlier days above Today', () => {
+  const run = (id: string, scheduleId: string, plannedAt: string, state = 'NO_CHANGE') => ({
+    id, scheduleId, scheduleRevision: 1, plannedAt, trigger: 'SCHEDULED', state, attempt: 1, startedAt: plannedAt,
+    endedAt: plannedAt, sessionId: `sess-${id}`, key: null, summary: `Summary ${id}`, links: [], failureReason: null,
+    heldReason: null, newFinding: false, notified: false,
+  });
+  const ended = { ...LIST_ROWS.find((s) => s.id === 'sch-codex')!, id: 'sch-ended', title: 'One-off cleanup', state: 'ENDED' };
+  let pages: Array<() => unknown>;
+  const read = () => calls.filter((c) => c.path.startsWith('/schedules/runs?')).map((c) => new URLSearchParams(c.path.split('?')[1]));
+  const pastGroups = () => [...host.querySelectorAll<HTMLElement>('[data-schedule-past] .sched-group')].map((g) => g.querySelector('h2')!.textContent);
+  const body = () => host.querySelector<HTMLElement>('.sched-list-body')!;
+  const edge = () => host.querySelector<HTMLElement>('.sched-past-edge')!;
+  /** The suite's clock stands still, and jsdom stamps an event with it. */
+  const turn = (deltaY: number) => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY });
+    Object.defineProperty(event, 'timeStamp', { value: performance.now() });
+    body().dispatchEvent(event);
+  };
+  const wheel = async (deltaY: number) => {
+    await act(async () => turn(deltaY));
+    await flush();
+  };
+  /** Long enough for the next event to be a new gesture, and for a reveal to be over. */
+  const rest = (ms = 400) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+  const key = async (name: string, init: KeyboardEventInit = {}, on: Element = document.body) => {
+    await act(async () => { on.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init })); });
+    await flush();
+  };
+
+  beforeEach(async () => {
+    pages = [
+      () => ({
+        schedules: [ended, LIST_ROWS.find((s) => s.id === 'sch-codex')!],
+        runs: [run('p1', 'sch-codex', '2025-11-13T02:00:00.000Z'), run('p2', 'sch-ended', '2025-11-12T02:00:00.000Z', 'FAILED')],
+        nextBefore: '2025-11-12T02:00:00.000Z',
+      }),
+      () => ({ schedules: [LIST_ROWS.find((s) => s.id === 'sch-codex')!], runs: [run('p3', 'sch-codex', '2025-11-05T02:00:00.000Z')], nextBefore: null }),
+    ];
+    serve();
+    const served = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((async (path: string, options: never) => {
+      if (!path.startsWith('/schedules/runs?')) return served(path, options);
+      calls.push({ path, method: 'GET', body: undefined });
+      return pages[path.includes(encodeURIComponent('2025-11-12T02')) ? 1 : 0]!();
+    }) as never);
+    await open();
+  });
+
+  it('at rest shows no earlier day and asks nobody to look; the next one is read ahead from today’s midnight', () => {
+    expect(pastGroups()).toEqual([]);
+    expect(edge().textContent).toBe('↑ Yesterday, Thu, Nov 13 · 1 run');
+    expect(edge().dataset.asked).toBeUndefined();
+    expect(body().dataset.hint).toBeUndefined();
+    expect(read()[0]!.get('before')).toBe('2025-11-13T16:00:00.000Z');
+  });
+
+  it('one gesture up at the top brings one day, however many events it is', async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => turn(-100));
+    }
+    await flush();
+    expect(pastGroups()).toEqual(['YesterdayThu, Nov 13']);
+    await rest();
+    await wheel(-100);
+    expect(pastGroups()).toEqual(['WednesdayNov 12', 'YesterdayThu, Nov 13']);
+    await rest();
+    await wheel(-100);
+    expect(pastGroups()).toEqual(['Wed, Nov 5', 'WednesdayNov 12', 'YesterdayThu, Nov 13']);
+    expect(host.querySelector('.sched-past-gap')!.textContent).toBe('No runs Nov 6 to Nov 11');
+    await rest();
+    await wheel(-100);
+    expect(pastGroups()).toHaveLength(3);
+    expect(edge().textContent).toBe('No earlier runs');
+    expect(read()).toHaveLength(2);
+  });
+
+  it('a nudge brings none but shows the hint; slow clicks of a Mac wheel add up to a day', async () => {
+    await wheel(-4);
+    expect(pastGroups()).toEqual([]);
+    expect(body().dataset.hint).toBe('');
+    await rest(250);
+    await wheel(-4);
+    expect(pastGroups()).toEqual([]);
+    await rest(250);
+    await wheel(-4);
+    expect(pastGroups()).toEqual(['YesterdayThu, Nov 13']);
+  });
+
+  it('a flick that ran up the list into its top brings none', async () => {
+    Object.defineProperties(body(), { scrollHeight: { value: 2000 }, clientHeight: { value: 500 } });
+    body().style.overflowY = 'auto';
+    body().scrollTop = 300;
+    await wheel(-100);
+    body().scrollTop = 0;
+    await wheel(-100);
+    expect(pastGroups()).toEqual([]);
+  });
+
+  it('Up on the first row and Page Up bring a day, once for a held key; Escape folds them away', async () => {
+    await key('ArrowDown');
+    await key('ArrowUp');
+    expect(pastGroups()).toEqual(['YesterdayThu, Nov 13']);
+    await key('PageUp', { repeat: true });
+    expect(pastGroups()).toHaveLength(1);
+    await key('PageUp');
+    expect(pastGroups()).toHaveLength(2);
+    await key('Escape', {}, body());
+    expect(pastGroups()).toEqual([]);
+  });
+
+  it('a past row opens that run; an ended schedule’s has no Schedule ›', async () => {
+    await click(edge());
+    await click(edge());
+    const rowOf = (id: string) => host.querySelector<HTMLElement>(`[data-row="run:${id}"]`)!;
+    await click(rowOf('p1'));
+    const pane = () => host.querySelector<HTMLElement>('[data-schedule-inspector="run"]')!;
+    expect(pane().querySelector<HTMLElement>('[data-session-chat]')!.dataset.sessionChat).toBe('sess-p1');
+    expect(rowOf('p1').classList).toContain('is-selected');
+    expect(pane().textContent).toContain('Schedule ›');
+    await click(rowOf('p2'));
+    expect(pane().querySelector('.sched-inspector-title')!.textContent).toBe('One-off cleanup');
+    expect(pane().textContent).not.toContain('Schedule ›');
+  });
+
+  it('Down with nothing selected starts at today, below the earlier days', async () => {
+    await click(edge());
+    await key('ArrowDown');
+    expect(host.querySelector('.sched-row.is-selected')!.closest('[data-schedule-past]')).toBeNull();
+  });
+});
+
+describe('the earlier days when they cannot be read', () => {
+  it('says nothing until a day is asked for, then says so and brings the day once it can', async () => {
+    let failing = true;
+    serve();
+    const served = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((async (path: string, options: never) => {
+      if (!path.startsWith('/schedules/runs?')) return served(path, options);
+      if (failing) throw new ApiError('no', 500);
+      return {
+        schedules: [], nextBefore: null,
+        runs: [{ id: 'p1', scheduleId: 'sch-codex', plannedAt: '2025-11-13T02:00:00.000Z', state: 'NO_CHANGE', trigger: 'SCHEDULED', startedAt: null, endedAt: null, sessionId: null, key: null, summary: null, failureReason: null }],
+      };
+    }) as never);
+    await open();
+    const edge = () => host.querySelector<HTMLElement>('.sched-past-edge')!;
+    expect(edge().dataset.asked).toBeUndefined();
+    await click(edge());
+    expect(edge().textContent).toBe('The day before could not be loaded. Try again');
+    expect(edge().dataset.asked).toBe('');
+    failing = false;
+    await click(edge());
+    expect(host.querySelector('[data-schedule-past] h2')!.textContent).toBe('YesterdayThu, Nov 13');
+  });
+
+  it('asked for while it is still being read, a day waits and comes once, however often it was asked', async () => {
+    let answer!: (value: unknown) => void;
+    serve();
+    const served = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((async (path: string, options: never) => (
+      path.startsWith('/schedules/runs?') ? new Promise((done) => { answer = done; }) : served(path, options)
+    )) as never);
+    await open();
+    const edge = () => host.querySelector<HTMLElement>('.sched-past-edge')!;
+    const run = (id: string, plannedAt: string) => ({
+      id, scheduleId: 'sch-codex', plannedAt, state: 'NO_CHANGE', trigger: 'SCHEDULED', startedAt: null, endedAt: null,
+      sessionId: null, key: null, summary: null, failureReason: null,
+    });
+    await click(edge());
+    await click(edge());
+    expect(edge().textContent).toBe('Loading the day before…');
+    expect(host.querySelector('[data-schedule-past] h2')).toBeNull();
+    await act(async () => answer({ schedules: [], nextBefore: null, runs: [run('p1', '2025-11-13T02:00:00.000Z'), run('p2', '2025-11-12T02:00:00.000Z')] }));
+    await flush();
+    expect([...host.querySelectorAll('[data-schedule-past] h2')].map((h) => h.textContent)).toEqual(['YesterdayThu, Nov 13']);
   });
 });

@@ -17,9 +17,11 @@ public extension Session {
     /// Only the fields the summary carries are replaced. Everything the slim payload omits — the
     /// preview line (`lastAssistantText` / `lastToolUse` / `lastUserText`), tags, pin, runner,
     /// how much of the background work is a job with an end, whether a self-driven turn is
-    /// generating, error text — is preserved from this row, which is what makes applying the event
-    /// non-destructive; those fields stay the periodic snapshot's job. The rolling recap beside the
-    /// previews is carried, and owns its field outright: null in the summary clears the row's.
+    /// generating — is preserved from this row, which is what makes applying the event
+    /// non-destructive; those fields stay the periodic snapshot's job. Failure text (`error`),
+    /// completed turns (`numTurns`), queued hold gate (`queuedReason`), and the rolling recap are
+    /// carried by newer control planes: omitted keys preserve the row's, and explicit nulls clear
+    /// `error`, `queuedReason`, and the recap.
     func applying(_ summary: ControlSessionSummary) -> Session {
         // The workspace the summary puts the session in. Another than the row's is a move to another
         // workspace (docs/session-folders-move-design.md §5.6), and the lists group rows by
@@ -103,7 +105,11 @@ public extension Session {
             activity: summary.activity,
             runningBgCount: summary.runningBgCount,
             sandboxQueued: summary.sandboxQueued,
-            createdTasksActive: summary.createdTasksActive
+            createdTasksActive: summary.createdTasksActive,
+            error: summary.error,
+            failureReason: summary.failureReason,
+            numTurns: summary.numTurns,
+            queuedReason: summary.queuedReason
         )
         row.phase = summary.phase
         row.released = summary.released
@@ -222,7 +228,13 @@ public extension Session {
                          activity: String?? = nil,
                          runningBgCount: Int? = nil,
                          sandboxQueued: Bool? = nil,
-                         createdTasksActive: SessionCreatedTasksActive?? = nil) -> Session {
+                         createdTasksActive: SessionCreatedTasksActive?? = nil,
+                         // Doubly optional: nil keeps the row's, `.some(nil)` clears it.
+                         error: String?? = nil,
+                         failureReason: SessionFailureReason?? = nil,
+                         numTurns: Int? = nil,
+                         // Doubly optional: nil keeps the row's while queued, `.some(nil)` clears it.
+                         queuedReason: String?? = nil) -> Session {
         let mergedProjectId = projectId ?? self.projectId
         let mergedProjectTitle = mergedProjectId == nil ? nil : (projectTitle ?? self.projectTitle)
         var merged = Session(id: id,
@@ -277,9 +289,14 @@ public extension Session {
                 runningSubagentTitle: runningSubagentTitle,
                 engineTurnActive: engineTurnActive,
                 activity: activity ?? self.activity,
-                error: error,
+                error: error ?? self.error,
                 endReason: endReason,
                 agent: agent ?? self.agent,
+                failureReason: failureReason ?? self.failureReason,
+                sourceState: sourceState,
+                sourceRefusalCode: sourceRefusalCode,
+                sourceRefusalDetail: sourceRefusalDetail,
+                forkSource: forkSource,
                 pinnedAt: pinnedAt,
                 createdAt: createdAt,
                 lastTurnAt: lastTurnAt ?? self.lastTurnAt,
@@ -302,14 +319,15 @@ public extension Session {
                 kimiAccountPinned: kimiAccountPinned,
                 cursorAccount: cursorAccount,
                 cursorAccountPinned: cursorAccountPinned,
-                numTurns: numTurns,
+                numTurns: numTurns ?? self.numTurns,
                 runtimeSessionId: runtimeSessionId,
                 awaitingReplyFrom: awaitingReplyFrom ?? self.awaitingReplyFrom,
                 owesReplyTo: owesReplyTo ?? self.owesReplyTo,
                 folderId: folderId ?? self.folderId,
                 confirmationUnderReview: confirmationUnderReview ?? self.confirmationUnderReview,
                 projectMembership: projectMembership ?? self.projectMembership,
-                sessionKind: sessionKind, landing: landing)
+                sessionKind: sessionKind, landing: landing,
+                sourceRef: sourceRef, engineStartedAt: engineStartedAt)
         // The queue's gate is the list query's alone, and no event carries it: kept while the row is
         // still queued, and dropped once it is not, so a later queue does not read an old gate.
         merged.coordinatorHandoff = coordinatorHandoff ?? self.coordinatorHandoff
@@ -325,14 +343,17 @@ public extension Session {
         merged.waitingOn = waitingOn
         merged.holdReason = holdReason
         if merged.effectiveRunState == .queued {
-            merged.queuedReason = queuedReason
-            merged.queuedActive = queuedActive
-            merged.queuedLimit = queuedLimit
-            merged.queuedHeldByJobs = queuedHeldByJobs
-            merged.queuedSubagents = queuedSubagents
-            merged.queuedRunnerUpdate = queuedRunnerUpdate
-            merged.runNowAvailable = runNowAvailable
-            merged.runNowRefusal = runNowRefusal
+            let nextQueuedReason = queuedReason ?? self.queuedReason
+            merged.queuedReason = nextQueuedReason
+            if nextQueuedReason == self.queuedReason {
+                merged.queuedActive = queuedActive
+                merged.queuedLimit = queuedLimit
+                merged.queuedHeldByJobs = queuedHeldByJobs
+                merged.queuedSubagents = queuedSubagents
+                merged.queuedRunnerUpdate = queuedRunnerUpdate
+                merged.runNowAvailable = runNowAvailable
+                merged.runNowRefusal = runNowRefusal
+            }
         }
         // The list row's, kept while its turn runs and dropped once it ends.
         if merged.effectiveRunState == .running { merged.runningOverLimit = runningOverLimit }

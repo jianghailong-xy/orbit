@@ -180,7 +180,7 @@ model FeishuApp {                     // feishu_app，每个账号至多一行
    企业租户里发布应用通常要管理员审核。
 2. 开通权限（名称以控制台为准，F0 第一步逐条核对）：以应用身份发消息（`im:message:send_as_bot`）；读取用户发给
    机器人的单聊消息（`im:message.p2p_msg:readonly`）；接收群里 @机器人 的消息（`im:message.group_at_msg:readonly`）；
-   获取群信息（`im:chat:readonly`）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
+   获取单聊、群组消息（`im:message:readonly`，下载消息里的图片和文件用）；获取群信息（`im:chat:readonly`）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
    （`application:application:self_manage`，开放模式下核实发送者在可用范围内用，见 14.3）。
    **不申请**「读取群内所有消息」：群里只有 @机器人 的消息才会到 Orbit。
 3. 把 App ID / App Secret 填进 Orbit，等状态变成已连接。
@@ -335,6 +335,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 | 动作 | service | 条件 |
 | --- | --- | --- |
 | 回复会话 | `SessionsService.createTurn` | 主人私聊里的回复；或已绑定群路由的话题里、允许的发送者（§8.2） |
+| 回复已结束的会话 | `SessionsService.resume` | 主人私聊里的回复、别人在自己开的私聊链里的回复（§14.2）、群话题里允许的发送者的 @（§8.2）：用这条消息恢复会话，不改会话的任何设置；在回收站的不恢复 |
 | 开新会话 | `SessionsService.create` | 主人私聊：不带 `permissionMode`，用账号默认值（与 PAT §5.1 同一规则）；群路由：用主人为该路由确认的 mode（§8.1） |
 | 答复工具审批 | `SessionsService.decideApproval` | `approvalsInFeishu` 开着；只收 `allow` / `deny`，不收 `rememberRules`（「总是允许」会放宽常设权限，留在 App 里） |
 | 答复 agent 的提问 | `SessionsService.decideApproval` 的 `answers` | 同上，且详情模式（默认模式下卡上看不到问题） |
@@ -358,20 +359,27 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 还没绑定主人时，回怎么绑定。
 
 1. **回复某条消息**（事件带 `root_id` / `parent_id`）：根消息在 `feishu_message` 或 `feishu_thread` 里属于会话 S，
-   就作为一个 turn 进 S，语义与 iOS 横幅上的 Reply 相同（S 已结束时按 App 里回复的同一规则处理）。
+   就作为一个 turn 进 S，语义与 iOS 横幅上的 Reply 相同（S 已结束时与 App 里回复一样，用这条消息恢复会话）。
+   agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
+   `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
-   `Started · <title> · <workspace>`，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
+   `Started · <title>`，不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
 3. **命令**（英文、整句匹配）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
    绑定码本身也算一条命令。
-4. 非文本消息（图片、文件）回 `Only text messages are supported for now.`
+4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。
+   群里 @机器人 的富文本同样处理。附件 id 由消息和文件 key 推出，同一事件处理两次不会存两份。单个文件上限 25 MB；
+   有一个文件下载不了就整条不受理，并回原因（缺 `im:message:readonly` 权限时会说明要加哪个权限）。
+   表情包、卡片、合并转发机器人读不到内容，回 `This kind of message isn't supported. Send text, images, files, audio or video.`
 
-一个会话可能有几条消息链（从私聊开的那条，加上主人回复过的提醒卡）。回传（§7.5）发到最近一次有人发言的那条。
+一个会话可能有几条消息链（从私聊开的那条、主人回复过的提醒卡，以及在机器人自己的回执或回答上开的话题：每条这样的消息
+发出时都在 `feishu_thread` 登记一行，见 `feishu/feishu-bot-message.ts`，回答以 `reply_in_thread` 发回该话题）。回传（§7.5）发到最近一次有人发言的那条。
 
 落地（F2-3，`feishu/feishu-direct.service.ts`，迁移 0499）：
 
-- 回复成功不另发回执（与 iOS 横幅的 Reply 一样），会话的回答由 §7.5 回传；`createTurn` 拒绝时（会话已结束、在废纸篓）回
+- 回复成功不另发回执（与 iOS 横幅的 Reply 一样），会话的回答由 §7.5 回传；会话已结束时用这条消息恢复它（`resume`）；被拒绝时（在废纸篓、runner 离线）回
   `Orbit didn't send this to the session: <原因>.`。回复一条不属于任何会话的消息，回一句说明，不开新会话。
-- 选默认 workspace 的卡片点完只写 `defaultWorkspaceId`、把卡改成终态，提示主人把消息再发一次；那条消息本身不补开会话。
+- 选默认 workspace 的卡片点完写 `defaultWorkspaceId`、把卡改成终态，并把触发这张卡的那条消息放回收件箱（按钮带它的 event_id），
+  由收件箱按普通新消息开会话，主人不用重发。那条事件已被清理（7 天）或按钮没带 event_id（旧卡）时，才提示把消息再发一次。
 - 幂等：turn 的 clientTurnId 由 appId 与 event_id 派生（`feishuTurnKey`：`feishu:` 前缀加派生 UUID；裸的派生 UUID 是 Orbit 自己写的 turn 的键，见 orbit-authored-turn.ts），新会话的 id 由 appId 与 message_id 派生，同一事件再处理找到第一次写的行；
   回执的飞书 uuid 由被回复的 message_id 与用途派生。每个新 turn / 新会话写一行 `activity`（`credential_kind = FEISHU`，
   payload 带 appId、open_id、message_id），0499 把 `activity_credential_chk` 放宽到 FEISHU。
@@ -465,7 +473,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 - 顶层 @：`SessionsService.create(route.ownerId, { workspaceId: route.workspaceId, prompt, permissionMode: route.permissionMode })`，
   会话 id 由 appId 与 message_id 派生；该消息就是 `feishu_thread` 的根，回执 `Started · <title>` 以 `reply_in_thread` 发出，
   此后 §7.5 的发件箱把每轮正文回到这个话题。建会话前的拒绝把原因回到话题（`Nothing was started: <原因>.`，§15.1）；上限与预检的细化归 F3-4。
-- 话题里 @（事件带 `root_id`）：根在 `feishu_thread` 里属于会话 S，就以 `createTurn` 进 S，不带 intent，按常规 steer / 排队；
+- 话题里 @（事件带 `root_id`）：根在 `feishu_thread` 里属于会话 S，就以 `createTurn` 进 S（S 已结束时用 `resume` 恢复），不带 intent，按常规 steer / 排队；
   clientTurnId 由 appId 与 event_id 派生。根不属于任何会话时回一句说明，不开会话。
 - 每个新会话 / 新 turn 写一行 activity（`feishu.group.session.created` / `feishu.group.session.turn`，credential_kind FEISHU）。
 
@@ -652,7 +660,7 @@ F0 → F1 → F2 → F3 串行，F3n 在 F3 之后两端并行。以后再做：
       - 认到了，就作为那个会话的 turn，记外部发送者，只给那一行盖 `last_spoken_at`；
       - 主人的链、提醒卡和别人的链都认不到，回
         `This message isn't linked to a session. To start a new session, send a new message rather than a reply.`。
-    - `help`、`status`、`disconnect` 是主人的命令，对别人只是普通消息；非文本照旧回 `Only text messages are supported for now.`。
+    - `help`、`status`、`disconnect` 是主人的命令，对别人只是普通消息；图片、文件等与主人的私聊同样处理（§7.3 第 4 条）。
     - 服务端拒绝时回 `Nothing was started: <reason>.` 或 `This wasn't sent to the session: <reason>.`。
       reason 按 §15.1 的 `groupReason` 处理。
     - activity（credential_kind = FEISHU，payload 带 appId、openId、messageId、chatId）：

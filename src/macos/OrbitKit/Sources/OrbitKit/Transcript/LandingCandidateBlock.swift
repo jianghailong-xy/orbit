@@ -87,6 +87,12 @@ public struct LandingCandidateCall: Equatable, Sendable {
                let parsedState = ProjectLandingCandidateState(rawValue: rawState) {
                 state = parsedState
             }
+        } else if let result {
+            // The server clips a long result to a preview (`truncate-payload.ts`), and the receipt of a
+            // landing of a dozen tasks is longer than that: no JSON, but its ids are in the first lines.
+            candidateId = clippedField("candidateId", in: result)
+            landingId = clippedField("landingId", in: result)
+            landingSessionId = clippedField("landingSessionId", in: result)
         }
 
         guard !projectId.isEmpty || candidateId != nil else { return nil }
@@ -99,6 +105,15 @@ public struct LandingCandidateCall: Equatable, Sendable {
             taskCount: taskCount,
             note: inputNote,
             initialState: state)
+    }
+
+    /// One string field of a JSON object whose end was cut off; nil for text that is no object, such as
+    /// a refusal's words.
+    private static func clippedField(_ name: String, in result: String) -> String? {
+        guard result.drop(while: \.isWhitespace).first == "{",
+              let match = result.range(of: "\"\(name)\"\\s*:\\s*\"[^\"]+\"", options: .regularExpression)
+        else { return nil }
+        return result[match].dropLast().split(separator: "\"").last.map(String.init)
     }
 
     /// The `landing_submit_candidate` tool-call item in `items` whose parsed result names
@@ -119,12 +134,13 @@ public struct LandingCandidateCall: Equatable, Sendable {
 
     /// The `landing_submit_candidate` tool-call item in `items` that claims `candidate` — matching
     /// either the candidate's own id or the candidate it caught up from (`catchUpFromId`, matching
-    /// web's `isActiveCandidateClaimed`).
+    /// web's `isActiveCandidateClaimed`), or one of the `ancestors` before that, nearest first.
     public static func mountedItemID(for candidate: ProjectLandingCandidate,
+                                     ancestors: [String] = [],
                                      in items: [TranscriptItem]) -> String? {
         if let direct = mountedItemID(candidateID: candidate.id, in: items) { return direct }
-        if let origin = candidate.catchUpFromId, !origin.isEmpty {
-            return mountedItemID(candidateID: origin, in: items)
+        for origin in [candidate.catchUpFromId].compactMap({ $0 }) + ancestors {
+            if let mounted = mountedItemID(candidateID: origin, in: items) { return mounted }
         }
         return nil
     }

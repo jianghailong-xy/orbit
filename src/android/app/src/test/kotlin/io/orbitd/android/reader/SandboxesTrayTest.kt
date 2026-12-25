@@ -121,8 +121,8 @@ class SandboxesTrayTest {
         compose.onNodeWithText("1 running").assertExists()
         // Running first, then stopped, each headed by its purpose or its image line.
         compose.onNodeWithText("Run the apiserver pg specs for the canary fix").assertExists()
-        compose.onNodeWithText("postgres:17 @e711be2c7ff6").assertExists()
-        compose.onNodeWithText("orbit-sandbox @eeeeeeeeeeee · 1.2 GB of 10 GB · started ${clock(running["runStartedAt"]!!.jsonPrimitive.content)} · 1h 50m left").assertExists()
+        compose.onNodeWithText("Linux · postgres:17").assertExists()
+        compose.onNodeWithText("Linux · orbit-sandbox · 1.2 GB of 10 GB · started ${clock(running["runStartedAt"]!!.jsonPrimitive.content)} · 1h 50m left").assertExists()
         compose.onNodeWithText("Running").assertExists()
         compose.onNodeWithText("Stopped: idle for 15 minutes").assertExists()
         compose.onNodeWithText("4 GB of 20 GB · Disk kept until ${keptUntil(stopped)}", substring = true).assertExists()
@@ -161,9 +161,9 @@ class SandboxesTrayTest {
         val deleted = afterDelete.filter { it["state"]!!.jsonPrimitive.content == "PURGED" }
         val purgedAt = Instant.parse(deleted.single()["purgedAt"]!!.jsonPrimitive.content)
         setTray(FakeDoor(deleted), clock = { purgedAt.plusSeconds(60) })
-        assertEquals("postgres:17", shown())
+        assertEquals("Linux · postgres:17", shown())
         spinner().assertCountEquals(0)
-        compose.onNodeWithContentDescription("Sandboxes, postgres:17").assertExists()
+        compose.onNodeWithContentDescription("Sandboxes, Linux · postgres:17").assertExists()
         row().performClick(); settle()
         // A deleted row is muted, says "Deleted <ago>" and has no actions.
         compose.onNodeWithText("Deleted 1m ago").assertExists()
@@ -182,7 +182,7 @@ class SandboxesTrayTest {
         row().performClick(); settle()
         compose.onNodeWithText("Build the web client").assertDoesNotExist()
         compose.onNodeWithText("Try the release build on Ubuntu 24.04").assertDoesNotExist()
-        compose.onNodeWithText("postgres:17 @e711be2c7ff6").assertExists()
+        compose.onNodeWithText("Linux · postgres:17").assertExists()
     }
 
     @Test fun a404SaysSandboxesAreOffAndNothingIsDrawnOrRetried() {
@@ -336,6 +336,48 @@ class SandboxesTrayTest {
         assertArrayEquals(File(root, WINDOWS_FIXTURE).readBytes(), File(root, WINDOWS_ASSET).readBytes())
     }
 
+    // MARK: macOS, as a real apiserver answered it (macos-sandbox-clients.pg.spec.ts); board docs/mocks/macos-sandbox
+
+    private val macos: JsonObject by lazy {
+        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, MACOS_FIXTURE) }.first { it.isFile }
+        Wire.json.parseToJsonElement(file.readText()).jsonObject
+    }
+    private fun setMacosTray(scene: String) {
+        val data = macos[scene]!!.jsonObject
+        val now = Instant.parse(data["usage"]!!.jsonObject["asOf"]!!.jsonPrimitive.content)
+        setTray(FakeDoor(data["session"]!!.jsonArray.map { it.jsonObject }), openId = macos["sessionId"]!!.jsonPrimitive.content, clock = { now })
+        row().performClick(); settle()
+    }
+
+    @Test fun macosRowsSayTheMachineAndStopDeletesTheirFiles() {
+        setMacosTray("runningAndQueued")
+        compose.onNodeWithText("macOS · macos26-dev · Waiting for room · position 2 · since", substring = true).assertExists()
+        compose.onNode(hasText("macOS · macos26-dev · started ", substring = true) and hasText(" · 1h 15m left", substring = true)).assertExists()
+        compose.onNodeWithText("macOS · macos26-dev · Stopped: stopped by you · Files deleted 45m ago").assertExists()
+        compose.onNodeWithText("macOS · macos26-dev · Stopped: its time ran out · Files deleted 1h ago").assertExists()
+        compose.onNodeWithText("macOS · macos26-dev · Stopped · Files deleted 2h ago").assertExists()
+        compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
+
+        val running = macos["runningAndQueued"]!!.jsonObject["session"]!!.jsonArray.map { it.jsonObject }.single { it["state"]!!.jsonPrimitive.content == "RUNNING" }
+        compose.onNodeWithTag("sandbox-row:${running.id()}:stop").performClick(); settle()
+        compose.onNodeWithText("Stopping this macOS sandbox deletes its files and installed programs.").assertExists()
+        compose.onNodeWithText("Its disk is kept for 30 days", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun aMacosResetReadsResettingAndAStopStopping() {
+        setMacosTray("resettingAndStopping")
+        compose.onNodeWithText("Resetting").assertExists()
+        compose.onNodeWithText("Stopping").assertExists()
+    }
+
+    @Test fun aFailedMacosRowSaysTheMacIsLocked() {
+        setMacosTray("locked")
+        compose.onNodeWithText("Failed").assertExists()
+        compose.onNodeWithText("The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again", substring = true).assertExists()
+        compose.onAllNodesWithText("RESTORE_FAILED", substring = true).assertCountEquals(0)
+    }
+
     private fun JsonObject.id() = this["id"]!!.jsonPrimitive.content
 
     /** When a run started, on the reader's clock, as the row says it. */
@@ -350,6 +392,7 @@ class SandboxesTrayTest {
         const val QUEUE_FIXTURE = "src/web/src/test/sandboxQueuePayloads.json"
         const val ASSET = "src/android/app/src/androidTest/assets/sandboxPayloads.json"
         const val WINDOWS_FIXTURE = "src/web/src/test/sandboxWindowsPayloads.json"
+        const val MACOS_FIXTURE = "src/web/src/test/sandboxMacosPayloads.json"
         const val WINDOWS_ASSET = "src/android/app/src/androidTest/assets/sandboxWindowsPayloads.json"
     }
 }

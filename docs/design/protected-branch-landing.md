@@ -107,6 +107,7 @@ owner's, and the orbit repository does not hold admins to its rules (`enforce_ad
 |---|---|---|---|
 | `LAND_TASK` onto a project branch | `project/<id>`, Orbit's own | unchanged: direct push | unchanged |
 | `LAND_PROMOTION` (project branch or task branch into main) | the upstream | direct push as today; a pull request when GitHub refuses it | direct push with the owner's token; a pull request when GitHub refuses it |
+| `LAND_CANDIDATE` (a project's landing attempt, `agent-first-landing.md` §7.5) | the upstream | as above | as above |
 | A session's Merge (tasks outside projects, chat sessions) | `mergeTarget`, main by default | as above | as above |
 | A merge recovery's Apply | `mergeTarget` | as above, from the session's landing branch | as above |
 | Push in the main checkout (a person's own push from the machine page, `main_checkout_push.go:44`) | the checkout's branch | unchanged | unchanged |
@@ -132,7 +133,7 @@ Its next attempt pushes only the landing branch.
 
 The setting read is that of the workspace the job runs in, which is the workspace of the session the job is claimed
 through (`integration-job-relay.ts:632`). For a task's landing that is the task's session. For a promotion it is the
-source session's.
+source session's. For a landing candidate it is the project's coordinator session.
 
 ## 4. Pull request landing
 
@@ -348,11 +349,25 @@ Deliveries are stored by GitHub's delivery id, so a redelivery is a no-op. Orbit
 
 - **Merged.** The server deletes `orbit/land/<id>`, unless GitHub's "delete head branches" setting already did.
 - **The subject settled without the pull request.** This covers a task cancelled, deleted or moved, a round declined or
-  cancelled, and an item handled by a fix task. Orbit closes the pull request with a comment
-  ("Closed by Orbit: <reason>") and deletes the branch.
+  cancelled, an item handled by a fix task, and a landing candidate that failed, conflicted, or was declined, cancelled
+  or replaced. Orbit closes the pull request with a comment ("Closed by Orbit: <reason>") and deletes the branch. GitHub
+  is asked first, so one a person merged meanwhile is recorded as merged. Until GitHub has taken both, the row stays
+  open and the re-read (§4.7) asks again.
+- **A Smart Catch-Up** (`agent-first-landing.md` §7.4) settles the candidate it replaces, but its pull request stays
+  open and goes on with the child.
+- **A session's** is closed once the session is deleted, moves to another repository, or merges into the same branch
+  another way.
+- **Stopped after its push.** An attempt that pushed its landing branch and was then stopped opens no pull request. The
+  branch is deleted, unless an open pull request is on it.
+- **A branch still there.** `github_pull_request.head_branch_deleted_at` records that a merged or closed pull request's
+  branch is gone. The re-read (§4.7) deletes the branches of up to 20 that do not say so each minute, unless an open
+  pull request, a landing in flight or a session's Merge is using the branch. One it cannot delete waits an hour.
+- **A branch nothing tracks.** The first re-read of each server process lists `orbit/land/*` in every repository a
+  workspace was cloned from and deletes the branches none of those three is using. A branch with an open pull request
+  Orbit has no row for stays: another Orbit may land into the same repository.
 - **Title and body.** The title is the task's title, `Merge project/<name> into main: <project title>`, or the session's
   title. The body names the task and the checks Orbit ran, links the landing, and says: "Orbit updates this branch.
-  Make changes on the task's own branch instead."
+  Make changes on the task's own branch instead." Each new head Orbit pushes writes both again.
 
 ## 5. Push as me
 
@@ -390,6 +405,7 @@ The runner's own git push carries the owner's token, and only that command sees 
   a refusal:
   - the workspace is on this runner and was cloned from GitHub;
   - the attempt is claimed by this runner and lease, and its `land_via` is `PUSH_AS_ME`;
+  - a job is a landing: `LAND_TASK`, `LAND_PROMOTION` or `LAND_CANDIDATE`;
   - for a job, `push_reported_generation` equals its claim generation;
   - the path is the workspace's repository, and the target is the attempt's;
   - the owner's connection is live;

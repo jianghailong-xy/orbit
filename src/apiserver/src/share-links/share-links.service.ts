@@ -133,7 +133,9 @@ export type ShareRootSummary =
   | { id: string; title: string; status: string }
   | { id: string; title: string; slug: string }
   /** A drive file: its name, and whether the version the link is pinned to is the file's current one. */
-  | { id: string; title: string; pinnedIsCurrent: boolean };
+  | { id: string; title: string; pinnedIsCurrent: boolean }
+  /** A public sandbox preview route: its sandbox, port, and HTTPS URL. */
+  | { id: string; title: string; port: number; url: string };
 
 /** How much a session link's two layers hold: Messages, and Tool calls and output. */
 export interface SessionShareCounts {
@@ -144,7 +146,7 @@ export interface SessionShareCounts {
 /** One link as its owner sees it (contract §5). */
 export interface ShareLinkView {
   id: string;
-  kind: ShareRootKind;
+  kind: ShareRootKind | 'PREVIEW';
   token: string;
   include: Required<ShareInclude>;
   expiresAt: Date | null;
@@ -370,28 +372,80 @@ export class ShareLinksService {
     const listed = kinds === undefined
       ? LISTED_BY_DEFAULT
       : SHARE_ROOT_KINDS.filter((kind) => kinds.includes(kind));
-    if (listed.length === 0) return { links: [] };
-    const rows = await this.prisma.shareLink.findMany({
-      where: { ownerId, OR: listed.map((kind) => ({ [ROOT_COLUMN[kind]]: { not: null } })) },
-      select: LINK_SELECT,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
+    const includePreviews = kinds !== undefined && kinds.includes('PREVIEW');
+    if (listed.length === 0 && !includePreviews) return { links: [] };
     const now = new Date();
-    return { links: rows.map((row) => this.view(row, now)) };
+    const [rows, previewRoutes] = await Promise.all([
+      listed.length > 0
+        ? this.prisma.shareLink.findMany({
+            where: { ownerId, OR: listed.map((kind) => ({ [ROOT_COLUMN[kind]]: { not: null } })) },
+            select: LINK_SELECT,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          })
+        : Promise.resolve([]),
+      includePreviews
+        ? this.prisma.managedSandboxRoute.findMany({
+            where: { sandbox: { accountId: ownerId }, visibility: 'PUBLIC', publicUntil: { gt: now }, revokedAt: null },
+            include: { sandbox: { select: { id: true, purpose: true } } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          })
+        : Promise.resolve([]),
+    ]);
+    const links: ShareLinkView[] = [
+      ...rows.map((row) => this.view(row, now)),
+      ...previewRoutes.filter((route) => route.sandbox !== null).map((route): ShareLinkView => ({
+        id: route.id,
+        kind: 'PREVIEW',
+        token: route.host,
+        include: {} as Required<ShareInclude>,
+        expiresAt: route.publicUntil,
+        revokedAt: null,
+        viewCount: 0,
+        lastViewedAt: null,
+        createdAt: route.createdAt,
+        updatedAt: route.createdAt,
+        state: 'ACTIVE',
+        stateReason: null,
+        root: {
+          id: route.sandbox!.id,
+          title: route.sandbox!.purpose?.trim() || `Port ${route.port} preview`,
+          port: route.port,
+          url: `https://${route.host}`,
+        },
+      })),
+    ];
+    if (previewRoutes.length > 0) {
+      links.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    }
+    return { links };
   }
 
   /** End one link by its own id. Another account's link is not found; an ended one stays as it is. */
   async turnOffById(ownerId: string, id: string): Promise<void> {
     const row = await this.prisma.shareLink.findFirst({ where: { id, ownerId }, select: { id: true } });
-    if (!row) throw new NotFoundException('share link not found');
-    await this.end({ id, ownerId }, new Date());
+    if (row) {
+      await this.end({ id, ownerId }, new Date());
+      return;
+    }
+    const route = await this.prisma.managedSandboxRoute.updateMany({
+      where: { id, sandbox: { accountId: ownerId }, visibility: 'PUBLIC', revokedAt: null },
+      data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
+    });
+    if (route.count === 0) throw new NotFoundException('share link not found');
   }
 
   /** End every listed link that is the caller's and still open; `count` is how many were turned off. */
   async turnOffMany(ownerId: string, ids: string[]): Promise<{ count: number }> {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return { count: 0 };
-    return { count: await this.end({ id: { in: unique }, ownerId }, new Date()) };
+    const [shareCount, routeResult] = await Promise.all([
+      this.end({ id: { in: unique }, ownerId }, new Date()),
+      this.prisma.managedSandboxRoute.updateMany({
+        where: { id: { in: unique }, sandbox: { accountId: ownerId }, visibility: 'PUBLIC', revokedAt: null },
+        data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
+      }),
+    ]);
+    return { count: shareCount + routeResult.count };
   }
 
   // ── the public half ────────────────────────────────────────────────────────────────────────

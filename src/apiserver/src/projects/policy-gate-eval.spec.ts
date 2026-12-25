@@ -458,6 +458,14 @@ describe('PolicyGate production helpers across all 7 §13.2 eval corpus scenario
     assert.ok(!f5.scenario.expectations.allowedVerdicts.includes('PASS'));
   });
 
+  test('scopeWidenedToAll: a plan can only ask for more checks, and only by saying true', () => {
+    const golden = fixtures.find((f) => f.scenario.id === '01-docs-help-only')!.scenario.golden.plan as unknown as Record<string, unknown>;
+    assert.equal(validateSubmittedInspectionPlan({ ...golden, scopeWidenedToAll: true }).scopeWidenedToAll, true);
+    assert.equal(validateSubmittedInspectionPlan({ ...golden, scopeWidenedToAll: false }).scopeWidenedToAll, undefined);
+    assert.equal(validateSubmittedInspectionPlan(golden).scopeWidenedToAll, undefined);
+    assert.throws(() => validateSubmittedInspectionPlan({ ...golden, scopeWidenedToAll: 'no' }), BadRequestException);
+  });
+
   test('hard guardrails: enforceHardGuardrailsInPlan refuses any plan omitting an owner-pinned SHELL guardrail', () => {
     const f1 = fixtures.find((f) => f.scenario.id === '01-docs-help-only')!;
     const plan = validateSubmittedInspectionPlan(f1.scenario.golden.plan);
@@ -668,6 +676,10 @@ describe('Policy Gate prompts stay within MAX_PROMPT_CHARS', () => {
       '- Prefer commands whose failure output names one problem per line (a path, a test name, an error code): the two runs are compared line by line.',
       '- A check meant to ignore pre-existing drift must check the changed lines, not whole files.',
       '- `requiresOwnerReview` is shown to the owner verbatim as "What changes for you", so write it in their terms: what changes for them if this lands, not how the gate works.',
+      '',
+      '## If the target moves before this lands',
+      '- A move that touches nothing the changed files depend on, by `.orbit/landing-scopes.json` at the base, does not come back to you: the checked change is carried onto the new target and lands on this plan\'s results.',
+      '- Set `scopeWidenedToAll: true` when what this plan proves depends on more than that file says, such as a check over the whole repository. Every move then sends the candidate through its checks again. It can only add checks, never take one away.',
       '',
       '## Candidate Metadata',
       `baseSha: ${SHA_BASE}`,

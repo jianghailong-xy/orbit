@@ -115,7 +115,9 @@ struct SandboxListCard: View {
                 let below = Self.stateBelow(row)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.purposeLine ?? row.machineLine).font(.orbitLabel.weight(.semibold))
+                        SandboxOSIcon(kind: row.kind, size: 14)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                        Text(row.purposeLine ?? row.machineLabel).font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 0)
                         if below {
                             EmptyView()
@@ -127,9 +129,7 @@ struct SandboxListCard: View {
                         if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
                         if row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
                     }
-                    Text([row.purposeLine == nil ? nil : row.machineLine, row.diskLine, row.timeLine(now: now),
-                          below ? row.stateLine(now: now) : nil]
-                        .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                    facts(row, below: below).foregroundStyle(.secondary)
                 }
                 .foregroundStyle(row.deleted ? Color.secondary : Color.primary)
                 .font(.orbitMeta).padding(.horizontal, 10).padding(.vertical, 5)
@@ -138,7 +138,16 @@ struct SandboxListCard: View {
         }
     }
 
-    /// A discarded Windows sandbox or Android device reads "Stopped: <reason> · Files deleted 45m ago": too long to
+    /// Its system and image (a row with no purpose is headed by them), its disk, and the time left or how long it is kept.
+    private func facts(_ row: SessionSandbox, below: Bool) -> Text {
+        let said = [row.diskLine, row.timeLine(now: now), row.failureLine, below ? row.stateLine(now: now) : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+        guard row.purposeLine != nil else { return Text(said) }
+        return sandboxMachineLead(kind: row.kind, detail: row.machineDetail, strong: row.deleted ? .secondary : .primary,
+                                  alone: said.isEmpty) + Text(said)
+    }
+
+    /// A discarded Windows or macOS sandbox or Android device reads "Stopped: <reason> · Files deleted 45m ago": too long to
     /// share a phone's line with the title, which it squeezed into a narrow column. On iOS it follows the machine on
     /// the second line instead (owner, W10 board Q4); the Mac has the room and keeps it beside the title.
     static func stateBelow(_ row: SessionSandbox) -> Bool {

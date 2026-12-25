@@ -31,8 +31,8 @@ import org.robolectric.shadows.ShadowDialog
 
 /**
  * The crossing card where the owner meets it (task 34vT0PEhdlq1lILqsg2WG): in the production shell, Launch's coordinator conversation
- * — the owner's message, the agent's answer, and the eight moves it asked for placed right after that answer — its review opened over
- * the conversation in the sheet's own window, Approve pressed there, and the card answered in place; and, seen waiting, answered at
+ * — the owner's message, the agent's answer, and the eight moves it asked for placed right after that answer — its details and answers
+ * drawn on the card itself with no sheet, Approve pressed there, and the card answered in place; arriving while the conversation is open; and, seen waiting, answered at
  * another end. A move batch is answered with ONE body through the session's batch door (owner 11-12). NATIVE frames and semantics are written under `$ORBIT_CROSSING_SHOTS` (default: the JVM's tmpdir), `conversation-*`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -98,45 +98,59 @@ class ConversationCrossingShotsTest {
         }
     }
 
-    private fun publish() { ProjectShell.crossings = JsonArray(rows.reversed()).toString() }
+    /** The crossing door's rows, and the marker the server projects for their batch: after the agent's answer. */
+    private fun publish() {
+        ProjectShell.crossings = JsonArray(rows.reversed()).toString()
+        ProjectShell.coordMarkers = """[{"id":"crossing_batch:$batch","kind":"crossing_batch","refId":"$batch","at":"${rows.first()["requestedAt"]!!.jsonPrimitive.content}","afterSeq":2}]"""
+    }
     private fun answer(door: String, state: String) {
         val i = rows.indexOfFirst { it["publicId"]?.jsonPrimitive?.content == door }
         rows[i] = JsonObject(rows[i] + mapOf("state" to JsonPrimitive(state), "decidedAt" to JsonPrimitive(Instant.now().toString())))
         publish()
     }
 
-    @Test fun pendingThenReviewedThenApprovedInTheConversation() {
+    @Test fun pendingThenApprovedInTheConversation() {
         signIn(); open("orbit-session:$coord")
         await { shows("Move these tasks here?") && shows("I asked to move the 8 tasks") }
         // The card is the agent's answer's neighbour in the transcript, not a card in the rail at its foot.
         val agent = compose.onNodeWithText("I asked to move the 8 tasks", substring = true, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
-        val card = node("$batch:preview").fetchSemanticsNode().positionInRoot.y
+        val card = node(batch).fetchSemanticsNode().positionInRoot.y
         assertTrue("card below the agent's message", card > agent)
-        assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
-        shot("conversation-pending-card")
-
-        node("$batch:preview").performClick()
-        await { shows("move · 8 waiting") }
+        assertEquals("move · 8 waiting", text("$batch:badge"))
+        assertEquals("From Runner v1: control-plane link to WebSocket", text("$batch:from"))
         compose.onNodeWithText("False offline alert after a link reconnect", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Show 5 more", useUnmergedTree = true).assertExists()
-        sheetShot("conversation-review-sheet")
+        shot("conversation-pending-card")
 
-        node("$batch:review:approve").performClick()
+        node("$batch:approve").performScrollTo().performClick()
         await { shows("Approved by you") && batches.size == 1 }
         assertEquals("""{"decision":"APPROVE","moves":[""" + (1..8).joinToString(",") { """{"handoffId":"34vMoveRow%02d","crossingKey":"key-${it + 3}"}""".format(it) } + "]}",
             batches.single())
         assertTrue("no per-crossing answer", decisions.isEmpty())
-        // The review leaves on its own after the record, and the card in the conversation keeps the receipt.
-        await { compose.onAllNodesWithTag("$batch:review", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        assertNull("no sheet opened over the conversation", ShadowDialog.getLatestDialog())
+        // The card in the conversation folds into its record and keeps the receipt.
         await { shows("Decision recorded") }
         assertTrue(text("$batch:receipt").matches(Regex("Decision recorded · ✓ Approved by you at \\d{1,2}:\\d{2}.*")))
         assertEquals("moved", text("$batch:badge"))
+        assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
         shot("conversation-answered-card")
+    }
+
+    /** The stream carries no markers: a card asked for after the page was read finds its place by reading the page's markers again. */
+    @Test fun aRequestArrivingWhileTheConversationIsOpenIsDrawnInIt() {
+        val (asked, marked) = ProjectShell.crossings to ProjectShell.coordMarkers
+        ProjectShell.crossings = null; ProjectShell.coordMarkers = "[]"
+        signIn(); open("orbit-session:$coord")
+        await { shows("I asked to move the 8 tasks") }
+        assertFalse(shows("Move these tasks here?"))
+        ProjectShell.crossings = asked; ProjectShell.coordMarkers = marked
+        ProjectShell.event("session.updated", coord)
+        await { shows("Move these tasks here?") && shows("move · 8 waiting") }
     }
 
     @Test fun seenWaitingThenRefusedAtAnotherEnd() {
         signIn(); open("orbit-session:$coord")
-        await { shows("View details & act") }
+        await { shows("move · 8 waiting") }
         rows.toList().forEach { answer(it["publicId"]!!.jsonPrimitive.content, "DENIED") }
         ProjectShell.event("session.updated", coord)
         await { shows("Refused at another end") }
@@ -149,22 +163,15 @@ class ConversationCrossingShotsTest {
     private fun text(tag: String) = node(tag).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { it.text }
     private fun shows(text: String) = compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    private fun draw(name: String, vararg views: android.view.View) {
+    private fun shot(name: String) {
         compose.waitForIdle()
         File(output, "$name-semantics.txt").writeText(compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = Int.MAX_VALUE))
-        val base = views.first()
-        val bitmap = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        views.forEach { view ->
-            val at = IntArray(2).also(view::getLocationOnScreen)
-            canvas.save(); canvas.translate(at[0].toFloat(), at[1].toFloat()); view.draw(canvas); canvas.restore()
-        }
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
         File(output, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
-    private fun shot(name: String) = draw(name, compose.activity.window.decorView)
-    /** The sheet is a window of its own: drawn over the conversation it opened on. */
-    private fun sheetShot(name: String) = draw(name, compose.activity.window.decorView, ShadowDialog.getLatestDialog()!!.window!!.decorView)
 
     private fun open(link: String) {
         compose.activityRule.scenario.onActivity {

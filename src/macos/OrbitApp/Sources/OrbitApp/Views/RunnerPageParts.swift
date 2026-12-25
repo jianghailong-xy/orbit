@@ -109,10 +109,11 @@ struct RunnerStatusDot: View {
     }
 }
 
-/// A thin gauge across whatever width it is given, 0…1.
+/// A thin gauge across whatever width it is given, 0…1, with an optional trailing 35%-opacity amber queued band.
 struct RunnerGauge: View {
     let fraction: Double
     let tint: Color
+    var queuedFraction: Double = 0
     var height: CGFloat = 5
 
     var body: some View {
@@ -121,9 +122,21 @@ struct RunnerGauge: View {
             .frame(height: height)
             .overlay(alignment: .leading) {
                 GeometryReader { geo in
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: geo.size.width * CGFloat(min(1, max(0, fraction))), height: height)
+                    let active = min(1, max(0, fraction))
+                    let queued = min(max(0, 1 - active), max(0, queuedFraction))
+                    HStack(spacing: 0) {
+                        if active > 0 {
+                            Rectangle()
+                                .fill(tint)
+                                .frame(width: geo.size.width * CGFloat(active), height: height)
+                        }
+                        if queued > 0 {
+                            Rectangle()
+                                .fill(RunnerInk.amber.opacity(0.35))
+                                .frame(width: geo.size.width * CGFloat(queued), height: height)
+                        }
+                    }
+                    .clipShape(Capsule())
                 }
             }
     }
@@ -188,7 +201,9 @@ struct RunnerWindowRow: View {
         let warn = row.nearLimit
         VStack(alignment: .leading, spacing: 4) {
             if let group = row.groupLabel {
-                Text(group).font(.orbitLabel.weight(.semibold))
+                Text(group)
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
             }
             HStack(alignment: .firstTextBaseline) {
                 Text(row.label)
@@ -414,7 +429,7 @@ struct RunnerEngineRow: View {
                     }
                     if !windows.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            ForEach(windows) { row in
+                            ForEach(PlanUsageDisplayGroup.headed(windows, provider: health.engine)) { row in
                                 RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now))
                             }
                         }

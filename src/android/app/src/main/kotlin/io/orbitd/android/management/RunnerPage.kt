@@ -93,6 +93,16 @@ internal object RunnerCopy {
     fun locationViaProxy(place: String) = "📍 $place (via proxy)"
     fun versionTag(version: String) = "v$version"
     fun runningOf(active: Int, max: Int) = "$active of $max running"
+    const val LANDING_JOBS = "Landing Jobs"
+    fun queuedCount(queued: Int) = "$queued queued"
+    const val HOLD_MEMORY_LOW = "Waiting for memory — low free RAM on this runner."
+    const val HOLD_DISK_LOW = "Waiting for disk space — below Keep Free."
+    const val HOLD_UPDATING = "Waiting — runner is draining for an update."
+    const val HOLD_STOPPING = "Waiting — runner is stopping."
+    const val HOLD_CHECKOUT_BUSY = "Waiting — a checkout operation is in progress."
+    const val HOLD_LIMIT_HELD = "Waiting — run or batch concurrency limit reached."
+    const val HOLD_AT_CAPACITY = "Waiting for a free slot."
+    fun dialogStatus(active: Int, queued: Int) = "$active running" + if (queued > 0) "$SEP${queuedCount(queued)}" else ""
     const val ADD = "Add a machine"
     const val ADD_FOOTER = "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
     const val NEEDS_ATTENTION = "Needs Attention"
@@ -719,6 +729,15 @@ internal object RunnerPage {
             latest = version
         }
         return latest
+    }
+
+    /** The workspaces attached to this runner, primary or not, each read as it stands there: a workspace's top-level folder, disk and
+     * checkout are its primary machine's, and each attached machine's own folder and disk are in `machines` (web's workspacesOnRunner). */
+    fun workspacesOnRunner(runnerId: String, workspaces: List<JsonObject>): List<JsonObject> = workspaces.mapNotNull { workspace ->
+        if (ObjectId.same(workspace.text("runnerId"), runnerId)) return@mapNotNull workspace
+        val machine = workspace.list("machines").firstOrNull { ObjectId.same(it.text("runnerId"), runnerId) } ?: return@mapNotNull null
+        JsonObject(workspace + listOf("workDir", "workDirFreeBytes", "workDirTotalBytes").associateWith { machine[it] ?: JsonNull } +
+            ("repoHealth" to JsonNull))
     }
 
     // disk
@@ -1381,11 +1400,39 @@ internal object RunnerPage {
     fun presence(runner: JsonObject, nowMs: Long) = if (isOffline(runner, nowMs)) "offline" else "online"
 
     /** A list row's `4/12`: none for an offline machine or one with no limit reported. */
-    fun slots(runner: JsonObject, nowMs: Long): Pair<Int, Int>? {
+    data class Capacity(val active: Int, val max: Int, val queued: Int, val hasActiveWork: Boolean, val holdNote: String?, val runFraction: Float,
+        val queuedFraction: Float, val landingJobs: LandingJobs?)
+    data class LandingJobs(val running: Int, val queued: Int, val max: Int, val full: Boolean)
+
+    fun capacity(runner: JsonObject, nowMs: Long): Capacity? {
         if (isOffline(runner, nowMs)) return null
         val max = runner.int("maxConcurrent")?.takeIf { it > 0 } ?: return null
-        return (runner.int("activeSessions") ?: 0) to max
+        val active = (runner.int("activeSessions") ?: 0).coerceAtLeast(0)
+        val queued = (runner.int("queuedSessions") ?: 0).coerceAtLeast(0)
+        val runFraction = (active.toFloat() / max).coerceIn(0f, 1f)
+        val queuedFraction = (queued.toFloat() / max).coerceIn(0f, 1f - runFraction)
+        val note = if (queued > 0 && active < max) when (runner.str("queuedHoldReason")) {
+            "runner_memory_low" -> RunnerCopy.HOLD_MEMORY_LOW
+            "disk_below_floor" -> RunnerCopy.HOLD_DISK_LOW
+            "runner_updating" -> RunnerCopy.HOLD_UPDATING
+            "runner_stopping" -> RunnerCopy.HOLD_STOPPING
+            "checkout_busy" -> RunnerCopy.HOLD_CHECKOUT_BUSY
+            "limit_held" -> RunnerCopy.HOLD_LIMIT_HELD
+            "runner_at_capacity" -> RunnerCopy.HOLD_AT_CAPACITY
+            else -> null
+        } else null
+        val jobs = runner.obj("integrationJobs")
+        val landing = jobs?.let { j ->
+            val running = (j.int("running") ?: 0).coerceAtLeast(0)
+            val waiting = (j.int("queued") ?: 0).coerceAtLeast(0)
+            val jobMax = (j.int("maxConcurrent") ?: 0).coerceAtLeast(0)
+            if (running + waiting > 0) LandingJobs(running, waiting, jobMax, jobMax > 0 && running >= jobMax) else null
+        }
+        val hasActiveWork = runner.bool("hasActiveWork") ?: (active > 0 || queued > 0 || (landing?.running ?: 0) > 0 || (landing?.queued ?: 0) > 0)
+        return Capacity(active, max, queued, hasActiveWork, note, runFraction, queuedFraction, landing)
     }
+
+    fun slots(runner: JsonObject, nowMs: Long): Pair<Int, Int>? = capacity(runner, nowMs)?.let { it.active to it.max }
 
     /** The list line's colour: red only for a machine nothing can run on (no coding CLI signed in), amber for everything else — a
      * signed-out engine beside one that still runs is not red here (docs/mocks/machines-list-quiet-attention). The machine's own page
@@ -1607,10 +1654,11 @@ internal object RunnerPage {
     private fun nextAccount(runner: JsonObject, health: JsonObject, nowMs: Long) = EngineAccounts.toStartOn(health.list("accounts"),
         EngineAccounts.usage(health.text("engine"), runner), nowMs, defaultRemoved = removedDefault(health) != null)
 
-    /** One account's own windows, all of them: Default's are the engine snapshot's, another's its entry under `accounts`. */
-    fun accountWindows(runner: JsonObject, engine: String, account: String): List<UsageRow> =
+    /** One account's own windows, all of them, as they stand at [nowMs] (currentUsageRows, as the usage sheet reads them):
+     * Default's are the engine snapshot's, another's its entry under `accounts`. */
+    fun accountWindows(runner: JsonObject, engine: String, account: String, nowMs: Long): List<UsageRow> =
         if (claudeRegionBlocked(runner, engine)) emptyList()
-        else accountSnapshot(EngineAccounts.usage(engine, runner), account)?.let(::usageRows).orEmpty()
+        else accountSnapshot(EngineAccounts.usage(engine, runner), account)?.let { currentUsageRows(it, nowMs) }.orEmpty()
 
     /** A Cursor CLI account's usage limit met this period, and until when (cursorUsageLimit), off the runner's report of the engine. */
     fun cursorSpent(runner: JsonObject, account: String, nowMs: Long): CursorSpent? =
@@ -2069,12 +2117,26 @@ internal object RunnerPage {
             ?.let { "${RunnerCopy.deviceLastOnline(ago(it, nowMs))} ${RunnerCopy.DEVICE_NAME_TAKEN_DETAIL}" }
             ?: RunnerCopy.DEVICE_NAME_TAKEN_DETAIL
 
-    /** AccountPause.minutes: 1 minute to 168 hours, in whole minutes. */
-    fun pauseMinutes(hours: String): Int? {
-        val value = hours.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 168 } ?: return null
-        val minutes = value * 60
-        if (minutes < 1 || kotlin.math.abs(Math.round(minutes) - minutes) >= 0.000001) return null
-        return Math.round(minutes).toInt()
+    /** AccountPause.presets, in minutes: the pauses offered beside the quota's reset and a time of the reader's own. */
+    val PAUSE_PRESETS = listOf(60 to "1 hour", 8 * 60 to "8 hours", 24 * 60 to "1 day", 3 * 24 * 60 to "3 days")
+
+    /** The longest pause the server takes: 7 days. */
+    const val PAUSE_MAX_MINUTES = 7 * 24 * 60
+
+    /** AccountPause.minutes(until:): whole minutes, never ending before [at]; null when that is past or more than 7 days away. */
+    fun pauseMinutesUntil(at: Long, nowMs: Long): Int? =
+        Math.ceil((at - nowMs) / 60_000.0).takeIf { it >= 1 && it <= PAUSE_MAX_MINUTES }?.toInt()
+
+    /** When an account's quota resets, and the window that does. */
+    data class PauseReset(val label: String, val at: Long)
+
+    /** AccountPause.reset: the weekly window's reset, else any other's, that a pause can reach. Of several, the last — the
+     * quota is whole again only then. */
+    fun pauseReset(rows: List<UsageRow>, nowMs: Long): PauseReset? {
+        val known = rows.mapNotNull { row ->
+            isoMs(row.window.str("resetsAt"))?.takeIf { pauseMinutesUntil(it, nowMs) != null }?.let { PauseReset(row.label, it) }
+        }
+        return known.filter { it.label.contains("weekly", ignoreCase = true) }.ifEmpty { known }.maxByOrNull { it.at }
     }
 
     fun isPaused(until: String?, nowMs: Long) = isoMs(until)?.let { it > nowMs } == true

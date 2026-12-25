@@ -16,7 +16,7 @@ object ApprovalRules {
     private val asks = setOf("AskUserQuestion", "ExitPlanMode", "orbit_task_create", "orbit_project_create",
         "orbit_task_batch", "orbit_dag_change", "orbit_blocker_resolve", "orbit_provider_create",
         "orbit_provider_update", "orbit_provider_delete", mergeCheckChange, SkipMergeCheckCards.tool, DeleteCards.runnerTool, DeleteCards.workspaceTool,
-        WorkspaceWriteCards.createTool, WorkspaceWriteCards.updateTool, "orbit_browser_clear_logins")
+        WorkspaceWriteCards.createTool, WorkspaceWriteCards.updateTool, "orbit_browser_clear_logins", AgyHooksTrust.tool)
     private val shells = setOf("bash", "/bin/bash", "/usr/bin/bash", "sh", "/bin/sh", "/usr/bin/sh", "zsh", "/bin/zsh", "/usr/bin/zsh")
     private val commandKeywords = setOf("if", "then", "elif", "else", "while", "until", "do", "time", "coproc")
     /** Words that lead a command without being its program: what follows them is judged instead. */
@@ -76,17 +76,6 @@ object ApprovalRules {
         return if (names.size <= 4) names.joinToString(", ")
         else "${names.take(4).joinToString(", ")} +${names.size - 4}"
     }
-    /** Whether the single-task card offers Create and start (web `offersCreateAndStart`): only when the server's forecast says
-     * nothing would start the task by itself (`needsManualStart` is 1). One that starts on its own, now or at its runAt, waits on a
-     * prerequisite, cannot run or waits for its project to start has nothing for the press to add, and a card whose forecast
-     * could not be read says nothing either way. Nor a card the server did not mark `acceptsStartAfterCreate`: its runner, or the
-     * server itself, predates the choice and would only create the task. */
-    fun offersCreateAndStart(tool: String, input: JsonObject): Boolean = tool == "orbit_task_create" &&
-        input.flag("acceptsStartAfterCreate") && input.obj("preview")?.number("needsManualStart") == 1
-    /** Whether Create and start leads the card, ahead of Create task (web `createAndStartLeads`): whenever it is offered, except on
-     * a task the agent filed with `autoRunWhenReady: false`. That is a hold someone asked for, so the first press does not start it. */
-    fun createAndStartLeads(tool: String, input: JsonObject): Boolean = offersCreateAndStart(tool, input) &&
-        (input["autoRunWhenReady"] as? JsonPrimitive)?.booleanOrNull != false
     private class Heredoc(val delimiter: String, val stripTabs: Boolean, val quoted: Boolean)
     /** The heredoc whose `<<` or `<<-` is at [start] and the index just past its word, or null when no word follows. */
     private fun readHeredoc(command: String, start: Int): Pair<Heredoc, Int>? {

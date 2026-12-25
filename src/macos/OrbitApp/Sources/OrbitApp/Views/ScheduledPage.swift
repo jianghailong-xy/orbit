@@ -14,6 +14,7 @@ private typealias SC = ScheduleCopy
 struct ScheduleCircleGlyph: View {
     let view: ScheduleDisplay.CircleView
     var size: CGFloat = 22
+    @Environment(\.liveRowCues) private var liveRowCues
 
     var body: some View {
         if view.gauge {
@@ -37,8 +38,18 @@ struct ScheduleCircleGlyph: View {
                 Circle().strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1.5)
             case .running:
                 Circle().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1.5)
-                Circle().trim(from: 0, to: 0.3).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(1)
+                #if os(macOS)
+                SpinnerGlyph(color: .accentColor, size: size)
+                #else
+                // Turned by the clock at 30 Hz, for `SpinnerGlyph`'s reasons; one turn takes the web's 1.2 s.
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !liveRowCues)) { context in
+                    Circle().trim(from: 0, to: 0.3)
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate
+                            .truncatingRemainder(dividingBy: 1.2) / 1.2 * 360 - 90))
+                        .padding(1)
+                }
+                #endif
             case .done:
                 Circle().strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1.5)
             case .new:
@@ -214,7 +225,8 @@ struct ScheduleRowModel: Identifiable {
 enum ScheduleTimelineRows {
     @MainActor
     static func rows(_ group: ScheduleDisplay.TimelineGroup, scheduled: ScheduledModel, now: Date,
-                     wide: Bool, openTask: @escaping (String) -> Void = { _ in }) -> [ScheduleRowModel] {
+                     wide: Bool, openTask: @escaping (String) -> Void = { _ in },
+                     openColumn: @escaping (ScheduleColumnAddress) -> Void = { _ in }) -> [ScheduleRowModel] {
         let runs = scheduled.timelineRuns
         return ScheduleDisplay.collapseMissedItems(group.items).map { entry -> ScheduleRowModel in
             guard case .item(let item) = entry else {
@@ -228,7 +240,7 @@ enum ScheduleTimelineRows {
                     repeats: false, time: scheduleClock(at), draft: false, paused: wide,
                     scheduleID: wide ? nil : s.id, runID: first.id,
                     kind: .run(s, first),
-                    open: { Self.select(s.id, scheduled, run: first.id) })
+                    open: { Self.select(s.id, scheduled, run: first.id, openColumn: openColumn) })
             }
             switch item {
             case .task(let t):
@@ -282,7 +294,7 @@ enum ScheduleTimelineRows {
                     // A past run is drawn faint, as the web's `is-past` row.
                     draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id, runID: run.id,
                     kind: .run(s, run),
-                    open: { Self.select(s.id, scheduled, run: run.id) })
+                    open: { Self.select(s.id, scheduled, run: run.id, openColumn: openColumn) })
             case .schedule(let s, let at):
                 let inPaused = group.key == .paused
                 // A failing schedule is tagged on its own row on the day of its next run (owner 2026-11-19), with
@@ -305,7 +317,7 @@ enum ScheduleTimelineRows {
                         time: "", draft: false, paused: inPaused, scheduleID: s.id,
                         reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now) },
                         kind: .schedule(s),
-                        open: { Self.select(s.id, scheduled) })
+                        open: { Self.select(s.id, scheduled, openColumn: openColumn) })
                 }
                 return ScheduleRowModel(
                     id: "\(group.id)-\(item.id)",
@@ -324,20 +336,22 @@ enum ScheduleTimelineRows {
                     repeats: ScheduleDisplay.ruleRepeats(s.rule), time: time, draft: false, paused: inPaused,
                     scheduleID: s.id,
                     kind: .schedule(s),
-                    open: { Self.select(s.id, scheduled) })
+                    open: { Self.select(s.id, scheduled, openColumn: openColumn) })
             }
         }
     }
 
     @MainActor
-    private static func select(_ id: String, _ scheduled: ScheduledModel, run: String? = nil) {
+    private static func select(_ id: String, _ scheduled: ScheduledModel, run: String? = nil,
+                               openColumn: (ScheduleColumnAddress) -> Void) {
         scheduled.draftPanel = nil
         scheduled.changeDraft = nil
         #if os(iOS)
-        // A phone pushes the row's column, a regular iPad shows it in its detail column: a run's session, or the
-        // schedule's Not started column (docs/mocks/schedule-run-session-ios ①–④). Its Schedule opens the sheet.
+        // A phone pushes the row's column onto the Scheduled stack, a regular iPad shows it in its detail column:
+        // a run's session, or the schedule's Not started column (docs/mocks/schedule-run-session-ios ①–④). Its
+        // Schedule opens the sheet.
         scheduled.inspectedID = nil
-        scheduled.column = ScheduledModel.Column(scheduleID: id, runID: run)
+        openColumn(ScheduleColumnAddress(scheduleID: id, runID: run))
         #else
         scheduled.inspectedID = id
         scheduled.inspectedRunID = run
@@ -453,16 +467,12 @@ struct ScheduledPage: View {
             }
         }
         // While a row's page is pushed over the list, that page presents them (`ScheduleColumnPage`).
-        .scheduledPresentations(scheduled, active: !pushesColumn || scheduled.column == nil)
-        // A row's page (docs/mocks/schedule-run-session-ios): pushed on a phone's stack; a regular iPad shows it in
-        // its detail column instead (`ScheduledChatDetail`).
-        .navigationDestination(item: Binding(get: { pushesColumn ? scheduled.column : nil },
-                                             set: { scheduled.column = $0 })) { column in
-            ScheduleColumnPage(column: column, presents: true)
-        }
+        .scheduledPresentations(scheduled, active: !pushesColumn || model.selectedScheduleColumn == nil)
+        // A row's page pushed over the list covers it: its running circles hold still.
+        .environment(\.liveRowCues, !pushesColumn || model.selectedScheduleColumn == nil)
         // The session the page draws is the one that streams (`AppModel.syncConsoleFocus`), by state and not by the
         // page's appearing, as on the Mac.
-        .onChange(of: scheduled.columnSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
+        .onChange(of: model.scheduledColumnSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
         .onDisappear { model.syncConsoleFocus() }
     }
 
@@ -569,7 +579,8 @@ struct ScheduledPage: View {
     private func rows(_ group: ScheduleDisplay.TimelineGroup, scheduled: ScheduledModel,
                       now: Date) -> [ScheduleRowModel] {
         ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: false,
-                                  openTask: { id in model.route(to: .task(id)) })
+                                  openTask: { id in model.route(to: .task(id)) },
+                                  openColumn: { model.selectedScheduleColumn = $0 })
     }
 
     private func rowView(_ row: ScheduleRowModel, _ scheduled: ScheduledModel) -> some View {
@@ -715,7 +726,7 @@ struct ScheduledPage: View {
 /// schedule's sheet over it. `presents`: the page is on top of the stack, so it presents Scheduled's sheets.
 struct ScheduleColumnPage: View {
     @Environment(AppModel.self) private var model
-    let column: ScheduledModel.Column
+    let column: ScheduleColumnAddress
     let presents: Bool
 
     var body: some View {

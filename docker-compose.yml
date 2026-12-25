@@ -379,6 +379,11 @@ services:
       ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"
       # Orbit Cloud sandboxes, off unless the host's .env says true (docs/sandbox-design.md §3).
       ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"
+      # Orbit Cloud sandbox preview URLs, off unless the host's .env says true (docs/cloud-services-design.md).
+      ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"
+      # Orbit Cloud persistent hosted services, off unless the host's .env says true (docs/cloud-services-design.md).
+      ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"
+      ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST: "${ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST:-}"
       # The OpenCode free-model trial on Orbit Cloud, off unless the host's .env says true (docs/configuration.md). It stays
       # off until OpenCode approves Orbit Cloud's use of its free models in writing; neither the install nor an upgrade writes it.
       ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"
@@ -465,6 +470,9 @@ services:
     container_name: orbit-web
     restart: unless-stopped
     logging: *logging
+    # true shows the public homepage to signed-out visitors at /; off, the default, sends them to sign in.
+    environment:
+      ORBIT_HOMEPAGE: "${ORBIT_HOMEPAGE:-false}"
     depends_on:
       apiserver:
         condition: service_healthy
@@ -908,13 +916,15 @@ services:
     container_name: orbit-loki
     restart: unless-stopped
     logging: *logging
-    mem_limit: 512m
+    mem_limit: 1g
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]
     environment:
       ORBIT_LOKI_RETENTION: "${ORBIT_LOKI_RETENTION:-168h}"
+      # Go frees memory harder as it nears this, short of mem_limit, where the kernel kills it.
+      GOMEMLIMIT: "900MiB"
     volumes:
       - ./deploy/monitoring/loki.yml:/etc/loki/loki.yml:ro
       - loki-data:/loki

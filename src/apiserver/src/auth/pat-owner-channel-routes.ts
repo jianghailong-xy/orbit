@@ -26,6 +26,23 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
   // writes project_landing_policy; also refuses any acting session, LANDING_POLICY_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/apply-landing-policy',
+  // The owner's Confirm on a PUBLIC_PREVIEW card: the only door that writes PUBLIC and publicUntil.
+  'POST /owner-requests/:id/confirm-public-preview',
+  // Hosted services (docs/cloud-services-design.md §3.2, §3.4, §5.2): public visibility and write-only secrets are the
+  // account owner's interactive LOGIN actions, never a PAT or an acting session.
+  'POST /services/:id/visibility',
+  'PUT /services/:id/secrets/:name',
+  'DELETE /services/:id/secrets/:name',
+  // The guide's machine checks (docs/guide-in-ask-design.md §4.4, §6): asking a machine to collect, sending what it
+  // collected to the guide's model, and discarding it are the person's own presses. Each also refuses an acting
+  // session, GUIDE_OWNER_CHANNEL_ONLY.
+  'POST /help/ask/:id/checks',
+  'POST /help/ask/:id/checks/:checkId/send',
+  'POST /help/ask/:id/checks/:checkId/discard',
+  // The guide's action cards (design §4.3, §8 Q2): Approve is the only thing that writes a card's setting or re-sends
+  // its message, and Dismiss declines it. Both also refuse an acting session, GUIDE_OWNER_CHANNEL_ONLY.
+  'POST /help/ask/:id/actions/:actionId/approve',
+  'POST /help/ask/:id/actions/:actionId/dismiss',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
@@ -35,6 +52,8 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /tasks/:taskId/owner-confirmation',
   'POST /tasks/:taskId/evidence/decision',
   'POST /tasks/:taskId/evidence/:revision/restart',
+  // A preview's one-time owner code crosses to another origin: only the owner's LOGIN, never a token or acting session.
+  'POST /previews/grant',
   'POST /sessions/:id/approvals/:approvalId/decision',
   // Run now (docs/mocks/queued-run-now decision E): starting a queued message over the runner's limit is a person's
   // act, so agents cannot skip the queue for themselves. It also refuses an acting session, RUN_NOW_OWNER_CHANNEL_ONLY.
@@ -75,7 +94,6 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'GET /projects/:id/acceptance/criteria-decisions/pending',
   'POST /projects/:id/fuse/:episodeId/resume',
   'POST /projects/:id/open-items/:itemId/answer',
-  'POST /projects/:id/open-items/:itemId/return-to-coordinator',
   'POST /projects/:id/open-items/:itemId/resolve',
   // §10.8's Accept: work that reached the branch without the owner's confirmation, accepted by them.
   'POST /projects/:id/open-items/:itemId/accept',

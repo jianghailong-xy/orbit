@@ -14,7 +14,7 @@ export async function refuseManagedRunnerDeletion(prisma: Pick<PrismaService, 'm
   if (mapped) {
     throw new ConflictException({
       code: MANAGED_RUNNER_DELETE_REFUSED,
-      message: 'This is a managed runner; it is removed through the managed runner deletion workflow, not by unregistering it.',
+      message: 'Orbit Cloud is part of your account and cannot be deleted. Nothing was changed.',
     });
   }
 }
@@ -31,7 +31,7 @@ export async function refuseManagedRunnerRotation(prisma: Pick<PrismaService, 'm
   if (mapped) {
     throw new ConflictException({
       code: MANAGED_RUNNER_ROTATE_REFUSED,
-      message: "This is a managed runner; its credential is issued for each generation by the manager and cannot be rotated by hand.",
+      message: "Orbit Cloud's token is managed by Orbit and cannot be rotated. Nothing was changed.",
     });
   }
 }

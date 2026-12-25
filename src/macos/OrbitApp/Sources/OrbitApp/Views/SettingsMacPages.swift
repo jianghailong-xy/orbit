@@ -293,6 +293,7 @@ struct SettingsMacNotificationsPage: View {
                 .settingRow("notifyAgentMessage")
             }
         }
+        .settingsAnchorScroll()
         .onAppear {
             guard !seeded else { return }
             seeded = true
@@ -341,6 +342,7 @@ struct SettingsMacAppearancePage: View {
                 .settingRow("theme")
             }
         }
+        .settingsAnchorScroll()
     }
 }
 
@@ -389,8 +391,8 @@ struct SettingsMacSharedLinksPage: View {
         }
         .task { await model.sharedLinks?.load() }
         .sheet(item: $sharing, onDismiss: { Task { await model.sharedLinks?.load() } }) { link in
-            if let base = model.baseURL {
-                ShareSheet(kind: link.kind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
+            if let base = model.baseURL, let rootKind = link.kind.rootKind {
+                ShareSheet(kind: rootKind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
             }
         }
         .orbitConfirmation({ _ in SharePanelCopy.turnOffTitle }, isPresented: turnOffAsked, presenting: pendingTurnOff) { link in
@@ -503,7 +505,7 @@ struct SettingsMacSharedLinksPage: View {
                 .help("Copy link")
                 .accessibilityLabel("Copy link")
             }
-            if link.state == .ended, link.stateReason == "EXPIRED", !openRoots.contains(link.root.id) {
+            if link.state == .ended, link.stateReason == "EXPIRED", link.kind != .preview, !openRoots.contains(link.root.id) {
                 Button("Share again") { Task { await shareAgain(link) } }
                     .buttonStyle(MacWebButtonStyle(small: true))
             }
@@ -541,13 +543,14 @@ struct SettingsMacSharedLinksPage: View {
         }
     }
 
-    private func kindBadge(_ kind: ShareRootKind) -> some View {
+    private func kindBadge(_ kind: ShareLinkKind) -> some View {
         let (letter, ink, fill): (String, Color, Color) = {
             switch kind {
             case .session: return ("S", OrbitTokens.Palette.text2, OrbitTokens.Palette.fillMuted)
             case .task: return ("T", OrbitTokens.Palette.successSolid, OrbitTokens.Palette.successSolid.opacity(0.12))
             case .project: return ("P", OrbitTokens.Palette.brandStrong, OrbitTokens.Palette.brandTint)
             case .wiki: return ("W", OrbitTokens.Palette.text2, OrbitTokens.Palette.fillMuted)
+            case .preview: return ("V", OrbitTokens.Palette.text2, OrbitTokens.Palette.fillMuted)
             }
         }()
         return Text(letter)
@@ -561,6 +564,8 @@ struct SettingsMacSharedLinksPage: View {
     static func includeChips(_ link: OrbitKit.ShareLink) -> [(label: String, warn: Bool)] {
         let i = link.include
         switch link.kind {
+        case .preview:
+            return [(link.root.port.map { "Port \($0)" } ?? "Live preview", false)]
         case .session:
             return [("Messages", false)] + ((i.toolOutput ?? true) ? [("Tool output", false)] : [])
         case .wiki:
@@ -596,10 +601,10 @@ struct SettingsMacSharedLinksPage: View {
     }
 
     private func shareAgain(_ link: OrbitKit.ShareLink) async {
-        guard let base = model.baseURL else { return }
+        guard let base = model.baseURL, let rootKind = link.kind.rootKind else { return }
         do {
             _ = try await APIClient(baseURL: base, tokenStore: model.tokenStore)
-                .putShareLink(link.kind, link.root.id, PutShareLinkRequest(include: link.include))
+                .putShareLink(rootKind, link.root.id, PutShareLinkRequest(include: link.include))
             await model.sharedLinks?.load()
             model.showToast("Shared again — with a new link")
         } catch {

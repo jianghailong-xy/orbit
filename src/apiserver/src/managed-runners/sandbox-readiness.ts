@@ -6,9 +6,11 @@ import type { PrismaClient } from '@prisma/client';
 import { buildAndroidCanaryPod } from './managed-sandbox-pods';
 import { androidProfiles, type AndroidProfileName } from './android-sandbox-profile';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
+import { MacHosts } from './mac-sandbox-hosts';
+import { MacReadiness } from './mac-sandbox-readiness';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
-import { kvmCanaryGivesWay, quotaRefused, sandboxQueueWakeAfterPodRelease, schedulerMessage, unschedulableAt } from './sandbox-queue';
+import { kvmCanaryGivesWay, kvmSlotFree, quotaRefused, sandboxQueueWakeAfterPodRelease, schedulerMessage, unschedulableAt } from './sandbox-queue';
 import { windowsProfiles, WINDOWS_DEFAULT_PROFILE, type WindowsConfig, type WindowsProfileName } from './windows-sandbox-profile';
 
 /**
@@ -40,7 +42,8 @@ import { windowsProfiles, WINDOWS_DEFAULT_PROFILE, type WindowsConfig, type Wind
  *
  * Android and Windows (docs/windows-sandbox-design.md §5) keep readiness of their own, per profile: their KVM Node,
  * their canary and their breaches. Neither the Linux checks nor the other KVM kind authorize or refuse them, and
- * their canaries run one at a time, so that two never hold the KVM slots and the CPU quota at once.
+ * their canaries run one at a time, so that two never hold the KVM slots and the CPU quota at once. macOS has its own
+ * too, per Mac (mac-sandbox-readiness.ts).
  *
  * Each takes the room of a whole sandbox, and proves only its own profile. So, unlike the Linux canary, it goes first
  * only ahead of its own profile's queued sandboxes (§16.6): asked for while another sandbox is on its way, or is queued
@@ -80,6 +83,8 @@ type ReadinessOptions = {
   now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'>; sleep?: (ms: number) => Promise<void>;
   /** Absent: this server builds no Windows canary, and Windows stays unproven. */
   windowsCanaryPod?: WindowsCanaryPodBuilder;
+  /** The Macs of `sandbox.macos`; absent, made from the profile. */
+  macs?: MacHosts;
 };
 
 /** One KVM profile's canary: an Android or a Windows image, proven and breached on its own. */
@@ -96,6 +101,8 @@ interface KvmProbe {
   serially: (run: () => Promise<void>) => Promise<void>;
   /** Whether another sandbox goes before it now (§16.6). */
   givesWay: () => Promise<boolean>;
+  /** Whether the KVM Node has a slot for its Pod now (§16.11). */
+  slotFree: () => Promise<boolean>;
 }
 
 /** One KVM profile, as a queued sandbox names it. */
@@ -222,6 +229,12 @@ class SandboxCanary {
       if (this.untested) this.waitForRoom();
       return;
     }
+    if (this.kvmProbe && !(await this.kvmProbe.slotFree())) {
+      // As when the scheduler has no room for its Pod, without the Pending Pod, which would hold quota meanwhile.
+      this.waitForRoom();
+      this.canaryDue = true;
+      return;
+    }
     const startedAt = this.now();
     this.canaryStartedAt = startedAt;
     this.canaryDue = false;
@@ -324,6 +337,8 @@ export class SandboxReadiness extends SandboxCanary {
   private windowsKvm: Check = { ok: false, why: 'the selected Node has not been checked' };
   private windowsSweep?: Promise<void>;
   private readonly windowsCanaryPod?: WindowsCanaryPodBuilder;
+  /** macOS's own readiness, which shares nothing with the rest. */
+  readonly macos: MacReadiness;
   /** The KVM canary this process runs, or the last one: the next waits for it. */
   private kvmCanary: Promise<void> = Promise.resolve();
   private runtime: Check = { ok: false, why: 'it has not been checked since this server started' };
@@ -331,6 +346,7 @@ export class SandboxReadiness extends SandboxCanary {
 
   constructor(prisma: PrismaClient, kube: SandboxKubeClient, sandbox: ManagedRunnerSandboxProfile, deploymentId: string, options: ReadinessOptions = {}) {
     super(prisma, kube, sandbox, deploymentId, options);
+    this.macos = new MacReadiness(prisma, options.macs ?? new MacHosts(sandbox.macos), deploymentId, options);
     if (sandbox.android?.enabled === false && sandbox.android.error) {
       (options.log ?? new Logger('Sandboxes')).warn(sandbox.android.error);
     }
@@ -356,6 +372,7 @@ export class SandboxReadiness extends SandboxCanary {
           kind: 'ANDROID', name, subject: name + ' Android canary', code: 'ANDROID_READINESS_UNPROVEN',
           intervalSeconds: android.canary.intervalSeconds, deadlineSeconds: android.canary.deadlineSeconds,
           pod: () => buildAndroidCanaryPod(randomUUID(), deploymentId, sandbox, android, name), serially, givesWay: givesWay({ kind: 'ANDROID', profile: name }),
+          slotFree: () => kvmSlotFree(kube, android, ''),
         }));
       }
     }
@@ -369,6 +386,7 @@ export class SandboxReadiness extends SandboxCanary {
           kind: 'WINDOWS', name, subject: name + ' Windows canary', code: 'WINDOWS_READINESS_UNPROVEN',
           intervalSeconds: windows.canary.intervalSeconds, deadlineSeconds: windows.canary.deadlineSeconds,
           pod: () => build(randomUUID(), deploymentId, sandbox, windows, name), serially, givesWay: givesWay({ kind: 'WINDOWS', profile: name }),
+          slotFree: () => kvmSlotFree(kube, windows, ''),
         }));
       }
     }
@@ -461,9 +479,11 @@ export class SandboxReadiness extends SandboxCanary {
 
   /**
    * A queue pass has tried every queued sandbox it may, so what room is left is the KVM canaries' (§16.6): each one
-   * due is asked for, the ones `gating` queued sandboxes first, in the queue's order. Never rejects.
+   * due is asked for, the ones `gating` queued sandboxes first, in the queue's order. A Mac's canary waits for none of
+   * them. Never rejects.
    */
   async afterQueuePass(gating: KvmProfile[]): Promise<void> {
+    void this.macos.afterQueuePass();
     const profiles: KvmProfile[] = [
       ...gating,
       ...[...this.androidChecks.keys()].map((profile) => ({ kind: 'ANDROID' as const, profile })),
