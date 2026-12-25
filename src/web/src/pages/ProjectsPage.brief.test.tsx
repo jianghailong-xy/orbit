@@ -448,3 +448,55 @@ describe('the Brief when a refresh fails', () => {
     );
   });
 });
+
+describe('searching the Brief', () => {
+  async function typeSearch(value: string): Promise<void> {
+    const input = mounted().querySelector<HTMLInputElement>('input[aria-label="Search projects"]');
+    if (!input) throw new Error('no search input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('never claims nothing needs you when a search hides every waiting project', async () => {
+    await mount();
+    await waitForUi(() => expect(rows().length).toBe(3));
+
+    await typeSearch('Quiet');
+
+    await waitForUi(() => expect(rows().length).toBe(0));
+    expect(text()).not.toContain('Nothing needs you.');
+    expect(text()).not.toContain('No project is asking for you.');
+    expect(text()).not.toContain('No other project is asking for you.');
+    expect(mounted().querySelector('.projects-brief-headline')?.textContent).toContain(
+      '5 things need you, across 3 projects.',
+    );
+    expect(mounted().querySelector('.projects-brief-search-empty')?.textContent).toBe(
+      'No waiting items match your search.',
+    );
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toBe(
+      '5 waiting items are hidden by your search.Checked just now',
+    );
+  });
+
+  it('never claims no other project is asking when a search hides a waiting project', async () => {
+    await mount();
+    await waitForUi(() => expect(rows().length).toBe(3));
+
+    await typeSearch('Feishu');
+
+    await waitForUi(() => expect(rows().length).toBe(1));
+    expect(rows()[0]?.textContent).toContain('Feishu bot integration');
+    expect(text()).not.toContain('Nothing needs you.');
+    expect(text()).not.toContain('No project is asking for you.');
+    expect(text()).not.toContain('No other project is asking for you.');
+    expect(mounted().querySelector('.projects-brief-headline')?.textContent).toContain(
+      '5 things need you, across 3 projects.',
+    );
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toBe(
+      '4 waiting items are hidden by your search.Checked just now',
+    );
+  });
+});
