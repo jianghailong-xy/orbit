@@ -182,7 +182,16 @@ data class ProjectLandingPolicy(
 data class ShellStepSandboxSpec(
     val image: String? = null,
     val cpu: Double? = null,
-)
+    /** "macos" or "windows"; null for Linux. */
+    val kind: String? = null,
+) {
+    /** The system's own name; null for Linux, and for a kind this build does not know. */
+    val system: String? get() = when (kind) {
+        "macos" -> "macOS"
+        "windows" -> "Windows"
+        else -> null
+    }
+}
 
 /** Specification of one step inside `ProjectLandingPlanStep.spec` (§6.4). */
 @Serializable
@@ -954,9 +963,9 @@ open class LandingCandidateWords(val l10n: OrbitL10n) {
     fun nothingPushedTo(branch: String) = t(Projects.landingCardNothingPushed, mapOf("branch" to branch))
     /** "2 CPU", "0.5 CPU" — the way web prints a step sandbox's cpu. */
     fun sandboxCpu(cpu: Double) = t(Projects.landingCardSandboxCpu, mapOf("count" to if (cpu % 1.0 == 0.0) cpu.toLong().toString() else cpu.toString()))
-    /** The Sandbox badge's detail: a custom image's last path segment and a set cpu; null for the defaults. */
+    /** The Sandbox badge's detail: the system when it is not Linux, a custom image's last path segment and a set cpu; null for the defaults. */
     fun sandboxDetail(sandbox: ShellStepSandboxSpec): String? =
-        listOfNotNull(sandbox.image?.substringAfterLast('/'), sandbox.cpu?.let { sandboxCpu(it) })
+        listOfNotNull(sandbox.system, sandbox.image?.substringAfterLast('/'), sandbox.cpu?.let { sandboxCpu(it) })
             .joinToString(" · ").ifEmpty { null }
     /** Drawn by no view: kept English. */
     fun autoRoutedToTaskSession(title: String) = "Auto-routed to task session “$title”: Fixing on its own branch with the failing evidence attached. Orbit will re-verify once it commits."

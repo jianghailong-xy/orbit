@@ -349,7 +349,7 @@ export const OWNER_REVIEW_LANDING_COPY = ownerReviewLandingCopy();
 
 /**
  * The Sandbox badge on a SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1): `detail` is the
- * custom image's last path segment and a set CPU (null for the default image), `title` the full reference.
+ * system when it is not Linux, the custom image's last path segment and a set CPU (null for the default image), `title` the full reference.
  */
 export function shellStepSandboxBadge(
   step: ProjectLandingPlanStepDto,
@@ -359,9 +359,10 @@ export function shellStepSandboxBadge(
   if (!sandbox) return null;
   const copy = inlineLandingCopy(t);
   const cpu = sandbox.cpu != null ? copy.SANDBOX_CPU(sandbox.cpu) : null;
+  const system = sandbox.kind ? { macos: 'macOS', windows: 'Windows' }[sandbox.kind] : null;
   const shortImage = sandbox.image ? sandbox.image.split('/').pop() ?? sandbox.image : null;
-  const detail = [shortImage, cpu].filter(Boolean).join(' · ') || null;
-  const full = [sandbox.image, cpu].filter(Boolean).join(' · ');
+  const detail = [system, shortImage, cpu].filter(Boolean).join(' · ') || null;
+  const full = [system, sandbox.image, cpu].filter(Boolean).join(' · ');
   return {
     detail,
     title: full ? copy.SANDBOX_TITLE(full) : copy.SANDBOX_TITLE_DEFAULT,
