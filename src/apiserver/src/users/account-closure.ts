@@ -79,7 +79,7 @@ export class AccountClosure {
         },
       });
       await tx.managedSandboxRoute.updateMany({
-        where: { sandbox: { accountId: userId }, revokedAt: null },
+        where: { OR: [{ sandbox: { accountId: userId } }, { service: { accountId: userId } }], revokedAt: null },
         data: { revokedAt: closedAt, pendingPublicApproval: false },
       });
       await tx.refreshToken.deleteMany({ where: { userId } });

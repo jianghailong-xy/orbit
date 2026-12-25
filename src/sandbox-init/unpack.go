@@ -59,8 +59,11 @@ var errImageTooLarge = errors.New("IMAGE_TOO_LARGE")
 
 func unpackMain(args []string) int {
 	to := ""
+	replace := false
 	for i := 0; i < len(args); i++ {
 		switch {
+		case args[i] == "--replace":
+			replace = true
 		case args[i] == "--to" && i+1 < len(args):
 			i++
 			to = args[i]
@@ -76,6 +79,11 @@ func unpackMain(args []string) int {
 	exe, err := os.Executable()
 	if err != nil {
 		return fatal(1, "UNPACK_FAILED: cannot find this binary: "+err.Error())
+	}
+	if replace {
+		if err := os.RemoveAll(to); err != nil {
+			return fatal(1, "UNPACK_FAILED: cannot remove the previous filesystem")
+		}
 	}
 	rep, err := unpack(unpackOptions{src: "/", to: to, mountinfo: "/proc/self/mountinfo", exe: exe})
 	if rep != nil {

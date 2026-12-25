@@ -45,6 +45,18 @@
                 "orbit.dev/sandbox-pod": "run"
               }
             }
+          },
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "orbit-cloud-services"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "orbit.dev/sandbox-pod": "run"
+              }
+            }
           }
         ],
         "ports": [

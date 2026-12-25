@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { WATCH_LIMITS } from '@orbit/shared';
 import { Prisma, TaskStatus } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -129,10 +130,12 @@ const SWEEP_INTERVAL_MS = 30_000;
 /** Sessions looked at per sweep; the next one goes on from the last of them (`sweptThrough`). */
 const SWEEP_BATCH = 100;
 /**
- * How far back a parked run's last answer may be for the sweep to look at it. Wider than any wait a run sets itself
- * (watches and wake-ups are bounded well inside it), and it keeps the sweep off idle sessions from long ago.
+ * How far back a parked run's last answer may be for the sweep to look at it, which keeps it off idle sessions from
+ * long ago. The longest wait a run can set is a watch's longest TTL (a request's deadline has the same limit, a wake-up
+ * loop runs 30 days at most); the day on top is for the sweep to come round after that wait ends. A watch can be
+ * renewed past its first TTL, so a RESUME_SESSION watch written within the same time counts as the answer does.
  */
-const SWEEP_LOOKBACK_DAYS = 7;
+const SWEEP_LOOKBACK_SECONDS = WATCH_LIMITS.maxTtlSeconds + 86_400;
 
 /**
  * The sweep half: every SWEEP_INTERVAL_MS, on the one apiserver process that runs the singleton sweeps, the parked
@@ -211,7 +214,10 @@ export class AcceptanceAfterWaitSweep implements OnModuleInit, OnModuleDestroy {
             WHERE n."session_id" = s.id
               AND n."kind" = 'message'
               AND n."status" = 'ANSWERED'
-              AND n."answered_at" > now() - (${SWEEP_LOOKBACK_DAYS} * interval '1 day')
+              AND (n."answered_at" > now() - (${SWEEP_LOOKBACK_SECONDS} * interval '1 second')
+                   OR EXISTS (SELECT 1 FROM "watch" w
+                               WHERE w."observer_session_id" = s.id AND w."action" = 'RESUME_SESSION'
+                                 AND w."updated_at" > now() - (${SWEEP_LOOKBACK_SECONDS} * interval '1 second')))
               AND NOT EXISTS (SELECT 1 FROM "conversation_turn" later
                                WHERE later."session_id" = s.id AND later."seq" > n."seq"))
        ORDER BY s.id

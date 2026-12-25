@@ -68,7 +68,7 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertFalse(decoded.troubleshooting.isEmpty)
         XCTAssertEqual(decoded.families.map(\.id), [
             "tasks", "projects", "task-lists", "schedules", "waits", "files", "subagents", "background", "owner", "wiki", "browser",
-            "sandboxes", "providers", "merge-receipts", "guide", "orchestration",
+            "sandboxes", "services", "providers", "merge-receipts", "guide", "orchestration",
         ])
         XCTAssertEqual(Set(decoded.instructions.keys), ["claude", "codex"])
         XCTAssertEqual(Set(decoded.permissionModes.map(\.mode)),

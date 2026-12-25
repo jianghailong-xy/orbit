@@ -4928,16 +4928,17 @@ final class ConsoleModel {
     /// Both halves off ONE bubble: a second walk back through the transcript could stop at a
     /// different message and re-send one message's words under another's files. So is whose they
     /// are — the sending session's card, when they are another Orbit session's (`RetryRoute`).
-    var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?) {
+    var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?, repliedTo: String?,
+                          externalSender: ExternalMessageFrom?) {
         for item in state.items.reversed() {
             if case .user(let b) = item {
                 let words = (b.translation?.original ?? b.text)
                 if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return (words, b.attachments, b.sessionMessage)
+                    return (words, b.attachments, b.sessionMessage, b.repliedTo, b.externalSender)
                 }
             }
         }
-        return ("", [], nil)
+        return ("", [], nil, nil, nil)
     }
 
     var lastUserMessageText: String { lastUserMessage.text }
@@ -4975,6 +4976,11 @@ final class ConsoleModel {
     /// Whose those words are, when the server's answer says they are another Orbit session's
     /// (`RetryMessage.sessionMessage`): what routes the Retry to the server (`RetryRoute`).
     private(set) var serverRetrySender: SessionMessage?
+    /// The message those words answer, when they are a Feishu reply (`RetryMessage.repliedTo`): the server
+    /// re-sends them too.
+    private(set) var serverRetryRepliedTo: String?
+    /// Who outside Orbit wrote those words (`RetryMessage.externalSender`): the server re-sends them too.
+    private(set) var serverRetryExternalSender: ExternalMessageFrom?
     /// …and whether the server said there is nothing at all for a re-send to carry
     /// (`RetryMessage.nothingToResend`). The card swaps its verb for a continue then, and the press
     /// sends the platform's own sentence (`AutoRetryLogic.continueMessage`) rather than any words
@@ -4990,7 +4996,9 @@ final class ConsoleModel {
                             sessionMessage: serverRetrySender,
                             nothingToResend: serverNothingToResend ? true : nil,
                             displayPrompt: serverRetryDisplayPrompt.isEmpty ? nil : serverRetryDisplayPrompt,
-                            turnId: serverRetryTurnID)
+                            turnId: serverRetryTurnID,
+                            repliedTo: serverRetryRepliedTo,
+                            externalSender: serverRetryExternalSender)
     }
 
     var undeliveredRetryBubble: UserBubble? { undeliveredRetryBubble(dismissedKey: dismissedUndeliveredKey) }
@@ -5021,6 +5029,8 @@ final class ConsoleModel {
         if serverRetryTurnID != nil { serverRetryTurnID = nil }
         if !serverRetryAttachments.isEmpty { serverRetryAttachments = [] }
         if serverRetrySender != nil { serverRetrySender = nil }
+        if serverRetryRepliedTo != nil { serverRetryRepliedTo = nil }
+        if serverRetryExternalSender != nil { serverRetryExternalSender = nil }
         if serverNothingToResend { serverNothingToResend = false }
         if dismissedUndeliveredKey != nil { dismissedUndeliveredKey = nil }
     }
@@ -5034,7 +5044,8 @@ final class ConsoleModel {
     /// the asking produces. The one exception is a message lost after a crashed turn, whose asking has a
     /// gate of its own (`failureNeedsServerRetry`).
     var retryWordsAreTheReaders: Bool {
-        !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
+        !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil && lastUserMessage.repliedTo == nil
+            && lastUserMessage.externalSender == nil
             && !state.failureFollowsAnsweredMessage
             && !(sessionStatus == .failed && state.latestUserTurnEnded)
             && !serverRetryIsLostMessage
@@ -5071,6 +5082,8 @@ final class ConsoleModel {
         serverRetryTurnID = answer?.turnId
         serverRetryAttachments = answer?.attachments ?? []
         serverRetrySender = answer?.sessionMessage
+        serverRetryRepliedTo = answer?.repliedTo
+        serverRetryExternalSender = answer?.externalSender
         serverNothingToResend = answer?.nothingToResend ?? false
     }
 
@@ -5107,7 +5120,9 @@ final class ConsoleModel {
         }
         switch RetryRoute.of(loadedText: readers ? last.text : "",
                              loadedSender: readers ? last.sessionMessage : nil,
-                             serverText: serverRetryText, serverSender: serverRetrySender) {
+                             serverText: serverRetryText, serverSender: serverRetrySender,
+                             serverRepliedTo: serverRetryRepliedTo,
+                             serverExternalSender: serverRetryExternalSender) {
         case .nothing:
             return
         case .serverResend:
@@ -8906,7 +8921,9 @@ final class ConsoleModel {
             let last = lastUserMessage
             switch RetryRoute.of(loadedText: readers ? last.text : "",
                                  loadedSender: readers ? last.sessionMessage : nil,
-                                 serverText: serverRetryText, serverSender: serverRetrySender) {
+                                 serverText: serverRetryText, serverSender: serverRetrySender,
+                                 serverRepliedTo: serverRetryRepliedTo,
+                                 serverExternalSender: serverRetryExternalSender) {
             case .nothing:
                 await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
             case .serverResend, .send:

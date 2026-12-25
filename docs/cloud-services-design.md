@@ -14,6 +14,7 @@ An agent developing a web app, API, webhook receiver, or bot in an Orbit Cloud s
 | C4 | Edge → Pod transport | **Per-Pod Ed25519 mTLS on TCP 7421** (`ALPN: orbit-ingress/1`), reusing the `mount_direct.go` key-pinning pattern and started only after `proveEgress` succeeds, layered over a per-Pod ingress NetworkPolicy and HMAC-signed route header. |
 | C5 | Phase 1 minimalism | **Keep Phase 1 minimal:** no Wake-on-HTTP in Phase 1 (stopped sandboxes render an Orbit interstitial linking back to the session), and no `X-Orbit-App-Token` header token (agents verify locally via `orbit sandbox exec <id> -- curl localhost:<port>`). |
 | C6 | Phase 2 storage & cutover | **Simpler single-PVC recreate first:** one chrooted PVC per service with recreate cutover (brief `503` + `Retry-After`) takes priority over multi-PVC blue-green or separate `/data` volumes. |
+| O3 | Phase 2 caps, quota & eligibility (2026-12-24) | **Design defaults (`35KKCstJHYJAMtNNGrUcq`):** max **3 services per account** (overriding the 2026-12-22 unlimited rule for ephemeral sandboxes); `orbit-cloud-services` `service-budget` ResourceQuota **`requests.cpu: 2`**, **`requests.memory: 12Gi`**, **`limits.memory: 12Gi`**, **`pods: 16`**, **`persistentvolumeclaims: 32`**, **`requests.storage: 128Gi`**, **`requests.ephemeral-storage: 16Gi`**, **`limits.ephemeral-storage: 16Gi`**; initial eligibility **`ADMIN_AND_ALLOWLIST`** until Phase 2 stabilizes. |
 
 Remaining operational knobs to confirm before rollout or Phase 2 start are collected in [§7](#7-remaining-open-decisions--milestones).
 
@@ -173,7 +174,7 @@ Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-s
 
 - **Node reality:** `.3` (`workstation`, `10.66.0.3`) is a single 8 CPU / 62 GiB host running k3s, a Ceph monitor, up to 24–32 overcommitted runners (`orbit-cloud`), and `orbit-cloud-sandboxes` (`sandbox-budget`: `4 CPU`, `32 GiB`, `8 Pods`, `100 PVCs`, `1 TiB`).
 - **Phase 1 footprint:** Zero additional sandbox Pods; `orbit-preview-edge` sits in `orbit-cloud-ingress` at ~`100m` CPU / `128 MiB` RAM.
-- **Phase 2 footprint:** Separate `orbit-cloud-services` namespace + `service-budget` `ResourceQuota` (e.g. `2 CPU / 12 GiB / 16 Pods` carved from node headroom, or placed on worker node #2 when added), `0.25`-core steps (`1 GiB` memory limit, `4 GiB` disk), and an explicit per-account cap (e.g. 3–5 services) overriding the 2026-12-22 sandbox rule for 24/7 workloads.
+- **Phase 2 footprint (O3 ruling, 2026-12-24):** Separate `orbit-cloud-services` namespace + `service-budget` `ResourceQuota` (**`2 CPU` / `12 GiB` memory request & limit / `16 Pods` / `32 PVCs` / `128 GiB` storage / `16 GiB` ephemeral-storage**), `0.25`-core steps (`1 GiB` memory limit, `4 GiB` disk), an explicit per-account cap of **3 services per account** (overriding the 2026-12-22 sandbox unlimited rule for 24/7 workloads), and initial **`ADMIN_AND_ALLOWLIST`** eligibility until Phase 2 stabilizes.
 - **Metering & user expectations:** Core-hours metered via `ManagedServiceRun` intervals using [sandbox-usage.ts](../src/apiserver/src/managed-runners/sandbox-usage.ts) (a 0.25-core 24/7 service ≈ 180 core-hours/month). Phase 2 ships explicitly labeled beta/best-effort on `.3` (single node, no HA, shared egress IP).
 
 ---
@@ -225,7 +226,7 @@ Web ships first (matching S11); native clients follow.
 | --- | --- | --- |
 | O1 | Exact registrable domain for `PREVIEW_DOMAIN` (Cloudflare zone) | Provision a dedicated domain (e.g. `orbitd.app`) and submit to the Public Suffix List after Phase 1 launch. |
 | O2 | Phase 1 public preview eligibility (given open sign-up, S18) | Admin switch default **off**; enable selectively or once abuse reporting & rate limits are verified. |
-| O3 | Phase 2 per-account cap & `.3` quota slice | Explicit ruling overriding 2026-12-22 sandbox unlimited rule: e.g. **max 3–5 services per account**, `orbit-cloud-services` quota **`2 CPU / 12 GiB / 16 Pods`**, `ADMIN_AND_ALLOWLIST` until a second worker node is added. |
+| O3 | Phase 2 per-account cap & `.3` quota slice | **Settled (2026-12-24, `35KKCstJHYJAMtNNGrUcq`):** **max 3 services per account** (overriding the 2026-12-22 sandbox unlimited rule); `orbit-cloud-services` `service-budget` quota **`2 CPU` / `12 GiB` memory (request & limit) / `16 Pods` / `32 PVCs` / `128 GiB` storage / `16 GiB` ephemeral-storage**; initial eligibility **`ADMIN_AND_ALLOWLIST`** until Phase 2 stabilizes. |
 | O4 | Android & Windows sandboxes | Out of scope for Phase 1 & 2. |
 
 ### 7.2 Phased implementation milestones
