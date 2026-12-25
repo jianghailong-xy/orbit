@@ -3303,6 +3303,9 @@ export interface MergeCommand {
    *  (the original behavior). Set when the user picked a non-default target from the
    *  status bar's branch dropdown. */
   targetBranch?: string;
+  /** The owner asked for a `targetBranch` the runner has not reported: when origin has no such
+   *  branch either, the runner creates it from main (else master) instead of refusing. */
+  createTarget?: true;
   /** The commit the session's branch forked from (`session.baseSha`), so the runner replays
    *  only the session's own commits onto the target instead of everything the branch carries
    *  ahead of it. The runner keeps this in a local ref while the checkout is alive, but drops
