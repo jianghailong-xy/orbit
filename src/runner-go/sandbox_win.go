@@ -124,7 +124,16 @@ var windowsPwsh = []string{"pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "
 // argv word, read by PowerShell alone: the relay carries it in JSON and the guest agent quotes it by Windows rules.
 func windowsJobScript(command string) string {
 	return "$ProgressPreference = 'SilentlyContinue'; if (Test-Path -LiteralPath 'C:\\work') { Set-Location -LiteralPath 'C:\\work' }\n" +
-		command + "\n" +
+		windowsScriptBody(command)
+}
+
+// windowsCommandScript is windowsJobScript in the directory the command is started in.
+func windowsCommandScript(command string) string {
+	return "$ProgressPreference = 'SilentlyContinue'\n" + windowsScriptBody(command)
+}
+
+func windowsScriptBody(command string) string {
+	return command + "\n" +
 		"$orbitLastOk = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $orbitLastOk) { exit 1 }; exit 0"
 }
 

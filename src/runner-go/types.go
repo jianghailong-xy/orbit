@@ -971,6 +971,8 @@ type IntegrationShellStepSpec struct {
 
 // IntegrationShellStepSandbox is a SHELL step's sandbox as the plan asked for it (§6.4.1).
 type IntegrationShellStepSandbox struct {
+	// Kind is "" for Linux, or "macos" or "windows" (landing_step_sandbox_guest.go), which take none of the fields below.
+	Kind  string   `json:"kind,omitempty"`
 	Image string   `json:"image,omitempty"`
 	CPU   *float64 `json:"cpu,omitempty"`
 	// Tree is how the candidate's tree reaches the sandbox: "" or "copy" copies it into /work, "mount" serves this

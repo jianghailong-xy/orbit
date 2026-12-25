@@ -6375,11 +6375,16 @@ export interface ProjectLandingPolicySummary {
 }
 
 /**
- * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Linux Orbit Sandbox per
+ * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Orbit Sandbox per
  * attempt, seeded with the candidate commit's bare tree at `/work` (no host overlay, no installed
  * dependencies), and deleted when the step ends.
  */
 export interface ShellStepSandboxSpec {
+  /**
+   * The sandbox's system. Omitted: Linux. `macos` (the command runs in bash, the tree at /Users/orbit/work) and
+   * `windows` (PowerShell 7, C:\work) have one image and size each, and take none of the fields below.
+   */
+  kind?: ShellStepSandboxKind;
   /** A Linux image reference. Omitted: the server's default sandbox image. A custom image puts the plan before the owner. */
   image?: string;
   /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
@@ -6393,6 +6398,9 @@ export interface ShellStepSandboxSpec {
   tree?: ShellStepSandboxTree;
 }
 
+export type ShellStepSandboxKind = 'macos' | 'windows';
+export const SHELL_STEP_SANDBOX_KINDS: readonly ShellStepSandboxKind[] = ['macos', 'windows'];
+
 export type ShellStepSandboxTree = 'copy' | 'mount';
 export const SHELL_STEP_SANDBOX_TREES: readonly ShellStepSandboxTree[] = ['copy', 'mount'];
 
@@ -6401,6 +6409,9 @@ export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
 
 /** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
 export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
+
+/** A runner that also runs a sandboxed `SHELL` step on macOS and Windows (`kind`) declares this. */
+export const LANDING_STEP_SANDBOX_KINDS_CAPABILITY = 'landing-step-sandbox-kinds/v1';
 
 /**
  * A runner that can land a checked candidate on a target that moved without touching what the candidate depends on
