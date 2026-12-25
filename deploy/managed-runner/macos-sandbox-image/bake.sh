@@ -23,7 +23,7 @@ free_gib() { df -g "$dir" | awk 'NR == 2 {print $4}'; }
 vm=$2
 mkdir -p "$dir/tools/bin" "$dir/tools/cache" "$TART_HOME"
 
-# The disk's guard ends only this script's stateless VMs and commands, and then the script itself.
+# The disk guard asks the main script to stop its stateless VM and commands, and then exit.
 (( $(free_gib) >= floor )) || { log "only $(free_gib) GiB free, and $floor must stay"; exit 1; }
 running=
 stop_running() {
@@ -34,8 +34,7 @@ stop_running() {
 }
 stop_all() {
   log "stopped: under $floor GiB free"
-  kill -TERM $$ # its trap waits for the command that runs now
-  stop_running
+  kill -TERM $$ # its trap waits for the command that runs now, then cleanup stops the VM
   pkill -TERM -P $$
 }
 cleanup() {
