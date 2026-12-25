@@ -139,6 +139,14 @@ struct ProjectsListView: View {
     var rowNavigation: SessionRowNavigation = .selection
     @State private var query = ""
     @State private var showsCompleted = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSize
+    /// The Projects section's two views: the Brief (the default) and All projects (contract §13).
+    private enum Tab: Hashable { case brief, all }
+    @State private var tab = Tab.brief
+    /// The Brief's rest line pressed: All projects shows only that kind of project.
+    @State private var restFilter: BriefRestFilter?
+    #endif
 
     var body: some View {
         #if os(macOS)
@@ -159,38 +167,96 @@ struct ProjectsListView: View {
         if let store = model.projects {
             // Waits and "no activity" are relative to now: redraw between fetches.
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                let groups = ProjectAttention.sections(filtered(store.projects), now: context.date)
-                    .filter { !$0.projects.isEmpty }
-                List(selection: rowNavigation == .selection ? $model.selectedProjectID : nil) {
-                    ForEach(groups) { group in
-                        ProjectGroupSection(group: group, showsCompleted: $showsCompleted,
-                                            query: query, now: context.date, rowNavigation: rowNavigation)
+                if tab == .brief {
+                    ScrollView {
+                        if store.loadState.hasLoaded {
+                            ProjectsBriefView(store: store, now: context.date, compact: hSize == .compact,
+                                              rowNavigation: rowNavigation) { filter in
+                                restFilter = filter
+                                tab = .all
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                        }
                     }
+                    .refreshable { await store.load() }
+                    .softTopEdgeEffect()
+                } else {
+                    let groups = ProjectAttention.sections(filtered(store.projects, now: context.date),
+                                                           now: context.date)
+                        .filter { !$0.projects.isEmpty }
+                    List(selection: rowNavigation == .selection ? $model.selectedProjectID : nil) {
+                        ForEach(groups) { group in
+                            ProjectGroupSection(group: group, showsCompleted: $showsCompleted,
+                                                query: query, now: context.date, rowNavigation: rowNavigation)
+                        }
+                    }
+                    .orbitRevealSurface()
+                    .orbitListSelectionByRows()
+                    // Plain, like the sessions list: light section headers over full-width rows, not
+                    // boxed inset-grouped cards.
+                    .listStyle(.plain)
+                    .softTopEdgeEffect()
                 }
-                .orbitRevealSurface()
-                .orbitListSelectionByRows()
-                // Plain, like the sessions list: light section headers over full-width rows, not
-                // boxed inset-grouped cards.
-                .listStyle(.plain)
-                .softTopEdgeEffect()
             }
+            .safeAreaInset(edge: .top, spacing: 0) { tabs(store) }
             // The sessions list's arrangement too: the field held under an inline title, where the
             // system lays it out, rather than floating at the bottom of the phone.
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: l10n.t(OrbitL10n.Projects.projectSearchLabel))
             .overlay {
-                ProjectsPlaceholder(store: store,
-                                    noMatch: !query.isEmpty && filtered(store.projects).isEmpty)
+                if tab == .all || !store.loadState.hasLoaded {
+                    ProjectsPlaceholder(store: store,
+                                        noMatch: !query.isEmpty && filtered(store.projects, now: Date()).isEmpty)
+                }
             }
             .navigationTitle(l10n.t(OrbitL10n.Common.navProjects))
             .navigationBarTitleDisplayMode(.inline)
             .task { await store.load() }
+            // A search is over every project: it reads All projects.
+            .onChange(of: query) { if !query.isEmpty { tab = .all } }
         } else {
             ProgressView()
         }
     }
 
-    private func filtered(_ projects: [ProjectSummary]) -> [ProjectSummary] {
+    /// Brief / All projects <n>, under the title; and, while All projects is filtered from the
+    /// Brief's rest line, that filter with the way to drop it.
+    private func tabs(_ store: ProjectsModel) -> some View {
+        let open = store.projects.filter { $0.status == .open }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker(l10n.t(OrbitL10n.Projects.briefViewSwitchLabel), selection: Binding(get: { tab }, set: { tab = $0; if $0 == .brief { restFilter = nil } })) {
+                Text(l10n.t(OrbitL10n.Projects.briefTab)).tag(Tab.brief)
+                Text("\(l10n.t(OrbitL10n.Projects.briefAllProjectsTab)) \(open.formatted())").tag(Tab.all)
+            }
+            .pickerStyle(.segmented)
+            if tab == .all, let restFilter {
+                Button { self.restFilter = nil } label: {
+                    HStack(spacing: 6) {
+                        Text(l10n.t(restFilter == .movedToday ? OrbitL10n.Projects.briefRestMovedChip : OrbitL10n.Projects.briefRestQuietChip))
+                        Image(systemName: "xmark")
+                    }
+                    .font(.orbitLabel.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(l10n.t(restFilter == .movedToday ? OrbitL10n.Projects.briefRestMovedClearLabel
+                                                                     : OrbitL10n.Projects.briefRestQuietClearLabel))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func filtered(_ projects: [ProjectSummary], now: Date) -> [ProjectSummary] {
+        var projects = projects
+        if let restFilter, let store = model.projects {
+            let ids = BriefRestLogic.projectIDs(store.briefInput(now: now, language: nil), restFilter)
+            projects = projects.filter { ids.contains($0.id) }
+        }
         let needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return projects }
         return projects.filter {
@@ -549,6 +615,9 @@ struct ProjectDetailView: View {
     private func page(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
         ScrollViewReader { proxy in
             pageScroll(store, document, now: now, proxy: proxy)
+            .onAppear { landOnBriefAnchor(store, proxy) }
+            .onChange(of: store.openItems) { landOnBriefAnchor(store, proxy) }
+            .onChange(of: store.refreshing) { landOnBriefAnchor(store, proxy) }
             .sheet(item: $pageSheet) { sheet in
                 switch sheet {
                 case .openItems:
@@ -707,6 +776,31 @@ struct ProjectDetailView: View {
             .padding(.bottom, 24)
         }
         #endif
+    }
+
+    /// A Brief row's press (contract §13.5): once the page has drawn the row it names, scroll to it —
+    /// or, for a done request, open "Is this project done?" over the page — and forget it.
+    private func landOnBriefAnchor(_ store: ProjectDetailModel, _ proxy: ScrollViewProxy) {
+        guard let pending = model.projectPageAnchor,
+              PublicID.storageKey(pending.projectID) == PublicID.storageKey(projectID) else { return }
+        let anchor = pending.anchor
+        if anchor == ProjectsBrief.doneRequestAnchor {
+            model.projectPageAnchor = nil
+            pageSheet = .done
+            return
+        }
+        // An open item's row is drawn once the open items are read; a blocker's with the document.
+        guard anchor.hasPrefix("blocker-") || store.openItems != nil else { return }
+        #if os(macOS)
+        // The Mac's page is a plain ScrollView that keeps its offset, not its row: the overview,
+        // coordinator and open-items cards the other reads draw above would push the row back out
+        // of view after the scroll. Land once the page's reads have all answered.
+        guard !store.refreshing else { return }
+        #endif
+        model.projectPageAnchor = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            withAnimation { proxy.scrollTo(anchor, anchor: .top) }
+        }
     }
 
     /// One block of the page: a list section on the phone, a card on the Mac.
@@ -1198,7 +1292,7 @@ struct ProjectDetailView: View {
                             if section.start != nil { openItemRule }
                             doneItem(done, store: store, now: now)
                         }
-                        ForEach(section.needsYou) { row in
+                        ForEach(section.needsYou, id: \.briefAnchor) { row in
                             if section.start != nil || section.done != nil || row.id != section.needsYou.first?.id {
                                 openItemRule
                             }
@@ -1210,7 +1304,7 @@ struct ProjectDetailView: View {
                     groupLabel(ProjectPage.Words(l10n).needsYouGroup)
                     if let start = section.start { startItem(start, store: store, now: now) }
                     if let done = section.done { doneItem(done, store: store, now: now) }
-                    ForEach(section.needsYou) { row in openItem(row, store: store, now: now) }
+                    ForEach(section.needsYou, id: \.briefAnchor) { row in openItem(row, store: store, now: now) }
                     #endif
                 }
                 beingFixedGroup(section.beingFixed, store: store, now: now)
@@ -1454,7 +1548,6 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func openItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
-        #if os(iOS)
         // Work that reached the branch without the owner's confirmation is decided here, on the same
         // card the conversation draws, rather than only by going there.
         if ExceptionCards.landedCardHere(row) {
@@ -1462,12 +1555,8 @@ struct ProjectDetailView: View {
         } else {
             openItemRow(row, store: store, now: now)
         }
-        #else
-        openItemRow(row, store: store, now: now)
-        #endif
     }
 
-    #if os(iOS)
     private func landedItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel) -> some View {
         LandedItemCard(row: row,
                        sessionLink: ExceptionCards.landedSessionLink(row),
@@ -1478,10 +1567,19 @@ struct ProjectDetailView: View {
                            Task { notice = await store.acceptOpenItem(row) }
                        },
                        chat: { openCoordinator(store, focus: row) })
+            #if os(iOS)
             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             .listRowBackground(Color.clear)
+            #else
+            // The Mac page is a card column, not a List: a little air around the card, matching
+            // the open-item rows. The Open items sheet is a List, where the row modifiers apply.
+            .padding(.vertical, 4)
+            .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+            .listRowBackground(Color.clear)
+            #endif
+            // Where a Brief row's press lands (contract §13.5).
+            .id(ProjectsBrief.anchor(of: row) ?? row.itemId)
     }
-    #endif
 
     private func openItemRow(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
         let owner = row.assignee != .coordinator
@@ -1543,6 +1641,8 @@ struct ProjectDetailView: View {
         .contentShape(Rectangle())
         // The whole card, with every press the item offers, lives in the coordinator conversation.
         .onTapGesture { openCoordinator(store, focus: owner ? row : nil) }
+        // Where a Brief row's press lands (contract §13.5).
+        .id(ProjectsBrief.anchor(of: row) ?? row.itemId)
     }
 
     private func perform(_ action: ProjectOpenItemAction, on row: ProjectOpenItemRow,
@@ -2477,7 +2577,7 @@ struct ProjectDetailView: View {
                                  now: Date) -> some View {
         if let blockers = document.blockers, !blockers.open.isEmpty {
             pageSection {
-                ForEach(blockers.open) { blocker in blockerRow(blocker, store: store, now: now) }
+                ForEach(blockers.open, id: \.briefAnchor) { blocker in blockerRow(blocker, store: store, now: now) }
                 if let summary = ProjectPage.blockersResolvedSummary(blockers, l10n: l10n) {
                     DisclosureGroup {
                         ForEach(blockers.resolved) { blocker in
@@ -2551,6 +2651,7 @@ struct ProjectDetailView: View {
             }
         }
         .padding(.vertical, 2)
+        .id(ProjectsBrief.anchor(of: blocker))
     }
 
     // MARK: run queue
@@ -3645,6 +3746,16 @@ private struct ProjectDoneSheet: View {
             dismiss()
         }
     }
+}
+
+// A row's Brief anchor as its ForEach identity: on the Mac a ScrollViewReader finds a row by the
+// ForEach's id, which hides an `.id(_:)` set inside the row, so `scrollTo("blocker-…")` found nothing.
+private extension ProjectBlocker {
+    var briefAnchor: String { ProjectsBrief.anchor(of: self) }
+}
+
+private extension ProjectOpenItemRow {
+    var briefAnchor: String { ProjectsBrief.anchor(of: self) ?? itemId }
 }
 
 private extension View {

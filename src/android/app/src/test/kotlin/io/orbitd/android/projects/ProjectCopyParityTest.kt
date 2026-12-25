@@ -65,7 +65,12 @@ class ProjectCopyParityTest {
         "ProjectGraph.kt", "ProjectGraphLayout.kt")
     private fun androidSource(file: String) = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/projects/$file").readText()
     /** Catalog keys the Android project page reuses that the web does not draw: words it shares with the native clients. */
-    private val sharedWithNativeOnly = setOf("projects.startTaskByHand", "sessions.approvalPlanFit")
+    private val sharedWithNativeOnly = setOf(
+        "projects.startTaskByHand",
+        "sessions.approvalPlanFit",
+        "projects.briefRestMovedChip",
+        "projects.briefRestQuietChip",
+    )
     /** Sentences only this client says, and said in English before the catalog too: no other client has the moment they describe.
      * The start sheet's own load failure (the web and iOS read the start card inside the page), and the gaps the done card fills in
      * when nobody asked (the web's settlement card says none — `ProjectDoneSettlementCard.test.tsx` holds it to that). */

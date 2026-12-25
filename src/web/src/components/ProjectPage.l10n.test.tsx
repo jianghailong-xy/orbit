@@ -21,6 +21,7 @@ import { blockerHeadline, ProjectBlockersCard, type ProjectBlocker } from './Pro
 import { ProjectCoordinatorCard, type CoordinatorStatus } from './ProjectCoordinatorCard';
 import { landingHead, landingLine, ProjectPanoramaCard } from './ProjectPanoramaHeader';
 import { ItemAsCard, itemStandingLine, ProjectOpenItems } from './ProjectProgressStatus';
+import { BriefBody } from './ProjectsBrief';
 import { ProjectsToolbar } from './ProjectsToolbar';
 
 /** The project page's cards in the interface's language, over the English what the server stored. */
@@ -203,10 +204,51 @@ describe('the project page in Chinese', () => {
   it('draws the projects toolbar', async () => {
     await mountZh(
       <ProjectsToolbar search="" onSearchChange={() => undefined} filter="OPEN" onFilterChange={() => undefined}
-        openView="ALL" onOpenViewChange={() => undefined} runningCount={2} readyCount={1} onNewProject={() => undefined} />,
+        openView="ALL" onOpenViewChange={() => undefined} runningCount={2} readyCount={1} onNewProject={() => undefined}
+        tab="BRIEF" onTabChange={() => undefined} openCount={3} />,
       '搜索项目',
     );
-    expect(text()).not.toMatch(/History|Running|Ready/);
+    expect(text()).toContain('简报');
+    expect(text()).toContain('全部项目 3');
+    expect(text()).not.toMatch(/History|Running|Ready|Brief|All projects/);
+  });
+
+  it('draws the Projects Brief in Chinese', async () => {
+    await mountZh(
+      <BriefBody
+        input={{
+          projects: [
+            {
+              id: PROJECT_ID,
+              title: 'Website Revamp',
+              mainBranch: 'main',
+              lastActivityAt: ago(10),
+              hasCoordinator: true,
+              items: [
+                { kind: 'BLOCKER', id: 'b1', waitingSince: ago(120), text: 'Approve firewall rule', severity: 'CRITICAL' },
+              ],
+            },
+          ],
+          now: new Date(NOW).toISOString(),
+          checkedAt: new Date(NOW - 40_000).toISOString(),
+          refreshFailed: false,
+          checkedClock: '12:00',
+        }}
+        phone={false}
+        onRetry={() => undefined}
+        restPath={(half) => `/projects?tab=all&rest=${half}`}
+        onOpenCoordinator={() => undefined}
+      />,
+      '已在推进的工作',
+    );
+    expect(text()).toContain('1 个项目中有 1 项需要你处理。');
+    expect(text()).toContain('阻塞');
+    expect(text()).toContain('打开阻塞 ›');
+    expect(text()).toContain('回复协调者');
+    expect(text()).toContain('严重');
+    expect(text()).toContain('没有其他项目需要你处理。');
+    expect(text()).toContain('40 秒前检查');
+    expect(text()).not.toMatch(/Work already under way|Open blocker|Reply to coordinator|Critical/);
   });
 });
 
