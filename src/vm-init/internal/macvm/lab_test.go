@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"orbit/vm-init/internal/ctl"
 	"orbit/vm-init/internal/wire"
 )
 
@@ -478,7 +479,7 @@ func TestLabVerbs(t *testing.T) {
 		t.Logf("guest address %s", ip)
 	})
 	t.Run("set-time", func(t *testing.T) {
-		if out, err := l.shell(labVM, "sudo date -u 010203042026 && date -u", nil); err != nil {
+		if out, err := l.shell(labVM, "sudo -n "+AgentPath+" __set-clock 2026-01-02T03:04:00Z && date -u", nil); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 		_, wrong, err := l.status(ctx, labVM)
@@ -499,6 +500,140 @@ func TestLabVerbs(t *testing.T) {
 	} else {
 		t.Logf("clean state unchanged: %s", after)
 	}
+}
+
+// TestLabExecEnds calls ctl many times, without input and with input that a command leaves unread or that never ends, and
+// expects each command's own code.
+func TestLabExecEnds(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	l.create()
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	_ = tw.WriteHeader(&tar.Header{Name: "f", Typeflag: tar.TypeReg, Mode: 0o644, Size: 2})
+	_, _ = tw.Write([]byte("hi"))
+	_ = tw.Close()
+	request := func(script string) []byte {
+		var b bytes.Buffer
+		p, _ := json.Marshal(wire.RunRequest{Argv: []string{"/bin/bash", "-c", script}})
+		_ = wire.WriteRecord(&b, wire.KindControl, p)
+		return b.Bytes()
+	}
+	unread := bytes.NewBuffer(request("echo done; exit 7"))
+	for i := 0; i < 128; i++ {
+		_ = wire.WriteRecord(unread, wire.KindStdin, make([]byte, 32<<10))
+	}
+	network, _ := json.Marshal(wire.NetworkCheck{})
+	endless, w := io.Pipe()
+	defer w.Close() // or a call's copy of it never ends
+	for _, tc := range []struct {
+		name string
+		n    int
+		args []string
+		in   func() io.Reader // nil is no input
+		code int
+	}{
+		{"status", 200, []string{"status"}, nil, 0},
+		{"status with an input that ends", 50, []string{"status"}, func() io.Reader { return strings.NewReader("") }, 0},
+		{"status with an input that never ends", 20, []string{"status"}, func() io.Reader { return endless }, 0},
+		{"check-network", 50, []string{"check-network"}, func() io.Reader { return bytes.NewReader(network) }, 0},
+		{"tar-in", 50, []string{"tar-in", "/tmp/m3-ends"}, func() io.Reader { return bytes.NewReader(archive.Bytes()) }, 0},
+		{"run whose client stays", 50, []string{"run", "--frames"}, func() io.Reader {
+			return io.MultiReader(bytes.NewReader(request("echo done; exit 7")), endless) // for ctl, a run's client goes with its stdin
+		}, 7},
+		{"run that leaves 4 MiB unread", 50, []string{"run", "--frames"}, func() io.Reader {
+			return io.MultiReader(bytes.NewReader(unread.Bytes()), endless)
+		}, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start, bad, lost := time.Now(), 0, 0
+			for i := 0; i < tc.n; i++ {
+				var out, errw bytes.Buffer
+				stdio := Stdio{Out: &out, Err: &errw}
+				if tc.in != nil {
+					stdio.In = tc.in()
+				}
+				code, err := l.tart.Exec(ctx, labVM, tc.args, stdio)
+				whole := tc.args[0] != "run" || bytes.Contains(out.Bytes(), []byte(`"exit"`))
+				if code == ctl.ExitLost && !whole {
+					lost++ // ctl's own answer: it can miss the end of a command while it still sends input (research doc, M4b)
+					continue
+				}
+				if code != tc.code || err != nil || !whole {
+					if bad++; bad <= 3 {
+						t.Errorf("call %d: code %d, %v, %d bytes out, %q", i, code, err, out.Len(), errw.String())
+					}
+				}
+			}
+			if lost > 0 && tc.name != "run that leaves 4 MiB unread" {
+				t.Errorf("ctl lost %d calls", lost)
+			}
+			t.Logf("%d of %d calls as expected, %d that ctl lost, %s each", tc.n-bad-lost, tc.n, lost, (time.Since(start) / time.Duration(tc.n)).Round(time.Millisecond))
+		})
+	}
+}
+
+// TestLabCreates restores the clean state again and again. Each guest leaves a file and a process, which the next has not.
+func TestLabCreates(t *testing.T) {
+	l := newLab(t)
+	before := l.cleanSum()
+	for i := 1; i <= 6; i++ {
+		m, err := l.Create(context.Background(), labVM)
+		if err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+		left := sh(t, m, "ls ~/m3-left /tmp/m3-left 2>/dev/null; pgrep -f 'sleep 98765'; true")
+		if left != "" {
+			t.Errorf("create %d found %q", i, left)
+		}
+		sh(t, m, "touch ~/m3-left /tmp/m3-left; perl -MPOSIX -e 'exit if fork; setsid; exec \"sleep\", \"98765\"' >/dev/null 2>&1 </dev/null; sleep 0.5; pgrep -f 'sleep 98765' && ls ~/m3-left")
+		if err := m.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		l.nothingLeft()
+		t.Logf("create %d: no file or process of an earlier one", i)
+	}
+	if after := l.cleanSum(); after != before {
+		t.Errorf("the clean state changed from %s to %s", before, after)
+	} else {
+		t.Logf("clean state unchanged: %s", after)
+	}
+}
+
+// TestLabAwake moves a restored guest's clock on by a day and a half, as a clean state that old does, and expects the
+// screen neither to sleep nor to lock.
+func TestLabAwake(t *testing.T) {
+	l := newLab(t)
+	m := l.create()
+	settings := "pmset -g custom | awk '$1 ~ /^(displaysleep|sleep|disksleep)$/ {print $1, $2}' | sort | xargs; " +
+		"defaults -currentHost read com.apple.screensaver idleTime; sysadminctl -screenLock status 2>&1 | sed 's/.*] //'; stat -f %Su /dev/console"
+	const want = "disksleep 0 displaysleep 0 sleep 0\n0\nscreenLock is off\norbit"
+	if got := sh(t, m, settings); got != want {
+		t.Errorf("after the restore: %q", got)
+	}
+	l.jump()
+	time.Sleep(10 * time.Second)
+	if got := sh(t, m, settings); got != want {
+		t.Errorf("after the jump: %q", got)
+	}
+}
+
+// Screenshots right after the clock moved on 36 hours, as it does in a clean state that waited that long.
+func TestLabScreenshotAfterJump(t *testing.T) {
+	l := newLab(t)
+	m := l.create()
+	l.jump()
+	start := time.Now()
+	for i := 0; i < 10; i++ {
+		at := time.Since(start).Round(100 * time.Millisecond)
+		if _, err := m.Screenshot(context.Background()); err != nil {
+			t.Errorf("screenshot %d, %s after the jump: %v", i, at, err)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func (l *lab) jump() {
+	l.mustShell(labVM, "sudo -n "+AgentPath+" __set-clock "+time.Now().Add(36*time.Hour).UTC().Format(time.RFC3339), nil)
 }
 
 // TestLabReset replaces a used guest: the files, commands and calls of the old one are gone, and the heartbeat holds under
