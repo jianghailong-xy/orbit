@@ -194,12 +194,20 @@ func TestLabImage(t *testing.T) {
 
 func TestLabBake(t *testing.T) {
 	l := newLab(t)
-	l.guard(labClean)
+	image, clean := labImage, labClean
+	if name := os.Getenv("ORBIT_MACVM_IMAGE"); name != "" {
+		image = name
+	}
+	if name := os.Getenv("ORBIT_MACVM_CLEAN"); name != "" {
+		clean = name
+	}
+	l.guard(clean)
 	start := time.Now()
-	c, err := l.Bake(context.Background(), labImage, labClean, 3*time.Minute, 30*time.Second)
+	c, err := l.Bake(context.Background(), image, clean, 3*time.Minute, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+	l.Clean = c
 	b, _ := json.Marshal(c)
 	if err := os.WriteFile(filepath.Join(l.dir, "clean.json"), b, 0o600); err != nil {
 		t.Fatal(err)
@@ -683,6 +691,7 @@ func TestLabScreenshotAfterJump(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
+	t.Logf("display after the 36-hour jump: %s", sh(t, m, displayState))
 }
 
 func (l *lab) jump() {
