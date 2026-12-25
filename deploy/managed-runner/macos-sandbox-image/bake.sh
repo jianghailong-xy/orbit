@@ -23,20 +23,25 @@ free_gib() { df -g "$dir" | awk 'NR == 2 {print $4}'; }
 vm=$2
 mkdir -p "$dir/tools/bin" "$dir/tools/cache" "$TART_HOME"
 
-# The disk's guard ends the VMs and commands of this script, and then the script itself.
+# The disk's guard ends only this script's stateless VMs and commands, and then the script itself.
 (( $(free_gib) >= floor )) || { log "only $(free_gib) GiB free, and $floor must stay"; exit 1; }
 running=
+stop_running() {
+  [[ -n $running ]] || return 0
+  [[ $running == "$vm" || $running == "$vm-check" ]] || return 0
+  [[ ! -e $TART_HOME/vms/$running/state.vzvmsave ]] || return 0
+  tart stop "$running" --timeout 5 >/dev/null 2>&1 || true
+}
 stop_all() {
   log "stopped: under $floor GiB free"
   kill -TERM $$ # its trap waits for the command that runs now
-  local name
-  for name in $(ls "$TART_HOME/vms"); do tart stop "$name" --timeout 5 >/dev/null 2>&1; done
+  stop_running
   pkill -TERM -P $$
 }
 cleanup() {
   kill "$guard" 2>/dev/null || true
-  [[ -z $running ]] || tart stop "$running" --timeout 5 >/dev/null 2>&1 || true
-  [[ $running != "$vm-check" ]] || tart delete "$running" || true
+  stop_running
+  if [[ $running == "$vm-check" && ! -e $TART_HOME/vms/$running/state.vzvmsave ]]; then tart delete "$running" || true; fi
   rm -rf "$dir/payload"
 }
 ( set +e; while sleep 2; do (( $(free_gib) >= floor )) || { stop_all; exit; }; done ) &
