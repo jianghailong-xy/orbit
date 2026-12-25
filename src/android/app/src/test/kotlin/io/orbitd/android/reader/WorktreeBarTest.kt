@@ -142,7 +142,8 @@ class WorktreeBarTest {
         assertEquals(3_000L, model.inFlightMs())
     }
 
-    @Test fun aCleanTreeMergesToTheTargetThePersonPickedAndTheBarFollowsTheRunnersAnswer() {
+    // The Merge into picker is a dialog with a text field, which never settles in Robolectric on this class's taller screen.
+    @Test @Config(qualifiers = "w320dp-h470dp") fun aCleanTreeMergesToTheTargetThePersonPickedAndTheBarFollowsTheRunnersAnswer() {
         show()
         // A clean tree ready to merge reads as committed (iOS statView).
         compose.onNodeWithText("+12 −3 · 4 files · committed", useUnmergedTree = true).assertIsDisplayed()
@@ -159,7 +160,7 @@ class WorktreeBarTest {
         compose.onNodeWithText("Merged into develop").assertIsDisplayed()
     }
 
-    @Test fun aTypedBranchThatDoesNotExistYetIsOfferedAndMergedInto() {
+    @Test @Config(qualifiers = "w320dp-h470dp") fun aTypedBranchThatDoesNotExistYetIsOfferedAndMergedInto() {
         show()
         compose.onNodeWithContentDescription("Choose a branch to merge into").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("release/3.0")
