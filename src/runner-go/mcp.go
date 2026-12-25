@@ -2204,6 +2204,24 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		}
 		return toolResult(prettyJSON(raw), false)
 
+	case "runner_worktree_reclaim":
+		if !s.orchestrationEnabled() {
+			return toolResult(orchestrationOffMsg, true)
+		}
+		runnerID := getString(args, "runnerId")
+		if runnerID == "" {
+			return toolResult("runnerId is required", true)
+		}
+		raw, err := runnerWorktreeReclaim(s.t, cliOrchestrationContext{sessionID: s.sessionID, token: s.orchestrationToken},
+			runnerID, getBool(args, "includeIdle"), getBool(args, "wait"))
+		if err != nil {
+			if len(raw) > 0 {
+				return toolResult(prettyJSON(raw)+"\n"+err.Error(), true)
+			}
+			return toolResult("request the worktree reclaim failed: "+err.Error(), true)
+		}
+		return toolResult(prettyJSON(raw), false)
+
 	case "runner_delete":
 		if !s.orchestrationEnabled() {
 			return toolResult(orchestrationOffMsg, true)

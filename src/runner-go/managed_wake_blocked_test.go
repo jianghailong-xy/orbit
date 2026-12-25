@@ -115,7 +115,9 @@ func TestManagedRunnerLinksAndBeatsWhileItsStartupReadsAreBlocked(t *testing.T) 
 	}
 	feedFIFO(t, ledger, led)
 
-	p.waitFor(t, 60*time.Second, "the startup reclaim", func() bool { return len(p.sessionCalls()) > 0 })
+	p.waitFor(t, 60*time.Second, "the startup reclaim", func() bool {
+		return len(p.sessionCalls()) > 0 && strings.Contains(p.logText(), "the startup reclaim waited ")
+	})
 	logs := p.logText()
 	for _, want := range []string{
 		"startup: adopting the background jobs the image before handed on took ",

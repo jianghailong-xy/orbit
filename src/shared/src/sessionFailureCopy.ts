@@ -156,6 +156,7 @@ export const SOURCE_FIX_ACTION_WHY_KEYS: Readonly<Record<SourceFixAction, PlainM
   RESTORE_COMMIT: 'projects.projectRefusedCommit',
   SYNC_INTEGRATION_LINE: 'projects.projectRefusedSync',
   ENABLE_ISOLATION: 'projects.projectRefusedIsolation',
+  FIX_RUNNER_CHECKOUT: 'projects.projectRefusedRunnerCheckout',
   UPGRADE_RUNNER: 'projects.projectRefusedOldRunner',
   START_NEW_RUN: 'projects.projectRefusedClosedBaseline',
   FIX_CODEBASE_CONFIG: 'projects.projectRefusedCodebaseConfig',

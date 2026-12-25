@@ -89,6 +89,9 @@ class SessionRunStartTest {
             .contains("what is missing is its landed commit on the integration line project/x:"))
         assertTrue(SessionRunStart.nextStep("SYNC_INTEGRATION_LINE", null).contains("what is missing is its landed commit on the line this run starts from:"))
         assertTrue(SessionRunStart.nextStep("FIX_REF", null).contains("The repository had no ref for this run to start from when it was resolved:"))
+        assertTrue(SessionRunStart.nextStep("FIX_RUNNER_CHECKOUT", null)
+            .startsWith("The runner could not create or restore this run's checkout:"))
+        assertTrue(SessionRunStart.nextStep("ENABLE_ISOLATION", null).contains("worktree isolation is not turned off, then start it."))
         assertEquals("Check the refusal details above, fix the repository or workspace setup, then start it. Until then, a new start meets the same refusal.",
             SessionRunStart.nextStep("SOMETHING_NEW", null))
     }
@@ -347,7 +350,7 @@ class SessionRunStartTest {
         val web = source("src/web/src/components/RunNeverStartedCard.tsx")
         val table = Regex("SOURCE_FIX_ACTIONS\\b[^=]*= \\{(.*?)\\}").find(source("src/shared/src/source.ts"))!!.groupValues[1]
         val actions = Regex("[A-Z_]+: '([A-Z_]+)'").findAll(table).map { it.groupValues[1] }.toSet()
-        assertEquals(14, actions.size)
+        assertEquals(15, actions.size)
         for (action in actions) {
             val (enWhy, enBody) = SessionRunStart.refusalProse(action, en)
             val (zhWhy, zhBody) = SessionRunStart.refusalProse(action, zh)

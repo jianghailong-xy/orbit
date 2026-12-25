@@ -6356,6 +6356,7 @@ export interface MessageParams {
   "projects.taskRefusalFixRefUnnamed": undefined;
   "projects.taskRefusalRestoreCommit": undefined;
   "projects.taskRefusalEnableIsolation": undefined;
+  "projects.taskRefusalRunnerCheckout": undefined;
   "projects.taskRefusalCredentials": undefined;
   "projects.taskRefusalCloneRepo": undefined;
   "projects.taskRefusalFixRemote": undefined;
@@ -9210,6 +9211,7 @@ export interface MessageParams {
   "projects.projectRefusedCommit": undefined;
   "projects.projectRefusedSync": undefined;
   "projects.projectRefusedIsolation": undefined;
+  "projects.projectRefusedRunnerCheckout": undefined;
   "projects.projectRefusedOldRunner": undefined;
   "projects.projectRefusedClosedBaseline": undefined;
   "projects.projectRefusedCodebaseConfig": undefined;
@@ -11041,6 +11043,8 @@ export interface MessageParams {
   "projects.runStartRestoreCommitBody": undefined;
   "projects.runStartIsolationWhy": undefined;
   "projects.runStartIsolationBody": undefined;
+  "projects.runStartRunnerCheckoutWhy": undefined;
+  "projects.runStartRunnerCheckoutBody": undefined;
   "projects.runStartBindWhy": undefined;
   "projects.runStartBindBody": undefined;
   "projects.runStartWrongRepoWhy": undefined;
@@ -11240,6 +11244,9 @@ export interface MessageParams {
   "projects.briefRestQuiet": { count: string };
   "projects.briefClosingOther": undefined;
   "projects.briefClosingNone": undefined;
+  "projects.briefClosingHiddenBySearch": { count: number };
+  "projects.briefSearchEmptyAll": undefined;
+  "projects.briefSearchEmptyKind": undefined;
   "projects.briefClosingStale": undefined;
   "projects.briefChecked": undefined;
   "projects.briefCheckedJustNow": undefined;

@@ -67,6 +67,7 @@ final class SessionRunStartCopyParityTests: XCTestCase {
         let plain: [(String, String, String)] = [
             ("RESTORE_COMMIT", "taskRefusalRestoreCommit", P.taskRefusalRestoreCommit),
             ("ENABLE_ISOLATION", "taskRefusalEnableIsolation", P.taskRefusalEnableIsolation),
+            ("FIX_RUNNER_CHECKOUT", "taskRefusalRunnerCheckout", P.taskRefusalRunnerCheckout),
             ("RETRY_OR_FIX_CREDENTIALS", "taskRefusalCredentials", P.taskRefusalCredentials),
             ("CLONE_WORKSPACE_REPO", "taskRefusalCloneRepo", P.taskRefusalCloneRepo),
             ("FIX_WORKSPACE_REMOTE", "taskRefusalFixRemote", P.taskRefusalFixRemote),

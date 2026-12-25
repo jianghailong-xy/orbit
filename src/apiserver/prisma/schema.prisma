@@ -1057,6 +1057,14 @@ model Runner {
   repoCleanupMessage String?     @map("repo_cleanup_message")
   repoCleanupAt      DateTime?   @map("repo_cleanup_at")
 
+  // One-slot runner-mediated worktree reclaim relay. The request is redelivered on each heartbeat
+  // until the runner's result is accepted; operationId fences late answers and a newer request.
+  worktreeReclaimId         String?    @map("worktree_reclaim_id") @db.Uuid
+  worktreeReclaimStatus     String?    @map("worktree_reclaim_status")
+  worktreeReclaimIncludeIdle Boolean?  @map("worktree_reclaim_include_idle")
+  worktreeReclaimAt         DateTime?  @map("worktree_reclaim_at")
+  worktreeReclaimResult     Json?      @map("worktree_reclaim_result")
+
   // One-slot "what Claude Code history is on this machine under <path>?" relay, the same shape as
   // the sign-in/install/repair relays above. The new-workspace form asks it while a directory is
   // still being typed: there is no workspace row yet, so the per-workspace `agentDirs` probe has
