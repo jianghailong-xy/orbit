@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"log"
 	"os"
@@ -207,7 +208,11 @@ func TestLabBake(t *testing.T) {
 }
 
 func (l *lab) cleanSum() string {
-	f, err := os.Open(filepath.Join(l.dir, "tart-home/vms", labClean, stateFile))
+	name := l.Clean.Name
+	if name == "" {
+		name = labClean
+	}
+	f, err := os.Open(filepath.Join(l.dir, "tart-home/vms", name, stateFile))
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -564,7 +569,7 @@ func TestLabExecEnds(t *testing.T) {
 					}
 				}
 			}
-			if lost > 0 && tc.name != "run that leaves 4 MiB unread" {
+			if lost > 0 {
 				t.Errorf("ctl lost %d calls", lost)
 			}
 			t.Logf("%d of %d calls as expected, %d that ctl lost, %s each", tc.n-bad-lost, tc.n, lost, (time.Since(start) / time.Duration(tc.n)).Round(time.Millisecond))
@@ -617,23 +622,75 @@ func TestLabAwake(t *testing.T) {
 	}
 }
 
+// A screenshot as the create returns, with no extra clock jump. ORBIT_MACVM_CLEAN_MIN_AGE can require an old clean state.
+func TestLabScreenshotAfterCreate(t *testing.T) {
+	l := newLab(t)
+	l.guard(labVM)
+	if value := os.Getenv("ORBIT_MACVM_CLEAN_MIN_AGE"); value != "" {
+		minAge, err := time.ParseDuration(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(filepath.Join(l.dir, "tart-home/vms", l.Clean.Name, stateFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		age := time.Since(fi.ModTime()).Round(time.Second)
+		t.Logf("clean state saved %s, %s old", fi.ModTime().UTC().Format(time.RFC3339), age)
+		if age < minAge {
+			t.Fatalf("the clean state is %s old, less than %s", age, minAge)
+		}
+	}
+	m := l.create()
+	screenshotNow(t, m)
+}
+
+// The same capture after a deliberate one-hour jump is the control for the 36-hour case.
+func TestLabScreenshotAfterSmallJump(t *testing.T) {
+	l := newLab(t)
+	l.guard(labVM)
+	m := l.create()
+	l.jumpBy(time.Hour)
+	screenshotNow(t, m)
+}
+
+func screenshotNow(t *testing.T, m *Machine) {
+	t.Helper()
+	start := time.Now()
+	shot, err := m.Screenshot(context.Background())
+	if err != nil {
+		t.Fatalf("screenshot: %v; display: %s", err, sh(t, m, displayState))
+	}
+	if _, err := png.Decode(bytes.NewReader(shot)); err != nil {
+		t.Fatalf("the screenshot is not a valid PNG: %v", err)
+	}
+	t.Logf("%d bytes of valid PNG in %s; display: %s", len(shot), time.Since(start).Round(time.Millisecond), sh(t, m, displayState))
+}
+
+const displayState = `pmset -g powerstate IODisplayWrangler 2>&1; python3 -c 'import ctypes; c = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"); c.CGMainDisplayID.restype = ctypes.c_uint32; d = c.CGMainDisplayID(); c.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]; c.CGDisplayIsOnline.argtypes = [ctypes.c_uint32]; print("display", d, "online", c.CGDisplayIsOnline(d), "asleep", c.CGDisplayIsAsleep(d))' 2>&1; system_profiler SPDisplaysDataType 2>/dev/null | sed -n '/Display Asleep/p;/Resolution/p'; true`
+
 // Screenshots right after the clock moved on 36 hours, as it does in a clean state that waited that long.
 func TestLabScreenshotAfterJump(t *testing.T) {
 	l := newLab(t)
+	l.guard(labVM)
 	m := l.create()
 	l.jump()
 	start := time.Now()
 	for i := 0; i < 10; i++ {
 		at := time.Since(start).Round(100 * time.Millisecond)
 		if _, err := m.Screenshot(context.Background()); err != nil {
-			t.Errorf("screenshot %d, %s after the jump: %v", i, at, err)
+			t.Errorf("screenshot %d, %s after the jump: %v; display: %s", i, at, err, sh(t, m, displayState))
 		}
 		time.Sleep(time.Second)
 	}
 }
 
 func (l *lab) jump() {
-	l.mustShell(labVM, "sudo -n "+AgentPath+" __set-clock "+time.Now().Add(36*time.Hour).UTC().Format(time.RFC3339), nil)
+	l.jumpBy(36 * time.Hour)
+}
+
+func (l *lab) jumpBy(d time.Duration) {
+	l.mustShell(labVM, "sudo -n "+AgentPath+" __set-clock "+time.Now().Add(d).UTC().Format(time.RFC3339), nil)
 }
 
 // TestLabReset replaces a used guest: the files, commands and calls of the old one are gone, and the heartbeat holds under
