@@ -5399,11 +5399,12 @@ export interface MessageParams {
   "sessions.consoleMergeInto": { target: string };
   "sessions.consoleRetryMergeTo": { target: string };
   "sessions.consoleMergeBranchInto": { target: string };
+  "sessions.consoleMergeBranchIntoNew": { target: string };
   "sessions.consoleMergeElsewhere": undefined;
   "sessions.consoleMergeChooseBranch": undefined;
   "sessions.consoleMergeSelected": undefined;
   "sessions.consoleMergeNoBranches": undefined;
-  "sessions.consoleMergeSearchBranches": undefined;
+  "sessions.consoleMergeTypedNote": undefined;
   "sessions.consoleMerged": undefined;
   "sessions.consoleMergedArrow": { target: string };
   "sessions.consoleMergeAlreadyIn": { target: string };

@@ -50,6 +50,7 @@ import java from 'highlight.js/lib/languages/java';
 import c from 'highlight.js/lib/languages/c';
 import cpp from 'highlight.js/lib/languages/cpp';
 import { useMachineName } from '../lib/managedRunner';
+import { runUseBranch } from '../lib/projectStart';
 
 // Register only the languages this repo (and common config) actually uses; anything else falls
 // back to plain text. Keeps the highlighter to a focused subset rather than all ~37 grammars.
@@ -392,6 +393,7 @@ export function SessionOutputs({
             )
           ) : (
             <MergeButton
+              key={detail.id}
               status={detail.mergeStatus}
               mergeError={detail.mergeError}
               pullRequest={detail.mergePullRequest}
@@ -730,6 +732,12 @@ function AdoptButton({
   );
 }
 
+/** Whether typed text can name a new branch to merge into: git's own rules for a branch name, less
+ *  Orbit's per-session `orbit/` branches. The runner checks again. */
+function isNewBranchName(name: string): boolean {
+  return !/[\s~^:?*[\\\x00-\x1f\x7f]|\.\.|@\{|\/\/|\/\.|\.lock(\/|$)|^[-/.]|[/.]$|^(@|HEAD)$|^orbit\//.test(name);
+}
+
 /** Compact Merge control on the worktree bar — a split button once the work is committed: the
  *  left segment merges into the server-resolved target (a project integration line for code tasks,
  *  otherwise the workspace/runner default), and a caret
@@ -886,10 +894,12 @@ function MergeButton({
   if (!onMerge) return null;
   const pending = busy || status === 'pending';
 
-  // The target the primary button will merge into: the user's caret pick if it's still offered, else
-  // the default. Picking in the caret only re-points this — the merge waits for the primary click.
-  const effectiveTarget =
-    selectedTarget && targets.includes(selectedTarget) ? selectedTarget : defaultTarget;
+  // The target the primary button will merge into: the user's caret pick (which may be a branch that
+  // doesn't exist yet), else the default. Picking in the caret only re-points this — the merge waits
+  // for the primary click.
+  const effectiveTarget = selectedTarget ?? defaultTarget;
+  const isNewTarget = targets.length > 0 && !!effectiveTarget && !targets.includes(effectiveTarget)
+    && !effectiveTarget.startsWith('project/');
   const primaryTarget = failed ? (mergeTarget ?? undefined) : effectiveTarget;
   const primaryLabel = pending
     ? t('sessions.transcriptBandMerging')
@@ -917,18 +927,23 @@ function MergeButton({
       {mainBtn}
     </Tooltip>
   ) : (
-    <Tooltip content={t('sessions.consoleMergeBranchInto', { target: effectiveTarget ?? 'main' })} side="top">
+    <Tooltip
+      content={isNewTarget
+        ? t('sessions.consoleMergeBranchIntoNew', { target: effectiveTarget })
+        : t('sessions.consoleMergeBranchInto', { target: effectiveTarget ?? 'main' })}
+      side="top"
+    >
       {mainBtn}
     </Tooltip>
   );
   // Older runner (no reported targets) or mid-merge → the plain button, no caret.
   if (!hasMenu) return mainBtnEl;
 
-  // Surface the search field only once the list is long enough that scanning it is a chore; short
-  // lists stay a plain click-to-pick menu. The panel is always height-capped (see the CSS) so a long
-  // branch list scrolls instead of running off the screen.
-  const showSearch = targets.length > 8;
-  const q = targetQuery.trim().toLowerCase();
+  // The search field also takes the name of a branch that doesn't exist yet, so it is there however
+  // short the list. The panel is always height-capped (see the CSS) so a long branch list scrolls
+  // instead of running off the screen.
+  const typed = targetQuery.trim();
+  const q = typed.toLowerCase();
   const visible = q ? targets.filter((b) => b.toLowerCase().includes(q)) : targets;
   const items: MenuItem[] = visible.map((b) => ({
     key: b,
@@ -942,6 +957,16 @@ function MergeButton({
     // Picking only re-points the primary button (setSelectedTarget) — it no longer merges immediately.
     onSelect: () => setSelectedTarget(b),
   }));
+  // Last, so it sits next to the field the name was typed in.
+  const offersTyped = !!typed && !targets.includes(typed) && isNewBranchName(typed);
+  if (offersTyped) {
+    items.push({
+      key: `new:${typed}`,
+      label: runUseBranch(typed, t),
+      textValue: typed,
+      onSelect: () => setSelectedTarget(typed),
+    });
+  }
 
   return (
     <span className="wt-merge-split-wrap" onClick={(e) => e.stopPropagation()}>
@@ -957,24 +982,21 @@ function MergeButton({
         // Search sits at the BOTTOM of the panel: this dropdown opens upward from the worktree bar, so
         // the bottom edge is the one nearest the caret the user just clicked.
         footer={
-          visible.length > 0 && !showSearch ? undefined : (
-            <>
-              {visible.length === 0 && <div className="wt-merge-menu-empty">{t('sessions.consoleMergeNoBranches')}</div>}
-              {showSearch && (
-                <div className="wt-merge-menu-search">
-                  <Input
-                    size="small"
-                    autoFocus
-                    allowClear
-                    onClear={() => setTargetQuery('')}
-                    placeholder={t('sessions.consoleMergeSearchBranches')}
-                    value={targetQuery}
-                    onChange={(e) => setTargetQuery(e.target.value)}
-                  />
-                </div>
-              )}
-            </>
-          )
+          <>
+            {items.length === 0 && <div className="wt-merge-menu-empty">{t('sessions.consoleMergeNoBranches')}</div>}
+            {offersTyped && <div className="wt-merge-menu-note">{t('sessions.consoleMergeTypedNote')}</div>}
+            <div className="wt-merge-menu-search">
+              <Input
+                size="small"
+                autoFocus
+                allowClear
+                onClear={() => setTargetQuery('')}
+                placeholder={t('projects.startRunTypeABranch')}
+                value={targetQuery}
+                onChange={(e) => setTargetQuery(e.target.value)}
+              />
+            </div>
+          </>
         }
         tooltip={t('sessions.consoleMergeElsewhere')}
         trigger={

@@ -5128,6 +5128,11 @@ button.toast--pill:focus-visible {
   padding: 6px;
   border-top: 1px solid var(--border-subtle);
 }
+.wt-merge-menu-note {
+  padding: 6px 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
 .wt-merge-menu-empty {
   padding: 12px 8px;
   color: var(--text-3);
