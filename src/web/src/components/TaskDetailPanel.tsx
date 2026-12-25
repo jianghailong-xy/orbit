@@ -2227,7 +2227,7 @@ export function TaskDetailPanel({
                     {otherEngineRun && pinnedEngine && (
                       <span className="tdp-field-note is-engine">
                         {t(otherEngineRunPaused ? 'projects.taskRunPausedOnEngine' : 'projects.taskRunStaysOnEngine', {
-                          runNumber: sessions.length - sessions.indexOf(otherEngineRun),
+                          runNumber: String(sessions.length - sessions.indexOf(otherEngineRun)),
                           currentEngine: ENGINE_CLI_NAMES[otherEngineRun.engine as AgentProvider],
                           targetEngine: ENGINE_CLI_NAMES[pinnedEngine],
                         })}
