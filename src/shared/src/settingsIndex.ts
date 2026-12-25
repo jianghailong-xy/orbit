@@ -152,6 +152,15 @@ export const PERSONAL_SETTINGS = {
     'Previews',
     'Agents can expose a port of a running Linux sandbox on a preview URL for this account. Turning this off removes the preview tools from their sessions.',
   ),
+  // Settings › Services (docs/cloud-services-design.md §6): the account's own hosted services switch.
+  // Agents may propose turning it off, never on (settingsTiers.ts tier 3). Moves to '/settings/services'
+  // when S5a adds the Settings → Services page.
+  servicesEnabled: setting(
+    'servicesEnabled',
+    '/settings/sandboxes',
+    'Services',
+    'Agents can deploy and manage hosted services for this account. Turning this off prevents new deploys and removes the service tools from their sessions.',
+  ),
   storedFiles: setting(
     'storedFiles',
     '/settings/storage',

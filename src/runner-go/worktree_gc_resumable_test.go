@@ -28,6 +28,8 @@ import (
 //   - nothing else goes: every reason to keep a checkout has a case with a neighbour that does go, so
 //     the sweep is proved to have run, and each case ages the checkout again after setting itself up,
 //     so that this reason and no other is what keeps it (TestResumableSweepKeeps);
+//   - an ended session's checkout goes before one somebody is waiting on, and by the same rule: what only it
+//     holds keeps it, under the floor and past the cap (Test*EndedSession*, TestAFailedProbe*);
 //   - a roomy disk, and a control plane too old to answer, change nothing;
 //   - it comes back: on its branch, on the right fork point, and from every door a resting session
 //     wakes through (TestAReclaimedCheckout*);
@@ -46,7 +48,8 @@ type resumableFixture struct {
 	transport *Transport
 
 	mu sync.Mutex
-	// answers is "resumable" or "kept" per session; absent is removable.
+	// answers is "resumable", "ended", "ended for good" or "kept" per session; absent is removable. An ended
+	// session is in the resumable list too, as the real endpoint answers it, unless no message could resume it.
 	answers map[string]string
 	// branches is the branch the reply names for a resumable session, when not its orbit/ one.
 	branches map[string]string
@@ -125,18 +128,23 @@ func (f *resumableFixture) answer(w http.ResponseWriter, r *http.Request) {
 		Branch string `json:"branch"`
 	}
 	removable := []string{}
-	resumable := []session{}
+	resumable, ended := []session{}, []session{}
 	for _, id := range f.alsoAnswer {
 		resumable = append(resumable, session{ID: id, Branch: "orbit/" + id})
 	}
 	for _, id := range req.IDs {
+		branch := f.branches[id]
+		if branch == "" {
+			branch = "orbit/" + id
+		}
 		switch f.answers[id] {
 		case "resumable":
-			branch := f.branches[id]
-			if branch == "" {
-				branch = "orbit/" + id
-			}
 			resumable = append(resumable, session{ID: id, Branch: branch})
+		case "ended":
+			resumable = append(resumable, session{ID: id, Branch: branch})
+			ended = append(ended, session{ID: id, Branch: branch})
+		case "ended for good":
+			ended = append(ended, session{ID: id, Branch: branch})
 		case "kept":
 		default:
 			removable = append(removable, id)
@@ -145,6 +153,7 @@ func (f *resumableFixture) answer(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{"removable": removable}
 	if !f.oldControlPlane {
 		body["resumable"] = resumable
+		body["ended"] = ended
 	}
 	w.Header().Set("content-type", "application/json")
 	_ = json.NewEncoder(w).Encode(body)
@@ -873,6 +882,216 @@ func TestResumableSweepOverTheCapOnARoomyDiskTakesTheOldestDownToTheCap(t *testi
 	}
 	if f.queryCount() == asked {
 		t.Fatal("still more directories than the cap, so the sweep asks which are resting")
+	}
+}
+
+// wholeSweep is both halves of a sweep, as the runner runs them (worktreeSweeper): an ended session's checkout has to
+// come through the first as well as the second.
+func wholeSweep(f *resumableFixture, pressure worktreeGCPressure) {
+	gcWorktrees(f.transport, f.pool, pressure)
+	gcResumableCheckouts(f.transport, f.pool, pressure)
+}
+
+// endedCheckout is checkout for a session the control plane calls over.
+func (f *resumableFixture) endedCheckout(t *testing.T, session string) string {
+	t.Helper()
+	path := f.checkout(t, session)
+	f.set(func() { f.answers[session] = "ended" })
+	return path
+}
+
+// restingDirectories puts n directories of today's in the worktrees root that the control plane answers for and no
+// sweep can take, being no checkouts: the cheap way past a retention cap.
+func (f *resumableFixture) restingDirectories(t *testing.T, n int, answer string) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		name := fmt.Sprintf("sess-newer-%03d", i)
+		if err := os.MkdirAll(filepath.Join(worktreesDir(), name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.set(func() { f.answers[name] = answer })
+	}
+}
+
+// nestedRepository makes a repository with a commit of its own at rel, below an ignored directory.
+func nestedRepository(t *testing.T, path, rel string) {
+	t.Helper()
+	nested := filepath.Join(path, rel)
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, nested, "init", "-q", "-b", "main")
+	mustGit(t, nested, "config", "user.email", "test@orbit")
+	mustGit(t, nested, "config", "user.name", "Test")
+	commitFile(t, nested, "only-here.txt", "only here\n", "a commit nobody pushed")
+}
+
+// A session that ended without being Completed can still be resumed, and nobody has said its files may go. What only
+// its checkout holds keeps it, under the floor and past the cap alike, though `git status` is clean in every one of
+// these. One holding nothing but what a reinstall or a rebuild puts back goes.
+func TestAnEndedSessionsCheckoutStaysForWhatOnlyItHolds(t *testing.T) {
+	kept := []struct {
+		name    string
+		prepare func(t *testing.T, path string)
+	}{
+		{"an ignored .env", func(t *testing.T, path string) {
+			ignoring(t, path, ".env")
+			writeUnder(t, path, ".env", "SECRET=only here\n")
+		}},
+		{"an ignored report", func(t *testing.T, path string) {
+			ignoring(t, path, "reports/")
+			writeUnder(t, path, "reports/findings.md", "written by the session, kept nowhere else\n")
+		}},
+		{"a commit in a repository nested in ignored build output", func(t *testing.T, path string) {
+			ignoring(t, path, "dist/")
+			nestedRepository(t, path, "dist/clone")
+		}},
+		{"a commit in a repository nested in an ignored dependency directory", func(t *testing.T, path string) {
+			ignoring(t, path, "vendor/")
+			nestedRepository(t, path, "vendor/a-library")
+		}},
+		{"an edit under skip-worktree", func(t *testing.T, path string) {
+			mustGit(t, path, "update-index", "--skip-worktree", "base.txt")
+			writeUnder(t, path, "base.txt", "an edit git status will not show\n")
+		}},
+		{"an edit under assume-unchanged", func(t *testing.T, path string) {
+			mustGit(t, path, "update-index", "--assume-unchanged", "base.txt")
+			writeUnder(t, path, "base.txt", "an edit git status will not show\n")
+		}},
+		{"a rebase half done", func(t *testing.T, path string) {
+			if err := os.MkdirAll(filepath.Join(mustGit(t, path, "rev-parse", "--absolute-git-dir"), "rebase-merge"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a lock on the worktree", func(t *testing.T, path string) {
+			mustGit(t, path, "worktree", "lock", path)
+		}},
+	}
+	for _, short := range []struct {
+		name     string
+		pressure worktreeGCPressure
+		others   int
+	}{
+		{"under the floor", diskUnderTheFloor(), 0},
+		// Past the cap of finished sessions' checkouts too, the larger of the two.
+		{"past the cap on a roomy disk", roomyDisk(), maxRetainedEligibleCheckouts},
+	} {
+		t.Run(short.name, func(t *testing.T) {
+			f := newResumableFixture(t)
+			paths := make([]string, len(kept))
+			for i, c := range kept {
+				paths[i] = f.endedCheckout(t, fmt.Sprintf("sess-kept-%d", i))
+				c.prepare(t, paths[i])
+				if status := mustGit(t, paths[i], "status", "--porcelain"); status != "" {
+					t.Fatalf("%s: the point is a clean status, got %q", c.name, status)
+				}
+				ageCheckout(t, paths[i], 20)
+			}
+			rebuildable := f.endedCheckout(t, "sess-rebuildable")
+			ignoring(t, rebuildable, "node_modules/", "dist/")
+			writeUnder(t, rebuildable, "node_modules/left-pad/index.js", "x\n")
+			writeUnder(t, rebuildable, "dist/app.js", "x\n")
+			ageCheckout(t, rebuildable, 20)
+			f.restingDirectories(t, short.others, "ended")
+
+			wholeSweep(f, short.pressure)
+
+			requireCheckoutReclaimed(t, rebuildable, "one holding only dependencies and build output goes")
+			for i, c := range kept {
+				if _, err := git(paths[i], "rev-parse", "--verify", "HEAD"); err != nil {
+					t.Errorf("%s: the checkout must stay as it is: %v", c.name, err)
+				}
+			}
+		})
+	}
+}
+
+// Whatever still runs in an ended session's checkout may be a person's: the sweep keeps the checkout and leaves the
+// process alone. In a finished session's, which somebody marked Completed, it is stopped with the checkout.
+func TestAnEndedSessionsCheckoutStaysWhileAProcessIsInIt(t *testing.T) {
+	f := newResumableFixture(t)
+	path := f.endedCheckout(t, "sess-occupied")
+	neighbour := f.endedCheckout(t, "sess-neighbour")
+	cmd := sleeper(path)
+	startProcess(t, cmd)
+	exited := make(chan struct{})
+	go func() { _, _ = cmd.Process.Wait(); close(exited) }()
+
+	wholeSweep(f, diskUnderTheFloor())
+
+	requireCheckoutReclaimed(t, neighbour, "its neighbour goes, so the sweep did run")
+	requireCheckoutOnDisk(t, path, "a process works in it")
+	select {
+	case <-exited:
+		t.Fatal("the sweep stopped a process in an ended session's checkout")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// Nobody is waiting on an ended session's checkout, so it goes before an older one of a session somebody may come back
+// to, and so does one no message could resume. What a resume needs stays with either.
+func TestAnEndedSessionsCheckoutGoesBeforeAnOlderOneSomebodyWaitsOn(t *testing.T) {
+	f := newResumableFixture(t)
+	waiting := f.checkout(t, "sess-waiting")
+	ageCheckout(t, waiting, 60)
+	ended := f.endedCheckout(t, "sess-ended")
+	ageCheckout(t, ended, 1)
+	forGood := f.endedCheckout(t, "sess-never-started")
+	ageCheckout(t, forGood, 2)
+	f.set(func() { f.answers["sess-never-started"] = "ended for good" })
+	f.restingDirectories(t, maxRetainedResumableCheckouts-1, "resumable")
+
+	logs := captureLogs(t, func() { wholeSweep(f, roomyDisk()) })
+
+	requireCheckoutReclaimed(t, ended, "over the cap by two, the ended ones go first")
+	requireCheckoutReclaimed(t, forGood, "over the cap by two, the ended ones go first")
+	requireCheckoutOnDisk(t, waiting, "older, but somebody may come back to it, and at the cap nothing more goes")
+	if want := "gc: reclaimed checkout sess-ended — ended session, clean, its work on its branch"; !strings.Contains(logs, want) {
+		t.Fatalf("the log says whose it was, want %q, got:\n%s", want, logs)
+	}
+	for _, session := range []string{"sess-ended", "sess-never-started"} {
+		if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", "refs/heads/orbit/"+session); err != nil {
+			t.Errorf("%s must keep its branch: %v", session, err)
+		}
+		if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName(session)); err != nil {
+			t.Errorf("%s must keep its base ref: %v", session, err)
+		}
+	}
+
+	wholeSweep(f, diskUnderTheFloor())
+	requireCheckoutReclaimed(t, waiting, "under the floor it goes too")
+}
+
+// The two probes of 2026-12-18 ended FAILED on their first answer, the endpoint refusing the connection: no tool ran,
+// no file changed, HEAD still on a commit origin has, in a sparse checkout. A checkout like theirs goes under the
+// floor, and a message brings it back as it was.
+func TestAFailedProbesCheckoutGoesUnderTheFloorAndComesBack(t *testing.T) {
+	const session = "sess-failed-probe"
+	f := newResumableFixture(t)
+	commitFile(t, f.repo, "evidence.txt", "left out of a sparse checkout\n", "add evidence")
+	mustGit(t, f.repo, "push", "-q", "origin", "main")
+	branch := "orbit/" + session
+	tip := mustGit(t, f.repo, "rev-parse", "main")
+	path := filepath.Join(worktreesDir(), session)
+	mustGit(t, f.repo, "worktree", "add", "-q", "-b", branch, path, "main")
+	mustGit(t, f.repo, "update-ref", baseRefName(session), tip)
+	mustGit(t, path, "sparse-checkout", "set", "--no-cone", "/*", "!/evidence.txt")
+	if !checkoutAbsent(filepath.Join(path, "evidence.txt")) || mustGit(t, path, "status", "--porcelain", "--ignored") != "" {
+		t.Fatal("the point of this case is a sparse checkout nothing was written in")
+	}
+	f.set(func() { f.answers[session] = "ended" })
+
+	wholeSweep(f, roomyDisk())
+	requireCheckoutOnDisk(t, path, "above the floor and under the cap it stays")
+	wholeSweep(f, diskUnderTheFloor())
+	requireCheckoutReclaimed(t, path, "under the floor a failed probe's checkout goes, however recent")
+
+	job := manualWorktreePoolJob(session, branch)
+	if dir := setupWorktree(job, f.repo); dir != path || job.WT == nil {
+		t.Fatalf("a message must bring the checkout back at %s, got %q (refusal %+v)", path, dir, job.SourceRefusal)
+	}
+	if got := mustGit(t, path, "rev-parse", "HEAD"); got != tip || job.WT.BaseSha != tip {
+		t.Fatalf("it must come back at %s on that fork point, got %s on %s", tip, got, job.WT.BaseSha)
 	}
 }
 

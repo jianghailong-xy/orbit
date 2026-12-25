@@ -17,7 +17,7 @@ it. `sandbox-egress` is refused to the manager as before.
 | `namespace.json` | Namespace `orbit-cloud-ingress` | Isolated namespace with Pod Security `restricted` enforcement |
 | `deployment.template.json` | Deployment `orbit-preview-edge` | Stateless Go relay (`uid 10001`, read-only root, `ALL` caps dropped, `automountServiceAccountToken: false`, keys mounted `0400`) |
 | `service.template.json` | Service `orbit-preview-edge` | `NodePort` (`externalTrafficPolicy: Local`, default port `30742`) bound to the node's WireGuard address |
-| `network-policy.template.json` | NetworkPolicy `orbit-preview-edge-lockdown` | Ingress on TCP `8080` from the gateway host only; egress on TCP `7421` to `orbit-cloud-sandboxes` run Pods only |
+| `network-policy.template.json` | NetworkPolicy `orbit-preview-edge-lockdown` | Ingress on TCP `8080` from the gateway host only; egress on TCP `7421` to `orbit-cloud-sandboxes` and `orbit-cloud-services` run Pods only |
 
 ## Security boundaries
 
@@ -43,7 +43,7 @@ it. `sandbox-egress` is refused to the manager as before.
   Deployment pins `kubernetes.io/hostname` to that node (for example `workstation`).
 - **NetworkPolicy lockdown.** `orbit-preview-edge-lockdown` permits ingress on TCP `8080` exclusively from the
   gateway host CIDR (`__GATEWAY_HOST_CIDR__`, e.g. `10.66.0.4/32`) and egress exclusively on TCP `7421` to Pods
-  labelled `orbit.dev/sandbox-pod=run` in `orbit-cloud-sandboxes` — zero internet, DNS, Ceph, runner, or k3s API
+  labelled `orbit.dev/sandbox-pod=run` in `orbit-cloud-sandboxes` and `orbit-cloud-services` — zero internet, DNS, Ceph, runner, or k3s API
   egress. Health probes (`GET /healthz`) run on separate port `8081`, which is not exposed by the NodePort Service.
 
 ## Publish the image

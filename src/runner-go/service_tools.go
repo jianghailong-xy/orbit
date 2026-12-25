@@ -1,0 +1,465 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// Orbit Cloud hosted service tools (docs/cloud-services-design.md §5.2, milestone S4):
+// service_create, service_deploy, service_list, service_get, service_logs, service_restart,
+// service_stop, service_start, service_delete, and service_secret_request.
+//
+// Gated behind ORBIT_SERVICES (from ClaimedSession.ServicesEnabled, managed-runner-services-gate.ts):
+// when off, all ten tools are omitted from tools/list and orbit capabilities, and stray calls are
+// refused with servicesOffMessage.
+const envServices = "ORBIT_SERVICES"
+
+const servicesOffMessage = "This Orbit server has no hosted services."
+
+const (
+	serviceCreateApprovalToolName  = "orbit_service_create"
+	serviceDeployApprovalToolName  = "orbit_service_deploy"
+	serviceRestartApprovalToolName = "orbit_service_restart"
+	serviceStopApprovalToolName    = "orbit_service_stop"
+	serviceStartApprovalToolName   = "orbit_service_start"
+	serviceDeleteApprovalToolName  = "orbit_service_delete"
+)
+
+const serviceBetaNotice = "Beta hosted service limits: runs on a single node with no backups and a shared egress address; " +
+	"max 3 services per account; 0.25 to 2 CPU cores in 0.25 steps, metered in core-hours until stopped or deleted; " +
+	"no exec or cp into a service."
+
+// servicesEnv renders the ORBIT_SERVICES value the runner injects at spawn.
+func servicesEnv(enabled bool) string {
+	if enabled {
+		return "on"
+	}
+	return "off"
+}
+
+// serviceToolsEnabledFromEnv reads ORBIT_SERVICES: the one place the service tools ask whether they exist.
+func serviceToolsEnabledFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(envServices))) {
+	case "on", "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+// serviceCLIOffered reports whether this process lists the hosted service operations:
+// inside a session, only when ORBIT_SERVICES is on; outside a session, allowed so the owner's shell
+// can reach read routes (and a server with services off answers 404).
+func serviceCLIOffered() bool {
+	return strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")) == "" || serviceToolsEnabledFromEnv()
+}
+
+// serviceToolNames is the set callServiceTool answers for, and what `orbit mcp` leaves out while the switch is off.
+var serviceToolNames = map[string]bool{
+	"service_create":         true,
+	"service_deploy":         true,
+	"service_list":           true,
+	"service_get":            true,
+	"service_logs":           true,
+	"service_restart":        true,
+	"service_stop":           true,
+	"service_start":          true,
+	"service_delete":         true,
+	"service_secret_request": true,
+}
+
+// withoutServiceTools returns tools without the hosted service tools: what `orbit mcp` lists while services are off.
+func withoutServiceTools(tools []map[string]interface{}) []map[string]interface{} {
+	kept := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		if name, _ := tool["name"].(string); serviceToolNames[name] {
+			continue
+		}
+		kept = append(kept, tool)
+	}
+	return kept
+}
+
+func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
+	str := map[string]interface{}{"type": "string"}
+	idProp := map[string]interface{}{"type": "string", "description": "The hosted service's id, from service_create or service_list."}
+	fromProp := obj(map[string]interface{}{
+		"sandboxId": map[string]interface{}{"type": "string", "description": "Promote the filesystem of a running Linux sandbox owned by this account."},
+		"image":     map[string]interface{}{"type": "string", "description": "Unpack a public OCI image ref (resolved to its @sha256 digest)."},
+	})
+	fromProp["description"] = "Source filesystem: set exactly one of sandboxId (running Linux sandbox) or image (public OCI image)."
+
+	secretStatusObj := obj(map[string]interface{}{
+		"name": str,
+		"set":  map[string]interface{}{"type": "boolean"},
+	}, "name", "set")
+
+	serviceView := obj(map[string]interface{}{
+		"id":                    str,
+		"name":                  str,
+		"purpose":               map[string]interface{}{"type": []string{"string", "null"}},
+		"state":                 str,
+		"url":                   map[string]interface{}{"type": []string{"string", "null"}},
+		"port":                  map[string]interface{}{"type": "integer"},
+		"visibility":            map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
+		"publicUntil":           map[string]interface{}{"type": []string{"string", "null"}},
+		"pendingPublicApproval": map[string]interface{}{"type": "boolean"},
+		"command":               str,
+		"healthPath":            map[string]interface{}{"type": []string{"string", "null"}},
+		"cpuMillis":             map[string]interface{}{"type": "integer"},
+		"memoryMiB":             map[string]interface{}{"type": "integer"},
+		"diskGiB":               map[string]interface{}{"type": "integer"},
+		"secrets":               map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Write-only secret status (names and set/missing only; values are never returned)."},
+		"failure":               map[string]interface{}{"type": []string{"string", "null"}},
+		"publicApprovalRequestId": str,
+	}, "id", "name", "state")
+
+	logsOut := obj(map[string]interface{}{
+		"startOffset":  map[string]interface{}{"type": "integer"},
+		"nextOffset":   map[string]interface{}{"type": "integer"},
+		"oldestOffset": map[string]interface{}{"type": "integer"},
+		"endOffset":    map[string]interface{}{"type": "integer"},
+		"truncated":    map[string]interface{}{"type": "boolean"},
+		"hasMore":      map[string]interface{}{"type": "boolean"},
+		"data":         str,
+	}, "startOffset", "nextOffset", "oldestOffset", "endOffset", "truncated", "hasMore", "data")
+
+	secretReqOut := obj(map[string]interface{}{
+		"requestId": str,
+		"state":     str,
+		"serviceId": str,
+		"names":     map[string]interface{}{"type": "array", "items": str},
+		"secrets":   map[string]interface{}{"type": "array", "items": secretStatusObj},
+	}, "requestId", "state", "serviceId", "names", "secrets")
+
+	return []map[string]interface{}{
+		{
+			"name": "service_create",
+			"description": "Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume. " +
+				"Always puts an owner confirmation card in front of the owner in every permission mode (standing compute cost); refused in Plan and Don't Ask. " +
+				"Public visibility never activates directly — it files the Phase 1 owner confirmation card. " +
+				"Required secrets start the service in AWAITING_SECRETS until provided via service_secret_request. " + serviceBetaNotice,
+			"inputSchema": obj(map[string]interface{}{
+				"name":            map[string]interface{}{"type": "string", "description": "Unique service name for this account (1-63 characters)."},
+				"purpose":         map[string]interface{}{"type": "string", "description": "Short sentence describing what this hosted service does."},
+				"from":            fromProp,
+				"command":         map[string]interface{}{"type": "string", "description": "Shell command supervised by orbit-sandbox-init inside the chroot."},
+				"port":            map[string]interface{}{"type": "integer", "description": "TCP port the service listens on (1024-65535, other than 7421)."},
+				"cpu":             map[string]interface{}{"type": "number", "description": "CPU cores in steps of 0.25, from 0.25 (default) to 2. Memory (1 GiB per 0.25 core) and disk (4 GiB per 0.25 core) follow cpu."},
+				"healthPath":      map[string]interface{}{"type": "string", "description": "Optional HTTP health check path starting with / (e.g. /health). Omit for TCP readiness check."},
+				"visibility":      map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}, "description": "owner (default) or public (files an owner confirmation card; stays owner-only until confirmed)."},
+				"publicMinutes":   map[string]interface{}{"type": "integer", "description": "Optional public grant lifetime in minutes when visibility is public (default 1440, max 10080)."},
+				"requiredSecrets": map[string]interface{}{"type": "array", "items": str, "description": "Secret env var names (^[A-Z][A-Z0-9_]{0,63}$) required before startup. Names only, never values."},
+			}, "name", "from", "command", "port"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
+		},
+		{
+			"name": "service_deploy",
+			"description": "Deploy a new release to an existing hosted service using single-PVC recreate cutover (brief 503 + Retry-After during swap). " +
+				"Requires an owner confirmation card in Default and Accept Edits modes, runs directly in Auto and Bypass, and is refused in Plan and Don't Ask.",
+			"inputSchema": obj(map[string]interface{}{
+				"id":         idProp,
+				"from":       fromProp,
+				"command":    map[string]interface{}{"type": "string", "description": "Optional replacement start command; omit to keep the current command."},
+				"healthPath": map[string]interface{}{"type": "string", "description": "Optional replacement health check path starting with /; omit to keep current."},
+			}, "id", "from"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
+		},
+		{
+			"name":         "service_list",
+			"description":  "List this account's hosted services with state, URL, visibility, and write-only secret names (set/missing only; never values). Read-only.",
+			"inputSchema":  obj(map[string]interface{}{}),
+			"outputSchema": obj(map[string]interface{}{"services": map[string]interface{}{"type": "array", "items": serviceView}}, "services"),
+			"annotations":  map[string]interface{}{"readOnlyHint": true, "idempotentHint": true},
+		},
+		{
+			"name":         "service_get",
+			"description":  "Read one hosted service's state, URL, visibility, and write-only secret names (set/missing only; never values). Read-only.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": true, "idempotentHint": true},
+		},
+		{
+			"name": "service_logs",
+			"description": "Read bounded, secret-redacted stdout/stderr logs from a hosted service's rotated ring buffer. " +
+				"There is no exec or cp into a hosted service; use service_logs to inspect runtime output. Read-only.",
+			"inputSchema": obj(map[string]interface{}{
+				"id":        idProp,
+				"tail":      map[string]interface{}{"type": "integer", "description": "Number of trailing lines to read (default 200, max 10000). Mutually exclusive with offset and tailBytes."},
+				"offset":    map[string]interface{}{"type": "integer", "description": "Monotonic byte offset to read forward from. Mutually exclusive with tail and tailBytes."},
+				"tailBytes": map[string]interface{}{"type": "integer", "description": "Number of trailing bytes to read. Mutually exclusive with tail and offset."},
+				"limit":     map[string]interface{}{"type": "integer", "description": "Maximum bytes to return (default 65536, capped at 262144)."},
+			}, "id"),
+			"outputSchema": logsOut,
+			"annotations":  map[string]interface{}{"readOnlyHint": true, "idempotentHint": true},
+		},
+		{
+			"name": "service_restart",
+			"description": "Restart a hosted service on a fresh Pod (reloading current secrets from ManagedServiceSecret into supervisor RAM). " +
+				"Requires an owner confirmation card in Default and Accept Edits modes, runs directly in Auto and Bypass, and is refused in Plan and Don't Ask.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
+		},
+		{
+			"name": "service_stop",
+			"description": "Stop a hosted service (ending compute metering while preserving its volume and secrets). " +
+				"Requires an owner confirmation card in Default and Accept Edits modes, runs directly in Auto and Bypass, and is refused in Plan and Don't Ask.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
+		},
+		{
+			"name": "service_start",
+			"description": "Start a stopped, failed, or crash-looped hosted service using its existing volume and secrets. " +
+				"Requires an owner confirmation card in Default and Accept Edits modes, runs directly in Auto and Bypass, and is refused in Plan and Don't Ask.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
+		},
+		{
+			"name": "service_delete",
+			"description": "Permanently delete a hosted service, its storage volume, its route, and all stored secrets. " +
+				"Always puts an owner confirmation card in front of the owner in every permission mode; refused in Plan and Don't Ask.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": true},
+		},
+		{
+			"name": "service_secret_request",
+			"description": "File a write-only SECRET owner card asking the owner to enter secret values for a hosted service. " +
+				"Values are stored encrypted in ManagedServiceSecret and injected only into supervisor RAM; agents see names and set/missing status only. " +
+				"Refused in Plan and Don't Ask.",
+			"inputSchema": obj(map[string]interface{}{
+				"id":    idProp,
+				"names": map[string]interface{}{"type": "array", "items": str, "description": "1 to 8 secret env var names (^[A-Z][A-Z0-9_]{0,63}$). Names only, never values."},
+				"why":   map[string]interface{}{"type": "string", "description": "Why the service needs these secrets, shown on the owner's card."},
+			}, "id", "names", "why"),
+			"outputSchema": secretReqOut,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
+		},
+	}
+}
+
+// callServiceTool runs one hosted service tool for the session this server runs in.
+func (s *mcpServer) callServiceTool(name string, args map[string]interface{}) (map[string]interface{}, bool) {
+	if !serviceToolNames[name] {
+		return nil, false
+	}
+	if !s.servicesOn {
+		return toolResult(servicesOffMessage, true), true
+	}
+	data, declined, err := runServiceTool(s.t, s.sessionID, name, args)
+	if err != nil {
+		return toolResult(err.Error(), true), true
+	}
+	if declined != "" {
+		return toolResult(declined, false), true
+	}
+	rawText, _ := json.MarshalIndent(data, "", "  ")
+	text := string(rawText)
+	if name == "service_create" && servicePendingPublicApproval(data) {
+		text += "\n\nThe owner must confirm the public-access card in Orbit before this service becomes public; until then, its URL is owner-only."
+	}
+	return toolResultWithData(text, data, false), true
+}
+
+func servicePendingPublicApproval(data interface{}) bool {
+	top, _ := data.(map[string]interface{})
+	pending, _ := top["pendingPublicApproval"].(bool)
+	return pending
+}
+
+// runServiceTool executes one hosted service tool against /runner/services, enforcing the owner-card
+// flows shared by MCP and `orbit service` CLI.
+func runServiceTool(t *Transport, sessionID, name string, args map[string]interface{}) (data interface{}, declined string, err error) {
+	sessionID = strings.TrimSpace(sessionID)
+	headers := sessionHeader(sessionID)
+	if sessionID == "" {
+		headers = nil
+	}
+
+	pick := func(keys ...string) map[string]interface{} {
+		out := map[string]interface{}{}
+		for _, k := range keys {
+			if v, ok := args[k]; ok && v != nil {
+				out[k] = v
+			}
+		}
+		return out
+	}
+
+	id := strings.TrimSpace(getString(args, "id"))
+	if name != "service_create" && name != "service_list" && id == "" {
+		return nil, "", fmt.Errorf("%s needs the service's id", name)
+	}
+
+	base := "/runner/services"
+	switch name {
+	case "service_list":
+		var list []interface{}
+		if err := t.doHeaders(nil, "GET", base, nil, &list, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		if list == nil {
+			list = []interface{}{}
+		}
+		return map[string]interface{}{"services": list}, "", nil
+
+	case "service_get":
+		var out map[string]interface{}
+		if err := t.doHeaders(nil, "GET", base+"/"+url.PathEscape(id), nil, &out, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		return out, "", nil
+
+	case "service_logs":
+		q := url.Values{}
+		for _, key := range []string{"offset", "tail", "tailBytes", "limit"} {
+			if v, ok := args[key]; ok && v != nil {
+				n, err := parseServiceIntValue(name, key, v)
+				if err != nil {
+					return nil, "", err
+				}
+				q.Set(key, strconv.Itoa(n))
+			}
+		}
+		path := base + "/" + url.PathEscape(id) + "/logs"
+		if encoded := q.Encode(); encoded != "" {
+			path += "?" + encoded
+		}
+		var out map[string]interface{}
+		if err := t.doHeaders(nil, "GET", path, nil, &out, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		return out, "", nil
+
+	case "service_secret_request":
+		body := pick("names", "why")
+		if len(body) == 0 {
+			return nil, "", errors.New("service_secret_request needs names and why")
+		}
+		var out map[string]interface{}
+		if err := t.doHeaders(nil, "POST", base+"/"+url.PathEscape(id)+"/secret-requests", body, &out, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		return out, "", nil
+
+	case "service_create":
+		if sessionID == "" {
+			return nil, "", errors.New("service_create requires an owner confirmation card in a live Orbit session (ORBIT_SESSION_ID is unset); nothing was created")
+		}
+		body := pick("name", "purpose", "from", "command", "port", "cpu", "healthPath", "visibility", "publicMinutes", "requiredSecrets")
+		dec, err := askCreateCard(t, sessionID, serviceCreateApprovalToolName, body, nil)
+		if err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		if dec == nil || dec.Status != "ALLOWED" {
+			return nil, declinedCardRefusal(serviceCreateApprovalToolName, "creating this hosted service", dec), nil
+		}
+		body["approvalId"] = dec.ID
+		var out map[string]interface{}
+		if err := t.doHeaders(nil, "POST", base, body, &out, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		return out, "", nil
+
+	case "service_delete":
+		if sessionID == "" {
+			return nil, "", errors.New("service_delete requires an owner confirmation card in a live Orbit session (ORBIT_SESSION_ID is unset); nothing was deleted")
+		}
+		dec, err := askCreateCard(t, sessionID, serviceDeleteApprovalToolName, map[string]interface{}{"serviceId": id}, nil)
+		if err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		if dec == nil || dec.Status != "ALLOWED" {
+			return nil, declinedCardRefusal(serviceDeleteApprovalToolName, "deleting this hosted service", dec), nil
+		}
+		body := map[string]interface{}{"approvalId": dec.ID}
+		var out map[string]interface{}
+		if err := t.doHeaders(nil, "DELETE", base+"/"+url.PathEscape(id), body, &out, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		return out, "", nil
+
+	case "service_deploy", "service_restart", "service_stop", "service_start":
+		action := strings.TrimPrefix(name, "service_")
+		approvalTool := map[string]string{
+			"deploy":  serviceDeployApprovalToolName,
+			"restart": serviceRestartApprovalToolName,
+			"stop":    serviceStopApprovalToolName,
+			"start":   serviceStartApprovalToolName,
+		}[action]
+		body := map[string]interface{}{}
+		cardInput := map[string]interface{}{"serviceId": id}
+		if name == "service_deploy" {
+			body = pick("from", "command", "healthPath")
+			for k, v := range body {
+				cardInput[k] = v
+			}
+		}
+		path := base + "/" + url.PathEscape(id) + "/" + action
+		var out map[string]interface{}
+		err := t.doHeaders(nil, "POST", path, body, &out, taskOpTimeout, headers)
+		if err == nil {
+			return out, "", nil
+		}
+		var httpErr *transportHTTPError
+		if !errors.As(err, &httpErr) || httpErr.statusCode != http.StatusForbidden || httpErr.code() != "SERVICE_APPROVAL_REQUIRED" || sessionID == "" {
+			return nil, "", formatServiceError(err)
+		}
+		dec, cardErr := askCreateCard(t, sessionID, approvalTool, cardInput, nil)
+		if cardErr != nil {
+			return nil, "", formatServiceError(cardErr)
+		}
+		if dec == nil || dec.Status != "ALLOWED" {
+			return nil, declinedCardRefusal(approvalTool, "hosted service "+action, dec), nil
+		}
+		body["approvalId"] = dec.ID
+		if err := t.doHeaders(nil, "POST", path, body, &out, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		return out, "", nil
+
+	default:
+		return nil, "", fmt.Errorf("unknown service tool: %s", name)
+	}
+}
+
+func formatServiceError(err error) error {
+	var httpErr *transportHTTPError
+	if errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound && strings.Contains(httpErr.body, "Cannot ") {
+		return errors.New(servicesOffMessage)
+	}
+	return err
+}
+
+func parseServiceIntValue(tool, key string, raw interface{}) (int, error) {
+	switch v := raw.(type) {
+	case int:
+		return v, nil
+	case int64:
+		return int(v), nil
+	case float64:
+		if v != float64(int(v)) {
+			return 0, fmt.Errorf("%s: %s must be an integer", tool, key)
+		}
+		return int(v), nil
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return 0, fmt.Errorf("%s: %s must be an integer", tool, key)
+		}
+		return n, nil
+	default:
+		return 0, fmt.Errorf("%s: %s must be an integer", tool, key)
+	}
+}

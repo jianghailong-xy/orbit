@@ -354,6 +354,10 @@ func orbitCLIAllowedTools(executable string, allowOrchestration, allowBrowser, a
 			if sandboxPreviewToolNames[cli.tool] && !previewToolsEnabledFromEnv() {
 				continue
 			}
+			// And the hosted service commands, on their own switch (service_tools.go).
+			if cli.service && !serviceToolsEnabledFromEnv() {
+				continue
+			}
 			// browser_request_sign_in is the Orbit Cloud runner's sessions' only (browser_tools.go).
 			if cli.tool == browserRequestSignInTool && !onOrbitCloudRunner() {
 				continue
@@ -373,6 +377,8 @@ type orbitCLICommand struct {
 	browser bool
 	// sandbox: one of the Orbit Cloud sandboxes' commands, offered to a session only while their switch is on.
 	sandbox bool
+	// service: one of the Orbit Cloud hosted services' commands, offered to a session only while their switch is on.
+	service bool
 	tool    string
 }
 
@@ -394,6 +400,7 @@ var orbitCLICommands = sync.OnceValue(func() []orbitCLICommand {
 			orchestration: strings.HasPrefix(op.availability().CLI, "orchestration"),
 			browser:       op.Object == objectBrowser,
 			sandbox:       op.Object == objectSandbox,
+			service:       op.Object == objectService,
 			tool:          op.Tool,
 		})
 	}

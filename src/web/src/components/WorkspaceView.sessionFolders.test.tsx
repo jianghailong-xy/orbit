@@ -1370,6 +1370,36 @@ describe('a folder across a workspace switch', { timeout: 60_000 }, () => {
     expect(folderNames()).toEqual(['Release', 'Wiki']);
   });
 
+  /** Opens Wiki cursor from under its folder on orbit's list, then goes to the other workspace. */
+  const leaveFromInsideWiki = async (): Promise<void> => {
+    await mount(`/sessions/${LOOSE.id}`, () => expect(folderNames()).toEqual(['Release', 'Wiki']), true);
+    await click(folderRow('Wiki').querySelector('.session-folder-toggle'), 'the Wiki triangle');
+    await until(() => expect(sessionTitles()).toContain('Wiki cursor'));
+    await click(listRow('Wiki cursor'), 'the Wiki cursor row');
+    await until(() => expect(location).toBe(`/sessions/${CURSOR.id}`));
+    await click(workspaceRow('wikova-develop'), 'the wikova-develop row');
+    await until(() => expect(folderNames()).toEqual(['Elsewhere']));
+  };
+
+  it('comes back to the session it had open inside a folder on the list, with the list as it was', async () => {
+    await leaveFromInsideWiki();
+    await click(workspaceRow('orbit'), 'the orbit row');
+    await until(() => expect(location).toBe(`/sessions/${CURSOR.id}`));
+    await settle();
+    // On the workspace's list, not taken to the folder's page. (This suite's storage keeps no open folder.)
+    expect(folderTitle()).toBeNull();
+    expect(folderNames()).toEqual(['Release', 'Wiki']);
+  });
+
+  it('opens the list’s first session when the one inside a folder was completed while away', async () => {
+    await leaveFromInsideWiki();
+    rows = rows.map((r) => (r.id === CURSOR.id ? { ...r, lifecycleState: 'COMPLETED' } : r));
+    await act(async () => client!.invalidateQueries());
+    await settle();
+    await click(workspaceRow('orbit'), 'the orbit row');
+    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+  });
+
   it('comes back to the list when the folder was deleted while away', async () => {
     await mount(`/sessions/${LOOSE.id}`, () => expect(folderNames()).toEqual(['Release', 'Wiki']), true);
     await click(folderRow('Release'), 'the Release folder row');
