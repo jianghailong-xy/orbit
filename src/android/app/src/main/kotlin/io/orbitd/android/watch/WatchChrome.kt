@@ -26,6 +26,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.realtime.ConnectionState
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
@@ -192,7 +193,8 @@ internal fun WatchSessionStatusPill(glyph: WatchSessionGlyph) {
 /** Where a target itself stands, in its own list's pill; nothing when the watch carries no standing for it. */
 @Composable
 internal fun WatchTargetStanding(target: WatchTarget) {
-    val pill = WatchProjection.stripPill(target)
+    val l10n = LocalOrbitL10n.current
+    val pill = WatchProjection.stripPill(target, l10n)
     if (pill != null) { WatchTaskStatusPill(pill); return }
-    WatchProjection.stripGlyph(target)?.let { WatchSessionStatusPill(it) }
+    WatchProjection.stripGlyph(target, l10n)?.let { WatchSessionStatusPill(it) }
 }

@@ -184,6 +184,11 @@ public final class APIClient: @unchecked Sendable {
         _ = try await postRaw("push/register", body: req)
     }
 
+    public func updateDeviceLocale(token: String, locale: UiLanguage) async throws {
+        _ = try await send(makeRequest("push/locale", method: "PATCH",
+                                       body: ["platform": "ios", "token": token, "locale": locale.rawValue]))
+    }
+
     /// Drop this device's token on sign-out so it stops receiving pushes. Best-effort; like
     /// `revokeRefreshToken` it takes its credential — the signed-out session's access token —
     /// explicitly, so the caller can clear local storage at once. A 401 is not refreshed: by then the
@@ -2619,6 +2624,7 @@ public final class APIClient: @unchecked Sendable {
         var request = URLRequest(url: baseURL.appendingPathComponent("dl/version.json"))
         request.httpMethod = "GET"
         request.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
+        request.setValue(UiLanguageCache.resolved(for: baseURL).rawValue, forHTTPHeaderField: "X-Orbit-Locale")
         guard let (data, status) = try? await rawSend(request, cancellationAware: true),
               (200..<300).contains(status),
               let manifest = try? decoder.decode(RunnerReleaseManifest.self, from: data),
@@ -2650,6 +2656,7 @@ public final class APIClient: @unchecked Sendable {
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
+        request.setValue(UiLanguageCache.resolved(for: baseURL).rawValue, forHTTPHeaderField: "X-Orbit-Locale")
         guard let (data, status) = try? await rawSend(request, cancellationAware: true) else {
             throw RunnerDownloadError.unreachable(url)
         }
@@ -3488,6 +3495,7 @@ public final class APIClient: @unchecked Sendable {
         req.httpMethod = method
         if let timeout { req.timeoutInterval = timeout }
         req.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
+        req.setValue(UiLanguageCache.resolved(for: baseURL).rawValue, forHTTPHeaderField: "X-Orbit-Locale")
         if let device = Self.deviceHeader { req.setValue(device, forHTTPHeaderField: "X-Orbit-Device") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")

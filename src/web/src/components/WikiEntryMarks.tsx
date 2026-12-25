@@ -3,15 +3,9 @@ import { relTime } from './Transcript';
 import { WikiRejectButton, useRejectEntry } from './WikiRunPage';
 import { Button } from './ui/Button';
 import {
-  WIKI_HISTORY_CONFIRMED_BY,
-  WIKI_HISTORY_MAINTENANCE,
-  WIKI_HISTORY_PROPOSED_BY,
-  WIKI_HISTORY_SYSTEM,
   type WikiEntryDetail,
 } from '../lib/wiki';
 import {
-  WIKI_CONFIRM,
-  WIKI_CONFIRMED,
   wikiCanConfirm,
   wikiCheckedLine,
   wikiEntryAnswerable,
@@ -19,6 +13,8 @@ import {
 } from '../lib/wikiReviewMode';
 import { confirmWikiEntry, useWikiWrite } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The owner's two answers to what a review mode applied (mocks 17–18 ①): Confirm for an entry agents
@@ -27,6 +23,7 @@ import { useToast } from '../lib/toast';
  * or confirmed is retired from the ⋯ menu, and a proposal is answered in Review.
  */
 export function WikiEntryAnswers({ entry }: { entry: WikiEntryDetail }) {
+  useLocale();
   const message = useToast();
   const confirm = useWikiWrite((entryId: string) => confirmWikiEntry(entryId));
   const reject = useRejectEntry();
@@ -41,13 +38,13 @@ export function WikiEntryAnswers({ entry }: { entry: WikiEntryDetail }) {
           onClick={async () => {
             try {
               await confirm.mutateAsync(entry.id);
-              message.success(WIKI_CONFIRMED, entry.title);
+              message.success(currentTranslator().t('wiki.confirmed'), entry.title);
             } catch (error) {
-              message.error("Couldn't confirm the entry", error instanceof Error ? error.message : undefined);
+              message.error(currentTranslator().t('wiki.entryConfirmFailed'), error instanceof Error ? error.message : undefined);
             }
           }}
         >
-          {WIKI_CONFIRM}
+          {currentTranslator().t('wiki.confirm')}
         </Button>
       )}
       <WikiRejectButton onReject={(reason) => void reject(entry.id, reason)} />
@@ -64,6 +61,7 @@ export function WikiEntryAnswers({ entry }: { entry: WikiEntryDetail }) {
  * still waits in Review; who applied it and when come from the entry's own History.
  */
 export function WikiMarkBar({ entry }: { entry: WikiEntryDetail }) {
+  useLocale();
   const banner = wikiMarkBanner(entry);
   if (!banner) return null;
   const current = [...(entry.history ?? [])].sort((a, b) => b.revision - a.revision)[0];
@@ -92,12 +90,12 @@ export function WikiMarkBar({ entry }: { entry: WikiEntryDetail }) {
 function historyWho(authorKind: string): string {
   switch (authorKind) {
     case 'owner':
-      return WIKI_HISTORY_CONFIRMED_BY;
+      return currentTranslator().t('wiki.historyConfirmedBy');
     case 'maintenance':
-      return WIKI_HISTORY_MAINTENANCE;
+      return currentTranslator().t('wiki.historyMaintenance');
     case 'system':
-      return WIKI_HISTORY_SYSTEM;
+      return currentTranslator().t('wiki.historySystem');
     default:
-      return WIKI_HISTORY_PROPOSED_BY;
+      return currentTranslator().t('wiki.historyProposedBy');
   }
 }

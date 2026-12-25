@@ -1,5 +1,8 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { ApiError } from '../api';
 import { encodeId } from './idCodec';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What this end says when a message, or a Run, meets the run that actually holds a task.
@@ -27,42 +30,32 @@ import { encodeId } from './idCodec';
  * The request half of the same contract is `docs/session-message-routing-contract.md`, which the
  * apiserver holds up with `sessions/resume-routes-to-current-run.pg.spec.ts`.
  *
- * The strings are DECLARED, not written inline, because the macOS client says the same things about
- * the same answers and nothing between the two would catch them drifting apart — its parity test
- * reads this file.
+ * The strings are catalog keys (`projects.taskRun…`), because the native clients say the same things about
+ * the same answers from the same keys. The constants are their English.
  */
 
 /** 2.1: the message was delivered, to the run that has the task rather than the one it was sent in. */
-export const TASK_RUN_HANDED_OVER_TITLE = 'Sent to the run working on this task';
-export const TASK_RUN_HANDED_OVER_BODY =
-  'This session was replaced by a newer run, so your message went there.';
+export const TASK_RUN_HANDED_OVER_TITLE = englishT('projects.taskRunHandedOverTitle');
 
 /** 2.4, and the Run button: the task is taken, and waiting is not what fixes it. */
-export const TASK_RUN_HELD_TITLE = 'A newer run has this task';
-export const TASK_RUN_HELD_BODY =
-  'Another run is working on this task, so this one cannot take it. Open the run that has it and '
-  + 'carry on there.';
+export const TASK_RUN_HELD_TITLE = englishT('projects.taskRunHeldTitle');
 
 /** 2.3: the run in the way is on its way out, so this settles itself in a moment. */
-export const TASK_RUN_ENDING_TITLE = 'That run is stopping';
-export const TASK_RUN_ENDING_BODY =
-  'The run working on this task is on its way out. Nothing is lost — this goes through as soon as '
-  + 'it lets go.';
+export const TASK_RUN_ENDING_TITLE = englishT('projects.taskRunEndingTitle');
 
-export const TASK_RUN_PIN_TITLE = 'This task is pinned to a different provider';
+export const TASK_RUN_PIN_TITLE = englishT('projects.taskRunPinTitle');
 
-export const TASK_RUN_SWITCH_TITLE = 'Stop the run that is going?';
+export const TASK_RUN_SWITCH_TITLE = englishT('projects.taskRunSwitchTitle');
 
-export const OPEN_THE_RUN = 'Open the run';
-export const CLEAR_THE_PIN = "Clear the task's pin";
-export const STOP_AND_CONTINUE = 'Stop it and continue';
-export const KEEP_IT_RUNNING = 'Keep it running';
+export const OPEN_THE_RUN = englishT('projects.taskRunOpenRun');
+export const CLEAR_THE_PIN = englishT('projects.taskRunClearPin');
+export const STOP_AND_CONTINUE = englishT('projects.taskRunStopAndContinue');
+export const KEEP_IT_RUNNING = englishT('projects.taskRunKeepRunning');
 
 /** The two entries a task offers when nothing of it is going — unchanged, and named here so the
  *  third one is chosen against them in one place. */
-export const RUN_ENTRY_LABEL = 'Run';
-export const RETRY_ENTRY_LABEL = 'Retry';
-export const OPEN_RUN_ENTRY_HINT = 'A run of this task is going — open it';
+export const RUN_ENTRY_LABEL = englishT('projects.taskRunRun');
+export const RETRY_ENTRY_LABEL = englishT('common.retry');
 
 /** How long to hold a message whose holder is letting go. The server's own
  *  `TASK_RUN_RETRY_AFTER_SECONDS`; a resend before that meets the same answer. */
@@ -86,9 +79,9 @@ export const TASK_RUN_RESEND_MAX_ATTEMPTS = 5;
  * that did not let go. It keeps the run it named, so the way out is the same one click it always
  * was, and drops the promise the ENDING wording makes.
  */
-export function stillHeldAfterWaiting(conflict: TaskRunConflict): TaskRunConflict {
+export function stillHeldAfterWaiting(conflict: TaskRunConflict, t: TranslateFn = englishT): TaskRunConflict {
   const { resendAfterMs: _dropped, ...rest } = conflict;
-  return { ...rest, kind: 'HELD', title: TASK_RUN_HELD_TITLE, body: TASK_RUN_HELD_BODY };
+  return { ...rest, kind: 'HELD', title: t('projects.taskRunHeldTitle'), body: t('projects.taskRunHeldBody') };
 }
 
 /**
@@ -128,9 +121,9 @@ export interface TaskRunConflict {
   resendAfterMs?: number;
 }
 
-const openRun = (sessionId: string | null): TaskRunConflictAction => ({
+const openRun = (sessionId: string | null, t: TranslateFn): TaskRunConflictAction => ({
   kind: 'OPEN_RUN',
-  label: OPEN_THE_RUN,
+  label: t('projects.taskRunOpenRun'),
   href: sessionId ? sessionHref(sessionId) : null,
 });
 
@@ -144,7 +137,7 @@ const str = (body: Record<string, unknown> | undefined, key: string): string | n
   return typeof value === 'string' && value.length > 0 ? value : null;
 };
 
-export function readTaskRunConflict(error: unknown): TaskRunConflict | null {
+export function readTaskRunConflict(error: unknown, t: TranslateFn = englishT): TaskRunConflict | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null;
   const body = error.body;
   const sessionId = str(body, 'conflictingSessionId');
@@ -156,58 +149,53 @@ export function readTaskRunConflict(error: unknown): TaskRunConflict | null {
       if (body?.conflictingSessionEnding === true) {
         return {
           kind: 'ENDING',
-          title: TASK_RUN_ENDING_TITLE,
-          body: TASK_RUN_ENDING_BODY,
+          title: t('projects.taskRunEndingTitle'),
+          body: t('projects.taskRunEndingBody'),
           sessionId,
           taskId,
-          actions: [openRun(sessionId)],
+          actions: [openRun(sessionId, t)],
           resendAfterMs: TASK_RUN_RESEND_AFTER_MS,
         };
       }
       return {
         kind: 'HELD',
-        title: TASK_RUN_HELD_TITLE,
-        body: TASK_RUN_HELD_BODY,
+        title: t('projects.taskRunHeldTitle'),
+        body: t('projects.taskRunHeldBody'),
         sessionId,
         taskId,
-        actions: [openRun(sessionId)],
+        actions: [openRun(sessionId, t)],
       };
     }
     case 'TASK_RUN_PIN_CONFLICT': {
       // The providers are the one part of the server's sentence worth keeping: they are what the
       // reader is choosing between, and neither of them is an id.
-      const pinned = str(body, 'pinnedTo') ?? 'another provider';
-      const running = str(body, 'runningOn') ?? 'a different one';
+      const pinned = str(body, 'pinnedTo') ?? t('projects.taskRunAnotherProvider');
+      const running = str(body, 'runningOn') ?? t('projects.taskRunDifferentOne');
       return {
         kind: 'PIN',
-        title: TASK_RUN_PIN_TITLE,
-        body:
-          `This task is pinned to ${pinned}, and the run working on it is on ${running}. A run `
-          + `keeps its provider for its whole life, so ${pinned} starts with the next one.`,
+        title: t('projects.taskRunPinTitle'),
+        body: t('projects.taskRunPinBody', { pinned, running }),
         sessionId,
         taskId,
         actions: [
-          openRun(sessionId),
-          { kind: 'CLEAR_PIN', label: CLEAR_THE_PIN, href: null },
+          openRun(sessionId, t),
+          { kind: 'CLEAR_PIN', label: t('projects.taskRunClearPin'), href: null },
         ],
       };
     }
     case 'TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED': {
-      const running = str(body, 'runningProvider') ?? 'another provider';
-      const requested = str(body, 'requestedProvider') ?? 'the one you picked';
+      const running = str(body, 'runningProvider') ?? t('projects.taskRunAnotherProvider');
+      const requested = str(body, 'requestedProvider') ?? t('projects.taskRunPickedOne');
       const confirm = body?.confirm as { field?: unknown; value?: unknown } | undefined;
       return {
         kind: 'CONFIRM_SWITCH',
-        title: TASK_RUN_SWITCH_TITLE,
-        body:
-          `This task is being worked on ${running}. A run keeps its provider for its whole life, `
-          + `so continuing on ${requested} means stopping that one first — its branch and worktree `
-          + 'are kept.',
+        title: t('projects.taskRunSwitchTitle'),
+        body: t('projects.taskRunSwitchBody', { running, requested }),
         sessionId,
         taskId,
         actions: [
-          { kind: 'STOP_AND_CONTINUE', label: STOP_AND_CONTINUE, href: null },
-          { kind: 'KEEP_RUNNING', label: KEEP_IT_RUNNING, href: null },
+          { kind: 'STOP_AND_CONTINUE', label: t('projects.taskRunStopAndContinue'), href: null },
+          { kind: 'KEEP_RUNNING', label: t('projects.taskRunKeepRunning'), href: null },
         ],
         ...(typeof confirm?.field === 'string' && typeof confirm?.value === 'string'
           ? { confirm: { field: confirm.field, value: confirm.value } }
@@ -271,11 +259,11 @@ export function providerSwitchNote({
   to: string;
   /** A run of this task is going right now. */
   liveRun: boolean;
-}): string | null {
+}, t: TranslateFn = englishT): string | null {
   if (!from || !to || from === to) return null;
   return liveRun
-    ? `The turn in flight finishes on ${from}. Your next one uses ${to}.`
-    : `Your next message uses ${to}.`;
+    ? t('projects.taskRunSwitchNoteLive', { from, to })
+    : t('projects.taskRunSwitchNoteNext', { to });
 }
 
 export interface TaskRunEntryView {
@@ -303,17 +291,17 @@ export function taskRunEntry(task: {
   running?: boolean;
   queued?: boolean;
   sessions?: readonly { id: string; status: string }[];
-}): TaskRunEntryView {
+}, t: TranslateFn = englishT): TaskRunEntryView {
   const busy = (task.sessions ?? []).find((s) => s.status === 'RUNNING' || s.status === 'PENDING');
   if (task.running || task.queued || busy) {
     return {
       kind: 'OPEN_RUN',
-      label: OPEN_THE_RUN,
-      hint: OPEN_RUN_ENTRY_HINT,
+      label: t('projects.taskRunOpenRun'),
+      hint: t('projects.taskRunOpenHint'),
       href: busy ? sessionHref(busy.id) : null,
     };
   }
   return task.status === 'FAILED'
-    ? { kind: 'RETRY', label: RETRY_ENTRY_LABEL, hint: RETRY_ENTRY_LABEL, href: null }
-    : { kind: 'RUN', label: RUN_ENTRY_LABEL, hint: RUN_ENTRY_LABEL, href: null };
+    ? { kind: 'RETRY', label: t('common.retry'), hint: t('common.retry'), href: null }
+    : { kind: 'RUN', label: t('projects.taskRunRun'), hint: t('projects.taskRunRun'), href: null };
 }

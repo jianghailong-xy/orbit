@@ -20,6 +20,7 @@ import OrbitKit
 /// A folder's row at the top of a workspace's session list (§3.3): the folder glyph, its name, and
 /// the one state it reports for the sessions inside it. How many there are is read, not drawn.
 struct SessionFolderRowView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.folderRowHovered) private var folderRowHovered
     #if os(macOS)
     @Environment(\.folderRowSurface) private var ring
@@ -208,7 +209,7 @@ struct SessionFolderRowView: View {
         if let preview {
             if preview.needsYou {
                 HStack(spacing: 4) {
-                    Text(SessionFolderCopy.needsYouPreview)
+                    Text(SessionFolderCopy.Words(l10n).needsYouPreview)
                         .fontWeight(.medium)
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: true, vertical: false)
@@ -235,7 +236,7 @@ struct SessionFolderRowView: View {
                 .font(.orbitLabel)
             }
         } else {
-            Text(SessionFolderCopy.emptyPreview)
+            Text(SessionFolderCopy.Words(l10n).emptyPreview)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -245,7 +246,8 @@ struct SessionFolderRowView: View {
 
     /// What the clock says: the full-runner wait when that gate names it, else plain Queued (web's tip).
     private var clockHint: String {
-        waiting > 0 ? QueuedCapacity.waitingMarkHint(waiting, machine: nil) : SessionDisplayState.queued.word
+        waiting > 0 ? l10n.t(OrbitL10n.Sessions.folderHeldByFullRunner, ["count": .number(waiting)])
+            : SessionDisplayState.queued.localizedWord(l10n)
     }
 
     private var waitingWords: String {
@@ -255,11 +257,12 @@ struct SessionFolderRowView: View {
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows
     /// use for the same facts.
     private var folderStatusWords: String {
-        let prefix = isPinned ? "Pinned, " : ""
+        let prefix = isPinned ? "\(l10n.t(OrbitL10n.Sessions.listSectionPinned)), " : ""
+        let sessions = OrbitL10n.Argument.number(sessionCount)
         switch status {
-        case .needsYou(let count): return "\(prefix)\(count) waiting for you, \(sessionCount) sessions\(waitingWords)"
-        case .running:             return "\(prefix)Session running, \(sessionCount) sessions"
-        case .idle:                return "\(prefix)\(sessionCount) sessions\(waitingWords)"
+        case .needsYou(let count): return prefix + l10n.t(OrbitL10n.Sessions.folderStateNeedsYou, ["waiting": .number(count), "count": sessions]) + waitingWords
+        case .running:             return prefix + l10n.t(OrbitL10n.Sessions.folderStateRunning, ["count": sessions])
+        case .idle:                return prefix + l10n.t(OrbitL10n.Sessions.folderSessions, ["count": sessions]) + waitingWords
         }
     }
 }
@@ -333,6 +336,7 @@ extension EnvironmentValues {
 }
 
 private struct MacFolderRowHighlight: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     @Environment(\.folderRowPinned) private var pinned
     let folder: SessionFolder
@@ -376,14 +380,14 @@ private struct MacFolderRowHighlight: ViewModifier {
                 if hovering || menuOpen {
                     OrbitMenu(align: .trailing, minWidth: 180, onOpenChange: { menuOpen = $0 }) {
                         if let onNewSession {
-                            OrbitMenuAction(SessionFolderCopy.newSession, systemImage: "square.and.pencil", action: onNewSession)
+                            OrbitMenuAction(SessionFolderCopy.Words(l10n).newSession, systemImage: "square.and.pencil", action: onNewSession)
                         }
                         if let onTogglePin {
-                            OrbitMenuAction(folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                            OrbitMenuAction(folder.isPinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
                                             systemImage: folder.isPinned ? "pin.slash" : "pin", action: onTogglePin)
                         }
-                        OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", action: onRename)
-                        OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, action: onDelete)
+                        OrbitMenuAction(SessionFolderCopy.Words(l10n).rename, systemImage: "pencil", action: onRename)
+                        OrbitMenuAction(SessionFolderCopy.Words(l10n).delete, systemImage: "trash", role: .destructive, action: onDelete)
                     } label: { isOpen in
                         Image(systemName: "ellipsis")
                             .font(.orbitGlyph)
@@ -396,7 +400,7 @@ private struct MacFolderRowHighlight: ViewModifier {
                             .contentShape(Rectangle())
                     }
                     .onHover { hoveringMore = $0 }
-                    .accessibilityLabel("Folder actions")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.folderActions))
                     .padding(.trailing, 4)
                 }
             }
@@ -436,7 +440,7 @@ private struct MacFolderRowHighlight: ViewModifier {
         }
         .buttonStyle(.plain)
         .onHover { hoveringToggle = $0 }
-        .accessibilityLabel(SessionFolderCopy.toggle(folder.name, expanded: expanded))
+        .accessibilityLabel(SessionFolderCopy.toggle(folder.name, expanded: expanded, l10n: l10n))
     }
 }
 
@@ -478,6 +482,7 @@ struct MacFolderBlockRow: Identifiable {
 /// A line of an open folder that is not a session's: grey rows while its first read is out, why it
 /// failed, that it holds nothing here, or Show all (web `.session-folder-note`, `.session-folder-show-all`).
 struct MacFolderNoteRow: View {
+    @Environment(\.l10n) private var l10n
     let kind: MacFolderBlockRow.Kind
     let onRetry: () -> Void
     let onShowAll: () -> Void
@@ -490,18 +495,18 @@ struct MacFolderNoteRow: View {
                 RoundedRectangle(cornerRadius: 4)
                     .fill(OrbitTokens.Palette.bgHover)
                     .frame(width: OrbitTextScale.points(180), height: OrbitTextScale.points(8))
-                    .accessibilityLabel("Loading…")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Common.loading))
             case .failed:
-                Text(SessionFolderCopy.loadFailed).foregroundStyle(OrbitTokens.Palette.error)
-                Button(SessionFolderCopy.tryAgain, action: onRetry)
+                Text(SessionFolderCopy.loadFailed(l10n)).foregroundStyle(OrbitTokens.Palette.error)
+                Button(SessionFolderCopy.tryAgain(l10n), action: onRetry)
                     .buttonStyle(.plain)
                     .foregroundStyle(OrbitTokens.Palette.brand)
             case .empty:
-                Text(SessionFolderCopy.emptyPreview).foregroundStyle(OrbitTokens.Palette.text4)
+                Text(SessionFolderCopy.Words(l10n).emptyPreview).foregroundStyle(OrbitTokens.Palette.text4)
             case .showAll(let count):
                 Button(action: onShowAll) {
                     HStack(spacing: 4) {
-                        Text(SessionFolderCopy.showAll(count))
+                        Text(SessionFolderCopy.showAll(count, l10n: l10n))
                         Image(systemName: "chevron.right").font(.orbitMicroLabel).accessibilityHidden(true)
                     }
                     .foregroundStyle(hovering && !OrbitExclusiveRowHover.isOnHeldRow
@@ -528,6 +533,7 @@ struct MacFolderNoteRow: View {
 /// Agents stack (system back and the left-edge swipe come with it), and a three-column shell draws
 /// it in the session column, where `rowNavigation == .selection` adds the column's own back button.
 struct SessionFolderPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     /// Which folder, whose workspace, and the scope of the list it was opened from — carried by the
     /// frame that shows it.
@@ -670,7 +676,7 @@ struct SessionFolderPage: View {
                           projects: app.projects?.sidebarProjects ?? [], watches: app.watches?.summaries ?? [:],
                           view: view, groupByTag: groupByTag, searching: isSearching,
                           runnerOffline: app.agents?.runnerIsOffline(agent?.runnerId) ?? false,
-                          recaps: app.user?.preferences?.showRecaps ?? true)
+                          recaps: app.user?.preferences?.showRecaps ?? true, language: l10n.language)
     }
     /// The whole grouping, from its inputs alone (see the workspace list's).
     private static func grouping(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionListGrouping {
@@ -690,7 +696,9 @@ struct SessionFolderPage: View {
         return projectListing.entries.map(\.timeGroupingSession)
     }
     private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {
-        if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id)) }) { return paged }
+        let l10n = OrbitL10n(inputs.language)
+        if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id), l10n: l10n) },
+                                           l10n: l10n) { return paged }
         // The grouping reads only the coordinators out of these, so only they are copied out of the
         // account's lists — not several hundred sessions each, concatenated whole on every pass.
         let isCoordinator = { (session: Session) in session.projectMembership?.role == .coordinator }
@@ -709,7 +717,8 @@ struct SessionFolderPage: View {
                                       watching: Dictionary(watched.compactMap { session in
                                           inputs.watch(for: session.id).map { (session.id, $0) }
                                       }, uniquingKeysWith: { _, latest in latest }),
-                                      line: { lines.line(for: $0, watching: inputs.watch(for: $0.id)) })
+                                      line: { lines.line(for: $0, watching: inputs.watch(for: $0.id), l10n: l10n) },
+                                      l10n: l10n)
     }
     private static func timeSections(_ sessions: [Session], _ inputs: SessionListInputs) -> [SessionTimeSection] {
         SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view.isDrawnAsOpen && inputs.tagFilter == nil,
@@ -734,7 +743,7 @@ struct SessionFolderPage: View {
             } else {
                 // The workspace itself is gone (or the list it belongs to hasn't loaded): there is
                 // nothing to draw the page over, so say so rather than show an empty list.
-                ContentUnavailableView("Folder unavailable", systemImage: "folder")
+                ContentUnavailableView(l10n.t(OrbitL10n.Common.folderUnavailable), systemImage: "folder")
             }
         }
         .toolbar {
@@ -745,9 +754,9 @@ struct SessionFolderPage: View {
                     Button {
                         app.leaveFolder(address.folderID)
                     } label: {
-                        Label("Back", systemImage: "chevron.backward")
+                        Label(l10n.t(OrbitL10n.Common.back), systemImage: "chevron.backward")
                     }
-                    .accessibilityLabel("Back to the workspace's sessions")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.folderBackToList))
                     .modifier(noFolderDropTarget)
                 }
             }
@@ -757,9 +766,9 @@ struct SessionFolderPage: View {
                 Button {
                     app.startComposingSession(inFolder: address.folderID, of: address.agentID)
                 } label: {
-                    Label("New session", systemImage: "square.and.pencil")
+                    Label(l10n.t(OrbitL10n.Common.newSession), systemImage: "square.and.pencil")
                 }
-                .accessibilityLabel("Start a new session in \(titleText)")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listStartSessionIn, ["folder": .text(titleText)]))
             }
         }
         // The two management asks, in the same words the row's long-press menu asks them in.
@@ -873,12 +882,12 @@ struct SessionFolderPage: View {
         .topInsetClearOfRefresh {
             if showsPersistentScope {
                 VStack(spacing: 0) {
-                    Picker("Session scope", selection: Binding(get: { view }, set: { pick($0) })) {
-                        ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
+                    Picker(l10n.t(OrbitL10n.Sessions.listScope), selection: Binding(get: { view }, set: { pick($0) })) {
+                        ForEach(SessionView.pickerCases) { Text($0.localizedTitle(l10n)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .accessibilityLabel("Session scope")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listScope))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     Divider()
@@ -893,8 +902,8 @@ struct SessionFolderPage: View {
         .overlay {
             if isSearching {
                 if hits.isEmpty && !searching && !hitsQuery.isEmpty {
-                    ContentUnavailableView("No matches", systemImage: "magnifyingglass",
-                                           description: Text("Nothing matches \u{201C}\(hitsQuery)\u{201D}."))
+                    ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listNoMatches), systemImage: "magnifyingglass",
+                                           description: Text(l10n.t(OrbitL10n.Sessions.listNothingMatches, ["query": .text(hitsQuery)])))
                 }
             } else if sessions.isEmpty && !sessionsLoading {
                 ContentUnavailableView(emptyTitle, systemImage: "folder")
@@ -915,7 +924,7 @@ struct SessionFolderPage: View {
                     Text(agent.name)
                         .lineLimit(1)
                     if view != .open {
-                        Text("· \(view.title)")
+                        Text("· \(view.localizedTitle(l10n))")
                             .fontWeight(.semibold)
                             .fixedSize()
                     }
@@ -936,7 +945,7 @@ struct SessionFolderPage: View {
         NoFolderDropTarget(enabled: true, workspaceID: address.agentID, drag: drag, app: app)
     }
 
-    private var titleText: String { folder?.name ?? "Folder" }
+    private var titleText: String { folder?.name ?? l10n.t(OrbitL10n.Sessions.folderFolder) }
 
     /// The way back to the workspace's list and the page's actions, where each platform's bar puts
     /// them (as the project's sessions page places its own).
@@ -965,8 +974,8 @@ struct SessionFolderPage: View {
             if !showsPersistentScope {
                 ForEach(SessionView.pickerCases) { v in
                     Button { pick(v) } label: {
-                        Label { Text(v.title) } icon: { tick(v == view) }
-                        if v == .trash { Text(SessionFolderCopy.trashLeaves) }
+                        Label { Text(v.localizedTitle(l10n)) } icon: { tick(v == view) }
+                        if v == .trash { Text(SessionFolderCopy.Words(l10n).trashLeaves) }
                     }
                     .accessibilityAddTraits(v == view ? .isSelected : [])
                 }
@@ -980,27 +989,27 @@ struct SessionFolderPage: View {
         } label: {
             Image(systemName: menuFilled ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
-        .accessibilityLabel("Folder view, filters and actions, \(view.title)")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.folderMenuLabel, ["view": .text(view.localizedTitle(l10n))]))
         #else
         OrbitMenu(align: .trailing, minWidth: 200) {
             OrbitMenuSection {
                 for option in SessionView.pickerCases {
-                    OrbitMenuAction(option.title, selected: view == option) {
+                    OrbitMenuAction(option.localizedTitle(l10n), selected: view == option) {
                         pick(option)
                     }
                 }
             }
             OrbitMenuSection {
                 if let folder {
-                    OrbitMenuAction(folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                    OrbitMenuAction(folder.isPinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
                                     systemImage: folder.isPinned ? "pin.slash" : "pin") {
                         app.setSessionFolderPinned(folder, pinned: !folder.isPinned)
                     }
                 }
-                OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil") {
+                OrbitMenuAction(SessionFolderCopy.Words(l10n).rename, systemImage: "pencil") {
                     renamingFolder = folder
                 }
-                OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, disabled: folder == nil) {
+                OrbitMenuAction(SessionFolderCopy.Words(l10n).delete, systemImage: "trash", role: .destructive, disabled: folder == nil) {
                     deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
                 }
             }
@@ -1011,7 +1020,7 @@ struct SessionFolderPage: View {
                 size: 28
             )
         }
-        .accessibilityLabel("Folder view, filters and actions, \(view.title)")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.folderMenuLabel, ["view": .text(view.localizedTitle(l10n))]))
         #endif
     }
 
@@ -1038,11 +1047,14 @@ struct SessionFolderPage: View {
 
     /// What an empty page says: the folder, and the view or tag that emptied it.
     private var emptyTitle: String {
-        let kind = view.isDrawnAsOpen ? "" : "\(view.title.lowercased()) "
+        typealias K = OrbitL10n.Sessions
         if let tag = sessionTags.first(where: { $0.id == tagFilter }) {
-            return "No \(kind)sessions tagged \u{201C}\(tag.name)\u{201D} in this folder"
+            let key = view.isDrawnAsOpen ? K.folderNoneTagged
+                : view == .completed ? K.folderNoneCompletedTagged : K.folderNoneTrashTagged
+            return l10n.t(key, ["tag": .text(tag.name)])
         }
-        return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
+        return l10n.t(view.isDrawnAsOpen ? K.folderNothing
+                      : view == .completed ? K.folderNoneCompleted : K.folderNoneTrash)
     }
 
     #if os(iOS)
@@ -1051,7 +1063,7 @@ struct SessionFolderPage: View {
     private var tagMenu: some View {
         Menu {
             Toggle(isOn: Binding(get: { tagFilter == nil }, set: { if $0 { tagFilter = nil } })) {
-                Text("All")
+                Text(l10n.t(OrbitL10n.Sessions.listAll))
             }
             ForEach(sessionTags) { tag in
                 Toggle(isOn: Binding(get: { tagFilter == tag.id },
@@ -1060,13 +1072,13 @@ struct SessionFolderPage: View {
                 }
             }
         } label: {
-            Label("Filter by Tag", systemImage: "tag")
+            Label(l10n.t(OrbitL10n.Sessions.listFilterByTag), systemImage: "tag")
             if let active = sessionTags.first(where: { $0.id == tagFilter }) {
                 Text(active.name)
             }
         }
         Button { groupByTag.toggle() } label: {
-            Label { Text("Group by Tag") } icon: { tick(groupByTag) }
+            Label { Text(l10n.t(OrbitL10n.Sessions.listGroupByTag)) } icon: { tick(groupByTag) }
         }
         .accessibilityAddTraits(groupByTag ? .isSelected : [])
     }
@@ -1078,19 +1090,19 @@ struct SessionFolderPage: View {
             Button {
                 app.setSessionFolderPinned(folder, pinned: !folder.isPinned)
             } label: {
-                Label(folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                Label(folder.isPinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
                       systemImage: folder.isPinned ? "pin.slash" : "pin")
             }
         }
         Button {
             renamingFolder = folder
         } label: {
-            Label(SessionFolderCopy.rename, systemImage: "pencil")
+            Label(SessionFolderCopy.Words(l10n).rename, systemImage: "pencil")
         }
         Button(role: .destructive) {
             deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
         } label: {
-            Label(SessionFolderCopy.delete, systemImage: "trash")
+            Label(SessionFolderCopy.Words(l10n).delete, systemImage: "trash")
         }
         .disabled(folder == nil)
     }
@@ -1116,7 +1128,7 @@ struct SessionFolderPage: View {
                     Text(tag.name).textCase(nil)
                 }
             } else {
-                Text("Untagged").textCase(nil)
+                Text(l10n.t(OrbitL10n.Sessions.listUntagged)).textCase(nil)
             }
         }
     }
@@ -1161,7 +1173,7 @@ struct SessionFolderPage: View {
             TitledListSection {
                 ForEach(section.sessions) { listRow($0, projects: projects, marks: marks) }
             } title: {
-                Text(section.title).textCase(nil)
+                Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
             }
         }
     }
@@ -1182,13 +1194,13 @@ struct SessionFolderPage: View {
     /// while the rows show and right once they are folded away, the whole band being the button.
     private func foldSectionHeader(_ title: String, folded: Binding<Bool>) -> some View {
         let pinned = title == "Pinned"
-        let shows = pinned ? "Shows the pinned sessions" : "Shows the sessions waiting for you"
-        let hides = pinned ? "Hides the pinned sessions" : "Hides the sessions waiting for you"
+        let shows = l10n.t(pinned ? OrbitL10n.Sessions.listPinnedShows : OrbitL10n.Sessions.listNeedsYouShows)
+        let hides = l10n.t(pinned ? OrbitL10n.Sessions.listPinnedHides : OrbitL10n.Sessions.listNeedsYouHides)
         return Button {
             withAnimation { folded.wrappedValue.toggle() }
         } label: {
             HStack {
-                Text(title).textCase(nil)
+                Text(SessionSectionL10n.title(title, l10n)).textCase(nil)
                 Spacer()
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(folded.wrappedValue ? 0 : 90))
@@ -1222,8 +1234,8 @@ struct SessionFolderPage: View {
             }
         } title: {
             Text(contentSearched
-                 ? "All sessions"
-                 : "Matching names only — type more to search message text.")
+                 ? l10n.t(OrbitL10n.Sessions.listAllSessions)
+                 : l10n.t(OrbitL10n.Sessions.listNamesOnly))
                 .textCase(nil)
         }
     }
@@ -1253,6 +1265,7 @@ struct SessionFolderPage: View {
 /// the same question in the same words, and rename's refusal and delete's failure land the same way
 /// wherever they were raised.
 private struct SessionFolderManagement: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     @Binding var renaming: SessionFolder?
     @Binding var deleting: SessionFolderDeletion?
@@ -1270,24 +1283,24 @@ private struct SessionFolderManagement: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(SessionFolderCopy.renameTitle, isPresented: renamingPresented) {
-                TextField(SessionFolderCopy.namePlaceholder, text: $draft)
+            .alert(SessionFolderCopy.Words(l10n).renameTitle, isPresented: renamingPresented) {
+                TextField(SessionFolderCopy.Words(l10n).namePlaceholder, text: $draft)
                 // Default action, so Return in the field saves, as it creates in the Move panel.
-                Button(SessionFolderCopy.save) { rename() }
+                Button(SessionFolderCopy.Words(l10n).save) { rename() }
                     .keyboardShortcut(.defaultAction)
-                Button(SessionFolderCopy.cancel, role: .cancel) {}
+                Button(SessionFolderCopy.Words(l10n).cancel, role: .cancel) {}
             }
             .onChange(of: renaming) { _, folder in
                 if let folder { draft = folder.name }
             }
             .orbitConfirmation(deleteTitle, isPresented: deletingPresented) {
-                Button(SessionFolderCopy.deleteConfirm, role: .destructive) { delete() }
-                Button(SessionFolderCopy.cancel, role: .cancel) {}
+                Button(SessionFolderCopy.Words(l10n).deleteConfirm, role: .destructive) { delete() }
+                Button(SessionFolderCopy.Words(l10n).cancel, role: .cancel) {}
             } message: {
-                Text(SessionFolderCopy.deleteMessage)
+                Text(SessionFolderCopy.Words(l10n).deleteMessage)
             }
             .alert(failure?.title ?? "", isPresented: failurePresented) {
-                Button(SessionFolderCopy.ok, role: .cancel) {}
+                Button(SessionFolderCopy.Words(l10n).ok, role: .cancel) {}
             } message: {
                 Text(failure?.message ?? "")
             }
@@ -1298,7 +1311,7 @@ private struct SessionFolderManagement: ViewModifier {
     }
 
     private var deleteTitle: String {
-        deleting.map { SessionFolderCopy.deleteTitle($0.folder.name) } ?? ""
+        deleting.map { SessionFolderCopy.deleteTitle($0.folder.name, l10n: l10n) } ?? ""
     }
 
     private var deletingPresented: Binding<Bool> {
@@ -1318,7 +1331,7 @@ private struct SessionFolderManagement: ViewModifier {
         guard name != folder.name else { return }
         Task { @MainActor in
             if let refused = await app.renameSessionFolder(folder.id, to: name) {
-                failure = Failure(title: SessionFolderCopy.couldNotRename, message: refused)
+                failure = Failure(title: SessionFolderCopy.Words(l10n).couldNotRename, message: refused)
             }
         }
     }
@@ -1328,7 +1341,7 @@ private struct SessionFolderManagement: ViewModifier {
         deleting = nil
         Task { @MainActor in
             if let refused = await app.deleteSessionFolder(deletion.folder.id) {
-                failure = Failure(title: SessionFolderCopy.couldNotDelete, message: refused)
+                failure = Failure(title: SessionFolderCopy.Words(l10n).couldNotDelete, message: refused)
             }
         }
     }

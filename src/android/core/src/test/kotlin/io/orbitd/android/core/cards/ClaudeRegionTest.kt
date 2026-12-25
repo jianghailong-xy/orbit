@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -107,7 +109,7 @@ class ClaudeRegionTest {
 
     @Test fun theCardReadsTheCauseOffTheCodeAndThePlaceOffTheRunner() {
         val card = card(session(error = refusal()), region = blocked)!!
-        assertEquals("This run never started", SessionRunStart.title)
+        assertEquals("This run never started", SessionRunStart.title())
         assertEquals("Claude Code can’t use Anthropic on HPC", card.why)
         assertEquals("HPC’s connection to Anthropic is in mainland China, where Anthropic doesn’t offer Claude.", card.body)
         assertEquals(SessionRunStart.Link("Supported regions", "https://www.anthropic.com/legal/supported-regions"), card.link)
@@ -128,6 +130,11 @@ class ClaudeRegionTest {
     @Test fun theCheckTimeOfAnotherDayCarriesItsWeekday() {
         assertEquals("Checked Fri 11:58 · Claude’s connection: mainland China (no proxy)",
             card(session(error = refusal()), region = region(checked = "2026-10-30T03:58:00Z"))!!.lines.last())
+        // In Simplified Chinese the weekday is too.
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val line = SessionRunStart.card(session(error = refusal()), "HPC", region = region(checked = "2026-10-30T03:58:00Z"),
+            nowMs = now, zone = shanghai, l10n = zh)!!.lines.last()
+        assertEquals(ClaudeRegionCopy.claudeRegionChecked("周五 11:58", "mainland China", false, zh), line)
     }
 
     @Test fun aRegionWithNoCheckTimeDrawsTheSubjectAlone() {

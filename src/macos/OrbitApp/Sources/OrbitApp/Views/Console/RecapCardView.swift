@@ -15,6 +15,7 @@ import OrbitKit
 struct RecapCardView: View {
     let card: RecapCard
     let onHide: () -> Void
+    @Environment(\.l10n) private var l10n
     @State private var hovering = false
     @FocusState private var focused: Bool
 
@@ -23,7 +24,7 @@ struct RecapCardView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
-            .accessibilityLabel([RecapCard.word, card.when, card.text].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([l10n.t(OrbitL10n.Sessions.listRecap), card.when, card.text].compactMap { $0 }.joined(separator: ", "))
             .overlay(alignment: Alignment(horizontal: .trailing, vertical: .lastTextBaseline)) { hide }
             .font(.orbitSubtext)
             .lineSpacing(ProseLayout.recapLineSpacing)
@@ -44,7 +45,7 @@ struct RecapCardView: View {
     /// was written, then the recap: one paragraph.
     private var paragraph: Text {
         Text(Image(systemName: "text.alignleft")) + Text(verbatim: "\u{00A0}")
-            + Text(RecapCard.word).fontWeight(.semibold)
+            + Text(l10n.t(OrbitL10n.Sessions.listRecap)).fontWeight(.semibold)
             + Text(card.when.map { " · \($0)" } ?? "")
             + Text(verbatim: "  ") + Text(card.text)
     }
@@ -73,8 +74,8 @@ struct RecapCardView: View {
                 }
                 // Plain draws the glyph as it is, in the row's grey.
                 .buttonStyle(.plain)
-                .help(RecapCard.hide)
-                .accessibilityLabel(RecapCard.hide)
+                .help(l10n.t(OrbitL10n.Sessions.listHideRecap))
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listHideRecap))
                 .focused($focused)
             }
             // Not quite 0: SwiftUI drops a wholly transparent view from the accessibility tree, and a

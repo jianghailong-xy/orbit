@@ -1,6 +1,10 @@
 package io.orbitd.android.navigation
 
 import io.orbitd.android.composer.ManagedRunner
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.directory.DirectoryWorkspace
 
 /** One entry of a drawer workspace row's long-press menu (docs/mocks/workspace-row-menu), or the rule between its groups. */
@@ -9,11 +13,16 @@ enum class WorkspaceRowItem(val label: String?) {
     NEW_SESSION("New session"),
     DIVIDER(null),
     ADD_MACHINE("Add machine…"),
-    SETTINGS("Settings"),
-}
+    SETTINGS("Settings");
 
-/** The long press's spoken name on a drawer workspace row. */
-const val WORKSPACE_ROW_ACTIONS = "Workspace actions"
+    fun label(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when (this) {
+        WAKE -> l10n.t(Common.wakeMachineAction)
+        NEW_SESSION -> l10n.t(Common.newSession)
+        DIVIDER -> null
+        ADD_MACHINE -> l10n.t(Common.addMachineAction)
+        SETTINGS -> l10n.t(Settings.title)
+    }
+}
 
 /**
  * A drawer workspace row's menu, top to bottom: Wake machine while its runner is the account's Orbit Cloud runner asleep and the server

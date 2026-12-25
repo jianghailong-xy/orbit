@@ -1,11 +1,9 @@
 import { useState, type JSX } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import {
   REOPENABLE_STATUSES,
-  REOPEN_ACTION_LABEL,
-  REOPEN_MODAL_OK,
-  REOPEN_MODAL_TITLE,
   reopenMutationOptions,
   reopenParagraphs,
 } from './TaskDetailPanel';
@@ -32,10 +30,11 @@ export function OwnerConfirmationReopen({
   /** The task's status as the confirmation read gave it. */
   status: string;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [asking, setAsking] = useState(false);
-  const reopen = useMutation(reopenMutationOptions(qc, message, taskId, projectId, () => setAsking(false)));
+  const reopen = useMutation(reopenMutationOptions(qc, message, taskId, projectId, () => setAsking(false), t));
   if (!REOPENABLE_STATUSES.includes(status)) return null;
   const back = () => {
     reopen.reset();
@@ -46,29 +45,29 @@ export function OwnerConfirmationReopen({
   return (
     <>
       <Button style={{ width: '100%' }} onClick={() => setAsking(true)}>
-        {REOPEN_ACTION_LABEL}
+        {t('projects.taskReopenAction')}
       </Button>
       <Dialog
         open={asking}
-        title={REOPEN_MODAL_TITLE}
+        title={t('projects.taskReopenTitle')}
         className="tdp-reopen-dialog"
         onClose={back}
         footer={
           <>
-            <Button onClick={back}>Back</Button>
+            <Button onClick={back}>{t('common.back')}</Button>
             <Button variant="primary" loading={reopen.isPending} onClick={() => reopen.mutate()}>
-              {REOPEN_MODAL_OK}
+              {t('sessions.ownerRequestReopen')}
             </Button>
           </>
         }
       >
-        {reopenParagraphs({ projectId }).map((paragraph) => (
+        {reopenParagraphs({ projectId }, t).map((paragraph) => (
           <p key={paragraph.text} className={`tdp-reopen-paragraph${paragraph.strong ? ' is-strong' : ''}`}>
             {paragraph.strong ? <strong>{paragraph.text}</strong> : paragraph.text}
           </p>
         ))}
         {reopen.error ? (
-          <Alert type="error" title="Task status was not changed" description={(reopen.error as Error).message} />
+          <Alert type="error" title={t('projects.taskReopenRefused')} description={(reopen.error as Error).message} />
         ) : null}
       </Dialog>
     </>

@@ -72,6 +72,7 @@ describe('canonical session lifecycle API', () => {
       headers: {
         'content-type': 'application/json',
         'x-orbit-client': expect.stringMatching(/^web\/\S+$/),
+        'X-Orbit-Locale': 'en',
       },
       body: undefined,
     });

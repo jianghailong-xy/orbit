@@ -6,7 +6,6 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import './ui/Typography.css';
 import {
-  RUN_AT_IMPOSSIBLE,
   canSaveTaskSchedule,
   refreshTaskScheduleViews,
   runAtIso,
@@ -14,6 +13,10 @@ import {
   runAtProblem,
   scheduledStart,
 } from '../lib/taskSchedule';
+import { useLocale } from '../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Only the two toast calls a write makes. Narrow on purpose: the options below can then be built
  *  in a test with a pair of spies rather than the whole toast surface, which needs a router. */
@@ -37,6 +40,7 @@ export function taskScheduleMutations(
   message: WriteToast,
   taskId: string,
   projectId?: string | null,
+  t: TranslateFn = englishT,
 ) {
   // Returned from both `onSuccess`, never fired and forgotten: the mutation stays pending until
   // the views it refreshed have actually refetched, so the controls cannot re-enable themselves
@@ -50,27 +54,27 @@ export function taskScheduleMutations(
         // Throws rather than sends. A value the reader picked that cannot be converted must not
         // become a PATCH with `runAt` quietly missing: that request succeeds and changes nothing,
         // so the panel would report a saved schedule and go on showing the old one.
-        if (!runAt) throw new Error(RUN_AT_IMPOSSIBLE);
+        if (!runAt) throw new Error(t('projects.scheduleRunAtImpossible'));
         return api(`/tasks/${taskId}`, { method: 'PATCH', body: { runAt } });
       },
       onSuccess: () => {
-        message.success('Start time saved');
+        message.success(t('projects.scheduleStartSaved'));
         return refresh();
       },
       // The toast and nothing else. Refreshing here would refetch a task whose schedule never
       // moved; the schedule stays on screen, the edit stays in the box, and this button is the
       // retry. Nothing optimistic anywhere, for the same reason.
-      onError: (e: Error) => message.error("Couldn't save the schedule", e.message),
+      onError: (e: Error) => message.error(t('projects.scheduleStartSaveFailed'), e.message),
     },
     cancel: {
       // Explicit `null`, never an omitted field: absence is "leave the schedule alone" to the
       // server, which is the one change this action must not make.
       mutationFn: () => api(`/tasks/${taskId}`, { method: 'PATCH', body: { runAt: null } }),
       onSuccess: () => {
-        message.success('Scheduled start cancelled');
+        message.success(t('projects.scheduleStartCancelled'));
         return refresh();
       },
-      onError: (e: Error) => message.error("Couldn't cancel the scheduled start", e.message),
+      onError: (e: Error) => message.error(t('projects.scheduleStartCancelFailed'), e.message),
     },
   };
 }
@@ -110,12 +114,13 @@ export function TaskScheduleFields({
 }) {
   // Generated rather than written in: two panels are never open at once today, but a fixed id
   // would silently point a second label at the first one's input if one ever were.
+  const { t } = useLocale();
   const inputId = useId();
   const hintId = useId();
   const errorId = useId();
   // Recomputed from the draft on every render rather than held in state: a copy could go stale
   // against the value the control is actually showing.
-  const issue = runAtProblem(draft);
+  const issue = runAtProblem(draft, t);
   const pending = savePending || cancelPending;
 
   return (
@@ -124,7 +129,7 @@ export function TaskScheduleFields({
           and a name a screen reader can reach is the difference between "Start at" and "edit
           text, blank". */}
       <label className="tdp-field-label" htmlFor={inputId}>
-        Start at
+        {t('projects.scheduleStartAt')}
       </label>
       <div className="tdp-schedule-body">
         <Input
@@ -153,7 +158,7 @@ export function TaskScheduleFields({
             disabled={pending || !canSaveTaskSchedule(draft, current)}
             onClick={onSave}
           >
-            Save schedule
+            {t('projects.scheduleStartSave')}
           </Button>
           {/* Offered whenever the server holds a start, INCLUDING one this control cannot read.
               A value that cannot be parsed is exactly the case with no other way out: the box
@@ -162,7 +167,7 @@ export function TaskScheduleFields({
               schedule at all, where it would be a button that does nothing. */}
           {scheduled && (
             <Button size="small" loading={cancelPending} disabled={pending} onClick={onCancel}>
-              Cancel schedule
+              {t('projects.scheduleStartCancel')}
             </Button>
           )}
         </div>
@@ -178,13 +183,13 @@ export function TaskScheduleFields({
             deciding between the two is looking here. */}
         <span id={hintId} className="tdp-schedule-hint orbit-typography orbit-typography-secondary">
           {scheduledLocal
-            ? `Starts once, on ${scheduledLocal}, in your own time zone. Run now starts immediately and clears this scheduled start.`
+            ? t('projects.scheduleStartHint', { when: scheduledLocal })
             : scheduled
               ? // Stored, unreadable, and still live as far as the server is concerned. Said
                 // plainly rather than hidden behind an empty box that would read as "unscheduled",
                 // and it names both ways out — the only two this control has.
-                'A start is scheduled that this control cannot read. Cancel schedule clears it, or pick a time to replace it.'
-              : 'Optional, in your own time zone. The task starts once, at that time.'}
+                t('projects.scheduleStartUnreadable')
+              : t('projects.scheduleStartOptional')}
         </span>
       </div>
     </div>
@@ -225,6 +230,7 @@ export function TaskScheduleEditor({
 }) {
   const qc = useQueryClient();
   const message = useToast();
+  const { t, resolved } = useLocale();
 
   const current = runAtLocalValue(runAt);
   const [draft, setDraft] = useState(current);
@@ -234,7 +240,7 @@ export function TaskScheduleEditor({
     setDraft(current);
   }
 
-  const writes = taskScheduleMutations(qc, message, taskId, projectId);
+  const writes = taskScheduleMutations(qc, message, taskId, projectId, t);
   const save = useMutation(writes.save);
   const cancel = useMutation(writes.cancel);
 
@@ -245,7 +251,7 @@ export function TaskScheduleEditor({
       // Two different questions, and on a stored value this control cannot parse they have
       // different answers: there IS a schedule, and it has no reading to show.
       scheduled={Boolean(runAt)}
-      scheduledLocal={scheduledStart(runAt)?.local}
+      scheduledLocal={scheduledStart(runAt, resolved)?.local}
       savePending={save.isPending}
       cancelPending={cancel.isPending}
       onDraft={setDraft}

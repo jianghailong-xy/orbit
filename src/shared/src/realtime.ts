@@ -95,6 +95,10 @@ export enum ControlEventType {
    *  above), sent to every user. `data` is a `ControlResourceChanged` whose id is `translation` and nothing
    *  else: a nudge to read `GET /users/me` again. Shipped clients treat it as an unknown type. */
   TRANSLATION_STATUS_CHANGED = 'translation.status_changed',
+  /** The owner's account preferences (`PATCH /users/me/preferences`) changed. USER-SCOPED (see above):
+   *  `data` is a `ControlResourceChanged` naming the owner, a nudge for other tabs and devices to re-read
+   *  `GET /users/me` so preferences such as `uiLanguage` and `theme` sync live. */
+  PREFERENCES_CHANGED = 'preferences.changed',
   /** The owner's drive changed: a write added rows to its change feed (docs/drive-technical-design.md §5.4).
    *  USER-SCOPED (see above). `data` is a `ControlDriveChanged`: the feed's seq and nothing else, a nudge to read
    *  `GET /drive/changes`. Sent ONLY to a stream that declared it with `GET /api/events?hints=drive_changed`

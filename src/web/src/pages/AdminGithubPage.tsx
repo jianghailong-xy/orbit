@@ -11,6 +11,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
 import { Textarea } from '../components/ui/Textarea';
 import { copyText } from '../lib/clipboard';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { useToast } from '../lib/toast';
 
 /** `GET` and `PUT /admin/integrations/github` (docs/github-workspace-design.md §5.1): never a secret, only whether one is saved. */
@@ -20,19 +21,20 @@ export const githubAppQuery = () =>
     queryFn: () => api<GithubAppSettings>('/admin/integrations/github'),
   });
 
-export const GITHUB_SECRET_UNREADABLE = "The saved secret can't be read. Enter it again.";
+export const GITHUB_SECRET_UNREADABLE = englishTranslator.t('admin.githubSecretUnreadable');
 
 /** On for people only when switched on with both secrets saved and readable: what the nav's dot and the badge say. */
 export const githubAppOn = (settings: GithubAppSettings): boolean =>
   settings.enabled && !settings.secretUnreadable && settings.secretSaved && settings.keySaved;
 
 /** "7 people have connected GitHub · 12 workspaces were cloned". */
-export function githubConnectedText({ connectedUsers, clonedWorkspaces }: GithubAppSettings): string {
-  const people = connectedUsers === 0
-    ? 'Nobody has connected GitHub'
-    : connectedUsers === 1 ? '1 person has connected GitHub' : `${connectedUsers} people have connected GitHub`;
-  const cloned = clonedWorkspaces === 1 ? '1 workspace was cloned' : `${clonedWorkspaces} workspaces were cloned`;
-  return `${people} · ${cloned}`;
+export function githubConnectedText(
+  { connectedUsers, clonedWorkspaces }: GithubAppSettings,
+  t: Translator['t'] = englishTranslator.t,
+): string {
+  const people = t('admin.githubConnectedUsers', { count: connectedUsers });
+  const cloned = t('admin.githubClonedWorkspaces', { count: clonedWorkspaces });
+  return t('admin.githubConnectedSummary', { people, cloned });
 }
 
 /**
@@ -41,6 +43,7 @@ export function githubConnectedText({ connectedUsers, clonedWorkspaces }: Github
  * whether the App ID and the private key are a pair; the server refuses the save, and says why, when not.
  */
 export function AdminGithubPage() {
+  const { t, segments } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const saved = useQuery(githubAppQuery());
@@ -56,14 +59,14 @@ export function AdminGithubPage() {
       setDraft({});
       setSecret('');
       setKey(null);
-      message.success('GitHub App saved');
+      message.success(t('admin.githubSaveSuccess'));
     },
-    onError: (e: Error) => message.error("Couldn't save the GitHub App", e.message),
+    onError: (e: Error) => message.error(t('admin.githubSaveError'), e.message),
   });
 
   const copy = async (url: string) => {
-    if (await copyText(url)) message.success('Callback URL copied');
-    else message.error("Couldn't copy the callback URL", 'Select it and copy it by hand.');
+    if (await copyText(url)) message.success(t('admin.githubCallbackCopied'));
+    else message.error(t('admin.githubCallbackCopyError'), t('admin.signInCopyManualHint'));
   };
 
   if (saved.isPending) {
@@ -76,9 +79,9 @@ export function AdminGithubPage() {
   if (saved.isError) {
     return (
       <div className="settings-page">
-        <SettingsHeader title="GitHub App" />
+        <SettingsHeader title={t('admin.navGithubApp')} />
         <p className="admin-signin-error" role="alert">
-          Couldn’t load the GitHub App: {saved.error.message}
+          {t('admin.githubLoadError', { error: saved.error.message })}
         </p>
       </div>
     );
@@ -117,33 +120,33 @@ export function AdminGithubPage() {
   return (
     <form className="settings-page admin-form github-app-page" onSubmit={submit} aria-labelledby={ids.title}>
       <SettingsHeader
-        title="GitHub App"
-        description="Lets people connect GitHub and clone their repositories into workspaces."
+        title={t('admin.navGithubApp')}
+        description={t('admin.githubDesc')}
       />
       {settings.secretUnreadable && (
         <div className="admin-signin-warning" role="alert">
-          {GITHUB_SECRET_UNREADABLE}
+          {t('admin.githubSecretUnreadable')}
         </div>
       )}
       <SettingsSection
-        title={<span id={ids.title}>GitHub App</span>}
-        action={<Badge tone={on ? 'success' : 'default'}>{on ? 'On' : 'Off'}</Badge>}
+        title={<span id={ids.title}>{t('admin.navGithubApp')}</span>}
+        action={<Badge tone={on ? 'success' : 'default'}>{on ? t('common.on') : t('common.off')}</Badge>}
       >
         <SettingsCard>
           <SettingsRow
-            title={<span id={ids.enabled}>Let people clone from GitHub</span>}
-            description="Settings offers Connect GitHub, and a machine’s setup card offers From GitHub."
+            title={<span id={ids.enabled}>{t('admin.githubEnableLabel')}</span>}
+            description={t('admin.githubEnableDesc')}
             control={<Switch aria-labelledby={ids.enabled} checked={enabled} onCheckedChange={(value) => setDraft((d) => ({ ...d, enabled: value }))} />}
           />
           <SettingsRow
-            title={<label htmlFor={ids.appId}>App ID</label>}
+            title={<label htmlFor={ids.appId}>{t('admin.githubAppIdLabel')}</label>}
             description={
               settings.slug ? (
-                <>
-                  Checked with GitHub when you save: <b>{settings.slug}</b> (github.com/apps/{settings.slug})
-                </>
+                renderSegments(segments('admin.githubAppIdChecked', { slug: settings.slug }), {
+                  0: (children) => <b>{children}</b>,
+                })
               ) : (
-                'Checked with GitHub when you save.'
+                t('admin.githubAppIdDesc')
               )
             }
             control={
@@ -160,8 +163,8 @@ export function AdminGithubPage() {
             }
           />
           <SettingsRow
-            title={<label htmlFor={ids.clientId}>Client ID</label>}
-            description="On the App’s settings page on GitHub, under About."
+            title={<label htmlFor={ids.clientId}>{t('admin.signInClientId')}</label>}
+            description={t('admin.githubClientIdDesc')}
             control={
               <Input
                 id={ids.clientId}
@@ -175,11 +178,11 @@ export function AdminGithubPage() {
             }
           />
           <SettingsRow
-            title={<label htmlFor={ids.secret}>Client secret</label>}
+            title={<label htmlFor={ids.secret}>{t('admin.signInClientSecret')}</label>}
             description={
               settings.secretSaved && !settings.secretUnreadable
-                ? 'A secret is saved. It is never shown again; leave this empty to keep it.'
-                : 'No secret is saved yet. Once saved, it is never shown again.'
+                ? t('admin.signInSecretSavedDesc')
+                : t('admin.signInSecretEmptyDesc')
             }
             control={
               <Input
@@ -187,7 +190,11 @@ export function AdminGithubPage() {
                 className="admin-row-input"
                 type="password"
                 value={secret}
-                placeholder={settings.secretSaved && !settings.secretUnreadable ? 'A secret is saved. Enter a new one to replace it.' : 'Paste the client secret'}
+                placeholder={
+                  settings.secretSaved && !settings.secretUnreadable
+                    ? t('admin.githubSecretSavedPlaceholder')
+                    : t('admin.signInSecretEmptyPlaceholder')
+                }
                 autoComplete="new-password"
                 spellCheck={false}
                 onChange={(e) => setSecret(e.target.value)}
@@ -195,25 +202,25 @@ export function AdminGithubPage() {
             }
           />
           <SettingsRow
-            title={<label htmlFor={ids.key}>Private key</label>}
+            title={<label htmlFor={ids.key}>{t('admin.githubPrivateKeyLabel')}</label>}
             description={
               settings.keySaved && key === null ? (
-                'A key is saved (.pem). It is never shown again.'
+                t('admin.githubPrivateKeySavedDesc')
               ) : (
-                <>
-                  Paste the .pem file GitHub generated, or{' '}
-                  <label className="github-app-file">
-                    choose it
-                    <input type="file" accept=".pem" hidden onChange={(e) => void readKeyFile(e.target.files?.[0])} />
-                  </label>
-                  .
-                </>
+                renderSegments(segments('admin.githubPrivateKeyEmptyDesc'), {
+                  0: (children) => (
+                    <label className="github-app-file">
+                      {children}
+                      <input type="file" accept=".pem" hidden onChange={(e) => void readKeyFile(e.target.files?.[0])} />
+                    </label>
+                  ),
+                })
               )
             }
             control={
               settings.keySaved && key === null ? (
                 <Button size="small" onClick={() => setKey('')}>
-                  Replace…
+                  {t('admin.githubPrivateKeyReplace')}
                 </Button>
               ) : (
                 <Textarea
@@ -229,58 +236,77 @@ export function AdminGithubPage() {
             }
           />
           <SettingsRow
-            title="Callback URL"
+            title={t('admin.githubCallbackUrlLabel')}
             description={
               <>
                 <code className="admin-row-code">{settings.callbackUrl}</code>
                 <br />
-                Enter this exactly in the app’s settings on GitHub.
+                {t('admin.githubCallbackUrlHint')}
               </>
             }
             control={
               <Button size="small" onClick={() => void copy(settings.callbackUrl)}>
-                Copy
+                {t('admin.copy')}
               </Button>
             }
           />
-          <SettingsRow title="Connected accounts" description={githubConnectedText(settings)} />
+          <SettingsRow title={t('admin.githubConnectedAccounts')} description={githubConnectedText(settings, t)} />
         </SettingsCard>
       </SettingsSection>
       <div className="admin-form-actions">
         <Button variant="primary" type="submit" disabled={!changed || !ready} loading={save.isPending}>
-          Save
+          {t('common.save')}
         </Button>
       </div>
 
-      <SettingsSection title="Register the app on GitHub">
+      <SettingsSection title={t('admin.githubRegisterSection')}>
         <SettingsCard>
           <ol className="github-app-step-list">
             <li>
-              <b>Create a GitHub App</b> under your organization: Settings → Developer settings → GitHub Apps → New GitHub App.{' '}
-              <a href="https://github.com/settings/apps/new" target="_blank" rel="noreferrer">
-                Open GitHub <ExportOutlined />
-              </a>
+              {renderSegments(segments('admin.githubRegisterStep1'), {
+                0: (children) => <b>{children}</b>,
+                1: (children) => (
+                  <a href="https://github.com/settings/apps/new" target="_blank" rel="noreferrer">
+                    {children} <ExportOutlined />
+                  </a>
+                ),
+              })}
             </li>
             <li>
-              <b>Callback URL:</b> the one above. Turn on <b>Request user authorization (OAuth) during installation</b>. Leave{' '}
-              <b>Expire user authorization tokens</b> on.
+              {renderSegments(segments('admin.githubRegisterStep2'), {
+                0: (children) => <b>{children}</b>,
+                1: (children) => <b>{children}</b>,
+                2: (children) => <b>{children}</b>,
+              })}
             </li>
             <li>
-              <b>Webhook:</b> turn it off. Orbit doesn’t need one.
+              {renderSegments(segments('admin.githubRegisterStep3'), {
+                0: (children) => <b>{children}</b>,
+              })}
             </li>
             <li>
-              <b>Repository permissions:</b> <code>Contents: Read and write</code> <code>Metadata: Read-only</code>{' '}
-              <code>Pull requests: Read and write</code> <code>Checks: Read-only</code> <code>Commit statuses: Read-only</code>{' '}
-              <code>Actions: Read-only</code> <code>Workflows: Read and write</code>. Nothing else — no account or organization
-              permissions. <b>Workflows: Read and write</b> lets Orbit push changes to CI workflow files, and workflows can read the
-              repository’s secrets. Leave it out if you don’t want that. A landing that changes a workflow file is then refused by
-              GitHub.
+              {renderSegments(segments('admin.githubRegisterStep4'), {
+                0: (children) => <b>{children}</b>,
+                1: (children) => <code>{children}</code>,
+                2: (children) => <code>{children}</code>,
+                3: (children) => <code>{children}</code>,
+                4: (children) => <code>{children}</code>,
+                5: (children) => <code>{children}</code>,
+                6: (children) => <code>{children}</code>,
+                7: (children) => <code>{children}</code>,
+                8: (children) => <b>{children}</b>,
+              })}
             </li>
             <li>
-              <b>Where can this app be installed:</b> Any account, so people can install it on their own repositories.
+              {renderSegments(segments('admin.githubRegisterStep5'), {
+                0: (children) => <b>{children}</b>,
+              })}
             </li>
             <li>
-              Create it, then <b>generate a private key</b> and a <b>client secret</b>, and enter them with the App ID and Client ID above.
+              {renderSegments(segments('admin.githubRegisterStep6'), {
+                0: (children) => <b>{children}</b>,
+                1: (children) => <b>{children}</b>,
+              })}
             </li>
           </ol>
         </SettingsCard>

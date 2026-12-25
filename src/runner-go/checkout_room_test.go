@@ -27,6 +27,12 @@ import (
 //   - the room made for a checkout does not wait out a look that found nothing (*DuringTheWait);
 //   - a branch deleted while its checkout is away comes back with the checkout (TestABranchDeleted*).
 
+// freezeSweepClock stops the pool's clock, so that a sweep never spends resumableSweepBudget however slowly a loaded
+// host takes each checkout: for tests of what a sweep takes, not of how long it may go on.
+func freezeSweepClock(f *resumableFixture) {
+	f.pool.clock = newFakePoolClock()
+}
+
 // withPayload commits a tracked file of a MiB to main and pushes it, so that a checkout made from then on is a size a
 // budget counted in MiB notices.
 func withPayload(t *testing.T, f *resumableFixture) {
@@ -151,6 +157,7 @@ func TestUnderAStorageBudgetACheckoutThatWouldCrossTheFloorReclaimsFirst(t *test
 // After that a checkout is still made, and the log says how far short of the floor it leaves the budget.
 func TestUnderAStorageBudgetABurstOfCheckoutsStaysOverTheFloorWhileAnythingCanGo(t *testing.T) {
 	f := newResumableFixture(t)
+	freezeSweepClock(f)
 	withPayload(t, f)
 	endedA := f.checkout(t, "sess-ended-a")
 	endedB := f.checkout(t, "sess-ended-b")
@@ -170,7 +177,6 @@ func TestUnderAStorageBudgetABurstOfCheckoutsStaysOverTheFloorWhileAnythingCanGo
 
 	reclaimable := map[string]string{"ended a": endedA, "ended b": endedB, "resting, older": restingOlder, "resting, newer": restingNewer}
 	wentAt := map[string]int{}
-	began := time.Now()
 	short := false
 	for i := 1; i <= 12 && !short; i++ {
 		session := fmt.Sprintf("sess-burst-%02d", i)
@@ -198,8 +204,8 @@ func TestUnderAStorageBudgetABurstOfCheckoutsStaysOverTheFloorWhileAnythingCanGo
 	if !short {
 		t.Fatal("the burst never ran out of checkouts to reclaim, so it shows nothing of what happens then")
 	}
-	if storage.budget.Load().MeasuredAt != measuredAt || time.Since(began) >= worktreeGCInterval {
-		t.Fatal("the burst must run within one sweep interval, on one measurement")
+	if storage.budget.Load().MeasuredAt != measuredAt {
+		t.Fatal("the burst must run on one measurement")
 	}
 	if wentAt["ended a"] != wentAt["ended b"] || wentAt["ended a"] >= wentAt["resting, older"] || wentAt["resting, older"] >= wentAt["resting, newer"] {
 		t.Fatalf("every ended session's checkout goes first, then the resting ones, oldest first; they went at checkouts %v", wentAt)
@@ -317,6 +323,7 @@ func TestACheckoutEstimateIsWhatTheCheckoutHolds(t *testing.T) {
 // out. It comes back on the session's next claim, on its branch as it was, and counts as used again.
 func TestUnderAStorageBudgetsFloorARestingCheckoutGoesWithoutTheTwoWeeks(t *testing.T) {
 	f := newResumableFixture(t)
+	freezeSweepClock(f)
 	oldest := withIgnoredBytes(t, f.checkout(t, "sess-oldest"), 3*oneMiB, 6)
 	middle := withIgnoredBytes(t, f.checkout(t, "sess-middle"), 3*oneMiB, 3)
 	newest := withIgnoredBytes(t, f.checkout(t, "sess-newest"), 3*oneMiB, 0)
@@ -389,6 +396,7 @@ func TestUnderEveryFloorARestingCheckoutGoesHoweverRecentlyWritten(t *testing.T)
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newResumableFixture(t)
+			freezeSweepClock(f)
 			thirteen := withIgnoredBytes(t, f.checkout(t, "sess-thirteen-days"), 3*oneMiB, 13)
 			fresh := withIgnoredBytes(t, f.checkout(t, "sess-fresh"), 3*oneMiB, 0)
 			old := withIgnoredBytes(t, f.checkout(t, "sess-old"), 3*oneMiB, 20)
@@ -419,6 +427,7 @@ func TestUnderAStorageBudgetsFloorACheckoutWhoseWorkIsOnlyOnItsBranchGoesAndCome
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newResumableFixture(t)
+			freezeSweepClock(f)
 			const session = "sess-parked"
 			branch := "orbit/" + session
 			path := f.checkout(t, session)
@@ -594,5 +603,272 @@ func TestABranchDeletedWhileItsCheckoutIsAwayComesBackWithIt(t *testing.T) {
 				t.Fatalf("the log must say so (%q), got:\n%s", want, logs)
 			}
 		})
+	}
+}
+
+// statfsGCHeadroomBytes and gcWatermarkBytes compute a proactive GC high watermark above a statfs-based
+// minFreeDiskMb floor (floor + max(2 GiB, 5% of volume), bounded at 10 GiB and a quarter of the volume
+// space above the floor), while leaving Docker StorageBudget floors and unknown/disabled floors untouched.
+func TestStatfsGCHeadroomAndWatermark(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		pressure      worktreeGCPressure
+		wantFloor     uint64
+		wantWatermark uint64
+		wantBelowFlr  bool
+		wantBelowWmk  bool
+	}{
+		{
+			name:          "20 GiB PVC with 5 GiB floor gets 2 GiB headroom (7 GiB watermark)",
+			pressure:      worktreeGCPressure{freeBytes: 6 * oneGiB, totalBytes: 20 * oneGiB, measured: true, floorMb: 5 * 1024},
+			wantFloor:     5 * oneGiB,
+			wantWatermark: 7 * oneGiB,
+			wantBelowFlr:  false,
+			wantBelowWmk:  true,
+		},
+		{
+			name:          "50 GiB PVC with 12.5 GiB floor gets 5% (2.5 GiB) headroom (15 GiB watermark)",
+			pressure:      worktreeGCPressure{freeBytes: 15 * oneGiB, totalBytes: 50 * oneGiB, measured: true, floorMb: 12*1024 + 512},
+			wantFloor:     12*oneGiB + 512*oneMiB,
+			wantWatermark: 15 * oneGiB,
+			wantBelowFlr:  false,
+			wantBelowWmk:  false,
+		},
+		{
+			name:          "100 GiB PVC with 25 GiB floor gets 5% (5 GiB) headroom (30 GiB watermark)",
+			pressure:      worktreeGCPressure{freeBytes: 28 * oneGiB, totalBytes: 100 * oneGiB, measured: true, floorMb: 25 * 1024},
+			wantFloor:     25 * oneGiB,
+			wantWatermark: 30 * oneGiB,
+			wantBelowFlr:  false,
+			wantBelowWmk:  true,
+		},
+		{
+			name:          "500 GiB disk with 20 GiB floor caps headroom at 10 GiB (30 GiB watermark)",
+			pressure:      worktreeGCPressure{freeBytes: 29 * oneGiB, totalBytes: 500 * oneGiB, measured: true, floorMb: 20 * 1024},
+			wantFloor:     20 * oneGiB,
+			wantWatermark: 30 * oneGiB,
+			wantBelowFlr:  false,
+			wantBelowWmk:  true,
+		},
+		{
+			name:          "small 64 MiB volume with 8 MiB floor caps headroom at quarter of space above floor (14 MiB)",
+			pressure:      worktreeGCPressure{freeBytes: 20 * oneMiB, totalBytes: 64 * oneMiB, measured: true, floorMb: 8},
+			wantFloor:     8 * oneMiB,
+			wantWatermark: 22 * oneMiB,
+			wantBelowFlr:  false,
+			wantBelowWmk:  true,
+		},
+		{
+			name:          "unknown totalBytes keeps watermark equal to floor",
+			pressure:      worktreeGCPressure{freeBytes: 4 * oneGiB, totalBytes: 0, measured: true, floorMb: 4 * 1024},
+			wantFloor:     4 * oneGiB,
+			wantWatermark: 4 * oneGiB,
+			wantBelowFlr:  false,
+			wantBelowWmk:  false,
+		},
+		{
+			name:          "Docker storage budget keeps exact FloorBytes watermark",
+			pressure:      budgetLeaving(8 * oneMiB).judge(roomyStatfs()),
+			wantFloor:     8 * oneMiB,
+			wantWatermark: 8 * oneMiB,
+			wantBelowFlr:  false,
+			wantBelowWmk:  false,
+		},
+		{
+			name:          "no floor configured gates nothing",
+			pressure:      worktreeGCPressure{freeBytes: 0, totalBytes: 100 * oneGiB, measured: true, floorMb: 0},
+			wantFloor:     0,
+			wantWatermark: 0,
+			wantBelowFlr:  false,
+			wantBelowWmk:  false,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.pressure.floorBytes(); got != c.wantFloor {
+				t.Errorf("floorBytes() = %d, want %d", got, c.wantFloor)
+			}
+			if got := c.pressure.gcWatermarkBytes(); got != c.wantWatermark {
+				t.Errorf("gcWatermarkBytes() = %d, want %d", got, c.wantWatermark)
+			}
+			if got := c.pressure.belowFloor(); got != c.wantBelowFlr {
+				t.Errorf("belowFloor() = %v, want %v", got, c.wantBelowFlr)
+			}
+			if got := c.pressure.belowGCWatermark(); got != c.wantBelowWmk {
+				t.Errorf("belowGCWatermark() = %v, want %v", got, c.wantBelowWmk)
+			}
+		})
+	}
+}
+
+// Kubernetes PVCs and self-managed runners have storageBudget == nil and minFreeDiskMb > 0.
+// checkoutRoom.makeRoomFor must reclaim eligible and resumable checkouts ahead of checkout creation
+// whenever freeBytes - estimate falls below the statfs GC high watermark (floor + headroom), even while
+// still above the dispatch-blocking floor, and must project in-flight async-drain bytes so it stops once
+// projected free space clears the watermark rather than over-reclaiming.
+func TestUnderAStatfsFloorMakeRoomForReclaimsAgainstHighWatermark(t *testing.T) {
+	// 64 MiB PVC with 8 MiB floor -> 14 MiB headroom -> 22 MiB GC high watermark.
+	const (
+		totalBytes     = uint64(64 * oneMiB)
+		floorMb        = int64(8)
+		watermarkBytes = uint64(22 * oneMiB)
+	)
+	for _, c := range []struct {
+		name     string
+		spare    func(estimate uint64) uint64
+		reclaims bool
+	}{
+		// Above the 8 MiB dispatch floor, but free - estimate drops 1 byte under the 22 MiB watermark.
+		{"would cross the high watermark while above the dispatch floor", func(estimate uint64) uint64 { return estimate - 1 }, true},
+		{"would leave free space exactly at the high watermark", func(estimate uint64) uint64 { return estimate }, false},
+		{"fits with room to spare above the high watermark", func(estimate uint64) uint64 { return 4 * estimate }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newResumableFixture(t)
+			freezeSweepClock(f)
+			withPayload(t, f)
+			ended := withIgnoredBytes(t, f.checkout(t, "sess-ended"), 3*oneMiB, 10)
+			f.set(func() { delete(f.answers, "sess-ended") })
+			estimate := checkoutEstimate(f.repo, mustGit(t, f.repo, "rev-parse", "HEAD"), nil)
+			free := watermarkBytes + c.spare(estimate)
+
+			prevDiskUsage := diskUsageFn
+			diskUsageFn = func(string) (uint64, uint64, bool) { return free, totalBytes, true }
+			t.Cleanup(func() { diskUsageFn = prevDiskUsage })
+
+			// storageBudget == nil (Kubernetes / self-managed statfs mode).
+			storage := &checkoutStorage{}
+			sweeper := &worktreeSweeper{interval: worktreeGCInterval, armed: true}
+			newPath := filepath.Join(worktreesDir(), "sess-new")
+			sweeps := 0
+			sessionCheckoutRoom.Store(&checkoutRoom{
+				storage: storage,
+				measure: func() worktreeGCPressure { return measureWorktreePressure(floorMb, storage) },
+				sweep: func(pressure worktreeGCPressure) {
+					sweeps++
+					if !checkoutAbsent(newPath) {
+						t.Error("room must be made before the new checkout is created on disk")
+					}
+					sweeper.makeRoom(f.transport, f.pool, pressure)
+				},
+			})
+			t.Cleanup(func() { sessionCheckoutRoom.Store(nil) })
+			asked := f.queryCount()
+
+			logs := captureLogs(t, func() { startNewSession(t, f, "sess-new") })
+
+			requireCheckoutOnDisk(t, newPath, "the new checkout is created either way")
+			if c.reclaims {
+				requireCheckoutReclaimed(t, ended, "statfs makeRoomFor must reclaim before crossing the high watermark")
+				if sweeps != 1 {
+					t.Fatalf("expected 1 sweep, got %d", sweeps)
+				}
+				if !strings.Contains(logs, "GC watermark") {
+					t.Fatalf("expected statfs GC watermark log, got:\n%s", logs)
+				}
+			} else {
+				requireCheckoutOnDisk(t, ended, "above the high watermark nothing should be reclaimed")
+				if sweeps != 0 || f.queryCount() != asked {
+					t.Fatalf("checkout fitting above watermark must sweep nothing: sweeps=%d queries=%d", sweeps, f.queryCount()-asked)
+				}
+			}
+		})
+	}
+
+	t.Run("reclaims resumable checkouts until projected space with async-drain bytes clears watermark", func(t *testing.T) {
+		f := newResumableFixture(t)
+		freezeSweepClock(f)
+		withPayload(t, f)
+		oldest := withIgnoredBytes(t, f.checkout(t, "sess-oldest"), 3*oneMiB, 10)
+		middle := withIgnoredBytes(t, f.checkout(t, "sess-middle"), 3*oneMiB, 5)
+		newest := withIgnoredBytes(t, f.checkout(t, "sess-newest"), 3*oneMiB, 1)
+
+		// Hold async background deletes in flight so statfs freeBytes stays constant during the sweep,
+		// proving storage.pendingBytes() stops reclamation once projected space clears the watermark.
+		releaseDeletes := make(chan struct{})
+		prevRemove := removeAllAsideFn
+		removeAllAsideFn = func(p string) error {
+			<-releaseDeletes
+			return prevRemove(p)
+		}
+		t.Cleanup(func() {
+			close(releaseDeletes)
+			waitForAsyncWorktreeDeletes()
+			removeAllAsideFn = prevRemove
+		})
+
+		estimate := checkoutEstimate(f.repo, mustGit(t, f.repo, "rev-parse", "HEAD"), nil)
+		// Each checkout holds the 1 MiB tracked payload plus 3 MiB ignored bytes (~4 MiB total).
+		// With a 5 MiB shortfall below the 22 MiB watermark after accounting for estimate:
+		// oldest (~4 MiB) leaves ~1 MiB short; middle (~4 MiB) clears the watermark; newest must stay!
+		free := watermarkBytes + estimate - 5*oneMiB
+		prevDiskUsage := diskUsageFn
+		diskUsageFn = func(string) (uint64, uint64, bool) { return free, totalBytes, true }
+		t.Cleanup(func() { diskUsageFn = prevDiskUsage })
+
+		storage := &checkoutStorage{}
+		sweeper := &worktreeSweeper{interval: worktreeGCInterval, armed: true}
+		sessionCheckoutRoom.Store(&checkoutRoom{
+			storage: storage,
+			measure: func() worktreeGCPressure { return measureWorktreePressure(floorMb, storage) },
+			sweep:   func(pressure worktreeGCPressure) { sweeper.makeRoom(f.transport, f.pool, pressure) },
+		})
+		t.Cleanup(func() { sessionCheckoutRoom.Store(nil) })
+
+		logs := captureLogs(t, func() { startNewSession(t, f, "sess-new") })
+
+		requireCheckoutReclaimed(t, oldest, "oldest resumable checkout goes first")
+		requireCheckoutReclaimed(t, middle, "second resumable checkout clears the 4 MiB shortfall")
+		requireCheckoutOnDisk(t, newest, "projected free space after async-drain bytes cleared watermark, so newest must stay")
+		if strings.Contains(logs, "nothing more can be reclaimed") {
+			t.Fatalf("enough was reclaimed to clear watermark, got unexpected shortfall log:\n%s", logs)
+		}
+	})
+}
+
+// Steady-state periodic sweeps on a statfs floor reclaim in the high-watermark headroom band above
+// minFreeDiskMb (before apiserver's diskBelowFloor blocks dispatch) and stop once free space clears
+// the watermark.
+func TestUnderAStatfsFloorSteadyStateSweepReclaimsInHighWatermarkBand(t *testing.T) {
+	const (
+		totalBytes = uint64(64 * oneMiB)
+		floorMb    = int64(8)
+		// watermark = 8 MiB + 14 MiB = 22 MiB. 19 MiB free is above the 8 MiB dispatch floor, 3 MiB below watermark.
+		freeBytes = uint64(19 * oneMiB)
+	)
+	f := newResumableFixture(t)
+	oldest := withIgnoredBytes(t, f.checkout(t, "sess-oldest"), 4*oneMiB, 10)
+	newest := withIgnoredBytes(t, f.checkout(t, "sess-newest"), 4*oneMiB, 2)
+
+	releaseDeletes := make(chan struct{})
+	prevRemove := removeAllAsideFn
+	removeAllAsideFn = func(p string) error {
+		<-releaseDeletes
+		return prevRemove(p)
+	}
+	t.Cleanup(func() {
+		close(releaseDeletes)
+		waitForAsyncWorktreeDeletes()
+		removeAllAsideFn = prevRemove
+	})
+
+	prevDiskUsage := diskUsageFn
+	diskUsageFn = func(string) (uint64, uint64, bool) { return freeBytes, totalBytes, true }
+	t.Cleanup(func() { diskUsageFn = prevDiskUsage })
+
+	storage := &checkoutStorage{}
+	pressure := measureWorktreePressure(floorMb, storage)
+	if pressure.belowFloor() {
+		t.Fatal("19 MiB free must be above the 8 MiB dispatch floor")
+	}
+	if !pressure.belowGCWatermark() {
+		t.Fatal("19 MiB free must be below the 22 MiB GC high watermark")
+	}
+
+	logs := captureLogs(t, func() { gcResumableCheckouts(f.transport, f.pool, pressure) })
+
+	requireCheckoutReclaimed(t, oldest, "oldest goes proactively in the high-watermark band")
+	requireCheckoutOnDisk(t, newest, "4 MiB pending delete clears the 3 MiB gap to the 22 MiB watermark")
+	if !strings.Contains(logs, "under the free-space high watermark") {
+		t.Fatalf("expected high-watermark reason in log, got:\n%s", logs)
 	}
 }

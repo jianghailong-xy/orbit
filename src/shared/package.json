@@ -8,6 +8,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./i18n/zh-Hans": {
+      "types": "./src/i18n/generated/zh-Hans.ts",
+      "default": "./dist/i18n/generated/zh-Hans.js"
     }
   },
   "scripts": {

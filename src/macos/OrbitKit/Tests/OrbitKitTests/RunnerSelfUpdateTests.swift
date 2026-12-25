@@ -318,22 +318,22 @@ final class RunnerSelfUpdateTests: XCTestCase {
     func testTheRunnerPagePressesUpdateRunnerNowAndShowsTheLastUpdate() throws {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SkillsRunnersView.swift")
         let actions = try slice(page, from: "private func attentionButton(", to: "private func engineRow(")
-        XCTAssertTrue(actions.contains("case .updateRunner:\n            Button(RunnerPageCopy.RUNNER_UPDATE_RUNNER_NOW) { updateRunner() }"),
+        XCTAssertTrue(actions.contains("case .updateRunner:\n            Button(RunnerPageCopy.updateRunnerNow(l10n)) { updateRunner() }"),
                       "a failed update's card presses Update Runner Now")
         let about = try slice(page, from: "private func aboutSection(", to: "private var rotateSection: some View {")
         var from = about.startIndex
-        for piece in ["aboutRow(RunnerPageCopy.RUNNER_ABOUT_VERSION,",
-                      "aboutRow(RunnerPageCopy.RUNNER_ABOUT_LAST_UPDATE, managedRow == nil ? RunnerPageFormat.lastUpdate(runner) : nil)",
+        for piece in ["aboutRow(RunnerPageCopy.aboutVersion(l10n),",
+                      "aboutRow(RunnerPageCopy.aboutLastUpdate(l10n), managedRow == nil ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil)",
                       "if RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion),",
                       "RunnerAttention.runnerCanUpdateNow(runner, nowMs: RunnerPageFormat.nowMs(now)) {",
-                      "Button(RunnerPageCopy.RUNNER_UPDATE_RUNNER_NOW) { updateRunner() }",
-                      "aboutRow(RunnerPageCopy.RUNNER_ABOUT_RUNS_AS,"] {
+                      "Button(RunnerPageCopy.updateRunnerNow(l10n)) { updateRunner() }",
+                      "aboutRow(RunnerPageCopy.aboutRunsAs(l10n),"] {
             let found = try XCTUnwrap(about.range(of: piece, range: from..<about.endIndex),
                                       "About: `\(piece)` is missing or out of order")
             from = found.upperBound
         }
         let press = try slice(page, from: "private func updateRunner() {", to: "private func repair(")
-        XCTAssertTrue(press.contains("show(await runners.updateRunner(id) ?? RunnerPageCopy.RUNNER_UPDATE_RUNNER_REQUESTED)"))
+        XCTAssertTrue(press.contains("show(await runners.updateRunner(id) ?? RunnerPageCopy.updateRunnerRequested(l10n))"))
         let model = try source("src/macos/OrbitApp/Sources/OrbitApp/RunnersModel.swift")
         XCTAssertTrue(model.contains("await press { _ = try await self.api.requestRunnerSelfUpdate(id) }"))
         let api = try source("src/macos/OrbitKit/Sources/OrbitKit/Net/APIClient.swift")
@@ -438,11 +438,11 @@ final class RunnerSelfUpdateTests: XCTestCase {
     /// The page asks with the managed row it already reads: the head, About and Needs Attention.
     func testTheRunnerPageNamesAndVersionsTheManagedRunnerByItsRow() throws {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SkillsRunnersView.swift")
-        for piece in [".navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))",
-                      "Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))",
-                      "RunnerPageFormat.hostLine(runner, managed: managedRow != nil)",
-                      "RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil))",
-                      "managed: managed != nil)"] {
+        for piece in [".navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))",
+                      "Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))",
+                      "RunnerPageFormat.hostLine(runner, managed: managedRow != nil, l10n: l10n)",
+                      "RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n))",
+                      "managed: managed != nil, l10n: l10n)"] {
             XCTAssertTrue(page.contains(piece), "the runner page lost `\(piece)`")
         }
         let model = try source("src/macos/OrbitApp/Sources/OrbitApp/ManagedRunnerModel.swift")

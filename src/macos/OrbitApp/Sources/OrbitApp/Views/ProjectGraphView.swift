@@ -9,6 +9,7 @@ struct ProjectGraphCard: View {
     @Binding var expanded: Set<String>
     let onOpenTask: (String) -> Void
 
+    @Environment(\.l10n) private var l10n
     @State private var width: CGFloat = 0
     @State private var fullScreen = false
 
@@ -21,7 +22,7 @@ struct ProjectGraphCard: View {
         let prepared = ProjectGraph.prepare(graph, expanded: expanded)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Text(ProjectGraph.summary(taskCount: graph.taskCount, marks: prepared.marks))
+                Text(ProjectGraph.summary(taskCount: graph.taskCount, marks: prepared.marks, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -32,7 +33,7 @@ struct ProjectGraphCard: View {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.circle)
                 .controlSize(.small)
-                .accessibilityLabel("Show the task graph full screen")
+                .accessibilityLabel(l10n.t(OrbitL10n.Projects.projectNativeGraphFullScreen))
             }
             if width > 0 {
                 let layout = ProjectGraph.layout(marks: prepared.marks, edges: prepared.edges,
@@ -42,7 +43,7 @@ struct ProjectGraphCard: View {
                                            onOpenMark: open)
             }
             if graph.truncated {
-                let notice = ProjectGraph.truncatedNotice(maxTasks: graph.maxTasks)
+                let notice = ProjectGraph.truncatedNotice(maxTasks: graph.maxTasks, l10n: l10n)
                 Label {
                     Text("\(notice.title) \(notice.detail)")
                 } icon: {
@@ -145,6 +146,7 @@ struct ProjectGraphFullScreen: View {
     let onOpenTask: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
 
@@ -174,13 +176,13 @@ struct ProjectGraphFullScreen: View {
                         .onEnded { value in zoom = min(3, max(0.2, zoom * value.magnification)) }
                 )
             }
-            .navigationTitle("Task graph")
+            .navigationTitle(l10n.t(OrbitL10n.Projects.projectTaskGraph))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
             }
         }
@@ -239,6 +241,7 @@ private struct ProjectGraphMarkView: View {
     let mark: ProjectGraphMark
     let waitingOn: Int
     var isFocus = false
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if mark.kind == .task {
@@ -261,7 +264,7 @@ private struct ProjectGraphMarkView: View {
                     .foregroundStyle(complete ? Color.secondary : Color.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Text(ProjectGraph.meta(of: mark, waitingOn: waitingOn))
+                Text(ProjectGraph.meta(of: mark, waitingOn: waitingOn, l10n: l10n))
                     .font(.orbitGraphMeta)
                     .fontWeight(loud(tone) ? .semibold : .regular)
                     .foregroundStyle(metaColor(tone))
@@ -286,7 +289,7 @@ private struct ProjectGraphMarkView: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
-                Text(ProjectGraph.foldTitle(mark))
+                Text(ProjectGraph.foldTitle(mark, l10n: l10n))
                     .font(.orbitGraphTitle)
                     .foregroundStyle(settled ? Color.secondary : Color.primary)
                     .lineLimit(1)
@@ -297,7 +300,7 @@ private struct ProjectGraphMarkView: View {
                 }
             }
             ProjectGraphFoldBar(mark: mark)
-            Text(ProjectGraph.foldLegend(mark))
+            Text(ProjectGraph.foldLegend(mark, l10n: l10n))
                 .font(.orbitGraphMeta)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)

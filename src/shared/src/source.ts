@@ -51,6 +51,7 @@ export const SOURCE_REFUSAL_CODES = [
   'BASE_SHA_UNAVAILABLE',
   'DEPENDENCY_BASE_NOT_LANDED',
   'WORKTREE_REQUIRED',
+  'CHECKOUT_FAILED',
   'SOURCE_PROTOCOL_UNSUPPORTED',
   'SOURCE_PIN_IMMUTABLE',
   'CODEBASE_AUTHORITY_INVALID',
@@ -59,6 +60,19 @@ export const SOURCE_REFUSAL_CODES = [
 ] as const;
 
 export type SourceRefusalCode = (typeof SOURCE_REFUSAL_CODES)[number];
+
+/**
+ * The codes the CHECKOUT gate (G6/G7) can produce — the only ones decided where the worktree
+ * stands, after any pin froze. They are also the only codes a Legacy (`UNBOUND`) session's error
+ * line can carry: its worktree setup refuses with these and degrades for everything short of
+ * them, so a reader may take them from the line without a resolved SOURCE behind them. Every
+ * other code is decided at resolution, which a Legacy session never reaches — an error that
+ * merely looks like one is an engine's words, not a refusal.
+ */
+export const CHECKOUT_REFUSAL_CODES: readonly SourceRefusalCode[] = [
+  'WORKTREE_REQUIRED',
+  'CHECKOUT_FAILED',
+];
 
 /** §10.1's sixth column, closed (SR49): every value is something a person can actually do. */
 export type SourceFixAction =
@@ -71,6 +85,7 @@ export type SourceFixAction =
   | 'RESTORE_COMMIT'
   | 'SYNC_INTEGRATION_LINE'
   | 'ENABLE_ISOLATION'
+  | 'FIX_RUNNER_CHECKOUT'
   | 'UPGRADE_RUNNER'
   | 'START_NEW_RUN'
   | 'FIX_CODEBASE_CONFIG'
@@ -92,6 +107,7 @@ export const SOURCE_FIX_ACTIONS: Readonly<Record<SourceRefusalCode, SourceFixAct
   // absorbed yet — and the step that moves it is bringing the line up to it, then starting again.
   DEPENDENCY_BASE_NOT_LANDED: 'SYNC_INTEGRATION_LINE',
   WORKTREE_REQUIRED: 'ENABLE_ISOLATION',
+  CHECKOUT_FAILED: 'FIX_RUNNER_CHECKOUT',
   SOURCE_PROTOCOL_UNSUPPORTED: 'UPGRADE_RUNNER',
   SOURCE_PIN_IMMUTABLE: 'START_NEW_RUN',
   CODEBASE_AUTHORITY_INVALID: 'FIX_CODEBASE_CONFIG',

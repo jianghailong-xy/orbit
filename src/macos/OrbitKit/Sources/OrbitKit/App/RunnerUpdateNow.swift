@@ -39,6 +39,8 @@ public enum RunnerUpdateNow {
         public let jobsNote: String?
         public let confirm: String
         public let version: String
+        /// ` · ` in the reader's language.
+        public var separator: String = RunnerPageCopy.RUNNER_LINE_SEPARATOR
 
         /// The whole question as one text, for an alert's message: the body, a line per turn
         /// (`Backfill missing shard rows · running 1 h 52 min`), then the jobs note.
@@ -46,7 +48,7 @@ public enum RunnerUpdateNow {
             var paragraphs = [body]
             if !turns.isEmpty {
                 paragraphs.append(turns.map { turn in
-                    [turn.title, turn.running].compactMap { $0 }.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+                    [turn.title, turn.running].compactMap { $0 }.joined(separator: separator)
                 }.joined(separator: "\n"))
             }
             if let jobsNote { paragraphs.append(jobsNote) }
@@ -56,15 +58,15 @@ public enum RunnerUpdateNow {
 
     /// The confirmation for `runner`, read as of `now` so each turn's `running 47 min` is as of the
     /// press. `machine` is the name the reader knows the runner by.
-    public static func confirmation(_ runner: Runner, machine: String, now: Date) -> Confirmation {
+    public static func confirmation(_ runner: Runner, machine: String, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> Confirmation {
         let version = runner.selfUpdate?.targetVersion ?? ""
-        let turns = RunnerPageFormat.updateTurns(runner, now: now)
-        return Confirmation(title: RunnerPageCopy.runnerUpdateNowTitle(runner: machine),
-                            body: RunnerPageCopy.runnerUpdateNowBody(version: version, turns: turns.count),
+        let turns = RunnerPageFormat.updateTurns(runner, now: now, l10n: l10n)
+        return Confirmation(title: RunnerPageCopy.runnerUpdateNowTitle(runner: machine, l10n: l10n),
+                            body: RunnerPageCopy.runnerUpdateNowBody(version: version, turns: turns.count, l10n: l10n),
                             turns: turns,
-                            jobsNote: turns.isEmpty ? nil : RunnerPageCopy.RUNNER_UPDATE_NOW_JOBS_NOTE,
-                            confirm: RunnerPageCopy.runnerUpdateNowConfirm(turns: turns.count),
-                            version: version)
+                            jobsNote: turns.isEmpty ? nil : RunnerPageCopy.updateNowJobsNote(l10n),
+                            confirm: RunnerPageCopy.runnerUpdateNowConfirm(turns: turns.count, l10n: l10n),
+                            version: version, separator: RunnerPageCopy.lineSeparator(l10n))
     }
 
     /// The body of POST /runners/:id/self-update/now: the owner's explicit "interrupt these turns".
@@ -100,43 +102,44 @@ extension RunnerPageCopy {
     public static let RUNNER_UPDATE_TAG_UPDATED_HOURS = 24
 
     /// Restarting for the owner's Update Now: `2 interrupted turns continue once it is back. Usually under a minute.`
-    public static func runnerUpdateRestartingBodyInterrupted(turns: Int) -> String {
-        turns == 1 ? RUNNER_UPDATE_RESTARTING_BODY_ONE : runnerUpdateRestartingBodyMany(turns: turns)
+    public static func runnerUpdateRestartingBodyInterrupted(turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        turns == 1 ? updateRestartingBodyOne(l10n) : runnerUpdateRestartingBodyMany(turns: turns, l10n: l10n)
     }
 
     /// `34 s`, `1 min 12 s`, `2 min`.
-    public static func runnerUpdateTook(seconds: Int) -> String {
-        if seconds < 60 { return runnerUpdateTookSeconds(seconds: seconds) }
+    public static func runnerUpdateTook(seconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if seconds < 60 { return runnerUpdateTookSeconds(seconds: seconds, l10n: l10n) }
         let rest = seconds % 60
-        return rest > 0 ? runnerUpdateTookMinutesSeconds(minutes: seconds / 60, seconds: rest) : runnerUpdateTookMinutes(minutes: seconds / 60)
+        return rest > 0 ? runnerUpdateTookMinutesSeconds(minutes: seconds / 60, seconds: rest, l10n: l10n)
+            : runnerUpdateTookMinutes(minutes: seconds / 60, l10n: l10n)
     }
 
     /// `Took 34 s. 2 interrupted turns resumed.`; either half alone when the runner measured only that.
-    public static func runnerUpdateUpdatedBody(took: String?, interruptedTurns: Int) -> String {
+    public static func runnerUpdateUpdatedBody(took: String?, interruptedTurns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var parts: [String] = []
-        if let took { parts.append(runnerUpdateUpdatedTook(took: took)) }
+        if let took { parts.append(runnerUpdateUpdatedTook(took: took, l10n: l10n)) }
         if interruptedTurns == 1 {
-            parts.append(RUNNER_UPDATE_RESUMED_ONE)
+            parts.append(updateResumedOne(l10n))
         } else if interruptedTurns > 1 {
-            parts.append(runnerUpdateResumedMany(turns: interruptedTurns))
+            parts.append(runnerUpdateResumedMany(turns: interruptedTurns, l10n: l10n))
         }
         return parts.joined(separator: " ")
     }
 
     /// The confirmation's first paragraph, by how many turns it interrupts.
-    public static func runnerUpdateNowBody(version: String, turns: Int) -> String {
-        if turns == 0 { return runnerUpdateNowBodyNone(version: version) }
-        return turns == 1 ? runnerUpdateNowBodyOne(version: version) : runnerUpdateNowBodyMany(version: version)
+    public static func runnerUpdateNowBody(version: String, turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if turns == 0 { return runnerUpdateNowBodyNone(version: version, l10n: l10n) }
+        return turns == 1 ? runnerUpdateNowBodyOne(version: version, l10n: l10n) : runnerUpdateNowBodyMany(version: version, l10n: l10n)
     }
 
     /// The red button: `Interrupt 2 Turns and Update`; with nothing running, `Update Now`.
-    public static func runnerUpdateNowConfirm(turns: Int) -> String {
-        if turns == 0 { return RUNNER_UPDATE_NOW_CONFIRM }
-        return turns == 1 ? RUNNER_UPDATE_NOW_CONFIRM_ONE : runnerUpdateNowConfirmMany(turns: turns)
+    public static func runnerUpdateNowConfirm(turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if turns == 0 { return updateNowConfirm(l10n) }
+        return turns == 1 ? updateNowConfirmOne(l10n) : runnerUpdateNowConfirmMany(turns: turns, l10n: l10n)
     }
 
     /// The transcript's line for an interrupt the owner's Update Now made.
-    public static func runnerUpdateInterruptedLine(version: String?) -> String {
-        version.map { runnerUpdateInterruptedTo(version: $0) } ?? RUNNER_UPDATE_INTERRUPTED
+    public static func runnerUpdateInterruptedLine(version: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        version.map { runnerUpdateInterruptedTo(version: $0, l10n: l10n) } ?? updateInterrupted(l10n)
     }
 }

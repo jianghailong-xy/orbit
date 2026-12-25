@@ -11,6 +11,7 @@ import OrbitKit
 
 struct SettingsMacSandboxesPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var now: Date
     @State private var askingTurnOff = false
@@ -47,14 +48,15 @@ struct SettingsMacSandboxesPage: View {
         let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
                                                              android: stopping.filter(\.isAndroid).count,
                                                              windows: stopping.filter(\.isWindows).count,
-                                                             macos: stopping.filter(\.isMacos).count)
+                                                             macos: stopping.filter(\.isMacos).count,
+                                                             l10n: l10n)
 
         SettingsMacPageBody {
             VStack(alignment: .leading, spacing: 16) {
                 // The types of sandbox this server runs (docs/mocks/sandbox-os-label); nothing from an apiserver that does not say.
                 let types = SandboxTypeTiles.types(usage)
                 if !types.isEmpty {
-                    SettingsMacSection(title: AccountSandboxes.sandboxTypesHeader) {
+                    SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sandboxesTypesHeader)) {
                         SandboxTypeTiles(types: types, card: OrbitTokens.Palette.bgBase, border: OrbitTokens.Palette.border)
                     }
                 }
@@ -68,7 +70,7 @@ struct SettingsMacSandboxesPage: View {
                                 .font(.orbitSubtext)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                             Spacer(minLength: 8)
-                            Button(SharePanelCopy.retry) { Task { await store.loadActiveAndUsage() } }
+                            Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.loadActiveAndUsage() } }
                                 .buttonStyle(MacWebButtonStyle(small: true))
                         }
                         .padding(.vertical, 12)
@@ -79,10 +81,10 @@ struct SettingsMacSandboxesPage: View {
                          runningCount: running.count, cores: cores, queued: queued)
             }
 
-            SettingsMacSection(title: AccountSandboxes.runningAndPendingHeader) {
+            SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sandboxesRunningAndPending)) {
                 SettingsMacCard {
                     if active.isEmpty {
-                        emptyRow(hasLoaded ? AccountSandboxes.emptyRunning : AccountSandboxes.loading)
+                        emptyRow(hasLoaded ? l10n.t(OrbitL10n.Settings.sandboxesEmptyRunning) : l10n.t(OrbitL10n.Settings.sandboxesLoading))
                     } else {
                         ForEach(Array(active.enumerated()), id: \.element.id) { index, item in
                             billRow(item, largest: largest, first: index == 0)
@@ -91,26 +93,26 @@ struct SettingsMacSandboxesPage: View {
                 }
             }
 
-            SettingsMacSection(title: AccountSandboxes.historyHeader) {
+            SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sandboxesHistory)) {
                 SettingsMacCard {
                     if totalCount == 0 {
-                        emptyRow(hasLoaded ? AccountSandboxes.emptyHistory : AccountSandboxes.loading)
+                        emptyRow(hasLoaded ? l10n.t(OrbitL10n.Settings.sandboxesEmptyHistory) : l10n.t(OrbitL10n.Settings.sandboxesLoading))
                     } else {
                         historyFoldButton(totalCount: totalCount)
 
                         if historyOpen {
                             if let store, store.historyErrorText != nil, historyRows.isEmpty {
                                 HStack(spacing: 10) {
-                                    Text(AccountSandboxes.couldNotLoad)
+                                    Text(l10n.t(OrbitL10n.Settings.sandboxesCouldNotLoad))
                                         .font(.orbitSubtext)
                                         .foregroundStyle(OrbitTokens.Palette.text3)
-                                    Button(SharePanelCopy.retry) { Task { await store.loadHistoryFirstPage() } }
+                                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.loadHistoryFirstPage() } }
                                         .buttonStyle(MacWebButtonStyle(small: true))
                                 }
                                 .padding(.vertical, 14)
                                 .overlay(alignment: .top) { subtleDivider }
                             } else if store?.historyLoadState.hasLoaded != true {
-                                emptyRow(AccountSandboxes.loading)
+                                emptyRow(l10n.t(OrbitL10n.Settings.sandboxesLoading))
                                     .overlay(alignment: .top) { subtleDivider }
                             } else {
                                 ForEach(historyRows) { row in
@@ -127,22 +129,22 @@ struct SettingsMacSandboxesPage: View {
         }
         .settingsAnchorScroll()
         .orbitConfirmation(turnOffPrompt.title, isPresented: $askingTurnOff) {
-            Button(AccountSandboxes.turnOffConfirm, role: .destructive) {
+            Button(l10n.t(OrbitL10n.Settings.sandboxesTurnOffConfirm), role: .destructive) {
                 Task { await setSandboxesEnabled(false) }
             }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
             Text(turnOffPrompt.description)
         }
-        .orbitConfirmation({ _ in AccountSandboxes.stopTitle },
+        .orbitConfirmation({ _ in l10n.t(OrbitL10n.Settings.sandboxesStopTitle) },
                            isPresented: Binding(get: { pendingStop != nil }, set: { if !$0 { pendingStop = nil } }),
                            presenting: pendingStop) { row in
-            Button(AccountSandboxes.stopConfirm, role: .destructive) {
+            Button(l10n.t(OrbitL10n.Settings.sandboxesStop), role: .destructive) {
                 Task { await stop(row) }
             }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { row in
-            Text(AccountSandboxes.stopDescription(for: row))
+            Text(AccountSandboxes.stopDescription(for: row, l10n: l10n))
         }
         .task {
             await model.sandboxes?.loadActiveAndUsage()
@@ -165,10 +167,10 @@ struct SettingsMacSandboxesPage: View {
     private func enableCard(enabled: Bool) -> some View {
         SettingsMacCard {
             VStack(alignment: .leading, spacing: 0) {
-                SettingsMacRow(title: AccountSandboxes.enableTitle,
-                               description: AccountSandboxes.enableDescription,
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.sandboxesEnableTitle),
+                               description: l10n.t(OrbitL10n.Settings.sandboxesDescription),
                                first: true) {
-                    SettingsMacSwitch(label: AccountSandboxes.enableTitle, isOn: Binding(
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.sandboxesEnableTitle), isOn: Binding(
                         get: { enabled },
                         set: { on in
                             guard !savingSwitch else { return }
@@ -210,20 +212,21 @@ struct SettingsMacSandboxesPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: 12) {
                     Text(viewedMonth.map {
-                        isCurrentMonth ? "\(AccountSandboxes.monthLabel($0)) so far" : AccountSandboxes.monthLabel($0)
-                    } ?? AccountSandboxes.thisMonthFallback)
+                        let m = AccountSandboxes.monthLabel($0, l10n: l10n)
+                        return isCurrentMonth ? l10n.t(OrbitL10n.Settings.sandboxesMonthSoFar, ["month": .text(m)]) : m
+                    } ?? l10n.t(OrbitL10n.Settings.sandboxesThisMonth))
                         .font(.orbitSubtext)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                     Spacer(minLength: 8)
                     if viewedMonth != nil {
                         HStack(spacing: 2) {
                             MacHeroMonthNavButton(systemImage: "chevron.left",
-                                                  label: AccountSandboxes.previousMonth,
+                                                  label: l10n.t(OrbitL10n.Settings.sandboxesPrevMonth),
                                                   disabled: false) {
                                 switchMonth(delta: 1)
                             }
                             MacHeroMonthNavButton(systemImage: "chevron.right",
-                                                  label: AccountSandboxes.nextMonth,
+                                                  label: l10n.t(OrbitL10n.Settings.sandboxesNextMonth),
                                                   disabled: isCurrentMonth) {
                                 switchMonth(delta: -1)
                             }
@@ -232,11 +235,11 @@ struct SettingsMacSandboxesPage: View {
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(viewedMonth != nil ? AccountSandboxes.coreHoursNumber(viewedData?.coreHours ?? 0) : "…")
+                    Text(viewedMonth != nil ? AccountSandboxes.coreHoursNumber(viewedData?.coreHours ?? 0, l10n: l10n) : "…")
                         .font(.orbitSandboxHeroFigure)
                         .monospacedDigit()
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                    Text(AccountSandboxes.coreHoursUnit)
+                    Text(l10n.t(OrbitL10n.Settings.sandboxesCoreHoursUnit))
                         .font(.orbitSandboxHeroUnit)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                 }
@@ -247,7 +250,7 @@ struct SettingsMacSandboxesPage: View {
                         if runningCount > 0 {
                             MacSandboxStateDot(kind: .live)
                         }
-                        Text(AccountSandboxes.runningNowLine(count: runningCount, cores: cores, queued: queued))
+                        Text(AccountSandboxes.runningNowLine(count: runningCount, cores: cores, queued: queued, l10n: l10n))
                             .font(.orbitSubtext)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                     }
@@ -263,7 +266,7 @@ struct SettingsMacSandboxesPage: View {
                 subtleDivider
                     .padding(.top, 12)
 
-                Text(AccountSandboxes.heroNote)
+                Text(l10n.t(OrbitL10n.Settings.sandboxesHeroNote))
                     .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -293,7 +296,7 @@ struct SettingsMacSandboxesPage: View {
     private func machineLead(_ row: AccountSandbox) -> Text {
         guard AccountSandboxes.purposeLine(row) != nil else { return Text(verbatim: "") }
         return sandboxMachineLead(kind: row.kind, detail: AccountSandboxes.machineDetail(row),
-                                  strong: row.deleted ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
+                                  strong: row.deleted ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1, l10n: l10n)
     }
 
     // MARK: - Running and pending row
@@ -304,13 +307,13 @@ struct SettingsMacSandboxesPage: View {
         let metered = AccountSandboxes.meteredStates.contains(row.state)
         let stateText: String = {
             if live {
-                return ["Running", AccountSandboxes.timeLine(row, now: now)].compactMap { $0 }.joined(separator: " · ")
+                return [l10n.t(OrbitL10n.Settings.sandboxesStateRunning), AccountSandboxes.timeLine(row, now: now, l10n: l10n)].compactMap { $0 }.joined(separator: " · ")
             }
-            if row.state == "QUEUED" { return AccountSandboxes.queuedPlaceLine(row) }
+            if row.state == "QUEUED" { return AccountSandboxes.queuedPlaceLine(row, l10n: l10n) }
             if AccountSandboxes.startingStates.contains(row.state) {
-                return "\(AccountSandboxes.stateLine(row)) · \(AccountSandboxes.sandboxSizeLine(row))"
+                return "\(AccountSandboxes.stateLine(row, l10n: l10n)) · \(AccountSandboxes.sandboxSizeLine(row, l10n: l10n))"
             }
-            return AccountSandboxes.stateLine(row)
+            return AccountSandboxes.stateLine(row, l10n: l10n)
         }()
         let busy = model.sandboxes?.busyID == row.id
 
@@ -319,7 +322,7 @@ struct SettingsMacSandboxesPage: View {
                 osMark(row)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(AccountSandboxes.billName(row))
+                    Text(AccountSandboxes.billName(row, l10n: l10n))
                         .font(.orbitListTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
@@ -332,7 +335,7 @@ struct SettingsMacSandboxesPage: View {
 
                 HStack(spacing: 8) {
                     MacSandboxShareBar(fraction: AccountSandboxes.shareFraction(coreHours: item.coreHours, largest: largest))
-                    Text(AccountSandboxes.coreHoursLine(item.coreHours))
+                    Text(AccountSandboxes.coreHoursLine(item.coreHours, l10n: l10n))
                         .font(.orbitSubtext)
                         .monospacedDigit()
                         .foregroundStyle(OrbitTokens.Palette.text1)
@@ -340,7 +343,7 @@ struct SettingsMacSandboxesPage: View {
                         .frame(minWidth: 112, alignment: .trailing)
                     HStack {
                         if live {
-                            Button(AccountSandboxes.stopButton) { pendingStop = row }
+                            Button(l10n.t(OrbitL10n.Settings.sandboxesStop)) { pendingStop = row }
                                 .buttonStyle(MacWebButtonStyle(small: true))
                                 .disabled(busy)
                         }
@@ -366,14 +369,14 @@ struct SettingsMacSandboxesPage: View {
     private func billFactsLine(machine: Text, stateText: String,
                                sessionID: String?, sessionTitle: String?) -> some View {
         if sessionID == nil {
-            (machine + Text("\(stateText) · \(AccountSandboxes.forYourOwnTerminal)"))
+            (machine + Text("\(stateText) · \(l10n.t(OrbitL10n.Settings.sandboxesForOwnTerminal))"))
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .lineLimit(1)
         } else if let sessionID, let title = sessionTitle {
-            let label = title.isEmpty ? AccountSandboxes.untitledConversation : title
+            let label = title.isEmpty ? l10n.t(OrbitL10n.Settings.sandboxesUntitledConversation) : title
             HStack(spacing: 0) {
-                (machine + Text("\(stateText) · for "))
+                (machine + Text("\(stateText) · \(l10n.t(OrbitL10n.Settings.sandboxesForPrefix))"))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .lineLimit(1)
@@ -396,15 +399,15 @@ struct SettingsMacSandboxesPage: View {
     }
 
     private func resourceMetersStrip(for row: AccountSandbox) -> some View {
-        let res = AccountSandboxes.sandboxResourceStrip(row)
+        let res = AccountSandboxes.sandboxResourceStrip(row, l10n: l10n)
         return HStack(spacing: 16) {
-            meterCell(label: "CPU", value: res.cpu)
+            meterCell(label: l10n.t(OrbitL10n.Settings.sandboxesCpuLabel), value: res.cpu)
             if let memory = res.memory {
-                meterCell(label: "Memory", value: memory)
+                meterCell(label: l10n.t(OrbitL10n.Settings.sandboxesMemoryLabel), value: memory)
             }
             if !row.isEphemeral {
                 HStack(spacing: 8) {
-                    Text("Disk")
+                    Text(l10n.t(OrbitL10n.Settings.sandboxesDiskLabel))
                         .font(.orbitNote.weight(.medium))
                         .foregroundStyle(OrbitTokens.Palette.text2)
                     Text(res.disk.detail)
@@ -431,14 +434,14 @@ struct SettingsMacSandboxesPage: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Resources for \(AccountSandboxes.billName(row))")
+        .accessibilityLabel(l10n.t(OrbitL10n.Settings.sandboxesResourcesAria, ["name": .text(AccountSandboxes.billName(row, l10n: l10n))]))
     }
 
     /// A History row's strip (web `.sandbox-history-meters`): when it ran, then its CPU, memory and disk. A cell with
     /// nothing to say (a queued row's time, an Android or Windows disk) stays empty, so the columns line up.
     private func historyMetersStrip(for row: AccountSandbox) -> some View {
-        let ran = AccountSandboxes.runWhen(row, now: now)
-        let res = AccountSandboxes.historyResources(row)
+        let ran = AccountSandboxes.runWhen(row, now: now, l10n: l10n)
+        let res = AccountSandboxes.historyResources(row, l10n: l10n)
         // Room for "Started Dec 16, 22:40" and for "Disk 18.4 / 20 GB" with its bar; CPU and memory share the rest.
         let ranWidth: CGFloat = 150, diskWidth: CGFloat = 185
         return HStack(spacing: 16) {
@@ -448,15 +451,15 @@ struct SettingsMacSandboxesPage: View {
             } else {
                 Color.clear.frame(width: ranWidth, height: 1).accessibilityHidden(true)
             }
-            meterCell(label: "CPU", value: res.cpu)
+            meterCell(label: l10n.t(OrbitL10n.Settings.sandboxesCpuLabel), value: res.cpu)
             if let memory = res.memory {
-                meterCell(label: "Memory", value: memory)
+                meterCell(label: l10n.t(OrbitL10n.Settings.sandboxesMemoryLabel), value: memory)
             } else {
                 Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
             }
             if let disk = res.disk {
                 HStack(spacing: 8) {
-                    Text("Disk")
+                    Text(l10n.t(OrbitL10n.Settings.sandboxesDiskLabel))
                         .font(.orbitNote.weight(.medium))
                         .foregroundStyle(OrbitTokens.Palette.text2)
                     Text(disk.detail)
@@ -511,7 +514,7 @@ struct SettingsMacSandboxesPage: View {
                     .rotationEffect(.degrees(historyOpen ? 90 : 0))
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .frame(width: 12)
-                Text(AccountSandboxes.allSandboxesLabel)
+                Text(l10n.t(OrbitL10n.Settings.sandboxesAllSandboxes))
                     .font(.orbitSubtext)
                     .foregroundStyle(historyOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
                 Spacer(minLength: 8)
@@ -531,14 +534,14 @@ struct SettingsMacSandboxesPage: View {
         let gone = row.deleted
         let isFailed = row.state == "FAILED"
         let isQueued = row.state == "QUEUED"
-        let headline = AccountSandboxes.purposeLine(row) ?? AccountSandboxes.machineLabel(row)
+        let headline = AccountSandboxes.purposeLine(row) ?? AccountSandboxes.machineLabel(row, l10n: l10n)
         // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
         // docs/mocks/sandbox-run-start-native/history-rows.png).
         let factsText: String = {
             let said: [String?] = isQueued
-                ? [AccountSandboxes.queuedLine(row)]
-                : [gone ? AccountSandboxes.deletedLine(row) : AccountSandboxes.stateLine(row),
-                   gone ? nil : AccountSandboxes.timeLine(row, now: now, withStart: false)]
+                ? [AccountSandboxes.queuedLine(row, l10n: l10n)]
+                : [gone ? AccountSandboxes.deletedLine(row, l10n: l10n) : AccountSandboxes.stateLine(row, l10n: l10n),
+                   gone ? nil : AccountSandboxes.timeLine(row, now: now, withStart: false, l10n: l10n)]
             return said.compactMap { $0 }.joined(separator: " · ")
         }()
         let coreHours: Double? = row.coreHours ?? (hasUsage ? (totalOf[row.id] ?? 0) : nil)
@@ -553,7 +556,7 @@ struct SettingsMacSandboxesPage: View {
                     .lineLimit(1)
                 if isFailed {
                     (machineLead(row)
-                     + Text(AccountSandboxes.failureLine(row)).foregroundStyle(OrbitTokens.Palette.errorSolid))
+                     + Text(AccountSandboxes.failureLine(row, l10n: l10n)).foregroundStyle(OrbitTokens.Palette.errorSolid))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         // Why a macOS one failed is read whole: a person may have to unlock the Mac.
@@ -569,7 +572,7 @@ struct SettingsMacSandboxesPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(coreHours.map(AccountSandboxes.coreHoursLine) ?? "…")
+            Text(coreHours.map { AccountSandboxes.coreHoursLine($0, l10n: l10n) } ?? "…")
                 .font(.orbitSubtext)
                 .monospacedDigit()
                 .foregroundStyle(OrbitTokens.Palette.text1)
@@ -582,14 +585,14 @@ struct SettingsMacSandboxesPage: View {
 
     private func historyMoreRow(store: SandboxesModel, shownCount: Int, totalCount: Int) -> some View {
         HStack(spacing: 12) {
-            Button(AccountSandboxes.showMoreButton) {
+            Button(l10n.t(OrbitL10n.Settings.sandboxesShowMore)) {
                 Task { await store.loadMoreHistory() }
             }
             .buttonStyle(MacWebButtonStyle(small: true))
             .disabled(store.historyLoadingMore)
             Spacer(minLength: 8)
             if totalCount > shownCount {
-                Text(AccountSandboxes.showingCount(shownCount, of: totalCount))
+                Text(AccountSandboxes.showingCount(shownCount, of: totalCount, l10n: l10n))
                     .font(.orbitNote)
                     .monospacedDigit()
                     .foregroundStyle(OrbitTokens.Palette.text3)
@@ -735,6 +738,7 @@ private struct MacSandboxDiskMeterTrack: View {
 /// 3 round gridlines, Y-axis ticks, column per day (today in lighter tint), busiest & today value labels,
 /// hover highlight + live detail readout, and weekly X-axis ticks + Today.
 private struct MacSandboxDailyChart: View {
+    @Environment(\.l10n) private var l10n
     let month: String
     let days: [SandboxDayUsage]
     let today: Int?
@@ -754,12 +758,12 @@ private struct MacSandboxDailyChart: View {
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(AccountSandboxes.byDayTitle)
+                Text(l10n.t(OrbitL10n.Settings.sandboxesByDay))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(OrbitTokens.Palette.text2)
                 Spacer(minLength: 8)
                 if let picked = hoveredDay, today.map({ picked <= $0 }) ?? true {
-                    Text(AccountSandboxes.dayDetailLabel(month: month, day: picked, today: today, usage: byDay[picked]))
+                    Text(AccountSandboxes.dayDetailLabel(month: month, day: picked, today: today, usage: byDay[picked], l10n: l10n))
                         .font(.orbitBadge)
                         .monospacedDigit()
                         .foregroundStyle(OrbitTokens.Palette.brand)
@@ -798,7 +802,7 @@ private struct MacSandboxDailyChart: View {
                                 let isToday = today == day
                                 let isHovered = !isFuture && hoveredDay == day
                                 let showLabel = (day == busiestDay && value > 0) || (isToday && value > 0)
-                                let tip = isFuture ? "" : AccountSandboxes.dayDetailLabel(month: month, day: day, today: today, usage: usage)
+                                let tip = isFuture ? "" : AccountSandboxes.dayDetailLabel(month: month, day: day, today: today, usage: usage, l10n: l10n)
 
                                 GeometryReader { geo in
                                     let barHeight = value > 0 ? max(2, geo.size.height * min(1, value / top)) : 0
@@ -847,7 +851,7 @@ private struct MacSandboxDailyChart: View {
                         ForEach(1...count, id: \.self) { day in
                             let isToday = today == day
                             let shown = isToday || (day % 7 == 1 && (today.map { abs(day - $0) > 2 } ?? true))
-                            Text(shown ? (isToday ? "Today" : AccountSandboxes.dayLabel(month, day: day)) : "")
+                            Text(shown ? (isToday ? l10n.t(OrbitL10n.Settings.sandboxesToday) : AccountSandboxes.dayLabel(month, day: day, l10n: l10n)) : "")
                                 .font(.orbitBadge.weight(isToday ? .semibold : .regular))
                                 .foregroundStyle(isToday ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                                 .fixedSize()
@@ -859,7 +863,7 @@ private struct MacSandboxDailyChart: View {
             .padding(.top, 10)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Core-hours by day, \(AccountSandboxes.monthLabel(month))")
+        .accessibilityLabel(l10n.t(OrbitL10n.Settings.sandboxesByDayAria, ["month": .text(AccountSandboxes.monthLabel(month, l10n: l10n))]))
     }
 }
 #endif

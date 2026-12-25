@@ -15,6 +15,8 @@ import io.orbitd.android.core.drive.DriveShareLink
 import io.orbitd.android.core.drive.DriveSync
 import io.orbitd.android.core.drive.DriveUploadQueue
 import io.orbitd.android.core.drive.DriveWriter
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Drive
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.navigation.ObjectId
@@ -29,6 +31,7 @@ import kotlinx.coroutines.launch
 class DriveStore private constructor(val app: OrbitApplication, val handle: SessionHandle, private val scope: CoroutineScope) {
     val api = DriveApi(app.session, handle)
     val uploads: DriveUploadQueue get() = DriveUploads.queue(app, handle)
+    val l10n: OrbitL10n get() = app.l10nStore.l10n
 
     /** The capabilities read: null until it has finished; then whether the drawer shows Drive. */
     var shown by mutableStateOf<Boolean?>(null)
@@ -84,14 +87,14 @@ class DriveStore private constructor(val app: OrbitApplication, val handle: Sess
     }
 
     /** The writer's name: "You", "Agent in <session>", "An agent on Orbit Cloud"; reads the session's title once. */
-    fun writerName(writer: DriveWriter): String {
+    fun writerName(writer: DriveWriter, l10n: OrbitL10n = this.l10n): String {
         val session = DriveLogic.writerSession(writer)
         val key = session?.let { ObjectId.canonical(it) ?: it }
         if (key != null && key !in titles) {
             titles[key] = ""
             scope.launch { api.sessionTitle(session)?.let { titles[key] = it } }
         }
-        return DriveLogic.writerText(writer, key?.let { titles[it] }?.takeIf { it.isNotEmpty() })
+        return DriveLogic.writerText(writer, key?.let { titles[it] }?.takeIf { it.isNotEmpty() }, l10n)
     }
 
     fun readCounts(folders: List<String>) {
@@ -122,11 +125,12 @@ class DriveStore private constructor(val app: OrbitApplication, val handle: Sess
         syncs.removeAll { !it.running }
     }
 
-    /** What a refusal says, in the server's words where it gave some. */
-    fun failure(what: String, error: Throwable): String = when (error) {
-        is ApiError -> error.messages.firstOrNull()?.takeIf { it.isNotBlank() } ?: "${DriveLogic.failedTo(what)} (error ${error.status})."
-        is ProtocolException -> "${DriveLogic.failedTo(what)}: this version of the app couldn't read Orbit's answer."
-        else -> "${DriveLogic.failedTo(what)}: couldn't reach Orbit."
+    /** What a refusal says, in the server's words where it gave some. [message] is a localized "Couldn't …" phrase. */
+    fun failure(message: String, error: Throwable, l10n: OrbitL10n = this.l10n): String = when (error) {
+        is ApiError -> error.messages.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: l10n.t(Drive.errorWithStatus, mapOf("message" to message, "status" to error.status))
+        is ProtocolException -> l10n.t(Drive.errorProtocol, mapOf("message" to message))
+        else -> l10n.t(Drive.errorNetwork, mapOf("message" to message))
     }
 
     companion object {

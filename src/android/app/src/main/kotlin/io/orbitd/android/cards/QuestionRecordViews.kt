@@ -1,5 +1,7 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +55,7 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, notice: String? = null, told: RunEvent? = null,
     initiallyOpen: Boolean = false, open: (String) -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
     var expanded by rememberSaveable(card.key) { mutableStateOf(initiallyOpen) }
     // The question in the owner's language as it was translated while open (Settings › Translation); the unfolded record flips it.
     var showOriginal by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -65,13 +68,13 @@ internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, 
     Column(Modifier.fillMaxWidth().testTag(card.key).background(MaterialTheme.colorScheme.surfaceVariant, shape)
         .then(if (queued) Modifier.dashedBorder(line, 14.dp) else Modifier.border(1.dp, line, shape)).clip(shape)) {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.padding(14.dp),
+            .semantics { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(22.dp).background(secondary.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_question_bubble), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = secondary)
                 }
-                Text(CoordinatorQuestions.recordHeading(record), Modifier.weight(1f).testTag("${card.key}:heading"),
+                Text(CoordinatorQuestions.recordHeading(record, l10n), Modifier.weight(1f).testTag("${card.key}:heading"),
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 CoordinatorQuestions.time(record)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = secondary) }
             }
@@ -79,7 +82,7 @@ internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, 
             if (!expanded) {
                 HorizontalDivider(color = line)
                 Row(Modifier.testTag("${card.key}:details"), verticalAlignment = Alignment.CenterVertically) {
-                    Text(CoordinatorQuestions.viewDetails, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    Text(l10n.t(Sessions.approvalCoordinatorViewDetails), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary)
                     Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 }
@@ -94,7 +97,7 @@ internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, 
             RecordFootLines(card.key, record)
             Row(Modifier.clickable(role = Role.Button) { expanded = false }.padding(vertical = 4.dp).testTag("${card.key}:hide"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(CoordinatorQuestions.hideDetails, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                Text(l10n.t(Sessions.approvalCoordinatorHideDetails), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary)
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp).rotate(180f), tint = MaterialTheme.colorScheme.primary)
             }
@@ -105,9 +108,10 @@ internal fun QuestionRecordCard(card: InteractionCard, queued: Boolean = false, 
 /** The card's lines under its heading: the question's opening, cut at two lines, then how it ended. */
 @Composable
 private fun RecordLines(key: String, record: JsonObject, queued: Boolean, notice: String?) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(CoordinatorQuestions.lead(record.obj("question")), Modifier.testTag("$key:lead"), style = MaterialTheme.typography.bodySmall,
+        Text(CoordinatorQuestions.lead(record.obj("question"), l10n), Modifier.testTag("$key:lead"), style = MaterialTheme.typography.bodySmall,
             color = secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         CoordinatorQuestions.answerLine(record)?.let { answer ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -125,12 +129,12 @@ private fun RecordLines(key: String, record: JsonObject, queued: Boolean, notice
                 Text(words, Modifier.testTag("$key:$tag"), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.needsYou)
             }
         }
-        CoordinatorQuestions.waitingLine(record)?.let { clockLine(it, "waiting") }
-        if (queued) clockLine(CoordinatorQuestions.queuedForCoordinator, "queued")
+        CoordinatorQuestions.waitingLine(record, l10n)?.let { clockLine(it, "waiting") }
+        if (queued) clockLine(l10n.t(Sessions.approvalCoordinatorQueued), "queued")
         notice?.let {
             Text(it, Modifier.testTag("$key:notice"), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.needsYou)
         }
-        CoordinatorQuestions.withdrewLine(record)?.let {
+        CoordinatorQuestions.withdrewLine(record, l10n)?.let {
             Text(it, Modifier.testTag("$key:withdrew"), style = MaterialTheme.typography.bodySmall, color = secondary)
         }
         CoordinatorQuestions.withdrawReasonLine(record)?.let {
@@ -168,24 +172,25 @@ internal fun QuestionRecordReview(card: InteractionCard, told: RunEvent? = null,
 @Composable
 private fun RecordDetails(key: String, record: JsonObject, asked: JsonObject, translated: Boolean, showOriginal: Boolean, flip: () -> Unit, told: RunEvent?,
     open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val question = record.obj("question")
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(CoordinatorQuestions.provenance, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = secondary)
-        CoordinatorQuestions.askedAtLine(record)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary) }
+        Text(l10n.t(Sessions.approvalCoordinatorFrom), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = secondary)
+        CoordinatorQuestions.askedAtLine(record, l10n = l10n)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary) }
     }
-    MarkdownText(CoordinatorQuestions.linkFiles(asked.obj("question")?.text("question").orEmpty(), question?.text("question").orEmpty()), open = open)
+    MarkdownText(CoordinatorQuestions.linkFiles(asked.obj("question")?.text("question").orEmpty(), question?.text("question").orEmpty(), l10n), open = open)
     if (translated) CardTranslationFoot(showOriginal, flip)
     val chosen = CoordinatorQuestions.chosenOption(record)
     question?.objects("options").orEmpty().forEachIndexed { index, option ->
         ReplayOption("$key:option:$index", option.text("label").orEmpty(), option.text("description"),
             recommended = index == question?.number("recommendedOption"), chosen = chosen == index,
-            words = if (chosen == index) CoordinatorQuestions.note(record) else null, wordsLabel = CoordinatorQuestions.yourNote)
+            words = if (chosen == index) CoordinatorQuestions.note(record) else null, wordsLabel = l10n.t(Sessions.approvalCoordinatorYourNote))
     }
-    if (CoordinatorQuestions.choseOther(record)) ReplayOption("$key:option:other", CoordinatorQuestions.otherOption, null,
+    if (CoordinatorQuestions.choseOther(record)) ReplayOption("$key:option:other", l10n.t(Sessions.approvalCoordinatorOther), null,
         recommended = false, chosen = true, words = CoordinatorQuestions.ownWords(record), wordsLabel = null)
     if (question?.objects("options").isNullOrEmpty()) CoordinatorQuestions.ownWords(record)?.let {
-        Words("$key:own", CoordinatorQuestions.freeAnswerPrompt, it, MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+        Words("$key:own", l10n.t(Sessions.ownerRequestYourAnswer), it, MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
     }
     told?.let { ToldFold("$key:told", it) }
 }
@@ -193,16 +198,17 @@ private fun RecordDetails(key: String, record: JsonObject, asked: JsonObject, tr
 /** Where the record's buttons were: who ended it and when, then where the answer went or why it was withdrawn. */
 @Composable
 private fun RecordFootLines(key: String, record: JsonObject) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().testTag("$key:footer"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val withdrawn = CoordinatorQuestions.withdrawn(record)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(if (withdrawn) R.drawable.ic_back else R.drawable.ic_check_circle), null, Modifier.size(16.dp),
                 tint = if (withdrawn) secondary else LocalOrbitColors.current.success)
-            Text(CoordinatorQuestions.footerLine(record), Modifier.testTag("$key:footer-line"),
+            Text(CoordinatorQuestions.footerLine(record, l10n = l10n), Modifier.testTag("$key:footer-line"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
         }
-        CoordinatorQuestions.footerDetail(record)?.let {
+        CoordinatorQuestions.footerDetail(record, l10n)?.let {
             Text(it, Modifier.padding(start = 22.dp).testTag("$key:footer-detail"), style = MaterialTheme.typography.bodySmall,
                 color = if (CoordinatorQuestions.waitingLine(record) != null) LocalOrbitColors.current.needsYou else secondary)
         }
@@ -213,14 +219,15 @@ private fun RecordFootLines(key: String, record: JsonObject) {
  * answers with it too. */
 @Composable
 internal fun ReplayOption(tag: String, label: String, why: String?, recommended: Boolean, chosen: Boolean, words: String?, wordsLabel: String?) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent,
         RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp).testTag(tag), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (chosen) Icon(painterResource(R.drawable.ic_check_circle), "Chosen", Modifier.size(16.dp).testTag("$tag:chosen"), tint = MaterialTheme.colorScheme.primary)
+        if (chosen) Icon(painterResource(R.drawable.ic_check_circle), l10n.t(Sessions.approvalChosen), Modifier.size(16.dp).testTag("$tag:chosen"), tint = MaterialTheme.colorScheme.primary)
         else Box(Modifier.size(16.dp).border(1.5.dp, secondary, RoundedCornerShape(50)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = if (chosen) MaterialTheme.colorScheme.onSurface else secondary)
-            if (recommended) Text(CoordinatorQuestions.recommended, Modifier.testTag("$tag:recommended"), style = MaterialTheme.typography.labelSmall,
+            if (recommended) Text(l10n.t(Sessions.ownerRequestRecommended), Modifier.testTag("$tag:recommended"), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary)
             why?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
             words?.let { Words("$tag:words", wordsLabel, it, null, Modifier.padding(top = 4.dp)) }
@@ -232,10 +239,11 @@ internal fun ReplayOption(tag: String, label: String, why: String?, recommended:
  * folded under them. [heading] names who was told: the reviewer, on the owner's answers handed to it (`YouConfirmedCard`). */
 @Composable
 internal fun ToldFold(tag: String, event: RunEvent, heading: String = OwnerAnswerLine.told) {
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable(tag) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+        Row(Modifier.clickable(role = Role.Button) { open = !open }.semantics { stateDescription = l10n.t(if (open) Sessions.trayExpanded else Sessions.trayCollapsed) }
             .padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("▸", Modifier.rotate(if (open) 90f else 0f).clearAndSetSemantics { }, color = secondary, style = MaterialTheme.typography.labelMedium)
             Text(heading, color = secondary, style = MaterialTheme.typography.bodySmall)

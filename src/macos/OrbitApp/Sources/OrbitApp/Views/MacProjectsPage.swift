@@ -7,9 +7,15 @@ import OrbitKit
 /// and the order inside it are OrbitKit's (`ProjectAttention`), as on the phone.
 struct MacProjectsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
+    /// The Projects page's two views: the Brief (the default) and All projects (contract §13).
+    private enum Tab: Hashable { case brief, all }
+    @State private var tab = Tab.brief
+    /// The Brief's rest line pressed: All projects shows only that kind of project.
+    @State private var restFilter: BriefRestFilter?
     @State private var query = ""
     @State private var openView = OpenView.all
     /// Nil is the open projects; otherwise History's Completed or Cancelled.
@@ -22,7 +28,11 @@ struct MacProjectsPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     toolbar
-                    rows(now: context.date)
+                    if showsBrief {
+                        brief(now: context.date)
+                    } else {
+                        rows(now: context.date)
+                    }
                 }
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
@@ -31,6 +41,35 @@ struct MacProjectsPage: View {
             }
         }
         .task { await store.load() }
+        // A search is over every project: it reads All projects.
+        .onChange(of: query) { if !query.isEmpty { tab = .all } }
+    }
+
+    private var showsBrief: Bool { history == nil && tab == .brief }
+
+    @ViewBuilder private func brief(now: Date) -> some View {
+        if store.loadState.hasLoaded {
+            ProjectsBriefView(store: store, now: now) { filter in
+                restFilter = filter
+                openView = .all
+                tab = .all
+            }
+            .padding(.top, 18)
+        } else {
+            placeholder
+                .frame(maxWidth: .infinity)
+                .padding(.top, 48)
+        }
+    }
+
+    /// Brief / All projects <n>, beside the title.
+    private var tabs: some View {
+        let open = store.projects.filter { $0.status == .open }.count
+        return MacSegmented(options: [MacSegmented<Tab>.Option(value: .brief, label: l10n.t(OrbitL10n.Projects.briefTab)),
+                                      MacSegmented<Tab>.Option(value: .all, label: l10n.t(OrbitL10n.Projects.briefAllProjectsTab),
+                                                               count: open)],
+                            selection: tab) { tab = $0; if $0 == .brief { restFilter = nil } }
+            .fixedSize()
     }
 
     // MARK: header
@@ -40,15 +79,18 @@ struct MacProjectsPage: View {
             // The pre-bar head starts 30pt into the white panel, with the search field 11pt under it.
             VStack(alignment: .leading, spacing: 11) {
                 HStack(spacing: 4) {
-                    Text(AppSection.projects.title)
+                    Text(AppSection.projects.title(l10n: l10n))
                         .font(.orbitPageTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .accessibilityAddTraits(.isHeader)
+                    if history == nil {
+                        tabs.padding(.leading, 14)
+                    }
                     Spacer(minLength: 12)
-                    Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
+                    Button(l10n.t(history == nil ? OrbitL10n.Projects.projectHistory : OrbitL10n.Projects.projectOpenProjects)) { history = history == nil ? .done : nil }
                         .buttonStyle(MacWebButtonStyle(kind: .text))
                     Button(action: newProject) {
-                        Label("New project", systemImage: "plus")
+                        Label(l10n.t(OrbitL10n.Projects.projectNew), systemImage: "plus")
                     }
                     .buttonStyle(MacWebButtonStyle(kind: .primary))
                 }
@@ -56,16 +98,19 @@ struct MacProjectsPage: View {
                 .frame(height: MacChromeLayout.panelHeaderHeight)
                 .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 32) / 2)
                 .padding(.top, 25 + 5)
-                MacSearchField(prompt: "Search projects and goals", text: $query)
+                MacSearchField(prompt: l10n.t(OrbitL10n.Projects.projectSearchPlaceholder), text: $query)
             }
-            HStack(spacing: 12) {
-                Text(history == nil ? "Open projects" : "Project history")
-                    .font(.orbitSidebarGroup)
-                    .foregroundStyle(OrbitTokens.Palette.text2)
-                    .frame(minWidth: 88, alignment: .leading)
-                filter
-                    .frame(width: 360)
-                Spacer(minLength: 0)
+            if !showsBrief {
+                HStack(spacing: 12) {
+                    Text(l10n.t(history == nil ? OrbitL10n.Projects.projectOpenProjects : OrbitL10n.Projects.projectHistoryHeading))
+                        .font(.orbitSidebarGroup)
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(minWidth: 88, alignment: .leading)
+                    filter
+                        .frame(width: 360)
+                    if history == nil, let restFilter { restChip(restFilter) }
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.bottom, 6)
@@ -73,18 +118,36 @@ struct MacProjectsPage: View {
 
     @ViewBuilder private var filter: some View {
         if let history {
-            MacSegmented(options: [MacSegmented<ProjectStatus>.Option(value: .done, label: "Completed"),
-                                   MacSegmented<ProjectStatus>.Option(value: .cancelled, label: "Cancelled")],
+            MacSegmented(options: [MacSegmented<ProjectStatus>.Option(value: .done, label: l10n.t(OrbitL10n.Common.statusCompleted)),
+                                   MacSegmented<ProjectStatus>.Option(value: .cancelled, label: l10n.t(OrbitL10n.Common.statusCancelled))],
                          selection: history, equalWidths: true) { self.history = $0 }
         } else {
             let open = store.projects.filter { $0.status == .open }
             let running = open.filter(isWorking).count
             let ready = open.filter { !isWorking($0) && $0.buckets.ready > 0 }.count
-            MacSegmented(options: [MacSegmented<OpenView>.Option(value: .all, label: "All"),
-                                   MacSegmented<OpenView>.Option(value: .running, label: "Running \(running.formatted())"),
-                                   MacSegmented<OpenView>.Option(value: .ready, label: "Ready \(ready.formatted())")],
+            MacSegmented(options: [MacSegmented<OpenView>.Option(value: .all, label: l10n.t(OrbitL10n.Projects.projectScopeAll)),
+                                   MacSegmented<OpenView>.Option(value: .running, label: l10n.t(OrbitL10n.Projects.projectNativeScopeRunning, ["count": .number(running)])),
+                                   MacSegmented<OpenView>.Option(value: .ready, label: l10n.t(OrbitL10n.Projects.projectNativeScopeReady, ["count": .number(ready)]))],
                          selection: openView, equalWidths: true) { openView = $0 }
         }
+    }
+
+    /// What All projects is filtered to from the Brief's rest line, and the way to drop it.
+    private func restChip(_ filter: BriefRestFilter) -> some View {
+        Button { restFilter = nil } label: {
+            HStack(spacing: 6) {
+                Text(l10n.t(filter == .movedToday ? OrbitL10n.Projects.briefRestMovedChip : OrbitL10n.Projects.briefRestQuietChip))
+                Image(systemName: "xmark")
+            }
+            .font(.orbitFine)
+            .foregroundStyle(OrbitTokens.Palette.brandStrong)
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(OrbitTokens.Palette.brandTint, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(l10n.t(filter == .movedToday ? OrbitL10n.Projects.briefRestMovedClearLabel : OrbitL10n.Projects.briefRestQuietClearLabel))
     }
 
     /// The web's `projectIsWorking`: tasks running, or its coordinator working.
@@ -110,7 +173,11 @@ struct MacProjectsPage: View {
 
     private var matches: [ProjectSummary] {
         let needle = query.trimmingCharacters(in: .whitespaces)
+        let rest = restFilter.map { filter in
+            BriefRestLogic.projectIDs(store.briefInput(now: Date(), language: nil), filter)
+        }
         return store.projects.filter { project in
+            if history == nil, let rest, !rest.contains(project.id) { return false }
             if let history {
                 guard project.status == history else { return false }
             } else {
@@ -169,7 +236,7 @@ struct MacProjectsPage: View {
                     if isFolded { folded.remove(group.section) } else { folded.insert(group.section) }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(isFolded ? "Expand" : "Collapse")
+                        Text(l10n.t(isFolded ? OrbitL10n.Projects.projectSectionExpand : OrbitL10n.Projects.projectSectionCollapse))
                         Image(systemName: isFolded ? "chevron.down" : "chevron.up")
                     }
                     .font(.orbitFine)
@@ -191,17 +258,18 @@ struct MacProjectsPage: View {
             ProgressView()
         case .failed:
             VStack(spacing: 10) {
-                Text("Projects couldn't be loaded")
-                Button("Retry") { Task { await store.load() } }
+                Text(l10n.t(OrbitL10n.Projects.projectNativeListLoadFailed))
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load() } }
                     .buttonStyle(MacWebButtonStyle())
             }
         case .empty, .content:
             VStack(spacing: 10) {
-                Text(query.isEmpty ? (history == nil ? "No open projects" : "No projects here") : "No projects match your search")
+                Text(l10n.t(query.isEmpty ? (history == nil ? OrbitL10n.Projects.projectNoneOpen : OrbitL10n.Projects.projectNativeNoProjectsHere)
+                            : OrbitL10n.Projects.projectNativeNoSearchMatch))
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                 if !query.isEmpty {
-                    Button("Clear search") { query = "" }.buttonStyle(MacWebButtonStyle())
+                    Button(l10n.t(OrbitL10n.Projects.projectClearSearch)) { query = "" }.buttonStyle(MacWebButtonStyle())
                 }
             }
         }
@@ -211,6 +279,7 @@ struct MacProjectsPage: View {
 /// One project, as the web's row: the title with its chip and status, the goal on one line, the meter with its
 /// counts, and when it last moved over how many tasks it holds.
 private struct MacProjectRow: View {
+    @Environment(\.l10n) private var l10n
     let project: ProjectSummary
     let now: Date
     let showsStatus: Bool
@@ -235,7 +304,7 @@ private struct MacProjectRow: View {
                     Text(activity)
                         .font(.orbitLabel)
                         .foregroundStyle(OrbitTokens.Palette.text2)
-                    Text("\(project.taskCount.formatted()) task\(project.taskCount == 1 ? "" : "s")")
+                    Text(l10n.t(OrbitL10n.Projects.projectTaskCount, ["count": .number(project.taskCount)]))
                         .font(.orbitBadge)
                         .foregroundStyle(OrbitTokens.Palette.text4)
                 }
@@ -257,7 +326,7 @@ private struct MacProjectRow: View {
                 .font(.orbitListTitle.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .lineLimit(1)
-            if let chip = ProjectAttention.chip(of: project, now: now) {
+            if let chip = ProjectAttention.chip(of: project, now: now, l10n: l10n) {
                 let warning = chip.tone == .warning
                 badge(chip.text, ink: warning ? ProjectPalette.warningInk : OrbitTokens.Palette.brandStrong,
                       fill: warning ? OrbitTokens.Palette.warningSolid.opacity(0.14) : OrbitTokens.Palette.brandTint)
@@ -270,7 +339,7 @@ private struct MacProjectRow: View {
                     .lineLimit(1)
             }
             if showsStatus {
-                badge(project.status.rawValue.uppercased(), ink: OrbitTokens.Palette.brandStrong,
+                badge(statusTag, ink: OrbitTokens.Palette.brandStrong,
                       fill: OrbitTokens.Palette.brandTint)
             }
             if let provenance = project.doneProvenance {
@@ -296,15 +365,25 @@ private struct MacProjectRow: View {
         let words = OwnerConfirmations.plainText(project.goal)
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespaces)
-        return words.isEmpty ? "No goal set" : words
+        return words.isEmpty ? l10n.t(OrbitL10n.Projects.projectNoGoal) : words
     }
 
     private var activity: String {
         guard let at = project.lastActivityAt, let elapsed = RelativeTime.elapsed(at, now: now) else {
-            return "No activity"
+            return l10n.t(OrbitL10n.Projects.projectNoActivity)
         }
-        if let date = RelativeTime.parse(at), now.timeIntervalSince(date) < 10 { return "just now" }
-        return "\(elapsed) ago"
+        if let date = RelativeTime.parse(at), now.timeIntervalSince(date) < 10 { return l10n.t(OrbitL10n.Projects.projectNativeJustNow) }
+        return l10n.t(OrbitL10n.Projects.projectNativeAgo, ["span": .text(elapsed)])
+    }
+
+    /// The row's status badge, in capitals as the web draws it.
+    private var statusTag: String {
+        switch project.status {
+        case .open: return l10n.t(OrbitL10n.Projects.projectStatusTagOpen)
+        case .done: return l10n.t(OrbitL10n.Projects.projectStatusTagDone)
+        case .cancelled: return l10n.t(OrbitL10n.Projects.projectStatusTagCancelled)
+        default: return project.status.rawValue.uppercased()
+        }
     }
 
     private var lanes: [(glyph: ProjectPage.Glyph, value: Int, color: Color)] {

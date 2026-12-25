@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from './i18n/generated/keys';
+import { messages } from './i18n/generated/zh-Hans';
 import { parseTaskProgress } from './taskProgress';
 import {
   agentDetail,
@@ -58,4 +60,29 @@ describe('taskProgressCopy — golden table', () => {
       expect(workflowTitle(t.input, t.result, progress) ?? null).toBe(t.title);
     });
   }
+});
+
+describe('taskProgressCopy — in Chinese', () => {
+  const zh = createTranslator('zh-Hans', messages).t;
+  const progress = (agents: unknown[], usage?: unknown) => parseTaskProgress({ toolUseId: 'w', agents, usage })!;
+
+  it('words an agent’s row', () => {
+    const [failed, cached, queued, running] = progress([
+      { index: 1, label: 'a', error: 'boom' },
+      { index: 2, label: 'b', state: 'done', cached: true },
+      { index: 3, label: 'c', state: 'queued' },
+      { index: 4, label: 'd', state: 'running', toolCalls: 3 },
+    ]).agents.map((agent) => agentDetail(agent, zh));
+    expect([failed, cached, queued, running]).toEqual(['失败', '已缓存', '排队中', '3 次工具']);
+  });
+
+  it('words the footer, the tray line and the durations', () => {
+    const p = progress(
+      [{ index: 1, label: 'design:graph', state: 'running' }, { index: 2, label: 'x', state: 'done' }],
+      { toolUses: 113, durationMs: 17 * 60_000 },
+    );
+    expect(progressFooter(p, zh)).toBe('113 次工具调用 · 17 分钟');
+    expect(progressTrayLine(p, zh)).toBe('1/2 · design:graph 运行中 · 113 次工具调用');
+    expect([45_000, 3_600_000, 3_900_000].map((ms) => progressDuration(ms, zh))).toEqual(['45 秒', '1 小时', '1 小时 5 分钟']);
+  });
 });

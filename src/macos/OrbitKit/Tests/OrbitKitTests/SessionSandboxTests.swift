@@ -136,7 +136,7 @@ final class SessionSandboxTests: XCTestCase {
         for _ in 0..<4 { root.deleteLastPathComponent() }
         let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)
         XCTAssertTrue(band.contains("row.state == \"QUEUED\" { stopWaitingButton(row).layoutPriority(1) }"))
-        XCTAssertTrue(band.contains("Button(\"Stop waiting\") { Task { await stop(row) } }"))
+        XCTAssertTrue(band.contains("Button(l10n.t(OrbitL10n.Settings.sandboxesStopWaiting)) { Task { await stop(row) } }"))
     }
     func testFoldCountsQueuedApartFromRunning() throws {
         struct Queue: Decodable { let listQueued, listRunningAndQueued: [SessionSandbox] }
@@ -285,7 +285,7 @@ final class SessionSandboxTests: XCTestCase {
                     #endif
                 }
             """))
-        XCTAssertTrue(band.contains("below ? row.stateLine(now: now) : nil]"))
+        XCTAssertTrue(band.contains("below ? l10n.sandboxState(row, now: now) : nil]"))
         XCTAssertTrue(band.contains("if below {\n                            EmptyView()"))
     }
 

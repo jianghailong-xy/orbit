@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { ExclamationCircleFilled } from '@ant-design/icons';
+import { useLocale } from '../../lib/locale';
 import { Button } from './Button';
 import { calloutArrowStyle, useFloating, useWholePixelOffsets, type FloatingProps } from './Floating';
 import './Floating.css';
@@ -23,9 +24,12 @@ export interface PopconfirmProps extends FloatingProps {
 }
 
 /** The small anchored question in front of a destructive press. */
-export function Popconfirm({ trigger, anchor, title, description, confirmText = 'OK', cancelText = 'Cancel',
+export function Popconfirm({ trigger, anchor, title, description, confirmText, cancelText,
   danger = false, confirmLoading = false, onConfirm, onCancel, disabled, side = 'top', align = 'center',
   popupClassName, popupStyle, returnFocus, ...state }: PopconfirmProps) {
+  const { t } = useLocale();
+  const resolvedConfirmText = confirmText ?? t('common.ok');
+  const resolvedCancelText = cancelText ?? t('common.cancel');
   const layer = useFloating(state);
   const popup = useRef<HTMLDivElement>(null);
   const triggerNode = useRef<HTMLButtonElement>(null);
@@ -66,8 +70,8 @@ export function Popconfirm({ trigger, anchor, title, description, confirmText = 
             </div>
           </div>
           <div className="orbit-popconfirm-buttons">
-            <Button size="small" disabled={pending} onClick={() => { onCancel?.(); layer.setOpen(false); }}>{cancelText}</Button>
-            <Button size="small" variant="primary" danger={danger} loading={pending || confirmLoading} onClick={confirm}>{confirmText}</Button>
+            <Button size="small" disabled={pending} onClick={() => { onCancel?.(); layer.setOpen(false); }}>{resolvedCancelText}</Button>
+            <Button size="small" variant="primary" danger={danger} loading={pending || confirmLoading} onClick={confirm}>{resolvedConfirmText}</Button>
           </div>
         </BasePopover.Popup>
       </BasePopover.Positioner>

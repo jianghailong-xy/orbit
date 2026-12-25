@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   MAIN_CHECKOUT_ACTION_TIMEOUT_SECONDS,
-  MAIN_CHECKOUT_COPY,
+  mainCheckoutCopy,
   mainCheckoutChooseFiles,
   mainCheckoutCommitButton,
   mainCheckoutDefaultCommitMessage,
@@ -15,24 +15,30 @@ import {
   mainCheckoutSaveAllAndClean,
   mainCheckoutUncommitted,
   shortSha,
+  t as englishT,
   type MainCheckoutActionKind,
   type MainCheckoutActionPost,
   type MainCheckoutActionRequest,
   type MainCheckoutActionResult,
   type MainCheckoutRepoHealth,
   type MainCheckoutView,
+  type createTranslator,
 } from '@orbit/shared';
 import { cancelMainCheckoutAction, getMainCheckout, postMainCheckoutAction } from '../api';
 import type { SessionChangedFile, SessionFilePatch } from '../api';
 import type { BranchCommit } from '@orbit/shared';
 import { commitChangedFiles } from './SessionCommits';
 import { type MainCheckoutAsk, type MainCheckoutHost, type MainCheckoutTarget } from '../lib/mainCheckout';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { useToast } from '../lib/toast';
 import { MainCheckoutResultRow } from './MainCheckout';
 import { WorktreeDiffDrawer } from './SessionOutputs';
 import { Menu, type MenuItem } from './ui/Menu';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 const POLL_MS = 2000;
 
@@ -46,23 +52,23 @@ function newRequestId(): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const VERB: Record<MainCheckoutActionKind, string> = {
-  move: 'move the files',
-  commit: 'commit',
-  push: 'push',
-  rescue: 'save the main checkout',
-  discard: 'discard the files',
-  set_identity: 'set the git name and email',
-};
+const COULDNT = {
+  move: 'projects.checkoutCouldntMove',
+  commit: 'projects.checkoutCouldntCommit',
+  push: 'projects.checkoutCouldntPush',
+  rescue: 'projects.checkoutCouldntSave',
+  discard: 'projects.checkoutCouldntDiscard',
+  set_identity: 'projects.checkoutCouldntSet',
+} as const satisfies Record<MainCheckoutActionKind, string>;
 
-export function checkedAgo(iso: string | undefined, now = Date.now()): string {
+export function checkedAgo(iso: string | undefined, now = Date.now(), t: TranslateFn = englishT, locales: string[] = []): string {
   const at = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(at)) return '';
   const s = Math.max(0, Math.round((now - at) / 1000));
-  if (s < 60) return `Checked ${s}s ago`;
+  if (s < 60) return t('projects.checkoutCheckedSeconds', { count: String(s) });
   const m = Math.round(s / 60);
-  if (m < 60) return `Checked ${m} min ago`;
-  return `Checked at ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  if (m < 60) return t('projects.checkoutCheckedMinutes', { count: String(m) });
+  return t('projects.checkoutCheckedAt', { time: new Date(at).toLocaleTimeString(locales, { hour: '2-digit', minute: '2-digit' }) });
 }
 
 export interface MainCheckoutControllerOptions {
@@ -92,6 +98,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
 } {
   const qc = useQueryClient();
   const message = useToast();
+  const { t } = useLocale();
   const [confirm, confirmHolder] = useConfirm();
   const ws = o.workspaceId ?? null;
   const [open, setOpen] = useState(false);
@@ -172,13 +179,13 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
       }
       // Without a conversation to write the line into, say it here.
       if (!o.sessionId) {
-        const line = mainCheckoutResultLine(result, { isolated: false });
+        const line = mainCheckoutResultLine(result, { isolated: false }, t);
         if (line.tone === 'ok') message.success(line.text);
         else if (line.tone === 'waiting') message.info(line.text);
-        else message.error(line.lead.replace(/:$/, ''), line.text.slice(line.lead.length).trim());
+        else message.error(line.lead.replace(/[:\uff1a]$/, ''), line.text.slice(line.lead.length).trim());
       }
     },
-    [ws, qc, message, o.sessionId],
+    [ws, qc, message, o.sessionId, t],
   );
 
   const run = useCallback(
@@ -206,13 +213,13 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         if (answer.result && mounted.current) settle(answer.result);
         return answer.result ?? null;
       } catch (e) {
-        if (mounted.current) message.error(`Couldn't ${VERB[req.kind]}`, (e as Error).message);
+        if (mounted.current) message.error(t(COULDNT[req.kind]), (e as Error).message);
         return null;
       } finally {
         if (mounted.current) setInFlight((cur) => (cur?.requestId === requestId ? null : cur));
       }
     },
-    [ws, o.sessionId, settle, message],
+    [ws, o.sessionId, settle, message, t],
   );
 
   const push = useCallback(async () => {
@@ -225,12 +232,12 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         staleTime: 0,
       });
     } catch (e) {
-      message.error("Couldn't read the main checkout", (e as Error).message);
+      message.error(t('projects.checkoutCouldntRead'), (e as Error).message);
       return;
     }
     const s = fresh.snapshot;
     void run({ kind: 'push', root: s.root, fingerprint: s.fingerprint });
-  }, [ws, qc, run, message]);
+  }, [ws, qc, run, message, t]);
 
   // set_identity first; only once it is done is the refused action sent again, through its usual fingerprint check.
   const setIdentity = useCallback(
@@ -249,9 +256,9 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         .then((answer) => {
           if (answer.result) settle(answer.result);
         })
-        .catch((e: Error) => message.error("Couldn't cancel", e.message));
+        .catch((e: Error) => message.error(t('projects.checkoutCouldntCancel'), e.message));
     },
-    [ws, settle, message],
+    [ws, settle, message, t],
   );
 
   const host = useMemo<MainCheckoutHost | null>(
@@ -316,9 +323,9 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         onDiscard={(chosen) =>
           snapshot &&
           void confirm({
-            title: mainCheckoutDiscardTitle(chosen.length),
-            description: mainCheckoutDiscardBody(chosen.length, snapshot.branch ?? 'HEAD'),
-            confirmText: MAIN_CHECKOUT_COPY.discard,
+            title: mainCheckoutDiscardTitle(chosen.length, t),
+            description: mainCheckoutDiscardBody(chosen.length, snapshot.branch ?? 'HEAD', t),
+            confirmText: t('projects.checkoutDiscard'),
             danger: true,
             onConfirm: () => void run({ kind: 'discard', root: snapshot.root, fingerprint: snapshot.fingerprint, files: chosen }),
           })
@@ -388,6 +395,8 @@ export function MainCheckoutDrawer({
   onRescue: () => void;
   onDiscard: (files: string[]) => void;
 }) {
+  const { t, resolved } = useLocale();
+  const copy = mainCheckoutCopy(t);
   const snapshot = view?.snapshot;
   const branch = snapshot?.branch ?? 'HEAD';
   const chosen = files.filter((f) => !unchecked.has(f.path)).map((f) => f.path);
@@ -404,7 +413,7 @@ export function MainCheckoutDrawer({
 
   const title = (
     <span className="mck-drawer-head">
-      <span className="mck-drawer-title">{MAIN_CHECKOUT_COPY.label}</span>
+      <span className="mck-drawer-title">{copy.label}</span>
       {snapshot && (
         <>
           <span className="mck-chip">{snapshot.root}</span>
@@ -412,8 +421,8 @@ export function MainCheckoutDrawer({
             {branch}
             {snapshot.head ? ` · ${shortSha(snapshot.head)}` : ''}
           </span>
-          {total > 0 && <span className="mck-chip mck-chip-warn">{mainCheckoutUncommitted(total)}</span>}
-          <span className="mck-drawer-checked">{checkedAgo(snapshot.checkedAt, now)}</span>
+          {total > 0 && <span className="mck-chip mck-chip-warn">{mainCheckoutUncommitted(total, t)}</span>}
+          <span className="mck-drawer-checked">{checkedAgo(snapshot.checkedAt, now, t, dateLocales(resolved))}</span>
         </>
       )}
     </span>
@@ -421,35 +430,35 @@ export function MainCheckoutDrawer({
 
   // Board 02②: the session it was opened from first, busy ones visible but not choosable.
   const targets = [...host.targets].sort((a, b) => Number(b.id === host.sessionId) - Number(a.id === host.sessionId));
-  const moveItems: MenuItem[] = targets.map((t) => ({
-    key: t.id,
-    disabled: t.busy,
-    textValue: t.title,
+  const moveItems: MenuItem[] = targets.map((target) => ({
+    key: target.id,
+    disabled: target.busy,
+    textValue: target.title,
     label: (
       <span className="mck-menu-row">
         <span className="mck-menu-label">
-          {t.title} <code className="mck-menu-branch">{t.branch}</code>
+          {target.title} <code className="mck-menu-branch">{target.branch}</code>
         </span>
-        {t.busy ? (
-          <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.targetBusy}</span>
-        ) : t.id === host.sessionId ? (
-          <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.targetOpenedFrom}</span>
+        {target.busy ? (
+          <span className="mck-menu-hint">{copy.targetBusy}</span>
+        ) : target.id === host.sessionId ? (
+          <span className="mck-menu-hint">{copy.targetOpenedFrom}</span>
         ) : null}
       </span>
     ),
-    onSelect: () => onMove(chosen, t.id),
+    onSelect: () => onMove(chosen, target.id),
   }));
 
   const commitButton = (
     <button type="button" className="mck-btn mck-btn-primary" disabled={!canCommit} onClick={() => onCommit(chosen)}>
-      {host.inFlight?.kind === 'commit' ? 'Committing…' : mainCheckoutCommitButton(chosen.length, branch)}
+      {host.inFlight?.kind === 'commit' ? t('sessions.consoleCommitting') : mainCheckoutCommitButton(chosen.length, branch, t)}
     </button>
   );
   // Board main-checkout-more-menu ②: what acts on the chosen files first, then what acts on the whole checkout. Move is
   // left out when there is no other session to move to.
   const moreItems: MenuItem[] = [];
   if (moveItems.length > 0) {
-    const moveLabel = mainCheckoutMoveFiles(chosen.length);
+    const moveLabel = mainCheckoutMoveFiles(chosen.length, t);
     moreItems.push(
       chosen.length > 0
         ? { key: 'move', textValue: moveLabel, label: moveLabel, children: moveItems }
@@ -460,21 +469,21 @@ export function MainCheckoutDrawer({
             label: (
               <span className="mck-menu-row">
                 <span className="mck-menu-label">{moveLabel}</span>
-                <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.chooseFilesFirst}</span>
+                <span className="mck-menu-hint">{copy.chooseFilesFirst}</span>
               </span>
             ),
           },
       { type: 'separator', key: 'whole-checkout' },
     );
   }
-  const saveLabel = mainCheckoutSaveAllAndClean(total, !!snapshot?.truncated);
+  const saveLabel = mainCheckoutSaveAllAndClean(total, !!snapshot?.truncated, t);
   moreItems.push({
     key: 'rescue',
     textValue: saveLabel,
     label: (
       <span className="mck-menu-row">
         <span className="mck-menu-label">{saveLabel}</span>
-        <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.saveAndCleanHint}</span>
+        <span className="mck-menu-hint">{copy.saveAndCleanHint}</span>
       </span>
     ),
     onSelect: onRescue,
@@ -486,9 +495,9 @@ export function MainCheckoutDrawer({
       popupClassName="mck-menu"
       items={moreItems}
       disabled={busy}
-      tooltip={MAIN_CHECKOUT_COPY.moreActions}
+      tooltip={copy.moreActions}
       trigger={
-        <button type="button" className="mck-btn mck-btn-more" disabled={busy} aria-label={MAIN_CHECKOUT_COPY.moreActions}>
+        <button type="button" className="mck-btn mck-btn-more" disabled={busy} aria-label={copy.moreActions}>
           ⋯
         </button>
       }
@@ -502,7 +511,7 @@ export function MainCheckoutDrawer({
         <MainCheckoutResultRow
           notice={{
             noticeKind: 'main-checkout-action-result',
-            notice: mainCheckoutResultLine(lastResult, { sessionId: host.sessionId, isolated: !!host.sessionBranch }).text,
+            notice: mainCheckoutResultLine(lastResult, { sessionId: host.sessionId, isolated: !!host.sessionBranch }, t).text,
             result: lastResult,
             ...(lastResult.code === 'GIT_IDENTITY_MISSING' && lastRequest ? { retry: lastRequest } : {}),
           }}
@@ -511,7 +520,7 @@ export function MainCheckoutDrawer({
         />
       )}
       {view?.managedBranch && (
-        <div className="mck-managed">{mainCheckoutManagedBranchWarning(view.managedBranch.projectTitle)}</div>
+        <div className="mck-managed">{mainCheckoutManagedBranchWarning(view.managedBranch.projectTitle, t)}</div>
       )}
       <div className="mck-drawer-actions">
         {view?.discardSupported ? (
@@ -519,7 +528,7 @@ export function MainCheckoutDrawer({
             {commitButton}
             <div className="mck-drawer-actions-row">
               <button type="button" className="mck-btn mck-btn-danger" disabled={!canDiscard} onClick={() => onDiscard(chosen)}>
-                {host.inFlight?.kind === 'discard' ? 'Discarding…' : mainCheckoutDiscardButton(chosen.length)}
+                {host.inFlight?.kind === 'discard' ? t('projects.checkoutDiscarding') : mainCheckoutDiscardButton(chosen.length, t)}
               </button>
               {moreMenu}
             </div>
@@ -539,17 +548,17 @@ export function MainCheckoutDrawer({
   const listHead = (
     <div className="mck-drawer-choose">
       {error ? (
-        <span className="mck-drawer-error">Couldn't read the main checkout: {error.message}</span>
+        <span className="mck-drawer-error">{t('projects.checkoutCouldntReadWhy', { message: error.message })}</span>
       ) : loading ? (
-        'Reading the main checkout…'
+        t('projects.checkoutReading')
       ) : (
-        <Tooltip content={allOn ? 'Choose none' : 'Choose all'}>
+        <Tooltip content={t(allOn ? 'projects.checkoutChooseNone' : 'projects.checkoutChooseAll')}>
         <button
           type="button"
           className="mck-choose-toggle"
           onClick={() => setUnchecked(allOn ? new Set(files.map((f) => f.path)) : new Set())}
         >
-          {mainCheckoutChooseFiles(chosen.length, files.length)}
+          {mainCheckoutChooseFiles(chosen.length, files.length, t)}
         </button>
         </Tooltip>
       )}
@@ -571,7 +580,7 @@ export function MainCheckoutDrawer({
         listHead,
         listFoot: (
           <div className="mck-drawer-side-foot">
-            <div className="mck-drawer-note">{MAIN_CHECKOUT_COPY.notShown}</div>
+            <div className="mck-drawer-note">{copy.notShown}</div>
             {actionPanel}
           </div>
         ),
@@ -602,6 +611,7 @@ export function MainCheckoutCommitDrawer({
   onSelectCommit: (sha: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const commit = commits.find((c) => c.sha === openSha) ?? commits[0];
   const files = useMemo(() => commitChangedFiles(commit), [commit]);
   const [path, setPath] = useState<string | null>(files[0]?.path ?? null);
@@ -636,8 +646,8 @@ export function MainCheckoutCommitDrawer({
       source={{
         patches,
         loading: diffQ.isLoading,
-        title: <span className="mck-drawer-head"><span className="mck-drawer-title">{MAIN_CHECKOUT_COPY.label}</span></span>,
-        commitsTitle: `Not pushed · ${commits.length}`,
+        title: <span className="mck-drawer-head"><span className="mck-drawer-title">{t('projects.checkoutLabel')}</span></span>,
+        commitsTitle: t('projects.checkoutNotPushedTitle', { count: String(commits.length) }),
       }}
     />
   );

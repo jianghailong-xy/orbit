@@ -1,8 +1,12 @@
+import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { Link } from 'react-router-dom';
 import { pauseResumeTime } from '../lib/accountPause';
 import type { TaskAccountHold } from '../lib/accountHealth';
+import { useLocale } from '../lib/locale';
 import { Badge } from './ui/Badge';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Where an account's row, and its Check again, lives. */
 export const ACCOUNTS_HREF = '/settings/machines';
@@ -18,15 +22,16 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
  * would let it run elsewhere.
  */
 export function TaskAccountHoldNote({ hold }: { hold: TaskAccountHold }) {
+  const { t } = useLocale();
   return (
     <span className="task-sign-in-hold" data-testid="task-account-hold">
-      <Badge tone="gold" title={hold.reason}>Held</Badge>{' '}
+      <Badge tone="gold" title={hold.reason}>{t('projects.taskHeld')}</Badge>{' '}
       <span className="task-sign-in-hold-reason">{hold.reason}</span>
       {offersAccount(hold) ? (
-        <>{' '}<Link className="task-sign-in-hold-action" to={ACCOUNTS_HREF} onClick={stop} onMouseDown={stop}>Open account</Link></>
+        <>{' '}<Link className="task-sign-in-hold-action" to={ACCOUNTS_HREF} onClick={stop} onMouseDown={stop}>{t('projects.taskHoldOpenAccount')}</Link></>
       ) : null}
       {hold.setting ? (
-        <>{' '}<Link className="task-sign-in-hold-action" to={RELAX_PINS_HREF} onClick={stop} onMouseDown={stop}>Run elsewhere</Link></>
+        <>{' '}<Link className="task-sign-in-hold-action" to={RELAX_PINS_HREF} onClick={stop} onMouseDown={stop}>{t('projects.taskHoldRunElsewhere')}</Link></>
       ) : null}
     </span>
   );
@@ -41,10 +46,11 @@ export function RelaxedRunNote({ sentence }: { sentence: string }) {
 }
 
 /** The hold's text for a row: `Held · Cursor said "…" · Next try 13:19`, the provider's words and the first next trial. */
-export function accountHoldLineText(hold: TaskAccountHold): string {
-  const words = hold.accounts[0]?.line ?? hold.reason;
-  const next = hold.accounts[0] && hold.until ? ` · Next try ${pauseResumeTime(hold.until)}` : '';
-  return `Held · ${words}${next}`;
+export function accountHoldLineText(hold: TaskAccountHold, t: TranslateFn = englishT, language: UiLanguage = 'en'): string {
+  const reason = hold.accounts[0]?.line ?? hold.reason;
+  return hold.accounts[0] && hold.until
+    ? t('projects.taskHoldLineNext', { reason, time: pauseResumeTime(hold.until, undefined, language) })
+    : t('projects.taskHoldLine', { reason });
 }
 
 /**
@@ -53,14 +59,15 @@ export function accountHoldLineText(hold: TaskAccountHold): string {
  * and its accessible name, and an account hold's Open account stays pressable at the end.
  */
 export function TaskAccountHoldLine({ hold }: { hold: TaskAccountHold }) {
-  const text = accountHoldLineText(hold);
-  const full = offersAccount(hold) ? `${text} · Open account` : text;
+  const { t, resolved } = useLocale();
+  const text = accountHoldLineText(hold, t, resolved);
+  const full = offersAccount(hold) ? `${text} · ${t('projects.taskHoldOpenAccount')}` : text;
   return (
     <Tooltip content={full} truncatedOnly>
       <div className="task-hold-line" data-testid="task-account-hold-line">
         <span className="task-hold-line-text" aria-label={full}>{text}</span>
         {offersAccount(hold) ? (
-          <Link className="task-hold-line-action" to={ACCOUNTS_HREF} onClick={stop} onMouseDown={stop}>Open account</Link>
+          <Link className="task-hold-line-action" to={ACCOUNTS_HREF} onClick={stop} onMouseDown={stop}>{t('projects.taskHoldOpenAccount')}</Link>
         ) : null}
       </div>
     </Tooltip>

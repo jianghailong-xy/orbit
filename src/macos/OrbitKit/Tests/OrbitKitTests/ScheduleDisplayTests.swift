@@ -489,8 +489,10 @@ final class ScheduleDisplayTests: XCTestCase {
         XCTAssertEqual(ScheduleDisplay.goalReachedPushTitle("Release 2.0 freeze watch"), "Release 2.0 freeze watch ended itself")
         XCTAssertEqual(ScheduleDisplay.createNotice(findings: "versions"), "You'll hear about new versions and failures only.")
         XCTAssertEqual(ScheduleDisplay.createNotice(findings: "issues"), "You'll hear about new issues and failures only.")
-        XCTAssertEqual(ScheduleDisplay.createNotice(findings: nil), ScheduleCopy.CreateCard.notice)
-        XCTAssertEqual(ScheduleDisplay.createNotice(findings: "findings"), ScheduleCopy.CreateCard.notice)
+        XCTAssertEqual(ScheduleDisplay.createNotice(findings: nil), OrbitL10n(.en).t(ScheduleCopy.CreateCard.notice))
+        XCTAssertEqual(ScheduleDisplay.createNotice(findings: "findings"), OrbitL10n(.en).t(ScheduleCopy.CreateCard.notice))
+        XCTAssertEqual(ScheduleDisplay.createNotice(findings: nil), "You'll hear about new findings and failures only.")
+        XCTAssertEqual(ScheduleDisplay.createNotice(findings: nil, l10n: OrbitL10n(.zhHans)), "仅在有新发现或失败时通知你。")
     }
 
     /// S5's schedule names the agent and engine it uses in its workspace.

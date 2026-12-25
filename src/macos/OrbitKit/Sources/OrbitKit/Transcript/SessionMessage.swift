@@ -124,25 +124,39 @@ public struct OrbitMessageFrom: Sendable, Equatable, Codable {
 /// What the card says, in the web's own words: `lib/sessionMessage.ts`, which
 /// `SessionMessageCopyParityTests` holds this end to.
 public enum SessionMessageCard {
-    /// The word in front of the sending session's title, on the card's head.
-    public static let from = "From"
-    /// What a session with no title is called where its title would be.
-    public static let untitled = "Untitled session"
-    /// Who this is not: the help and the accessibility label of the line that names the sender
-    /// (docs/mocks/session-message-bubble, owner 2026-11-12), no longer a sentence on screen.
-    public static let notYou = "Sent by another Orbit session, not by you"
-    public static let openTask = "Its task ↗"
-    public static let undelivered = "The session has not confirmed it received this."
+    /// The card's fixed words in one UI language; the statics below are the English ones.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        /// The word in front of the sending session's title, on the card's head.
+        public var from: String { l10n.t(OrbitL10n.Sessions.messageFrom) }
+        /// What a session with no title is called where its title would be.
+        public var untitled: String { l10n.t(OrbitL10n.Sessions.listUntitled) }
+        /// Who this is not: the help and the accessibility label of the line that names the sender
+        /// (docs/mocks/session-message-bubble, owner 2026-11-12), no longer a sentence on screen.
+        public var notYou: String { l10n.t(OrbitL10n.Sessions.messageFromSession) }
+        public var openTask: String { l10n.t(OrbitL10n.Sessions.messageItsTask) }
+        public var undelivered: String { l10n.t(OrbitL10n.Sessions.messageUndelivered) }
+        public var showMore: String { l10n.t(OrbitL10n.Sessions.messageShowMore) }
+        public var showLess: String { l10n.t(OrbitL10n.Common.showLess) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static let from = en.from
+    public static let untitled = en.untitled
+    public static let notYou = en.notYou
+    public static let openTask = en.openTask
+    public static let undelivered = en.undelivered
 
     /// A long message folds by its rendered height, not its length (docs/mocks/session-message-clamp,
     /// approved 2026-11-11; 4 of 6 since docs/mocks/session-message-bubble, 2026-11-12): taller than
     /// `clampFrom` lines, it shows its first `clampLines` and `showMore`; opened, the whole text and
-    /// `showLess`. Web: `SessionMessageCard.tsx`'s
-    /// `SESSION_MESSAGE_CLAMP_*` and `SESSION_MESSAGE_SHOW_*`.
+    /// `showLess`. Web: `SessionMessageCard.tsx`'s `SESSION_MESSAGE_CLAMP_*`.
     public static let clampLines = 4
     public static let clampFrom = 6
-    public static let showMore = "Show more"
-    public static let showLess = "Show less"
+    public static let showMore = en.showMore
+    public static let showLess = en.showLess
 
     /// Whether a body `height` tall, at `lineHeight` per line, is long enough to fold. Nothing
     /// measured yet (a zero line height) folds nothing.
@@ -151,34 +165,35 @@ public enum SessionMessageCard {
     }
 
     /// The sending session as the card names it: its title, or what an untitled one is called.
-    public static func title(_ card: SessionMessage) -> String {
+    public static func title(_ card: SessionMessage, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let title = card.fromTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? untitled : title
+        return title.isEmpty ? Words(l10n).untitled : title
     }
 
     /// The foot line's first item, when the message was sent: "2m ago". Nil with no time to say;
     /// the task, the request and the attached note follow it on the same line, each after " · ".
-    public static func meta(ts: String? = nil, now: Date = Date()) -> String? {
+    public static func meta(ts: String? = nil, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let ts else { return nil }
-        return RelativeTime.format(ts, now: now)
+        return RelativeTime.format(ts, now: now).map(l10n.agoWords)
     }
 
     /// The card's line for a sender that runs narrower than this session, each mode as the mode
     /// picker names it (web `sessionMessageNarrower`; board session-message-attached-line ③).
-    public static func narrower(from: String, to: String) -> String {
-        "Sender runs in \(modeLabel(from)), narrower than this session's \(modeLabel(to)): not taken as your approval"
+    public static func narrower(from: String, to: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.messageNarrower,
+               ["from": .text(modeLabel(from, l10n)), "to": .text(modeLabel(to, l10n))])
     }
 
     /// The card's line when a session message's recorded block says the sender runs narrower than
     /// this session; nil otherwise. Nothing else in the note is drawn (owner, 2026-11-18).
-    public static func narrowerLine(_ note: String?) -> String? {
+    public static func narrowerLine(_ note: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let note else { return nil }
         let range = NSRange(note.startIndex..., in: note)
         let blocks = blockPattern.matches(in: note, range: range).compactMap { Range($0.range, in: note).map { String(note[$0]) } }
         return blocks.lazy.compactMap { block -> String? in
             guard let m = narrowerPattern.firstMatch(in: block, range: NSRange(block.startIndex..., in: block)),
                   let from = Range(m.range(at: 1), in: block), let to = Range(m.range(at: 2), in: block) else { return nil }
-            return Self.narrower(from: String(block[from]), to: String(block[to]))
+            return Self.narrower(from: String(block[from]), to: String(block[to]), l10n: l10n)
         }.first
     }
 
@@ -187,8 +202,16 @@ public enum SessionMessageCard {
     /// The block's sentence for a sender that may do less than this session (apiserver `narrowerSenderNote`).
     private static let narrowerPattern = try! NSRegularExpression(pattern: "The sender runs in (\\S+), which is narrower than this session's (\\S+)\\.")
 
-    private static func modeLabel(_ mode: String) -> String {
-        PermissionMode(rawValue: mode).map(AgentDefaults.label) ?? mode
+    private static func modeLabel(_ mode: String, _ l10n: OrbitL10n) -> String {
+        guard let known = PermissionMode(rawValue: mode) else { return mode }
+        switch known {
+        case .default:     return l10n.t(OrbitL10n.Sessions.pickerModeDefault)
+        case .acceptEdits: return l10n.t(OrbitL10n.Sessions.pickerModeAcceptEdits)
+        case .plan:        return l10n.t(OrbitL10n.Sessions.pickerModePlan)
+        case .auto:        return l10n.t(OrbitL10n.Sessions.pickerModeAuto)
+        case .dontAsk:     return l10n.t(OrbitL10n.Sessions.pickerModeDontAsk)
+        case .bypass:      return l10n.t(OrbitL10n.Sessions.pickerModeBypass)
+        }
     }
 
     /// The session that sent the message, as the app's own `orbit-session:` door.

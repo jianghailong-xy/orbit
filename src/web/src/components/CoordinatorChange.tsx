@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { type CoordinatorHandoffSuccessor, ENGINE_CLI_NAMES, isEngine, type SessionMoveTargets } from '@orbit/shared';
 import { api, getSessionMoveTargets, moveSession } from '../api';
 import {
-  CHANGE_COPY,
+  changeCopy,
   changeMoveParagraphs,
   changeNewAction,
   changeNewParagraphs,
@@ -28,6 +28,7 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Spinner } from './ui/Spinner';
 import { useManagedRunnerId } from '../lib/managedRunner';
+import { useLocale } from '../lib/locale';
 
 /** What `POST /projects/:id/coordinator` and its `/replace` answer with: the conversation the
  *  project is now coordinated from, and the workspace it runs in. */
@@ -104,6 +105,8 @@ export function CoordinatorChangeDialog({
   coordinator: ChangeCoordinator;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
+  const copy = changeCopy(t);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const message = useToast();
@@ -138,7 +141,7 @@ export function CoordinatorChangeDialog({
           coordinator.workspaceId,
           runners.data ? new Set(runners.data.filter((r: { online?: boolean }) => r.online).map((r: { id: string }) => r.id)) : null,
           providerName,
-          managedRunnerId,
+          managedRunnerId, t,
         )
       : null;
   const loadError = sessionId ? targetsQ.error : workspaces.error;
@@ -159,7 +162,7 @@ export function CoordinatorChangeDialog({
     // Into the target's No Folder: the project page does not file conversations.
     const why = await moveSession(sessionId, { folderId: null, workspaceId: to.workspaceId }).then(
       () => null,
-      moveFailureText,
+      (error: unknown) => moveFailureText(error, t),
     );
     setPhase(null);
     settle();
@@ -168,7 +171,7 @@ export function CoordinatorChangeDialog({
       void targetsQ.refetch();
       return;
     }
-    message.success(movedToWorkspaceToast(to.name));
+    message.success(movedToWorkspaceToast(to.name, t));
     onClose();
   };
 
@@ -181,7 +184,7 @@ export function CoordinatorChangeDialog({
       onClose();
       navigate(coordinatorSessionPath(result.sessionId));
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : 'something went wrong');
+      setFailure(error instanceof Error ? error.message : t('projects.projectSomethingWentWrong'));
     } finally {
       setPhase(null);
     }
@@ -190,7 +193,7 @@ export function CoordinatorChangeDialog({
   const progress = phase && (
     <div className="move-dialog-progress" role="status">
       <Spinner size="small" aria-hidden />
-      {phase === 'moving' ? 'Moving…' : 'Starting…'}
+      {phase === 'moving' ? t('projects.projectChangeMoving') : t('projects.projectChangeStarting')}
     </div>
   );
 
@@ -200,9 +203,9 @@ export function CoordinatorChangeDialog({
       ? changeMoveParagraphs({
           to: picked.name,
           from: from ?? '',
-          files: moveFilesSentence(answer!, from ?? ''),
-        })
-      : changeNewParagraphs({ to: picked.name, from, outgoing: coordinator.outgoing, reason: picked.reason });
+          files: moveFilesSentence(answer!, from ?? '', t),
+        }, t)
+      : changeNewParagraphs({ to: picked.name, from, outgoing: coordinator.outgoing, reason: picked.reason }, t);
     return (
       <Dialog
         open
@@ -211,15 +214,15 @@ export function CoordinatorChangeDialog({
         closable={!busy}
         width={520}
         className="coordinator-change-confirm"
-        title={changeTitle(projectTitle, picked.name)}
+        title={changeTitle(projectTitle, picked.name, t)}
         footer={
           <>
-            <Button disabled={busy} onClick={() => setPicked(null)}>{CHANGE_COPY.cancel}</Button>
+            <Button disabled={busy} onClick={() => setPicked(null)}>{copy.cancel}</Button>
             {canMove ? (
               <>
-                <Button disabled={busy} onClick={() => void startThere(picked)}>{CHANGE_COPY.startThere}</Button>
+                <Button disabled={busy} onClick={() => void startThere(picked)}>{copy.startThere}</Button>
                 <Button variant="primary" disabled={busy} onClick={() => void moveConversation(picked)}>
-                  {CHANGE_COPY.move}
+                  {copy.move}
                 </Button>
               </>
             ) : (
@@ -229,7 +232,7 @@ export function CoordinatorChangeDialog({
                 disabled={busy}
                 onClick={() => void startThere(picked)}
               >
-                {changeNewAction(picked.name, coordinator.outgoing)}
+                {changeNewAction(picked.name, coordinator.outgoing, t)}
               </Button>
             )}
           </>
@@ -238,10 +241,10 @@ export function CoordinatorChangeDialog({
         <div className="move-confirm-body">
           {paragraphs.map((p) => {
             // The two ways lead their paragraphs; their names are set in bold, as the buttons say them.
-            const lead = [CHANGE_COPY.move, CHANGE_COPY.startThere].find((way) => p.startsWith(`${way}: `));
+            const lead = [copy.move, copy.startThere].find((way) => p.startsWith(way) && /^[:\uff1a]/.test(p.slice(way.length)));
             return lead ? (
               <p key={p}>
-                <b>{lead}:</b>
+                <b>{p.slice(0, lead.length + 1)}</b>
                 {p.slice(lead.length + 1)}
               </p>
             ) : (
@@ -256,11 +259,11 @@ export function CoordinatorChangeDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} width={480} className="move-dialog" title={CHANGE_COPY.title}>
-      <div className="move-dialog-sub">{CHANGE_COPY.sub(projectTitle, from)}</div>
+    <Dialog open onClose={onClose} width={480} className="move-dialog" title={copy.title}>
+      <div className="move-dialog-sub">{copy.sub(projectTitle, from)}</div>
       {rows == null ? (
         <div className="move-dialog-note">
-          {loadError ? `Couldn’t load the workspaces: ${(loadError as Error).message}.` : 'Loading workspaces…'}
+          {loadError ? t('projects.projectChangeLoadFailed', { error: (loadError as Error).message }) : t('projects.projectChangeLoading')}
         </div>
       ) : (
         <div className="move-dialog-list">
@@ -279,11 +282,11 @@ export function CoordinatorChangeDialog({
                 {row.name}
                 {row.detail && <small>{row.detail}</small>}
               </span>
-              {row.current && <span className="move-dialog-pill">{CHANGE_COPY.current}</span>}
-              {row.runnerOffline && <span className="move-dialog-pill">{CHANGE_COPY.runnerOffline}</span>}
+              {row.current && <span className="move-dialog-pill">{copy.current}</span>}
+              {row.runnerOffline && <span className="move-dialog-pill">{copy.runnerOffline}</span>}
               {row.way && (
                 <span className={`move-dialog-way ${row.way}`}>
-                  {row.way === 'move' ? CHANGE_COPY.comesAlong : CHANGE_COPY.newConversation}
+                  {row.way === 'move' ? copy.comesAlong : copy.newConversation}
                 </span>
               )}
               {row.way && <RightOutlined className="move-dialog-chev" />}
@@ -291,7 +294,7 @@ export function CoordinatorChangeDialog({
           ))}
         </div>
       )}
-      <p className="move-dialog-foot">{CHANGE_COPY.foot}</p>
+      <p className="move-dialog-foot">{copy.foot}</p>
     </Dialog>
   );
 }

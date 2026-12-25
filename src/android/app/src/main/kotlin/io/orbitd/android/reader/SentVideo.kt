@@ -27,6 +27,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.LocalReaderResources
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +82,7 @@ internal fun SentVideo(file: SentFile, open: (String) -> Unit) {
 private fun SentVideoPlayer(file: File, name: String?, failed: () -> Unit) {
     val context = LocalContext.current
     val currentFailed by rememberUpdatedState(failed)
+    val label = name ?: LocalOrbitL10n.current.t(Sessions.transcriptVideoSentByUser)
     var aspect by remember(file) { mutableFloatStateOf(16f / 9f) }
     // Sent to be watched when the reader chooses: it waits on its first frame until played.
     val player = remember(file) {
@@ -115,7 +118,7 @@ private fun SentVideoPlayer(file: File, name: String?, failed: () -> Unit) {
         update = { if (it.player !== player) it.player = player },
         modifier = Modifier.sizeIn(maxWidth = SIDE_DP.dp, maxHeight = SIDE_DP.dp).aspectRatio(aspect)
             .clip(RoundedCornerShape(12.dp)).background(Color.Black).testTag("sent-video")
-            .semantics { contentDescription = name ?: "Video sent by user" },
+            .semantics { contentDescription = label },
     )
 }
 

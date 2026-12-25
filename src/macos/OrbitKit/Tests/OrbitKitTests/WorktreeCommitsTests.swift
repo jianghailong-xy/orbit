@@ -129,7 +129,7 @@ final class WorktreeCommitsTests: XCTestCase {
     func testTheBarAndTheSheetAreWiredToTheCommits() throws {
         let bar = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeBar.swift")
         XCTAssertTrue(bar.contains("commits: d.branchCommits"), "the bar must be handed the branch's commits")
-        XCTAssertTrue(bar.contains("WorktreeBarLogic.commitCountLabel(commits.count)"), "the bar must count commits")
+        XCTAssertTrue(bar.contains("WorktreeBarLogic.commitCountLabel(commits.count, l10n: l10n)"), "the bar must count commits")
         XCTAssertTrue(bar.contains("WorktreeBarLogic.openingTab(commits: detail?.branchCommits)"),
                       "the sheet's opening tab must come from the commits")
         XCTAssertTrue(bar.contains("CommitDetailView(console: console, commit: commit"), "a commit row must open its screen")

@@ -32,6 +32,9 @@ import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.OrbitEventFact
 import io.orbitd.android.core.cards.OrbitEventKind
 import io.orbitd.android.core.cards.OrbitEventTone
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.describeNote
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
@@ -64,8 +67,9 @@ internal fun OrbitEventLine(
     val orbit = LocalOrbitColors.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val label = MaterialTheme.typography.bodySmall
-    val name = remember(note, named) { named ?: OrbitEvent.name(describeNote(note)) }
-    val displayTitle = titleText ?: OrbitEvent.title
+    val l10n = LocalOrbitL10n.current
+    val name = remember(note, named, l10n) { named ?: OrbitEvent.name(describeNote(note), l10n) }
+    val displayTitle = titleText ?: l10n.t(Sessions.transcriptFromOrbit)
 
     val containerColor = when (tone) {
         OrbitEventTone.NEUTRAL, OrbitEventTone.OK -> MaterialTheme.colorScheme.surfaceVariant
@@ -111,8 +115,8 @@ internal fun OrbitEventLine(
                 Text(it, Modifier.background(secondary.copy(alpha = 0.12f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp)
                     .testTag("orbit-event:badge"), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             }
-            ts?.let { BackgroundWakeCard.relative(it) }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1) }
-            Text(OrbitEvent.details, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
+            ts?.let { BackgroundWakeCard.relative(it) }?.let { Text(SpanWords.ago(it, l10n), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1) }
+            Text(l10n.t(Sessions.transcriptDetails), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(12.dp).rotate(if (open) 90f else 0f), tint = secondary.copy(alpha = 0.6f))
         }
     }
@@ -180,7 +184,7 @@ internal fun OrbitEventLine(
                                     }
                                 }
                             }
-                            Disclosure(OrbitEvent.rawSummary, raw, "orbit-event:raw") { raw = !raw }
+                            Disclosure(l10n.t(Sessions.transcriptWhatAgentRead), raw, "orbit-event:raw") { raw = !raw }
                             if (raw) SelectionContainer {
                                 Text(note, Modifier.testTag("orbit-event:raw-text"),
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -191,7 +195,7 @@ internal fun OrbitEventLine(
                 }
             }
         }
-        if (undelivered) Text(BackgroundWakeCard.undelivered, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall,
+        if (undelivered) Text(l10n.t(Sessions.messageUndelivered), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall,
             color = orbit.needsYou)
         steerState?.let { Text(it, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall, color = secondary) }
     }
@@ -201,18 +205,19 @@ internal fun OrbitEventLine(
 @Composable
 private fun SandboxIdActions(id: String, open: (() -> Unit)?) {
     val clipboard = LocalClipboardManager.current
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     var copied by remember(id) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1_500); copied = false } }
     Icon(
         painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy),
-        if (copied) OrbitEvent.copied else OrbitEvent.copySandboxId,
+        l10n.t(if (copied) Sessions.transcriptCopied else Sessions.transcriptCopySandboxId),
         Modifier.size(14.dp).clickable(role = Role.Button) { clipboard.setText(AnnotatedString(id)); copied = true }
             .testTag("orbit-event:copy-sandbox"),
         tint = secondary,
     )
     open?.let {
-        Text(OrbitEvent.openInSandboxes, Modifier.clickable(role = Role.Button, onClick = it).testTag("orbit-event:open-sandbox"),
+        Text(l10n.t(Sessions.transcriptOpenInSandboxes), Modifier.clickable(role = Role.Button, onClick = it).testTag("orbit-event:open-sandbox"),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
     }
 }

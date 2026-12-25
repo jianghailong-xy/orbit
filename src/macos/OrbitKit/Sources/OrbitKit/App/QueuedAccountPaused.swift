@@ -4,18 +4,22 @@ import Foundation
 /// account was paused — not a ban, not a full runner — with a switch to each of the engine's other accounts that can
 /// take it now and Resume for the paused one (`AccountPausedCardView`). Every word is web `AccountPausedCard.tsx`'s.
 public enum QueuedAccountPaused {
-    public static let title = "Account paused"
-    public static let resume = "Resume account"
-    public static let settings = "Account settings"
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.displayAccountPaused) }
+    public static let title = title(OrbitL10n(.en))
+    public static func resume(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerAccountResume) }
+    public static let resume = resume(OrbitL10n(.en))
+    public static func settings(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerAccountSettings) }
+    public static let settings = settings(OrbitL10n(.en))
 
     /// The card's sentence (web `accountPausedText`), naming the account where it is one of the runner's.
-    public static func text(account: String?) -> String {
-        let who = account ?? "The account this session runs on"
-        return "\(who) is paused, so this session is waiting. Switch it to another account to continue, "
-            + "or resume \(account ?? "the account")."
+    public static func text(account: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let account else { return l10n.t(OrbitL10n.Projects.runnerAccountPausedTextUnnamed) }
+        return l10n.t(OrbitL10n.Projects.runnerAccountPausedText, ["account": .text(account)])
     }
 
-    public static func switchLabel(_ account: String) -> String { "Switch to \(account)" }
+    public static func switchLabel(_ account: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.composerSwitchTo, ["account": .text(account)])
+    }
 
     /// Whether its paused account holds this session: queued, and the server says why it is held.
     public static func holds(_ s: Session) -> Bool {

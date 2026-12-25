@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { FOLDER_COPY } from '../lib/sessionFolders';
+import { useLocale } from '../lib/locale';
 
 /** Rename… in place (a session row, a schedule's inspector): the title in a field, drawn as a folder's Rename… is.
  * The header editor's rules: Return or leaving the field hands back the trimmed title — unchanged text too, as the
  * header does — and Esc or an emptied field hands back null. */
 export function RenameField({ title, label, onDone }: { title: string; label: string; onDone: (title: string | null) => void }) {
+  const { t } = useLocale();
   const [draft, setDraft] = useState(title);
   const cancelled = useRef(false);
   return (
@@ -36,7 +37,7 @@ export function RenameField({ title, label, onDone }: { title: string; label: st
         }}
         onBlur={() => onDone(cancelled.current ? null : draft.trim() || null)}
       />
-      <span className="session-folder-hint">{FOLDER_COPY.editHint}</span>
+      <span className="session-folder-hint">{t('sessions.folderEditHint')}</span>
     </div>
   );
 }

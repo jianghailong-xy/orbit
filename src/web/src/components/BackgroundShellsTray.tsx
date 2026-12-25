@@ -14,6 +14,7 @@ import { Pre } from './Transcript';
 import type { BgShell, BgShellStatus } from '../lib/backgroundShells';
 import { deriveBackgroundShells, mergeBackgroundShells } from '../lib/backgroundShells';
 import {
+  type createTranslator,
   backgroundRow,
   backgroundRowClearedAt,
   progressTrayLine,
@@ -22,6 +23,7 @@ import {
   type BackgroundRowName,
   type TaskProgress,
 } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { parseWatchWake } from '../lib/watches';
 import { parseSessionMessage } from '../lib/sessionMessage';
@@ -30,6 +32,8 @@ import { TaskProgressBlock } from './TaskProgressBlock';
 import { stopBackgroundJob } from '../api';
 import { Popconfirm } from './ui/Popconfirm';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The Job card a bg_run job's row scrolls to (JobCard marks it), where it is on the page. */
 const jobCardOf = (jobId: string): HTMLElement | null =>
@@ -68,6 +72,7 @@ export function BackgroundShellsTray({
   /** The live progress frames of the background agents and workflows, by launching call. */
   liveProgress?: LiveTaskProgress;
 }) {
+  const { t } = useLocale();
   const shells = useMemo(
     () =>
       mergeBackgroundShells(serverShells ?? [], deriveBackgroundShells(events, { sessionLive: !!live })),
@@ -80,7 +85,7 @@ export function BackgroundShellsTray({
     () => backgroundRowClearedAt(lastUserMessageAt(events), lastAgentTurnStartedAt(events)),
     [events],
   );
-  const row = useMemo(() => backgroundRow(shells, since, !!live), [shells, since, live]);
+  const row = useMemo(() => backgroundRow(shells, since, !!live, t), [shells, since, live, t]);
   const [open, setOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // Held here rather than in the folded name, so opening the list pauses the names, not resets them.
@@ -88,6 +93,9 @@ export function BackgroundShellsTray({
 
   if (row.hidden) return null;
   const toggle = () => setOpen((o) => !o);
+  const spoken = row.countParts.length > 0
+    ? countLine(row.countParts, t)
+    : row.name.mode === 'rotate' ? row.name.items[0].name : row.name.item.name;
 
   return (
     <div className={`bg-tray${open ? ' bg-open' : ''}`}>
@@ -96,12 +104,12 @@ export function BackgroundShellsTray({
         {open ? (
           // Opened, the head keeps the full name and the count; the names stop rotating.
           <>
-            <span className="bg-tray-title">Background processes</span>
+            <span className="bg-tray-title">{t('sessions.transcriptBackgroundTitle')}</span>
             {row.countParts.length > 0 && <CountLine parts={row.countParts} />}
           </>
         ) : (
           <>
-            <span className="bg-tray-title bg-tray-label">{row.label}</span>
+            <span className="bg-tray-title bg-tray-label">{t('sessions.transcriptToolBackground')}</span>
             <FoldedName name={row.name} rotation={rotation} />
           </>
         )}
@@ -118,7 +126,7 @@ export function BackgroundShellsTray({
             toggle();
           }}
           aria-expanded={open}
-          aria-label={open ? 'Hide background processes' : row.accessibilityLabel}
+          aria-label={open ? t('sessions.transcriptBackgroundHide') : t('sessions.transcriptBackgroundSpoken', { summary: spoken })}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -193,8 +201,13 @@ export function lastUserMessageAt(events: RunEvent[]): string | null {
   return null;
 }
 
+/** The row's count in the interface's language, off the number its English text (`2 running`) starts with. */
+const countLine = (parts: BackgroundRowCountPart[], t: TranslateFn): string =>
+  parts.map((part) => t('sessions.displayCountRunning', { count: String(parseInt(part.text, 10)) })).join(' · ');
+
 function CountLine({ parts }: { parts: BackgroundRowCountPart[] }) {
-  return <span className="bg-tray-count">{parts.map((part) => part.text).join(' · ')}</span>;
+  const { t } = useLocale();
+  return <span className="bg-tray-count">{countLine(parts, t)}</span>;
 }
 
 const reducedMotion = (): boolean =>
@@ -307,16 +320,17 @@ function BgShellRow({
   /** A running bg_run job its runner can stop (R3); unset for anything else. */
   onStop?: () => Promise<unknown>;
 }) {
+  const { t } = useLocale();
   const title = shell.description || shell.command;
   const task = shell.kind === 'agent' || shell.kind === 'workflow';
   // Where a running workflow is, or what a running agent is on — the second line of its row.
-  const line = task && shell.status === 'running' && progress ? progressTrayLine(progress) : null;
+  const line = task && shell.status === 'running' && progress ? progressTrayLine(progress, t) : null;
   const card = expanded && shell.kind === 'job' ? jobCardOf(shell.shellId) : null;
   return (
     <div className={`bg-shell bg-shell-${shell.status}${expanded ? ' bg-shell-open' : ''}`}>
       <div className="bg-shell-head" onClick={onToggle}>
         <BgStatusIcon status={shell.status} />
-        {task && <span className="bg-shell-kind">{shell.kind === 'workflow' ? 'Workflow' : 'Agent'}</span>}
+        {task && <span className="bg-shell-kind">{t(shell.kind === 'workflow' ? 'sessions.transcriptToolWorkflow' : 'sessions.approvalAgent')}</span>}
         {/* The title's own words, only when cut off (docs/mocks/web-tooltips-c ①, ③); the command is in the details. */}
         <Tooltip content={title} truncatedOnly mono align="start">
           <span className="bg-shell-cmd">
@@ -324,17 +338,17 @@ function BgShellRow({
           </span>
         </Tooltip>
         <span className="bg-shell-id">{shell.shellId}</span>
-        {shell.startedTs && <span className="bg-shell-age">{relAge(shell.startedTs)}</span>}
+        {shell.startedTs && <span className="bg-shell-age">{relAge(shell.startedTs, t)}</span>}
         {onStop && (
           <span className="bg-shell-stop" onClick={(event) => event.stopPropagation()}>
             <Popconfirm
-              title="Stop this job?"
-              confirmText="Stop"
+              title={t('sessions.transcriptJobStopTitle')}
+              confirmText={t('sessions.transcriptStop')}
               danger
               onConfirm={onStop}
               trigger={
                 <button type="button" className="chat-subagent-link chat-job-stop-btn">
-                  Stop
+                  {t('sessions.transcriptStop')}
                 </button>
               }
             />
@@ -348,7 +362,7 @@ function BgShellRow({
           {progress ? (
             <TaskProgressBlock progress={progress} />
           ) : (
-            <div className="bg-shell-empty">No progress reported yet.</div>
+            <div className="bg-shell-empty">{t('sessions.transcriptNoProgress')}</div>
           )}
         </div>
       )}
@@ -360,19 +374,18 @@ function BgShellRow({
             <Pre text={shell.latestOutput} threshold={16} muted />
           ) : (
             <div className="bg-shell-empty">
-              No output captured yet — either the process hasn't written any, or the
-              workspace hasn't read its .output file.
+              {t('sessions.transcriptBackgroundNoOutput')}
             </div>
           )}
           <Tooltip content={shell.outputPath} truncatedOnly mono>
             <div className="bg-shell-meta">
               {shell.outputPath || shell.shellId}
-              {shell.latestOutputTs ? ` · updated ${relAge(shell.latestOutputTs)}` : ''}
+              {shell.latestOutputTs ? ` · ${t('settings.deepseekUpdatedLowerAgo', { ago: relAge(shell.latestOutputTs, t) })}` : ''}
             </div>
           </Tooltip>
           {card && (
             <button type="button" className="chat-subagent-link bg-shell-goto" onClick={() => onGoToCard(card)}>
-              Go to card
+              {t('sessions.transcriptGoToCard')}
             </button>
           )}
         </div>
@@ -393,15 +406,16 @@ function BgStatusIcon({ status }: { status: BgShellStatus }) {
 }
 
 // Short relative age ("just now", "5m ago", "3h ago", "2d ago") for a launch / last-read time.
-function relAge(iso: string): string {
-  const t = new Date(iso).getTime();
-  if (!Number.isFinite(t)) return '';
-  const diff = Date.now() - t;
+function relAge(iso: string, t: TranslateFn): string {
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at)) return '';
+  const diff = Date.now() - at;
   const min = 60_000;
   const hour = 60 * min;
   const day = 24 * hour;
-  if (diff < min) return 'just now';
-  if (diff < hour) return `${Math.floor(diff / min)}m ago`;
-  if (diff < day) return `${Math.floor(diff / hour)}h ago`;
-  return `${Math.floor(diff / day)}d ago`;
+  const ago = (span: string) => t('sessions.ownerRequestAgo', { span });
+  if (diff < min) return t('sessions.ownerRequestJustNow');
+  if (diff < hour) return ago(t('sessions.ownerRequestSpanMinutes', { count: String(Math.floor(diff / min)) }));
+  if (diff < day) return ago(t('sessions.ownerRequestSpanHours', { count: String(Math.floor(diff / hour)) }));
+  return ago(t('sessions.ownerRequestSpanDays', { count: String(Math.floor(diff / day)) }));
 }

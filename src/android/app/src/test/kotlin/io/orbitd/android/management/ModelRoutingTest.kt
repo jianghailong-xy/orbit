@@ -1,5 +1,9 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.*
@@ -176,48 +180,76 @@ class ModelRoutingTest {
         .replace(Regex("""['"]\s*\+\s*['"]"""), "").replace("\\'", "'")
 
     @Test fun everyWordIsTheWebPagesOwn() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val page = web("src/web/src/pages/settings/ModelRoutingPage.tsx")
         val report = web("src/web/src/lib/routingReport.ts")
         val tiers = web("src/web/src/lib/subagentTiers.ts")
         fun says(source: String, file: String, literal: String) = assertTrue("$file no longer says $literal", source.contains(literal))
-        says(page, "ModelRoutingPage.tsx", "title=\"${ModelRouting.TITLE}\" description=\"${ModelRouting.DESCRIPTION}\"")
-        says(page, "ModelRoutingPage.tsx", "<SettingsSection title=\"${ModelRouting.ROUTING}\">")
-        says(page, "ModelRoutingPage.tsx", "title=\"${ModelRouting.MODELS}\"")
-        says(page, "ModelRoutingPage.tsx", "aria-label=\"${ModelRouting.PERIOD}\"")
-        says(page, "ModelRoutingPage.tsx", "<SectionRow title=\"${ModelRouting.ROUTED_BY_TIER}\" />")
-        says(page, "ModelRoutingPage.tsx", "<SectionRow title=\"${ModelRouting.CALLED_BY_NAME}\" note=\"${ModelRouting.CALLED_BY_NAME_NOTE}\" />")
-        says(page, "ModelRoutingPage.tsx", "<SectionRow title=\"${ModelRouting.NOT_ROUTED}\" />")
-        says(page, "ModelRoutingPage.tsx", "ranAt=\"${ModelRouting.NAMED}\"")
-        says(page, "ModelRoutingPage.tsx", ">${ModelRouting.NO_RUNS}</span>")
-        listOf(ModelRouting.RAN_AT, ModelRouting.RUNS, ModelRouting.DONE, ModelRouting.COST).forEach { says(page, "ModelRoutingPage.tsx", ">$it</th>") }
-        says(page, "ModelRoutingPage.tsx", "Couldn’t load the report: {")
-        assertTrue("ModelRoutingPage.tsx no longer says Retry", Regex(""">\s*${ModelRouting.RETRY}\s*</Button>""").containsMatchIn(page))
-        says(page, "ModelRoutingPage.tsx", "No SubAgents ran {periodPhrase(period)}.")
-        says(page, "ModelRoutingPage.tsx", "{showIdle ? '▾' : '▸'} No tier, no runs · {plural(sections.idle.length, 'model')}")
-        says(page, "ModelRoutingPage.tsx", "`No tier set, but routed \${plural(account.outsideRuns, 'time')}`")
-        says(page, "ModelRoutingPage.tsx", "`\${plural(account.outsideRuns, 'run')} at \${at.join(' · ')}, outside \${tierText(account.model?.levels ?? [])}`")
-        says(page, "ModelRoutingPage.tsx", "{tier.outside ? ' (outside its tier)' : ''}")
-        // The two footnotes under the list, one after the other.
-        assertTrue("ModelRoutingPage.tsx's footnotes moved",
-            Regex("""<p className="routing-report-foot">\{SUBAGENTS_FOOT}</p>\s*<p className="routing-report-foot">\{QUALITY_FOOT}</p>""").containsMatchIn(page))
-        // A model on several accounts opens to each here too, so the foot is the web's whole.
-        says(report, "routingReport.ts", "SUBAGENTS_FOOT =\n  '" + ModelRouting.SUBAGENTS_FOOT + "'")
-        says(tiers, "subagentTiers.ts", "QUALITY_FOOT = '${Subagents.QUALITY_FOOTER}'")
-        ReportPeriod.entries.forEach { says(report, "routingReport.ts", "label: '${it.label}'") }
-        says(report, "routingReport.ts", "`in the last \${PERIOD_DAYS[period]} days`")
-        says(report, "routingReport.ts", "'yet'")
+        val pageKeys: List<Pair<String, Map<String, Any>>> = listOf(
+            Settings.pageModelRouting to emptyMap(),
+            Settings.modelRoutingDescription to emptyMap(),
+            Settings.modelRoutingSectionRouting to emptyMap(),
+            Settings.modelRoutingSectionModels to emptyMap(),
+            Settings.modelRoutingPeriod to emptyMap(),
+            Settings.modelRoutingRoutedByTier to emptyMap(),
+            Settings.modelRoutingCalledByName to emptyMap(),
+            Settings.modelRoutingCalledByNameNote to emptyMap(),
+            Settings.modelRoutingNotRouted to emptyMap(),
+            Settings.modelRoutingNamed to emptyMap(),
+            Settings.modelRoutingNoRuns to emptyMap(),
+            Settings.modelRoutingColModel to emptyMap(),
+            Settings.modelRoutingColTier to emptyMap(),
+            Settings.modelRoutingColQuality to emptyMap(),
+            Settings.modelRoutingColPrice to emptyMap(),
+            Settings.modelRoutingColRanAt to emptyMap(),
+            Settings.modelRoutingColRuns to emptyMap(),
+            Settings.modelRoutingColDone to emptyMap(),
+            Settings.modelRoutingColCost to emptyMap(),
+            Settings.modelRoutingLoadFailed to mapOf("reason" to "boom"),
+            Common.retry to emptyMap(),
+            Settings.modelRoutingNoTierNoRuns to mapOf("count" to 2),
+            Settings.modelRoutingNoTierRoutedTimes to mapOf("count" to 2),
+            Settings.modelRoutingRunsAtOutside to mapOf("count" to 2, "at" to "S", "tiers" to "M"),
+            Settings.modelRoutingBarSegmentOutside to mapOf("tier" to "S", "runs" to 2),
+            Settings.modelRoutingSubagentsFoot to emptyMap(),
+            Settings.subagentsQualityFoot to emptyMap(),
+            Settings.subagentsVaries to emptyMap(),
+            Settings.modelRoutingAccountsCount to mapOf("count" to 2),
+            Settings.modelRoutingRunsOutsideTier to mapOf("count" to 2),
+            Settings.modelRoutingWorkflowCallsOfThem to mapOf("count" to 2),
+            Settings.modelRoutingMovedOnCount to mapOf("count" to 1),
+            Settings.modelRoutingWithoutSizePercent to mapOf("percent" to 20),
+            Settings.modelRoutingModelsOutsideTier to mapOf("count" to 2),
+        )
+        pageKeys.forEach { (key, args) ->
+            says(page, "ModelRoutingPage.tsx", "'$key'")
+            assertTrue("en $key blank", en.t(key, args).isNotBlank())
+            assertTrue("zh-Hans $key blank", zh.t(key, args).isNotBlank())
+        }
+        assertEquals(en.t(Settings.pageModelRouting), ModelRouting.TITLE)
+        assertEquals(en.t(Settings.modelRoutingDescription), ModelRouting.DESCRIPTION)
+        assertEquals(en.t(Settings.modelRoutingSubagentsFoot), ModelRouting.SUBAGENTS_FOOT)
+        assertEquals(en.t(Settings.subagentsQualityFoot), Subagents.QUALITY_FOOTER)
+        assertEquals(en.t(Settings.subagentsVaries), Subagents.VARIES)
+        ReportPeriod.entries.forEach {
+            says(report, "routingReport.ts", "labelKey: '${it.labelKey}'")
+            assertEquals(en.t(it.labelKey), it.label)
+            assertTrue(zh.t(it.labelKey).isNotBlank())
+        }
+        listOf(
+            Settings.modelRoutingSubagentsFoot,
+            Settings.modelRoutingNoSubagents7d,
+            Settings.modelRoutingNoSubagents30d,
+            Settings.modelRoutingNoSubagentsAll,
+            Settings.modelRoutingNoModel,
+        ).forEach { key ->
+            says(report, "routingReport.ts", "'$key'")
+            assertTrue(zh.t(key).isNotBlank())
+        }
+        says(tiers, "subagentTiers.ts", "'${Settings.subagentsQualityFoot}'")
         says(report, "routingReport.ts", "DEFAULT_REPORT_PERIOD: ReportPeriod = '30d'")
-        says(report, "routingReport.ts", "'No model'")
         says(report, "routingReport.ts", "return id.replace(/(\\d)\\.(?=\\d)/g, '$1-') || model;")
         says(report, "routingReport.ts", "new Intl.Collator('en', { numeric: true")
-        // A model's own Tier and Price, its accounts, and its flag in the web block's words.
-        says(page, "ModelRoutingPage.tsx", "const varies = <span className=\"model-tiers-muted\">${Subagents.VARIES}</span>;")
-        says(page, "ModelRoutingPage.tsx", "{single ? single.providerLabel : plural(block.accounts.length, 'account')}")
-        says(page, "ModelRoutingPage.tsx", "`\${plural(block.outsideRuns, 'run')} outside its tier`")
-        listOf("Model", "Tier", Subagents.QUALITY, "Price / M out").forEach { says(page, "ModelRoutingPage.tsx", "<th>$it</th>") }
-        // The totals line's words.
-        listOf("of them workflow call", "moved on", "% without a size", "ran outside", "its tier", "their tiers").forEach {
-            says(page, "ModelRoutingPage.tsx", it)
-        }
     }
 }

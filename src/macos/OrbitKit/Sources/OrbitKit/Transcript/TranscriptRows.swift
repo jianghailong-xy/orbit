@@ -507,15 +507,15 @@ public enum TranscriptRows {
     /// `handoffReceived` (a successor coordinator's note card) follows it, by the same rule.
     /// Subtle muted label on the `.loadOlder` row when earlier historical records are withheld
     /// while older pages remain (`canPageOlder == true`).
-    public static func hiddenRecordsLabel(_ count: Int) -> String? {
+    public static func hiddenRecordsLabel(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard count > 0 else { return nil }
-        return count == 1 ? "1 earlier record" : "\(count) earlier records"
+        return l10n.t(OrbitL10n.Sessions.transcriptEarlierRecords, ["count": .number(count)])
     }
 
     /// Section label introducing pre-window live actionable blockers routed to the reachable tail
     /// fallback slot while `canPageOlder == true`.
-    public static func earlierBlockersLabel(_ count: Int) -> String {
-        count == 1 ? "Earlier · still waiting on you" : "Earlier · \(count) still waiting on you"
+    public static func earlierBlockersLabel(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.transcriptEarlierWaiting, ["count": .number(count)])
     }
 
     /// Resolve a pre-prepend anchor ID to a rendered row ID in `rows`: returns `anchorID` directly

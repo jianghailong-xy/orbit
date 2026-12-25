@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { renderSegments, useLocale } from '../lib/locale';
 import { PRIVACY_EMAIL, PublicDocument } from './PrivacyPage';
 
 /**
@@ -8,49 +9,41 @@ import { PRIVACY_EMAIL, PublicDocument } from './PrivacyPage';
  * content purged within ACCOUNT_PURGE_DAYS.
  */
 export function DeleteAccountPage() {
-  const email = <a href={`mailto:${PRIVACY_EMAIL}?subject=Delete%20my%20Orbit%20account`}>{PRIVACY_EMAIL}</a>;
+  const { t, segments } = useLocale();
   return (
-    <PublicDocument title="Delete your Orbit account">
-      <h1>Delete your Orbit account</h1>
-      <p>
-        You can delete your Orbit account, and the data that belongs to it, at any time. This applies to the Orbit
-        apps for Android, iPhone, iPad and Mac and to orbitd.io: they share one account.
-      </p>
+    <PublicDocument title={t('auth.deleteAccountTitle')} localized>
+      <h1>{t('auth.deleteAccountTitle')}</h1>
+      <p>{t('auth.deleteAccountIntro')}</p>
 
-      <h2>How to delete it</h2>
+      <h2>{t('auth.deleteAccountHowTitle')}</h2>
       <ul>
         <li>
-          <strong>In the Android, iPhone, iPad or Mac app:</strong> open Settings and choose Delete Account, then
-          confirm.
+          {renderSegments(segments('auth.deleteAccountHowApp'), {
+            0: (c) => <strong>{c}</strong>,
+          })}
         </li>
         <li>
-          <strong>Without the app:</strong> write to {email} from the email address you sign in with, asking us to
-          delete your account. We confirm by replying to that address, then delete the account.
+          {renderSegments(segments('auth.deleteAccountHowEmail', { email: PRIVACY_EMAIL }), {
+            0: (c) => <strong>{c}</strong>,
+            1: (c) => <a href={`mailto:${PRIVACY_EMAIL}?subject=Delete%20my%20Orbit%20account`}>{c}</a>,
+          })}
         </li>
       </ul>
 
-      <h2>What is deleted</h2>
+      <h2>{t('auth.deleteAccountWhatDeletedTitle')}</h2>
       <ul>
-        <li>
-          At once: you are signed out on every device, and your sign-in methods (password, Google and Apple sign-in),
-          access tokens, registered devices, stored keys and connections are removed. Your email
-          address, name, photo and preferences are erased.
-        </li>
-        <li>
-          Within 30 days: everything the account owns, including its workspaces, sessions, tasks, projects and
-          files.
-        </li>
+        <li>{t('auth.deleteAccountWhatDeletedImmediate')}</li>
+        <li>{t('auth.deleteAccountWhatDeletedWithin30Days')}</li>
       </ul>
 
-      <h2>What is kept</h2>
-      <p>
-        Records we must keep by law, and backups, which are kept for a limited period and then overwritten. Deleting
-        an account cannot be undone.
-      </p>
+      <h2>{t('auth.deleteAccountWhatKeptTitle')}</h2>
+      <p>{t('auth.deleteAccountWhatKeptBody')}</p>
 
       <p>
-        To delete some of your data and keep your account, see <Link to="/delete-data">Delete your data</Link>. Our{' '}
-        <Link to="/privacy">Privacy Policy</Link> explains what we collect and why.
+        {renderSegments(segments('auth.deleteAccountFooter'), {
+          0: (c) => <Link to="/delete-data">{c}</Link>,
+          1: (c) => <Link to="/privacy">{c}</Link>,
+        })}
       </p>
     </PublicDocument>
   );

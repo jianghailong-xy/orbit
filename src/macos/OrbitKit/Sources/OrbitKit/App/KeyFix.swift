@@ -10,18 +10,29 @@ import Foundation
 /// `lib/keyFixPrompt.ts` and the panel on its `ProviderConnectPage`.
 public enum KeyFix {
     // The failure panel (board ②): one way forward, and saving without it as a link.
-    public static let testFailed = "Connection test failed"
-    public static let fixWithAgent = "Fix with an agent"
-    public static let saveAnyway = "Save anyway"
-    public static let help = "Saves this key as disabled and prepares a message for you to review and send."
-    public static let testing = "Testing the connection…"
+    public static func testFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersTestFailed) }
+    public static func fixWithAgent(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersFixWithAgent) }
+    public static func saveAnyway(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersSaveAnyway) }
+    public static func help(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersFixWithAgentHelp) }
+    public static func testing(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersTestingConnection) }
+    public static func testAndEnable(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersTestAndEnable) }
+    public static func useIt(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.keyFixUseIt) }
+    public static func dismiss(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.dismiss) }
+
+    public static let testFailed = testFailed(OrbitL10n(.en))
+    public static let fixWithAgent = fixWithAgent(OrbitL10n(.en))
+    public static let saveAnyway = saveAnyway(OrbitL10n(.en))
+    public static let help = help(OrbitL10n(.en))
+    public static let testing = testing(OrbitL10n(.en))
     /// A key that is off (board ⑤): tested with the key it holds, and turned on only if that passes.
-    public static let testAndEnable = "Test and enable"
+    public static let testAndEnable = testAndEnable(OrbitL10n(.en))
 
     // The New Session that already holds a draft (board ④): the message waits above the composer.
-    public static func ready(_ label: String) -> String { "A message to fix “\(label)” is ready." }
-    public static let useIt = "Use it"
-    public static let dismiss = "Dismiss"
+    public static func ready(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.keyFixReady, ["label": .text(label)])
+    }
+    public static let useIt = useIt(OrbitL10n(.en))
+    public static let dismiss = dismiss(OrbitL10n(.en))
 
     /// What the message says about a key.
     public struct Facts: Equatable, Sendable {

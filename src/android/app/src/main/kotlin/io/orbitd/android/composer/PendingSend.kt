@@ -1,5 +1,7 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.personWords
@@ -8,15 +10,16 @@ import kotlinx.serialization.json.JsonObject
 /**
  * A message typed into a session waits in the conversation as its own bubble from the press on (board
  * docs/mocks/composer-sending-bubble/04-native-parity.html; web lib/pendingSend.ts): dimmed, reading `Sending…`, until the server
- * takes it; refused, or unanswered for 20 s, it reads `⚠ Not sent · Retry · Put back in the composer`. The words, as web says them.
+ * takes it; refused, or unanswered for 20 s, it reads `⚠ Not sent · Retry · Put back in the composer`. The words in English; the bubble
+ * draws the same catalog keys in the reader's language.
  */
 object PendingSendCopy {
-    const val SENDING = "Sending…"
-    const val NOT_SENT = "Not sent"
-    const val RETRY = "Retry"
-    const val PUT_BACK = "Put back in the composer"
+    val SENDING get() = ENGLISH.t(Sessions.trayStateSending)
+    val NOT_SENT get() = ENGLISH.t(Sessions.messageNotSent)
+    val RETRY get() = ENGLISH.t(Common.retry)
+    val PUT_BACK get() = ENGLISH.t(Sessions.trayPutBack)
     /** Web's `SendNotAnsweredError`: the request was ended, so it may or may not have reached the server. */
-    const val NOT_ANSWERED = "The server didn't answer in 20 seconds. Retry sends the same message again; it can't arrive twice."
+    val NOT_ANSWERED get() = ENGLISH.t(Sessions.messageNotAnswered)
     /** How long a send waits for its answer before the request is ended (web `SEND_ANSWER_TIMEOUT_MS`; owner decision 3, 2026-11-27). */
     const val ANSWER_TIMEOUT_MS = 20_000L
 }

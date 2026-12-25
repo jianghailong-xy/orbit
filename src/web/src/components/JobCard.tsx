@@ -8,7 +8,7 @@ import {
   MinusCircleOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import type { BackgroundJobTailResponse, BgShell } from '@orbit/shared';
+import type { BackgroundJobTailResponse, BgShell, createTranslator } from '@orbit/shared';
 import { ApiError, getBackgroundJobTail, stopBackgroundJob } from '../api';
 import { stripAnsi } from '../lib/ansi';
 import {
@@ -20,12 +20,16 @@ import {
   type JobPhase,
   type JobWakeSeen,
 } from '../lib/bgJobCard';
+import { useLocale } from '../lib/locale';
+import { spanWords } from '../lib/timeWords';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { formatSpan } from '../lib/watches';
 import { SubagentWakeQueued } from './SubagentCardEnd';
 import { ExportCtx, Pre } from './ToolBlocks';
 import { Popconfirm } from './ui/Popconfirm';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A `bg_run` job as one card from start to end (the owner's job-card board, choices A1 B1 C1 D1 E1 F1, rulings
@@ -165,25 +169,27 @@ const ms = (iso: string | null | undefined): number | null => {
 
 /** The row's mark: a spinner while it runs, then how it ended. */
 function JobMark({ phase }: { phase: JobPhase }) {
-  if (phase === 'running') return <LoadingOutlined className="chat-tool-status running" spin aria-label="running" />;
-  if (phase === 'done') return <CheckCircleFilled className="chat-tool-status ok" aria-label="done" />;
-  if (phase === 'failed') return <CloseCircleFilled className="chat-tool-status err" aria-label="failed" />;
-  if (phase === 'killed') return <span className="chat-tool-status stopped" role="img" aria-label="killed" />;
+  const { t } = useLocale();
+  if (phase === 'running') return <LoadingOutlined className="chat-tool-status running" spin aria-label={t('sessions.projectStateRunning')} />;
+  if (phase === 'done') return <CheckCircleFilled className="chat-tool-status ok" aria-label={t('sessions.subagentDone')} />;
+  if (phase === 'failed') return <CloseCircleFilled className="chat-tool-status err" aria-label={t('sessions.subagentFailed')} />;
+  if (phase === 'killed') return <span className="chat-tool-status stopped" role="img" aria-label={t('sessions.transcriptJobKilled')} />;
   return <MinusCircleOutlined className="chat-tool-status pending" />;
 }
 
 /** The Stop control, behind the app's confirm (R3). */
 function StopJob({ onStop, className }: { onStop: () => Promise<unknown>; className: string }) {
+  const { t } = useLocale();
   return (
     <span className={className} onClick={(event) => event.stopPropagation()}>
       <Popconfirm
-        title="Stop this job?"
-        confirmText="Stop"
+        title={t('sessions.transcriptJobStopTitle')}
+        confirmText={t('sessions.transcriptStop')}
         danger
         onConfirm={onStop}
         trigger={
           <button type="button" className="chat-subagent-link chat-job-stop-btn">
-            Stop
+            {t('sessions.transcriptStop')}
           </button>
         }
       />
@@ -191,24 +197,29 @@ function StopJob({ onStop, className }: { onStop: () => Promise<unknown>; classN
   );
 }
 
+/** `quiet 8m`: how long a running job has said nothing. */
+const quietFor = (quietMs: number, t: TranslateFn): string =>
+  t('sessions.transcriptJobQuiet', { span: spanWords(formatSpan(quietMs), t) });
+
 /** One time the job woke its agent: when, what it said, when the agent read it, and what it read. */
 function WakeRow({ wake }: { wake: JobWakeSeen }) {
+  const { t } = useLocale();
   const { job } = wake;
   const what = job.stall
-    ? `quiet ${formatSpan(job.stall.quietForMs ?? 0)}`
+    ? quietFor(job.stall.quietForMs ?? 0, t)
     : !job.ended
-      ? 'new output'
+      ? t('sessions.transcriptJobNewOutput')
       : job.status === 'killed'
-        ? 'killed'
+        ? t('sessions.transcriptJobKilled')
         : job.exitCode !== null
-          ? `exit ${job.exitCode}`
+          ? t('sessions.transcriptJobExit', { code: String(job.exitCode) })
           : job.status;
-  const parts = [wake.ts ? clock(wake.ts) : null, what, wake.readAt ? `read by the agent at ${clock(wake.readAt)}` : null];
+  const parts = [wake.ts ? clock(wake.ts) : null, what, wake.readAt ? t('sessions.subagentReadAt', { time: clock(wake.readAt) }) : null];
   return (
     <li className="chat-job-wake">
       <div>{parts.filter(Boolean).join(' · ')}</div>
       <details className="chat-subagent-end-raw">
-        <summary>What the agent read</summary>
+        <summary>{t('sessions.transcriptWhatAgentRead')}</summary>
         <pre>{wake.text}</pre>
       </details>
     </li>
@@ -230,6 +241,7 @@ export function JobCard({
   startedAt: string | null;
   live?: boolean;
 }) {
+  const { t } = useLocale();
   const exp = useContext(ExportCtx);
   const host = useContext(BgJobHostCtx);
   const shell = useContext(JobShellsCtx).get(jobId ?? '');
@@ -257,11 +269,11 @@ export function JobCard({
   const now = useNow(running);
   const start = ms(startedAt) ?? ms(shell?.startedTs);
   const end = running ? now : ms(state.endedAt);
-  const elapsed = start !== null && end !== null ? elapsedText(end - start) : null;
+  const elapsed = start !== null && end !== null ? spanWords(elapsedText(end - start), t) : null;
 
   const stoppable = running && !!host && !!shell?.stoppable && !!jobId;
   const stop = () => stopBackgroundJob(host!.sessionId, jobId!);
-  const killedBy = phase === 'killed' ? killedByLine(state.reason) : null;
+  const killedBy = phase === 'killed' ? killedByLine(state.reason, t) : null;
   const ended = phase === 'done' || phase === 'failed' || phase === 'killed';
 
   // Folded: the newest line while it runs; the last two once it ended.
@@ -272,17 +284,17 @@ export function JobCard({
   const kindChip = <span className="chat-tool-tag chat-job-kind">{kind}</span>;
   const elapsedChip = elapsed && <span className="chat-tool-meta chat-job-elapsed">{elapsed}</span>;
   const quietChip = running && state.quietMs !== null && (
-    <span className="chat-subagent-end-chip chat-job-chip is-quiet">quiet {formatSpan(state.quietMs)}</span>
+    <span className="chat-subagent-end-chip chat-job-chip is-quiet">{quietFor(state.quietMs, t)}</span>
   );
   const endChip =
     phase === 'failed' && state.exitCode !== null ? (
-      <span className="chat-subagent-end-chip is-failed">exit {state.exitCode}</span>
+      <span className="chat-subagent-end-chip is-failed">{t('sessions.transcriptJobExit', { code: String(state.exitCode) })}</span>
     ) : phase === 'killed' ? (
-      <span className="chat-subagent-end-chip is-stopped">killed</span>
+      <span className="chat-subagent-end-chip is-stopped">{t('sessions.transcriptJobKilled')}</span>
     ) : null;
   const showFull = (
     <button type="button" className="chat-subagent-link" onClick={(event) => { event.stopPropagation(); setManualOpen(true); }}>
-      Show full output
+      {t('sessions.transcriptJobShowFull')}
     </button>
   );
   const toggle = () => setManualOpen((prev) => !(prev ?? !!exp));
@@ -341,9 +353,9 @@ export function JobCard({
             {[
               jobId,
               kind,
-              start !== null ? `started ${clock(new Date(start).toISOString())}` : null,
-              ended && elapsed ? `ran ${elapsed}` : null,
-              host?.where ? `on ${host.where}` : null,
+              start !== null ? t('sessions.transcriptJobStarted', { time: clock(new Date(start).toISOString()) }) : null,
+              ended && elapsed ? t('sessions.transcriptJobRan', { duration: elapsed }) : null,
+              host?.where ? t('sessions.transcriptOnPlace', { place: host.where }) : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -354,7 +366,7 @@ export function JobCard({
               <pre className="chat-pre">{shown.join('\n')}</pre>
               {shown.length < lines.length && (
                 <button type="button" className="chat-subagent-link" onClick={() => setAllLines(true)}>
-                  Show all {lines.length} lines
+                  {t('sessions.transcriptJobShowAll', { count: String(lines.length) })}
                 </button>
               )}
             </div>
@@ -363,7 +375,7 @@ export function JobCard({
           {wakes.length > 0 && (
             <div className="chat-subagent-end chat-job-wakes">
               <div className="chat-subagent-end-head">
-                Woke the agent {wakes.length} {wakes.length === 1 ? 'time' : 'times'}
+                {t('sessions.transcriptJobWoke', { count: wakes.length })}
               </div>
               <ul className="chat-job-wake-list">
                 {wakes.map((wake, i) => (

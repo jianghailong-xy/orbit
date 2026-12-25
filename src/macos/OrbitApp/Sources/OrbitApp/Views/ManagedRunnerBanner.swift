@@ -17,6 +17,7 @@ struct ManagedRunnerBanner: View {
     /// leaves the banner where it is.
     var onEnsured: ((String) -> Void)? = nil
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var askingSetup = false
 
     /// The kinds that ask for somebody's attention rather than time.
@@ -37,25 +38,25 @@ struct ManagedRunnerBanner: View {
                         .foregroundStyle(attention ? Color.orange : Color.accentColor)
                         .imageScale(attention ? .medium : .small)
                 }
-                Text(display.title).font(.orbitProse.bold())
+                Text(display.localizedTitle(l10n)).font(.orbitProse.bold())
             }
-            Text(display.detail).font(.orbitLabel).foregroundStyle(.secondary)
+            Text(display.localizedDetail(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             if let error = model.managedRunner?.errorText {
                 Text(error).font(.orbitLabel).foregroundStyle(.red)
             }
             if display.retry || display.ensure || display.signIn {
                 HStack(spacing: 10) {
                     if display.signIn, let runnerID {
-                        Button(ManagedRunnerCopy.signIn) { model.route(to: .runner(runnerID)) }
+                        Button(ManagedRunnerCopy.signIn(l10n)) { model.route(to: .runner(runnerID)) }
                             .buttonStyle(.bordered)
                     }
                     if display.retry {
-                        Button(ManagedRunnerCopy.retry) { Task { await model.managedRunner?.retry() } }
+                        Button(ManagedRunnerCopy.retry(l10n)) { Task { await model.managedRunner?.retry() } }
                             .buttonStyle(.borderedProminent)
                             .disabled(model.managedRunner?.acting == true)
                     }
                     if display.ensure {
-                        Button(ManagedRunnerCopy.ensure) {
+                        Button(ManagedRunnerCopy.ensure(l10n)) {
                             if confirmsSetup { askingSetup = true } else { ensure() }
                         }
                         .buttonStyle(.borderedProminent)
@@ -69,11 +70,11 @@ struct ManagedRunnerBanner: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .composerBandWash(attention ? .orange : .accentColor, opacity: 0.09)
         .accessibilityElement(children: .contain)
-        .orbitConfirmation(ManagedRunnerCopy.Confirm.title, isPresented: $askingSetup) {
-            Button(ManagedRunnerCopy.Confirm.action) { ensure() }
-            Button(ManagedRunnerCopy.Confirm.cancel, role: .cancel) {}
+        .orbitConfirmation(ManagedRunnerCopy.Confirm.title(l10n), isPresented: $askingSetup) {
+            Button(ManagedRunnerCopy.Confirm.action(l10n)) { ensure() }
+            Button(ManagedRunnerCopy.Confirm.cancel(l10n), role: .cancel) {}
         } message: {
-            Text(ManagedRunnerCopy.Confirm.body)
+            Text(ManagedRunnerCopy.Confirm.body(l10n))
         }
     }
 

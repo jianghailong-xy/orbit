@@ -1,3 +1,7 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /**
  * What to say about a message sent into a turn that was already running.
  *
@@ -43,30 +47,30 @@ export const isSteerKind = (kind?: string | null): boolean => kind === 'steer';
  * the control plane has accepted the message and the runner has not yet leased it — which is the
  * same promise as `enqueued` and reads the same.
  */
-export function steerDeliveryState(delivery?: string | null): SteerDeliveryState {
+export function steerDeliveryState(delivery?: string | null, t: TranslateFn = englishT): SteerDeliveryState {
   switch (delivery) {
     case 'written':
       // The engine has it and the model has not read it yet: `claude` busy in a tool call takes it
       // into the conversation only when that tool finishes, and codex buffers a steer until its next
       // model request — measured at 31 seconds. It has arrived; what it waits for is the engine.
-      return { label: 'Waiting to be read', tone: 'progress' };
+      return { label: t('sessions.trayStateWaiting'), tone: 'progress' };
     case 'acknowledged':
       // The engine echoed it back (claude's --replay-user-messages, codex's userMessage item).
       // The message is in the conversation, and the reply this turn gives is the answer to it.
-      return { label: 'Read in this turn', tone: 'delivered' };
+      return { label: t('sessions.trayStateRead'), tone: 'delivered' };
     case 'requeued':
       // It missed the turn it was aimed at, and that is provable, so nothing about it was lost:
       // the runner handed it back and it runs as a turn of its own. Progress, not failure — the
       // only non-delivery in this vocabulary that still ends with the message being read.
-      return { label: 'Queued for next turn instead', tone: 'progress' };
+      return { label: t('sessions.trayStateRequeued'), tone: 'progress' };
     case 'failed':
-      return { label: 'Not delivered', tone: 'failed' };
+      return { label: t('sessions.trayStateNotDelivered'), tone: 'failed' };
     case 'unconfirmed':
       // It reached the engine; whether the engine read it is what nobody can say. Neutral on
       // purpose: it may have been acted on, and a resend would do the work twice.
-      return { label: "Couldn't confirm it was read", tone: 'failed' };
+      return { label: t('sessions.trayStateUnconfirmed'), tone: 'failed' };
     default:
-      return { label: 'Sending…', tone: 'progress' };
+      return { label: t('sessions.trayStateSending'), tone: 'progress' };
   }
 }
 
@@ -93,19 +97,20 @@ export function offersSteerWithdraw(delivery?: string | null, withdrawable?: boo
 export function deliveryFailureExplanation(
   code?: string | null,
   reason?: string | null,
+  t: TranslateFn = englishT,
 ): string | undefined {
   switch (code) {
     case 'CURRENT_WORK_TARGET_COMPLETED':
-      return 'The turn finished before it was read.';
+      return t('sessions.trayWhyTurnFinished');
     case 'CURRENT_WORK_INTERRUPTED':
-      return 'The turn was interrupted before it was read.';
+      return t('sessions.trayWhyInterrupted');
     case 'CURRENT_WORK_SESSION_ENDED':
     case 'CURRENT_WORK_SESSION_FINALIZED':
-      return 'The session ended before it was read.';
+      return t('sessions.trayWhySessionEnded');
     case 'CURRENT_WORK_SESSION_REAPED':
-      return 'The runner disappeared while it was being delivered.';
+      return t('sessions.trayWhyRunnerGone');
     case 'CURRENT_WORK_RUNTIME_REJECTED':
-      return 'The engine rejected it.';
+      return t('sessions.trayWhyRejected');
     default:
       return reason ?? undefined;
   }

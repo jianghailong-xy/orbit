@@ -16,11 +16,13 @@ public struct MergeRecoveryCommit: Codable, Equatable, Sendable {
 public enum MergeRecoveryCommitOrigin: Equatable, Sendable {
     case localOnly, merge, session
 
-    public var label: String {
+    public var label: String { label(OrbitL10n(.en)) }
+
+    public func label(_ l10n: OrbitL10n) -> String {
         switch self {
-        case .localOnly: return "Local-only"
-        case .merge: return "Merge commit"
-        case .session: return "This session"
+        case .localOnly: return l10n.t(OrbitL10n.Projects.mergeRecoveryOriginLocal)
+        case .merge: return l10n.t(OrbitL10n.Projects.mergeRecoveryOriginMerge)
+        case .session: return l10n.t(OrbitL10n.Projects.mergeRecoveryOriginSession)
         }
     }
 }
@@ -124,19 +126,22 @@ public struct MergeRecovery: Codable, Equatable, Sendable {
         sha.count == 40 && sha.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdef").contains($0) }
     }
 
-    public var title: String {
-        if code == "LOCAL_SYNC_PENDING" { return "Merged into origin/\(targetBranch); local sync pending" }
-        if ready { return "Review synchronization into \(targetBranch)" }
+    public var title: String { title(OrbitL10n(.en)) }
+
+    public func title(_ l10n: OrbitL10n) -> String {
+        let branch: [String: OrbitL10n.Argument] = ["branch": .text(targetBranch)]
+        if code == "LOCAL_SYNC_PENDING" { return l10n.t(OrbitL10n.Projects.mergeRecoveryLocalSyncPending, branch) }
+        if ready { return l10n.t(OrbitL10n.Projects.mergeRecoveryReviewSync, branch) }
         if code == "CONFLICT" {
-            return phase == "TARGET_SYNC" ? "\(targetBranch) synchronization has conflicts"
-                : "Your changes conflict with the synchronized target"
+            return phase == "TARGET_SYNC" ? l10n.t(OrbitL10n.Projects.mergeRecoverySyncConflicts, branch)
+                : l10n.t(OrbitL10n.Projects.mergeRecoveryChangesConflict)
         }
-        if code == "REPAIR_IN_PROGRESS" { return "The repair isn’t finished" }
-        if code == "ALREADY_LANDED" { return "Already on origin/\(targetBranch)" }
-        if code == "PREVIEW_CHANGED" { return "Branches changed — check again" }
-        if code == "FETCH_FAILED" { return "Could not check the remote" }
-        if ["PUSH_FAILED", "REMOTE_NOT_VERIFIED"].contains(code) { return "Could not confirm the target push" }
-        return "\(targetBranch) needs synchronization"
+        if code == "REPAIR_IN_PROGRESS" { return l10n.t(OrbitL10n.Projects.mergeRecoveryUnfinished) }
+        if code == "ALREADY_LANDED" { return l10n.t(OrbitL10n.Projects.mergeRecoveryAlreadyOn, branch) }
+        if code == "PREVIEW_CHANGED" { return l10n.t(OrbitL10n.Projects.mergeRecoveryBranchesChanged) }
+        if code == "FETCH_FAILED" { return l10n.t(OrbitL10n.Projects.mergeRecoveryFetchFailed) }
+        if ["PUSH_FAILED", "REMOTE_NOT_VERIFIED"].contains(code) { return l10n.t(OrbitL10n.Projects.mergeRecoveryPushUnconfirmed) }
+        return l10n.t(OrbitL10n.Projects.mergeRecoveryNeedsSync, branch)
     }
 
     /// Local-only first: an unpublished local merge is still unpublished.
@@ -161,94 +166,130 @@ public struct MergeRecovery: Codable, Equatable, Sendable {
     /// Local target against origin/target, once a check has listed both sides (web's
     /// `mergeRecoveryTargetRelation`). The runner leaves an empty list out, so two absent lists only
     /// mean "same" when the tips agree; otherwise they went unread.
-    public var targetRelation: String? {
+    public var targetRelation: String? { targetRelation(OrbitL10n(.en)) }
+
+    public func targetRelation(_ l10n: OrbitL10n) -> String? {
         guard let localSha, let remoteSha,
               localSha == remoteSha || localCommits != nil || remoteCommits != nil else { return nil }
-        let t = targetBranch
         let ahead = localSha == remoteSha ? 0 : localCommits?.count ?? 0
         let behind = localSha == remoteSha ? 0 : remoteCommits?.count ?? 0
+        let args: [String: OrbitL10n.Argument] = [
+            "branch": .text(targetBranch), "ahead": .text(String(ahead)), "behind": .text(String(behind)),
+        ]
         switch (ahead, behind) {
-        case (0, 0): return "Local \(t) matches origin/\(t)"
-        case (_, 0): return "Local \(t) is \(ahead) ahead of origin/\(t)"
-        case (0, _): return "Local \(t) is \(behind) behind origin/\(t)"
-        default: return "Local \(t): \(ahead) ahead, \(behind) behind origin/\(t)"
+        case (0, 0): return l10n.t(OrbitL10n.Projects.mergeRecoveryMatches, args)
+        case (_, 0): return l10n.t(OrbitL10n.Projects.mergeRecoveryAhead, args)
+        case (0, _): return l10n.t(OrbitL10n.Projects.mergeRecoveryBehind, args)
+        default: return l10n.t(OrbitL10n.Projects.mergeRecoveryAheadBehind, args)
         }
     }
 
     /// How the push lands, under the commits it adds.
-    public var landingNote: String {
-        let t = targetBranch
+    public var landingNote: String { landingNote(OrbitL10n(.en)) }
+
+    public func landingNote(_ l10n: OrbitL10n) -> String {
+        let branch: [String: OrbitL10n.Argument] = ["branch": .text(targetBranch)]
         let local = localCommits?.count ?? 0
-        return (addsMergeCommit == true ? "A merge commit joins both histories; nothing already on origin/\(t) is rewritten."
-                : "Fast-forward push: nothing already on origin/\(t) is rewritten.")
-            + (local == 0 ? "" : " Includes \(local) local-only \(local == 1 ? "commit that was" : "commits that were") never pushed.")
+        return l10n.t(addsMergeCommit == true ? OrbitL10n.Projects.mergeRecoveryJoins : OrbitL10n.Projects.mergeRecoveryFastForward,
+                      branch)
+            + (local == 0 ? "" : l10n.t(OrbitL10n.Projects.mergeRecoveryIncludesLocal, ["count": .number(local)]))
     }
 
     /// The sheet's closing note: what the check proved and, for a ready candidate, the way to a PR.
     /// It speaks of local-only commits only when some go out and no push list has said so already.
-    public var reviewNote: String? {
+    public var reviewNote: String? { reviewNote(OrbitL10n(.en)) }
+
+    public func reviewNote(_ l10n: OrbitL10n) -> String? {
         var parts: [String] = []
         if let check {
-            parts.append(check.status == "unconfigured" ? "Git preview only; no merge check is configured."
-                         : check.status == "passed" ? "Configured merge check passed." : "Configured merge check failed.")
+            parts.append(l10n.t(check.status == "unconfigured" ? OrbitL10n.Projects.mergeRecoveryCheckUnconfigured
+                                : check.status == "passed" ? OrbitL10n.Projects.mergeRecoveryCheckPassed
+                                : OrbitL10n.Projects.mergeRecoveryCheckFailed))
         }
         if ready {
             if (pushCommits ?? []).isEmpty, localCommits?.isEmpty == false {
-                parts.append("The local-only commits above will be pushed with this session’s changes.")
+                // The catalog's sentence follows another on web, so it leads with a space.
+                parts.append(l10n.t(OrbitL10n.Projects.mergeRecoveryPushesLocalOnly).trimmingCharacters(in: .whitespaces))
             }
-            parts.append("For linear history or required PRs, prepare a PR candidate instead.")
+            parts.append(l10n.t(OrbitL10n.Projects.mergeRecoveryLinearHistoryNote))
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " ")
+        // English sentences are spaced; Chinese ones end in their own full stop.
+        return parts.isEmpty ? nil : parts.joined(separator: l10n.language == .en ? " " : "")
     }
 
     /// The heading over `conflicts`: an unfinished repair lists the files it left unresolved.
-    public var conflictsTitle: String { code == "REPAIR_IN_PROGRESS" ? "Still unresolved" : "Conflicts" }
+    public var conflictsTitle: String { conflictsTitle(OrbitL10n(.en)) }
+
+    public func conflictsTitle(_ l10n: OrbitL10n) -> String {
+        l10n.t(code == "REPAIR_IN_PROGRESS" ? OrbitL10n.Projects.mergeRecoveryStillUnresolved : OrbitL10n.Projects.mergeRecoveryConflicts)
+    }
 
     /// Under the conflicts of a check that carried a finished repair onto targets that moved since. A
     /// carried repair keeps the branch an earlier check named after its own previewId; a target
     /// synchronization conflict on it can only come from the new commits. On SOURCE_REPLAY it can be a
     /// fresh conflict with nothing moved, so it says nothing there.
-    public var targetMovedNote: String? {
+    public var targetMovedNote: String? { targetMovedNote(OrbitL10n(.en)) }
+
+    public func targetMovedNote(_ l10n: OrbitL10n) -> String? {
         guard code == "CONFLICT", phase == "TARGET_SYNC", repairBranch != "orbit/recovery/\(previewId ?? "")" else {
             return nil
         }
-        return "origin/\(targetBranch) moved after the repair. The repair was kept; only "
-            + ((conflicts?.count ?? 0) > 1 ? "these files conflict" : "this file conflicts") + " with the new commits."
+        // No conflicts listed still reads as the one file.
+        return l10n.t(OrbitL10n.Projects.mergeRecoveryMovedAfterRepair,
+                      ["branch": .text(targetBranch), "count": .number(max(conflicts?.count ?? 0, 1))])
     }
 
     // MARK: ALREADY_LANDED
 
     /// What ALREADY_LANDED says under its title: the day the last of this session's changes reached
     /// origin (web's panel says the same).
-    public func landedSummary(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+    public func landedSummary(now: Date = Date(), timeZone: TimeZone = .current,
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let newest = (landedCommits ?? []).compactMap { c in RelativeTime.parse(c.date).map { (c, $0) } }
             .max { $0.1 < $1.1 }?.0
-        guard let day = newest.flatMap({ RunnerPageFormat.day($0.date, now: now, timeZone: timeZone) }) else {
-            return "Nothing is left to merge."
+        let nothingLeft = l10n.t(OrbitL10n.Projects.mergeRecoveryNothingLeft)
+        guard let day = newest.flatMap({ Self.day($0.date, now: now, timeZone: timeZone, l10n: l10n) }) else {
+            return nothingLeft
         }
-        return "This session’s changes reached origin/\(targetBranch) on \(day). Nothing is left to merge."
+        return l10n.t(OrbitL10n.Projects.mergeRecoveryReached, ["branch": .text(targetBranch), "date": .text(day)])
+            + nothingLeft
     }
 
     /// A landed commit's line leads with the day it reached origin: "Merged Oct 11".
     public static func mergedDay(_ commit: MergeRecoveryCommit, now: Date = Date(),
-                                 timeZone: TimeZone = .current) -> String {
-        "Merged \(RunnerPageFormat.day(commit.date, now: now, timeZone: timeZone) ?? commit.date)"
+                                 timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.mergeRecoveryMergedOn,
+               ["date": .text(day(commit.date, now: now, timeZone: timeZone, l10n: l10n) ?? commit.date)])
+    }
+
+    /// "Oct 11", with the year when it isn't this one — in English the runner page's own day, otherwise
+    /// dated the reader's way.
+    private static func day(_ iso: String, now: Date, timeZone: TimeZone, l10n: OrbitL10n) -> String? {
+        guard l10n.language != .en else { return RunnerPageFormat.day(iso, now: now, timeZone: timeZone) }
+        guard let at = RelativeTime.parse(iso) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let sameYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
+        return l10n.formatDate(at, template: sameYear ? "MMMd" : "yMMMd", timeZone: timeZone)
     }
 
     /// Under the landed commits when they are copies, not the session's own commits: matched by
     /// patch-id because the branch was rewritten after they merged.
-    public var landedByContentNote: String? {
+    public var landedByContentNote: String? { landedByContentNote(OrbitL10n(.en)) }
+
+    public func landedByContentNote(_ l10n: OrbitL10n) -> String? {
         let landed = landedCommits ?? []
         guard landed.contains(where: { $0.sourceSha != nil && $0.sourceSha != $0.sha }) else { return nil }
-        return "Matched by content — this branch was rewritten after \(landed.count == 1 ? "it" : "these") merged."
+        return l10n.t(OrbitL10n.Projects.mergeRecoveryMatchedByContent, ["count": .number(landed.count)])
     }
 
     /// Under the branches when the local target has commits of its own: Done leaves them where they are.
-    public var landedLocalNote: String? {
+    public var landedLocalNote: String? { landedLocalNote(OrbitL10n(.en)) }
+
+    public func landedLocalNote(_ l10n: OrbitL10n) -> String? {
         let n = localCommits?.count ?? 0
         guard n > 0 else { return nil }
-        return n == 1 ? "Local \(targetBranch)’s own 1 commit isn’t part of this session."
-            : "Local \(targetBranch)’s own \(n) commits aren’t part of this session."
+        return l10n.t(OrbitL10n.Projects.mergeRecoveryLocalOwn, ["branch": .text(targetBranch), "count": .number(n)])
     }
 
     /// The review sheet's buttons — the same steps, titles and gates the inline card had (and web's
@@ -256,46 +297,49 @@ public struct MergeRecovery: Codable, Equatable, Sendable {
     /// recover, so it gets none. With a repair session on the recovery, it leads: while it works, the
     /// step is to look at it; while the server checks what it did, there is none; after, the step the
     /// check asks for goes back to that session when it can go on (a failed one is replaced).
-    public func buttons(supported: Bool, repair: MergeRepairRow? = nil) -> MergeRecoveryButtons {
+    public func buttons(supported: Bool, repair: MergeRepairRow? = nil,
+                        l10n: OrbitL10n = OrbitL10n(.en)) -> MergeRecoveryButtons {
+        func t(_ key: String) -> String { l10n.t(key, ["branch": .text(targetBranch)]) }
         guard supported else { return MergeRecoveryButtons(primary: nil, secondary: [], headerCheck: nil) }
         if code == "LOCAL_SYNC_PENDING" {
-            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: "Sync local checkout", action: .syncLocal),
+            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoverySyncLocal), action: .syncLocal),
                                         secondary: [], headerCheck: nil)
         }
         if repair?.state == .running {
-            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: "Open repair session", action: .openRepair),
-                                        secondary: [], headerCheck: nil, note: "Orbit checks again when the repair stops.")
+            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoveryOpenRepair), action: .openRepair),
+                                        secondary: [], headerCheck: nil, note: t(OrbitL10n.Projects.mergeRecoveryChecksAgain))
         }
         if repair?.checking == true {
-            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: "Checking…", action: .preview, waiting: true),
+            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoveryChecking), action: .preview, waiting: true),
                                         secondary: [], headerCheck: nil)
         }
         if confirmable {
-            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: "Done", action: .confirmLanded),
+            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: l10n.t(OrbitL10n.Common.done), action: .confirmLanded),
                                         secondary: [], headerCheck: nil)
         }
-        let check = MergeRecoveryButton(title: previewId == nil ? "Check and repair" : "Check again", action: .preview)
-        let resolve = MergeRecoveryButton(title: "Resolve in repair session", action: .repair(preparePR: false))
-        let preparePR = MergeRecoveryButton(title: "Prepare PR candidate", action: .repair(preparePR: true))
+        let check = MergeRecoveryButton(title: t(previewId == nil ? OrbitL10n.Projects.mergeRecoveryCheckAndRepair
+                                                                   : OrbitL10n.Projects.mergeRecoveryCheckAgain), action: .preview)
+        let resolve = MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoveryResolveInRepair), action: .repair(preparePR: false))
+        let preparePR = MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoveryPreparePr), action: .repair(preparePR: true))
         let repairs = repairWorktree == nil ? [] : ready ? [preparePR] : [resolve, preparePR]
         if ready {
-            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: "Sync \(targetBranch) and merge", action: .apply),
+            return MergeRecoveryButtons(primary: MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoverySyncAndMerge), action: .apply),
                                         secondary: repairs, headerCheck: check)
         }
         if ["PUSH_FAILED", "REMOTE_NOT_VERIFIED"].contains(code) {
             return MergeRecoveryButtons(
-                primary: MergeRecoveryButton(title: "Check result / retry reviewed candidate", action: .apply),
+                primary: MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoveryRetryCandidate), action: .apply),
                 secondary: repairs, headerCheck: check)
         }
         let continues = repair?.continues == true
         if code == "CONFLICT", repairWorktree != nil {
             return MergeRecoveryButtons(
-                primary: continues ? MergeRecoveryButton(title: "Continue repair", action: .repair(preparePR: false)) : resolve,
+                primary: continues ? MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoveryContinueRepair), action: .repair(preparePR: false)) : resolve,
                 secondary: [preparePR], headerCheck: check)
         }
         if code == "REPAIR_IN_PROGRESS", repair != nil {
             return MergeRecoveryButtons(
-                primary: continues ? MergeRecoveryButton(title: "Reply in repair session", action: .repair(preparePR: false)) : resolve,
+                primary: continues ? MergeRecoveryButton(title: t(OrbitL10n.Projects.mergeRecoveryReplyInRepair), action: .repair(preparePR: false)) : resolve,
                 secondary: [], headerCheck: check)
         }
         return MergeRecoveryButtons(primary: check, secondary: repairs, headerCheck: nil)
@@ -384,32 +428,36 @@ public struct MergeRepairRow: Equatable, Sendable {
         return now.timeIntervalSince(ended) < 60
     }
 
-    public var headline: String {
+    public var headline: String { headline(OrbitL10n(.en)) }
+
+    public func headline(_ l10n: OrbitL10n) -> String {
         switch state {
-        case .running: return "Repair session running"
-        case .needsReply: return "Repair session needs your reply"
-        case .failed: return "Repair session failed"
-        default: return "Repair session finished"
+        case .running: return l10n.t(OrbitL10n.Projects.mergeRecoveryRepairRunning)
+        case .needsReply: return l10n.t(OrbitL10n.Projects.mergeRecoveryRepairNeedsReply)
+        case .failed: return l10n.t(OrbitL10n.Projects.mergeRecoveryRepairFailed)
+        default: return l10n.t(OrbitL10n.Projects.mergeRecoveryRepairFinished)
         }
     }
 
     /// The row's last line: what it is doing, what the check found, what it asked or why it failed.
-    public func status(now: Date = Date()) -> String? {
-        func ago(_ iso: String) -> String { RelativeTime.format(iso, now: now) ?? iso }
+    public func status(now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        func ago(_ iso: String) -> OrbitL10n.Argument { .text(RelativeTime.format(iso, now: now).map(l10n.agoWords) ?? iso) }
         switch state {
-        case .running: return "Tap to open the running session"
-        case .checking: return "Checking its result…"
-        case .ready(let at): return "Checked \(ago(at)) — ready to merge"
-        case .conflicts(let n, let at): return "Checked \(ago(at)) — \(n) \(n == 1 ? "conflict" : "conflicts") left"
+        case .running: return l10n.t(OrbitL10n.Projects.mergeRecoveryRepairRunningNote)
+        case .checking: return l10n.t(OrbitL10n.Projects.mergeRecoveryCheckingResult)
+        case .ready(let at): return l10n.t(OrbitL10n.Projects.mergeRecoveryCheckedReady, ["ago": ago(at)])
+        case .conflicts(let n, let at):
+            return l10n.t(OrbitL10n.Projects.mergeRecoveryCheckedConflicts, ["ago": ago(at), "count": .number(n)])
         case .needsReply(let said, let at):
             let words = (said ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
             guard !words.isEmpty else { return nil }
-            return "“\(words)”" + (at.map { " · \(ago($0))" } ?? "")
+            guard let at else { return l10n.t(OrbitL10n.Projects.mergeRecoveryQuoted, ["text": .text(words)]) }
+            return l10n.t(OrbitL10n.Projects.mergeRecoveryAsked, ["text": .text(words), "ago": ago(at)])
         case .failed(let error):
             let why = error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return why.isEmpty ? nil : why
         case .unchecked: return nil
-        case .finished(let at): return at.map { "Checked \(ago($0))" }
+        case .finished(let at): return at.map { l10n.t(OrbitL10n.Projects.mergeRecoveryChecked, ["ago": ago($0)]) }
         }
     }
 }

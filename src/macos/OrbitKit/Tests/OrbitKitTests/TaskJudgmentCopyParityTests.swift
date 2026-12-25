@@ -80,29 +80,31 @@ final class TaskJudgmentCopyParityTests: XCTestCase {
         return String(source[range])
     }
 
-    /// A `Record<…>` literal's entries, key by key. A declaration that is there but has no entries
-    /// is a failure too: an empty record compares green against an empty local map while the
-    /// sentences it used to carry are gone from both ends at once.
-    private func entries(_ source: String, _ declaration: String) throws -> [String: String] {
-        let block = try capture(source, "const \(declaration)[^=]*= \\{(.*?)\\n\\};", declaration)
-        let re = try NSRegularExpression(pattern: "\\b([A-Z_]+):\\s*(['\"])(.*?)\\2,",
-                                         options: [.dotMatchesLineSeparators])
-        var found: [String: String] = [:]
-        for match in re.matches(in: block, range: NSRange(block.startIndex..., in: block)) {
-            guard match.numberOfRanges > 3,
-                  let key = Range(match.range(at: 1), in: block),
-                  let value = Range(match.range(at: 3), in: block) else { continue }
-            found[String(block[key])] = String(block[value])
-        }
-        guard !found.isEmpty else {
-            throw ParityError.notDeclared(what: "any entry of \(declaration)", file: Self.webPanel)
-        }
-        return found
+    private static let swiftJudgment = "src/macos/OrbitKit/Sources/OrbitKit/App/TaskJudgment.swift"
+    private static let swiftReopen = "src/macos/OrbitKit/Sources/OrbitKit/App/TaskReopen.swift"
+
+    private func swift(_ relative: String) throws -> String {
+        let url = try repoRoot().appendingPathComponent(relative)
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { throw ParityError.missing(relative) }
+        return text
     }
 
-    /// The button label and the two card strings, one declaration each.
+    /// `const NAME = englishT('ns.key');` — the catalog key a web declaration is drawn from.
+    private func declaredKey(_ web: String, _ declaration: String) throws -> String {
+        try capture(web, "const \(declaration) = englishT\\('([a-z]+\\.[A-Za-z0-9]+)'\\);", declaration)
+    }
+
+    /// `ns.key` → the Swift constant's spelling, `OrbitL10n.Ns.key`.
+    private func swiftName(_ key: String) -> String {
+        let parts = key.split(separator: ".")
+        return "OrbitL10n.\(parts[0].prefix(1).uppercased() + parts[0].dropFirst()).\(parts[1])"
+    }
+
+    /// The button label and the two card strings, one declaration each: the same catalog key at
+    /// both ends, and the same English through it.
     func testTheGateLabelsAreTheBrowsersDeclarations() throws {
         let web = try flat()
+        let native = try swift(Self.swiftJudgment)
         let pairs: [(what: String, declaration: String, mine: String)] = [
             ("the header button on a row with no work of its own", "GATE_ACTION_LABEL",
              TaskJudgmentCopy.gateActionLabel),
@@ -111,38 +113,69 @@ final class TaskJudgmentCopyParityTests: XCTestCase {
             ("the way into the check", "VERIFIER_CARD_ENTRY", TaskJudgmentCopy.verifierCardEntry),
         ]
         for pair in pairs {
-            // A backreference to the opening quote, so either quote style works at the other end.
-            let theirs = try capture(web, "const \(pair.declaration) = ([\"'])(.+?)\\1;",
-                                     pair.declaration, group: 2)
-            XCTAssertEqual(pair.mine, theirs,
-                           "\(pair.what) drifted — first is this client's, second is "
+            let key = try declaredKey(web, pair.declaration)
+            XCTAssertTrue(native.contains(swiftName(key)), "\(pair.what): TaskJudgment.swift no longer reads \(key)")
+            XCTAssertEqual(pair.mine, OrbitL10n(.en).t(key),
+                           "\(pair.what) drifted — first is this client's, second is \(key) behind "
                                + "\(pair.declaration) in \(Self.webPanel).")
         }
+        let zh = OrbitL10n(.zhHans).taskJudgment
+        for (chinese, english) in [(zh.gateActionLabel, TaskJudgmentCopy.gateActionLabel), (zh.gateChip, TaskJudgmentCopy.gateChip),
+                                   (zh.verifierCardHeading, TaskJudgmentCopy.verifierCardHeading),
+                                   (zh.verifierCardEntry, TaskJudgmentCopy.verifierCardEntry),
+                                   (zh.verifierCardEmpty, TaskJudgmentCopy.verifierCardEmpty)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        XCTAssertEqual(zh.gateChip, OrbitL10n(.zhHans).t(OrbitL10n.Projects.taskGateChip))
+    }
+
+    /// A `Record<…>` of catalog keys, entry by entry.
+    private func keyEntries(_ source: String, _ declaration: String) throws -> [String: String] {
+        // The block ends at its first closing brace on a line of its own: `};` or `} as const …;`.
+        let block = try capture(source, "const \(declaration)[^=]*= \\{(.*?)\\n\\}", declaration)
+        let re = try NSRegularExpression(pattern: "\\b([A-Z_]+):\\s*'([a-z]+\\.[A-Za-z0-9]+)',")
+        var found: [String: String] = [:]
+        for match in re.matches(in: block, range: NSRange(block.startIndex..., in: block)) {
+            guard let key = Range(match.range(at: 1), in: block), let value = Range(match.range(at: 2), in: block) else { continue }
+            found[String(block[key])] = String(block[value])
+        }
+        guard !found.isEmpty else { throw ParityError.notDeclared(what: "any entry of \(declaration)", file: Self.webPanel) }
+        return found
     }
 
     /// The judgment chips, criterion for criterion: naming a method nobody declared, or wording one
     /// differently, is the panel telling two sets of readers different things about the same row.
     func testTheJudgmentChipsAreTheBrowsersChips() throws {
-        let web = try flat()
-        let theirs = try entries(web, "COMPLETION_CRITERION_CHIP")
-        XCTAssertEqual(TaskJudgmentCopy.completionCriterionChip, theirs,
-                       "the completion-method chips drifted — first is this client's map, second is "
+        let theirs = try keyEntries(try flat(), "COMPLETION_CRITERION_CHIP")
+        XCTAssertEqual(TaskJudgmentCopy.completionCriterionChipKey, theirs,
+                       "the completion-method chips drifted — first is this client's keys, second is "
                            + "COMPLETION_CRITERION_CHIP in \(Self.webPanel). A criterion with no chip "
                            + "here is a row this client describes as settled by nobody.")
+        XCTAssertEqual(TaskJudgmentCopy.completionCriterionChip["EXECUTABLE"], "Judged by · its acceptance command")
+        let zh = OrbitL10n(.zhHans).taskJudgment.completionCriterionChip
+        for (criterion, english) in TaskJudgmentCopy.completionCriterionChip {
+            XCTAssertNotEqual(zh[criterion], english, criterion)
+        }
     }
 
     /// What the check is doing, state for state — the hint under the button, and the empty state the
     /// card shows a row whose check has not been filed yet.
     func testTheVerifierHintsAreTheBrowsersHints() throws {
         let web = try flat()
-        let theirs = try entries(web, "VERIFICATION_SUBJECT_HINT")
-        XCTAssertEqual(TaskJudgmentCopy.verificationSubjectHint, theirs,
-                       "the verifier-state hints drifted — first is this client's map, second is "
+        let theirs = try keyEntries(web, "VERIFICATION_SUBJECT_HINT")
+        XCTAssertEqual(TaskJudgmentCopy.verificationSubjectHintKey, theirs,
+                       "the verifier-state hints drifted — first is this client's keys, second is "
                            + "VERIFICATION_SUBJECT_HINT in \(Self.webPanel).")
         // The card's empty state is the browser's own alias of the MISSING sentence, so the two
         // places a reader is sent from cannot disagree about there being no check.
-        XCTAssertEqual(TaskJudgmentCopy.verifierCardEmpty, theirs["MISSING"],
-                       "the check card's empty state is no longer the browser's MISSING sentence.")
+        XCTAssertTrue(web.contains("VERIFIER_CARD_EMPTY = englishT(VERIFICATION_SUBJECT_HINT.MISSING);"))
+        XCTAssertEqual(TaskJudgmentCopy.verifierCardEmpty, TaskJudgmentCopy.verificationSubjectHint["MISSING"])
+        XCTAssertEqual(TaskJudgmentCopy.verificationSubjectHint["PENDING"],
+                       "The verification task is filed, and has not concluded yet.")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(TaskJudgment.gateHint("RUNNING", l10n: zh), zh.t(OrbitL10n.Projects.taskGateRunning))
+        XCTAssertEqual(TaskJudgment.gateHint("SOMETHING_NEW", l10n: zh), zh.t(OrbitL10n.Projects.taskGatePending))
+        XCTAssertNotEqual(TaskJudgment.gateHint("RUNNING", l10n: zh), TaskJudgment.gateHint("RUNNING"))
     }
 
     /// The card's three words for what the check concluded. The browser writes them inline in
@@ -150,7 +183,7 @@ final class TaskJudgmentCopyParityTests: XCTestCase {
     func testTheCardsOutcomesAreTheBrowsersWords() throws {
         let web = try flat()
         let body = try capture(web, "export function verifierOutcome\\((.*?)\\n\\}", "verifierOutcome")
-        let theirs = Set(try NSRegularExpression(pattern: "label: '([^']+)',")
+        let theirs = Set(try NSRegularExpression(pattern: "label: t\\('([a-z]+\\.[A-Za-z0-9]+)'\\),")
             .matches(in: body, range: NSRange(body.startIndex..., in: body))
             .compactMap { match -> String? in
                 guard match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: body) else {
@@ -161,9 +194,16 @@ final class TaskJudgmentCopyParityTests: XCTestCase {
         guard !theirs.isEmpty else {
             throw ParityError.notDeclared(what: "any outcome label", file: Self.webPanel)
         }
-        XCTAssertEqual(Set(VerifierOutcome.allCases.map(\.label)), theirs,
+        XCTAssertEqual(theirs, ["projects.taskVerifierPass", "projects.taskVerifierFail", "common.statusOpen"])
+        let native = try swift(Self.swiftJudgment)
+        for key in theirs { XCTAssertTrue(native.contains(swiftName(key)), "TaskJudgment.swift no longer reads \(key)") }
+        XCTAssertEqual(Set(VerifierOutcome.allCases.map(\.label)), Set(theirs.map { OrbitL10n(.en).t($0) }),
                        "the check card's outcome words drifted — first is this client's, second is "
                            + "what verifierOutcome returns in \(Self.webPanel).")
+        XCTAssertEqual(Set(VerifierOutcome.allCases.map(\.label)), ["PASS", "FAIL", "Open"])
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(VerifierOutcome.open.label(zh), zh.t(OrbitL10n.Common.statusOpen))
+        XCTAssertNotEqual(VerifierOutcome.open.label(zh), VerifierOutcome.open.label)
     }
 
     /// The way back from a status already written: the button, the question's two labels, and the
@@ -178,6 +218,7 @@ final class TaskJudgmentCopyParityTests: XCTestCase {
     /// and the question's title is the browser's own declaration rather than a sentence it shares.
     func testTheReopenCopyIsTheBrowsersCopy() throws {
         let web = try flat()
+        let native = try swift(Self.swiftReopen)
         let pairs: [(what: String, declaration: String, mine: String)] = [
             ("the header button", "REOPEN_ACTION_LABEL", TaskReopenCopy.actionLabel),
             ("the question's title", "REOPEN_MODAL_TITLE", TaskReopenCopy.modalTitle),
@@ -187,11 +228,17 @@ final class TaskJudgmentCopyParityTests: XCTestCase {
             ("the supersession sentence", "REOPEN_MODAL_RETIRED", TaskReopenCopy.modalRetired),
         ]
         for pair in pairs {
-            let theirs = try capture(web, "const \(pair.declaration) = ([\"'])(.+?)\\1;",
-                                     pair.declaration, group: 2)
-            XCTAssertEqual(pair.mine, theirs,
-                           "\(pair.what) drifted — first is this client's, second is "
+            let key = try declaredKey(web, pair.declaration)
+            XCTAssertTrue(native.contains(swiftName(key)), "\(pair.what): TaskReopen.swift no longer reads \(key)")
+            XCTAssertEqual(pair.mine, OrbitL10n(.en).t(key),
+                           "\(pair.what) drifted — first is this client's, second is \(key) behind "
                                + "\(pair.declaration) in \(Self.webPanel).")
         }
+        XCTAssertEqual(TaskReopenCopy.modalOK, "Reopen")
+        let zh = OrbitL10n(.zhHans)
+        let paragraphs = TaskReopen.paragraphs(projectId: "p", terminalReason: "SUPERSEDED", l10n: zh)
+        XCTAssertEqual(paragraphs, [zh.t(OrbitL10n.Projects.taskReopenExplain), zh.t(OrbitL10n.Projects.taskReopenProject),
+                                    zh.t(OrbitL10n.Projects.taskReopenRetired)])
+        XCTAssertNotEqual(paragraphs, TaskReopen.paragraphs(projectId: "p", terminalReason: "SUPERSEDED"))
     }
 }

@@ -41,6 +41,7 @@ actor SessionRefresher {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/auth/refresh"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(UiLanguageCache.resolved(for: baseURL).rawValue, forHTTPHeaderField: "X-Orbit-Locale")
         req.httpBody = body
         guard let data = try? await rawData(req),
               let decoded = try? JSONDecoder().decode(RefreshResponse.self, from: data)

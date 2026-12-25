@@ -1,6 +1,10 @@
 import { useState, type ReactNode } from 'react';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import { AttachmentImage, ChatImage, type TurnImage } from './Transcript';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The messages the reader sent that nothing has read yet, one row each (docs/mocks/steer-tray,
@@ -56,22 +60,21 @@ const WITHDRAW_ICON = (
 );
 
 /** What a row of pictures and files alone says instead of words: "1 image", "2 images, 1 file". */
-export function attachmentsSummary(images: number, files: number): string {
-  const parts = [
-    images ? `${images} image${images === 1 ? '' : 's'}` : '',
-    files ? `${files} file${files === 1 ? '' : 's'}` : '',
-  ].filter(Boolean);
-  return parts.join(', ');
+export function attachmentsSummary(images: number, files: number, t: TranslateFn = englishT): string {
+  const pictures = images ? t('sessions.trayImages', { count: images }) : '';
+  const others = files ? t('sessions.trayFiles', { count: files }) : '';
+  return pictures && others ? t('sessions.trayImagesAndFiles', { images: pictures, files: others }) : pictures || others;
 }
 
 function Row({ row }: { row: PendingTrayRow }) {
+  const { t } = useLocale();
   // One line, so a long message does not push the composer down the page; pressed, the words open
   // in place (and the tip has them whole on a pointer that can hover).
   const [open, setOpen] = useState(false);
   const words = row.text.trim();
-  const shown = words ? (row.shell ? `!${words}` : words) : attachmentsSummary(row.previews.length + row.imageIds.length, row.files);
+  const shown = words ? (row.shell ? `!${words}` : words) : attachmentsSummary(row.previews.length + row.imageIds.length, row.files, t);
   const thumb = row.previews[0]
-    ? <ChatImage src={row.previews[0].url} className="pending-tray-thumb" alt="Image you sent" />
+    ? <ChatImage src={row.previews[0].url} className="pending-tray-thumb" alt={t('sessions.trayImageSent')} />
     : row.imageIds[0]
       ? <AttachmentImage id={row.imageIds[0]} variant="tray" />
       : null;
@@ -97,20 +100,20 @@ function Row({ row }: { row: PendingTrayRow }) {
       {!row.busy && (row.onSteer || row.onWithdraw) && (
         <span className="pending-tray-actions">
           {row.onSteer && (
-            <Tooltip content="Send into the current turn now" align="end">
+            <Tooltip content={t('sessions.traySteerHint')} align="end">
               <button type="button" className="pending-tray-btn" onClick={row.onSteer}>
                 {STEER_ICON}
-                Steer
+                {t('sessions.traySteer')}
               </button>
             </Tooltip>
           )}
           {row.onWithdraw && (
-            <Tooltip align="end" content="Withdraw — back to the composer">
+            <Tooltip align="end" content={t('sessions.trayWithdrawHint')}>
               <button
                 type="button"
                 className="pending-tray-btn is-icon"
                 onClick={row.onWithdraw}
-                aria-label="Withdraw"
+                aria-label={t('sessions.trayWithdraw')}
               >
                 {WITHDRAW_ICON}
               </button>
@@ -125,9 +128,10 @@ function Row({ row }: { row: PendingTrayRow }) {
 /** `note` says, under the rows, why none of them can go into the turn running now — an engine that
  *  takes no message mid-turn (Cursor CLI's would stop the turn), said only while one is waiting. */
 export function PendingTray({ rows, note }: { rows: readonly PendingTrayRow[]; note?: string | null }) {
+  const { t } = useLocale();
   if (rows.length === 0) return null;
   return (
-    <div className="pending-tray" role="list" aria-label="Messages not read yet">
+    <div className="pending-tray" role="list" aria-label={t('sessions.trayLabel')}>
       {rows.map((row) => <Row key={row.key} row={row} />)}
       {note && rows.some((row) => row.heading === 'next') && <div className="pending-tray-note">{note}</div>}
     </div>

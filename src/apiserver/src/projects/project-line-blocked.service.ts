@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import { serverTranslator } from '../common/server-locale';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { CoordinatorDeliveryService } from './coordinator-delivery.service';
@@ -92,15 +93,26 @@ export class ProjectLineBlockedService {
       });
       if (written.count === 0) continue;
       told += 1;
-      const others = line.held.length === 1 ? '1 other task' : `${line.held.length} other tasks`;
+      const heldMs = now.getTime() - line.heldSince.getTime();
+      const toldMs = now.getTime() - first.createdAt.getTime();
+      const renderAlert = (locale: 'en' | 'zh-Hans') => {
+        const { t } = serverTranslator(locale);
+        return {
+          title: t('server.pushOrphanLineBlockedTitle', { projectTitle: line.projectTitle }),
+          body: t('server.pushOrphanLineBlockedBody', {
+            itemTitle: line.itemTitle,
+            otherTasks: line.held.length,
+            heldSpan: spanInWords(heldMs),
+            toldSpan: spanInWords(toldMs),
+          }),
+        };
+      };
       void this.push?.notifyProjectOrphan({
         ownerId: line.ownerId,
         projectId: line.projectId,
         noticeId: derivedUuid(`project-line-blocked:v1:${line.projectId}:${orphanKey}`),
-        title: `${line.projectTitle}: a landing line is still blocked`,
-        body: `“${line.itemTitle}” has held the landings of ${others} for `
-          + `${spanInWords(now.getTime() - line.heldSince.getTime())}, and the run that must act on it went idle. `
-          + `The coordinator was told ${spanInWords(now.getTime() - first.createdAt.getTime())} ago.`,
+        ...renderAlert('en'),
+        render: renderAlert,
         taskId: line.itemTaskId ?? first.subjectId,
         sessionId: null,
       });

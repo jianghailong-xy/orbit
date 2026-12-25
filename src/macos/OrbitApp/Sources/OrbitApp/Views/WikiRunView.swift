@@ -20,6 +20,7 @@ struct WikiRunActions {
 
 /// One run's page, drawn from its own read: the changeset, the entries its ops name, and the server's counts.
 struct WikiRunPage: View {
+    @Environment(\.l10n) private var l10n
     let run: WikiChangesetView
     var busy = false
     var actions = WikiRunActions()
@@ -47,7 +48,7 @@ struct WikiRunPage: View {
     private var phoneBody: some View {
         let counted = summary
         return List {
-            ForEach(WikiRunPageListLogic.rows(counted)) { row in
+            ForEach(WikiRunPageListLogic.rows(counted, l10n: l10n)) { row in
                 switch row {
                 case .head:   Section { head(counted) }
                 case .counts: Section { countsRow(counted) }
@@ -65,19 +66,19 @@ struct WikiRunPage: View {
     /// The kicker, the count as the title, when — then Revert run… and Open session side by side.
     private func head(_ summary: WikiModeLogic.RunSummary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(WikiModeCopy.runKicker(changeset.origin))
+            Text(WikiModeCopy.runKicker(changeset.origin, l10n: l10n))
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Text(WikiModeCopy.appliedChanges(summary.applied))
+            Text(WikiModeCopy.appliedChanges(summary.applied, l10n: l10n))
                 .font(.title2.bold())
             if let at = changeset.createdAt {
-                Text(WikiModeLogic.runWhen(at))
+                Text(WikiModeLogic.runWhen(at, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 Button(action: actions.revert) {
-                    Label(WikiModeCopy.revertRun, systemImage: "arrow.uturn.backward")
+                    Label(WikiModeCopy.revertRun(l10n), systemImage: "arrow.uturn.backward")
                         .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.bordered)
@@ -85,7 +86,7 @@ struct WikiRunPage: View {
                 .disabled(busy || !summary.revertible)
                 if let session = changeset.sessionId {
                     Button { actions.openSession(session) } label: {
-                        Text(WikiModeCopy.openSession).frame(maxWidth: .infinity, minHeight: 32)
+                        Text(WikiModeCopy.openSession(l10n)).frame(maxWidth: .infinity, minHeight: 32)
                     }
                     .buttonStyle(.bordered)
                 }
@@ -99,7 +100,7 @@ struct WikiRunPage: View {
 
     /// `13 Auto · 10 Unreviewed · 2 rejected by the check · 1 to review`.
     private func countsRow(_ summary: WikiModeLogic.RunSummary) -> some View {
-        Text(WikiModeLogic.runCounts(summary).joined(separator: "  ·  "))
+        Text(WikiModeLogic.runCounts(summary, l10n: l10n).joined(separator: "  ·  "))
             .font(.orbitLabel)
             .foregroundStyle(.secondary)
     }
@@ -112,7 +113,7 @@ struct WikiRunPage: View {
                 let open = expanded.contains(title)
                 ForEach(open ? rows : Array(rows.prefix(Self.shownPerGroup))) { row in runRow(row) }
                 if rows.count > Self.shownPerGroup {
-                    Button(open ? WikiModeCopy.showLess : WikiModeCopy.showMore(rows.count - Self.shownPerGroup)) {
+                    Button(open ? WikiModeCopy.showLess(l10n) : WikiModeCopy.showMore(rows.count - Self.shownPerGroup, l10n: l10n)) {
                         if open { expanded.remove(title) } else { expanded.insert(title) }
                     }
                 }
@@ -147,7 +148,7 @@ struct WikiRunPage: View {
                 }
                 Spacer(minLength: 8)
                 if let trust = row.trust, trust != .unknown {
-                    WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                    WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                 }
             }
             .contentShape(Rectangle())
@@ -155,56 +156,57 @@ struct WikiRunPage: View {
         .buttonStyle(.plain)
         .swipeActions(edge: .trailing) {
             if answerable {
-                Button(WikiCopy.reject, role: .destructive) { rejecting = row }
+                Button(WikiCopy.reject(l10n), role: .destructive) { rejecting = row }
             }
         }
         // On the entry's own row, whose swipe raises it, so the panel opens against the row rather
         // than at the top of the page.
-        .orbitConfirmation(WikiModeCopy.rejectOnRecord,
+        .orbitConfirmation(WikiModeCopy.rejectOnRecord(l10n),
                            isPresented: Binding(get: { rejecting != nil }, set: { if !$0 { rejecting = nil } })) {
             ForEach(WikiRejectReason.allCases, id: \.self) { reason in
-                Button(WikiCopy.rejectReasonLabel(reason)) {
+                Button(WikiCopy.rejectReasonLabel(reason, l10n: l10n)) {
                     if let id = rejecting?.entryId { actions.reject(id, reason) }
                     rejecting = nil
                 }
             }
             // The reasons are the question; this is the way out of it.
-            Button(WikiModeCopy.cancel, role: .cancel) {}
+            Button(WikiModeCopy.cancel(l10n), role: .cancel) {}
         }
     }
 }
 
 /// The screen: the run as its own read answers it, the Revert confirm, and where a press goes.
 struct WikiRunView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let changesetID: String
 
     @State private var reverting = false
     @State private var notice: String?
-    @State private var noticeTitle = WikiCopy.runRevertFailed
+    @State private var noticeTitle = ""
 
     var body: some View {
         if let wiki = model.wiki {
             Group {
                 if let changeset = wiki.run(changesetID) {
                     WikiRunPage(run: changeset, busy: wiki.busy, actions: actions(wiki))
-                        .alert(WikiModeCopy.revertTitle, isPresented: $reverting) {
-                            Button(WikiModeCopy.cancel, role: .cancel) {}
-                            Button(WikiModeCopy.revertRunConfirm, role: .destructive) {
+                        .alert(WikiModeCopy.revertTitle(l10n), isPresented: $reverting) {
+                            Button(WikiModeCopy.cancel(l10n), role: .cancel) {}
+                            Button(WikiModeCopy.revertRunConfirm(l10n), role: .destructive) {
                                 Task {
                                     if let answer = await wiki.revert(changeset) {
-                                        noticeTitle = WikiCopy.runRevertFailed
+                                        noticeTitle = WikiCopy.runRevertFailed(l10n)
                                         notice = answer
                                     } else {
-                                        model.showToast(WikiModeCopy.reverted)
+                                        model.showToast(WikiModeCopy.reverted(l10n))
                                         dismiss()
                                     }
                                 }
                             }
                         } message: {
                             let summary = WikiModeLogic.runSummary(changeset)
-                            Text(WikiModeLogic.revertBody(summary) + "\n" + WikiModeCopy.revertKeeps)
+                            Text(WikiModeLogic.revertBody(summary, l10n: l10n) + "\n" + WikiModeCopy.revertKeeps(l10n))
                         }
                 } else if wiki.isMissingRun(changesetID) {
                     // A run the server does not know: nothing to draw, and nothing said it cannot back.
@@ -215,7 +217,7 @@ struct WikiRunView: View {
             }
             .task(id: changesetID) { await wiki.loadRun(changesetID) }
             .alert(noticeTitle, isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                Button("OK", role: .cancel) { notice = nil }
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
             } message: {
                 Text(notice ?? "")
             }
@@ -232,10 +234,10 @@ struct WikiRunView: View {
             reject: { id, reason in
                 Task {
                     if let answer = await wiki.reject(id, reason: reason) {
-                        noticeTitle = WikiCopy.entryRejectFailed
+                        noticeTitle = WikiCopy.entryRejectFailed(l10n)
                         notice = answer
                     } else {
-                        model.showToast(WikiModeCopy.rejected)
+                        model.showToast(WikiModeCopy.rejected(l10n))
                     }
                 }
             })

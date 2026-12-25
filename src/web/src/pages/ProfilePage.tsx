@@ -7,22 +7,24 @@ import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { squareJpeg } from '../lib/avatar';
+import { englishTranslator, useLocale } from '../lib/locale';
 import { avatarQuery, meQuery, type Me } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { PERSONAL_SETTINGS as S } from './settings/settingsIndex';
 
 /** Under the name: who sees it besides you. The iOS edit-profile card says the same
  *  (`SettingsCopy.nameCaption`). */
-export const NAME_CAPTION = 'People in your shared pools see you by this name.';
+export const NAME_CAPTION = englishTranslator.t('settings.nameCaption');
 /** The photo's two actions, in the words the iOS and macOS apps use (`SettingsCopy`). */
-export const CHOOSE_PHOTO = 'Choose photo';
-export const REMOVE_PHOTO = 'Remove photo';
+export const CHOOSE_PHOTO = englishTranslator.t('settings.choosePhoto');
+export const REMOVE_PHOTO = englishTranslator.t('settings.removePhoto');
 
 // Self-service profile page: your identity — the photo and the name, which you change here, and the
 // email you sign in with — plus how you sign in (a password, changed in a dialog from its row, and the
 // Google account connected or to connect; SignInMethodsCard). A photo is cut to its middle square and
 // sent the moment it is chosen; the name is written by its Save.
 export function ProfilePage() {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const me = useQuery(meQuery());
@@ -42,41 +44,41 @@ export function ProfilePage() {
     onSuccess: (account) => {
       adopt(account);
       setEdited(null);
-      message.success('Name saved');
+      message.success(t('settings.nameSaved'));
     },
-    onError: (e: Error) => message.error("Couldn't save your name", e.message),
+    onError: (e: Error) => message.error(t('settings.nameNotSaved'), e.message),
   });
   const upload = useMutation({
     mutationFn: async (file: File) => setAvatar(await squareJpeg(file)),
     onSuccess: adopt,
-    onError: (e: Error) => message.error("Couldn't save your photo", e.message),
+    onError: (e: Error) => message.error(t('settings.photoNotSaved'), e.message),
   });
   const remove = useMutation({
     mutationFn: () => api<Me>('/users/me/avatar', { method: 'DELETE' }),
     onSuccess: adopt,
-    onError: (e: Error) => message.error("Couldn't remove your photo", e.message),
+    onError: (e: Error) => message.error(t('settings.photoNotRemoved'), e.message),
   });
 
   return (
     <div className="settings-page">
-      <SettingsHeader title="Profile" />
+      <SettingsHeader title={t('settings.groupProfile')} />
 
-      <SettingsSection title="Basic information">
+      <SettingsSection title={t('settings.sectionBasicInfo')}>
         <SettingsCard>
           <SettingsRow
             anchor={S.photo.anchor}
-            title={S.photo.title}
+            title={t('settings.photo')}
             control={
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <Avatar size={40} src={photo.data} style={{ background: 'var(--brand)', flex: 'none', fontSize: 18 }}>
                   {initial}
                 </Avatar>
                 <Button loading={upload.isPending} onClick={() => chooser.current?.click()}>
-                  {CHOOSE_PHOTO}
+                  {t('settings.choosePhoto')}
                 </Button>
                 {me.data?.avatarUpdatedAt && (
                   <Button loading={remove.isPending} onClick={() => remove.mutate()}>
-                    {REMOVE_PHOTO}
+                    {t('settings.removePhoto')}
                   </Button>
                 )}
                 <input
@@ -95,12 +97,12 @@ export function ProfilePage() {
           />
           <SettingsRow
             anchor={S.name.anchor}
-            title={S.name.title}
-            description={NAME_CAPTION}
+            title={t('settings.name')}
+            description={t('settings.nameCaption')}
             control={
               <div style={{ display: 'flex', gap: 8 }}>
                 <Input
-                  aria-label="Name"
+                  aria-label={t('settings.name')}
                   style={{ width: 200 }}
                   value={draft}
                   maxLength={80}
@@ -111,12 +113,12 @@ export function ProfilePage() {
                   }}
                 />
                 <Button variant="primary" disabled={!canSave} loading={rename.isPending} onClick={() => rename.mutate()}>
-                  Save
+                  {t('common.save')}
                 </Button>
               </div>
             }
           />
-          <SettingsRow anchor={S.email.anchor} title={S.email.title} control={<span style={{ color: 'var(--text-2)' }}>{me.data?.email ?? '—'}</span>} />
+          <SettingsRow anchor={S.email.anchor} title={t('settings.email')} control={<span style={{ color: 'var(--text-2)' }}>{me.data?.email ?? '—'}</span>} />
         </SettingsCard>
       </SettingsSection>
 

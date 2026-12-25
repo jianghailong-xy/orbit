@@ -8,6 +8,7 @@ import OrbitKit
 
 /// The name page for the runner `runnerID` — the frame `NavNode.runnerName` names.
 struct RunnerNamePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let runnerID: String
 
@@ -15,13 +16,14 @@ struct RunnerNamePage: View {
         if let runners = model.runners, let runner = runners.runner(runnerID) {
             RunnerNameForm(runners: runners, runner: runner)
         } else {
-            ContentUnavailableView(RunnerPageCopy.RUNNER_ABOUT_NAME, systemImage: "desktopcomputer",
-                                   description: Text("This runner is no longer on your account."))
+            ContentUnavailableView(RunnerPageCopy.aboutName(l10n), systemImage: "desktopcomputer",
+                                   description: Text(l10n.t(OrbitL10n.Sessions.composerRunnerGone)))
         }
     }
 }
 
 private struct RunnerNameForm: View {
+    @Environment(\.l10n) private var l10n
     let runners: RunnersModel
     let runner: Runner
     @Environment(AppModel.self) private var model
@@ -36,7 +38,7 @@ private struct RunnerNameForm: View {
     var body: some View {
         Form {
             Section {
-                TextField(RunnerPageFormat.defaultName(runner), text: $name)
+                TextField(RunnerPageFormat.defaultName(runner, l10n: l10n), text: $name)
                     .focused($focused)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
@@ -53,19 +55,19 @@ private struct RunnerNameForm: View {
                         #endif
                     }
             } footer: {
-                Text("Leave empty to use the machine name (\(RunnerPageFormat.defaultName(runner))).")
+                Text(l10n.t(OrbitL10n.Projects.machineRenameHint, ["machine": .text(RunnerPageFormat.defaultName(runner, l10n: l10n))]))
             }
         }
         .formStyle(.grouped)
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
-        .navigationTitle(RunnerPageCopy.RUNNER_ABOUT_NAME)
+        .navigationTitle(RunnerPageCopy.aboutName(l10n))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .onAppear {
             guard !seeded else { return }
             seeded = true
-            name = RunnerPageFormat.displayName(runner)
+            name = RunnerPageFormat.displayName(runner, l10n: l10n)
             focused = true
         }
         .onDisappear(perform: save)
@@ -74,10 +76,10 @@ private struct RunnerNameForm: View {
     /// Only a name that changed is sent; an empty one clears the alias.
     private func save() {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard seeded, !saved, typed != RunnerPageFormat.displayName(runner) else { return }
+        guard seeded, !saved, typed != RunnerPageFormat.displayName(runner, l10n: l10n) else { return }
         saved = true
         let id = runner.id
-        let fallback = RunnerPageFormat.defaultName(runner)
+        let fallback = RunnerPageFormat.defaultName(runner, l10n: l10n)
         Task {
             await runners.rename(id, typed)
             #if os(macOS)

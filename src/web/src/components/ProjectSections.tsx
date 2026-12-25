@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { encodeId } from '../lib/idCodec';
 import { Button } from './ui/Button';
 import './ui/List.css';
+import { useLocale } from '../lib/locale';
 
 /** What a section needs of a project in its own right: enough to fold it into a pill. The expanded
  *  row is rendered by the caller, which holds the full shape — this file only decides WHERE the
@@ -74,6 +75,7 @@ function Section<T extends SectionProject>({
   section: ProjectSection<T>;
   renderProject: (project: T) => ReactNode;
 }) {
+  const { t } = useLocale();
   const [collapsed, setCollapsed] = useState(section.defaultCollapsed ?? false);
   const headingId = useId();
   const bodyId = useId();
@@ -136,7 +138,7 @@ function Section<T extends SectionProject>({
             icon={collapsed ? <DownOutlined /> : <UpOutlined />}
             iconPlacement="end"
           >
-            {collapsed ? 'Expand' : 'Collapse'}
+            {collapsed ? t('projects.projectSectionExpand') : t('projects.projectSectionCollapse')}
           </Button>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { batchPreviewGraph, type BatchTaskInput } from '../lib/batchGraph';
+import { useLocale } from '../lib/locale';
 import { PublicLinkResolverCtx, type PublicLinkResolver } from '../lib/publicLinks';
 import { ProjectDependencyGraph, startPlanGraphFits } from './ProjectDependencyGraph';
 
@@ -30,6 +31,7 @@ export default function BatchPlanGraph({
   /** What stands in the picture's place: the batch's titles, which the card lists anyway. */
   fallback: ReactNode;
 }): JSX.Element {
+  const { t } = useLocale();
   const box = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -60,9 +62,7 @@ export default function BatchPlanGraph({
           is the same fact for a reader who never hovers. */}
       {drawn && preview.waitsOutside > 0 ? (
         <p className="batch-graph-foot">
-          {preview.waitsOutside === 1
-            ? '1 waits on a task outside this batch'
-            : `${preview.waitsOutside} wait on tasks outside this batch`}
+          {t('projects.batchWaitsOutside', { count: preview.waitsOutside })}
         </p>
       ) : null}
     </div>

@@ -1,7 +1,7 @@
 import { FullscreenOutlined } from '@ant-design/icons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProjectDependencyGraphResponse } from '../lib/projectDependencyGraph';
-import { START_OPEN_WHOLE_GRAPH } from '../lib/projectStart';
+import { useLocale } from '../lib/locale';
 import { ProjectDependencyGraph, START_STRIP_CEILING, startPlanGraphFits } from './ProjectDependencyGraph';
 
 /**
@@ -33,6 +33,7 @@ export default function StartPlanGraph({
   /** A stable function. Told `false` when this goes, too. */
   onDrawn: (drawn: boolean) => void;
 }) {
+  const { t } = useLocale();
   const box = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
   const [open, setOpen] = useState(false);
@@ -78,7 +79,7 @@ export default function StartPlanGraph({
             <span className="tdg-maximize" aria-hidden="true">
               <FullscreenOutlined />
             </span>
-            <span className="start-card-graph-open-words">{START_OPEN_WHOLE_GRAPH}</span>
+            <span className="start-card-graph-open-words">{t('projects.startOpenWholeGraph')}</span>
           </button>
         </div>
       ) : (

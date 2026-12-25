@@ -286,8 +286,8 @@ func (t *Tart) Pull(ctx context.Context, repository, digest, name string, insecu
 		return fmt.Errorf("tart clone: %w: %s", err, lastLine(out))
 	}
 	// Tart files what it fetched under the digest it computed. When a registry answered with something else, the digest
-	// that was asked for is only a link to that.
-	fi, err := os.Lstat(filepath.Join(t.home, "cache", "OCIs", repository, digest))
+	// that was asked for is only a link to that. The colon before a registry's port is escaped in the directory's name.
+	fi, err := os.Lstat(filepath.Join(t.home, "cache", "OCIs", strings.ReplaceAll(repository, ":", "%3A"), digest))
 	if err == nil && !fi.IsDir() {
 		err = fmt.Errorf("the registry's image is not %s", digest)
 	}

@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -7,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.booleanOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -338,10 +341,15 @@ class AccountSandboxesTest {
         assertTrue(AccountSandboxes.deletedLine(rows.single { it.deleted }, ZoneOffset.UTC)!!.startsWith("Deleted"))
     }
 
-    /** The types on offer, their words the web's; a kind this build does not know has no name rather than Linux's. */
+    /** The types on offer read the shared catalog keys the web's `SANDBOX_OS` maps each kind to; a kind this build
+     *  does not know has no name rather than Linux's. */
     @Test fun theTypesOfSandboxReadAsWeb() {
         val web = File(root, "src/web/src/lib/sandboxRows.ts").readText()
-        for (os in SandboxOs.entries) assertTrue(web.contains("${os.name}: { name: '${os.title}', use: '${os.use}' }"))
+        for (os in SandboxOs.entries) {
+            assertTrue(web.contains("${os.name}: { name: '${os.titleKey}', use: '${os.useKey}' }"))
+            assertEquals("the system's name is its own in every language", os.title(), os.title(OrbitL10n(UiLanguage.ZH_HANS)))
+            assertNotEquals("${os.name} use is translated", os.use(), os.use(OrbitL10n(UiLanguage.ZH_HANS)))
+        }
         val usage = Wire.json.parseToJsonElement("""{"asOf":"2026-12-22T00:00:00Z","kinds":["LINUX","WINDOWS","PLAN9"]}""")
         assertEquals(listOf("LINUX", "WINDOWS", "PLAN9"), AccountSandboxes.decodeUsage(usage).kinds)
         // Dropping the field gives what an apiserver from before kinds answered.

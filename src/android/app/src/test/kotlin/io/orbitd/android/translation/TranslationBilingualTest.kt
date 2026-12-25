@@ -233,7 +233,7 @@ class TranslationBilingualTest : ComposerShellTest() {
         assertFalse(has(text("does nothing in Safari"), unmerged = true))
         assertTrue(has(hasTestTag("translation-action:${TranslationCopy.SHOW_ORIGINAL}") and row(1), unmerged = true))
         assertTrue(has(hasTestTag("translation-action:${TranslationCopy.SHOW_ORIGINAL}") and row(2), unmerged = true))
-        assertFalse(has(text(TranslationCopy.SENT_TO_AGENT), unmerged = true))
+        assertFalse(has(text(TranslationCopy.sentToAgentLabel("en")), unmerged = true))
         shot("10-bilingual-off")
     }
 

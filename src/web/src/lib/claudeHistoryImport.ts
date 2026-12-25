@@ -43,6 +43,7 @@ export function useClaudeHistory(runnerId: string | null, path: string, enabled:
             return;
           }
           if (cancelled) return;
+          if (!state) return;
           if (state.result) {
             // A directory with nothing in it is not an offer with a zero in it.
             if (state.result.conversations > 0 && state.result.transcripts.length > 0) setHistory(state.result);

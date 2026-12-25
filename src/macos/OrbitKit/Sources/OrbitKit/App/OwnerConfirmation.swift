@@ -605,39 +605,39 @@ public enum OwnerConfirmations {
     // one confirmation differently is two answers that happen to write the same row.
 
     /// The card's heading (`OWNER_CONFIRMATION_HEADING`).
-    public static let heading = "Confirm this task is done?"
-    public static let confirmAction = "Confirm done"
+    public static var heading: String { en.heading }
+    public static var confirmAction: String { en.confirmAction }
     /// The other answer, and the same words the question card and Orbit's own asks use for it
     /// (`Approvals.chatAction`): three cards, one control, because all three do the same thing —
     /// hand the reply to the main composer, where the next send carries it to that card's door.
-    public static let sendBackAction = Approvals.chatAction
+    public static var sendBackAction: String { en.sendBackAction }
     /// What the composer asks for while it is armed: the reason's label, as the card used to
     /// print it over its own box.
-    public static let sendBackLabel = "What's missing?"
+    public static var sendBackLabel: String { en.sendBackLabel }
     /// What the action promises before it is pressed, where the card has room to say it (a tooltip
     /// on the desktop): the door refuses a send-back carrying no note and writes nothing at all,
     /// and a confirmation sent back is not a task closed.
-    public static let sendBackHint = "Your next message goes to this agent. The task stays open."
+    public static var sendBackHint: String { en.sendBackHint }
     /// What the composer says it is about to answer while armed, ahead of the task's own title.
-    public static let sendingBackPrefix = "Replying to: "
-    public static let whatSettlesIt = "WHAT COUNTS AS DONE"
-    public static let whatTheRunReported = "WHAT THE AGENT SAID"
-    public static let showAll = "Show all"
-    public static let showLess = "Show less"
-    public static let noCriteria = "Nobody wrote down what counts as done."
-    public static let noReport = "The agent finished without saying anything."
+    public static var sendingBackPrefix: String { en.sendingBackPrefix }
+    public static var whatSettlesIt: String { en.whatSettlesIt }
+    public static var whatTheRunReported: String { en.whatTheRunReported }
+    public static var showAll: String { en.showAll }
+    public static var showLess: String { en.showLess }
+    public static var noCriteria: String { en.noCriteria }
+    public static var noReport: String { en.noReport }
     /// What the line under the title says (`OWNER_CONFIRMATION_YOURS`): which completion criterion
     /// this task carries, as the fact it is about the reader rather than as the enum
     /// `OWNER_CONFIRMED`. The id stays beside it, quieter — an address somebody occasionally
     /// copies and never reads.
-    public static let yours = "You decide when this is done"
-    public static let confirmedHeading = "Confirmed done"
-    public static let sentBackHeading = "Asked for more"
-    public static let showWhatSettledIt = "Show what counted as done"
-    public static let hideWhatSettledIt = "Hide what counted as done"
+    public static var yours: String { en.yours }
+    public static var confirmedHeading: String { en.confirmedHeading }
+    public static var sentBackHeading: String { en.sentBackHeading }
+    public static var showWhatSettledIt: String { en.showWhatSettledIt }
+    public static var hideWhatSettledIt: String { en.hideWhatSettledIt }
     /// What a session row and the session header say while one of these cards is waiting — the one
     /// string the list and the console share with the browser.
-    public static let waitingForConfirmation = "Waiting for your confirmation"
+    public static var waitingForConfirmation: String { en.waitingForConfirmation }
 
     /// Where the report starts being folded (`REPORT_CLAMP`): long enough for a sentence or two,
     /// short enough that the buttons stay on a phone's screen.
@@ -646,93 +646,152 @@ public enum OwnerConfirmations {
     /// The block right above Confirm done (`IF_YOU_CONFIRM`): what the press sets off, as Orbit
     /// computed it from its own records. It wears no author — the two boxes above it quote the
     /// task and the agent, this does not.
-    public static let ifYouConfirm = "IF YOU CONFIRM"
-    public static let notOnMain = "Not on main yet"
-    public static let noRecordOnMain = "No record of this branch on main"
-    public static let doesNotMerge = "confirming doesn’t merge it"
+    public static var ifYouConfirm: String { en.ifYouConfirm }
+    public static var notOnMain: String { notOn("main") }
+    public static var noRecordOnMain: String { noRecordOn("main") }
     /// The branch row when the branch has no changes and the read says nothing lands (§10.5 O-L8).
-    public static let noChanges = "No changes on this branch, so nothing lands"
-    public static let lineThenOwner =
-        "Goes onto the integration line; merging into main asks you again"
-    public static let autoMain = "Lands on main by itself if the checks pass"
+    public static var noChanges: String { en.noChanges }
+    public static var lineThenOwner: String { lineThenOwner("main") }
+    public static var autoMain: String { autoMain("main") }
     /// An AGENT_PUSH project's task (§10.5 O-L2): no merge card follows the confirmation — the agent
     /// pushes the work itself, and an observation records the landing once it sees the commit.
-    public static let agentPushed = "Pushed to main by the agent; Orbit records it once it sees the commit there"
-    public static let endsSession = "Ends this session"
+    public static var agentPushed: String { agentPushed("main") }
+    public static var endsSession: String { en.endsSession }
     /// The four above that name main, said of the project's main branch (`ifConfirmed.mainBranch`):
     /// for a project on main, each says its constant's words.
-    public static func notOn(_ main: String) -> String {
-        "Not on \(main) yet"
+    public static func notOn(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmIfNotOnMain, ["branch": .text(main)])
     }
-    public static func noRecordOn(_ main: String) -> String {
-        "No record of this branch on \(main)"
+    public static func noRecordOn(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmIfNoRecord, ["branch": .text(main)])
     }
-    public static func lineThenOwner(_ main: String) -> String {
-        "Goes onto the integration line; merging into \(main) asks you again"
+    public static func lineThenOwner(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmIfLineThenOwner, ["branch": .text(main)])
     }
-    public static func autoMain(_ main: String) -> String {
-        "Lands on \(main) by itself if the checks pass"
+    public static func autoMain(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmIfAutoMain, ["branch": .text(main)])
     }
-    public static func agentPushed(_ main: String) -> String {
-        "Pushed to \(main) by the agent; Orbit records it once it sees the commit there"
+    public static func agentPushed(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmIfAgentPushed, ["branch": .text(main)])
     }
 
     /// What the card's mark says about itself, now that an agent's words can stand on it twice — the
     /// report and the review — each in a box naming who wrote it (contract §10 G3;
     /// `OWNER_CONFIRMATION_AUTHORSHIP_TITLE`).
-    public static let authorshipTitle = "Orbit composed this card and authorised its buttons. "
-        + "Anything an agent wrote is shown in a box that names who wrote it."
+    public static var authorshipTitle: String { en.authorshipTitle }
 
     // MARK: the review bar's words (`OwnerConfirmationReview.tsx`)
 
     /// What a run's session row, its header and its task's pointer say while its report is still
     /// with its reviewer (§5 N3): the card is there and can be pressed, but nobody is asking yet.
-    public static let underReview = "Under review"
+    public static var underReview: String { en.underReview }
     /// The review bar's label, ahead of who wrote it: a box key like WHAT THE AGENT SAID.
-    public static let reviewHeading = "REVIEW"
+    public static var reviewHeading: String { en.reviewHeading }
     /// The reviewer's name when its conversation's title cannot be read (§1 S5).
-    public static let reviewerFallback = "Reviewer"
-    public static let reviewingSincePrefix = "Reviewing since"
-    public static let reviewWillAsk = "Orbit will ask you once the review is in. You can still confirm now."
+    public static var reviewerFallback: String { en.reviewerFallback }
+    public static var reviewWillAsk: String { en.reviewWillAsk }
     /// Under a receipt the decision is made, so "Orbit will ask you" no longer holds (§9 L3).
-    public static let reviewWillShowHere = "It will show here when it comes in."
-    public static let reviewNeedsYou = "Needs you: "
-    public static let reviewNothingNeedsYou = "nothing needs you"
-    public static let reviewChecked = "Checked"
-    public static let reviewNotChecked = "Not checked"
-    public static let reviewLeftOpen = "Left open"
-    public static let reviewProblem = "Problem"
-    public static let notReviewed = "Not reviewed"
-    public static let notReviewedTail = " Only the agent that did the work has checked this."
-    public static let notReviewedReviewerEnded = "The reviewer’s session ended before it answered."
-    public static let notReviewedReviewerStopped = "The reviewer stopped without answering."
-    public static let notReviewedCoordinatorPaused = "This project’s coordinator is paused."
-    public static let notReviewedAutomaticOff = "Automatic was switched off for this project."
-    public static let notReviewedNoCoordinator = "This project has no coordinator conversation."
-    public static let notReviewedUnreachable = "The reviewer could not be reached."
-    public static let reviewOutdated = "Outdated"
-    public static let reviewEarlierReport = "Written for an earlier report."
-    public static let showOldReview = "Show the old review"
+    public static var reviewWillShowHere: String { en.reviewWillShowHere }
+    public static var reviewChecked: String { en.reviewChecked }
+    public static var reviewNotChecked: String { en.reviewNotChecked }
+    public static var reviewLeftOpen: String { en.reviewLeftOpen }
+    public static var reviewProblem: String { en.reviewProblem }
+    public static var notReviewed: String { en.notReviewed }
+    public static var notReviewedTail: String { en.notReviewedTail }
+    public static var notReviewedReviewerEnded: String { en.notReviewedReviewerEnded }
+    public static var notReviewedReviewerStopped: String { en.notReviewedReviewerStopped }
+    public static var notReviewedCoordinatorPaused: String { en.notReviewedCoordinatorPaused }
+    public static var notReviewedAutomaticOff: String { en.notReviewedAutomaticOff }
+    public static var notReviewedNoCoordinator: String { en.notReviewedNoCoordinator }
+    public static var notReviewedUnreachable: String { en.notReviewedUnreachable }
+    public static var reviewOutdated: String { en.reviewOutdated }
+    public static var reviewEarlierReport: String { en.reviewEarlierReport }
+    public static var showOldReview: String { en.showOldReview }
     /// A reviewer sent the report back to the run: the card is a record now (§8 B6).
-    public static let returnedToAgent = "Returned to the agent"
-    public static let returnedFooter = "The agent got this as its next message. You were not asked."
+    public static var returnedToAgent: String { en.returnedToAgent }
+    public static var returnedFooter: String { en.returnedFooter }
     /// The card the return draws in the run's own conversation (§8 B6).
-    public static let sentBackByReviewer = "Sent back by the reviewer"
+    public static var sentBackByReviewer: String { en.sentBackByReviewer }
     /// The fold over a question's evidence (§7 Q2).
-    public static let reviewEvidence = "Evidence"
-    public static let answersSentWithConfirm = "Your answers are sent with Confirm done."
+    public static var reviewEvidence: String { en.reviewEvidence }
+    public static var answersSentWithConfirm: String { en.answersSentWithConfirm }
     /// What a receipt lists the owner's answers under (§7 Q5).
-    public static let yourAnswers = "Your answers"
-    public static let answerNotShown = "Not shown to you — the recommended answer was recorded."
-    public static let beforeReview = "Before the review came in"
+    public static var yourAnswers: String { en.yourAnswers }
+    public static var answerNotShown: String { en.answerNotShown }
+    public static var beforeReview: String { en.beforeReview }
     /// The card the reviewer's own conversation draws for the turn that asks it to review (§2 D7).
-    public static let reviewRequested = "Review requested"
+    public static var reviewRequested: String { en.reviewRequested }
     /// The card the reviewer's conversation draws for the owner's answers handed to it (§7 Q5).
-    public static let youConfirmed = "You confirmed"
-    public static let answersSentToReviewer = "Your answers, sent to this reviewer"
-    public static let reviewerWasTold = "What the reviewer was told"
+    public static var youConfirmed: String { en.youConfirmed }
+    public static var answersSentToReviewer: String { en.answersSentToReviewer }
+    public static var reviewerWasTold: String { en.reviewerWasTold }
     /// The press onto the run's session — the exception card's words for the same door.
-    public static let openTaskSession = "Open task session"
+    public static var openTaskSession: String { en.openTaskSession }
+
+    /// The words above, in one language. The static members are the English ones, which the
+    /// existing English fixtures read; a view passes its `l10n`.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var heading: String { l10n.t(OrbitL10n.Projects.confirmTaskHeading) }
+        public var confirmAction: String { l10n.t(OrbitL10n.Projects.evidenceDecisionConfirm) }
+        public var sendBackAction: String { l10n.t(OrbitL10n.Sessions.ownerRequestChat) }
+        public var sendBackLabel: String { l10n.t(OrbitL10n.Projects.confirmTaskSendBackLabel) }
+        public var sendBackHint: String { l10n.t(OrbitL10n.Projects.confirmTaskSendBackHint) }
+        public var sendingBackPrefix: String { l10n.t(OrbitL10n.Projects.confirmTaskReplyingTo) }
+        public var whatSettlesIt: String { l10n.t(OrbitL10n.Projects.confirmTaskWhatCounts) }
+        public var whatTheRunReported: String { l10n.t(OrbitL10n.Projects.confirmTaskAgentSaid) }
+        public var showAll: String { l10n.t(OrbitL10n.Sessions.approvalShowAll) }
+        public var showLess: String { l10n.t(OrbitL10n.Common.showLess) }
+        public var noCriteria: String { l10n.t(OrbitL10n.Projects.confirmTaskNoCriteria) }
+        public var noReport: String { l10n.t(OrbitL10n.Projects.confirmTaskNoReport) }
+        public var yours: String { l10n.t(OrbitL10n.Projects.confirmTaskYours) }
+        public var confirmedHeading: String { l10n.t(OrbitL10n.Projects.confirmTaskConfirmed) }
+        public var sentBackHeading: String { l10n.t(OrbitL10n.Projects.confirmTaskSentBack) }
+        public var showWhatSettledIt: String { l10n.t(OrbitL10n.Projects.confirmTaskShowCounted) }
+        public var hideWhatSettledIt: String { l10n.t(OrbitL10n.Projects.confirmTaskHideCounted) }
+        public var waitingForConfirmation: String { l10n.t(OrbitL10n.Projects.confirmTaskWaiting) }
+        public var ifYouConfirm: String { l10n.t(OrbitL10n.Projects.confirmIfYouConfirm) }
+        public var noChanges: String { l10n.t(OrbitL10n.Projects.confirmIfNoChanges) }
+        public var endsSession: String { l10n.t(OrbitL10n.Projects.confirmIfEndsSession) }
+        public var authorshipTitle: String { l10n.t(OrbitL10n.Projects.confirmTaskAuthorship) }
+        public var underReview: String { l10n.t(OrbitL10n.Projects.confirmReviewUnder) }
+        public var reviewHeading: String { l10n.t(OrbitL10n.Projects.confirmReviewHeading) }
+        public var reviewerFallback: String { l10n.t(OrbitL10n.Projects.confirmReviewer) }
+        public var reviewWillAsk: String { l10n.t(OrbitL10n.Projects.confirmReviewWillAsk) }
+        public var reviewWillShowHere: String { l10n.t(OrbitL10n.Projects.confirmReviewWillShow) }
+        public var reviewChecked: String { l10n.t(OrbitL10n.Projects.confirmReviewChecked) }
+        public var reviewNotChecked: String { l10n.t(OrbitL10n.Projects.confirmReviewNotChecked) }
+        public var reviewLeftOpen: String { l10n.t(OrbitL10n.Projects.confirmReviewLeftOpen) }
+        public var reviewProblem: String { l10n.t(OrbitL10n.Projects.confirmReviewProblem) }
+        public var notReviewed: String { l10n.t(OrbitL10n.Projects.confirmNotReviewed) }
+        public var notReviewedTail: String { l10n.t(OrbitL10n.Projects.confirmNotReviewedTail) }
+        public var notReviewedReviewerEnded: String { l10n.t(OrbitL10n.Projects.confirmNotReviewedEnded) }
+        public var notReviewedReviewerStopped: String { l10n.t(OrbitL10n.Projects.confirmNotReviewedStopped) }
+        public var notReviewedCoordinatorPaused: String { l10n.t(OrbitL10n.Projects.confirmNotReviewedPaused) }
+        public var notReviewedAutomaticOff: String { l10n.t(OrbitL10n.Projects.confirmNotReviewedAutomaticOff) }
+        public var notReviewedNoCoordinator: String { l10n.t(OrbitL10n.Projects.confirmNotReviewedNoCoordinator) }
+        public var notReviewedUnreachable: String { l10n.t(OrbitL10n.Projects.confirmNotReviewedUnreachable) }
+        public var reviewOutdated: String { l10n.t(OrbitL10n.Projects.confirmReviewOutdated) }
+        public var reviewEarlierReport: String { l10n.t(OrbitL10n.Projects.confirmReviewEarlierReport) }
+        public var showOldReview: String { l10n.t(OrbitL10n.Projects.confirmReviewShowOld) }
+        public var returnedToAgent: String { l10n.t(OrbitL10n.Projects.confirmReviewReturned) }
+        public var returnedFooter: String { l10n.t(OrbitL10n.Projects.confirmReviewReturnedFooter) }
+        public var sentBackByReviewer: String { l10n.t(OrbitL10n.Projects.confirmReviewSentBack) }
+        public var reviewEvidence: String { l10n.t(OrbitL10n.Projects.taskEvidenceTitle) }
+        public var answersSentWithConfirm: String { l10n.t(OrbitL10n.Projects.confirmReviewAnswersSent) }
+        public var yourAnswers: String { l10n.t(OrbitL10n.Projects.confirmReviewYourAnswers) }
+        public var answerNotShown: String { l10n.t(OrbitL10n.Projects.confirmReviewAnswerNotShown) }
+        public var beforeReview: String { l10n.t(OrbitL10n.Projects.confirmReviewBefore) }
+        public var reviewRequested: String { l10n.t(OrbitL10n.Projects.confirmReviewRequested) }
+        public var youConfirmed: String { l10n.t(OrbitL10n.Projects.confirmReviewYouConfirmed) }
+        public var answersSentToReviewer: String { l10n.t(OrbitL10n.Projects.confirmReviewAnswersToReviewer) }
+        public var reviewerWasTold: String { l10n.t(OrbitL10n.Projects.confirmReviewerWasTold) }
+        public var openTaskSession: String { l10n.t(OrbitL10n.Sessions.approvalOpenTaskSession) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
 
     /// The door's refusals that mean "this card is out of date", in the door's own spelling
     /// (`OWNER_CONFIRMATION_STALE_CODES`).
@@ -751,9 +810,11 @@ public enum OwnerConfirmations {
 
     /// A refusal of a press, said as staleness when that is what the door's code means
     /// (`ownerDecisionRefusal`). `code` is read off the error body when the client kept one.
-    public static func refusalTitle(code: String?) -> String {
-        guard let code, staleCodes.contains(code) else { return "Not recorded" }
-        return "Not recorded: this card is out of date"
+    public static func refusalTitle(code: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let code, staleCodes.contains(code) else {
+            return l10n.t(OrbitL10n.Projects.evidenceDecisionRefused)
+        }
+        return l10n.t(OrbitL10n.Projects.confirmTaskStale)
     }
 
     // MARK: the standing, in words
@@ -770,29 +831,24 @@ public enum OwnerConfirmations {
         public let detail: String
     }
 
-    public static func staleExplanation(_ standing: OwnerConfirmationStanding)
-        -> StaleExplanation? {
+    public static func staleExplanation(_ standing: OwnerConfirmationStanding,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> StaleExplanation? {
         switch standing.state {
         // A returned card is the record of what happened to it, and says so itself.
         case .waiting, .answered, .returned:
             return nil
         case .superseded:
             return StaleExplanation(
-                lead: "Nothing was recorded — there's a newer report waiting instead.",
-                detail: "A later run of this task reported since this card was drawn, so the report "
-                    + "you read is not the one waiting now. The newer report has its own card in the "
-                    + "session it reported in. (OWNER_CONFIRMATION_STALE)")
+                lead: l10n.t(OrbitL10n.Projects.confirmStaleSupersededLead),
+                detail: l10n.t(OrbitL10n.Projects.confirmStaleSupersededDetail))
         case .notWaiting:
             return StaleExplanation(
-                lead: "Nothing to confirm here right now.",
-                detail: "No run of this task is waiting on you, so there is nothing to confirm or "
-                    + "send back. Run the task to give it another turn, or confirm it from the "
-                    + "task's own page. (OWNER_CONFIRMATION_NOTHING_TO_SEND_BACK)")
+                lead: l10n.t(OrbitL10n.Projects.confirmStaleNotWaitingLead),
+                detail: l10n.t(OrbitL10n.Projects.confirmStaleNotWaitingDetail))
         case .unread:
             return StaleExplanation(
-                lead: "This card couldn't re-read the task just now.",
-                detail: "It cannot say what is waiting, and it keeps nothing from an earlier read: "
-                    + "an answer the door might refuse is not offered. The task itself is unaffected.")
+                lead: l10n.t(OrbitL10n.Projects.confirmStaleUnreadLead),
+                detail: l10n.t(OrbitL10n.Projects.confirmStaleUnreadDetail))
         }
     }
 
@@ -873,17 +929,24 @@ public enum OwnerConfirmations {
     /// passed in — the browser formats it with `toLocaleTimeString`, which is a locale's business
     /// and not a contract between the two ends — and a moment this client cannot read is left out
     /// rather than rendered as a dangling separator.
-    public static func receiptLine(_ decided: RecordedOwnerDecision, time: String?) -> String {
-        let action = decided.decision == .confirm ? confirmedHeading : sentBackHeading
-        guard let time else { return "\(action) by you" }
-        return "\(action) by you · \(time)"
+    public static func receiptLine(_ decided: RecordedOwnerDecision, time: String?,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let confirmed = decided.decision == .confirm
+        guard let time else {
+            return l10n.t(confirmed ? OrbitL10n.Projects.confirmTaskConfirmedByYouUntimed
+                                    : OrbitL10n.Projects.confirmTaskSentBackByYouUntimed)
+        }
+        return l10n.t(confirmed ? OrbitL10n.Projects.confirmTaskConfirmedByYou
+                                : OrbitL10n.Projects.confirmTaskSentBackByYou, ["time": .text(time)])
     }
 
     /// A box's heading for the report: when the run said it, when it said anything
     /// (`whatTheRunReported`).
-    public static func reportHeading(_ report: OwnerConfirmationReport?, time: String?) -> String {
-        guard let report, let time else { return whatTheRunReported }
-        return "\(whatTheRunReported) · \(time)"
+    public static func reportHeading(_ report: OwnerConfirmationReport?, time: String?,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let said = Words(l10n).whatTheRunReported
+        guard let report, let time else { return said }
+        return "\(said) · \(time)"
     }
 
     // MARK: the words as a reader sees them
@@ -964,7 +1027,7 @@ public enum OwnerConfirmations {
     /// when the criteria are a list, paragraphs when they are not; nil when nobody wrote any, and
     /// the box says so instead of folding. Counted on the plain lines, which keep a bullet as `•`
     /// and an ordered item's number.
-    public static func criteriaItemsLabel(_ markdown: String?) -> String? {
+    public static func criteriaItemsLabel(_ markdown: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let lines = plainText(markdown).components(separatedBy: "\n")
         var items = lines.filter {
             $0.range(of: "^(?:• |[0-9]{1,9}[.)][ \\t]|[0-9]{1,9}[、）])",
@@ -976,7 +1039,7 @@ public enum OwnerConfirmations {
                     && (index == 0 || lines[index - 1].trimmingCharacters(in: .whitespaces).isEmpty)
             }.count
         }
-        return items == 0 ? nil : counted(items, "item", "items")
+        return items == 0 ? nil : l10n.t(OrbitL10n.Projects.confirmTaskItems, ["count": .number(items)])
     }
 
     // MARK: if you confirm
@@ -1016,8 +1079,9 @@ public enum OwnerConfirmations {
     /// A branch with no changes where nothing lands has nothing to merge, so its row says that
     /// instead (§10.5 O-L8). `files` alone cannot say it: a line that still lands other work sends 0
     /// for this branch too.
-    public static func ifConfirmedRows(_ ifConfirmed: OwnerConfirmationIfConfirmed?)
-        -> [IfConfirmedRow] {
+    public static func ifConfirmedRows(_ ifConfirmed: OwnerConfirmationIfConfirmed?,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [IfConfirmedRow] {
+        let words = Words(l10n)
         guard let ifConfirmed else { return [] }
         var rows: [IfConfirmedRow] = []
         let afterLanding = ifConfirmed.startsAfterLanding == true
@@ -1026,40 +1090,41 @@ public enum OwnerConfirmations {
             guard !tier.isEmpty else { continue }
             rows.append(IfConfirmedRow(
                 kind: .start,
-                lead: startsLine(starts, tier.count, afterLanding: afterLanding),
+                lead: startsLine(starts, tier.count, afterLanding: afterLanding, l10n: l10n),
                 detail: tier.map(\.title).joined(separator: " · ")))
         }
         let landing = ifConfirmed.landing
         let main = RunSettings.mainBranchName(ifConfirmed.mainBranch)
         if let branch = ifConfirmed.branch, branch.onMain != .yes {
             if landing == .landsNothing && branch.files == 0 {
-                rows.append(IfConfirmedRow(kind: .branch, lead: noChanges, detail: branch.name))
+                rows.append(IfConfirmedRow(kind: .branch, lead: words.noChanges, detail: branch.name))
             } else {
                 let unmerged = branch.onMain == .no
                 let staysOff = landing == .landsNothing || landing == .lineThenOwner || landing == .agentPushed
                 rows.append(IfConfirmedRow(
                     kind: .branch,
-                    lead: unmerged ? notOn(main) : noRecordOn(main),
+                    lead: unmerged ? notOn(main, l10n: l10n) : noRecordOn(main, l10n: l10n),
                     added: unmerged && branch.linesAdded > 0
                         ? "+\(OrbitLinkCopy.number(branch.linesAdded))" : nil,
-                    detail: staysOff ? "\(branch.name) — \(doesNotMerge)" : branch.name))
+                    detail: staysOff
+                        ? l10n.t(OrbitL10n.Projects.confirmIfBranchNotMerged, ["branch": .text(branch.name)])
+                        : branch.name))
             }
         }
         if landing == .lineThenOwner {
-            rows.append(IfConfirmedRow(kind: .landing, lead: lineThenOwner(main)))
+            rows.append(IfConfirmedRow(kind: .landing, lead: lineThenOwner(main, l10n: l10n)))
         } else if landing == .autoMain {
-            rows.append(IfConfirmedRow(kind: .landing, lead: autoMain(main)))
+            rows.append(IfConfirmedRow(kind: .landing, lead: autoMain(main, l10n: l10n)))
         } else if landing == .agentPushed {
-            rows.append(IfConfirmedRow(kind: .landing, lead: agentPushed(main)))
+            rows.append(IfConfirmedRow(kind: .landing, lead: agentPushed(main, l10n: l10n)))
         }
         if let ends = ifConfirmed.endsSession {
             let jobs = ends.runningBgJobs
-            let stop = jobs == 1 ? "stops" : "stop"
             rows.append(IfConfirmedRow(
                 kind: .endsSession,
                 lead: jobs > 0
-                    ? "\(endsSession) · \(counted(jobs, "background job", "background jobs")) \(stop)"
-                    : endsSession))
+                    ? "\(words.endsSession) · \(l10n.t(OrbitL10n.Projects.confirmIfJobsStop, ["count": .number(jobs)]))"
+                    : words.endsSession))
         }
         return rows
     }
@@ -1067,25 +1132,17 @@ public enum OwnerConfirmations {
     /// The line for the tasks of one tier — and when the project holds them until the work lands,
     /// that they start then and not at the press.
     private static func startsLine(_ starts: OwnerConfirmationStart, _ count: Int,
-                                   afterLanding: Bool) -> String {
-        let tasks = counted(count, "task", "tasks")
+                                   afterLanding: Bool, l10n: OrbitL10n) -> String {
+        let key: String
         switch starts {
         case .now:
-            return afterLanding ? "Starts \(tasks) once this lands"
-                                : "Starts \(tasks) waiting on this one"
+            key = afterLanding ? OrbitL10n.Projects.confirmIfStartsNowLanded : OrbitL10n.Projects.confirmIfStartsNow
         case .whenSlotFrees:
-            let start = count == 1 ? "starts" : "start"
-            return afterLanding ? "\(tasks) \(start) once this lands and a slot frees"
-                                : "\(tasks) \(start) when a slot frees"
+            key = afterLanding ? OrbitL10n.Projects.confirmIfStartsSlotLanded : OrbitL10n.Projects.confirmIfStartsSlot
         case .manual:
-            let become = count == 1 ? "becomes" : "become"
-            return afterLanding ? "\(tasks) \(become) ready to start once this lands"
-                                : "\(tasks) \(become) ready to start"
+            key = afterLanding ? OrbitL10n.Projects.confirmIfReadyLanded : OrbitL10n.Projects.confirmIfReady
         }
-    }
-
-    private static func counted(_ count: Int, _ one: String, _ many: String) -> String {
-        "\(count) \(count == 1 ? one : many)"
+        return l10n.t(key, ["count": .number(count)])
     }
 
     /// The moment, in the words both receipts use: the reader's own short clock ("4:00 PM", or "16:00"

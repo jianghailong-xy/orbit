@@ -2,6 +2,12 @@ package io.orbitd.android.core.cards
 
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Notifications
+import io.orbitd.android.core.i18n.generated.Server
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
@@ -109,6 +115,8 @@ data class AccountSecret(val id: String, val label: String)
 @Serializable
 data class AccountSecretList(val secrets: List<AccountSecret> = emptyList())
 
+private val english = OrbitL10n(UiLanguage.EN)
+
 object OwnerRequests {
     const val PENDING = "PENDING"
     const val DECISION = "DECISION"
@@ -131,71 +139,162 @@ object OwnerRequests {
     /** An agent asking the owner to sign in to a site in the Orbit Cloud runner's browser. I'm signed in answers it, on the card or the browser tab. */
     const val BROWSER_SIGN_IN = "BROWSER_SIGN_IN"
 
-    /** The BROWSER_SIGN_IN card's words (web `BROWSER_SIGN_IN_COPY`). */
-    const val browserSignInEyebrow = "Sign in needed · Orbit Cloud browser"
-    const val browserSignInNote = "You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it."
-    const val notNow = "Not now"
-    const val imSignedIn = "I’m signed in"
-    fun fromSession(title: String) = "From session $title"
-    fun signedIn(site: String) = "Signed in to $site"
+    /** The BROWSER_SIGN_IN card's words (web `BROWSER_SIGN_IN_COPY`), in English: [notNow] is also the reason a press of it sends the agent. */
+    val browserSignInEyebrow: String get() = english.t(Sessions.ownerRequestSignInEyebrow)
+    val browserSignInNote: String get() = english.t(Sessions.ownerRequestSignInNote)
+    val notNow: String get() = english.t(Sessions.ownerRequestNotNow)
+    val imSignedIn: String get() = english.t(Sessions.ownerRequestImSignedIn)
+    fun fromSession(title: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestSignInFrom, mapOf("title" to title))
+    fun signedIn(site: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestSignedInTo, mapOf("site" to site))
     /** The runner's browser tab, on the web only: Open browser opens it there, and does not answer the card. */
     fun browserTabUrl(server: String, runnerId: String) = "${server.trimEnd('/')}/runners/$runnerId/browser?control=1"
 
-    const val waitingOnYou = "Waiting on you"
-    const val holdingUp = "Holding up"
-    const val deliveredTo = "Delivered to"
-    const val removed = "Removed"
-    const val ifNobodyAnswers = "If nobody answers:"
-    const val remindLater = "Remind me later"
-    const val showNow = "Show now"
-    const val keyPlaceholder = "Paste the key"
-    const val saveToAccount = "Save to my account secrets for later runs"
-    const val saveAsLabel = "Name to save it under"
-    const val enterKeyInstead = "Enter a key instead"
-    const val useSaved = "Use saved:"
-    const val yourAnswer = "Your answer"
-    const val notePrompt = "Add a note (optional)"
-    const val ownAnswerPrompt = "Or type your own answer…"
-    const val declineReason = "Why? The session that asked reads this."
-    const val decline = "Decline"
-    const val keepIt = "Keep it"
-    const val cancel = "Cancel"
-    const val revoke = "Revoke"
-    const val notRecorded = "That was not recorded"
-    const val recommended = "Recommended"
-    const val copy = "Copy"
-    const val copied = "Copied"
-    const val open = "Open"
-    const val task = "Task"
+    val waitingOnYou: String get() = english.t(Sessions.ownerRequestWaitingOnYou)
+
+    /**
+     * Derives a localized display title for system-generated OwnerRequest kinds from `(kind, payload)`
+     * (plus [OwnerRequest.browserSite] / [OwnerRequest.repoUrlNorm]) while keeping stored `owner_request.title`
+     * canonical English. Falls back to [OwnerRequest.title] for agent-authored kinds or incomplete payloads.
+     */
+    fun displayTitle(request: OwnerRequest, l10n: OrbitL10n, projectTitle: String? = null): String =
+        displayTitle(
+            kind = request.kind,
+            title = request.title,
+            payload = request.payload,
+            browserSite = request.browserSite,
+            repoUrlNorm = request.repoUrlNorm,
+            projectTitle = projectTitle,
+            l10n = l10n,
+        )
+
+    fun displayTitle(
+        kind: String,
+        title: String,
+        payload: JsonElement? = null,
+        browserSite: String? = null,
+        repoUrlNorm: String? = null,
+        projectTitle: String? = null,
+        l10n: OrbitL10n,
+    ): String {
+        val obj = payload as? JsonObject
+        fun nonEmpty(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
+        fun payloadString(key: String): String? =
+            nonEmpty((obj?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content)
+        fun lastSegment(pathOrRepo: String): String =
+            pathOrRepo.split('/').lastOrNull { it.isNotEmpty() } ?: pathOrRepo
+        fun extractQuotedTitle(prefix: String, suffix: String): String? =
+            if (title.startsWith(prefix) && title.endsWith(suffix) && title.length > prefix.length + suffix.length) {
+                nonEmpty(title.substring(prefix.length, title.length - suffix.length))
+            } else {
+                null
+            }
+
+        return when (kind) {
+            SETTINGS_CHANGE -> {
+                val changes = obj?.get("changes") as? JsonArray
+                if (changes != null && changes.isNotEmpty()) {
+                    l10n.t(Server.ownerRequestTitleSettingsChange, mapOf("count" to changes.size))
+                } else {
+                    title
+                }
+            }
+            BROWSER_SIGN_IN -> {
+                val site = nonEmpty(browserSite) ?: payloadString("browserSite") ?: payloadString("site")
+                if (site != null) l10n.t(Server.ownerRequestTitleBrowserSignIn, mapOf("site" to site)) else title
+            }
+            WIKI_CREATE -> {
+                val repo = nonEmpty(repoUrlNorm) ?: payloadString("repoUrlNorm") ?: payloadString("repository")
+                if (repo != null) l10n.t(Server.ownerRequestTitleWikiCreate, mapOf("repository" to lastSegment(repo))) else title
+            }
+            GIT_IDENTITY -> {
+                val runner = payloadString("runnerName")
+                val root = payloadString("root")
+                if (runner != null && root != null) {
+                    l10n.t(Server.ownerRequestTitleGitIdentity, mapOf("runner" to runner, "repository" to lastSegment(root)))
+                } else {
+                    title
+                }
+            }
+            PROJECT_REOPEN -> {
+                val project = nonEmpty(projectTitle)
+                    ?: payloadString("projectTitle")
+                    ?: extractQuotedTitle("Reopen project “", "”?")
+                if (project != null) l10n.t(Server.ownerRequestTitleProjectReopen, mapOf("project" to project)) else title
+            }
+            LANDING_POLICY_CHANGE -> {
+                val project = nonEmpty(projectTitle)
+                    ?: payloadString("projectTitle")
+                    ?: extractQuotedTitle("Update landing policy for “", "”?")
+                if (project != null) l10n.t(Server.ownerRequestTitleLandingPolicyChange, mapOf("project" to project)) else title
+            }
+            else -> title
+        }
+    }
+    val declineReason: String get() = english.t(Sessions.ownerRequestDeclinePrompt)
+    val decline: String get() = english.t(Sessions.ownerRequestDecline)
+    val keepIt: String get() = english.t(Sessions.ownerRequestKeepIt)
+    val notRecorded: String get() = english.t(Sessions.ownerRequestNotRecorded)
     /** The notification's second action: puts the request off for an hour, on this device. */
     const val later = "Later"
 
     /** The tag beside a card's title. */
-    fun kindTag(kind: String) = when (kind) { MANUAL_STEP -> "STEPS"; WIKI_CREATE -> "WIKI"; SETTINGS_CHANGE -> "SETTINGS"; CHANGE -> ChangeCopy.tag; BROWSER_SIGN_IN -> "SIGN IN"; PROJECT_REOPEN -> "REOPEN"; GIT_IDENTITY -> GitIdentityCopy.tag; LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changeTag; else -> kind }
-    /** The card's primary button. */
-    fun primary(kind: String) = when (kind) { DECISION -> "Send answer"; SECRET -> "Provide key"; MANUAL_STEP -> "Mark done"; WIKI_CREATE -> "Create wiki"; SETTINGS_CHANGE -> SettingsChangeCopy.save; CHANGE -> ChangeCopy.primary; BROWSER_SIGN_IN -> "Open browser"; PROJECT_REOPEN -> ProjectReopenCopy.reopen; GIT_IDENTITY -> GitIdentityCopy.primary; LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changePrimary; else -> "Confirm" }
-    /** A push's primary action, which opens the card on its input. */
-    fun pushAction(kind: String): String? = when (kind) {
-        SECRET -> "Provide key"; DECISION -> "Answer"; MANUAL_STEP -> "Mark done"; CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> "Review"; BROWSER_SIGN_IN -> "Sign in"; else -> null
+    fun kindTag(kind: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (kind) {
+        DECISION -> l10n.t(Sessions.ownerRequestTagDecision)
+        SECRET -> l10n.t(Sessions.ownerRequestTagSecret)
+        MANUAL_STEP -> l10n.t(Sessions.ownerRequestTagSteps)
+        CONFIRM -> l10n.t(Sessions.ownerRequestTagConfirm)
+        WIKI_CREATE -> l10n.t(Sessions.ownerRequestTagWiki)
+        SETTINGS_CHANGE -> l10n.t(Sessions.ownerRequestTagSettings)
+        CHANGE -> l10n.t(Sessions.ownerRequestTagSetting)
+        BROWSER_SIGN_IN -> l10n.t(Sessions.ownerRequestTagSignIn)
+        PROJECT_REOPEN -> l10n.t(Sessions.ownerRequestTagReopen)
+        GIT_IDENTITY -> l10n.t(Sessions.ownerRequestTagGit)
+        LANDING_POLICY_CHANGE -> l10n.t(Sessions.ownerRequestTagLandingPolicy)
+        else -> kind
     }
-    fun declineLabel(kind: String) = if (kind == MANUAL_STEP) "Can’t do this…" else "Decline…"
+    /** The card's primary button. */
+    fun primary(kind: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (kind) {
+        DECISION -> l10n.t(Sessions.ownerRequestSendAnswer)
+        SECRET -> l10n.t(Sessions.ownerRequestProvideKey)
+        MANUAL_STEP -> l10n.t(Sessions.ownerRequestMarkDone)
+        WIKI_CREATE -> l10n.t(Sessions.ownerRequestCreateWiki)
+        SETTINGS_CHANGE -> l10n.t(Sessions.ownerRequestSaveChanges)
+        CHANGE -> l10n.t(Sessions.ownerRequestApply)
+        BROWSER_SIGN_IN -> l10n.t(Sessions.ownerRequestOpenBrowser)
+        PROJECT_REOPEN -> l10n.t(Sessions.ownerRequestReopen)
+        GIT_IDENTITY -> l10n.t(Sessions.ownerRequestSaveAndContinue)
+        LANDING_POLICY_CHANGE -> l10n.t(Sessions.ownerRequestConfirmPolicy)
+        else -> l10n.t(Sessions.ownerRequestConfirm)
+    }
+    /** A push's primary action, which opens the card on its input. */
+    fun pushAction(kind: String): String? = pushAction(kind, OrbitL10n(UiLanguage.EN))
+    fun pushAction(kind: String, l10n: OrbitL10n): String? = when (kind) {
+        SECRET -> l10n.t(Notifications.provideKey)
+        DECISION -> l10n.t(Notifications.answer)
+        MANUAL_STEP -> l10n.t(Notifications.markDone)
+        CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> l10n.t(Notifications.review)
+        BROWSER_SIGN_IN -> l10n.t(Notifications.signIn)
+        else -> null
+    }
+    fun declineLabel(kind: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(if (kind == MANUAL_STEP) Sessions.ownerRequestCantDoThis else Sessions.ownerRequestDeclineEllipsis)
 
     /** Orbit's mark on the turn it queues when a request ends (apiserver `ownerRequestResolutionTurn`). */
     const val RESOLUTION_MARK = "This turn was queued by Orbit when the request ended, not typed by a person."
     private val resolutionHead = Regex("""^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] """)
     private val resolutionLabels = mapOf(
-        "DONE" to "Owner action resolved", "DECLINED" to "Owner declined the request",
-        "EXPIRED" to "Owner request expired", "WITHDRAWN" to "Owner request withdrawn",
+        "DONE" to Sessions.ownerRequestTurnDone, "DECLINED" to Sessions.ownerRequestTurnDeclined,
+        "EXPIRED" to Sessions.ownerRequestTurnExpired, "WITHDRAWN" to Sessions.ownerRequestTurnWithdrawn,
     )
 
     /**
      * The divider drawn for the turn Orbit starts when a request ends, or null for any other turn: nobody typed it, so it is not a
      * bubble in the owner's name. The web's `resolutionTurnLabel` and OrbitKit's `OwnerRequests.resolutionTurnLabel`.
      */
-    fun resolutionTurnLabel(text: String?): String? {
+    fun resolutionTurnLabel(text: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         if (text == null || !text.contains(RESOLUTION_MARK)) return null
         val ending = resolutionHead.find(text)?.groupValues?.get(2) ?: return null
-        return "${resolutionLabels.getValue(ending)} · turn started automatically"
+        return l10n.t(resolutionLabels.getValue(ending))
     }
 
     /**
@@ -208,15 +307,8 @@ object OwnerRequests {
         return resolutionHead.find(text)?.groupValues?.get(1)
     }
 
-    /** The card's line for that turn, under who ended it (web `RESOLUTION_PROGRESS_COPY`). */
-    const val progressQueued = "Agent reads it next turn"
-    const val progressSendNow = "Send now"
-    const val progressSending = "Sending…"
-    const val progressSteered = "Sent into this turn"
-    const val progressRead = "Agent has it"
-
     /** Talking about a request rather than answering it, as every card that hands a reply to the composer says it. */
-    const val chatAction = "Chat about this"
+    val chatAction: String get() = english.t(Sessions.ownerRequestChat)
     /**
      * What a press of [chatAction] puts in front of the owner's words, in the composer of the session that asked: which request, and
      * that it is still open. Nothing is resolved. The web's `ownerRequestChatContext` and OrbitKit's `OwnerRequests.chatContext`.
@@ -234,13 +326,12 @@ object OwnerRequests {
             !pastDeadline(it, now) && !it.kind.startsWith("SCHEDULE_") && !it.kind.startsWith("CONDITION_") }
 
     /** The confirmation Complete asks for when the session still has questions waiting on the owner (web `COMPLETE_WITH_QUESTIONS_COPY`). */
-    fun completeWithQuestionsTitle(count: Int) =
-        if (count == 1) "This session has a question waiting on you" else "This session has $count questions waiting on you"
-    fun completeWithQuestionsDescription(count: Int) =
-        if (count == 1) "Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered."
-        else "Completing it withdraws them unanswered, and the session goes ahead as if nobody answered."
-    const val completeAndWithdraw = "Complete and withdraw"
-    const val keepItOpen = "Keep it open"
+    fun completeWithQuestionsTitle(count: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestCompleteTitle, mapOf("count" to count))
+    fun completeWithQuestionsDescription(count: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestCompleteDescription, mapOf("count" to count))
+    val completeAndWithdraw: String get() = english.t(Sessions.ownerRequestCompleteConfirm)
+    val keepItOpen: String get() = english.t(Sessions.ownerRequestCompleteCancel)
 
     /** "2m ago", as the web's `ago` writes it. */
     fun ago(iso: String?, now: Instant): String {
@@ -250,27 +341,51 @@ object OwnerRequests {
     }
 
     /** The header's right half: "Asked 2m ago · expires in 3d". */
-    fun askedLine(request: OwnerRequest, now: Instant): String {
+    fun askedLine(request: OwnerRequest, now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val since = parse(request.createdAt)?.let { Duration.between(it, now).seconds }
+        val ago = when {
+            since == null -> l10n.t(Common.unknown)
+            since < 10 -> l10n.t(Sessions.ownerRequestJustNow)
+            else -> l10n.t(Sessions.ownerRequestAgo, mapOf("span" to span(since, l10n)))
+        }
         val expiry = parse(request.expiresAt)?.let { at ->
             val left = Duration.between(now, at)
-            if (left.isZero || left.isNegative) "expired" else "expires in ${BackgroundWakeCard.duration(left.seconds)}"
+            if (left.isZero || left.isNegative) l10n.t(Sessions.ownerRequestExpired)
+            else l10n.t(Sessions.ownerRequestExpiresIn, mapOf("span" to span(left.seconds, l10n)))
         }
-        return "Asked ${ago(request.createdAt, now)}" + (expiry?.let { " · $it" } ?: "")
+        return listOfNotNull(l10n.t(Sessions.ownerRequestAsked, mapOf("ago" to ago)), expiry).joinToString(" · ")
+    }
+
+    /** A span on the card's header, rounded as [BackgroundWakeCard.duration] rounds it: "12m", "3h 20m", "2d 4h". */
+    private fun span(seconds: Long, l10n: OrbitL10n): String {
+        val s = maxOf(0L, seconds)
+        fun one(key: String, count: Long) = l10n.t(key, mapOf("count" to count))
+        if (s < 60) return one(Sessions.ownerRequestSpanSeconds, maxOf(1L, s))
+        if (s < 3_600) return one(Sessions.ownerRequestSpanMinutes, s / 60)
+        if (s < 86_400) {
+            val h = s / 3_600; val m = (s % 3_600) / 60
+            return if (h < 6 && m > 0) l10n.t(Sessions.ownerRequestSpanHoursMinutes, mapOf("hours" to h, "minutes" to m))
+            else one(Sessions.ownerRequestSpanHours, h)
+        }
+        val d = s / 86_400; val h = (s % 86_400) / 3_600
+        return if (d < 3 && h > 0) l10n.t(Sessions.ownerRequestSpanDaysHours, mapOf("days" to d, "hours" to h))
+        else one(Sessions.ownerRequestSpanDays, d)
     }
 
     /** Where the key goes and what it can do there, in the wording of the secrets design (§7.3). */
-    fun secretNotice(spec: OwnerRequestSecretSpec, runner: String): String {
-        val where = if (spec.filePath != null)
-            "Goes straight to $runner as a file. Orbit keeps it out of this conversation, but any program running as the runner’s user on $runner can read the file until it is removed."
-        else "Goes straight to $runner. Orbit keeps it out of this conversation and away from the agent; only commands the agent runs with it can use it."
-        return "$where Use a key you can revoke."
-    }
+    fun secretNotice(spec: OwnerRequestSecretSpec, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        l10n.t(if (spec.filePath != null) Sessions.ownerRequestSecretNoticeFile else Sessions.ownerRequestSecretNotice, mapOf("runner" to runner))
 
-    fun destination(spec: OwnerRequestSecretSpec, runner: String) =
-        "Runner $runner ${if (spec.filePath != null) "at" else "as"} ${spec.filePath ?: spec.envVar.orEmpty()}"
+    /** "as DEEPSEEK_API_KEY", or "at ~/.config/key" for a file. */
+    private fun target(envVar: String, filePath: String?, l10n: OrbitL10n): String =
+        if (filePath != null) l10n.t(Sessions.ownerRequestTargetFile, mapOf("path" to filePath))
+        else l10n.t(Sessions.ownerRequestTargetEnv, mapOf("name" to envVar))
 
-    fun removedFact(request: OwnerRequest) =
-        if (request.secretScope == "SESSION") "When the session ends, or after 7 days" else "When the task ends, or after 7 days"
+    fun destination(spec: OwnerRequestSecretSpec, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestDestination, mapOf("runner" to runner, "targets" to target(spec.envVar.orEmpty(), spec.filePath, l10n)))
+
+    fun removedFact(request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(if (request.secretScope == "SESSION") Sessions.ownerRequestRemovedWithSession else Sessions.ownerRequestRemovedWithTask)
 
     // A request asking for several keys (docs/mocks/owner-request-multi-secret).
 
@@ -278,49 +393,51 @@ object OwnerRequests {
     fun multiSecretKeys(request: OwnerRequest): List<OwnerRequestSecretKey>? =
         request.secretSpecs?.takeIf { request.kind == SECRET && it.size > 1 }
 
-    fun provideKeys(count: Int) = "Provide $count keys"
+    fun provideKeys(count: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestProvideKeys, mapOf("count" to count))
 
     /** Where every key goes, "as" once for a run of env vars: "as A and B", "as A, at ~/k and as C". */
-    private fun keysTargets(keys: List<OwnerRequestSecretKey>, separator: (Int) -> String) = buildString {
+    private fun keysTargets(keys: List<OwnerRequestSecretKey>, l10n: OrbitL10n, separator: (Int) -> String) = buildString {
         keys.forEachIndexed { index, key ->
             if (index > 0) append(separator(index))
-            append(when {
-                key.filePath != null -> "at ${key.filePath}"
-                index > 0 && keys[index - 1].filePath == null -> key.envVar ?: key.name
-                else -> "as ${key.envVar ?: key.name}"
-            })
+            val name = key.envVar ?: key.name
+            append(if (key.filePath == null && index > 0 && keys[index - 1].filePath == null) name else target(name, key.filePath, l10n))
         }
     }
 
     /** The Delivered to fact: "Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY". */
-    fun keysDestination(keys: List<OwnerRequestSecretKey>, runner: String) = "Runner $runner ${keysTargets(keys) { ", " }}"
+    fun keysDestination(keys: List<OwnerRequestSecretKey>, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestDestination, mapOf("runner" to runner,
+            "targets" to keysTargets(keys, l10n) { l10n.t(Sessions.ownerRequestListSeparator) }))
 
     /** The outcome line: "Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY". */
-    fun keysDelivered(keys: List<OwnerRequestSecretKey>, runner: String) =
-        "Delivered to $runner ${keysTargets(keys) { if (it == keys.size - 1) " and " else ", " }}"
+    fun keysDelivered(keys: List<OwnerRequestSecretKey>, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestDelivered, mapOf("runner" to runner, "targets" to keysTargets(keys, l10n) {
+            l10n.t(if (it == keys.size - 1) Sessions.ownerRequestListLast else Sessions.ownerRequestListSeparator)
+        }))
 
     /** The one notice under a multi-key card's keys. */
-    fun secretKeysNotice(keys: List<OwnerRequestSecretKey>, runner: String): String {
-        val where = if (keys.any { it.filePath != null })
-            "Goes straight to $runner. Orbit keeps these keys out of this conversation, but any program running as the runner’s user on $runner can read a key written to a file until it is removed."
-        else "Goes straight to $runner. Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them."
-        return "$where Use keys you can revoke."
-    }
+    fun secretKeysNotice(keys: List<OwnerRequestSecretKey>, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        l10n.t(if (keys.any { it.filePath != null }) Sessions.ownerRequestKeysNoticeFile else Sessions.ownerRequestKeysNotice,
+            mapOf("runner" to runner))
 
-    fun keysOnItsWay(count: Int, runner: String) = "$count keys are on their way to $runner."
-    fun offlineKeys(runner: String, until: String?) = "$runner is offline. Orbit will deliver these when it comes back${until?.let { ", until $it" } ?: ""}."
-    fun enterKeysAgain(runner: String) = "You can enter the keys again once $runner confirms the earlier ones are gone."
+    fun keysOnItsWay(count: Int, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestKeysOnTheirWay, mapOf("count" to count, "runner" to runner))
+    fun offlineKeys(runner: String, until: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        if (until == null) l10n.t(Sessions.ownerRequestOfflineKeys, mapOf("runner" to runner))
+        else l10n.t(Sessions.ownerRequestOfflineKeysUntil, mapOf("runner" to runner, "time" to until))
     /** "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered". */
-    fun keysDidNotReach(failedKey: String?, runner: String, count: Int) =
-        "${failedKey ?: "A key"} did not reach $runner, so ${if (count == 2) "neither key was" else "none of the keys were"} delivered"
+    fun keysDidNotReach(failedKey: String?, runner: String, count: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(if (count == 2) Sessions.ownerRequestTwoKeysDidNotReach else Sessions.ownerRequestManyKeysDidNotReach,
+            mapOf("key" to (failedKey ?: l10n.t(Sessions.ownerRequestAKey)), "runner" to runner))
     /** The server's note on a key not delivered only because another key of its request failed. */
     private const val SIBLING_NOT_DELIVERED = "Not delivered: another key of this request did not reach the runner."
     /** The line under that: the failed key's own reason, then what to do. */
-    fun keysFailedDetail(grant: OwnerRequestSecretGrant, count: Int): String =
-        failureNote(grant) + "Enter ${if (count == 2) "both" else "them all"} again."
+    fun keysFailedDetail(grant: OwnerRequestSecretGrant, count: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        failureNote(grant) + l10n.t(if (count == 2) Sessions.ownerRequestEnterBothAgain else Sessions.ownerRequestEnterAllAgain)
     /** The same line while the runner still drops the key it did receive (REMOVING): the keys go in again once it confirms. */
-    fun keysFailedWhileRemoving(grant: OwnerRequestSecretGrant, runner: String, count: Int): String =
-        failureNote(grant) + "You can enter ${if (count == 2) "both" else "them all"} again once $runner confirms the one it received is gone."
+    fun keysFailedWhileRemoving(grant: OwnerRequestSecretGrant, runner: String, count: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        failureNote(grant) + l10n.t(if (count == 2) Sessions.ownerRequestEnterBothAgainOnce else Sessions.ownerRequestEnterAllAgainOnce,
+            mapOf("runner" to runner))
     /** The runner's reason and a space, when it gave one (a sibling's own note says only that another key failed). */
     private fun failureNote(grant: OwnerRequestSecretGrant): String =
         grant.removalNote?.trim()?.takeIf { it.isNotEmpty() && it != SIBLING_NOT_DELIVERED }?.let { "$it " } ?: ""
@@ -333,13 +450,12 @@ object OwnerRequests {
     /** Whether a multi-key Provide can be pressed: every key filled, typed or saved. */
     fun keysReady(drafts: List<SecretKeyDraft>, count: Int) = drafts.size == count && drafts.all { it.ready }
 
-    fun onItsWay(runner: String) = "Key is on its way to $runner."
-    fun offline(runner: String, until: String?) = "$runner is offline. Orbit will deliver this when it comes back${until?.let { ", until $it" } ?: ""}."
-    fun enterAgain(runner: String) = "You can enter a key again once $runner confirms the earlier one is gone."
-    fun didNotReach(runner: String) = "The key did not reach $runner"
-    fun usingSaved(label: String?) = "Using saved “${label ?: "secret"}”"
-    fun verifyHint(hint: String) = "How to check: $hint"
-    fun reminder(time: String?) = "Reminder ${time.orEmpty()}".trim()
+    fun offline(runner: String, until: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        if (until == null) l10n.t(Sessions.ownerRequestOfflineKey, mapOf("runner" to runner))
+        else l10n.t(Sessions.ownerRequestOfflineKeyUntil, mapOf("runner" to runner, "time" to until))
+    fun usingSaved(label: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestUsingSaved, mapOf("label" to (label ?: l10n.t(Sessions.ownerRequestSavedFallback))))
+    fun reminder(time: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestReminder, mapOf("time" to time.orEmpty())).trim()
 
     /** Whether the primary button can be pressed with what has been put in. */
     fun ready(request: OwnerRequest, value: String, save: Boolean, saveAs: String, savedId: String?, option: Int?, text: String,
@@ -351,68 +467,73 @@ object OwnerRequests {
     }
 
     /** The summary's second line: what came of it. */
-    fun outcomeLine(request: OwnerRequest, runner: String): String {
-        if (request.kind == PROJECT_REOPEN) return ProjectReopenCopy.outcomeLine(request)
+    fun outcomeLine(request: OwnerRequest, runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        if (request.kind == PROJECT_REOPEN) return ProjectReopenWords(l10n).outcomeLine(request)
         val note = request.resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
         return when (request.state) {
-            "DECLINED" -> if (request.kind == BROWSER_SIGN_IN) notNow else note?.let { "Declined: “$it”" } ?: "Declined"
-            "EXPIRED" -> "Expired before anyone answered"
-            "WITHDRAWN" -> note?.let { "Withdrawn: “$it”" } ?: "Withdrawn"
+            "DECLINED" -> if (request.kind == BROWSER_SIGN_IN) l10n.t(Sessions.ownerRequestNotNow)
+                else note?.let { l10n.t(Sessions.ownerRequestDeclinedNote, mapOf("note" to it)) } ?: l10n.t(Sessions.ownerRequestDeclined)
+            "EXPIRED" -> l10n.t(Sessions.ownerRequestExpiredUnanswered)
+            "WITHDRAWN" -> note?.let { l10n.t(Sessions.ownerRequestWithdrawnNote, mapOf("note" to it)) } ?: l10n.t(Sessions.ownerRequestWithdrawn)
             else -> when {
-                multiSecretKeys(request) != null -> keysDelivered(multiSecretKeys(request)!!, runner)
+                multiSecretKeys(request) != null -> keysDelivered(multiSecretKeys(request)!!, runner, l10n)
                 request.kind == SECRET && request.secretSpec != null -> request.secretSpec.let {
-                    "Delivered to $runner ${if (it.filePath != null) "at" else "as"} ${it.filePath ?: it.envVar.orEmpty()}"
+                    l10n.t(Sessions.ownerRequestDelivered,
+                        mapOf("runner" to runner, "targets" to target(it.envVar.orEmpty(), it.filePath, l10n)))
                 }
                 request.kind == DECISION -> {
                     val label = request.answer?.option?.let { request.options?.getOrNull(it)?.label }
                     val said = request.answer?.text?.trim()?.takeIf { it.isNotEmpty() }
                     when {
-                        label != null -> said?.let { "$label: “$it”" } ?: label
-                        said != null -> "“$said”"
-                        else -> "Answered"
+                        label != null -> said?.let { l10n.t(Sessions.ownerRequestAnsweredWith, mapOf("option" to label, "text" to it)) } ?: label
+                        said != null -> l10n.t(Sessions.ownerRequestQuoted, mapOf("text" to said))
+                        else -> l10n.t(Sessions.ownerRequestAnswered)
                     }
                 }
-                request.kind == CONFIRM -> "Confirmed"
+                request.kind == CONFIRM -> l10n.t(Sessions.ownerRequestConfirmed)
                 request.kind == SETTINGS_CHANGE -> SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).size)
                 request.kind == CHANGE && request.changeSpec != null -> request.changeSpec.let {
-                    ChangeCopy.applied(runner, request.answer?.actualBefore ?: it.before, request.answer?.applied ?: it.requested, it.requested)
+                    ChangeCopy.applied(runner, request.answer?.actualBefore ?: it.before, request.answer?.applied ?: it.requested, it.requested, l10n)
                 }
-                request.kind == WIKI_CREATE -> request.answer?.name?.takeIf { it.isNotEmpty() }?.let { "Created the wiki $it" } ?: "Wiki created"
-                request.kind == BROWSER_SIGN_IN -> signedIn(request.browserSite.orEmpty())
+                request.kind == WIKI_CREATE -> request.answer?.name?.takeIf { it.isNotEmpty() }?.let { l10n.t(Sessions.ownerRequestWikiCreatedNamed, mapOf("name" to it)) }
+                    ?: l10n.t(Sessions.ownerRequestWikiCreated)
+                request.kind == BROWSER_SIGN_IN -> signedIn(request.browserSite.orEmpty(), l10n)
                 request.kind == GIT_IDENTITY -> request.answer?.let { answer ->
                     val name = answer.name?.takeIf { it.isNotEmpty() }
                     val email = answer.email?.takeIf { it.isNotEmpty() }
-                    if (name != null && email != null) GitIdentityCopy.saved(name, email) else null
-                } ?: "Saved"
-                request.kind == LANDING_POLICY_CHANGE -> io.orbitd.android.core.landing.LandingPolicyCopy.changeAppliedOutcome
-                else -> "Marked done"
+                    if (name != null && email != null) GitIdentityCopy.saved(name, email, l10n) else null
+                } ?: l10n.t(Sessions.ownerRequestSaved)
+                request.kind == LANDING_POLICY_CHANGE -> l10n.t(Sessions.ownerRequestPolicyUpdated)
+                else -> l10n.t(Sessions.ownerRequestMarkedDone)
             }
         }
     }
 
-    fun endedBy(request: OwnerRequest): String? = when {
+    fun endedBy(request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
         request.state == "EXPIRED" -> null
-        request.resolvedByUserId != null -> "by you"
-        else -> "by the session that asked"
+        request.resolvedByUserId != null -> l10n.t(Sessions.ownerRequestByYou)
+        else -> l10n.t(Sessions.ownerRequestBySession)
     }
 
     /** "by you · 16:00 · via Android" — who, when and from which device. */
-    fun byLine(request: OwnerRequest, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String =
-        listOfNotNull(endedBy(request), request.resolvedAt?.let { OwnerReview.receiptTime(it, now, zone) },
-            device(request.resolvedClient)?.let { "via $it" }).joinToString(" · ")
+    fun byLine(request: OwnerRequest, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        listOfNotNull(endedBy(request, l10n), request.resolvedAt?.let { OwnerReview.receiptTime(it, now, zone) },
+            device(request.resolvedClient, l10n)?.let { l10n.t(Sessions.ownerRequestVia, mapOf("device" to it)) }).joinToString(" · ")
 
-    fun device(client: String?): String? = when (client) { "web" -> "Web"; "ios" -> "iPhone"; "macos" -> "Mac"; "android" -> "Android"; else -> null }
+    fun device(client: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        when (client) { "web" -> l10n.t(Sessions.ownerRequestDeviceWeb); "ios" -> "iPhone"; "macos" -> "Mac"; "android" -> "Android"; else -> null }
 
     private val grantEndings = mapOf(
-        "TASK_ENDED" to "Removed when the task ended",
-        "SESSION_ENDED" to "Removed when the session ended",
-        "EXPIRED" to "Removed when it expired",
-        "WITHDRAWN" to "Removed: the agent released it",
-        "REVOKED" to "Removed: you revoked it",
-        "MOVED" to "Removed when the session moved to another runner",
-        "RUNNER_DELETED" to "The runner was deleted; removal unconfirmed",
-        "KEY_UNREADABLE" to "Removed: the stored key could not be read",
-        "DELIVERY_FAILED" to "Delivery failed",
+        "TASK_ENDED" to Sessions.ownerRequestGrantTaskEnded,
+        "SESSION_ENDED" to Sessions.ownerRequestGrantSessionEnded,
+        "EXPIRED" to Sessions.ownerRequestGrantExpired,
+        "WITHDRAWN" to Sessions.ownerRequestGrantWithdrawn,
+        "REVOKED" to Sessions.ownerRequestGrantRevoked,
+        "MOVED" to Sessions.ownerRequestGrantMoved,
+        "RUNNER_DELETED" to Sessions.ownerRequestGrantRunnerDeleted,
+        "KEY_UNREADABLE" to Sessions.ownerRequestGrantKeyUnreadable,
+        "DELIVERY_FAILED" to Sessions.ownerRequestGrantDeliveryFailed,
     )
 
     /** A removal the card must state on any request, not only a DONE one (design §6.1, §6.3, §6.4). */
@@ -424,19 +545,21 @@ object OwnerRequests {
     }
 
     /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
-    fun grantLine(grant: OwnerRequestSecretGrant, runner: String, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun grantLine(grant: OwnerRequestSecretGrant, runner: String, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         fun at(iso: String?) = iso?.let { OwnerReview.receiptTime(it, now, zone) }.orEmpty()
         return when (grant.state) {
-            "ACTIVE" -> "${if ((grant.keyCount ?: 1) > 1) "Keys are" else "Key is"} in · expires ${at(grant.expiresAt)}"
+            "ACTIVE" -> l10n.t(if ((grant.keyCount ?: 1) > 1) Sessions.ownerRequestGrantKeysIn else Sessions.ownerRequestGrantKeyIn,
+                mapOf("time" to at(grant.expiresAt)))
             "REMOVING" -> if (!grant.runnerOnline && grant.runnerLastSeenAt != null)
-                "Removal pending: $runner has not been online since ${at(grant.runnerLastSeenAt)}"
-                else "Removal pending: waiting for $runner to confirm"
+                l10n.t(Sessions.ownerRequestRemovalPendingOffline, mapOf("runner" to runner, "time" to at(grant.runnerLastSeenAt)))
+                else l10n.t(Sessions.ownerRequestRemovalPending, mapOf("runner" to runner))
             "REMOVED" -> {
                 val note = grant.removalNote
                 if (note != null && note.startsWith("Removal unconfirmed")) note
                 else {
-                    val why = grant.endReason?.let(grantEndings::get) ?: "Removed"
-                    if (!note.isNullOrEmpty()) "$why. $note" else why
+                    val why = l10n.t(grant.endReason?.let(grantEndings::get) ?: Sessions.ownerRequestGrantRemoved)
+                    if (!note.isNullOrEmpty()) l10n.t(Sessions.ownerRequestGrantRemovedNote, mapOf("reason" to why, "note" to note)) else why
                 }
             }
             else -> null
@@ -447,16 +570,19 @@ object OwnerRequests {
     fun resolvedGrant(request: OwnerRequest): OwnerRequestSecretGrant? =
         request.secretGrant?.takeIf { request.kind == SECRET && (request.state == "DONE" || removalToTell(it)) }
 
-    data class SnoozeChoice(val label: String, val duration: Duration)
-    val snoozeChoices = listOf(SnoozeChoice("In 1 hour", Duration.ofHours(1)), SnoozeChoice("In 4 hours", Duration.ofHours(4)),
-        SnoozeChoice("Tomorrow", Duration.ofDays(1)))
+    /** [key] names the choice whatever language [label] is in. */
+    data class SnoozeChoice(val key: String, val label: String, val duration: Duration)
+    private val allSnoozeChoices = listOf(SnoozeChoice("1h", Sessions.ownerRequestInOneHour, Duration.ofHours(1)),
+        SnoozeChoice("4h", Sessions.ownerRequestInFourHours, Duration.ofHours(4)),
+        SnoozeChoice("1d", Sessions.ownerRequestTomorrow, Duration.ofDays(1)))
     /** The push's Later: an hour. */
     val laterDuration: Duration = Duration.ofHours(1)
 
     /** The choices that come back before the deadline: a reminder after it would remind nobody. */
-    fun snoozeChoices(request: OwnerRequest, now: Instant): List<SnoozeChoice> {
-        val deadline = parse(request.expiresAt) ?: return snoozeChoices
-        return snoozeChoices.filter { now.plus(it.duration).isBefore(deadline) }
+    fun snoozeChoices(request: OwnerRequest, now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<SnoozeChoice> {
+        val deadline = parse(request.expiresAt)
+        return allSnoozeChoices.filter { deadline == null || now.plus(it.duration).isBefore(deadline) }
+            .map { it.copy(label = l10n.t(it.label)) }
     }
 
     /** The one spelling a request is kept under on this device (a push names the UUID, a read may name the short id). */
@@ -513,7 +639,8 @@ object OwnerRequests {
     }
 
     /** The CHANGE card's note under the number: what [n] would do to a runner now at [current], or null when it changes nothing. */
-    fun changeEffect(n: Int, current: Int): String? = when { n < current -> ChangeCopy.lowering(n); n > current -> ChangeCopy.raising(n); else -> null }
+    fun changeEffect(n: Int, current: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        when { n < current -> ChangeCopy.lowering(n, l10n); n > current -> ChangeCopy.raising(n, l10n); else -> null }
 
     /** A link the card may open: only a web page, because the address is an agent's words. */
     fun openableLink(link: String): String? = runCatching { java.net.URI(link) }.getOrNull()
@@ -638,33 +765,31 @@ class OwnerRequestsApi(private val api: OrbitApi, private val handle: SessionHan
     }
 }
 
-/** The CHANGE card's words (web `CHANGE_COPY`, lib/ownerRequests.ts); a test holds them equal. */
+/** The CHANGE card's words (web `changeCopy`, lib/ownerRequests.ts): the same catalog keys. */
 object ChangeCopy {
-    const val tag = "SETTING"
-    const val primary = "Apply"
-    const val numberLabel = "Max Concurrent"
-    fun setting(runner: String) = "$runner · Max Concurrent"
-    fun runningNow(n: Int) = "$n running now"
-    fun wasWhenAsked(before: Int) = "Was $before when asked."
-    fun lowering(n: Int) = "Nothing running stops. New sessions wait until fewer than $n run."
-    fun raising(n: Int) = "Up to $n sessions can run at once on this machine."
-    fun applied(runner: String, from: Int, to: Int, requested: Int) =
-        "Applied: $runner Max Concurrent $from → $to${if (to != requested) " (asked for $requested)" else ""}"
+    fun setting(runner: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestChangeSetting, mapOf("runner" to runner))
+    fun runningNow(n: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestChangeRunning, mapOf("count" to n))
+    fun wasWhenAsked(before: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestChangeWas, mapOf("before" to before))
+    fun lowering(n: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestChangeLowering, mapOf("count" to n))
+    fun raising(n: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestChangeRaising, mapOf("count" to n))
+    fun applied(runner: String, from: Int, to: Int, requested: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val said = mapOf("runner" to runner, "from" to from, "to" to to)
+        return if (to != requested) l10n.t(Sessions.ownerRequestChangeAppliedOther, said + ("requested" to requested))
+        else l10n.t(Sessions.ownerRequestChangeApplied, said)
+    }
 }
 
 /** The GIT_IDENTITY card's words and value rules (web `GIT_IDENTITY_COPY` and `gitIdentityValueError`, @orbit/shared). The title and
  * why are the server's own. */
 object GitIdentityCopy {
-    const val tag = "GIT"
-    const val primary = "Save and continue"
-    const val nameLabel = "Name"
-    const val emailLabel = "Email"
     /** The longest name or email an answer may carry (`MAX_GIT_IDENTITY_VALUE`). */
     const val maxValue = 256
     /** Under the form: where the answer goes. */
-    fun whereSaved(runner: String, root: String) = "Saved to $root/.git/config on $runner. Your global git config is not changed."
-    fun pausedCount(n: Int) = "$n paused write${if (n == 1) "" else "s"} will run again."
-    fun saved(name: String, email: String) = "Saved $name <$email>; the paused work is running again."
+    fun whereSaved(runner: String, root: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestGitWhere, mapOf("runner" to runner, "root" to root))
+    fun pausedCount(n: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.ownerRequestGitPaused, mapOf("count" to n))
+    fun saved(name: String, email: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        l10n.t(Sessions.ownerRequestGitSaved, mapOf("identity" to "$name <$email>"))
 
     /** Why a name or email cannot be saved, as the server says it, or null when it can. [what] is "name" or "email". */
     fun valueError(what: String, value: String): String? = when {
@@ -678,8 +803,8 @@ object GitIdentityCopy {
 /** What a GIT_IDENTITY request's payload holds that the card draws (`GitIdentityPayload`). It carries no name or email git already
  * has, so the fields start empty. */
 data class GitIdentityRequest(val runnerName: String, val root: String, val pausedCount: Int) {
-    val whereSaved get() = GitIdentityCopy.whereSaved(runnerName, root)
-    val pausedLine get() = if (pausedCount > 0) GitIdentityCopy.pausedCount(pausedCount) else null
+    fun whereSaved(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = GitIdentityCopy.whereSaved(runnerName, root, l10n)
+    fun pausedLine(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = if (pausedCount > 0) GitIdentityCopy.pausedCount(pausedCount, l10n) else null
 
     companion object {
         /** Null for a request that is not a GIT_IDENTITY or whose payload names no repository. */

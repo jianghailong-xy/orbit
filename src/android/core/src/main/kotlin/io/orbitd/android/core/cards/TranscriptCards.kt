@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
 
@@ -27,83 +30,109 @@ object OpenItemDeliveryCopy {
     /** The fold the paragraph the agent read stays behind — and, since the agent is the only reader of the item's id, the id with it. */
     const val rawSummary = "What the coordinator was told"
 
+    fun header(l10n: OrbitL10n) = l10n.t(Sessions.openItemHeader)
+    fun taskLabel(l10n: OrbitL10n) = l10n.t(Sessions.openItemTaskLabel)
+    fun openTask(l10n: OrbitL10n) = l10n.t(Sessions.openItemOpenTask)
+    fun openSession(l10n: OrbitL10n) = l10n.t(Sessions.openItemOpenSession)
+    fun goToItemCard(l10n: OrbitL10n) = l10n.t(Sessions.openItemGoToCard)
+    fun itemCardNotHere(l10n: OrbitL10n) = l10n.t(Sessions.openItemCardNotHere)
+    fun undelivered(l10n: OrbitL10n) = l10n.t(Sessions.ownerAnswerUndelivered)
+    fun rawSummary(l10n: OrbitL10n) = l10n.t(Sessions.ownerAnswerTold)
+
     /** What opened the item, named the way the rest of the product names it; a kind the web has no word for is the header's. */
-    fun kindLabel(kind: String?): String = when (kind) {
-        "INTEGRATION_CONFLICT" -> "Merge conflict"
-        "INTEGRATION_CHECK_FAILED" -> "Checks failed"
-        "INTEGRATION_ERROR" -> "Integration error"
-        "TASK_FAILED" -> "Task failed"
-        "PROMOTION_APPROVAL" -> "Merge approval"
-        "COORDINATOR_QUESTION" -> "Question"
-        "FUSE_PAUSED" -> "Project paused"
-        else -> header
+    fun kindLabel(kind: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (kind) {
+        "INTEGRATION_CONFLICT" -> l10n.t(Sessions.openItemKindConflict)
+        "INTEGRATION_CHECK_FAILED" -> l10n.t(Sessions.openItemKindCheckFailed)
+        "INTEGRATION_ERROR" -> l10n.t(Sessions.openItemKindIntegrationError)
+        "DELIVERY_REVIEW" -> l10n.t(Sessions.openItemKindDeliveryReview)
+        "TASK_FAILED" -> l10n.t(Sessions.openItemKindTaskFailed)
+        "PROMOTION_APPROVAL" -> l10n.t(Sessions.openItemKindPromotionApproval)
+        "COORDINATOR_QUESTION" -> l10n.t(Sessions.openItemKindCoordinatorQuestion)
+        "FUSE_PAUSED" -> l10n.t(Sessions.openItemKindFusePaused)
+        else -> header(l10n)
     }
 
     /** Why an attempt failed, in the words a reader acts on. */
-    fun how(how: String?): String = when (how) {
-        "ACCEPTANCE_EXIT_MISMATCH" -> "The acceptance command disagreed with what the task declared"
-        "RUN_FAILED" -> "A turn of the run failed"
-        "RUNNER_FINALIZED_FAILED" -> "The runner finished the run as failed"
-        "REAPED_API_ERROR" -> "The run stopped on an API or sign-in error and was reaped"
-        "ATTEMPT_LOST_RUNNER_OFFLINE" -> "Its runner went offline and the attempt was taken back"
-        "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED" -> "Its runtime never started and the attempt was taken back"
-        "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED" -> "Its checkout was not ready in time, so the engine never started and the attempt was taken back"
-        "REPORTED_FAILED" -> "Somebody filed it as failed"
-        else -> "The task failed"
-    }
+    fun how(how: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(when (how) {
+        "ACCEPTANCE_EXIT_MISMATCH" -> Sessions.openItemHowExitMismatch
+        "RUN_FAILED" -> Sessions.openItemHowRunFailed
+        "RUNNER_FINALIZED_FAILED" -> Sessions.openItemHowRunnerFinalizedFailed
+        "REAPED_API_ERROR" -> Sessions.openItemHowReapedApiError
+        "ATTEMPT_LOST_RUNNER_OFFLINE" -> Sessions.openItemHowLostOffline
+        "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED" -> Sessions.openItemHowLostRuntime
+        "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED" -> Sessions.openItemHowLostCheckout
+        "REPORTED_FAILED" -> Sessions.openItemHowReportedFailed
+        else -> Sessions.openItemHowTaskFailed
+    })
 
     /** The one line that says what happened, out of the kind's own fields; null for a kind whose fields say nothing the title did not.
      * A conflict names the branch by its name and leaves the agent's "will not retry" half in the disclosure. */
-    fun headline(card: JsonObject): String? {
+    fun headline(card: JsonObject, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         val targetRef = card.text("targetRef")?.takeIf { it.isNotEmpty() }
-        val target = targetRef?.let { " into $it" }.orEmpty()
+        val target = targetRef?.let { l10n.t(Sessions.openItemIntoTarget, mapOf("target" to it)) }.orEmpty()
         val failure = card.obj("failure")
         when (card.text("kind")) {
             "TASK_FAILED" -> if (failure != null && failure.number("attempt") != null && failure.number("limit") != null) {
-                val exit = failure.number("exitCode")?.let { " — exit $it, expected ${failure.number("expectedExitCode") ?: 0}" }.orEmpty()
-                return "${how(failure.text("how"))}$exit · attempt ${failure.number("attempt")} of ${failure.number("limit")} in this chain."
+                val exit = failure.number("exitCode")?.let {
+                    l10n.t(Sessions.openItemExitDetail, mapOf("exit" to it.toString(), "expected" to (failure.number("expectedExitCode") ?: 0).toString()))
+                }.orEmpty()
+                return l10n.t(Sessions.openItemTaskFailedHeadline, mapOf(
+                    "how" to how(failure.text("how"), l10n),
+                    "exit" to exit,
+                    "attempt" to failure.number("attempt").toString(),
+                    "limit" to failure.number("limit").toString(),
+                ))
             }
             "INTEGRATION_CONFLICT" -> {
                 val branch = targetRef?.removePrefix("refs/heads/").orEmpty()
-                return if (branch.isNotEmpty()) "git refused the merge into $branch; $branch did not move."
-                else "git refused the merge; the target branch did not move."
+                return if (branch.isNotEmpty()) l10n.t(Sessions.openItemConflictBranch, mapOf("branch" to branch))
+                else l10n.t(Sessions.openItemConflictNoBranch)
             }
             "INTEGRATION_CHECK_FAILED" -> card.obj("check")?.takeIf { !it.text("name").isNullOrEmpty() }?.let { check ->
-                return "Check ${check.text("name")} exited ${check.number("exitCode") ?: "?"} where ${check.number("expectedExitCode") ?: "?"} " +
-                    "was declared; the target branch did not move."
+                return l10n.t(Sessions.openItemCheckFailedHeadline, mapOf(
+                    "name" to check.text("name").orEmpty(),
+                    "exit" to (check.number("exitCode")?.toString() ?: "?"),
+                    "expected" to (check.number("expectedExitCode")?.toString() ?: "?"),
+                ))
             }
             "INTEGRATION_ERROR" ->
-                return "The integration job ended with ${card.text("errorCode")?.takeIf { it.isNotEmpty() } ?: "an error"}$target; the target branch did not move."
+                return l10n.t(Sessions.openItemIntegrationErrorHeadline, mapOf(
+                    "error" to (card.text("errorCode")?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.openItemAnError)),
+                    "into" to target,
+                ))
+            "DELIVERY_REVIEW" -> return l10n.t(Sessions.openItemDeliveryReviewHeadline)
         }
         return null
     }
 
     /** What the platform already knew about the landing when it handed the item over, and whether that is a landing: no receipt is no
      * EVIDENCE, never "it did not land". */
-    fun landingLine(card: JsonObject): Pair<String, Boolean>? {
+    fun landingLine(card: JsonObject, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): Pair<String, Boolean>? {
         val landing = card.obj("landing") ?: return null
         val receipts = landing.number("receipts") ?: return null
         val upstream = landing.text("upstream") ?: "main"
         val integration = landing.text("integration") ?: "main"
         return when (landing.text("state")) {
-            "ON_UPSTREAM" -> "Already on $upstream — a merge receipt records this work there." to true
-            "ON_INTEGRATION_LINE" -> "On $integration, not yet on $upstream — a merge receipt records it on the project branch." to true
-            "NOT_KNOWN" -> (if (receipts == 0) "No merge receipt for this work — Orbit cannot tell whether it has landed."
-                else "$receipts merge receipt${if (receipts == 1) "" else "s"}, none naming $upstream — Orbit cannot tell whether this work has landed.") to false
+            "ON_UPSTREAM" -> l10n.t(Sessions.openItemLandingOnUpstream, mapOf("upstream" to upstream)) to true
+            "ON_INTEGRATION_LINE" -> l10n.t(Sessions.openItemLandingOnIntegration, mapOf("integration" to integration, "upstream" to upstream)) to true
+            "NOT_KNOWN" -> (if (receipts == 0) l10n.t(Sessions.openItemLandingNoReceipts)
+                else l10n.t(Sessions.openItemLandingReceipts, mapOf("count" to receipts, "upstream" to upstream))) to false
             else -> null
         }
     }
 
     /** "Show 2 more files" / "Show fewer files"; null when every file is already on screen. */
-    fun filesToggle(total: Int, expanded: Boolean): String? =
-        if (total <= filesShown) null else if (expanded) "Show fewer files" else "Show ${total - filesShown} more files"
+    fun filesToggle(total: Int, expanded: Boolean, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        if (total <= filesShown) null
+        else if (expanded) l10n.t(Sessions.openItemShowFewerFiles)
+        else l10n.t(Sessions.openItemShowMoreFiles, mapOf("count" to (total - filesShown)))
 
     /** "Sent to the coordinator · 3m ago", or null for a delivery with no clock. */
-    fun meta(ts: String?, now: java.time.Instant = java.time.Instant.now()): String? =
-        ts?.let { BackgroundWakeCard.relative(it, now) }?.let { "$sentToCoordinator · $it" }
+    fun meta(ts: String?, now: java.time.Instant = java.time.Instant.now(), l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        ts?.let { BackgroundWakeCard.relative(it, now) }?.let { l10n.t(Sessions.ownerAnswerSent, mapOf("time" to SpanWords.ago(it, l10n))) }
 
     /** "Item 34ShSQc0zVFxWSokxZive", the id line inside the disclosure, in the public spelling the caller hands in. */
-    fun rawItemId(publicId: String) = "Item $publicId"
+    fun rawItemId(publicId: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = l10n.t(Sessions.openItemItemId, mapOf("id" to publicId))
 }
 
 /** Only the protocol's explicit projections produce cards. Agent prose cannot grant an action. */
