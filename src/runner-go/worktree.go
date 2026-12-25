@@ -3995,32 +3995,57 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 			return false // it has started since the candidates were listed
 		}
 		path := filepath.Join(root, c.name)
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return false
+		}
+		dotGitInfo, err := os.Lstat(filepath.Join(path, ".git"))
+		if err != nil {
+			if !os.IsNotExist(err) {
+				logln("gc: keeping checkout", c.name+": stat .git failed:", err)
+				return false
+			}
+			if _, pathErr := os.Lstat(path); os.IsNotExist(pathErr) {
+				return false
+			}
+			// No .git entry: there is no repo to unregister it from and no base ref we could
+			// name, so the directory itself is all there is to remove.
+			teardownWorktreeProcesses(path)
+			removal := pressure.storage.removing(path)
+			if err := os.RemoveAll(path); err != nil {
+				logln("gc: removing orphan worktree dir", c.name, "failed:", err)
+				return false
+			}
+			removal.done()
+			logln("gc: removed orphan worktree dir", c.name, "—", reason)
+			return true
+		}
+		if dotGitInfo.IsDir() {
+			logln("gc: keeping standalone repository", c.name+": .git is a directory")
+			return false
+		}
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
 		// can be unregistered with `git worktree remove` and its base ref dropped with it.
-		if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
-			if !filepath.IsAbs(common) {
-				common = filepath.Join(path, common)
-			}
-			removeWorktree(&Worktree{Path: path, RepoDir: filepath.Dir(common), Session: c.name}, pressure.storage)
-			// removeWorktree refuses a checkout still holding work no branch has, and logs its
-			// own reason for doing so. Only claim the reclamation that actually happened —
-			// "reclaimed" beside a directory still on disk is what makes a leak hard to read.
-			if _, err := os.Stat(path); os.IsNotExist(err) {
-				logln("gc: reclaimed checkout", c.name, "—", reason)
-				return true
+		common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir"))
+		if err != nil || common == "" {
+			if err != nil {
+				logln("gc: keeping checkout", c.name+": git rev-parse --git-common-dir failed:", err)
+			} else {
+				logln("gc: keeping checkout", c.name+": git rev-parse --git-common-dir returned empty output")
 			}
 			return false
 		}
-		// Not a worktree of anything we can find: there is no repo to unregister it from and no
-		// base ref we could name, so the directory itself is all there is to remove.
-		teardownWorktreeProcesses(path)
-		removal := pressure.storage.removing(path)
-		removed := os.RemoveAll(path) == nil
-		if removed {
-			removal.done()
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(path, common)
 		}
-		logln("gc: removed orphan worktree dir", c.name, "—", reason)
-		return removed
+		removeWorktree(&Worktree{Path: path, RepoDir: filepath.Dir(common), Session: c.name}, pressure.storage)
+		// removeWorktree refuses a checkout still holding work no branch has, and logs its
+		// own reason for doing so. Only claim the reclamation that actually happened —
+		// "reclaimed" beside a directory still on disk is what makes a leak hard to read.
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			logln("gc: reclaimed checkout", c.name, "—", reason)
+			return true
+		}
+		return false
 	}
 	for _, c := range detached {
 		remove(c, "detached removable checkout")
