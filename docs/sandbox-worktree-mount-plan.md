@@ -2148,6 +2148,51 @@ bytes over the row. Pressure is over each row, from totals sampled each second. 
   flight, which on a disk at 24 IOPS lasts seconds while the write or the touch loop keeps keys dirty. Follow-up:
   task 35Ghef1tal8VIWAz4Fq0q.
 
+**PONGs after yielding optional walks to dirty refreshes (2026-12-25 UTC, task
+35Ghef1tal8VIWAz4Fq0q; §6.3.8).** The same Linux FUSE rig and loop-device throttle ran build `6e2d63c78b`
+twice through row 13, with a 12 MB/s relay, 12 ms RTT and `RIG_STRESS=0`. Tree population was throttled too;
+local payloads, build products and outputs were on tmpfs. The rig's global `sync` calls were removed for
+HPC safety. k3s `/readyz` had no failure or latency over 2 s (3,320 samples, maximum 246 ms). Each cell below
+is run 1 / run 2 in the following row table. PONG times are nearest-rank percentiles of the trace's
+per-message PING-to-delivery RTT;
+PSI is from the cumulative totals around each row. The send-clock split uses the smallest small-message
+arrival-minus-send-clock offset.
+
+| Row | Time s | PONGs | p50 ms | p95 ms | Max ms | PONGs >=750 ms | Send-clock p95: up+runner / down ms | Host I/O PSI some/full % | Runner cgroup I/O PSI some/full % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13, cold grep beside a 500 MiB write | 198.3 / 197.5 | 793 / 790 | 12.6 / 12.6 | **481.5 / 477.6** | 538.5 / 533.6 | 0 / 0 | 472.8 / 6.7; 471.2 / 6.6 | 12.5/10.7 / 13.6/11.6 | 87.7/87.3 / 86.3/86.0 |
+| 13, cold tar beside a touch loop | 73.7 / 73.7 | 295 / 295 | 64.9 / 64.8 | **109.7 / 111.1** | 153.6 / 144.8 | 0 / 0 | 101.9 / 7.2; 102.0 / 7.2 | 21.0/16.7 / 21.3/18.0 | 96.1/95.6 / 97.0/96.5 |
+
+The daemon's nonzero PONG histogram buckets below are `[lower, upper)` milliseconds, with omitted buckets
+at zero; each count is run 1 / run 2. The p95 bucket is `[262.144, 524.288)` for both grep runs and
+`[65.536, 131.072)` for both tar runs.
+
+- **Cold grep:** `[8.192, 16.384)`: 617 / 612; `[16.384, 32.768)`: 0 / 2;
+  `[32.768, 65.536)`: 1 / 1; `[65.536, 131.072)`: 1 / 1; `[262.144, 524.288)`: 169 / 170;
+  `[524.288, 1048.576)`: 5 / 4.
+- **Cold tar:** `[8.192, 16.384)`: 9 / 8; `[16.384, 32.768)`: 47 / 42;
+  `[32.768, 65.536)`: 94 / 103; `[65.536, 131.072)`: 144 / 139; `[131.072, 262.144)`: 1 / 3.
+
+The runner's `pongMaxNs` was **100.4 / 100.7 ms**. Its `walkStepHist` counted 866 / 867 steps, including
+requeued interrupted steps, and none at 4.194 s or longer. Its nonzero buckets were:
+
+| Walk-step bucket `[lower, upper)` ms | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| `[0, 0.002)` | 2 | 2 |
+| `[0.008, 0.016)` | 9 | 4 |
+| `[0.016, 0.032)` | 320 | 297 |
+| `[0.032, 0.064)` | 295 | 319 |
+| `[0.064, 0.128)` | 138 | 149 |
+| `[0.128, 0.256)` | 67 | 62 |
+| `[0.256, 0.512)` | 15 | 18 |
+| `[0.512, 1.024)` | 13 | 8 |
+| `[1.024, 2.048)` | 5 | 6 |
+| `[2.048, 4.096)` | 2 | 2 |
+
+Thus the row-13 p95 stayed below 750 ms in both runs while the drain's dirty paths still preceded every
+PONG. The remaining delay beside the write was mostly before the runner's PONG send, but no longer came
+from waiting for an entire multi-second walk step.
+
 ### 6.9 Spike B1c: the design in the lab
 
 **B1c has run** (task `358hiRICMe7MLqguVoNw2`, 2026-12-04, 09:40Z to 13:05Z; report `358rDbonSeJ4PC3yIAwot`). What
