@@ -4959,10 +4959,109 @@ extension OrbitL10n {
         public static let landingCardFastCarriedStepDetail = "projects.landingCardFastCarriedStepDetail"
         public static let landingCardApprovalCarried = "projects.landingCardApprovalCarried"
         public static let landingCardApprovalCarriedDigest = "projects.landingCardApprovalCarriedDigest"
+        public static let briefTab = "projects.briefTab"
+        public static let briefAllProjectsTab = "projects.briefAllProjectsTab"
+        public static let briefViewSwitchLabel = "projects.briefViewSwitchLabel"
+        public static let briefFilterByKind = "projects.briefFilterByKind"
+        public static let briefOtherProjects = "projects.briefOtherProjects"
+        public static let briefLoadFailed = "projects.briefLoadFailed"
+        public static let briefRestMovedChip = "projects.briefRestMovedChip"
+        public static let briefRestQuietChip = "projects.briefRestQuietChip"
+        public static let briefRestMovedClearLabel = "projects.briefRestMovedClearLabel"
+        public static let briefRestQuietClearLabel = "projects.briefRestQuietClearLabel"
+        public static let briefRestMovedBanner = "projects.briefRestMovedBanner"
+        public static let briefRestQuietBanner = "projects.briefRestQuietBanner"
+        public static let briefGroupUnderWayTitle = "projects.briefGroupUnderWayTitle"
+        public static let briefGroupUnderWayNote = "projects.briefGroupUnderWayNote"
+        public static let briefGroupNotStartedTitle = "projects.briefGroupNotStartedTitle"
+        public static let briefGroupNotStartedNote = "projects.briefGroupNotStartedNote"
+        public static let briefFirstShown = "projects.briefFirstShown"
+        public static let briefShowAll = "projects.briefShowAll"
+        public static let briefReplyToCoordinator = "projects.briefReplyToCoordinator"
+        public static let briefStartACoordinator = "projects.briefStartACoordinator"
+        public static let briefKindBlocker = "projects.briefKindBlocker"
+        public static let briefKindQuestion = "projects.briefKindQuestion"
+        public static let briefKindMerge = "projects.briefKindMerge"
+        public static let briefKindEscalated = "projects.briefKindEscalated"
+        public static let briefKindSpendFuse = "projects.briefKindSpendFuse"
+        public static let briefKindLanded = "projects.briefKindLanded"
+        public static let briefKindDone = "projects.briefKindDone"
+        public static let briefKindStart = "projects.briefKindStart"
+        public static let briefButtonBlocker = "projects.briefButtonBlocker"
+        public static let briefButtonBlockerCompact = "projects.briefButtonBlockerCompact"
+        public static let briefButtonQuestion = "projects.briefButtonQuestion"
+        public static let briefButtonQuestionCompact = "projects.briefButtonQuestionCompact"
+        public static let briefButtonMerge = "projects.briefButtonMerge"
+        public static let briefButtonMergeCompact = "projects.briefButtonMergeCompact"
+        public static let briefButtonEscalated = "projects.briefButtonEscalated"
+        public static let briefButtonEscalatedCompact = "projects.briefButtonEscalatedCompact"
+        public static let briefButtonSpendFuse = "projects.briefButtonSpendFuse"
+        public static let briefButtonSpendFuseCompact = "projects.briefButtonSpendFuseCompact"
+        public static let briefButtonLanded = "projects.briefButtonLanded"
+        public static let briefButtonLandedCompact = "projects.briefButtonLandedCompact"
+        public static let briefButtonDone = "projects.briefButtonDone"
+        public static let briefButtonDoneCompact = "projects.briefButtonDoneCompact"
+        public static let briefButtonStart = "projects.briefButtonStart"
+        public static let briefButtonStartCompact = "projects.briefButtonStartCompact"
+        public static let briefChipAll = "projects.briefChipAll"
+        public static let briefChipBlockers = "projects.briefChipBlockers"
+        public static let briefChipQuestions = "projects.briefChipQuestions"
+        public static let briefChipStart = "projects.briefChipStart"
+        public static let briefChipMerge = "projects.briefChipMerge"
+        public static let briefChipEscalated = "projects.briefChipEscalated"
+        public static let briefChipSpendFuse = "projects.briefChipSpendFuse"
+        public static let briefChipLanded = "projects.briefChipLanded"
+        public static let briefChipDone = "projects.briefChipDone"
+        public static let briefSeverityCritical = "projects.briefSeverityCritical"
+        public static let briefSeverityWarning = "projects.briefSeverityWarning"
+        public static let briefSeverityInfo = "projects.briefSeverityInfo"
+        public static let briefFallbackBlocker = "projects.briefFallbackBlocker"
+        public static let briefFallbackQuestion = "projects.briefFallbackQuestion"
+        public static let briefFallbackEscalated = "projects.briefFallbackEscalated"
+        public static let briefQuestionEscalated = "projects.briefQuestionEscalated"
+        public static let briefQuestionMerge = "projects.briefQuestionMerge"
+        public static let briefQuestionSpendFuse = "projects.briefQuestionSpendFuse"
+        public static let briefQuestionLanded = "projects.briefQuestionLanded"
+        public static let briefQuestionDone = "projects.briefQuestionDone"
+        public static let briefQuestionDoneNoGaps = "projects.briefQuestionDoneNoGaps"
+        public static let briefQuestionDoneWithGaps = "projects.briefQuestionDoneWithGaps"
+        public static let briefQuestionStart = "projects.briefQuestionStart"
+        public static let briefContextFromCoordinator = "projects.briefContextFromCoordinator"
+        public static let briefContextLandingPolicyAskMe = "projects.briefContextLandingPolicyAskMe"
+        public static let briefContextCandidateTasks = "projects.briefContextCandidateTasks"
+        public static let briefContextTasks = "projects.briefContextTasks"
+        public static let briefRequestedJustNow = "projects.briefRequestedJustNow"
+        public static let briefRequestedAgo = "projects.briefRequestedAgo"
+        public static let briefMoreBlocker = "projects.briefMoreBlocker"
+        public static let briefMoreQuestion = "projects.briefMoreQuestion"
+        public static let briefMoreMerge = "projects.briefMoreMerge"
+        public static let briefMoreEscalated = "projects.briefMoreEscalated"
+        public static let briefMoreSpendFuse = "projects.briefMoreSpendFuse"
+        public static let briefMoreLanded = "projects.briefMoreLanded"
+        public static let briefMoreDone = "projects.briefMoreDone"
+        public static let briefMoreStart = "projects.briefMoreStart"
+        public static let briefMoreMixed = "projects.briefMoreMixed"
+        public static let briefHeadlineZero = "projects.briefHeadlineZero"
+        public static let briefHeadlineZeroStale = "projects.briefHeadlineZeroStale"
+        public static let briefHeadlineLive = "projects.briefHeadlineLive"
+        public static let briefHeadlineStale = "projects.briefHeadlineStale"
+        public static let briefSublineOtherMoved = "projects.briefSublineOtherMoved"
+        public static let briefSublineMoved = "projects.briefSublineMoved"
+        public static let briefRestMoved = "projects.briefRestMoved"
+        public static let briefRestQuiet = "projects.briefRestQuiet"
+        public static let briefClosingOther = "projects.briefClosingOther"
+        public static let briefClosingNone = "projects.briefClosingNone"
+        public static let briefClosingStale = "projects.briefClosingStale"
+        public static let briefChecked = "projects.briefChecked"
+        public static let briefCheckedJustNow = "projects.briefCheckedJustNow"
+        public static let briefCheckedSecondsAgo = "projects.briefCheckedSecondsAgo"
+        public static let briefCheckedAgo = "projects.briefCheckedAgo"
+        public static let briefLastChecked = "projects.briefLastChecked"
+        public static let briefBanner = "projects.briefBanner"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4958)
+        var m = [String: [Node]](minimumCapacity: 5057)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -5013,6 +5112,7 @@ extension OrbitL10n {
         fillProjectsEn47(&m)
         fillProjectsEn48(&m)
         fillProjectsEn49(&m)
+        fillProjectsEn50(&m)
         return m
     }()
 
@@ -10122,10 +10222,112 @@ extension OrbitL10n {
         m["projects.landingCardFastCarriedStepDetail"] = [.text("Carried from verified receipt on "), .arg("sha")]
         m["projects.landingCardApprovalCarried"] = [.text("Owner approval carried · patch unchanged")]
         m["projects.landingCardApprovalCarriedDigest"] = [.text("Owner approval carried · patch unchanged ("), .arg("digest"), .text(")")]
+        m["projects.briefTab"] = [.text("Brief")]
+        m["projects.briefAllProjectsTab"] = [.text("All projects")]
+        m["projects.briefViewSwitchLabel"] = [.text("Projects view")]
+        m["projects.briefFilterByKind"] = [.text("Filter by kind")]
+        m["projects.briefOtherProjects"] = [.text("Other projects")]
+        m["projects.briefLoadFailed"] = [.text("What your projects are asking for could not be loaded")]
+        m["projects.briefRestMovedChip"] = [.text("Moved today")]
+        m["projects.briefRestQuietChip"] = [.text("Quiet for a day or more")]
+        m["projects.briefRestMovedClearLabel"] = [.text("Moved today, clear filter")]
+        m["projects.briefRestQuietClearLabel"] = [.text("Quiet for a day or more, clear filter")]
+        m["projects.briefRestMovedBanner"] = [.text("Projects that moved today, with nothing waiting on you")]
+        m["projects.briefRestQuietBanner"] = [.text("Projects quiet for a day or more, with nothing waiting on you")]
+        m["projects.briefGroupUnderWayTitle"] = [.text("Work already under way")]
+        m["projects.briefGroupUnderWayNote"] = [.text("blockers, questions, merges and other items on running projects · longest wait first")]
+        m["projects.briefGroupNotStartedTitle"] = [.text("Not started yet")]
+        m["projects.briefGroupNotStartedNote"] = [.text("Start requests · longest wait first")]
+        m["projects.briefFirstShown"] = [.text("first "), .arg("limit"), .text(" shown")]
+        m["projects.briefShowAll"] = [.text("Show all "), .arg("count"), .text(" ›")]
+        m["projects.briefReplyToCoordinator"] = [.text("Reply to coordinator")]
+        m["projects.briefStartACoordinator"] = [.text("Start a coordinator")]
+        m["projects.briefKindBlocker"] = [.text("BLOCKER")]
+        m["projects.briefKindQuestion"] = [.text("QUESTION")]
+        m["projects.briefKindMerge"] = [.text("MERGE")]
+        m["projects.briefKindEscalated"] = [.text("ESCALATED")]
+        m["projects.briefKindSpendFuse"] = [.text("SPEND FUSE")]
+        m["projects.briefKindLanded"] = [.text("LANDED")]
+        m["projects.briefKindDone"] = [.text("DONE")]
+        m["projects.briefKindStart"] = [.text("START")]
+        m["projects.briefButtonBlocker"] = [.text("Open blocker ›")]
+        m["projects.briefButtonBlockerCompact"] = [.text("Open ›")]
+        m["projects.briefButtonQuestion"] = [.text("Answer ›")]
+        m["projects.briefButtonQuestionCompact"] = [.text("Answer ›")]
+        m["projects.briefButtonMerge"] = [.text("Review merge ›")]
+        m["projects.briefButtonMergeCompact"] = [.text("Review ›")]
+        m["projects.briefButtonEscalated"] = [.text("Open item ›")]
+        m["projects.briefButtonEscalatedCompact"] = [.text("Open ›")]
+        m["projects.briefButtonSpendFuse"] = [.text("Review spend ›")]
+        m["projects.briefButtonSpendFuseCompact"] = [.text("Review ›")]
+        m["projects.briefButtonLanded"] = [.text("Review landing ›")]
+        m["projects.briefButtonLandedCompact"] = [.text("Review ›")]
+        m["projects.briefButtonDone"] = [.text("Review done ›")]
+        m["projects.briefButtonDoneCompact"] = [.text("Review ›")]
+    }
+
+    private static func fillProjectsEn50(_ m: inout [String: [Node]]) {
+        m["projects.briefButtonStart"] = [.text("Review start ›")]
+        m["projects.briefButtonStartCompact"] = [.text("Review ›")]
+        m["projects.briefChipAll"] = [.text("All "), .arg("count")]
+        m["projects.briefChipBlockers"] = [.text("Blockers "), .arg("count")]
+        m["projects.briefChipQuestions"] = [.text("Questions "), .arg("count")]
+        m["projects.briefChipStart"] = [.text("Start "), .arg("count")]
+        m["projects.briefChipMerge"] = [.text("Merge "), .arg("count")]
+        m["projects.briefChipEscalated"] = [.text("Escalated "), .arg("count")]
+        m["projects.briefChipSpendFuse"] = [.text("Spend fuse "), .arg("count")]
+        m["projects.briefChipLanded"] = [.text("Landed "), .arg("count")]
+        m["projects.briefChipDone"] = [.text("Done "), .arg("count")]
+        m["projects.briefSeverityCritical"] = [.text("Critical")]
+        m["projects.briefSeverityWarning"] = [.text("Warning")]
+        m["projects.briefSeverityInfo"] = [.text("Info")]
+        m["projects.briefFallbackBlocker"] = [.text("A blocker needs you")]
+        m["projects.briefFallbackQuestion"] = [.text("The coordinator has a question")]
+        m["projects.briefFallbackEscalated"] = [.text("an item the coordinator could not finish")]
+        m["projects.briefQuestionEscalated"] = [.text("Now yours: "), .arg("text")]
+        m["projects.briefQuestionMerge"] = [.text("Merge \""), .arg("title"), .text("\" to "), .arg("main"), .text("?")]
+        m["projects.briefQuestionSpendFuse"] = [.text("The coordinator paused itself at its spend limit")]
+        m["projects.briefQuestionLanded"] = [.text("Work landed on "), .arg("main"), .text(" without your confirmation")]
+        m["projects.briefQuestionDone"] = [.text("Record \""), .arg("title"), .text("\" done?")]
+        m["projects.briefQuestionDoneNoGaps"] = [.text("Record \""), .arg("title"), .text("\" done? No gaps declared.")]
+        m["projects.briefQuestionDoneWithGaps"] = [.text("Record \""), .arg("title"), .text("\" done? "), .plural("count", ["one": [.arg("count"), .text(" gap")], "other": [.arg("count"), .text(" gaps")]]), .text(" declared.")]
+        m["projects.briefQuestionStart"] = [.text("Start \""), .arg("title"), .text("\"?")]
+        m["projects.briefContextFromCoordinator"] = [.text("from the coordinator")]
+        m["projects.briefContextLandingPolicyAskMe"] = [.text("Landing policy Ask me")]
+        m["projects.briefContextCandidateTasks"] = [.plural("count", ["one": [.text("candidate includes "), .arg("count"), .text(" task")], "other": [.text("candidate includes "), .arg("count"), .text(" tasks")]])]
+        m["projects.briefContextTasks"] = [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])]
+        m["projects.briefRequestedJustNow"] = [.text("requested just now")]
+        m["projects.briefRequestedAgo"] = [.text("requested "), .arg("age"), .text(" ago")]
+        m["projects.briefMoreBlocker"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more blocker on this project")], "other": [.text("+"), .arg("count"), .text(" more blockers on this project")]])]
+        m["projects.briefMoreQuestion"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more question on this project")], "other": [.text("+"), .arg("count"), .text(" more questions on this project")]])]
+        m["projects.briefMoreMerge"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more merge approval on this project")], "other": [.text("+"), .arg("count"), .text(" more merge approvals on this project")]])]
+        m["projects.briefMoreEscalated"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more escalated item on this project")], "other": [.text("+"), .arg("count"), .text(" more escalated items on this project")]])]
+        m["projects.briefMoreSpendFuse"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more spend-fuse pause on this project")], "other": [.text("+"), .arg("count"), .text(" more spend-fuse pauses on this project")]])]
+        m["projects.briefMoreLanded"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more unconfirmed landing on this project")], "other": [.text("+"), .arg("count"), .text(" more unconfirmed landings on this project")]])]
+        m["projects.briefMoreDone"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more done request on this project")], "other": [.text("+"), .arg("count"), .text(" more done requests on this project")]])]
+        m["projects.briefMoreStart"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more start request on this project")], "other": [.text("+"), .arg("count"), .text(" more start requests on this project")]])]
+        m["projects.briefMoreMixed"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" more item on this project")], "other": [.text("+"), .arg("count"), .text(" more items on this project")]])]
+        m["projects.briefHeadlineZero"] = [.text("Nothing needs you.")]
+        m["projects.briefHeadlineZeroStale"] = [.text("Nothing needed you.")]
+        m["projects.briefHeadlineLive"] = [.plural("items", ["one": [.arg("items"), .text(" thing needs")], "other": [.arg("items"), .text(" things need")]]), .text(" you, across "), .plural("projects", ["one": [.arg("projects"), .text(" project")], "other": [.arg("projects"), .text(" projects")]]), .text(".")]
+        m["projects.briefHeadlineStale"] = [.plural("items", ["one": [.arg("items"), .text(" thing needed")], "other": [.arg("items"), .text(" things needed")]]), .text(" you, across "), .plural("projects", ["one": [.arg("projects"), .text(" project")], "other": [.arg("projects"), .text(" projects")]]), .text(".")]
+        m["projects.briefSublineOtherMoved"] = [.plural("count", ["one": [.arg("count"), .text(" other project")], "other": [.arg("count"), .text(" other projects")]]), .text(" moved today.")]
+        m["projects.briefSublineMoved"] = [.plural("count", ["one": [.arg("count"), .text(" project")], "other": [.arg("count"), .text(" projects")]]), .text(" moved today.")]
+        m["projects.briefRestMoved"] = [.arg("count"), .text(" moved today ›")]
+        m["projects.briefRestQuiet"] = [.arg("count"), .text(" quiet for a day or more ›")]
+        m["projects.briefClosingOther"] = [.text("No other project is asking for you.")]
+        m["projects.briefClosingNone"] = [.text("No project is asking for you.")]
+        m["projects.briefClosingStale"] = [.text("Can't say whether anything else is asking for you.")]
+        m["projects.briefChecked"] = [.text("Checked")]
+        m["projects.briefCheckedJustNow"] = [.text("Checked just now")]
+        m["projects.briefCheckedSecondsAgo"] = [.text("Checked "), .arg("seconds"), .text("s ago")]
+        m["projects.briefCheckedAgo"] = [.text("Checked "), .arg("age"), .text(" ago")]
+        m["projects.briefLastChecked"] = [.text("Last checked "), .arg("clock")]
+        m["projects.briefBanner"] = [.text("Couldn't refresh. Showing what was true at "), .arg("clock"), .text(".")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 4958)
+        var m = [String: [Node]](minimumCapacity: 5057)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -10176,6 +10378,7 @@ extension OrbitL10n {
         fillProjectsZhHans47(&m)
         fillProjectsZhHans48(&m)
         fillProjectsZhHans49(&m)
+        fillProjectsZhHans50(&m)
         return m
     }()
 
@@ -15285,5 +15488,107 @@ extension OrbitL10n {
         m["projects.landingCardFastCarriedStepDetail"] = [.text("结转自 "), .arg("sha"), .text(" 上已验证的记录")]
         m["projects.landingCardApprovalCarried"] = [.text("已沿用所有者批准 · 补丁未变")]
         m["projects.landingCardApprovalCarriedDigest"] = [.text("已沿用所有者批准 · 补丁未变（"), .arg("digest"), .text("）")]
+        m["projects.briefTab"] = [.text("简报")]
+        m["projects.briefAllProjectsTab"] = [.text("全部项目")]
+        m["projects.briefViewSwitchLabel"] = [.text("项目视图")]
+        m["projects.briefFilterByKind"] = [.text("按类型筛选")]
+        m["projects.briefOtherProjects"] = [.text("其他项目")]
+        m["projects.briefLoadFailed"] = [.text("无法加载项目待你处理的事项")]
+        m["projects.briefRestMovedChip"] = [.text("今天有进展")]
+        m["projects.briefRestQuietChip"] = [.text("已静默一天或更久")]
+        m["projects.briefRestMovedClearLabel"] = [.text("今天有进展，清除筛选")]
+        m["projects.briefRestQuietClearLabel"] = [.text("已静默一天或更久，清除筛选")]
+        m["projects.briefRestMovedBanner"] = [.text("今天有进展且无需你处理的项目")]
+        m["projects.briefRestQuietBanner"] = [.text("已静默一天或更久且无需你处理的项目")]
+        m["projects.briefGroupUnderWayTitle"] = [.text("已在推进的工作")]
+        m["projects.briefGroupUnderWayNote"] = [.text("进行中项目上的阻塞项、提问、合并与其他事项 · 按等待最久排序")]
+        m["projects.briefGroupNotStartedTitle"] = [.text("尚未开始")]
+        m["projects.briefGroupNotStartedNote"] = [.text("启动请求 · 按等待最久排序")]
+        m["projects.briefFirstShown"] = [.text("仅显示前 "), .arg("limit"), .text(" 项")]
+        m["projects.briefShowAll"] = [.text("显示全部 "), .arg("count"), .text(" 项 ›")]
+        m["projects.briefReplyToCoordinator"] = [.text("回复协调者")]
+        m["projects.briefStartACoordinator"] = [.text("启动协调者")]
+        m["projects.briefKindBlocker"] = [.text("阻塞")]
+        m["projects.briefKindQuestion"] = [.text("提问")]
+        m["projects.briefKindMerge"] = [.text("合并")]
+        m["projects.briefKindEscalated"] = [.text("已升级")]
+        m["projects.briefKindSpendFuse"] = [.text("花费熔断")]
+        m["projects.briefKindLanded"] = [.text("已合入")]
+        m["projects.briefKindDone"] = [.text("完成")]
+        m["projects.briefKindStart"] = [.text("启动")]
+        m["projects.briefButtonBlocker"] = [.text("打开阻塞 ›")]
+        m["projects.briefButtonBlockerCompact"] = [.text("打开 ›")]
+        m["projects.briefButtonQuestion"] = [.text("回答 ›")]
+        m["projects.briefButtonQuestionCompact"] = [.text("回答 ›")]
+        m["projects.briefButtonMerge"] = [.text("审查合并 ›")]
+        m["projects.briefButtonMergeCompact"] = [.text("审查 ›")]
+        m["projects.briefButtonEscalated"] = [.text("打开事项 ›")]
+        m["projects.briefButtonEscalatedCompact"] = [.text("打开 ›")]
+        m["projects.briefButtonSpendFuse"] = [.text("查看花费 ›")]
+        m["projects.briefButtonSpendFuseCompact"] = [.text("查看 ›")]
+        m["projects.briefButtonLanded"] = [.text("查看合入 ›")]
+        m["projects.briefButtonLandedCompact"] = [.text("查看 ›")]
+        m["projects.briefButtonDone"] = [.text("确认完成 ›")]
+        m["projects.briefButtonDoneCompact"] = [.text("查看 ›")]
+    }
+
+    private static func fillProjectsZhHans50(_ m: inout [String: [Node]]) {
+        m["projects.briefButtonStart"] = [.text("查看启动 ›")]
+        m["projects.briefButtonStartCompact"] = [.text("查看 ›")]
+        m["projects.briefChipAll"] = [.text("全部 "), .arg("count")]
+        m["projects.briefChipBlockers"] = [.text("阻塞 "), .arg("count")]
+        m["projects.briefChipQuestions"] = [.text("提问 "), .arg("count")]
+        m["projects.briefChipStart"] = [.text("启动 "), .arg("count")]
+        m["projects.briefChipMerge"] = [.text("合并 "), .arg("count")]
+        m["projects.briefChipEscalated"] = [.text("已升级 "), .arg("count")]
+        m["projects.briefChipSpendFuse"] = [.text("花费熔断 "), .arg("count")]
+        m["projects.briefChipLanded"] = [.text("已合入 "), .arg("count")]
+        m["projects.briefChipDone"] = [.text("完成 "), .arg("count")]
+        m["projects.briefSeverityCritical"] = [.text("严重")]
+        m["projects.briefSeverityWarning"] = [.text("警告")]
+        m["projects.briefSeverityInfo"] = [.text("提示")]
+        m["projects.briefFallbackBlocker"] = [.text("有一个阻塞项需要你处理")]
+        m["projects.briefFallbackQuestion"] = [.text("协调者有一个问题")]
+        m["projects.briefFallbackEscalated"] = [.text("协调者未能完成的事项")]
+        m["projects.briefQuestionEscalated"] = [.text("现交由你处理："), .arg("text")]
+        m["projects.briefQuestionMerge"] = [.text("将“"), .arg("title"), .text("”合并到 "), .arg("main"), .text(" 吗？")]
+        m["projects.briefQuestionSpendFuse"] = [.text("协调者达到花费上限后已自行暂停")]
+        m["projects.briefQuestionLanded"] = [.text("工作未经你确认即已合入 "), .arg("main")]
+        m["projects.briefQuestionDone"] = [.text("将“"), .arg("title"), .text("”记录为已完成吗？")]
+        m["projects.briefQuestionDoneNoGaps"] = [.text("将“"), .arg("title"), .text("”记录为已完成吗？未声明缺口。")]
+        m["projects.briefQuestionDoneWithGaps"] = [.text("将“"), .arg("title"), .text("”记录为已完成吗？已声明 "), .plural("count", ["one": [.arg("count"), .text(" 个缺口")], "other": [.arg("count"), .text(" 个缺口")]]), .text("。")]
+        m["projects.briefQuestionStart"] = [.text("启动“"), .arg("title"), .text("”吗？")]
+        m["projects.briefContextFromCoordinator"] = [.text("来自协调者")]
+        m["projects.briefContextLandingPolicyAskMe"] = [.text("合入策略：询问我")]
+        m["projects.briefContextCandidateTasks"] = [.plural("count", ["one": [.text("候选包含 "), .arg("count"), .text(" 个任务")], "other": [.text("候选包含 "), .arg("count"), .text(" 个任务")]])]
+        m["projects.briefContextTasks"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])]
+        m["projects.briefRequestedJustNow"] = [.text("刚刚请求")]
+        m["projects.briefRequestedAgo"] = [.arg("age"), .text("前请求")]
+        m["projects.briefMoreBlocker"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 个阻塞项")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 个阻塞项")]])]
+        m["projects.briefMoreQuestion"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 个提问")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 个提问")]])]
+        m["projects.briefMoreMerge"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 个合并审批")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 个合并审批")]])]
+        m["projects.briefMoreEscalated"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 个升级事项")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 个升级事项")]])]
+        m["projects.briefMoreSpendFuse"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 次花费熔断暂停")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 次花费熔断暂停")]])]
+        m["projects.briefMoreLanded"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 次未确认合入")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 次未确认合入")]])]
+        m["projects.briefMoreDone"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 个完成请求")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 个完成请求")]])]
+        m["projects.briefMoreStart"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 个启动请求")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 个启动请求")]])]
+        m["projects.briefMoreMixed"] = [.plural("count", ["one": [.text("此项目还有 +"), .arg("count"), .text(" 个事项")], "other": [.text("此项目还有 +"), .arg("count"), .text(" 个事项")]])]
+        m["projects.briefHeadlineZero"] = [.text("目前没有需要你处理的事项。")]
+        m["projects.briefHeadlineZeroStale"] = [.text("上次检查时没有需要你处理的事项。")]
+        m["projects.briefHeadlineLive"] = [.plural("projects", ["one": [.arg("projects"), .text(" 个项目")], "other": [.arg("projects"), .text(" 个项目")]]), .text("中有 "), .plural("items", ["one": [.arg("items"), .text(" 项")], "other": [.arg("items"), .text(" 项")]]), .text("需要你处理。")]
+        m["projects.briefHeadlineStale"] = [.text("上次检查时，"), .plural("projects", ["one": [.arg("projects"), .text(" 个项目")], "other": [.arg("projects"), .text(" 个项目")]]), .text("中有 "), .plural("items", ["one": [.arg("items"), .text(" 项")], "other": [.arg("items"), .text(" 项")]]), .text("需要你处理。")]
+        m["projects.briefSublineOtherMoved"] = [.text("另有 "), .plural("count", ["one": [.arg("count"), .text(" 个项目")], "other": [.arg("count"), .text(" 个项目")]]), .text("今天有进展。")]
+        m["projects.briefSublineMoved"] = [.plural("count", ["one": [.arg("count"), .text(" 个项目")], "other": [.arg("count"), .text(" 个项目")]]), .text("今天有进展。")]
+        m["projects.briefRestMoved"] = [.arg("count"), .text(" 个今天有进展 ›")]
+        m["projects.briefRestQuiet"] = [.arg("count"), .text(" 个已静默一天或更久 ›")]
+        m["projects.briefClosingOther"] = [.text("没有其他项目需要你处理。")]
+        m["projects.briefClosingNone"] = [.text("没有项目需要你处理。")]
+        m["projects.briefClosingStale"] = [.text("无法确定是否还有其他事项需要你处理。")]
+        m["projects.briefChecked"] = [.text("已检查")]
+        m["projects.briefCheckedJustNow"] = [.text("刚刚检查")]
+        m["projects.briefCheckedSecondsAgo"] = [.arg("seconds"), .text(" 秒前检查")]
+        m["projects.briefCheckedAgo"] = [.arg("age"), .text("前检查")]
+        m["projects.briefLastChecked"] = [.text("上次检查："), .arg("clock")]
+        m["projects.briefBanner"] = [.text("无法刷新。当前显示的是 "), .arg("clock"), .text(" 时的状态。")]
     }
 }

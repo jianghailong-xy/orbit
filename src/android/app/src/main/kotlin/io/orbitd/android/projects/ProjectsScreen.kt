@@ -21,8 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -30,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -51,6 +58,7 @@ import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.cards.ProjectReopenCard
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.core.cards.*
+import androidx.compose.foundation.gestures.scrollBy
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Projects
@@ -96,7 +104,7 @@ fun ProjectsScreen(app: OrbitApplication, handle: SessionHandle, route: OrbitRou
     val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     CompositionLocalProvider(LocalReaderResources provides resources) {
         val id = route.id
-        if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back)
+        if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back, anchor = route.recordId)
     }
 }
 
@@ -161,26 +169,91 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
     var query by rememberSaveable { mutableStateOf("") }
     var showsCompleted by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
+    // The Brief (contract §13) is the default view; All projects keeps the six lanes. The Brief keeps what its last whole read said
+    // and when, so a refresh that fails says so over those rows rather than emptying them.
+    var showsBrief by rememberSaveable { mutableStateOf(true) }
+    var brief by remember(handle) { mutableStateOf<Pair<List<ProjectsBrief.Project>, Instant>?>(null) }
+    var briefFailed by remember(handle) { mutableStateOf(false) }
+    var briefNow by remember { mutableStateOf(Instant.now()) }
+    var restFilter by rememberSaveable { mutableStateOf<ProjectsBriefData.RestFilter?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    /** The Brief's own reads: open items where the list says something asks, the document where a USER blocker does (§13.8). */
+    suspend fun readBrief(rows: List<JsonObject>): List<ProjectsBrief.Project> = coroutineScope {
+        val openItems = rows.filter(ProjectsBriefData::asksThroughOpenItems).mapNotNull { it.text("id") }.map { id -> async { id to api.openItems(id) } }
+        val documents = rows.filter(ProjectsBriefData::asksThroughBlockers).mapNotNull { it.text("id") }.map { id -> async { id to api.document(id) } }
+        ProjectsBriefData.projects(rows, openItems.associate { it.await() }, documents.associate { it.await() })
+    }
     suspend fun load() {
         loading = true
-        try { projects = api.index(); failed = false }
+        try {
+            val rows = api.index()
+            projects = rows; failed = false
+            brief = readBrief(rows) to Instant.now(); briefFailed = false
+        }
         catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { failed = true }
-        finally { loading = false }
+        catch (_: Exception) { if (projects == null) failed = true; briefFailed = true }
+        finally { loading = false; briefNow = Instant.now() }
     }
     // The index follows the account stream (docs/list-freshness-design.md R6): read as it opens, on a project's or its tasks' events —
     // one read two seconds after the first of a burst, as iOS `ProjectsModel.nudge` — and on each connect, once a minute without one, on
     // a backoff while the stream is down, and not at all while the Activity is stopped.
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS) { if (!loading) load() }
     LaunchedEffect(Unit) { while (true) { delay(60_000); now = Instant.now() } }
-    val matching = projects.orEmpty().filter { ProjectAttention.matches(it, query) }
     val l10n = LocalOrbitL10n.current
+    // "Checked 40s ago" counts seconds while the Brief is shown.
+    LaunchedEffect(showsBrief) { while (showsBrief) { delay(1_000); briefNow = Instant.now() } }
+    /** A Brief row's press: the project page at the card it names, or the project's coordinator conversation — onto the start card
+     * for a start request (the same door as the Open items sheet's Review). */
+    fun openTarget(target: ProjectsBrief.Target, row: ProjectsBrief.Row) {
+        when (target) {
+            is ProjectsBrief.Target.ProjectPage -> open(OrbitRoute(Destination.PROJECT, target.projectId, recordId = target.anchor))
+            is ProjectsBrief.Target.Coordinator -> scope.launch {
+                try {
+                    api.openCoordinator(target.projectId).text("sessionId")?.let { session ->
+                        if (target.intent == "start-project") CardFocus.request(session, "start:${row.itemId}")
+                        open(OrbitRoute(Destination.SESSION, session))
+                    }
+                }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (failure: Exception) {
+                    notice = l10n.t(Projects.projectNativeCoordinatorOpenFailed, mapOf("reason" to failureReason(failure, l10n)))
+                }
+            }
+        }
+    }
+    val openCount = projects.orEmpty().count(ProjectAttention::open)
+    val briefById = brief?.first.orEmpty().associateBy { it.id }
+    val matching = projects.orEmpty().filter { ProjectAttention.matches(it, query) }.filter { row ->
+        val filter = restFilter ?: return@filter true
+        briefById[row.text("id")]?.let { ProjectsBriefData.matches(it, filter, now) } == true
+    }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-search"),
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            SegmentedButton(showsBrief, { showsBrief = true }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("projects-tab-brief")) {
+                Text(l10n.t(Projects.briefTab)) }
+            SegmentedButton(!showsBrief, { showsBrief = false }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("projects-tab-all")) {
+                val allLabel = l10n.t(Projects.briefAllProjectsTab)
+                Text(if (projects == null) allLabel else "$allLabel $openCount") }
+        }
+        notice?.let { Text(it, Modifier.fillMaxWidth().clickable { notice = null }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("projects-notice"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        val read = brief
+        if (showsBrief && read != null) {
+            val clock = remember(read.second) { java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(read.second) }
+            ProjectsBriefPage(ProjectsBrief.Input(read.first, briefNow.toString(), read.second.toString(), briefFailed, clock),
+                open = ::openTarget, rest = { filter -> restFilter = filter; query = ""; showsBrief = false },
+                retry = { scope.launch { if (!loading) load() } }, retrying = loading, modifier = Modifier.weight(1f))
+        } else {
+        if (!showsBrief) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-search"),
             label = { Text(l10n.t(Projects.projectSearchLabel)) }, singleLine = true)
+        restFilter?.takeIf { !showsBrief }?.let { filter ->
+            InputChip(selected = true, onClick = { restFilter = null }, modifier = Modifier.padding(horizontal = 16.dp).testTag("projects-rest-filter"),
+                label = { Text(l10n.t(if (filter == ProjectsBriefData.RestFilter.MOVED_TODAY) Projects.briefRestMovedChip else Projects.briefRestQuietChip)) },
+                trailingIcon = { Text("✕") })
+        }
         Box(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            if (!showsBrief) LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                 ProjectAttention.lanes(matching, now).filter { it.second.isNotEmpty() }.forEach { (lane, rows) ->
                     item(key = "lane:${lane.name}") {
                         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -197,8 +270,10 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
                 }
             }
             when {
+                // The Brief's first read is still out, or failed before it had anything to show.
+                showsBrief && !failed && !briefFailed -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 projects == null && !failed -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                projects == null && failed -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-failed"), horizontalAlignment = Alignment.CenterHorizontally,
+                (projects == null && failed) || showsBrief -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-failed"), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(l10n.t(Projects.projectNativeListLoadFailed), style = MaterialTheme.typography.titleMedium)
                     Text(l10n.t(Projects.projectNativeListLoadFailedDetail), style = MaterialTheme.typography.bodySmall)
@@ -210,6 +285,7 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
                 }
                 query.isNotEmpty() && matching.isEmpty() -> Text(l10n.t(Projects.projectNativeNoResults, mapOf("query" to query.trim())), Modifier.align(Alignment.Center))
             }
+        }
         }
     }
 }
@@ -297,11 +373,12 @@ private sealed interface ProjectDialog {
     data object Start : ProjectDialog
     data object Share : ProjectDialog
     data object Done : ProjectDialog
-    data object OpenItems : ProjectDialog
+    /** Open items; [anchor] is the item a Brief row's press named, which the sheet opens at. */
+    data class OpenItems(val anchor: String? = null) : ProjectDialog
 }
 
 @Composable
-private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: String, open: (OrbitRoute) -> Unit, back: () -> Unit) {
+private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: String, open: (OrbitRoute) -> Unit, back: () -> Unit, anchor: String? = null) {
     val api = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     val state = remember(handle, id) { ProjectPageState() }
     DisposableEffect(state) { state.attached = true; onDispose { state.attached = false } }
@@ -474,6 +551,20 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             ?.let { if (state.attached) open(OrbitRoute(Destination.SESSION, it)) }
     }
 
+    // A Brief row's press arrives with the card it is about (contract §13.5): a blocker is scrolled to on the page, a request to record
+    // the project done opens its sheet, and every other owner item opens the Open items sheet at its row, where its doors are.
+    var anchored by rememberSaveable(id, anchor) { mutableStateOf(false) }
+    LaunchedEffect(anchor, state.document != null) {
+        val page = state.document ?: return@LaunchedEffect
+        if (anchor == null || anchored) return@LaunchedEffect
+        anchored = true
+        when {
+            anchor.startsWith("blocker-") -> { delay(300); listState.scrollToKey("blocker:${anchor.removePrefix("blocker-")}") }
+            anchor == "done-request" -> dialog = if (ProjectDone.hasDoneDoor(page)) ProjectDialog.Done else ProjectDialog.OpenItems()
+            else -> dialog = ProjectDialog.OpenItems(anchor)
+        }
+    }
+
     val doc = state.document
     if (doc == null) {
         Box(Modifier.fillMaxSize().testTag("project-detail"), contentAlignment = Alignment.Center) {
@@ -520,6 +611,14 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             }
             else -> openCoordinator(card)
         }
+    }
+    // Accept on a landed item (iOS `acceptOpenItem`): Open items stays up, and the read after the write drops the item. A refusal is said
+    // over the sheet, in the conversation card's headline and the server's words. A second tap that runs after that read finds the item
+    // gone and sends nothing.
+    val accept: (JsonObject) -> Unit = { row ->
+        row.text("itemId")?.let { item -> write(notDone(ExceptionCardWords(l10n).notAccepted)) {
+            if (state.openItems?.let(ProjectPage::needsYouRows)?.any { it.text("itemId") == item } == true) api.acceptOpenItem(id, item)
+        } }
     }
     // Agents' requests to reopen this project (docs/project-reopen-request-design.md §6.2), above the header while it is settled.
     val ownerRequests = remember(handle) { OwnerRequestStore.of(app.session, handle, app.processScope) }
@@ -608,7 +707,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         val statusActions = ProjectPage.menuStatusActions(status, started)
         ProjectPageListLogic.rows.forEach { block -> when (block) {
             ProjectPageRow.HEADER -> tracked.add("header") { Header(state, doc, connected,
-                openItems = { OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems } },
+                openItems = { OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems() } },
                 menu = {
                 Box {
                     TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = l10n.t(Projects.projectMoreActions) }) {
@@ -653,7 +752,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             ProjectPageRow.OPEN_ITEMS -> tracked.openItemsPageSection(state, doc, now, enabled,
                 reviewStart = { row -> openCoordinator(row.text("itemId")?.let { "start:$it" }) },
                 reviewDone = { dialog = ProjectDialog.Done },
-                perform = perform, openTask = openTask, openSession = { open(OrbitRoute(Destination.SESSION, it)) },
+                perform = perform, accept = accept, openTask = openTask, openSession = { open(OrbitRoute(Destination.SESSION, it)) },
                 retry = { scope.launch { load(refreshGraph = false) } }, l10n = l10n)
             ProjectPageRow.PROMOTION -> if (landing != null) tracked.add("promotion") { Box(Modifier.padding(top = 10.dp)) { landing() } }
             ProjectPageRow.BLOCKERS -> tracked.blockersSection(doc, now, enabled, l10n, titleFor = { tid -> state.tasks.firstOrNull { ObjectId.same(it.text("id"), tid) }?.text("title") }) {
@@ -803,9 +902,9 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         }, close = { dialog = null }) { body -> attempt(notDone(l10n.t(Projects.startNotRecorded))) { api.start(id, body) } }
         ProjectDialog.Share -> ShareSheet(app, handle, ShareRootKind.PROJECT, id, close = { dialog = null }) { state.share = it }
         ProjectDialog.Done -> ProjectDoneSheet(api, id, state, now, enabled, close = { dialog = null }, actions = criteriaActions) { refusal, body -> attempt(refusal, body) }
-        ProjectDialog.OpenItems -> OpenItemsSheet(state, doc, now, enabled, recordDone = { dialog = ProjectDialog.Done },
+        is ProjectDialog.OpenItems -> OpenItemsSheet(state, doc, now, enabled, current.anchor, recordDone = { dialog = ProjectDialog.Done },
             // Review on the coordinator's request to start: into its conversation, onto the start card.
-            reviewStart = { row -> dialog = null; openCoordinator(row.text("itemId")?.let { "start:$it" }) }, perform = perform,
+            reviewStart = { row -> dialog = null; openCoordinator(row.text("itemId")?.let { "start:$it" }) }, perform = perform, accept = accept,
             openTask = { taskId -> dialog = null; openTask(taskId) },
             openSession = { session -> dialog = null; open(OrbitRoute(Destination.SESSION, session)) },
             retry = { scope.launch { load(refreshGraph = false) } }, close = { dialog = null })
@@ -961,7 +1060,7 @@ private fun OpenItemsEntry(summary: ProjectPage.OpenItemsSummary?, unread: Boole
  * "Couldn't check what needs you." with Retry; while items exist, the Needs you and Being fixed rows. */
 private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean,
     reviewStart: (JsonObject) -> Unit, reviewDone: () -> Unit, perform: (String, JsonObject) -> Unit,
-    openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit, l10n: OrbitL10n) {
+    accept: (JsonObject) -> Unit, openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit, l10n: OrbitL10n) {
     val main = RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef"))
     when (val block = ProjectPage.openItemsBlock(doc, state.openItems, state.openItemsReadFailed, l10n)) {
         null -> Unit
@@ -1002,7 +1101,7 @@ private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: 
                         "${ProjectPage.who(doneRow, l10n)} · ${ProjectPage.waitingLabel(doneRow, now, l10n)}", enabled, "page-done-request", reviewDone)
                 } }
                 addAll(section.needsYou, { "page-open-item:${it.text("itemId")}" }) { row ->
-                    OpenItemRow(row, now, main, enabled, perform, openTask, tagPrefix = "page-open-item") { perform("REVIEW", row) }
+                    OpenItem(row, now, main, enabled, perform, accept, openTask, tagPrefix = "page-open-item")
                 }
             }
             if (section.beingFixed.isNotEmpty()) {
@@ -1016,21 +1115,36 @@ private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: 
 }
 
 /** Open items, over the page (iOS `openItemsSheet`): what needs the owner — the coordinator's requests to start and close,
- * the owner's items, and work being fixed by its session. A first read that failed says so with Retry, rather than spinning or claiming there is nothing. */
+ * the owner's items, and work being fixed by its session. A first read that failed says so with Retry, rather than spinning or claiming there is nothing.
+ * Opened with an [anchor], it stands at the item that names, marked; one no longer here leaves it at its top. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, recordDone: () -> Unit,
-    reviewStart: (JsonObject) -> Unit, perform: (String, JsonObject) -> Unit, openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit,
-    close: () -> Unit) {
+private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, anchor: String?, recordDone: () -> Unit,
+    reviewStart: (JsonObject) -> Unit, perform: (String, JsonObject) -> Unit, accept: (JsonObject) -> Unit,
+    openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit, close: () -> Unit) {
     val l10n = LocalOrbitL10n.current
-    ModalBottomSheet(onDismissRequest = close, modifier = Modifier.testTag("project-open-items-sheet")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 12.dp, bottom = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(l10n.t(Projects.projectOpenItems), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = close, modifier = Modifier.testTag("project-open-items-close")) {
-                    Icon(painterResource(R.drawable.ic_close), l10n.t(Projects.projectNativeCloseOpenItems), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    val scroll = rememberScrollState()
+    val named = anchor?.let { name -> state.openItems?.let(ProjectPage::needsYouRows)?.firstOrNull { ProjectsBriefData.named(name, it) } }
+    val namedInk = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+    var content by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var namedAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Once, when the item the press named is first drawn: its row goes to the top, or as near it as the list's end lets it.
+    LaunchedEffect(content != null && namedAt != null) {
+        val list = content ?: return@LaunchedEffect
+        val row = namedAt ?: return@LaunchedEffect
+        if (list.isAttached && row.isAttached) scroll.scrollTo(list.localPositionOf(row, Offset.Zero).y.toInt())
+    }
+    // Opened at an item the sheet stands at its full height: half open, the end of its list is below the screen.
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = anchor != null),
+        modifier = Modifier.testTag("project-open-items-sheet")) {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(l10n.t(Projects.projectOpenItems), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            IconButton(onClick = close, modifier = Modifier.testTag("project-open-items-close")) {
+                Icon(painterResource(R.drawable.ic_close), l10n.t(Projects.projectNativeCloseOpenItems), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll).onGloballyPositioned { content = it }
+            .padding(start = 20.dp, end = 12.dp, bottom = 24.dp)) {
             val items = state.openItems
             val summary = ProjectPage.openItemsSummary(doc, items)
             when {
@@ -1056,7 +1170,14 @@ private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instan
                                 "${ProjectPage.who(startRow, l10n)} · ${ProjectPage.waitingLabel(startRow, now, l10n)}", enabled, "start-request") { reviewStart(startRow) } }
                             done?.let { doneRow -> AskedRow(ProjectDoneWords(l10n).heading, ProjectDoneWords(l10n).readyToClose, ProjectDoneWords(l10n).requestRowDetail(doneRow),
                                 "${ProjectPage.who(doneRow, l10n)} · ${ProjectPage.waitingLabel(doneRow, now, l10n)}", enabled, "project-done-request", recordDone) }
-                            needsYou.forEach { row -> OpenItemRow(row, now, main, enabled, perform, openTask) { perform("REVIEW", row) } }
+                            needsYou.forEach { row ->
+                                if (row === named) Box(Modifier.fillMaxWidth().onGloballyPositioned { namedAt = it }.semantics { selected = true }
+                                    .drawBehind {
+                                        val out = 8.dp.toPx()
+                                        drawRoundRect(namedInk, Offset(-out, 0f), Size(size.width + 2 * out, size.height), CornerRadius(out))
+                                    }) { OpenItem(row, now, main, enabled, perform, accept, openTask) }
+                                else OpenItem(row, now, main, enabled, perform, accept, openTask)
+                            }
                         }
                         // Revision 42 (board ④ d ①): the landing failures their task's own session is fixing — nobody's Needs you.
                         val beingFixed = LandingFix.beingFixed(items)
@@ -1121,6 +1242,56 @@ private fun AskedRow(title: String, flag: String?, detail: String, meta: String,
         Button(onClick = review, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("$tag:action")) { Text(LocalOrbitL10n.current.t(Projects.projectActionReview)) }
     }
     HorizontalDivider()
+}
+
+/** One of the owner's open items (iOS `openItem`): work that landed without their confirmation on the card it is accepted on, anything
+ * else as its row. */
+@Composable
+private fun OpenItem(row: JsonObject, now: Instant, main: String, enabled: Boolean, perform: (String, JsonObject) -> Unit, accept: (JsonObject) -> Unit,
+    openTask: (String) -> Unit, tagPrefix: String = "open-item") {
+    if (ExceptionCards.landedCardHere(row)) LandedItemCard(row, now, enabled, "$tagPrefix:${row.text("itemId")}", accept = { accept(row) },
+        openSession = { perform("OPEN_TASK_SESSION", row) }, chat = { perform("OPEN_COORDINATOR", row) })
+    else OpenItemRow(row, now, main, enabled, perform, openTask, tagPrefix) { perform("REVIEW", row) }
+}
+
+/** Work that reached the branch without the owner's confirmation, while it waits on them (iOS `LandedItemCard`). Nothing failed, so it is
+ * a neutral card: a small amber status over the work's name, the commit and the way into its session, then the decision — Accept beside
+ * Chat about this, which is how a revert is asked for — and whose it is and for how long. */
+@Composable
+private fun LandedItemCard(row: JsonObject, now: Instant, enabled: Boolean, tag: String, accept: () -> Unit, openSession: () -> Unit, chat: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = ExceptionCardWords(l10n)
+    val (status, subject) = words.landedTitleParts(row.text("title").orEmpty())
+    val amber = LocalOrbitColors.current.needsYou
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(MaterialTheme.colorScheme.surface, shape)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(16.dp).testTag(tag)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.ic_merge), null, Modifier.size(16.dp), tint = amber)
+            Text(status, Modifier.weight(1f).testTag("$tag:status"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = amber)
+            Text(words.provenance, Modifier.background(muted.copy(alpha = 0.1f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = muted)
+        }
+        Text(subject, Modifier.padding(top = 10.dp).testTag("$tag:subject"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        row.text("detailLine")?.takeIf { it.isNotEmpty() }?.let {
+            Text(it, Modifier.padding(top = 6.dp).testTag("$tag:detail"), style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        if (words.landedSession(row)) TextButton(onClick = openSession, modifier = Modifier.testTag("$tag:session"),
+            contentPadding = PaddingValues(horizontal = 0.dp)) { Text("${words.openTaskSession} →") }
+        HorizontalDivider(Modifier.padding(vertical = 14.dp))
+        Text(words.requiredAction(row), Modifier.testTag("$tag:required"), style = MaterialTheme.typography.bodyMedium)
+        FlowRow(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (words.landedAcceptable(row)) Button(onClick = accept, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:accept")) {
+                Text(words.accept)
+            }
+            OutlinedButton(onClick = chat, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:chat")) {
+                Icon(painterResource(R.drawable.ic_chat), null, Modifier.padding(end = 6.dp).size(16.dp))
+                Text(l10n.t(Projects.landingChangeChat))
+            }
+        }
+        Text(words.ownerLine(row, now), Modifier.padding(top = 12.dp).testTag("$tag:owner"), style = MaterialTheme.typography.labelMedium, color = muted)
+    }
 }
 
 /** One open item (iOS `openItem`): whose it is, the item's own words — and what is handling it while that runs (§4.7 H1), a rerun or
@@ -1691,4 +1862,14 @@ private fun CrossingCriterion(label: String, text: String, key: String, note: St
         withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = secondary)) { append(" $key") }
         note?.let { withStyle(SpanStyle(color = secondary)) { append(" $it") } }
     }, style = MaterialTheme.typography.labelMedium)
+}
+
+/** Scrolls until the item under [key] is on screen, then brings it to the top; false when the list ends first. */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToKey(key: Any): Boolean {
+    repeat(100) {
+        layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { animateScrollToItem(it.index); return true }
+        if (!canScrollForward) return false
+        scrollBy(layoutInfo.viewportSize.height * 0.8f)
+    }
+    return false
 }

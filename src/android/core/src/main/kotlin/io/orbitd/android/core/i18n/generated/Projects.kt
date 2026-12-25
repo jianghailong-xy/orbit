@@ -4962,6 +4962,105 @@ object Projects {
     const val landingCardFastCarriedStepDetail = "projects.landingCardFastCarriedStepDetail"
     const val landingCardApprovalCarried = "projects.landingCardApprovalCarried"
     const val landingCardApprovalCarriedDigest = "projects.landingCardApprovalCarriedDigest"
+    const val briefTab = "projects.briefTab"
+    const val briefAllProjectsTab = "projects.briefAllProjectsTab"
+    const val briefViewSwitchLabel = "projects.briefViewSwitchLabel"
+    const val briefFilterByKind = "projects.briefFilterByKind"
+    const val briefOtherProjects = "projects.briefOtherProjects"
+    const val briefLoadFailed = "projects.briefLoadFailed"
+    const val briefRestMovedChip = "projects.briefRestMovedChip"
+    const val briefRestQuietChip = "projects.briefRestQuietChip"
+    const val briefRestMovedClearLabel = "projects.briefRestMovedClearLabel"
+    const val briefRestQuietClearLabel = "projects.briefRestQuietClearLabel"
+    const val briefRestMovedBanner = "projects.briefRestMovedBanner"
+    const val briefRestQuietBanner = "projects.briefRestQuietBanner"
+    const val briefGroupUnderWayTitle = "projects.briefGroupUnderWayTitle"
+    const val briefGroupUnderWayNote = "projects.briefGroupUnderWayNote"
+    const val briefGroupNotStartedTitle = "projects.briefGroupNotStartedTitle"
+    const val briefGroupNotStartedNote = "projects.briefGroupNotStartedNote"
+    const val briefFirstShown = "projects.briefFirstShown"
+    const val briefShowAll = "projects.briefShowAll"
+    const val briefReplyToCoordinator = "projects.briefReplyToCoordinator"
+    const val briefStartACoordinator = "projects.briefStartACoordinator"
+    const val briefKindBlocker = "projects.briefKindBlocker"
+    const val briefKindQuestion = "projects.briefKindQuestion"
+    const val briefKindMerge = "projects.briefKindMerge"
+    const val briefKindEscalated = "projects.briefKindEscalated"
+    const val briefKindSpendFuse = "projects.briefKindSpendFuse"
+    const val briefKindLanded = "projects.briefKindLanded"
+    const val briefKindDone = "projects.briefKindDone"
+    const val briefKindStart = "projects.briefKindStart"
+    const val briefButtonBlocker = "projects.briefButtonBlocker"
+    const val briefButtonBlockerCompact = "projects.briefButtonBlockerCompact"
+    const val briefButtonQuestion = "projects.briefButtonQuestion"
+    const val briefButtonQuestionCompact = "projects.briefButtonQuestionCompact"
+    const val briefButtonMerge = "projects.briefButtonMerge"
+    const val briefButtonMergeCompact = "projects.briefButtonMergeCompact"
+    const val briefButtonEscalated = "projects.briefButtonEscalated"
+    const val briefButtonEscalatedCompact = "projects.briefButtonEscalatedCompact"
+    const val briefButtonSpendFuse = "projects.briefButtonSpendFuse"
+    const val briefButtonSpendFuseCompact = "projects.briefButtonSpendFuseCompact"
+    const val briefButtonLanded = "projects.briefButtonLanded"
+    const val briefButtonLandedCompact = "projects.briefButtonLandedCompact"
+    const val briefButtonDone = "projects.briefButtonDone"
+    const val briefButtonDoneCompact = "projects.briefButtonDoneCompact"
+    const val briefButtonStart = "projects.briefButtonStart"
+    const val briefButtonStartCompact = "projects.briefButtonStartCompact"
+    const val briefChipAll = "projects.briefChipAll"
+    const val briefChipBlockers = "projects.briefChipBlockers"
+    const val briefChipQuestions = "projects.briefChipQuestions"
+    const val briefChipStart = "projects.briefChipStart"
+    const val briefChipMerge = "projects.briefChipMerge"
+    const val briefChipEscalated = "projects.briefChipEscalated"
+    const val briefChipSpendFuse = "projects.briefChipSpendFuse"
+    const val briefChipLanded = "projects.briefChipLanded"
+    const val briefChipDone = "projects.briefChipDone"
+    const val briefSeverityCritical = "projects.briefSeverityCritical"
+    const val briefSeverityWarning = "projects.briefSeverityWarning"
+    const val briefSeverityInfo = "projects.briefSeverityInfo"
+    const val briefFallbackBlocker = "projects.briefFallbackBlocker"
+    const val briefFallbackQuestion = "projects.briefFallbackQuestion"
+    const val briefFallbackEscalated = "projects.briefFallbackEscalated"
+    const val briefQuestionEscalated = "projects.briefQuestionEscalated"
+    const val briefQuestionMerge = "projects.briefQuestionMerge"
+    const val briefQuestionSpendFuse = "projects.briefQuestionSpendFuse"
+    const val briefQuestionLanded = "projects.briefQuestionLanded"
+    const val briefQuestionDone = "projects.briefQuestionDone"
+    const val briefQuestionDoneNoGaps = "projects.briefQuestionDoneNoGaps"
+    const val briefQuestionDoneWithGaps = "projects.briefQuestionDoneWithGaps"
+    const val briefQuestionStart = "projects.briefQuestionStart"
+    const val briefContextFromCoordinator = "projects.briefContextFromCoordinator"
+    const val briefContextLandingPolicyAskMe = "projects.briefContextLandingPolicyAskMe"
+    const val briefContextCandidateTasks = "projects.briefContextCandidateTasks"
+    const val briefContextTasks = "projects.briefContextTasks"
+    const val briefRequestedJustNow = "projects.briefRequestedJustNow"
+    const val briefRequestedAgo = "projects.briefRequestedAgo"
+    const val briefMoreBlocker = "projects.briefMoreBlocker"
+    const val briefMoreQuestion = "projects.briefMoreQuestion"
+    const val briefMoreMerge = "projects.briefMoreMerge"
+    const val briefMoreEscalated = "projects.briefMoreEscalated"
+    const val briefMoreSpendFuse = "projects.briefMoreSpendFuse"
+    const val briefMoreLanded = "projects.briefMoreLanded"
+    const val briefMoreDone = "projects.briefMoreDone"
+    const val briefMoreStart = "projects.briefMoreStart"
+    const val briefMoreMixed = "projects.briefMoreMixed"
+    const val briefHeadlineZero = "projects.briefHeadlineZero"
+    const val briefHeadlineZeroStale = "projects.briefHeadlineZeroStale"
+    const val briefHeadlineLive = "projects.briefHeadlineLive"
+    const val briefHeadlineStale = "projects.briefHeadlineStale"
+    const val briefSublineOtherMoved = "projects.briefSublineOtherMoved"
+    const val briefSublineMoved = "projects.briefSublineMoved"
+    const val briefRestMoved = "projects.briefRestMoved"
+    const val briefRestQuiet = "projects.briefRestQuiet"
+    const val briefClosingOther = "projects.briefClosingOther"
+    const val briefClosingNone = "projects.briefClosingNone"
+    const val briefClosingStale = "projects.briefClosingStale"
+    const val briefChecked = "projects.briefChecked"
+    const val briefCheckedJustNow = "projects.briefCheckedJustNow"
+    const val briefCheckedSecondsAgo = "projects.briefCheckedSecondsAgo"
+    const val briefCheckedAgo = "projects.briefCheckedAgo"
+    const val briefLastChecked = "projects.briefLastChecked"
+    const val briefBanner = "projects.briefBanner"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10070,9 +10169,111 @@ private fun putProjectsEn49(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardFastCarriedStepDetail"] = listOf(Node.Text("Carried from verified receipt on "), Node.Arg("sha"))
     m["projects.landingCardApprovalCarried"] = listOf(Node.Text("Owner approval carried · patch unchanged"))
     m["projects.landingCardApprovalCarriedDigest"] = listOf(Node.Text("Owner approval carried · patch unchanged ("), Node.Arg("digest"), Node.Text(")"))
+    m["projects.briefTab"] = listOf(Node.Text("Brief"))
+    m["projects.briefAllProjectsTab"] = listOf(Node.Text("All projects"))
+    m["projects.briefViewSwitchLabel"] = listOf(Node.Text("Projects view"))
+    m["projects.briefFilterByKind"] = listOf(Node.Text("Filter by kind"))
+    m["projects.briefOtherProjects"] = listOf(Node.Text("Other projects"))
+    m["projects.briefLoadFailed"] = listOf(Node.Text("What your projects are asking for could not be loaded"))
+    m["projects.briefRestMovedChip"] = listOf(Node.Text("Moved today"))
+    m["projects.briefRestQuietChip"] = listOf(Node.Text("Quiet for a day or more"))
+    m["projects.briefRestMovedClearLabel"] = listOf(Node.Text("Moved today, clear filter"))
+    m["projects.briefRestQuietClearLabel"] = listOf(Node.Text("Quiet for a day or more, clear filter"))
+    m["projects.briefRestMovedBanner"] = listOf(Node.Text("Projects that moved today, with nothing waiting on you"))
+    m["projects.briefRestQuietBanner"] = listOf(Node.Text("Projects quiet for a day or more, with nothing waiting on you"))
+    m["projects.briefGroupUnderWayTitle"] = listOf(Node.Text("Work already under way"))
+    m["projects.briefGroupUnderWayNote"] = listOf(Node.Text("blockers, questions, merges and other items on running projects · longest wait first"))
+    m["projects.briefGroupNotStartedTitle"] = listOf(Node.Text("Not started yet"))
+    m["projects.briefGroupNotStartedNote"] = listOf(Node.Text("Start requests · longest wait first"))
+    m["projects.briefFirstShown"] = listOf(Node.Text("first "), Node.Arg("limit"), Node.Text(" shown"))
+    m["projects.briefShowAll"] = listOf(Node.Text("Show all "), Node.Arg("count"), Node.Text(" ›"))
+    m["projects.briefReplyToCoordinator"] = listOf(Node.Text("Reply to coordinator"))
+    m["projects.briefStartACoordinator"] = listOf(Node.Text("Start a coordinator"))
+    m["projects.briefKindBlocker"] = listOf(Node.Text("BLOCKER"))
+    m["projects.briefKindQuestion"] = listOf(Node.Text("QUESTION"))
+    m["projects.briefKindMerge"] = listOf(Node.Text("MERGE"))
+    m["projects.briefKindEscalated"] = listOf(Node.Text("ESCALATED"))
+    m["projects.briefKindSpendFuse"] = listOf(Node.Text("SPEND FUSE"))
+    m["projects.briefKindLanded"] = listOf(Node.Text("LANDED"))
+    m["projects.briefKindDone"] = listOf(Node.Text("DONE"))
+    m["projects.briefKindStart"] = listOf(Node.Text("START"))
+    m["projects.briefButtonBlocker"] = listOf(Node.Text("Open blocker ›"))
+    m["projects.briefButtonBlockerCompact"] = listOf(Node.Text("Open ›"))
+    m["projects.briefButtonQuestion"] = listOf(Node.Text("Answer ›"))
+    m["projects.briefButtonQuestionCompact"] = listOf(Node.Text("Answer ›"))
+    m["projects.briefButtonMerge"] = listOf(Node.Text("Review merge ›"))
+    m["projects.briefButtonMergeCompact"] = listOf(Node.Text("Review ›"))
+    m["projects.briefButtonEscalated"] = listOf(Node.Text("Open item ›"))
+    m["projects.briefButtonEscalatedCompact"] = listOf(Node.Text("Open ›"))
+    m["projects.briefButtonSpendFuse"] = listOf(Node.Text("Review spend ›"))
+    m["projects.briefButtonSpendFuseCompact"] = listOf(Node.Text("Review ›"))
+    m["projects.briefButtonLanded"] = listOf(Node.Text("Review landing ›"))
+    m["projects.briefButtonLandedCompact"] = listOf(Node.Text("Review ›"))
+    m["projects.briefButtonDone"] = listOf(Node.Text("Review done ›"))
+    m["projects.briefButtonDoneCompact"] = listOf(Node.Text("Review ›"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(4958) {
+private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
+    m["projects.briefButtonStart"] = listOf(Node.Text("Review start ›"))
+    m["projects.briefButtonStartCompact"] = listOf(Node.Text("Review ›"))
+    m["projects.briefChipAll"] = listOf(Node.Text("All "), Node.Arg("count"))
+    m["projects.briefChipBlockers"] = listOf(Node.Text("Blockers "), Node.Arg("count"))
+    m["projects.briefChipQuestions"] = listOf(Node.Text("Questions "), Node.Arg("count"))
+    m["projects.briefChipStart"] = listOf(Node.Text("Start "), Node.Arg("count"))
+    m["projects.briefChipMerge"] = listOf(Node.Text("Merge "), Node.Arg("count"))
+    m["projects.briefChipEscalated"] = listOf(Node.Text("Escalated "), Node.Arg("count"))
+    m["projects.briefChipSpendFuse"] = listOf(Node.Text("Spend fuse "), Node.Arg("count"))
+    m["projects.briefChipLanded"] = listOf(Node.Text("Landed "), Node.Arg("count"))
+    m["projects.briefChipDone"] = listOf(Node.Text("Done "), Node.Arg("count"))
+    m["projects.briefSeverityCritical"] = listOf(Node.Text("Critical"))
+    m["projects.briefSeverityWarning"] = listOf(Node.Text("Warning"))
+    m["projects.briefSeverityInfo"] = listOf(Node.Text("Info"))
+    m["projects.briefFallbackBlocker"] = listOf(Node.Text("A blocker needs you"))
+    m["projects.briefFallbackQuestion"] = listOf(Node.Text("The coordinator has a question"))
+    m["projects.briefFallbackEscalated"] = listOf(Node.Text("an item the coordinator could not finish"))
+    m["projects.briefQuestionEscalated"] = listOf(Node.Text("Now yours: "), Node.Arg("text"))
+    m["projects.briefQuestionMerge"] = listOf(Node.Text("Merge \""), Node.Arg("title"), Node.Text("\" to "), Node.Arg("main"), Node.Text("?"))
+    m["projects.briefQuestionSpendFuse"] = listOf(Node.Text("The coordinator paused itself at its spend limit"))
+    m["projects.briefQuestionLanded"] = listOf(Node.Text("Work landed on "), Node.Arg("main"), Node.Text(" without your confirmation"))
+    m["projects.briefQuestionDone"] = listOf(Node.Text("Record \""), Node.Arg("title"), Node.Text("\" done?"))
+    m["projects.briefQuestionDoneNoGaps"] = listOf(Node.Text("Record \""), Node.Arg("title"), Node.Text("\" done? No gaps declared."))
+    m["projects.briefQuestionDoneWithGaps"] = listOf(Node.Text("Record \""), Node.Arg("title"), Node.Text("\" done? "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" gap")), "other" to listOf(Node.Arg("count"), Node.Text(" gaps")))), Node.Text(" declared."))
+    m["projects.briefQuestionStart"] = listOf(Node.Text("Start \""), Node.Arg("title"), Node.Text("\"?"))
+    m["projects.briefContextFromCoordinator"] = listOf(Node.Text("from the coordinator"))
+    m["projects.briefContextLandingPolicyAskMe"] = listOf(Node.Text("Landing policy Ask me"))
+    m["projects.briefContextCandidateTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("candidate includes "), Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Text("candidate includes "), Node.Arg("count"), Node.Text(" tasks")))))
+    m["projects.briefContextTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks")))))
+    m["projects.briefRequestedJustNow"] = listOf(Node.Text("requested just now"))
+    m["projects.briefRequestedAgo"] = listOf(Node.Text("requested "), Node.Arg("age"), Node.Text(" ago"))
+    m["projects.briefMoreBlocker"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more blocker on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more blockers on this project")))))
+    m["projects.briefMoreQuestion"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more question on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more questions on this project")))))
+    m["projects.briefMoreMerge"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more merge approval on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more merge approvals on this project")))))
+    m["projects.briefMoreEscalated"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more escalated item on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more escalated items on this project")))))
+    m["projects.briefMoreSpendFuse"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more spend-fuse pause on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more spend-fuse pauses on this project")))))
+    m["projects.briefMoreLanded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more unconfirmed landing on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more unconfirmed landings on this project")))))
+    m["projects.briefMoreDone"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more done request on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more done requests on this project")))))
+    m["projects.briefMoreStart"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more start request on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more start requests on this project")))))
+    m["projects.briefMoreMixed"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more item on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more items on this project")))))
+    m["projects.briefHeadlineZero"] = listOf(Node.Text("Nothing needs you."))
+    m["projects.briefHeadlineZeroStale"] = listOf(Node.Text("Nothing needed you."))
+    m["projects.briefHeadlineLive"] = listOf(Node.Plural("items", mapOf("one" to listOf(Node.Arg("items"), Node.Text(" thing needs")), "other" to listOf(Node.Arg("items"), Node.Text(" things need")))), Node.Text(" you, across "), Node.Plural("projects", mapOf("one" to listOf(Node.Arg("projects"), Node.Text(" project")), "other" to listOf(Node.Arg("projects"), Node.Text(" projects")))), Node.Text("."))
+    m["projects.briefHeadlineStale"] = listOf(Node.Plural("items", mapOf("one" to listOf(Node.Arg("items"), Node.Text(" thing needed")), "other" to listOf(Node.Arg("items"), Node.Text(" things needed")))), Node.Text(" you, across "), Node.Plural("projects", mapOf("one" to listOf(Node.Arg("projects"), Node.Text(" project")), "other" to listOf(Node.Arg("projects"), Node.Text(" projects")))), Node.Text("."))
+    m["projects.briefSublineOtherMoved"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" other project")), "other" to listOf(Node.Arg("count"), Node.Text(" other projects")))), Node.Text(" moved today."))
+    m["projects.briefSublineMoved"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" project")), "other" to listOf(Node.Arg("count"), Node.Text(" projects")))), Node.Text(" moved today."))
+    m["projects.briefRestMoved"] = listOf(Node.Arg("count"), Node.Text(" moved today ›"))
+    m["projects.briefRestQuiet"] = listOf(Node.Arg("count"), Node.Text(" quiet for a day or more ›"))
+    m["projects.briefClosingOther"] = listOf(Node.Text("No other project is asking for you."))
+    m["projects.briefClosingNone"] = listOf(Node.Text("No project is asking for you."))
+    m["projects.briefClosingStale"] = listOf(Node.Text("Can't say whether anything else is asking for you."))
+    m["projects.briefChecked"] = listOf(Node.Text("Checked"))
+    m["projects.briefCheckedJustNow"] = listOf(Node.Text("Checked just now"))
+    m["projects.briefCheckedSecondsAgo"] = listOf(Node.Text("Checked "), Node.Arg("seconds"), Node.Text("s ago"))
+    m["projects.briefCheckedAgo"] = listOf(Node.Text("Checked "), Node.Arg("age"), Node.Text(" ago"))
+    m["projects.briefLastChecked"] = listOf(Node.Text("Last checked "), Node.Arg("clock"))
+    m["projects.briefBanner"] = listOf(Node.Text("Couldn't refresh. Showing what was true at "), Node.Arg("clock"), Node.Text("."))
+}
+
+internal val projectsEn: Map<String, List<Node>> = buildMap(5057) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -10123,6 +10324,7 @@ internal val projectsEn: Map<String, List<Node>> = buildMap(4958) {
     putProjectsEn47(this)
     putProjectsEn48(this)
     putProjectsEn49(this)
+    putProjectsEn50(this)
 }
 
 private fun putProjectsZhHans0(m: MutableMap<String, List<Node>>) {
@@ -15231,9 +15433,111 @@ private fun putProjectsZhHans49(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardFastCarriedStepDetail"] = listOf(Node.Text("结转自 "), Node.Arg("sha"), Node.Text(" 上已验证的记录"))
     m["projects.landingCardApprovalCarried"] = listOf(Node.Text("已沿用所有者批准 · 补丁未变"))
     m["projects.landingCardApprovalCarriedDigest"] = listOf(Node.Text("已沿用所有者批准 · 补丁未变（"), Node.Arg("digest"), Node.Text("）"))
+    m["projects.briefTab"] = listOf(Node.Text("简报"))
+    m["projects.briefAllProjectsTab"] = listOf(Node.Text("全部项目"))
+    m["projects.briefViewSwitchLabel"] = listOf(Node.Text("项目视图"))
+    m["projects.briefFilterByKind"] = listOf(Node.Text("按类型筛选"))
+    m["projects.briefOtherProjects"] = listOf(Node.Text("其他项目"))
+    m["projects.briefLoadFailed"] = listOf(Node.Text("无法加载项目待你处理的事项"))
+    m["projects.briefRestMovedChip"] = listOf(Node.Text("今天有进展"))
+    m["projects.briefRestQuietChip"] = listOf(Node.Text("已静默一天或更久"))
+    m["projects.briefRestMovedClearLabel"] = listOf(Node.Text("今天有进展，清除筛选"))
+    m["projects.briefRestQuietClearLabel"] = listOf(Node.Text("已静默一天或更久，清除筛选"))
+    m["projects.briefRestMovedBanner"] = listOf(Node.Text("今天有进展且无需你处理的项目"))
+    m["projects.briefRestQuietBanner"] = listOf(Node.Text("已静默一天或更久且无需你处理的项目"))
+    m["projects.briefGroupUnderWayTitle"] = listOf(Node.Text("已在推进的工作"))
+    m["projects.briefGroupUnderWayNote"] = listOf(Node.Text("进行中项目上的阻塞项、提问、合并与其他事项 · 按等待最久排序"))
+    m["projects.briefGroupNotStartedTitle"] = listOf(Node.Text("尚未开始"))
+    m["projects.briefGroupNotStartedNote"] = listOf(Node.Text("启动请求 · 按等待最久排序"))
+    m["projects.briefFirstShown"] = listOf(Node.Text("仅显示前 "), Node.Arg("limit"), Node.Text(" 项"))
+    m["projects.briefShowAll"] = listOf(Node.Text("显示全部 "), Node.Arg("count"), Node.Text(" 项 ›"))
+    m["projects.briefReplyToCoordinator"] = listOf(Node.Text("回复协调者"))
+    m["projects.briefStartACoordinator"] = listOf(Node.Text("启动协调者"))
+    m["projects.briefKindBlocker"] = listOf(Node.Text("阻塞"))
+    m["projects.briefKindQuestion"] = listOf(Node.Text("提问"))
+    m["projects.briefKindMerge"] = listOf(Node.Text("合并"))
+    m["projects.briefKindEscalated"] = listOf(Node.Text("已升级"))
+    m["projects.briefKindSpendFuse"] = listOf(Node.Text("花费熔断"))
+    m["projects.briefKindLanded"] = listOf(Node.Text("已合入"))
+    m["projects.briefKindDone"] = listOf(Node.Text("完成"))
+    m["projects.briefKindStart"] = listOf(Node.Text("启动"))
+    m["projects.briefButtonBlocker"] = listOf(Node.Text("打开阻塞 ›"))
+    m["projects.briefButtonBlockerCompact"] = listOf(Node.Text("打开 ›"))
+    m["projects.briefButtonQuestion"] = listOf(Node.Text("回答 ›"))
+    m["projects.briefButtonQuestionCompact"] = listOf(Node.Text("回答 ›"))
+    m["projects.briefButtonMerge"] = listOf(Node.Text("审查合并 ›"))
+    m["projects.briefButtonMergeCompact"] = listOf(Node.Text("审查 ›"))
+    m["projects.briefButtonEscalated"] = listOf(Node.Text("打开事项 ›"))
+    m["projects.briefButtonEscalatedCompact"] = listOf(Node.Text("打开 ›"))
+    m["projects.briefButtonSpendFuse"] = listOf(Node.Text("查看花费 ›"))
+    m["projects.briefButtonSpendFuseCompact"] = listOf(Node.Text("查看 ›"))
+    m["projects.briefButtonLanded"] = listOf(Node.Text("查看合入 ›"))
+    m["projects.briefButtonLandedCompact"] = listOf(Node.Text("查看 ›"))
+    m["projects.briefButtonDone"] = listOf(Node.Text("确认完成 ›"))
+    m["projects.briefButtonDoneCompact"] = listOf(Node.Text("查看 ›"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(4958) {
+private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
+    m["projects.briefButtonStart"] = listOf(Node.Text("查看启动 ›"))
+    m["projects.briefButtonStartCompact"] = listOf(Node.Text("查看 ›"))
+    m["projects.briefChipAll"] = listOf(Node.Text("全部 "), Node.Arg("count"))
+    m["projects.briefChipBlockers"] = listOf(Node.Text("阻塞 "), Node.Arg("count"))
+    m["projects.briefChipQuestions"] = listOf(Node.Text("提问 "), Node.Arg("count"))
+    m["projects.briefChipStart"] = listOf(Node.Text("启动 "), Node.Arg("count"))
+    m["projects.briefChipMerge"] = listOf(Node.Text("合并 "), Node.Arg("count"))
+    m["projects.briefChipEscalated"] = listOf(Node.Text("已升级 "), Node.Arg("count"))
+    m["projects.briefChipSpendFuse"] = listOf(Node.Text("花费熔断 "), Node.Arg("count"))
+    m["projects.briefChipLanded"] = listOf(Node.Text("已合入 "), Node.Arg("count"))
+    m["projects.briefChipDone"] = listOf(Node.Text("完成 "), Node.Arg("count"))
+    m["projects.briefSeverityCritical"] = listOf(Node.Text("严重"))
+    m["projects.briefSeverityWarning"] = listOf(Node.Text("警告"))
+    m["projects.briefSeverityInfo"] = listOf(Node.Text("提示"))
+    m["projects.briefFallbackBlocker"] = listOf(Node.Text("有一个阻塞项需要你处理"))
+    m["projects.briefFallbackQuestion"] = listOf(Node.Text("协调者有一个问题"))
+    m["projects.briefFallbackEscalated"] = listOf(Node.Text("协调者未能完成的事项"))
+    m["projects.briefQuestionEscalated"] = listOf(Node.Text("现交由你处理："), Node.Arg("text"))
+    m["projects.briefQuestionMerge"] = listOf(Node.Text("将“"), Node.Arg("title"), Node.Text("”合并到 "), Node.Arg("main"), Node.Text(" 吗？"))
+    m["projects.briefQuestionSpendFuse"] = listOf(Node.Text("协调者达到花费上限后已自行暂停"))
+    m["projects.briefQuestionLanded"] = listOf(Node.Text("工作未经你确认即已合入 "), Node.Arg("main"))
+    m["projects.briefQuestionDone"] = listOf(Node.Text("将“"), Node.Arg("title"), Node.Text("”记录为已完成吗？"))
+    m["projects.briefQuestionDoneNoGaps"] = listOf(Node.Text("将“"), Node.Arg("title"), Node.Text("”记录为已完成吗？未声明缺口。"))
+    m["projects.briefQuestionDoneWithGaps"] = listOf(Node.Text("将“"), Node.Arg("title"), Node.Text("”记录为已完成吗？已声明 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个缺口")), "other" to listOf(Node.Arg("count"), Node.Text(" 个缺口")))), Node.Text("。"))
+    m["projects.briefQuestionStart"] = listOf(Node.Text("启动“"), Node.Arg("title"), Node.Text("”吗？"))
+    m["projects.briefContextFromCoordinator"] = listOf(Node.Text("来自协调者"))
+    m["projects.briefContextLandingPolicyAskMe"] = listOf(Node.Text("合入策略：询问我"))
+    m["projects.briefContextCandidateTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("候选包含 "), Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Text("候选包含 "), Node.Arg("count"), Node.Text(" 个任务")))))
+    m["projects.briefContextTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务")))))
+    m["projects.briefRequestedJustNow"] = listOf(Node.Text("刚刚请求"))
+    m["projects.briefRequestedAgo"] = listOf(Node.Arg("age"), Node.Text("前请求"))
+    m["projects.briefMoreBlocker"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个阻塞项")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个阻塞项")))))
+    m["projects.briefMoreQuestion"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个提问")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个提问")))))
+    m["projects.briefMoreMerge"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个合并审批")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个合并审批")))))
+    m["projects.briefMoreEscalated"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个升级事项")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个升级事项")))))
+    m["projects.briefMoreSpendFuse"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次花费熔断暂停")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次花费熔断暂停")))))
+    m["projects.briefMoreLanded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次未确认合入")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次未确认合入")))))
+    m["projects.briefMoreDone"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个完成请求")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个完成请求")))))
+    m["projects.briefMoreStart"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个启动请求")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个启动请求")))))
+    m["projects.briefMoreMixed"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个事项")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个事项")))))
+    m["projects.briefHeadlineZero"] = listOf(Node.Text("目前没有需要你处理的事项。"))
+    m["projects.briefHeadlineZeroStale"] = listOf(Node.Text("上次检查时没有需要你处理的事项。"))
+    m["projects.briefHeadlineLive"] = listOf(Node.Plural("projects", mapOf("one" to listOf(Node.Arg("projects"), Node.Text(" 个项目")), "other" to listOf(Node.Arg("projects"), Node.Text(" 个项目")))), Node.Text("中有 "), Node.Plural("items", mapOf("one" to listOf(Node.Arg("items"), Node.Text(" 项")), "other" to listOf(Node.Arg("items"), Node.Text(" 项")))), Node.Text("需要你处理。"))
+    m["projects.briefHeadlineStale"] = listOf(Node.Text("上次检查时，"), Node.Plural("projects", mapOf("one" to listOf(Node.Arg("projects"), Node.Text(" 个项目")), "other" to listOf(Node.Arg("projects"), Node.Text(" 个项目")))), Node.Text("中有 "), Node.Plural("items", mapOf("one" to listOf(Node.Arg("items"), Node.Text(" 项")), "other" to listOf(Node.Arg("items"), Node.Text(" 项")))), Node.Text("需要你处理。"))
+    m["projects.briefSublineOtherMoved"] = listOf(Node.Text("另有 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个项目")), "other" to listOf(Node.Arg("count"), Node.Text(" 个项目")))), Node.Text("今天有进展。"))
+    m["projects.briefSublineMoved"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个项目")), "other" to listOf(Node.Arg("count"), Node.Text(" 个项目")))), Node.Text("今天有进展。"))
+    m["projects.briefRestMoved"] = listOf(Node.Arg("count"), Node.Text(" 个今天有进展 ›"))
+    m["projects.briefRestQuiet"] = listOf(Node.Arg("count"), Node.Text(" 个已静默一天或更久 ›"))
+    m["projects.briefClosingOther"] = listOf(Node.Text("没有其他项目需要你处理。"))
+    m["projects.briefClosingNone"] = listOf(Node.Text("没有项目需要你处理。"))
+    m["projects.briefClosingStale"] = listOf(Node.Text("无法确定是否还有其他事项需要你处理。"))
+    m["projects.briefChecked"] = listOf(Node.Text("已检查"))
+    m["projects.briefCheckedJustNow"] = listOf(Node.Text("刚刚检查"))
+    m["projects.briefCheckedSecondsAgo"] = listOf(Node.Arg("seconds"), Node.Text(" 秒前检查"))
+    m["projects.briefCheckedAgo"] = listOf(Node.Arg("age"), Node.Text("前检查"))
+    m["projects.briefLastChecked"] = listOf(Node.Text("上次检查："), Node.Arg("clock"))
+    m["projects.briefBanner"] = listOf(Node.Text("无法刷新。当前显示的是 "), Node.Arg("clock"), Node.Text(" 时的状态。"))
+}
+
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5057) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)
@@ -15284,4 +15588,5 @@ internal val projectsZhHans: Map<String, List<Node>> = buildMap(4958) {
     putProjectsZhHans47(this)
     putProjectsZhHans48(this)
     putProjectsZhHans49(this)
+    putProjectsZhHans50(this)
 }

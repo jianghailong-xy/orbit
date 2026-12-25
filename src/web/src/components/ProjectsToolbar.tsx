@@ -27,6 +27,9 @@ export type ProjectFilter = 'OPEN' | 'DONE' | 'CANCELLED';
 /** A local view over the one OPEN response. Running and Ready never become lifecycle states. */
 export type OpenProjectView = 'ALL' | 'RUNNING' | 'READY';
 
+/** The two views of the OPEN projects: the Brief (the default) and the list (contract §13). */
+export type ProjectsTab = 'BRIEF' | 'ALL';
+
 const HISTORY_OPTIONS = [
   { label: 'common.statusCompleted', value: 'DONE' },
   { label: 'common.statusCancelled', value: 'CANCELLED' },
@@ -54,6 +57,9 @@ export function ProjectsToolbar({
   runningCount,
   readyCount,
   onNewProject,
+  tab = 'ALL',
+  onTabChange,
+  openCount,
 }: {
   search: string;
   onSearchChange: (value: string) => void;
@@ -64,11 +70,17 @@ export function ProjectsToolbar({
   runningCount?: number;
   readyCount?: number;
   onNewProject: () => void;
+  /** Which view of the OPEN projects is showing; the switch is drawn only with `onTabChange`. */
+  tab?: ProjectsTab;
+  onTabChange?: (value: ProjectsTab) => void;
+  /** How many OPEN projects All projects lists. */
+  openCount?: number;
 }) {
   const { t, resolved } = useLocale();
   const phone = useMediaQuery(PROJECTS_PHONE_QUERY);
   const scopeHeadingId = useId();
   const open = filter === 'OPEN';
+  const brief = open && tab === 'BRIEF';
   const openOptions: { label: string; value: OpenProjectView }[] = [
     { label: t('projects.projectScopeAll'), value: 'ALL' },
     { label: counted(t('common.running'), runningCount, resolved), value: 'RUNNING' },
@@ -77,8 +89,21 @@ export function ProjectsToolbar({
 
   return (
     <>
-      <div className="projects-title-row">
+      <div className={`projects-title-row${open && onTabChange ? ' projects-title-row-tabs' : ''}`}>
         <h1 className="page-title">{t('common.navProjects')}</h1>
+        {open && onTabChange ? (
+          <Segmented<ProjectsTab>
+            className="projects-tab-switch"
+            aria-label={t('projects.briefViewSwitchLabel')}
+            size="small"
+            value={tab}
+            onValueChange={onTabChange}
+            options={[
+              { label: t('projects.briefTab'), value: 'BRIEF' },
+              { label: counted(t('projects.briefAllProjectsTab'), openCount, resolved), value: 'ALL' },
+            ]}
+          />
+        ) : null}
         <div className="projects-title-actions">
           <Button
             variant="text"
@@ -114,7 +139,7 @@ export function ProjectsToolbar({
           onChange={(e) => onSearchChange(e.target.value)}
         />
 
-        <div className="projects-toolbar-scope">
+        {brief ? null : <div className="projects-toolbar-scope">
           <h2 id={scopeHeadingId} className="projects-toolbar-scope-label">
             {open ? t('projects.projectOpenProjects') : t('projects.projectHistoryHeading')}
           </h2>
@@ -135,7 +160,7 @@ export function ProjectsToolbar({
               options={HISTORY_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
             />
           )}
-        </div>
+        </div>}
       </div>
     </>
   );

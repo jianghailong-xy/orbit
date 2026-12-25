@@ -195,4 +195,27 @@ final class LandingObservationWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("Text(ExceptionCards.Words(l10n).handlingLabel)"))
         XCTAssertTrue(row.contains("ExceptionCards.handlingLine("))
     }
+
+    /// Work that landed without the owner's confirmation is the landed card on the project page —
+    /// iOS and macOS alike — with Accept, Chat about this, and the Brief's `#open-item-<itemId>`
+    /// anchor so Review landing still lands on it (contract §13.5).
+    func testTheProjectPageDrawsTheLandedCardOnBothPlatforms() throws {
+        let view = try source(Self.projects)
+        let openItem = try section(view,
+                                   from: "private func openItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date)",
+                                   to: "private func landedItem(")
+        XCTAssertTrue(openItem.contains("ExceptionCards.landedCardHere(row)"))
+        XCTAssertTrue(openItem.contains("landedItem(row, store: store)"))
+        XCTAssertFalse(openItem.contains("#if os(iOS)"),
+                       "the landed card is the Mac's project page too, not only the phone's")
+        let landed = try section(view, from: "private func landedItem(", to: "private func openItemRow(")
+        XCTAssertTrue(landed.contains("LandedItemCard(row: row,"))
+        XCTAssertTrue(landed.contains("store.acceptOpenItem(row)"))
+        XCTAssertTrue(landed.contains("ExceptionCards.landedSessionLink(row)"))
+        XCTAssertTrue(landed.contains("openCoordinator(store, focus: row)"))
+        XCTAssertTrue(landed.contains(".id(ProjectsBrief.anchor(of: row) ?? row.itemId)"),
+                      "the Brief's Review landing press lands on this card")
+        XCTAssertFalse(landed.contains("#if os(iOS)\n    private func landedItem"),
+                       "landedItem itself is not compiled out of the Mac")
+    }
 }
