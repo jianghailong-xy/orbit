@@ -457,27 +457,31 @@ Two defects kept this from working before, each fixed with a test:
 Phase M1 (b) of the [plan](macos-sandbox-plan.md), on the same 16 GiB Mac (macOS 27.3.1), in an isolated `~/orbit-macvm/m1c` Tart home, with each VM behind its own `orbit-mac-netfilter`.
 Preflight (`bgj_d9c90ba47897`, `bgj_19c132dd93d3`): console unlocked (`IOConsoleLocked` false), 37.29 GiB free on `/`, no other VM or filter running.
 
-**Two clones of one clean state cannot both restore at once** (`bgj_34af72e96dbc`, logs in `bgj_b4431baee9c7`). With `clone-a` and `clone-b` cloned from the same `state.vzvmsave` (keeping its MAC address and machine identifier):
+**Two clones of one clean state cannot both restore at once** (`bgj_34af72e96dbc`, logs in `bgj_b4431baee9c7`, `bgj_b5f45f839374`):
 
-- `clone-a` restored (`restoring VM state from a snapshot... resuming VM...`) and answered `exec` with the clean state's agent instance `9afe7f4c4aa342e4`.
-- `clone-b` **did not restore**. Tart detected the duplicate MAC address, logged:
+- In **one `TART_HOME`** (`bgj_34af72e96dbc`), `clone-a` restored (`restoring VM state from a snapshot... resuming VM...`) and answered `exec` with the clean state's agent instance `9afe7f4c4aa342e4`. `clone-b` **did not restore**: Tart's own check detected the duplicate MAC address, logged:
   ```text
   There is already a running VM with the same MAC address!
   Resetting VM to assign a new MAC address...
   ```
   and cold-booted `clone-b` instead, answering `exec` ~37 s later with a new agent instance `9a38c0e69d9c199b`. Because `macvm.Host` proves a restore by matching the agent's `instance` ID, a second slot from the same clean state would fail with `RESTORE_FAILED`.
+- In **two separate `TART_HOME` directories** (`bgj_b5f45f839374`, bypassing Tart's check), `vm-a` restored (`9afe7f4c4aa342e4`), and `Virtualization.framework` itself refused to restore `vm-b` with the same saved MAC and machine identifier:
+  ```text
+  Error Domain=VZErrorDomain Code=12 "The virtual machine failed to restore with error “invalid argument”." UserInfo={NSLocalizedFailure=An error occurred while restoring the virtual machine., NSLocalizedFailureReason=The virtual machine failed to restore with error “invalid argument”.}
+  ```
 
-**Arrangement the plan must use:** **one `clean` state per slot**, each baked with its own MAC address and machine identifier (`profiles.<name>.clean` in `orbit-mac-channel`, one per slot).
+**Arrangement the plan must use:** **one `clean` state per slot**, each baked with its own MAC address and machine identifier (`profiles.<name>.clean` in `orbit-mac-channel`, one per slot). A single clean state with a `TART_HOME` per slot is refused by `Virtualization.framework` itself (`VZErrorDomain Code=12`), so baking once per slot is required.
 
-**Two separate clean states running at once, and a third refused** (`bgj_4bc6bfedd573`). Baked `clean-1` (`b2:90:74:84:f3:63`, agent instance `862471f4e75efbde`, `state.vzvmsave` 1.6 GiB) and `clean-2` (`96:8a:fd:3f:50:fc`, agent instance `8947b74c37030d36`, `state.vzvmsave` 1.8 GiB) behind `orbit-mac-netfilter`, then restored `slot-1` from `clean-1` and `slot-2` from `clean-2` at the same time:
+**Two separate clean states running at once, and a third refused** (`bgj_4bc6bfedd573`, `bgj_7b2fbe1e2582`). Each slot was baked with its own MAC address and machine identifier behind `orbit-mac-netfilter`, then restored at the same time:
 
 | Check | Result |
 | --- | --- |
-| `slot-1` and `slot-2` restore to `exec` | Both answered `exec` at iteration 2 (~1 s) with their own baked agent instances (`862471f4e75efbde` and `8947b74c37030d36`) |
-| Distinct MACs and separation | `slot-1` (`b2:90:74:84:f3:63`, `192.168.64.2`, `HTTP/2 200` to `one.one.one.one`) had `/tmp/m1c-slot-1` only; `slot-2` (`96:8a:fd:3f:50:fc`) had `/tmp/m1c-slot-2` only |
-| Third VM in the same `TART_HOME` (`slot-3`) | Tart refused immediately: `The number of VMs exceeds the system limit (other running VMs: slot-2, slot-1)` |
-| Third VM in an isolated `TART_HOME` (`slot-3b`) | Virtualization.framework refused: `Error Domain=VZErrorDomain Code=6 "The maximum supported number of active virtual machines has been reached." UserInfo={NSLocalizedFailure=The number of virtual machines exceeds the limit., NSLocalizedFailureReason=The maximum supported number of active virtual machines has been reached.}` |
-| `slot-1` and `slot-2` after the third VM was refused | Both still answered `exec` with their marker files and agent instances intact |
+| `slot-1` and `slot-2` restore to `exec` (`bgj_4bc6bfedd573`, `bgj_7b2fbe1e2582`) | Both answered `exec` with their own baked agent instances (`862471f4e75efbde` / `8947b74c37030d36` in `bgj_4bc6bfedd573`; `d31eb27c35fd54f3` / `cee356af447d8d89` in `bgj_7b2fbe1e2582`) |
+| Distinct MACs, IPs, and public HTTPS 200 (`bgj_7b2fbe1e2582`) | Both passed on try 1: `slot-1` (`d6:1a:5b:93:04:43`, `192.168.64.2`, `HTTP/2 200` to `one.one.one.one`); `slot-2` (`82:cb:1a:9a:ec:81`, `192.168.64.2`, `HTTP/2 200` to `one.one.one.one`) |
+| Isolation between `slot-1` and `slot-2` (`bgj_7b2fbe1e2582`) | Each guest has the same IP (`192.168.64.2`) because each is alone behind its own `orbit-mac-netfilter` point-to-point switch (gateway `192.168.64.1` only in `arp -an`, `192.168.64.1:22` `Connection refused`, no shared bridge or route between guests); `/tmp/m1c-slot-1` only in `slot-1`, `/tmp/m1c-slot-2` only in `slot-2` |
+| Third VM in the same `TART_HOME` (`slot-3`, `bgj_4bc6bfedd573`) | Tart refused immediately: `The number of VMs exceeds the system limit (other running VMs: slot-2, slot-1)` |
+| Third VM in an isolated `TART_HOME` (`slot-3b`, `bgj_4bc6bfedd573`) | Virtualization.framework refused: `Error Domain=VZErrorDomain Code=6 "The maximum supported number of active virtual machines has been reached." UserInfo={NSLocalizedFailure=The number of virtual machines exceeds the limit., NSLocalizedFailureReason=The maximum supported number of active virtual machines has been reached.}` |
+| `slot-1` and `slot-2` after the third VM was refused (`bgj_4bc6bfedd573`) | Both still answered `exec` with their marker files and agent instances intact |
 
 **Host memory and swap** (16 GiB Mac, 16 KiB pages, `bgj_4bc6bfedd573`):
 
