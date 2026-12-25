@@ -47,6 +47,8 @@ export * from './toolReceiptLinks';
 export * from './session-message';
 export * from './session-guests';
 export * from './session-phase';
+export * from './sessionFailureReason';
+export * from './sessionFailureCopy';
 export * from './session-request';
 export * from './source';
 export * from './source-refusal';
@@ -66,6 +68,7 @@ export * from './wikiSystemModel';
 export * from './wikiChat';
 export * from './driveChat';
 export * from './driveActivity';
+export * from './dingtalk';
 export * from './feishu';
 export * from './github';
 export * from './pull-request-landing';
@@ -74,6 +77,7 @@ export * from './help';
 export * from './clients';
 export * from './prompt-optimizer';
 export * from './beta-updates';
+export * from './agyHookTrust';
 
 /** Hard cap on a single user prompt / turn message, in characters. An oversized input
  *  freezes the web and macOS clients — one giant text node lays out synchronously on the
@@ -101,3 +105,4 @@ export * from './ownerRequestLandingPolicy';
 export * from './ownerRequestGitIdentity';
 export * from './taskStatusReason';
 export * from './imageSizes';
+export * from './timelineMarkers';

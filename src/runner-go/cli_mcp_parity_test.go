@@ -38,7 +38,9 @@ var cliParityParamAlias = map[string]string{
 	// `orbit task create --project-id` files new work; the edit door spells the same field
 	// `--project`, because there it is one half of a pair — `--no-project` is the detach, and
 	// `--project-id`/`--no-project-id` would name the id in one and the relation in the other.
-	"projectId": "--project",
+	"projectId":     "--project",
+	"visibility":    "--public",
+	"publicMinutes": "--minutes",
 	// Singular at a terminal for the same reason --label is: one flag carries one path and
 	// repeats, and a separator that can occur inside a value is a parser that would silently split
 	// a filename in half.
@@ -57,8 +59,11 @@ var cliParityParamAlias = map[string]string{
 	// One section per flag at a terminal, repeatable, as doc/key: wiki_draft's sections are { doc, section } objects.
 	"sections": "--section",
 	// A CHANGE request's one object is typed as the two flags that fill it; blocksTaskIds repeats one id per flag.
-	"change":        "--runner",
-	"blocksTaskIds": "--blocks-task-id",
+	"change":          "--runner",
+	"blocksTaskIds":   "--blocks-task-id",
+	"from":            "--from-image",
+	"requiredSecrets": "--secret",
+	"names":           "--name",
 }
 
 // Tools whose command takes the whole MCP input as ONE JSON document (`--input JSON | --input-file -`),
@@ -79,7 +84,7 @@ func TestCLICapabilitiesCoverEveryMCPToolAndParameter(t *testing.T) {
 	// One direction only: every MCP tool needs a command, and a command needs no tool. The person's
 	// own commands (userCLICapabilities: login, logout, whoami, api) have none — MCP runs only inside
 	// sessions, where the CLI never acts as the person (docs/personal-access-token-design.md §7.4).
-	for _, list := range [][]cliCapabilitySpec{baseCLICapabilities, providerCLICapabilities, projectCLICapabilities, notifyCLICapabilities, ownerRequestCLICapabilities, mergeReceiptCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, settingsCLICapabilities, browserCLICapabilities, sandboxCLICapabilities, userCLICapabilities, guideCLICapabilities} {
+	for _, list := range [][]cliCapabilitySpec{baseCLICapabilities, providerCLICapabilities, projectCLICapabilities, notifyCLICapabilities, ownerRequestCLICapabilities, mergeReceiptCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, settingsCLICapabilities, browserCLICapabilities, sandboxCLICapabilities, serviceCLICapabilities, userCLICapabilities, guideCLICapabilities} {
 		for _, spec := range list {
 			specs[spec.Tool] = spec
 		}

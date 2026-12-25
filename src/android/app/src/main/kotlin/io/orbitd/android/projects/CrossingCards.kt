@@ -281,13 +281,38 @@ object CrossingCards {
         return CrossingReceipt(decisionRecorded, "✓ $verb by you" + (time?.let { " at $it" } ?: ""), verdict)
     }
 
-    /** Where each card goes in a conversation, as its owner requests do (`OwnerRequests.place`): after the last row stamped at or before
-     * the batch's moment, or -1 ahead of every row. */
-    fun place(rowTimes: List<String?>, batches: List<CrossingBatch>): Map<Int, List<CrossingBatch>> {
-        val times = rowTimes.map { it?.let { t -> runCatching { Instant.parse(t) }.getOrNull() } }
-        return batches.mapNotNull { batch ->
-            val at = batch.moment?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return@mapNotNull null
-            times.indexOfLast { it != null && !it.isAfter(at) } to batch
-        }.groupBy({ it.first }, { it.second })
+    /** Place crossing batches strictly by server-projected `crossing_batch` markers (`afterSeq`). */
+    fun place(
+        rowFirstSeqs: List<Long>,
+        markers: List<io.orbitd.android.core.realtime.TimelineMarker>,
+        batches: List<CrossingBatch>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+        liveTailSeq: Long? = null,
+        liveTailIds: Set<String> = emptySet(),
+    ): Map<Int, List<CrossingBatch>> {
+        val index = io.orbitd.android.core.realtime.TimelineMarkerIndex(markers)
+        val grouped = linkedMapOf<Int, MutableList<Pair<io.orbitd.android.core.realtime.TimelineMarker?, CrossingBatch>>>()
+        batches.forEach { batch ->
+            val marker = index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.CROSSING_BATCH, batch.id)
+            val placement = marker?.afterSeq ?: if (batch.id in liveTailIds && liveTailSeq != null) {
+                if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
+                else io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head
+            } else null
+            val slot = placement?.let { io.orbitd.android.core.cards.SessionCardPlacement.resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
+                ?: return@forEach
+            grouped.getOrPut(slot) { mutableListOf() } += marker to batch
+        }
+        return grouped.mapValues { (_, list) ->
+            list.sortedWith { a, b ->
+                val ma = a.first; val mb = b.first
+                when {
+                    ma != null && mb != null -> io.orbitd.android.core.realtime.TimelineMarker.compare(ma, mb)
+                    ma != null -> -1
+                    mb != null -> 1
+                    else -> 0
+                }
+            }.map { it.second }
+        }
     }
 }

@@ -109,11 +109,10 @@ final class LandingCopyParityTests: XCTestCase {
         assertSays(web, "const round = lease.round != null ? landingRoundClause(lease.round, lease.jobKind) : null;",
                    in: Self.progressStatus)
         // The item is escalated at birth: the footer says the wait alone.
-        assertSays(web, "if (row.kind === 'LANDING_LEASE_EXPIRED') return `Owner: you · ${waited}`;",
+        assertSays(web, "return row.assignee === 'OWNER' ? `Owner: you · ${waited}`",
                    in: Self.progressStatus)
         // The hand-close door is the same kind's (web `HAND_CLOSABLE_KINDS`).
         assertSays(web, "'LANDING_LEASE_EXPIRED',", in: Self.progressStatus)
-        assertSays(web, "'DELIVERY_REVIEW',", in: Self.progressStatus)
 
         let merge = try source(Self.projectMerge)
         for (key, word) in [("CANCELLING_THE_MERGE", PromotionCards.cancellingTheMerge),
@@ -302,10 +301,20 @@ final class LandingCopyParityTests: XCTestCase {
             ("JUDGE", InlineLandingCopy.stageJudge),
             ("LAND", InlineLandingCopy.stageLand),
             ("APPROVE", InlineLandingCopy.stageApprove),
+            ("FAST_CARRIED_BADGE", InlineLandingCopy.fastCarriedBadge),
+            ("QUEUED_TO_LAND", InlineLandingCopy.queuedToLand),
         ]
         for (key, value) in pairs {
             assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
         }
+        assertSays(web, "FAST_CARRIED_RATIONALE: \"\(InlineLandingCopy.fastCarriedRationale)\",", in: Self.landingPolicy)
+        XCTAssertEqual(InlineLandingCopy.queuedToLandPos(2), "Queued to land (#2)")
+        XCTAssertEqual(InlineLandingCopy.queuedToLandPos(1, priority: true), "Queued to land (#1 · priority)")
+        XCTAssertEqual(InlineLandingCopy.approvedQueuedPos(3), "Approved · Queued (#3)")
+        XCTAssertEqual(InlineLandingCopy.fastCarriedOnto("main", fromBase7: "1111111", toBase7: "2222222"),
+                       "Fast-carried onto main · rebased 1111111 → 2222222")
+        XCTAssertEqual(InlineLandingCopy.fastCarriedStepDetail("1111111"), "Carried from verified receipt on 1111111")
+        XCTAssertEqual(InlineLandingCopy.approvalCarried("abcdef12"), "Owner approval carried · patch unchanged (abcdef12)")
         // Template parity
         XCTAssertEqual(InlineLandingCopy.mergeInto("main"), "Merge into main")
         XCTAssertEqual(InlineLandingCopy.landingIntoTitle("main", taskCount: 3, batched: true), "Landing into main · 3 tasks batched")

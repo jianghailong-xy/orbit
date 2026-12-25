@@ -1,4 +1,4 @@
-import { sessionMachineCheckout } from '../common/session-workspace-machine';
+import { candidateHostSession } from './landing-candidate-host-session';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -22,25 +22,25 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { SessionsService } from '../sessions/sessions.service';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import {
-  MAX_SMART_CATCH_UP_ATTEMPTS,
+  MAX_TOTAL_CATCH_UP_LINEAGE,
   assertLandTreePreconditions,
   assertValidCandidateTransition,
   canInheritOwnerApprovalForCatchUp,
+  type ApprovedCatchUpAncestor,
   candidateHoldingRef,
   candidateStepSerialKey,
   deterministicLandingSessionId,
-  isLandingJ1Conflict,
   landTreePreconditionFailure,
   mayReachOwner,
   type LandTreeGatePreconditions,
 } from './landing-candidate';
-import { failAsVerificationIncompleteInTx, serialLineBusyInTx, unfinishedStepNames } from './landing-owner-reach';
+import { failAsVerificationIncompleteInTx, unfinishedStepNames } from './landing-owner-reach';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { settleCandidateLanding } from './landing-session';
-import { appendIntegrationJobEvent } from './project-integration-event';
 import {
   LandingVerifierService,
   type SpawnVerifierInput,
@@ -106,8 +106,11 @@ import type { SourceCodebaseInput } from './source-selector';
 /** The modes in which a PASS lands with no owner press (`PolicyGateService.passLandingModeInTx`). */
 export type PassLandingMode = Exclude<LandTreeGatePreconditions['mode'], { kind: 'OWNER_APPROVE' }>;
 
-/** Another candidate took the J1 serial line between `recordVerdict`'s busy check and its `LANDING` write. */
-class J1TakenDuringPass extends Error {}
+/**
+ * Lands the next candidate in a serial line's queue (`LandingCandidateService.promoteQueue`): the one it landed,
+ * null when none did. `justQueuedId` is the candidate the caller queued a moment ago.
+ */
+export type LandingQueue = (serialKey: string, justQueuedId: string) => Promise<{ candidateId: string; landJobId: string } | null>;
 
 export interface PolicyGateSubmitPlanResult {
   planId: string;
@@ -123,7 +126,7 @@ export interface PolicyGateRecordVerdictResult {
   candidateId: string;
   verdict: GateVerdict;
   summary: string;
-  candidateState: 'AWAITING_OWNER' | 'LANDING' | 'FAILED';
+  candidateState: 'AWAITING_OWNER' | 'QUEUED_TO_LAND' | 'LANDING' | 'FAILED';
   openItemId: string | null;
   landJobId?: string | null;
   inheritedOwnerApproval?: boolean;
@@ -133,8 +136,8 @@ export interface PolicyGateRecordVerdictResult {
   /** A NEEDS_OWNER verdict named no reason, and was read as OWNER_JUDGMENT (§3.3). */
   reasonDefaulted?: boolean;
   /**
-   * `LANDING` with no land job yet: a PASS that needs no owner press, while another landing holds the serial
-   * line (J1). The verdict is recorded and the candidate lands when the line frees. Nobody has to act.
+   * Queued behind another landing on the serial line (J1). The verdict is recorded and the candidate
+   * lands when its turn comes. Nobody has to act.
    */
   landingQueued?: true;
 }
@@ -241,6 +244,7 @@ function persistedStepSpec(
 @Injectable()
 export class PolicyGateService {
   private readonly logger = new Logger(PolicyGateService.name);
+  private landingQueue?: LandingQueue;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -250,6 +254,11 @@ export class PolicyGateService {
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly push?: PushService,
   ) {}
+
+  /** Registered by `LandingCandidateService`, which lives above this service in the module graph. */
+  setLandingQueue(queue: LandingQueue): void {
+    this.landingQueue = queue;
+  }
 
   /**
    * Build the deterministic Turn 1 (`PLANNING`) context bundle for a candidate (§6.2, §9.1).
@@ -658,6 +667,7 @@ export class PolicyGateService {
           wikiSourcesUsed: resolvedWikiSources as unknown as Prisma.InputJsonValue,
           explicitlySkipped: plan.explicitlySkipped as unknown as Prisma.InputJsonValue,
           requiresOwnerNote,
+          scopeWidenedToAll: plan.scopeWidenedToAll === true,
         },
         select: { id: true },
       });
@@ -1696,9 +1706,10 @@ export class PolicyGateService {
 
   /**
    * Turn 2 (`JUDGING` -> `policy_gate_record_verdict`, mandatory per D2):
-   * Records `PASS | FAIL | NEEDS_OWNER` and transitions to `LANDING | AWAITING_OWNER | FAILED`.
-   * A PASS that needs no owner press while another landing holds the serial line (J1) is recorded and
-   * queued (`landingQueued`), and `LandingCandidateService.promoteQueuedApprovals` lands it.
+   * Records `PASS | FAIL | NEEDS_OWNER` and transitions to `QUEUED_TO_LAND | AWAITING_OWNER | FAILED`.
+   * A PASS that needs no owner press joins its serial line's queue, which lands it after the commit: at once
+   * when the line is free, otherwise when its turn comes (`landingQueued`). The gate session never waits for it
+   * (docs/design/parallel-landing-queue.md §3.3).
    */
   async recordVerdict(input: {
     ownerId: string;
@@ -1707,23 +1718,6 @@ export class PolicyGateService {
     actingSessionId: string;
     rawVerdict: unknown;
   }): Promise<PolicyGateRecordVerdictResult> {
-    try {
-      return await this.recordVerdictOnce(input, false);
-    } catch (error) {
-      // A J1 unique violation aborts the transaction, so the verdict is recorded by a second one that queues.
-      if (!(error instanceof J1TakenDuringPass)) throw error;
-      return this.recordVerdictOnce(input, true);
-    }
-  }
-
-  /** One transaction of `recordVerdict`, and its post-commit work. `lineTaken`: queue a PASS without trying to land it. */
-  private async recordVerdictOnce(input: {
-    ownerId: string;
-    projectId: string;
-    candidateId: string;
-    actingSessionId: string;
-    rawVerdict: unknown;
-  }, lineTaken: boolean): Promise<PolicyGateRecordVerdictResult> {
     const actingSessionId = input.actingSessionId.trim();
     if (!actingSessionId) {
       throw new ForbiddenException({
@@ -1758,20 +1752,26 @@ export class PolicyGateService {
         baseSha: string | null;
         candidateCommitSha: string | null;
         candidateTreeSha: string | null;
+        candidatePatchDigest: string | null;
         candidateRef: string | null;
         state: string;
         catchUpFromId: string | null;
         catchUpAttempt: number;
         policySessionId: string | null;
         gateVerdict: string | null;
+        needsOwnerReason: string | null;
+        queuedToLandAt: Date | null;
       }>>`
         SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
                "landing_id" AS "landingId", "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
                "upstream_ref" AS "upstreamRef", "base_sha" AS "baseSha",
                "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
+               "candidate_patch_digest" AS "candidatePatchDigest",
                "candidate_ref" AS "candidateRef", "state",
                "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt",
-               "policy_session_id" AS "policySessionId", "gate_verdict" AS "gateVerdict"
+               "policy_session_id" AS "policySessionId", "gate_verdict" AS "gateVerdict",
+               "needs_owner_reason" AS "needsOwnerReason",
+               "queued_to_land_at" AS "queuedToLandAt"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "project_id" = ${input.projectId}::uuid
@@ -1847,9 +1847,7 @@ export class PolicyGateService {
           routedTo: opened.routedTo,
           workSessionId: opened.workSessionId,
           roundsExhausted: opened.roundsExhausted,
-          landJobId: null as string | null,
           inheritedOwnerApproval: false,
-          wakeRunnerId: null as string | null,
         };
       }
 
@@ -1894,10 +1892,64 @@ export class PolicyGateService {
             routedTo: opened.routedTo,
             workSessionId: opened.workSessionId,
             roundsExhausted: opened.roundsExhausted,
-            landJobId: null as string | null,
             inheritedOwnerApproval: false,
-            wakeRunnerId: null as string | null,
           };
+        }
+
+        // Durable approval carry-over on non-disjoint Smart Catch-Up (§1.3): after Turn 2 JUDGING,
+        // a repeated NEEDS_OWNER (OWNER_JUDGMENT) carries the owner's prior OWNER_JUDGMENT approval
+        // ONLY when patch digest, policy revision, risk ceiling, and owner-review notes all hold.
+        if (
+          needsOwnerReason === 'OWNER_JUDGMENT'
+          && candidate.catchUpFromId !== null
+          && candidate.catchUpAttempt > 0
+        ) {
+          const inheritedMode = await this.passLandingModeInTx(tx, candidate, policyRow, plan, {
+            gateVerdict: 'NEEDS_OWNER',
+            needsOwnerReason: 'OWNER_JUDGMENT',
+          });
+          if (inheritedMode?.kind === 'INHERITED_OWNER_APPROVAL') {
+            assertLandTreePreconditions({
+              candidate: { ...candidate, needsOwnerReason: 'OWNER_JUDGMENT' },
+              policy: policyRow,
+              plan,
+              steps,
+              mode: inheritedMode,
+              effectiveGateVerdict: 'NEEDS_OWNER',
+            });
+            const origin = inheritedMode.approvedAncestors[0]!;
+            assertValidCandidateTransition(candidate.state, 'QUEUED_TO_LAND');
+            await tx.projectLandingCandidate.update({
+              where: { id: candidate.id },
+              data: {
+                state: 'QUEUED_TO_LAND',
+                gateVerdict: 'NEEDS_OWNER',
+                gateSummary: summary,
+                ownerBrief: ownerBrief ?? null,
+                needsOwnerReason: 'OWNER_JUDGMENT',
+                queuedToLandAt: candidate.queuedToLandAt ?? now,
+                queuedBy: 'INHERITED_OWNER_APPROVAL',
+                approvedPatchDigest: origin.approvedPatchDigest,
+                approvedPolicyRevision: origin.approvedPolicyRevision,
+                approvedRiskLevel: plan!.riskLevel,
+                approvedAt: origin.approvedAt,
+                approvedByUserId: origin.approvedByUserId,
+                approvedGateVerdict: origin.approvedGateVerdict,
+                approvedNeedsOwnerReason: origin.approvedNeedsOwnerReason,
+              },
+              select: { id: true },
+            });
+            return {
+              candidateId: candidate.id,
+              landingId: candidate.landingId,
+              verdict,
+              summary,
+              candidateState: 'QUEUED_TO_LAND' as const,
+              serialKey: candidate.serialKey,
+              openItemId: null,
+              inheritedOwnerApproval: true,
+            };
+          }
         }
 
         // Coordinator first (owner ruling 2026-12-12), unless a person must look before any agent
@@ -1943,9 +1995,7 @@ export class PolicyGateService {
           candidateState: 'AWAITING_OWNER' as const,
           openItemId: opened?.itemId ?? null,
           routedTo: coordinatorFirst ? 'COORDINATOR' as const : 'OWNER' as const,
-          landJobId: null as string | null,
           inheritedOwnerApproval: false,
-          wakeRunnerId: null as string | null,
         };
       }
 
@@ -1953,8 +2003,6 @@ export class PolicyGateService {
       assertStepsAllowPassVerdict(steps);
 
       const passMode = await this.passLandingModeInTx(tx, candidate, policyRow, plan);
-      const inheritedOwnerApproval = passMode?.kind === 'INHERITED_OWNER_APPROVAL';
-
       if (!passMode) {
         // R1 (docs/landing-agent-first-design.md §2.2): a PASS waits for the owner only when the owner
         // could merge it. Every step passed (the guard above), so what is left is the policy (moved or
@@ -1990,9 +2038,7 @@ export class PolicyGateService {
             routedTo: opened.routedTo,
             workSessionId: opened.workSessionId,
             roundsExhausted: opened.roundsExhausted,
-            landJobId: null as string | null,
             inheritedOwnerApproval: false,
-            wakeRunnerId: null as string | null,
           };
         }
         await tx.projectLandingCandidate.update({
@@ -2012,13 +2058,11 @@ export class PolicyGateService {
           summary,
           candidateState: 'AWAITING_OWNER' as const,
           openItemId: null,
-          landJobId: null as string | null,
           inheritedOwnerApproval: false,
-          wakeRunnerId: null as string | null,
         };
       }
 
-      // Enforce all land_tree authority & J2 preconditions atomically under J1 partial unique index (§7.1).
+      // Enforce all land_tree authority & J2 preconditions (§7.1). The queue checks them again before it lands.
       assertLandTreePreconditions({
         candidate,
         policy: policyRow,
@@ -2028,122 +2072,54 @@ export class PolicyGateService {
         effectiveGateVerdict: 'PASS',
       });
 
-      if (lineTaken || await serialLineBusyInTx(tx, candidate)) {
-        // Only the line is taken: the session cannot wait for it, so record the verdict and queue the landing
-        // where an owner approval queues (docs/landing-agent-first-design.md §3.6).
-        await tx.projectLandingCandidate.update({
-          where: { id: candidate.id },
-          data: {
-            state: 'AWAITING_OWNER',
-            gateVerdict: 'PASS',
-            gateSummary: summary,
-            ownerApprovalQueuedAt: now,
-            approvalQueuedBy: passMode.kind,
-          },
-          select: { id: true },
-        });
-        return {
-          candidateId: candidate.id,
-          landingId: candidate.landingId,
-          verdict,
-          summary,
-          candidateState: 'LANDING' as const,
-          openItemId: null,
-          landJobId: null as string | null,
-          inheritedOwnerApproval,
-          landingQueued: true as const,
-          wakeRunnerId: null as string | null,
-        };
-      }
-
-      try {
-        await tx.projectLandingCandidate.update({
-          where: { id: candidate.id },
-          data: {
-            state: 'LANDING',
-            gateVerdict: 'PASS',
-            gateSummary: summary,
-          },
-          select: { id: true },
-        });
-      } catch (error) {
-        if (isLandingJ1Conflict(error)) throw new J1TakenDuringPass();
-        throw error;
-      }
-
-      const project = await tx.project.findFirst({
-        where: { id: candidate.projectId, ownerId: candidate.ownerId },
-        select: {
-          coordinatorSessionId: true,
-        },
-      });
-      const landJobId = randomUUID();
-      await tx.projectIntegrationJob.create({
+      assertValidCandidateTransition(candidate.state, 'QUEUED_TO_LAND');
+      const inheritedOrigin = passMode.kind === 'INHERITED_OWNER_APPROVAL'
+        ? passMode.approvedAncestors[0] ?? null
+        : null;
+      await tx.projectLandingCandidate.update({
+        where: { id: candidate.id },
         data: {
-          id: landJobId,
-          projectId: candidate.projectId,
-          ownerId: candidate.ownerId,
-          codebaseId: candidate.codebaseId,
-          kind: 'LAND_CANDIDATE',
-          generation: 1,
-          sessionId: project?.coordinatorSessionId ?? null,
-          landingId: candidate.landingId,
-          serialKey: candidate.serialKey,
-          targetRef: candidate.upstreamRef,
-          upstreamRef: candidate.upstreamRef,
-          sourceRef: candidate.candidateRef ?? candidateHoldingRef(candidate.id),
-          sourceSha: candidate.candidateCommitSha,
-          upstreamSha: candidate.baseSha,
-          testedSha: candidate.candidateCommitSha,
-          testedTreeSha: candidate.candidateTreeSha,
-          // Note: project_integration_job_automatic_chk (migration 0301) restricts
-          // confirmed_automatically = true to LAND_PROMOTION; LAND_CANDIDATE authority
-          // is governed by project_landing_policy.authority + policy_revision.
-          state: 'QUEUED',
-          idempotencyKey: `ij:v1:LAND_CANDIDATE:${candidate.id}:1`,
+          state: 'QUEUED_TO_LAND',
+          gateVerdict: 'PASS',
+          gateSummary: summary,
+          // A Smart Catch-Up child already holds the place its parent had.
+          queuedToLandAt: candidate.queuedToLandAt ?? now,
+          queuedBy: passMode.kind,
+          ...(inheritedOrigin
+            ? {
+                approvedPatchDigest: inheritedOrigin.approvedPatchDigest,
+                approvedPolicyRevision: inheritedOrigin.approvedPolicyRevision,
+                approvedRiskLevel: plan!.riskLevel,
+                approvedAt: inheritedOrigin.approvedAt,
+                approvedByUserId: inheritedOrigin.approvedByUserId,
+                approvedGateVerdict: inheritedOrigin.approvedGateVerdict,
+                approvedNeedsOwnerReason: inheritedOrigin.approvedNeedsOwnerReason,
+              }
+            : {}),
         },
         select: { id: true },
       });
-
-      if (inheritedOwnerApproval) {
-        await appendIntegrationJobEvent(tx, {
-          jobId: landJobId,
-          key: 'owner-approved',
-          kind: 'ENQUEUED',
-          actor: { type: 'OWNER', userId: candidate.ownerId },
-          data: {
-            cause: 'DECISION',
-            approvalSource: 'INHERITED_OWNER_APPROVAL',
-            candidateId: candidate.id,
-            parentCandidateId: candidate.catchUpFromId,
-            policyRevision: candidate.policyRevision,
-          },
-          text: 'Inherited owner approval for Smart Catch-Up child candidate.',
-        });
-      }
-
       return {
         candidateId: candidate.id,
         landingId: candidate.landingId,
         verdict,
         summary,
-        candidateState: 'LANDING' as const,
+        candidateState: 'QUEUED_TO_LAND' as const,
+        serialKey: candidate.serialKey,
         openItemId: null,
-        landJobId,
-        inheritedOwnerApproval,
-        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+        inheritedOwnerApproval: passMode.kind === 'INHERITED_OWNER_APPROVAL',
       };
     }, loggedRetry(this.logger, 'policyGate.recordVerdict'));
 
+    let landJobId: string | null = null;
     if (committed.candidateState === 'FAILED') {
       await settleCandidateLanding(this.prisma, committed.landingId);
       if (committed.openItemId) {
         await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
       }
-    } else if (committed.candidateState === 'LANDING') {
-      if (committed.wakeRunnerId) {
-        this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
-      }
+    } else if (committed.candidateState === 'QUEUED_TO_LAND') {
+      const landed = await this.landingQueue?.(committed.serialKey, committed.candidateId);
+      if (landed?.candidateId === committed.candidateId) landJobId = landed.landJobId;
     } else if (committed.candidateState === 'AWAITING_OWNER') {
       if (committed.openItemId) {
         // Held by the coordinator: its item is delivered, and the owner is not notified yet.
@@ -2153,20 +2129,74 @@ export class PolicyGateService {
       }
     }
 
+    // Last: the verdict and what it owed others are done, and this stops the turn that called.
+    await this.endGateSession(input.ownerId, actingSessionId);
+
     return {
       candidateId: committed.candidateId,
       verdict: committed.verdict,
       summary: committed.summary,
-      candidateState: committed.candidateState,
+      candidateState: committed.candidateState === 'QUEUED_TO_LAND'
+        ? (landJobId ? 'LANDING' : 'QUEUED_TO_LAND')
+        : committed.candidateState,
       openItemId: committed.openItemId,
-      landJobId: committed.landJobId,
+      landJobId,
       ...(committed.inheritedOwnerApproval ? { inheritedOwnerApproval: true } : {}),
-      ...(committed.landingQueued ? { landingQueued: true as const } : {}),
+      ...(committed.candidateState === 'QUEUED_TO_LAND' && landJobId === null ? { landingQueued: true as const } : {}),
       ...(committed.routedTo ? { routedTo: committed.routedTo } : {}),
       ...(committed.workSessionId !== undefined ? { workSessionId: committed.workSessionId } : {}),
       ...(committed.roundsExhausted !== undefined ? { roundsExhausted: committed.roundsExhausted } : {}),
       ...(reasonDefaulted ? { reasonDefaulted: true } : {}),
     };
+  }
+
+  /**
+   * End a `POLICY_GATE` session its candidate no longer needs, as End does. Its candidate has left `PLANNING` / `JUDGING`
+   * by now, so `handlePolicyGateSessionEnded` reads nothing to retry in this end. A failure never undoes the verdict: it is
+   * logged, and `endSettledGateSessions` ends the session later.
+   */
+  private async endGateSession(ownerId: string, sessionId: string): Promise<boolean> {
+    if (!this.sessions) return false;
+    try {
+      await this.sessions.end(ownerId, sessionId);
+      return true;
+    } catch (error) {
+      this.logger.warn(`POLICY_GATE session ${sessionId} was not ended: ${(error as Error)?.message ?? error}`);
+      return false;
+    }
+  }
+
+  /**
+   * The backstop of `recordVerdict`'s end, run by the landing candidate reaper: ends every idle `POLICY_GATE` session that no
+   * unsettled candidate names. That is one whose end failed or was cut off by a restart, one a retry replaced, and one whose
+   * candidate failed without a verdict. A candidate names its session before the session exists, so none is ended early.
+   */
+  async endSettledGateSessions(): Promise<number> {
+    const idle = await this.prisma.session.findMany({
+      where: {
+        openedBy: 'POLICY_GATE',
+        ...turnStateFilter([null]),
+        startedAt: { not: null },
+        cancelRequestedAt: null,
+        deletedAt: null,
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, ownerId: true },
+    });
+    if (idle.length === 0) return 0;
+    const live = await this.prisma.projectLandingCandidate.findMany({
+      where: {
+        policySessionId: { in: idle.map((s) => s.id) },
+        state: { in: ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING'] },
+      },
+      select: { policySessionId: true },
+    });
+    const named = new Set(live.map((c) => c.policySessionId));
+    let ended = 0;
+    for (const session of idle) {
+      if (!named.has(session.id) && await this.endGateSession(session.ownerId, session.id)) ended += 1;
+    }
+    return ended;
   }
 
   /**
@@ -2496,8 +2526,6 @@ export class PolicyGateService {
   }> {
     const shellJobIds: string[] = [];
     const verifierLaunches: PendingVerifierLaunch[] = [];
-    let wakeRunnerId: string | null = null;
-
     const project = await tx.project.findFirst({
       where: { id: input.candidate.projectId, ownerId: input.candidate.ownerId },
       select: {
@@ -2505,8 +2533,9 @@ export class PolicyGateService {
         coordinatorWorkspaceId: true,
       },
     });
-    const hostSessionId = project?.coordinatorSessionId ?? null;
-    wakeRunnerId = (await sessionMachineCheckout(tx, hostSessionId))?.runnerId ?? null;
+    const host = await candidateHostSession(tx, {
+      coordinatorSessionId: project?.coordinatorSessionId, landingId: input.candidate.landingId,
+    });
 
     for (const step of input.steps) {
       if (step.kind === 'SHELL') {
@@ -2519,7 +2548,7 @@ export class PolicyGateService {
             codebaseId: input.candidate.codebaseId,
             kind: 'LANDING_STEP_SHELL',
             generation: 1,
-            sessionId: hostSessionId,
+            sessionId: host.sessionId,
             landingId: input.candidate.landingId,
             serialKey: candidateStepSerialKey(input.candidate.id, step.id),
             targetRef: input.candidate.upstreamRef,
@@ -2563,7 +2592,7 @@ export class PolicyGateService {
       }
     }
 
-    return { shellJobIds, verifierLaunches, wakeRunnerId };
+    return { shellJobIds, verifierLaunches, wakeRunnerId: host.wakeRunnerId };
   }
 
   private async spawnPlannedVerifiersPostCommit(input: {
@@ -2761,7 +2790,7 @@ export class PolicyGateService {
   ): Promise<Set<string>> {
     const visited = new Set<string>();
     let cursor: string | null = catchUpFromId;
-    for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+    for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor; depth += 1) {
       if (visited.has(cursor)) break;
       const row: { id: string; catchUpFromId: string | null } | null =
         await tx.projectLandingCandidate.findFirst({
@@ -2781,8 +2810,8 @@ export class PolicyGateService {
    * chain was owner-approved, riskLevel did not increase, requiresOwnerReview is unset and policyRevision is
    * unchanged. Null when the owner has to approve it, or the tree or policy revision no longer matches.
    *
-   * `promoteQueuedApprovals` asks again when a queued PASS's line frees: any other answer than the one it was
-   * queued with, null included, lands nothing.
+   * `LandingCandidateService.promoteQueue` asks again when a queued PASS's turn comes: any other answer than
+   * the one it was queued with, null included, lands nothing.
    */
   async passLandingModeInTx(
     tx: Prisma.TransactionClient,
@@ -2790,11 +2819,15 @@ export class PolicyGateService {
       ownerId: string;
       policyRevision: number;
       candidateTreeSha: string | null;
+      candidatePatchDigest?: string | null;
+      gateVerdict?: string | null;
+      needsOwnerReason?: string | null;
       catchUpFromId: string | null;
       catchUpAttempt: number;
     },
     policy: { authority: string; policyRevision: number; confirmedAt: Date | null } | null,
     plan: { candidateTreeSha: string; riskLevel: string; requiresOwnerNote: string | null } | null,
+    effective?: { gateVerdict?: string | null; needsOwnerReason?: string | null },
   ): Promise<PassLandingMode | null> {
     if (
       policy === null
@@ -2804,14 +2837,18 @@ export class PolicyGateService {
     ) {
       return null;
     }
-    if (policy.authority === 'AUTOMATIC') {
+    const verdict = effective?.gateVerdict !== undefined ? effective.gateVerdict : (candidate.gateVerdict ?? 'PASS');
+    const reason = effective?.needsOwnerReason !== undefined ? effective.needsOwnerReason : (candidate.needsOwnerReason ?? null);
+    if (verdict === 'PASS' && policy.authority === 'AUTOMATIC') {
       return policy.confirmedAt !== null
         && policy.policyRevision === candidate.policyRevision
         && plan.requiresOwnerNote == null
         ? { kind: 'AUTOMATIC' }
         : null;
     }
-    if (policy.authority !== 'ASK_OWNER' || candidate.catchUpFromId === null || candidate.catchUpAttempt <= 0) {
+    const allowNeedsOwnerJudgment = verdict === 'NEEDS_OWNER' && reason === 'OWNER_JUDGMENT';
+    if (verdict !== 'PASS' && !allowNeedsOwnerJudgment) return null;
+    if (candidate.catchUpFromId === null || candidate.catchUpAttempt <= 0) {
       return null;
     }
     const approvedAncestors = await this.loadApprovedCatchUpAncestorsInTx(
@@ -2822,10 +2859,18 @@ export class PolicyGateService {
     return canInheritOwnerApprovalForCatchUp({
       policy,
       childPolicyRevision: candidate.policyRevision,
+      childPatchDigest: candidate.candidatePatchDigest ?? null,
+      childVerdict: verdict,
+      childNeedsOwnerReason: reason,
       childPlan: { riskLevel: plan.riskLevel, requiresOwnerNote: plan.requiresOwnerNote },
       approvedAncestors,
     })
-      ? { kind: 'INHERITED_OWNER_APPROVAL', approvedAncestors, childRiskLevel: plan.riskLevel }
+      ? {
+          kind: 'INHERITED_OWNER_APPROVAL',
+          approvedAncestors,
+          childRiskLevel: plan.riskLevel,
+          ...(allowNeedsOwnerJudgment ? { allowNeedsOwnerJudgment: true } : {}),
+        }
       : null;
   }
 
@@ -2833,55 +2878,80 @@ export class PolicyGateService {
     tx: Prisma.TransactionClient,
     ownerId: string,
     catchUpFromId: string,
-  ): Promise<Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }>> {
-    const ancestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }> = [];
+  ): Promise<ApprovedCatchUpAncestor[]> {
+    const ancestors: ApprovedCatchUpAncestor[] = [];
     const seen = new Set<string>();
     let cursor: string | null = catchUpFromId;
-    for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+    for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor; depth += 1) {
       if (seen.has(cursor)) break;
       seen.add(cursor);
       const row: {
         id: string;
-        landingId: string;
         state: string;
         gateVerdict: string | null;
+        needsOwnerReason: string | null;
         policyRevision: number;
         catchUpFromId: string | null;
+        fastCarried: boolean;
+        queuedBy: string | null;
+        approvedPatchDigest: string | null;
+        approvedPolicyRevision: number | null;
+        approvedRiskLevel: string | null;
+        approvedAt: Date | null;
+        approvedByUserId: string | null;
+        approvedGateVerdict: string | null;
+        approvedNeedsOwnerReason: string | null;
       } | null = await tx.projectLandingCandidate.findFirst({
         where: { id: cursor, ownerId },
         select: {
           id: true,
-          landingId: true,
           state: true,
           gateVerdict: true,
+          needsOwnerReason: true,
           policyRevision: true,
           catchUpFromId: true,
+          fastCarried: true,
+          queuedBy: true,
+          approvedPatchDigest: true,
+          approvedPolicyRevision: true,
+          approvedRiskLevel: true,
+          approvedAt: true,
+          approvedByUserId: true,
+          approvedGateVerdict: true,
+          approvedNeedsOwnerReason: true,
         },
       });
       if (!row) break;
-      const [plan, ownerApprovedRows] = await Promise.all([
-        tx.projectLandingPlan.findUnique({
-          where: { candidateId: row.id },
-          select: { riskLevel: true },
-        }),
-        tx.$queryRaw<Array<{ id: string }>>`
-          SELECT e."id"
-            FROM "project_integration_job_event" e
-            JOIN "project_integration_job" j ON j."id" = e."job_id"
-           WHERE j."landing_id" = ${row.landingId}::uuid
-             AND j."kind" = 'LAND_CANDIDATE'
-             AND e."key" = 'owner-approved'
-             AND e."actor_type" = 'OWNER'
-           LIMIT 1`,
-      ]);
+      const plan = await tx.projectLandingPlan.findUnique({
+        where: { candidateId: row.id },
+        select: { riskLevel: true },
+      });
+      const verdictEligible =
+        row.gateVerdict === 'PASS'
+        || (row.gateVerdict === 'NEEDS_OWNER' && row.needsOwnerReason === 'OWNER_JUDGMENT');
+      const ownerApproved =
+        row.state === 'SUPERSEDED'
+        && verdictEligible
+        && row.approvedAt !== null
+        && row.approvedPatchDigest !== null
+        && row.needsOwnerReason !== 'PROMPT_INJECTION'
+        && row.approvedNeedsOwnerReason !== 'PROMPT_INJECTION';
       ancestors.push({
         policyRevision: row.policyRevision,
+        approvedPolicyRevision: row.approvedPolicyRevision,
+        approvedPatchDigest: row.approvedPatchDigest,
         riskLevel: plan?.riskLevel ?? null,
-        ownerApproved:
-          row.state === 'SUPERSEDED'
-          && row.gateVerdict === 'PASS'
-          && ownerApprovedRows.length > 0,
+        approvedRiskLevel: row.approvedRiskLevel,
+        approvedAt: row.approvedAt,
+        approvedByUserId: row.approvedByUserId,
+        approvedGateVerdict: row.approvedGateVerdict,
+        approvedNeedsOwnerReason: row.approvedNeedsOwnerReason,
+        needsOwnerReason: row.needsOwnerReason,
+        ownerApproved,
       });
+      // Stop walking once we reach the directly owner-approved ancestor so a fresh explicit /approve
+      // sets a clean approval ceiling unaffected by older pre-approval hops.
+      if (ownerApproved && row.queuedBy === 'OWNER' && !row.fastCarried) break;
       cursor = row.catchUpFromId;
     }
     return ancestors;
@@ -2907,7 +2977,7 @@ export class PolicyGateService {
     if (input.catchUpFromId && input.catchUpAttempt > 0) {
       const seen = new Set<string>();
       let cursor: string | null = input.catchUpFromId;
-      for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+      for (let depth = 0; depth < MAX_TOTAL_CATCH_UP_LINEAGE && cursor; depth += 1) {
         if (seen.has(cursor)) break;
         seen.add(cursor);
         const row: {
@@ -2916,6 +2986,8 @@ export class PolicyGateService {
           baseSha: string | null;
           state: string;
           gateVerdict: string | null;
+          needsOwnerReason: string | null;
+          approvedAt: Date | null;
           catchUpFromId: string | null;
         } | null = await this.prisma.projectLandingCandidate.findFirst({
           where: { id: cursor, ownerId: input.ownerId },
@@ -2925,6 +2997,8 @@ export class PolicyGateService {
             baseSha: true,
             state: true,
             gateVerdict: true,
+            needsOwnerReason: true,
+            approvedAt: true,
             catchUpFromId: true,
           },
         });
@@ -2949,7 +3023,9 @@ export class PolicyGateService {
           ]);
           parentRiskLevel = (parentPlan?.riskLevel as LandingPlanRiskLevel | null) ?? null;
           parentOwnerApproved =
-            row.state === 'SUPERSEDED' && row.gateVerdict === 'PASS' && approvedRows.length > 0;
+            row.state === 'SUPERSEDED'
+            && (row.gateVerdict === 'PASS' || (row.gateVerdict === 'NEEDS_OWNER' && row.needsOwnerReason === 'OWNER_JUDGMENT'))
+            && (row.approvedAt !== null || approvedRows.length > 0);
         }
         cursor = row.catchUpFromId;
       }
@@ -2959,8 +3035,8 @@ export class PolicyGateService {
     const parentGreenReceipts: PolicyGatePriorReceipt[] = [];
     const seenStepIds = new Set<string>();
 
-    // For Smart Catch-Up children (D3): walk the immediate parent's green steps (PASSED + REUSED)
-    // and resolve every REUSED step back to its original platform-executed PASSED receipt and true
+    // For Smart Catch-Up children (D3): walk the immediate parent's green steps (PASSED + REUSED + FAST_CARRIED)
+    // and resolve every step that cites a receipt back to that original platform-executed PASSED receipt and true
     // `originalReceiptBaseSha` (preventing drift across cycles 1 -> 2 -> 3).
     if (input.catchUpFromId && ancestorIds.length > 0) {
       const parentSteps = await this.prisma.$queryRaw<Array<{
@@ -2986,12 +3062,12 @@ export class PolicyGateService {
           JOIN "project_landing_candidate" c ON c."id" = s."candidate_id"
          WHERE s."owner_id" = ${input.ownerId}::uuid
            AND s."candidate_id" = ${input.catchUpFromId}::uuid
-           AND s."status" IN ('PASSED', 'REUSED')
+           AND s."status" IN ('PASSED', 'REUSED', 'FAST_CARRIED')
          ORDER BY s."stage_index" ASC, s."id" ASC`;
 
       const underlyingIds = [...new Set(
         parentSteps
-          .filter((s) => s.status === 'REUSED' && s.reusedStepId)
+          .filter((s) => s.status !== 'PASSED' && s.reusedStepId)
           .map((s) => s.reusedStepId!),
       )];
       const underlyingById = new Map<string, {
@@ -3029,7 +3105,7 @@ export class PolicyGateService {
       }
 
       for (const s of parentSteps) {
-        const resolved = s.status === 'REUSED' && s.reusedStepId
+        const resolved = s.status !== 'PASSED' && s.reusedStepId
           ? underlyingById.get(s.reusedStepId)
           : {
               stepId: s.stepId,
@@ -3144,7 +3220,7 @@ export class PolicyGateService {
       catchUp = {
         catchUpFromId: input.catchUpFromId,
         catchUpAttempt: input.catchUpAttempt,
-        maxCatchUpAttempts: MAX_SMART_CATCH_UP_ATTEMPTS,
+        maxCatchUpAttempts: MAX_TOTAL_CATCH_UP_LINEAGE,
         parentBaseSha,
         newBaseSha: input.newBaseSha,
         parentRiskLevel,

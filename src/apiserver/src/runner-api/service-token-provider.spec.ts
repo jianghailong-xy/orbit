@@ -60,7 +60,7 @@ test('the provider a create-scoped token names reaches the spawn', async () => {
 /** Configured providers as the database holds them; only the first is the caller's to dispatch. The
  *  shared one is an admin's, and the caller is a member (usableProviderScope). */
 const PROVIDERS = [
-  { slug: 'deepseek', runtime: 'claude', enabled: true, ownerId: 'owner-1' },
+  { slug: 'deepseek', runtime: 'claude', enabled: true, ownerId: 'owner-1', defaultModel: 'deepseek-flash' },
   { slug: 'switched-off', runtime: 'claude', enabled: false, ownerId: 'owner-1' },
   { slug: 'someone-elses', runtime: 'claude', enabled: true, ownerId: 'owner-2' },
   { slug: 'team-shared', runtime: 'claude', enabled: true, ownerId: null },

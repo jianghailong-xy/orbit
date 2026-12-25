@@ -2,6 +2,7 @@ import { readByLiveBackgroundJob, runningSubagentCards } from '../sessions/aband
 import { isSessionGenerating } from '../common/session-generating';
 import { ENGINE_TURN } from '../common/session-working';
 import { RELEASE_FACTS_SELECT } from '../common/session-release';
+import { SESSION_FAILURE_COPY_SELECT, sessionFailureCopyInput } from '../common/session-failure-copy';
 import { visibleQuestions, questionHolds } from '../sessions/run-question';
 import http2 from 'node:http2';
 import { randomUUID } from 'node:crypto';
@@ -27,12 +28,10 @@ import { readOwnerItemSessionIds, readOwnerRequestSessionIds } from '../projects
 import {
   SESSION_ENDING_SELECT,
   conversationIsOver,
-  coordinatorUnreachable,
+  openItemsBeingRedone,
   openItemsNoLongerOwed,
-  readCoordinatorReach,
   type SessionEnding,
 } from '../projects/project-open-item';
-import { deadMansSwitchOf } from '../projects/coordinator-health';
 import { agentAlert } from './agent-alert';
 import { badgeDiff, BadgeState } from './badge-diff';
 import { ownerItemAlert } from './owner-item-alert';
@@ -687,7 +686,7 @@ export class PushService {
           retryAt: true,
           completedAt: true,
           deletedAt: true,
-          error: true,
+          ...SESSION_FAILURE_COPY_SELECT,
           // The rolling recap, when one has been written: `settleAlert` prefers it over the
           // rules line, and falls back to that line when it is null.
           recapText: true,
@@ -704,7 +703,8 @@ export class PushService {
       // A scheduled task's run is not a conversation anybody waits on: what it found or how it failed is told by
       // §7.3's rules (notifySchedule), and a run with nothing new rings nobody.
       if (session.runSource === 'SCHEDULE') return;
-      const alert = settleAlert(session);
+      const failure = session.lastTurnOutcome === 'FAILED' ? await sessionFailureCopyInput(this.prisma, session) : null;
+      const alert = settleAlert({ ...session, failure });
       if (!alert) return;
       // Muted silences the session; its own 'on' or 'off' wins over the account's switch; inherit (null) reads that.
       if (session.notificationsMuted || session.notifyTurnFinished === 'off') return;
@@ -1046,24 +1046,6 @@ export class PushService {
   }
 
   /**
-   * Whether the owner item's project has no coordinator to turn to as the push is sent — the same
-   * reading the project page draws the card from (`readCoordinatorReach`), so the banner and the
-   * card it opens name the same cause. Without the sessions service (a test module that never
-   * wired one) it answers false, and the banner says what it always said.
-   */
-  private async coordinatorUnreachableFor(
-    ownerId: string,
-    project: { coordinatorSessionId: string | null; coordinatorSession: SessionEnding | null } | null,
-  ): Promise<boolean> {
-    if (!project) return false;
-    if (!this.moduleRef) return false;
-    // Loaded where it is used, as the run-notify turn above does: the sessions module imports this one.
-    const { SessionsService } = await import('../sessions/sessions.service.js');
-    const sessions = this.moduleRef.get(SessionsService, { strict: false });
-    return coordinatorUnreachable(await readCoordinatorReach(sessions, ownerId, project));
-  }
-
-  /**
    * Tell the account owner that one of the four things only they can answer is waiting
    * (`docs/project-integration-line-contract.md` §7.6 V12).
    *
@@ -1106,7 +1088,6 @@ export class PushService {
             select: {
               title: true,
               coordinatorSessionId: true,
-              coordinatorSession: { select: { ...SESSION_ENDING_SELECT, retryAt: true } },
             },
           },
         },
@@ -1116,11 +1097,11 @@ export class PushService {
       // candidate or task has moved on, which nothing closed yet (`openItemOwed`).
       if (!item || item.state !== 'OPEN') return;
       if ((await openItemsNoLongerOwed(this.prisma, [itemId])).size > 0) return;
+      if ((await openItemsBeingRedone(this.prisma, [itemId])).size > 0) return;
       const input = {
         ...item,
         projectTitle: item.project?.title ?? null,
         promotion: await this.promotionFor(item.promotionId),
-        coordinatorUnreachable: await this.coordinatorUnreachableFor(item.ownerId, item.project),
       };
       let alert = ownerItemAlert(input);
       if (!alert) return;
@@ -1137,7 +1118,6 @@ export class PushService {
         }
       }
 
-      const dms = deadMansSwitchOf(item.payload);
       const body = JSON.stringify({
         aps: {
           alert: { title: alert.title, body: alert.body },
@@ -1161,15 +1141,11 @@ export class PushService {
         ...(item.project?.coordinatorSessionId ? { sessionID: item.project.coordinatorSessionId } : {}),
         projectID: item.projectId,
         openItemID: itemId,
-        ...(dms ? {
-          coordinatorHealthReason: dms.reason,
-          coordinatorHealthDetail: dms.detail,
-        } : {}),
       });
 
-      // Collapse on the item: an item can be pushed twice — handed to the owner and then escalated
-      // again, or re-announced by a replica that raced — and APNs replaces the delivered banner
-      // instead of stacking a second one about the same waiting thing.
+      // Collapse on the item: an item can be pushed twice, re-announced by a replica that raced, and
+      // APNs replaces the delivered banner instead of stacking a second one about the same waiting
+      // thing.
       this.background(feishu && this.feishu
           ? this.feishu.post(feishu, {
             // The same grain as the banner: an item announced again updates its card (§6.2).
@@ -1207,14 +1183,11 @@ export class PushService {
           gateSummary: true,
           sourceTaskIds: true,
           ownerReviewHolder: true,
-          ownerApprovalQueuedAt: true,
         },
       });
       if (!candidate || candidate.state !== 'AWAITING_OWNER') return;
       // Held by its coordinator (NEEDS_OWNER, coordinator first): the owner is told when it surfaces.
       if (candidate.ownerReviewHolder === 'COORDINATOR') return;
-      // Already approved by the owner and waiting for the serial line to free.
-      if (candidate.ownerApprovalQueuedAt !== null) return;
       const project = await this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId: candidate.ownerId },
         select: { title: true, coordinatorSessionId: true },

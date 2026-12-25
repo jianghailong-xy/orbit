@@ -21,6 +21,7 @@ import { MATCHED_BY_CONTENT } from '../sessions/merge-receipt';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { ConvergenceLedgerService } from './convergence-ledger.service';
 import { ScopeActor } from './convergence-contract';
+import { branchName, LEGACY_LANDING_BRANCHES, receiptTargetBranches } from './project-criterion-landing';
 import {
   CheckpointArtifact,
   CheckpointCommit,
@@ -95,6 +96,7 @@ export interface CheckpointRow {
 export type MergeDispatchDecision =
   | { decision: 'ALLOWED'; checkpointId: string | null; sourceSha: string | null }
   | { decision: 'ALREADY_LANDED'; receiptId: string; sourceSha: string; targetSha: string | null }
+  | { decision: 'MERGE_REFUSED_LANDING_POLICY'; checkpointId: null; detail: string }
   | (MergeGateDecision & { decision: Exclude<MergeGateDecision['decision'], 'ALLOWED'> });
 
 @Injectable()
@@ -247,7 +249,14 @@ export class TaskCheckpointService {
    */
   async dispatchGate(
     db: Prisma.TransactionClient | PrismaService,
-    args: { ownerId: string; sessionId: string; taskId: string | null; targetBranch: string },
+    args: {
+      ownerId: string;
+      sessionId: string;
+      taskId: string | null;
+      targetBranch: string;
+      effectiveTargetBranch?: string;
+      requestedBy?: 'USER' | 'AGENT';
+    },
   ): Promise<MergeDispatchDecision> {
     return mergeDispatchGate(db, args);
   }
@@ -408,10 +417,65 @@ export async function checkpointLandingGate(
   });
 }
 
+function targetBranchMatchesUpstream(targetBranch: string, upstreamRef: string): boolean {
+  const trimmed = targetBranch.trim();
+  if (trimmed === '') {
+    // When targetBranch is omitted, the runner auto-detects main -> master.
+    return LEGACY_LANDING_BRANCHES.upstream.includes(branchName(upstreamRef));
+  }
+  return receiptTargetBranches(upstreamRef).includes(trimmed);
+}
+
 export async function mergeDispatchGate(
   db: Prisma.TransactionClient | PrismaService,
-  args: { ownerId: string; sessionId: string; taskId: string | null; targetBranch: string },
+  args: {
+    ownerId: string;
+    sessionId: string;
+    taskId: string | null;
+    targetBranch: string;
+    effectiveTargetBranch?: string;
+    requestedBy?: 'USER' | 'AGENT';
+  },
 ): Promise<MergeDispatchDecision> {
+  if (args.requestedBy === 'AGENT') {
+    const [sealedPlatform] = await db.$queryRaw<Array<{ upstreamRef: string | null }>>(
+      Prisma.sql`
+        SELECT pc."upstream_ref" AS "upstreamRef"
+          FROM "project" p
+          JOIN "project_codebase" pc
+            ON pc."project_id" = p."id" AND pc."slot" = 'primary'
+          JOIN "project_landing_policy" plp
+            ON plp."project_id" = p."id"
+         WHERE p."owner_id" = ${args.ownerId}::uuid
+           AND plp."confirmed_at" IS NOT NULL
+           AND pc."delivery_mode" = 'PLATFORM'
+           AND (
+             p."coordinator_session_id" = ${args.sessionId}::uuid
+             OR (${args.taskId}::uuid IS NOT NULL AND EXISTS (
+               SELECT 1 FROM "task" t
+                WHERE t."id" = ${args.taskId}::uuid
+                  AND t."owner_id" = ${args.ownerId}::uuid
+                  AND t."project_id" = p."id"
+             ))
+           )
+         LIMIT 1
+      `,
+    );
+    const effectiveTarget = args.effectiveTargetBranch ?? args.targetBranch;
+    if (
+      sealedPlatform?.upstreamRef &&
+      targetBranchMatchesUpstream(effectiveTarget, sealedPlatform.upstreamRef)
+    ) {
+      return {
+        decision: 'MERGE_REFUSED_LANDING_POLICY',
+        checkpointId: null,
+        detail:
+          `This project has a sealed PLATFORM landing policy; agents cannot merge directly into ` +
+          `${branchName(sealedPlatform.upstreamRef)}. Submit a landing candidate with landing_submit_candidate instead.`,
+      };
+    }
+  }
+
   const checkpoint = args.taskId ? await latestAcceptedCheckpoint(db, args.ownerId, args.taskId) : null;
   const task = args.taskId ? await managedTaskRevision(db, args.ownerId, args.taskId) : null;
 

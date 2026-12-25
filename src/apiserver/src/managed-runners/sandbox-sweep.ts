@@ -7,6 +7,7 @@ import { sessionHasEnded } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
+import { sandboxOfMacMachine } from './mac-channel-client';
 import { isEphemeralSandbox } from './managed-sandbox-capacity';
 import type { SandboxKubeClient } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, WINDOWS_SCRATCH_SIZE_LIMIT, sandboxPodOfName } from './managed-sandbox-pods';
@@ -41,12 +42,17 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *   idle             one with no command running, no client attached, and, when it runs for a session, that session
  *                    with no turn and no job (S12, S17) for 15 minutes stops, IDLE; five minutes before, its session
  *                    is told. A worktree mount, attached or not, is neither a command nor a client: it does not keep
- *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3)
+ *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3). A preview's owner reaching
+ *                    it, signed in, is activity; a public visitor is not (docs/cloud-services-design.md §4.1)
  *   mounts           a running sandbox's mount whose mounting session has ended is unmounted (`ctl unmount`): its
  *                    runner unmounts as the session closes, and this is what holds when that runner is gone (§6.6.4).
  *                    Each live mount's memory, as `ctl status` reports it, is noted on its row for the list
+ *   previews         a running sandbox's exposed ports and its `expose-<id>` NetworkPolicy are brought to what its live
+ *                    preview routes say, and a policy no live route backs is deleted (sandbox-preview.ts)
  *   orphan Pods      a Pod with this deployment's label that no row expects is deleted once it has been seen so for
  *                    10 minutes (the canary this process runs is not one)
+ *   orphan machines  the same for a machine on a Mac of `sandbox.macos`: its name is all it carries, so a Mac's channel
+ *                    serves one deployment
  *   orphan PVCs      a PVC with this deployment's label that no row holds is reported in the log, with its labels and
  *                    age, and never deleted: after a database restore it may be someone's 30-day data
  *   readiness        the RuntimeClass and StorageClass every sweep, the canary when it is due (switch on only)
@@ -64,8 +70,11 @@ export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
 /** A Pod no row knows is deleted once it has been seen so for this long (§6). */
 export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
 
-/** An Android device or Windows machine being reset in place: STOPPING with no stop reason. */
-const RESETTING: Prisma.ManagedSandboxWhereInput = { kind: { in: ['ANDROID', 'WINDOWS'] }, state: 'STOPPING', stopReason: null };
+/** How long the sweep waits for a Mac to delete an orphan: the Mac goes on without it. */
+const ORPHAN_MACHINE_DELETE_MS = 10_000;
+
+/** An Android device, or a Windows or macOS machine, being reset in place: STOPPING with no stop reason. */
+const RESETTING: Prisma.ManagedSandboxWhereInput = { kind: { in: ['ANDROID', 'WINDOWS', 'MACOS'] }, state: 'STOPPING', stopReason: null };
 const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
 /** Everything a switch-off stops: what holds compute, is on its way to, or is queued for room. */
 const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'] as const;
@@ -90,6 +99,8 @@ export class SandboxSweep {
   private readonly notifier?: SandboxNotifier;
   /** Pods no row knows, by uid: when this process first saw each so. */
   private readonly unknownPods = new Map<string, Date>();
+  /** The same for the machines on the Macs, by Mac, name and start. */
+  private readonly unknownMachines = new Map<string, Date>();
   /** PVCs no row holds that the log has named, by uid: each is reported once per process. */
   private readonly reportedPvcs = new Set<string>();
   /** Notices given, by key: a turn's own key makes a repeat harmless, and this keeps it from being asked for. */
@@ -122,6 +133,7 @@ export class SandboxSweep {
       // After the Linux checks: a KVM canary gives way to queued Linux sandboxes only while they may start (§16.6).
       void this.readiness.refreshAndroid();
       void this.readiness.refreshWindows();
+      void this.readiness.macos.refresh();
     } else if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }] }, select: { id: true } }))) {
       // Switched off, and nothing of this deployment's is kept: nothing to stop, no object to look for.
       return report;
@@ -131,6 +143,11 @@ export class SandboxSweep {
     await this.queued(report);
     await this.running(report);
     await this.endedSessionMounts(report);
+    try {
+      await this.lifecycle.previews.settle();
+    } catch (error) {
+      this.log.error(`sandbox sweep: the preview policies were not settled, tried again next minute: ${(error as Error).message}`);
+    }
     await this.orphans(report);
     return report;
   }
@@ -210,7 +227,7 @@ export class SandboxSweep {
           await this.stop(row, 'SESSION_ENDED', report);
           continue;
         }
-        const status = row.podName ? await this.lifecycle.supervisorStatus(row.podName, row.kind) : 'no run Pod is named';
+        const status = row.podName ? await this.lifecycle.supervisorStatus(row.podName, row.kind, row.macHost) : 'no run Pod is named';
         if (typeof status !== 'string' && status.breaches.length > 0) {
           await this.breach(row, status.breaches.map((b) => b.target), report);
           continue;
@@ -219,6 +236,7 @@ export class SandboxSweep {
           // Only a running sandbox is measured; a stopped one keeps its last value.
           await this.lifecycle.note(row, { diskUsedBytes: BigInt(Math.round(status.disk.usedBytes)), diskMeasuredAt: now });
         }
+        if (typeof status !== 'string' && row.kind === 'LINUX' && row.state === 'RUNNING') await this.lifecycle.previews.reconcile(row.id, status.ingressPorts);
         if (typeof status !== 'string') for (const mount of status.mounts) await noteMountMemory(this.prisma, row.id, mount);
         if (row.stopsAt && now >= row.stopsAt) {
           await this.stop(row, 'TTL', report);
@@ -231,6 +249,12 @@ export class SandboxSweep {
           || (row.runsForSession !== null && isSessionExecuting(row.runsForSession));
         let lastActiveAt = row.lastActiveAt ?? row.runStartedAt ?? now;
         if (isEphemeralSandbox(row.kind) && row.lastExecAt && row.lastExecAt > lastActiveAt) lastActiveAt = row.lastExecAt;
+        // The owner on a preview counts from their last byte, never a time past now; the TTL above still caps the run.
+        const ownerIngressAt = typeof status === 'string' ? null : status.ownerIngressAt;
+        if (ownerIngressAt && ownerIngressAt > lastActiveAt) {
+          lastActiveAt = ownerIngressAt > now ? now : ownerIngressAt;
+          await this.lifecycle.note(row, { lastActiveAt });
+        }
         if (active) {
           lastActiveAt = now;
           await this.lifecycle.note(row, { lastActiveAt: now });
@@ -288,6 +312,7 @@ export class SandboxSweep {
     await this.lifecycle.note(row, { networkBreachAt: now, failure: `Its supervisor reached ${targets.join(', ')} at a re-probe; the sandbox network must block these addresses.` });
     if (row.kind === 'ANDROID') this.readiness?.androidBreached(row.id, targets);
     else if (row.kind === 'WINDOWS') this.readiness?.windowsBreached(row.windowsProfile, row.id, targets);
+    else if (row.kind === 'MACOS') this.readiness?.macos.breached(row.macHost, row.id);
     else this.readiness?.breached(row.id, targets);
     this.log.error(
       `NETWORK_UNCONFINED: sandbox ${row.id} (account ${row.accountId}) reached ${targets.join(', ')} at its supervisor's re-probe. `
@@ -298,6 +323,12 @@ export class SandboxSweep {
   }
 
   private async stop(row: Pick<ManagedSandbox, 'id' | 'accountId'>, reason: ManagedSandboxStopReason, report: SandboxSweepReport): Promise<void> {
+    if (reason === 'ACCOUNT_DISABLED') {
+      await this.prisma.managedSandboxRoute.updateMany({
+        where: { sandbox: { accountId: row.accountId }, revokedAt: null },
+        data: { revokedAt: this.now(), pendingPublicApproval: false },
+      });
+    }
     const after = await this.lifecycle.stop(row.accountId, row.id, reason);
     if (after.stopReason === reason || after.state === 'FAILED') {
       report.stopped.push({ id: row.id, reason });
@@ -338,7 +369,7 @@ export class SandboxSweep {
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     if (!row.runsForSessionId) return;
     if (event === 'RUNNING') {
-      const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ' Its checkout is in /work.' : '';
+      const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ` Its checkout is in ${row.kind === 'MACOS' ? '/Users/orbit/work' : '/work'}.` : '';
       const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
       await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} is running, ${runningImage(row.imageRef, row.imageDigest)}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
@@ -355,7 +386,7 @@ export class SandboxSweep {
     } else if (event === 'STOPPED') {
       await this.tell(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
     } else if (isEphemeralSandbox(row.kind)) {
-      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
+      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
@@ -384,10 +415,11 @@ export class SandboxSweep {
     const claims = await this.kube.persistentVolumeClaims.list({ labelSelector: selector });
     const rows = await this.prisma.managedSandbox.findMany({
       where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }, { podName: { not: null } }] },
-      select: { id: true, state: true, pvcName: true, reservedDiskGiB: true },
+      select: { id: true, state: true, pvcName: true, reservedDiskGiB: true, macHost: true },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     const now = this.now();
+    await this.orphanMachines(report, byId, now);
 
     const seen = new Set<string>();
     for (const pod of pods) {
@@ -421,6 +453,35 @@ export class SandboxSweep {
     }
   }
 
+  /**
+   * The machines on the Macs that no row expects there (docs/macos-sandbox-plan.md §4), as orphan Pods are: one whose
+   * Mac was out of reach when its sandbox stopped, or the canary of an apiserver that was killed. A Mac that does not
+   * answer is looked at again next minute, and nothing else waits for it.
+   */
+  private async orphanMachines(report: SandboxSweepReport, rows: Map<string, { macHost: string | null }>, now: Date): Promise<void> {
+    await Promise.all(this.lifecycle.macs.names.map(async (host) => {
+      try {
+        const channel = this.lifecycle.macs.channel(host);
+        const seen = new Set<string>();
+        for (const machine of await channel.machines()) {
+          const sandboxId = sandboxOfMacMachine(machine.name);
+          if (sandboxId === null || rows.get(sandboxId)?.macHost === host || this.readiness?.macos.ownsCanary(host, machine.name)) continue;
+          const key = `${host}/${machine.name}/${machine.startedAt}`;
+          seen.add(key);
+          const since = this.unknownMachines.get(key) ?? now;
+          this.unknownMachines.set(key, since);
+          if (now.getTime() - since.getTime() < SANDBOX_ORPHAN_POD_GRACE_MS) continue;
+          await channel.delete(sandboxId, ORPHAN_MACHINE_DELETE_MS);
+          report.orphanPodsDeleted.push(machine.name);
+          this.log.warn(`sandbox sweep: deleted machine ${machine.name} on the Mac ${host}, which no sandbox of this deployment expects, after ${SANDBOX_ORPHAN_POD_GRACE_MS / 60_000} minutes`);
+        }
+        for (const key of this.unknownMachines.keys()) if (key.startsWith(`${host}/`) && !seen.has(key)) this.unknownMachines.delete(key);
+      } catch (error) {
+        this.log.warn(`sandbox sweep: the machines on the Mac ${host} could not be checked: ${(error as Error).message}`);
+      }
+    }));
+  }
+
   /** Whether a row of this deployment expects this Pod now, or it is the canary this process runs. */
   private known(pod: Pod, rows: Map<string, { state: ManagedSandbox['state'] }>): boolean {
     const named = sandboxPodOfName(pod.metadata.name);
@@ -439,7 +500,7 @@ export class SandboxSweep {
  */
 export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopReason' | 'failure'>): string {
   const ephemeral = isEphemeralSandbox(row.kind);
-  const name = `${row.kind === 'ANDROID' ? 'Android sandbox' : row.kind === 'WINDOWS' ? 'Windows sandbox' : 'Sandbox'} ${uuidToBase62(row.id)}`;
+  const name = `${row.kind === 'ANDROID' ? 'Android sandbox' : row.kind === 'WINDOWS' ? 'Windows sandbox' : row.kind === 'MACOS' ? 'macOS sandbox' : 'Sandbox'} ${uuidToBase62(row.id)}`;
   const why = row.failure ? ` ${row.failure.trim().replace(/([^.!?])$/, '$1.')}` : '';
   const kept = ephemeral ? 'It was discarded with everything on it.' : 'Its files are kept.';
   let next: string;

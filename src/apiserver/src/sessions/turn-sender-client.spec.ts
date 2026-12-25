@@ -43,7 +43,7 @@ test('sentFrom is read off the sender session, the outside sender, or the turnâ€
   assert.deepEqual(sentFromOf({ senderClient: 'web' }, undefined, { source: 'ORBIT_GUEST', name: 'Ana' }), { client: 'web' });
   assert.deepEqual(sentFromOf({ senderClient: 'ios', senderClientDetail: 'ipad' }, undefined, null), { client: 'ios', device: 'ipad' });
   assert.deepEqual(sentFromOf({ senderClient: 'ios', senderClientDetail: 'watch' }, undefined, null), { client: 'ios' });
-  for (const client of ['web', 'macos', 'android', 'runner'] as const) {
+  for (const client of ['web', 'macos', 'android', 'dingtalk', 'runner'] as const) {
     assert.deepEqual(sentFromOf({ senderClient: client }, undefined, null), { client });
   }
   assert.equal(sentFromOf({ senderClient: null }, undefined, null), null);

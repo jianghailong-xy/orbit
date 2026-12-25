@@ -9,7 +9,6 @@ import {
   FileZipOutlined,
   LeftOutlined,
   MoreOutlined,
-  PushpinFilled,
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { SettingsCard, SettingsHeader, SettingsSection } from '../../components/settings';
@@ -18,7 +17,7 @@ import { Menu, type MenuItem } from '../../components/ui/Menu';
 import { Segmented } from '../../components/ui/Segmented';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
-import { deleteAttachmentEverywhere, fetchAttachmentObjectUrl, setAttachmentPinned } from '../../api';
+import { deleteAttachmentEverywhere, fetchAttachmentObjectUrl } from '../../api';
 import {
   storedFilesQuery,
   type StorageScope,
@@ -26,7 +25,7 @@ import {
   type StoredFilesOrder,
 } from '../../lib/queries';
 import { formatFileSize } from '../../lib/worktreeFile';
-import { evidenceExpiryDate, evidenceFileExpires } from '../../lib/evidenceFiles';
+import { evidenceExpiryDate } from '../../lib/evidenceFiles';
 import { saveUserFile } from '../../lib/userFile';
 import { useToast } from '../../lib/toast';
 import { encodeId } from '../../lib/idCodec';
@@ -46,17 +45,15 @@ const fileNameOf = (file: StoredFile): string => file.fileName ?? 'Pasted image'
 /** How long the file stays, in the words the evidence card uses. */
 export function storedFileKeep(file: StoredFile): string {
   if (file.expiredAt) return `Expired ${evidenceExpiryDate(file.expiredAt)}`;
-  if (file.pinnedAt) return 'Pinned';
   if (file.heldBy === 'EVIDENCE') return 'Kept by evidence';
   if (file.heldBy === 'CONVERSATION') return 'Kept with its session';
-  if (file.expiresAt) return evidenceFileExpires(file.expiresAt);
   return file.source === 'task-input' ? 'Kept with its task' : 'Kept with its session';
 }
 
 /** Why Delete is not offered, or null where it is. */
 export function storedFileCannotDelete(file: StoredFile): string | null {
   if (file.expiredAt) return 'It has expired already.';
-  if (file.heldBy === 'EVIDENCE') return 'Evidence cites it. It can go 30 days after that evidence is sent back or replaced.';
+  if (file.heldBy === 'EVIDENCE') return 'Evidence cites it. It can be deleted once that evidence is sent back or replaced.';
   if (file.heldBy === 'CONVERSATION') return 'It is part of a conversation, and goes when the session is deleted.';
   return null;
 }
@@ -83,14 +80,12 @@ function FileRow({
   file,
   kind,
   onDelete,
-  onPin,
   onDownload,
   onSession,
 }: {
   file: StoredFile;
   kind: StorageScope['kind'];
   onDelete: (file: StoredFile) => void;
-  onPin: (file: StoredFile) => void;
   onDownload: (file: StoredFile) => void;
   onSession: (sessionId: string) => void;
 }) {
@@ -99,9 +94,6 @@ function FileRow({
   const sessionId = file.sessionId;
   const items: MenuItem[] = [
     ...(file.expiredAt ? [] : [{ key: 'download', label: 'Download', onSelect: () => onDownload(file) }]),
-    ...(file.source === 'upload' && !file.expiredAt && file.heldBy !== 'EVIDENCE'
-      ? [{ key: 'pin', label: file.pinnedAt ? 'Unpin' : 'Pin', onSelect: () => onPin(file) }]
-      : []),
     ...(sessionId ? [{ key: 'session', label: 'Go to session', onSelect: () => onSession(sessionId) }] : []),
     { type: 'separator', key: 'separator' },
     {
@@ -121,7 +113,6 @@ function FileRow({
           <Tooltip content={name} truncatedOnly>
             <span className="storage-file-name-text">{name}</span>
           </Tooltip>
-          {file.pinnedAt && <PushpinFilled className="storage-file-pin" aria-label="Pinned" />}
         </div>
         {file.label && <div className="settings-row-description storage-file-label">{file.label}</div>}
         <div className="storage-file-facts">{storedFileFacts(file, kind)}</div>
@@ -164,11 +155,6 @@ export function StorageFilesPage() {
         await refresh();
       },
     });
-  };
-  const pin = (file: StoredFile) => {
-    setAttachmentPinned(file.id, !file.pinnedAt)
-      .then(refresh)
-      .catch((error: Error) => toast.error(file.pinnedAt ? "Couldn't unpin the file" : "Couldn't pin the file", error.message));
   };
   const download = (file: StoredFile) => {
     fetchAttachmentObjectUrl(file.id)
@@ -215,7 +201,6 @@ export function StorageFilesPage() {
                 file={file}
                 kind={kind}
                 onDelete={remove}
-                onPin={pin}
                 onDownload={download}
                 onSession={(id) => navigate(`/sessions/${encodeId(id)}`)}
               />

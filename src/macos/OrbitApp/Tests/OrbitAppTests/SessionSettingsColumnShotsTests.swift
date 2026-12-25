@@ -33,6 +33,9 @@ private struct FixtureSettingsAPI: SessionSettingsAPI {
       "engineVersion": "2.4.1"
     }
     """#
+    func sessionMoveTargets(_ id: String) async throws -> SessionMoveTargets { SessionMoveTargets() }
+    func moveSession(_ id: String, toMachine machineID: String) async throws { throw Unused() }
+
     func sessionSettingsDetail(_ id: String) async throws -> SessionSettingsDetail {
         try JSONDecoder().decode(SessionSettingsDetail.self, from: Data(Self.detail.utf8))
     }
@@ -71,7 +74,7 @@ final class SessionSettingsColumnShotsTests: XCTestCase {
              "The engine waits on the worktree checkout: 38 s of the 41 s before the first token. I traced it to a full "
                 + "fetch of every branch; fetching only the session's branch brings it to 4 s."),
             ("Good. Make that change and run the runner tests.",
-             "Done: the runner fetches the one branch, and the 212 runner tests pass. Three PostgreSQL shards are still "
+             "Done: the runner fetches the one branch, and the 212 runner tests pass. Four PostgreSQL shards are still "
                 + "running in CI; the Windows job will fail again because that run started before the fix."),
         ]
         var events: [String] = []

@@ -611,8 +611,8 @@ export class ProjectsController {
    */
   /**
    * What this project owes somebody a decision about (contract §4.8), in the two groups that say who
-   * acts: `needsYou` is the account owner's — escalations, and everything no coordinator can take —
-   * and `withCoordinator` is what its coordinator conversation is handling. Oldest first in both,
+   * acts: `needsYou` is the account owner's — everything no coordinator can take — and
+   * `withCoordinator` is what its coordinator conversation is handling. Oldest first in both,
    * each row carrying how long it has waited and, while it is the coordinator's, when it stops being.
    */
   @PatScope('projects:read', { workspaceConfinable: false })
@@ -664,31 +664,12 @@ export class ProjectsController {
   }
 
   /**
-   * The owner sending an escalated item back to the project's coordinator (contract §4.7).
-   *
-   * The same door as the answer above, on the same credential: an item reached the owner because
-   * nobody acted on it, so "ask again" is the owner deciding that the coordinator gets another
-   * window — which is not a decision an agent's own tool could make on their behalf. Nothing ends
-   * here; the item goes back with its clock restarted, and what happens to it is the coordinator's.
-   */
-  @PatForbidden('OWNER_INTERACTIVE')
-  @Post(':id/open-items/:itemId/return-to-coordinator')
-  returnOpenItemToCoordinator(
-    @CurrentUser() user: AuthUser,
-    @Param('id', PublicIdPipe) id: string,
-    @Param('itemId', PublicIdPipe) itemId: string,
-  ) {
-    return this.openItems.returnToCoordinator(user.userId, id, itemId);
-  }
-
-  /**
    * The owner closing an item they have handled (contract §4.7's "标记已处理").
    *
-   * The same door as the two above, on the same credential, and the owner is not restricted by whose
-   * item it is: an integration conflict the coordinator never got to, or one the clock escalated to
-   * the owner, is still theirs to end. What is required is the reason — a hand-closed item is one
-   * the platform could not verify, so the sentence is the whole of what the record gains — and the
-   * item must still be open, because an ending is final (its row is guarded against rewrite).
+   * The same door as the one above, on the same credential, and the owner is not restricted by whose
+   * item it is: an integration conflict the coordinator never got to is still theirs to end.
+   * What is required is the reason — a hand-closed item is one the platform could not verify, so the
+   * sentence is the whole of what the record gains — and the item must still be open, because an ending is final (its row is guarded against rewrite).
    */
   /**
    * The owner accepting work that reached the branch without their confirmation (contract §10.8):

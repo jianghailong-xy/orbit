@@ -1,6 +1,7 @@
 package io.orbitd.android.management
 
 import io.orbitd.android.composer.WelcomeCopy
+import io.orbitd.android.composer.headedUsageRows
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -432,7 +433,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                 }
             }
         }
-        if (remove != null) Box {
+        if (remove != null && !pinned) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
             OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
@@ -684,15 +685,18 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 AboutRows(RunnerCopy.ABOUT_RUNS_AS to RunnerPage.runsAsValue(runner), RunnerCopy.ABOUT_REPOS_FOLDER to runner.str("reposRoot"),
                     RunnerCopy.ABOUT_LAST_CHECK_IN to RunnerPage.lastCheckIn(runner, now), RunnerCopy.ABOUT_REGISTERED to RunnerPage.registered(runner, now))
             }
-            FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
-                TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
-                rotatedToken?.let { token ->
-                    SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+            if (managedRow == null && !RunnerPage.isManaged(runner)) {
+                FormSection(footer = RunnerCopy.ROTATE_TOKEN_FOOTER) {
+                    TextButton(onClick = { confirmingRotate = true }) { Text(RunnerCopy.ROTATE_TOKEN) }
+                    rotatedToken?.let { token ->
+                        SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { copy(token) }) { Text(RunnerCopy.COPY) }
+                    }
                 }
-            }
-            FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
-                TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                FormSection(DANGER_ZONE, headerColor = Ink.red, footer = RunnerCopy.REMOVE_FOOTER) {
+                    TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(RunnerCopy.REMOVE, color = Ink.red) }
+                }
             }
             Spacer(Modifier.height(48.dp))
         }
@@ -819,10 +823,17 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
     var editing by remember(id) { mutableStateOf(false) }
     var draft by remember(id) { mutableIntStateOf(serverMax) }
     val scope = rememberCoroutineScope()
+    val capacity = RunnerPage.capacity(runner, now)
     if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text(RunnerCopy.MAX_CONCURRENT) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(RunnerCopy.MAX_CONCURRENT_HINT, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                capacity?.takeIf { it.queued > 0 }?.let {
+                    Text(buildAnnotatedString {
+                        append("${it.active} running${RunnerCopy.SEP}")
+                        withStyle(SpanStyle(color = Ink.amber)) { append(RunnerCopy.queuedCount(it.queued)) }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // The glyph carries the words, so TalkBack says them alone, not "…, minus".
                     TextButton(onClick = { draft -= 1 }, enabled = draft > 1) {
@@ -848,19 +859,42 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
     FormSection(RunnerCopy.CAPACITY, footer = RunnerCopy.CAPACITY_FOOTER) {
         // A meter, as Disk is: the name, `3 of 16 running` and Edit on a line, a bar of the slots taken across the row under them
         // (online only), amber once all are. Edit opens the dialog that changes the limit.
-        val slots = RunnerPage.slots(runner, now)
+        val slots = capacity?.let { it.active to it.max }
         Column(Modifier.padding(bottom = if (slots != null) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(RunnerCopy.MAX_CONCURRENT, Modifier.weight(1f))
-                Text(slots?.let { (active, max) -> RunnerCopy.runningOf(active, max) } ?: "$serverMax",
-                    style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                val reading = capacity?.let { c ->
+                    buildAnnotatedString {
+                        append(RunnerCopy.runningOf(c.active, c.max))
+                        if (c.queued > 0) {
+                            append(RunnerCopy.SEP)
+                            withStyle(SpanStyle(color = Ink.amber)) { append(RunnerCopy.queuedCount(c.queued)) }
+                        }
+                    }
+                }
+                Text(reading ?: AnnotatedString("$serverMax"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 // No padding after Edit, so it ends where the bar under it does.
                 TextButton({ draft = minOf(serverMax, ceiling); editing = true },
                     Modifier.semantics { contentDescription = "${RunnerCopy.EDIT} ${RunnerCopy.MAX_CONCURRENT}" },
                     contentPadding = PaddingValues(start = 12.dp)) { Text(RunnerCopy.EDIT) }
             }
-            slots?.let { (active, max) ->
-                Gauge((active.toFloat() / max).coerceAtMost(1f), if (active >= max) Ink.amber else MaterialTheme.colorScheme.primary, height = 7.dp)
+            capacity?.let { c ->
+                Gauge(c.runFraction, c.queuedFraction, if (c.active >= c.max) Ink.amber else MaterialTheme.colorScheme.primary, height = 7.dp)
+                c.holdNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        capacity?.landingJobs?.let { jobs ->
+            HorizontalDivider()
+            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(RunnerCopy.LANDING_JOBS, Modifier.weight(1f))
+                    Text(buildAnnotatedString {
+                        append(RunnerCopy.runningOf(jobs.running, jobs.max))
+                        if (jobs.queued > 0) { append(RunnerCopy.SEP); withStyle(SpanStyle(color = Ink.amber)) { append(RunnerCopy.queuedCount(jobs.queued)) } }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                }
+                Gauge(if (jobs.max > 0) (jobs.running.toFloat() / jobs.max).coerceIn(0f, 1f) else 0f, 0f,
+                    if (jobs.full) Ink.amber else MaterialTheme.colorScheme.primary, height = 7.dp)
             }
         }
         HorizontalDivider()
@@ -943,7 +977,7 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
             next?.let { Text(AccountCopy.next(it), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
             val windows = RunnerPage.engineWindows(runner, engine, now)
             if (windows.isNotEmpty()) Column(Modifier.padding(top = if (next == null) 8.dp else 4.dp)) {
-                windows.forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
+                headedUsageRows(windows, engine).forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
             }
         }
         if (opens) Chevron()
@@ -1250,7 +1284,7 @@ private fun RunnerEnginePage(api: ManagementApi, id: String, engine: String, rev
                 Text(RunnerAccountCopy.DEFAULT_SIGN_OUT_CONFIRM, color = Ink.red) } },
             dismissButton = { TextButton(onClick = { forcingSignOut = null }) { Text("Cancel") } })
     }
-    pausing?.let { line -> AccountPauseDialog(line.name, PAUSE_SCOPE, onDismiss = { pausing = null }) { minutes -> pause(line, minutes) } }
+    pausing?.let { line -> AccountPauseDialog(line.name, PAUSE_SCOPE, RunnerPage.accountWindows(runner, engine, line.id, System.currentTimeMillis()), onDismiss = { pausing = null }) { minutes -> pause(line, minutes) } }
 }
 
 /** An engine the machine doesn't have, installed from its page as the web's engine row installs it (iOS RunnerEnginePage
@@ -1316,7 +1350,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                        close: () -> Unit, landed: () -> Unit, rename: () -> Unit, remove: () -> Unit, pause: () -> Unit, resume: () -> Unit,
                        openSession: (String) -> Unit, regionBlocked: Boolean = false, setDefault: (() -> Unit)? = null,
                        setDefaultBlocked: String? = null, signOut: (() -> Unit)? = null) {
-    val windows = RunnerPage.accountWindows(runner, engine, line.id)
+    val windows = RunnerPage.accountWindows(runner, engine, line.id, now)
     val removal = RunnerPage.removal(runner.obj("accountRemove"), engine, line.id)
     val paused = RunnerPage.isPaused(line.pausedUntil, now)
     val canSignIn = RunnerPage.canSignIn(runner, engine)
@@ -1375,7 +1409,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                 }
             }
         }
-        if (windows.isNotEmpty()) windows.forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
+        if (windows.isNotEmpty()) headedUsageRows(windows, engine).forEach { UsageWindowRow(it, RunnerPage.resetsLine(it, now), withGroup = true) }
         else if (line.envKey) Text(AccountCopy.ENV_KEY_LINE, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         // Cursor reports no usage for this account, or only 0%, which is no reading (contract §11): under its plan's name, no number at
         // all rather than one Orbit made up (iOS 2 ③).

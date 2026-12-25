@@ -19,7 +19,7 @@ object CardRequests {
         fun projectPath(vararg parts: String) = listOf("projects", requireNotNull(project)) + parts
         fun encoded(body: String) = Wire.json.parseToJsonElement(body).jsonObject
         if (card.family in setOf(CardFamily.TOOL, CardFamily.QUESTION, CardFamily.PLAN, CardFamily.CREATE,
-                CardFamily.BATCH, CardFamily.DAG, CardFamily.BLOCKER, CardFamily.PROVIDER, CardFamily.DELETE, CardFamily.WORKSPACE_WRITE)) {
+                CardFamily.BATCH, CardFamily.DAG, CardFamily.BLOCKER, CardFamily.PROVIDER, CardFamily.DELETE, CardFamily.AGY_HOOKS_TRUST, CardFamily.WORKSPACE_WRITE)) {
             val tool = required("toolName")
             val original = row.obj("input") ?: emptyObject
             val answers = if (verb == CardVerb.ANSWER) {
@@ -37,9 +37,10 @@ object CardRequests {
                 }
             } else null
             val rules = if (verb == CardVerb.REMEMBER) ApprovalRules.remember(tool, original).also { require(it.isNotEmpty()) } else null
-            val behavior = if (verb in setOf(CardVerb.DENY, CardVerb.KEEP_PLANNING, CardVerb.CHAT)) "deny" else "allow"
+            val behavior = if (verb in setOf(CardVerb.DENY, CardVerb.USE_BYPASS, CardVerb.KEEP_PLANNING, CardVerb.CHAT)) "deny" else "allow"
             val body = ApprovalDecision(behavior, if (verb == CardVerb.CHAT) note() else null, answers, rules,
-                sendAsWritten = if (input.sendAsWritten) true else null)
+                sendAsWritten = if (input.sendAsWritten) true else null,
+                useBypass = if (verb == CardVerb.USE_BYPASS) true else null)
             return request(listOf("sessions", card.sessionId, "approvals", card.objectId, "decision"), encoded(Wire.json.encodeToString(body)))
         }
         return when (verb) {
@@ -91,27 +92,13 @@ object CardRequests {
                     if (input.sendAsWritten) put("sendAsWritten", true)
                 })
             }
-            CardVerb.RETURN_COORDINATOR -> request(projectPath("open-items", card.objectId, "return-to-coordinator"))
             CardVerb.RESUME -> request(projectPath("fuse", required("fuseEpisodeId"), "resume"))
             CardVerb.MARK_HANDLED -> request(projectPath("open-items", card.objectId, "resolve"), buildJsonObject { put("note", note(2000)) })
-            // RETRY's three doors (A08-17, `open-item-doors.ts`): a failed task runs again through Run now's door; an integration
-            // item queues its task's landing again, and one that names a merge candidate re-runs that candidate's check — both with
-            // the item's own sentence as the reason the door requires.
-            CardVerb.RETRY_TASK -> request(listOf("tasks", required("taskId"), "execute"), buildJsonObject {
-                put("triggerId", requireNotNull(input.triggerId).also { require(it.isNotBlank()) })
-            })
-            CardVerb.RETRY_INTEGRATION -> request(projectPath("tasks", required("taskId"), "integration", "retry"),
-                buildJsonObject { put("reason", ExceptionCards.retryReason(row)) })
-            CardVerb.RERUN_CHECK -> request(projectPath("promotions", required("promotionId"), "integration", "retry"),
-                buildJsonObject { put("reason", ExceptionCards.retryReason(row)) })
-            CardVerb.CANCEL_TASK -> request(listOf("tasks", required("taskId")), buildJsonObject { put("status", "CANCELLED") }, HttpMethod.PATCH)
             // J-T10's owner end of a timed-out attempt (§4.6 X-E5): the one job the item names, through the same door the landing
             // page's menu presses. It ends it, and nothing is queued again.
             CardVerb.ABANDON -> request(projectPath("integration", "jobs", required("integrationJobId"), "abandon"))
-            // §10.8: Accept answers the item itself and takes no body. Observe again queues a look at the project's line — or joins the
-            // one already queued — with the reason the door requires, and closes nothing by itself.
+            // §10.8: Accept answers the item itself and takes no body.
             CardVerb.ACCEPT -> request(projectPath("open-items", card.objectId, "accept"))
-            CardVerb.OBSERVE -> request(projectPath("integration", "observe"), buildJsonObject { put("reason", note(ExceptionCards.observeReasonMaxLength)) })
             // The task panel's own Reopen task (`TaskReopen`): back to Open, both retirement fields cleared in the one request.
             CardVerb.REOPEN_TASK -> request(listOf("tasks", card.objectId), buildJsonObject {
                 put("status", "OPEN"); put("supersededByTaskId", JsonNull); put("terminalReason", JsonNull)

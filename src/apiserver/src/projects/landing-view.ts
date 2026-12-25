@@ -10,11 +10,11 @@ import type {
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
-import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
+import { hydrateLandingCandidateDtos, type LandingCandidateHydrationRow } from './landing-candidate-dto';
 import { readInFlightJobs } from './project-integration-line';
 import { pushBoundaryPassed } from './project-integration-job';
 import { readLandingTimeline } from './landing-timeline';
-import { INTEGRATION_ITEM_KINDS, openItemInWorkSessionHands, openItemOwed, openItemVisible } from './project-open-item';
+import { INTEGRATION_ITEM_KINDS, openItemBeingRedone, openItemInWorkSessionHands, openItemRedoSession, openItemOwed, openItemVisible } from './project-open-item';
 import { isInFlightJobState } from './in-flight-job-states';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
@@ -81,6 +81,7 @@ export async function readLandingView(
       progressProtocol: true,
       pushReportedGeneration: true,
       checks: true,
+      pullRequestId: true,
     },
   });
 
@@ -90,12 +91,23 @@ export async function readLandingView(
   const inFlight = job && isInFlightJobState(job.state)
     ? (await readInFlightJobs(prisma, landing.projectId)).find((row) => row.jobId === job.id) ?? null
     : null;
-  // docs/design/protected-branch-landing.md §8: the subject's newest pull request, open or settled.
+  const candidateRow = landing.subject === 'CANDIDATE'
+    ? await prisma.projectLandingCandidate.findFirst({
+        where: { landingId: landing.id, ownerId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    : null;
+
+  // docs/design/protected-branch-landing.md §8: the subject's newest pull request, open or settled. One a Smart
+  // Catch-Up handed on to its child names the child's landing, so this landing shows the one it recorded.
+  const recordedPullRequestId = candidateRow?.pullRequestId ?? job?.pullRequestId ?? null;
   const pullRequestRow = await prisma.githubPullRequest.findFirst({
     where: { landingId: landing.id, ownerId },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: PULL_REQUEST_VIEW_SELECT,
-  });
+  }) ?? (recordedPullRequestId
+    ? await prisma.githubPullRequest.findFirst({ where: { id: recordedPullRequestId, ownerId }, select: PULL_REQUEST_VIEW_SELECT })
+    : null);
 
   const [runner, sourceSession, jobRows] = await Promise.all([
     job?.runnerId
@@ -111,13 +123,6 @@ export async function readLandingView(
       select: { id: true },
     }),
   ]);
-
-  const candidateRow = landing.subject === 'CANDIDATE'
-    ? await prisma.projectLandingCandidate.findFirst({
-        where: { landingId: landing.id, ownerId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      })
-    : null;
 
   const todos = await readLandingTodos(prisma, ownerId, {
     projectId: landing.projectId,
@@ -207,33 +212,7 @@ export async function readLandingView(
 async function buildLandingViewCandidateDto(
   prisma: PrismaService,
   ownerId: string,
-  candidateRow: {
-    id: string;
-    projectId: string;
-    codebaseId: string;
-    landingId: string;
-    serialKey: string;
-    policyRevision: number;
-    upstreamRef: string;
-    sourceTaskIds: string[];
-    sourceCommits: Prisma.JsonValue;
-    baseSha: string | null;
-    candidateCommitSha: string | null;
-    candidateTreeSha: string | null;
-    candidateRef: string | null;
-    state: string;
-    failureCode: string | null;
-    catchUpFromId: string | null;
-    catchUpAttempt: number;
-    policySessionId: string | null;
-    policyRetryCount: number;
-    gateVerdict: string | null;
-    gateSummary: string | null;
-    pullRequestId: string | null;
-    landedSha: string | null;
-    createdAt: Date;
-    settledAt: Date | null;
-  },
+  candidateRow: LandingCandidateHydrationRow,
   landingSessionId: string,
   pullRequestRow: Parameters<typeof pullRequestViewOf>[0] | null,
 ): Promise<ProjectLandingCandidateDto> {
@@ -280,7 +259,8 @@ async function readLandingTodos(
   if (tiers.length === 0) return [];
   return prisma.$queryRaw<SessionLandingTodo<Date>[]>(Prisma.sql`
     SELECT item."id", item."kind", item."state", item."title", item."waiting_since" AS "waitingSince",
-           CASE WHEN ${openItemInWorkSessionHands('item')} THEN item."work_session_id" END AS "workSessionId"
+           CASE WHEN ${openItemInWorkSessionHands('item')} THEN item."work_session_id"
+                WHEN ${openItemBeingRedone('item')} THEN ${openItemRedoSession('item')} END AS "workSessionId"
       FROM "project_open_item" item
      WHERE item."owner_id" = ${ownerId}::uuid
        AND item."project_id" = ${subject.projectId}::uuid
@@ -290,6 +270,8 @@ async function readLandingTodos(
        AND ${openItemOwed('item')}
        -- Revision 42 (§12.7): an item its task's own work session is fixing is listed with that session, though no
        -- coordinator has been handed it.
-       AND (${openItemVisible('item')} OR ${openItemInWorkSessionHands('item')})
+       -- One being redone is listed with the run redoing it, and not at all until that run starts.
+       AND (CASE WHEN ${openItemBeingRedone('item')} THEN ${openItemRedoSession('item')} IS NOT NULL
+                 ELSE ${openItemVisible('item')} OR ${openItemInWorkSessionHands('item')} END)
      ORDER BY item."waiting_since" ASC, item."id" ASC`);
 }

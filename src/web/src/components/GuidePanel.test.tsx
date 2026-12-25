@@ -15,7 +15,7 @@ import { GuidePanel } from './GuidePanel';
 import { HelpDrawer } from './HelpDrawer';
 
 /**
- * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): the ✦ mark and "Guide" in the header, new conversation
+ * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): the ✦ mark and "Assistant" in the header, new conversation
  * (＋), past conversations (◷), close; the guide's hello, the composer asking the guide, read-only until the owner
  * approves; the foot linking to the Help center. The real panel and both providers over a stand-in server answering
  * the Ask doors, which the guide uses unchanged.
@@ -200,7 +200,7 @@ const chip = () => panel()!.querySelector('[data-help-ask-chip]')?.textContent;
 describe('the panel (board 04 ④)', () => {
   it('Why? on the second tagged row opens the guide holding that failed token and its cause', async () => {
     await mount();
-    await click(button('Close guide')!);
+    await click(button('Close assistant')!);
     const rows = container.querySelectorAll('[data-help-error="token.invalid"]');
     const failure = { objectKind: 'token', objectId: 'second', failureKind: 'token.invalid' } as const;
     conversation = { ...ANSWERED, failure };
@@ -216,7 +216,7 @@ describe('the panel (board 04 ④)', () => {
 
   it('Why? on a tagged run card attaches the selected session and leaves its upstream detail behind', async () => {
     await mount();
-    await click(button('Close guide')!);
+    await click(button('Close assistant')!);
     const card = container.querySelector('[data-run-never-started="RUNNER_OFFLINE"]')!;
     const failure = { objectKind: 'session', objectId: 'selected-session', failureKind: 'runner.offline' } as const;
     conversation = { ...ANSWERED, failure };
@@ -227,35 +227,46 @@ describe('the panel (board 04 ④)', () => {
     expect(JSON.parse(String(post[1]?.body))).toEqual({ content: 'Why?', surface: 'failure-card', failure });
   });
 
+  it('Why? that the server refuses says the reason it gave', async () => {
+    await mount();
+    await click(button('Close assistant')!);
+    const message = 'You are viewing Orbit as another user, read-only: nothing can be changed';
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ code: 'IMPERSONATION_READ_ONLY', message }),
+      { status: 403, headers: { 'content-type': 'application/json' } }));
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === '✦ Why?')!);
+    expect(panel()!.textContent).toContain(message);
+    expect(panel()!.textContent).not.toContain('could not be loaded');
+  });
+
   it('on a server with no DeepSeek key (§8 Q1 = A), a failure card offers no ✦ Why?', async () => {
     guideKey = false;
     await mount();
-    await click(button('Close guide')!);
+    await click(button('Close assistant')!);
     expect(container.querySelectorAll('[data-help-error="token.invalid"]').length).toBeGreaterThan(0);
     expect(container.querySelector('[data-run-never-started="RUNNER_OFFLINE"]')).not.toBeNull();
     expect([...container.querySelectorAll('button')].filter((b) => b.textContent === '✦ Why?')).toEqual([]);
   });
 
-  it('has the ✦ mark and "Guide" in the header, with new conversation, past conversations and close', async () => {
+  it('has the ✦ mark and "Assistant" in the header, with new conversation, past conversations and close', async () => {
     await mount();
-    expect(panel()!.getAttribute('aria-label')).toBe('Guide');
+    expect(panel()!.getAttribute('aria-label')).toBe('Assistant');
     const head = panel()!.querySelector('header')!;
     expect(head.querySelector('.guide-mark')!.textContent).toBe('✦');
-    expect(head.querySelector('h2')!.textContent).toBe('✦Guide');
+    expect(head.querySelector('h2')!.textContent).toBe('✦Assistant');
     expect([...head.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
       'New conversation',
       'Past conversations',
-      'Close guide',
+      'Close assistant',
     ]);
 
-    await click(button('Close guide', head)!);
+    await click(button('Close assistant', head)!);
     expect(panel()).toBeNull();
   });
 
   it('is dragged wider by its left edge, and the Help center over it opens at the same width', async () => {
     await mount();
     expect(panel()!.style.width).toBe('380px');
-    const handle = container.querySelector<HTMLElement>('[aria-label="Resize Guide"]')!;
+    const handle = container.querySelector<HTMLElement>('[aria-label="Resize Assistant"]')!;
     const pointer = (type: string, x: number) => act(async () => {
       handle.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: x }));
     });
@@ -270,18 +281,18 @@ describe('the panel (board 04 ④)', () => {
     await act(async () => {
       help.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
     });
-    await click(button('Back to Guide')!);
+    await click(button('Back to Assistant')!);
     expect(panel()!.style.width).toBe('440px');
   });
 
-  it('says what it does, asks with "Ask the guide", reads only and asks before changing, and links to the Help center', async () => {
+  it('says what it does, asks with "Ask the assistant", reads only and asks before changing, and links to the Help center', async () => {
     await mount();
     expect(panel()!.querySelector('.help-ask-hero h3')!.textContent).toBe('Hi Mia. What can I help with?');
     expect(panel()!.querySelector('.help-ask-hero p')!.textContent).toBe(
       "I can set things up with you, or work out what went wrong. I read your account's status and the help center; I change nothing unless you approve.",
     );
     const composer = panel()!.querySelector<HTMLTextAreaElement>('textarea')!;
-    expect(composer.getAttribute('placeholder')).toBe('Ask the guide');
+    expect(composer.getAttribute('placeholder')).toBe('Ask the assistant');
     expect(panel()!.querySelector('.help-ask-readonly')!.textContent).toBe('Reads only · asks before changing');
     expect(chip()).toContain('Settings → Machines');
     expect(panel()!.querySelector('footer')!.textContent).toBe('Looking for an article?Help center ›');
@@ -372,7 +383,7 @@ describe('the panel (board 04 ④)', () => {
     expect(panel(), 'still open').toBeTruthy();
     expect(testId('chat-up').dataset.up).toBe('true');
 
-    await click(button('Close guide')!);
+    await click(button('Close assistant')!);
     expect(panel()).toBeNull();
     expect(testId('chat-up').dataset.up, 'the chat was not closed under it').toBe('true');
   });
@@ -388,7 +399,7 @@ describe('the panel and the Help center link both ways (board 04 ③④)', () =>
     expect(drawer()!.getAttribute('aria-label')).toBe('Help center');
     expect(panel(), 'the panel waits under the Help center').toBeNull();
 
-    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Guide"]')!);
+    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Assistant"]')!);
     expect(drawer()).toBeNull();
     expect(panel()).toBeTruthy();
   });
@@ -400,7 +411,7 @@ describe('the panel and the Help center link both ways (board 04 ③④)', () =>
     expect(drawer()!.querySelector('[data-help-pane="article"]')?.getAttribute('data-help-slug')).toBe('a-machine-shows-offline');
     expect(panel()).toBeNull();
 
-    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Guide"]')!);
+    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Assistant"]')!);
     expect(panel()!.querySelector('[data-help-ask-session]')?.getAttribute('data-help-ask-session')).toBe('s-ask');
   });
 });

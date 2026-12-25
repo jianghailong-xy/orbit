@@ -6,10 +6,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountSandboxPage, AccountSandboxView, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
+import previewPayloads from '../../test/sandboxPreviewPayloads.json';
 import androidPayloads from '../../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../../test/sandboxQueuePayloads.json';
+import macosPayloads from '../../test/sandboxMacosPayloads.json';
 import windowsPayloads from '../../test/sandboxWindowsPayloads.json';
-import { chartNumber, coreHoursLine, dayLabel, groupRank, imageLine, monthLabel } from '../../lib/sandboxRows';
+import { chartNumber, coreHoursLine, dayLabel, groupRank, machineLabel, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
 
 /**
@@ -26,9 +28,12 @@ vi.mock('../../api', async (importOriginal) => ({
   listAccountSandboxesPage: vi.fn(),
   sandboxUsage: vi.fn(),
   stopSandbox: vi.fn(),
+  exposeSandbox: vi.fn(),
+  unexposeSandbox: vi.fn(),
+  grantPreview: vi.fn(),
 }));
 vi.mock('../../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { api, listAccountSandboxesPage, sandboxUsage, stopSandbox } = await import('../../api');
+const { api, listAccountSandboxesPage, sandboxUsage, stopSandbox, exposeSandbox, unexposeSandbox } = await import('../../api');
 const { SandboxesSettingsPage } = await import('./SandboxesPage');
 
 const captured = payloads as unknown as {
@@ -132,6 +137,12 @@ beforeEach(() => {
     if (path === '/users/me') return me;
     if (path === '/users/me/preferences' && init?.method === 'PATCH') {
       patches.push(init.body);
+      if ('previewsEnabled' in (init.body ?? {})) {
+        me = init.body?.previewsEnabled === false
+          ? (previewPayloads.meOff as unknown as Me)
+          : (previewPayloads.meOn as unknown as Me);
+        return me;
+      }
       me = init.body?.sandboxesEnabled === false ? captured.turnedOff : captured.turnedOn;
       return me;
     }
@@ -182,7 +193,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
 
   it('says what each is doing and the session it works for, and offers Stop, which says it stops the core-hours', async () => {
     await mount();
-    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Running · started \d{1,2}:\d{2} · \dh \d+m left · for Fix the flaky migration test$/);
+    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Linux · orbit-sandbox · Running · started \d{1,2}:\d{2} · \dh \d+m left · for Fix the flaky migration test$/);
     expect(billOf(live).querySelector('a')!.getAttribute('href')).toBe(`/sessions/${live.runsForSessionId}`);
     expect(offered(billOf(live))).toEqual(['Stop']);
     expect(offered(billOf(other))).toEqual(['Stop']);
@@ -349,18 +360,14 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     await mount();
     await openAllSandboxes();
     const facts = (sandbox: AccountSandboxView) => text(rowOf(sandbox).querySelector('.sandbox-account-facts'));
-    const image = (sandbox: AccountSandboxView) => {
-      const { image: name, digest } = imageLine(sandbox);
-      return `${name}${digest ? ` @${digest}` : ''}`;
-    };
-    expect(facts(live)).toMatch(/^Running · \dh \d+m left · orbit-sandbox @[0-9a-f]{12}$/);
-    expect(facts(other)).toMatch(/ · web-builder:2 @[0-9a-f]{12}$/);
-    expect(facts(cancelled)).toBe(`Cancelled: stopped by an agent · ${image(cancelled)}`);
+    expect(facts(live)).toMatch(/^Linux · orbit-sandbox · Running · \dh \d+m left$/);
+    expect(facts(other)).toMatch(/^Linux · web-builder:2 · /);
+    expect(facts(cancelled)).toBe(`${machineLabel(cancelled)} · Cancelled: stopped by an agent`);
     expect(rowOf(cancelled).querySelector('.sandbox-account-failure')).toBeNull();
-    expect(facts(kept)).toBe(`Stopped: its time ran out · Disk kept until ${day(kept.purgeAt!)} · ${image(kept)}`);
-    expect(facts(failed)).toBe(`Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB · ${image(failed)}`);
+    expect(facts(kept)).toBe(`${machineLabel(kept)} · Stopped: its time ran out · Disk kept until ${day(kept.purgeAt!)}`);
+    expect(facts(failed)).toBe(`${machineLabel(failed)} · Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB`);
     expect(text(rowOf(failed).querySelector('.sandbox-account-failure'))).toBe("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB");
-    expect(facts(purged)).toBe(`Deleted on ${day(purged.purgedAt!)}: 30 days after its last stop · postgres:17 @${purged.imageDigest!.slice(7, 19)}`);
+    expect(facts(purged)).toBe(`Linux · postgres:17 · Deleted on ${day(purged.purgedAt!)}: 30 days after its last stop`);
 
     // The strip under the first line (docs/mocks/sandbox-run-start-native/history-rows.png): what it asked for, and its disk.
     const meter = (sandbox: AccountSandboxView, resource: string) =>
@@ -491,6 +498,8 @@ describe('Settings → Sandboxes: All sandboxes', () => {
 
 describe('Settings → Sandboxes: the account\'s switch', () => {
   it('is on for an account that never wrote it, and leads the page as Enable sandboxes', async () => {
+    // A server that names no types: where it does, their section comes first.
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: undefined });
     await mount();
     expect('sandboxesEnabled' in (captured.me.preferences ?? {})).toBe(false);
     expect(theSwitch().getAttribute('aria-checked')).toBe('true');
@@ -503,7 +512,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(row.closest('.settings-section')).toBeNull();
     expect([...container.querySelectorAll('.settings-section-title')].map(text)).not.toContain('Access');
     expect(text(container.querySelector('[data-setting-anchor="sandboxesEnabled"] .settings-row-description'))).toBe(
-      'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.',
+      'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs.',
     );
   });
 
@@ -534,17 +543,17 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     for (const sandbox of [live, other]) expect(billOf(sandbox)).toBeNull();
     await openAllSandboxes();
     for (const sandbox of [live, other]) {
-      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · Disk kept until /);
+      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Linux · \S+ · Stopped: turned off in Settings · Disk kept until /);
       expect(offered(rowOf(sandbox))).toEqual([]);
     }
     // One stopped earlier keeps its own reason.
-    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: its time ran out · /);
+    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toMatch(/^Linux · \S+ · Stopped: its time ran out · /);
   });
 
   it('shows a sandbox on its way down as Stopping until the list reads it stopped', async () => {
     mockAccountPages(captured.sandboxesStopping);
     await mount();
-    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toBe('Stopping · for Fix the flaky migration test');
+    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toBe('Linux · orbit-sandbox · Stopping · for Fix the flaky migration test');
     expect(button(billOf(live), 'Stop')).toBeUndefined();
     expect(text(container.querySelector('.sandbox-hero-now'))).toContain('Nothing running now');
   });
@@ -560,7 +569,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(theSwitch().getAttribute('aria-checked')).toBe('true');
     // Turning it on woke nothing: the list is as it was, and turning it off again has nothing to stop.
     await openAllSandboxes();
-    expect(text(rowOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · /);
+    expect(text(rowOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Linux · \S+ · Stopped: turned off in Settings · /);
     await click(theSwitch());
     expect(text(popup()!.querySelector('.orbit-popconfirm-description'))).toBe(
       'No sandbox is running. Agents cannot create or wake a sandbox until you turn this on again.',
@@ -609,7 +618,7 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
   it('lists every waiting one under Running and pending, with or without a share, as "Queued · position N", with no Stop', async () => {
     expect(queue.usageQueued.months[0].sandboxes.map((share) => share.sandboxId)).not.toContain(create.id);
     await mount();
-    expect(text(billOf(wake).querySelector('.sandbox-account-facts'))).toBe('Queued · position 2 · for Fix the flaky migration test');
+    expect(text(billOf(wake).querySelector('.sandbox-account-facts'))).toBe('Linux · postgres:17 · Queued · position 2 · for Fix the flaky migration test');
     expect(offered(billOf(wake))).toEqual([]);
     expect(text(billOf(create).querySelector('.sandbox-bill-hours'))).toBe('0 core-hours');
     expect(offered(billOf(create))).toEqual([]);
@@ -626,9 +635,8 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
     const order = [...container.querySelectorAll<HTMLElement>('.sandbox-trouble-row')].map((row) => row.dataset.sandboxState);
     expect(order).toEqual(['QUEUED', 'QUEUED', 'CANCELLED', 'FAILED', 'FAILED']);
     for (const sandbox of [wake, create]) {
-      const { image, digest } = imageLine(sandbox);
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toBe(
-        `Queued: waiting for room since ${hhmm(sandbox.queuedAt!)} · ${image}${digest ? ` @${digest}` : ''}`,
+        `${machineLabel(sandbox)} · Queued: waiting for room since ${hhmm(sandbox.queuedAt!)}`,
       );
       expect(offered(rowOf(sandbox))).toEqual([]);
     }
@@ -808,10 +816,10 @@ describe('Windows sandboxes in Settings', () => {
       expect(text(row)).not.toMatch(/@|GB disk|Disk kept until|30 days|windows/);
       expect(offered(row)).toEqual([]);
     }
-    expect(text(rowOf(byPurpose(rows, 'Build the installer on Windows')))).toMatch(/Stopped: its time ran out · Files deleted on [A-Z][a-z]{2} \d+, \d{4} · Windows · win11-dev/);
-    expect(text(rowOf(byPurpose(rows, 'Check the Edge WebView2 login page')))).toMatch(/Stopped: stopped by you · Files deleted on [A-Z][a-z]{2} \d+, \d{4} · Windows · win11-dev/);
+    expect(text(rowOf(byPurpose(rows, 'Build the installer on Windows')))).toMatch(/Windows · win11-dev · Stopped: its time ran out · Files deleted on [A-Z][a-z]{2} \d+, \d{4}/);
+    expect(text(rowOf(byPurpose(rows, 'Check the Edge WebView2 login page')))).toMatch(/Windows · win11-dev · Stopped: stopped by you · Files deleted on [A-Z][a-z]{2} \d+, \d{4}/);
     if (scene === 'runningAndQueued') {
-      expect(text(rowOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11')).querySelector('.sandbox-account-facts'))).toMatch(/^Queued: waiting for room since \d\d:\d\d · Windows · win11-dev$/);
+      expect(text(rowOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11')).querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Queued: waiting for room since \d\d:\d\d$/);
     }
   });
 });
@@ -821,7 +829,7 @@ describe('Settings over a payload from an apiserver before kinds', () => {
     const old = captured.sandboxes.map(({ kind: _kind, profile: _profile, ...row }) => row as AccountSandboxView);
     expect(old.every((row) => !('kind' in row))).toBe(true);
     mockAccountPages(old);
-    vi.mocked(sandboxUsage).mockResolvedValue(captured.usage);
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: undefined });
     await mount();
     const row = billOf(live);
     expect(row.querySelector('[data-resource="disk"]')).not.toBeNull();
@@ -829,8 +837,123 @@ describe('Settings over a payload from an apiserver before kinds', () => {
     expect(text(popup())).toContain('Its disk is kept for 30 days');
     await click(button(popup()!, 'Cancel'));
     await openAllSandboxes();
-    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toMatch(/Disk kept until .* · .*@/);
+    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toMatch(/^Linux · .* · Disk kept until /);
     expect(text(rowOf(kept).querySelector('.sandbox-history-meters [data-resource="disk"]'))).toMatch(/^Disk.*GB$/);
     expect(container.textContent).not.toMatch(/Windows ·|Android ·|Files deleted/);
+  });
+});
+
+describe('Settings → Sandboxes: the types of sandbox', () => {
+  const tiles = () => [...container.querySelectorAll('.sandbox-type')];
+
+  it('leads the page with the types the server has turned on, each with its logo and what it is for', async () => {
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: ['LINUX', 'WINDOWS', 'ANDROID'] });
+    await mount();
+    expect(text(container.querySelector('.settings-section-title'))).toBe('Sandbox types');
+    expect(tiles().map(text)).toEqual(['LinuxAny container image', 'WindowsInstallers and apps', 'AndroidPhone or tablet']);
+    expect(tiles().map((tile) => tile.querySelector('[data-os]')!.getAttribute('data-os'))).toEqual(['linux', 'windows', 'android']);
+  });
+
+  it('names only what is on, skips a type this build does not know, and is absent from a server that does not say', async () => {
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: ['LINUX', 'PLAN9'] as never });
+    await mount();
+    expect(tiles().map((tile) => tile.getAttribute('data-kind'))).toEqual(['LINUX']);
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.mocked(sandboxUsage).mockResolvedValue({ ...captured.usage, kinds: undefined });
+    await mount();
+    expect(tiles()).toEqual([]);
+    expect(container.textContent).not.toContain('Sandbox types');
+  });
+
+  it('marks each row with its system, its state on the corner', async () => {
+    await mount();
+    await openAllSandboxes();
+    for (const row of [billOf(live), rowOf(live)]) {
+      expect(row.querySelector('.sandbox-os-mark [data-os="linux"]')).not.toBeNull();
+      expect(row.querySelector('.sandbox-os-mark .sandbox-state-mark')!.getAttribute('data-state')).toBe('RUNNING');
+      expect(text(row.querySelector('.sandbox-os-name'))).toBe('Linux');
+    }
+  });
+});
+
+describe('Settings → Sandboxes: previews switch and active previews', () => {
+  it('shows Enable previews (asking before turning off) and lists active previews', async () => {
+    me = previewPayloads.me as unknown as Me;
+    mockAccountPages(previewPayloads.accountPage.items as unknown as AccountSandboxView[]);
+    vi.mocked(exposeSandbox).mockResolvedValue(previewPayloads.exposePublic as never);
+    vi.mocked(unexposeSandbox).mockResolvedValue(previewPayloads.unexposeReply as never);
+
+    await mount();
+
+    const previewsSwitch = container.querySelector<HTMLElement>('[role="switch"][aria-label="Enable previews"]')!;
+    expect(previewsSwitch).toBeTruthy();
+    expect(previewsSwitch.getAttribute('aria-checked')).toBe('true');
+
+    // Turning off asks first via Popconfirm
+    await click(previewsSwitch);
+    expect(popup()?.textContent).toContain('Turn off sandbox previews?');
+    await click(button(popup()!, 'Turn off'));
+    expect(patches).toContainEqual({ previewsEnabled: false });
+
+    const previewRows = [...container.querySelectorAll<HTMLElement>('.sandbox-account-preview-row')];
+    expect(previewRows).toHaveLength(2);
+    expect(previewRows[0].textContent).toContain('Port 3000');
+    expect(previewRows[0].textContent).toContain('Only you');
+    expect(previewRows[1].textContent).toContain('Port 8080');
+    expect(previewRows[1].textContent).toMatch(/Public until /);
+
+    await click(button(previewRows[0], 'Make public'));
+    expect(exposeSandbox).toHaveBeenCalledWith(previewPayloads.accountPage.items[0].id, { port: 3000, visibility: 'public' });
+
+    await click(button(previewRows[0], 'Remove'));
+    expect(unexposeSandbox).toHaveBeenCalledWith(previewPayloads.accountPage.items[0].id, { port: 3000 });
+  });
+});
+
+/** macOS machines as the apiserver answered Settings' reads (src/test/sandboxMacosPayloads.json), in the words of
+ *  docs/mocks/macos-sandbox. */
+describe('macOS sandboxes in Settings', () => {
+  const show = async (scene: Exclude<keyof typeof macosPayloads, 'sessionId'>) => {
+    const answered = macosPayloads[scene];
+    vi.setSystemTime(new Date(answered.usage.asOf));
+    vi.mocked(listAccountSandboxesPage).mockReset().mockImplementation(async (params) =>
+      (params?.scope === 'active' ? answered.active : answered.all) as AccountSandboxPage);
+    vi.mocked(sandboxUsage).mockResolvedValue(answered.usage as SandboxUsageView);
+    await mount();
+    const items = [...(answered.active as AccountSandboxPage).items, ...(answered.all as AccountSandboxPage).items];
+    return (state: string, stopReason: string | null = null) => items.find((row) => row.state === state && row.stopReason === stopReason)!;
+  };
+  const facts = (row: Element) => text(row.querySelector('.sandbox-account-facts'));
+
+  it('bills a running and a queued one, names the type, and asks before Stop and before turning sandboxes off', async () => {
+    const of = await show('runningAndQueued');
+    expect([...container.querySelectorAll('.sandbox-type-name')].map((el) => el.textContent)).toEqual(['Linux', 'macOS']);
+    const running = billOf(of('RUNNING'));
+    expect(facts(running)).toMatch(/^macOS · macos26-dev · Running · started \d\d:\d\d · 1h 15m left · for /);
+    expect(running.querySelector('[data-resource="disk"]')).toBeNull();
+    const queued = billOf(of('QUEUED'));
+    expect(facts(queued)).toMatch(/^macOS · macos26-dev · Queued · position 2 · for /);
+    expect(offered(queued)).toEqual([]);
+    await click(button(running, 'Stop'));
+    expect(text(popup())).toContain('It stops adding core-hours. Stopping this macOS sandbox deletes its files and installed programs.');
+    await click(button(popup()!, 'Cancel'));
+    await click(theSwitch());
+    expect(text(popup())).toContain('2 sandboxes will stop. macOS sandboxes are discarded with their files and installed programs. Agents cannot');
+  });
+
+  it('says Resetting for a reset and Stopping for a stop', async () => {
+    const of = await show('resettingAndStopping');
+    expect(facts(billOf(of('STOPPING')))).toMatch(/^macOS · macos26-dev · Resetting · for /);
+    expect(facts(billOf(of('STOPPING', 'AGENT')))).toMatch(/^macOS · macos26-dev · Stopping · for /);
+  });
+
+  it('keeps discarded and failed ones in History with why, and no disk or Wake', async () => {
+    const of = await show('locked');
+    await openAllSandboxes();
+    expect(text(rowOf(of('FAILED')))).toContain('Failed: The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again');
+    expect(text(rowOf(of('PURGED', 'OWNER')))).toContain('Stopped: stopped by you · Files deleted on');
+    expect(text(rowOf(of('PURGED')))).toContain('Stopped · Files deleted on');
+    for (const row of [of('FAILED'), of('PURGED')]) expect(text(rowOf(row))).not.toMatch(/GB disk|Disk kept until|Wake/);
   });
 });

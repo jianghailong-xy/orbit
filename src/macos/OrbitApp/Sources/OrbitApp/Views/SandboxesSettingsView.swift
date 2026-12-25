@@ -50,9 +50,26 @@ struct SandboxesSettingsPage: View {
         let stopping = AccountSandboxes.stoppedByTurningOff(rows)
         let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
                                                              android: stopping.filter(\.isAndroid).count,
-                                                             windows: stopping.filter(\.isWindows).count)
+                                                             windows: stopping.filter(\.isWindows).count,
+                                                             macos: stopping.filter(\.isMacos).count)
+
+        let types = SandboxTypeTiles.types(usage)
 
         Form {
+            // The types of sandbox this server runs (docs/mocks/sandbox-os-label); nothing from an apiserver that does not say.
+            if !types.isEmpty {
+                Section {
+                    SandboxTypeTiles(types: types, card: Self.card, border: .clear)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                } header: {
+                    VStack(alignment: .leading, spacing: 14) {
+                        pageLead
+                        SettingsHeader(AccountSandboxes.sandboxTypesHeader)
+                    }
+                }
+            }
+
             // Page lead + Enable sandboxes switch (1:1 with web board 05)
             Section {
                 Toggle(AccountSandboxes.enableTitle, isOn: Binding(
@@ -70,10 +87,7 @@ struct SandboxesSettingsPage: View {
                 .settingRow("sandboxesEnabled")
                 SettingChangedLineView(key: "sandboxesEnabled")
             } header: {
-                Text(AccountSandboxes.pageDescription)
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(.secondary)
-                    .textCase(nil)
+                if types.isEmpty { pageLead }
             } footer: {
                 Text(AccountSandboxes.enableDescription)
             }
@@ -206,6 +220,30 @@ struct SandboxesSettingsPage: View {
         }
     }
 
+    private static let card = Color(uiColor: .secondarySystemGroupedBackground)
+
+    private var pageLead: some View {
+        Text(AccountSandboxes.pageDescription)
+            .font(.orbitListSubtitle)
+            .foregroundStyle(.secondary)
+            .textCase(nil)
+    }
+
+    private func osMark(_ row: AccountSandbox) -> some View {
+        SandboxOSMark(kind: row.kind, card: Self.card) {
+            SandboxStateDot(kind: AccountSandboxes.dotKind(row.state))
+        }
+        .foregroundStyle(row.deleted ? Color.secondary : Color.primary)
+        .padding(.top, 2)
+    }
+
+    /// What it runs, before what it is doing. Empty on a row with no purpose: the machine heads that one already.
+    private func machineLead(_ row: AccountSandbox) -> Text {
+        guard AccountSandboxes.purposeLine(row) != nil else { return Text(verbatim: "") }
+        return sandboxMachineLead(kind: row.kind, detail: AccountSandboxes.machineDetail(row),
+                                  strong: row.deleted ? .secondary : .primary)
+    }
+
     // MARK: - Hero card & Daily chart
 
     private func heroCard(current: SandboxMonthUsage?, usage: SandboxUsage?,
@@ -334,20 +372,16 @@ struct SandboxesSettingsPage: View {
             if row.state == "QUEUED" { return AccountSandboxes.queuedPlaceLine(row) }
             return AccountSandboxes.stateLine(row)
         }()
-        // An Android or Windows machine with a purpose says what it is first (web BillRow): "Windows · win11-dev · Running".
-        let machine = AccountSandboxes.purposeLine(row) == nil ? nil : AccountSandboxes.machineLabel(row)
-        let factsText = [machine, stateText].compactMap { $0 }.joined(separator: " · ")
         let busy = model.sandboxes?.busyID == row.id
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 9) {
-                SandboxStateDot(kind: AccountSandboxes.dotKind(row.state))
-                    .padding(.top, 5)
+                osMark(row)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(AccountSandboxes.billName(row))
                         .font(.orbitSubtext.weight(.medium))
                         .lineLimit(2)
-                    sessionFactsLine(stateText: factsText, sessionID: row.runsForSessionId,
+                    sessionFactsLine(lead: machineLead(row), stateText: stateText, sessionID: row.runsForSessionId,
                                      sessionTitle: row.runsForSessionTitle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -366,24 +400,23 @@ struct SandboxesSettingsPage: View {
                         .disabled(busy)
                 }
             }
-            .padding(.leading, 17)
+            .padding(.leading, 43)
         }
         .padding(.vertical, 4)
         .opacity(busy ? 0.55 : 1)
     }
 
     @ViewBuilder
-    private func sessionFactsLine(stateText: String, sessionID: String?, sessionTitle: String?) -> some View {
+    private func sessionFactsLine(lead: Text, stateText: String, sessionID: String?, sessionTitle: String?) -> some View {
         if sessionID == nil {
-            Text("\(stateText) · \(AccountSandboxes.forYourOwnTerminal)")
+            (lead + Text("\(stateText) · \(AccountSandboxes.forYourOwnTerminal)"))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
         } else if let sessionID, let title = sessionTitle {
             let label = title.isEmpty ? AccountSandboxes.untitledConversation : title
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Button { openSession(sessionID) } label: {
-                    Text("\(stateText) · for ")
-                        .foregroundStyle(.secondary)
+                    lead + Text("\(stateText) · for ")
                     + Text(label)
                         .foregroundStyle(.secondary)
                         .underline()
@@ -392,8 +425,9 @@ struct SandboxesSettingsPage: View {
                 .multilineTextAlignment(.leading)
             }
             .font(.orbitLabel)
+            .foregroundStyle(.secondary)
         } else {
-            Text(stateText)
+            (lead + Text(stateText))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
         }
@@ -405,11 +439,7 @@ struct SandboxesSettingsPage: View {
         let isOpen = expandedHistory.contains(row.id)
         let isFailed = row.state == "FAILED"
         let isQueued = row.state == "QUEUED"
-        let machine = AccountSandboxes.machineLabel(row)
-        let purpose = AccountSandboxes.purposeLine(row)
-        // After the facts: the image for Linux; an Android or Windows machine's label, unless it is already the headline.
-        let suffix = machine.map { purpose == nil ? "" : " · \($0)" } ?? " · \(AccountSandboxes.imageLine(row))"
-        let headline = purpose ?? machine ?? AccountSandboxes.imageParts(row).image
+        let headline = AccountSandboxes.purposeLine(row) ?? AccountSandboxes.machineLabel(row)
         let busy = model.sandboxes?.busyID == row.id
 
         // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
@@ -424,19 +454,18 @@ struct SandboxesSettingsPage: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 9) {
-                SandboxStateDot(kind: AccountSandboxes.dotKind(row.state))
-                    .padding(.top, 5)
+                osMark(row)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(headline)
                         .font(.orbitSubtext.weight(row.deleted ? .regular : .medium))
                         .foregroundStyle(row.deleted ? Color.secondary : Color.primary)
                         .lineLimit(2)
                     if isFailed {
-                        (Text(AccountSandboxes.failureLine(row)).foregroundStyle(Color.red)
-                         + Text(suffix).foregroundStyle(Color.secondary))
+                        (machineLead(row) + Text(AccountSandboxes.failureLine(row)).foregroundStyle(Color.red))
                             .font(.orbitLabel)
+                            .foregroundStyle(.secondary)
                     } else {
-                        Text("\(factsText)\(suffix)")
+                        (machineLead(row) + Text(factsText))
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                     }
@@ -480,11 +509,11 @@ struct SandboxesSettingsPage: View {
                     .accessibilityLabel("More for \(headline)")
                 }
             }
-            .padding(.leading, 17)
+            .padding(.leading, 43)
 
             if isOpen {
                 historyTimeline(for: row.id)
-                    .padding(.leading, 17)
+                    .padding(.leading, 43)
             }
         }
         .padding(.vertical, 4)

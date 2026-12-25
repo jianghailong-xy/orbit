@@ -108,10 +108,10 @@ class KimiAccountsTest {
 
     @Test fun eachAccountHasItsOwnThreeWindowsWithTheMonthDrawnOnce() {
         val runner = twoKimi()
-        val default = RunnerPage.accountWindows(runner, "kimi", "default")
+        val default = RunnerPage.accountWindows(runner, "kimi", "default", now)
         assertEquals(listOf("5h limit", "Weekly limit", "Monthly limit"), default.map { it.label })
         assertEquals(listOf(12, 34, 8), default.map { it.percent })
-        val work = RunnerPage.accountWindows(runner, "kimi", "5c2e91a0")
+        val work = RunnerPage.accountWindows(runner, "kimi", "5c2e91a0", now)
         assertEquals(listOf(91, 61, 22), work.map { it.percent })
         assertEquals("Work's five hours turn amber", listOf(true, false, false), work.map { it.nearLimit })
         assertTrue("the coding share of the month is not a row", (default + work).none { it.key == "monthCode" })

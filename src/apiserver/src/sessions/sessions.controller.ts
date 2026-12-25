@@ -69,7 +69,7 @@ import { parseMaxPayload, truncatePayload } from './truncate-payload';
 import { coalesceDeltas, isStreamingDelta } from './coalesce-deltas';
 import { parseTailLines } from './background-job-tail';
 import { translationEventOf } from './reply-translation';
-import { TOOL_USE_ID_RE } from './transcript-around';
+import { AROUND_VALUE_RE } from './transcript-around';
 import {
   KEEPALIVE_MS,
   replayThenLive,
@@ -1054,7 +1054,7 @@ export class SessionsController {
     @Query('status') status?: string,
     @Query('toolName') toolName?: string,
   ) {
-    return this.sessions.listApprovals(user.userId, id, status, toolName);
+    return this.sessions.listApprovals(user.userId, id, status, toolName, user.credential);
   }
 
   /** Allow or deny a pending tool-permission approval. */
@@ -1188,8 +1188,8 @@ export class SessionsController {
     @Query('limit') limit?: string,
     @Query('maxPayload') maxPayload?: string,
     @Query('after') after?: string,
-    // A turn or an event in either id spelling, or a call by its tool_use id, handed through as it is.
-    @Query('around', PublicIdPipe.orMatching(TOOL_USE_ID_RE)) around?: string,
+    // A turn or an event in either id spelling, a tool_use id, a TimelineMarker id, or an ISO timestamp.
+    @Query('around', PublicIdPipe.orMatching(AROUND_VALUE_RE)) around?: string,
   ) {
     const num = (s?: string): number | undefined => {
       const n = Number(s);

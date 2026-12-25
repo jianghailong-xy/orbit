@@ -74,6 +74,13 @@ import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConc
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
 import { runningSessionCounts } from './runner-background-holders';
+import {
+  hasRunnerActiveWork,
+  queuedSessionGatesByRunner,
+  resolveRunnerQueuedCapacity,
+  runnerIntegrationJobCounts,
+  runnerIntegrationJobsView,
+} from './runner-capacity';
 import { runnerResourcesAnswerOf } from './runner-resources';
 import { DIR_PROBE_MAX_PATH, dirProbeAnswerOf } from './dir-probe';
 import { isInternalAddress } from '../shared/public-surface.guard';
@@ -169,7 +176,14 @@ export class RunnersService {
         // When it was last heard from (runners/runner-presence.ts), shown as `lastHeartbeatAt`, and the
         // sessions its background jobs hold slots for, which `activeSessions` counts while it is online.
         ...RUNNER_BEATS,
-        presence: { select: { ...RUNNER_PRESENCE, backgroundJobSessionIds: true, subagentSlots: true } },
+        presence: {
+          select: {
+            ...RUNNER_PRESENCE,
+            backgroundJobSessionIds: true,
+            subagentSlots: true,
+            queuedSubagentRunIds: true,
+          },
+        },
         enrolledAt: true,
         position: true,
         availableCommands: true,
@@ -241,13 +255,17 @@ export class RunnersService {
         managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true } },
       },
     });
-    // How many slots each runner is currently using, so the list can show
-    // utilization (e.g. "3 / 16 running") rather than capacity alone: its sessions in a turn, and
-    // the ones its background jobs hold slots for (runner-background-holders.ts).
-    const activeByRunner = await runningSessionCounts(this.prisma, runners, Date.now());
     // A runner heartbeats every 30s; treat a missed window as offline so the UI
     // reflects dropouts without waiting for a background reaper.
     const now = Date.now();
+    // How many slots each runner is currently using (active sessions + background holders + SubAgent slots),
+    // queued sessions + prioritized hold reason, and active/queued integration jobs — three batched queries
+    // in parallel (zero N+1 per runner).
+    const [activeByRunner, queuedGatesByRunner, integrationJobsByRunner] = await Promise.all([
+      runningSessionCounts(this.prisma, runners, now),
+      queuedSessionGatesByRunner(this.prisma, runners, now),
+      runnerIntegrationJobCounts(this.prisma, where.ownerId, runners),
+    ]);
     // Each runner's engines as Orbit uses them (usedRunnerEngines): named, paused, and without a
     // Default removed from Orbit. null (not []) for a runner that has never reported: "we don't know
     // yet" and "nothing is installed" are different answers, and only one of them is ours to make up.
@@ -313,67 +331,86 @@ export class RunnersService {
       region,
       managedRunner,
       ...r
-    }, index) => ({
-      ...r,
-      managed: !!managedRunner,
-      // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
-      // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
-      // no profile loaded.
-      maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
-      // When it was last present — a beat from either record of it, or heard over the link: what every client reads
-      // "last seen", and offline, from.
-      lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),
-      // Without the part of a removed Default, as the engines are.
-      planUsage: usedPlanUsage(r.planUsage, used[index]),
-      // Never expose null or malformed JSON: clients can always index this as a provider map.
-      runtimeDefaultModels: sanitizeRuntimeDefaultModels(runtimeDefaultModels),
-      selfUpdate: sanitizeRunnerSelfUpdate(selfUpdate),
-      // The effective verdict, never the stored one; null without the capability or a decided check.
-      region: runnerRegionView({ region, capabilities: r.capabilities }, new Date(now)),
-      engines: used[index],
-      // { engine: latest } — each engine's update warning stays hidden while this equals its update.latest.
-      engineUpdateDismissals: sanitizeEngineUpdateDismissals(engineUpdateDismissals),
-      agentFix: agentFixes.get(r.id) ?? null,
-      antigravity: antigravityState({ capabilities: r.capabilities, engines: used[index] }),
-      install: installStateOf({
-        installStatus,
-        installEngine,
-        installCommand,
-        installMessage,
-        installMode,
-      }),
-      accountRemove: accountRemoveStateOf({
-        accountRemoveEngine,
-        codexAccountRemoveAccount,
-        codexAccountRemoveStatus,
-        codexAccountRemoveMessage,
-        codexAccountRemoveSessions: removalSessionIds,
-        sessions: removalSessions.get(r.id),
-      }),
-      claudeAccountSwap: claudeAccountSwapStateOf(
-        { claudeAccountSwapAccount, claudeAccountSwapStatus, claudeAccountSwapMessage, claudeAccountSwapForeign },
-        swapWaiting.get(r.id),
-      ),
-      online: runnerIsOnline({ status: r.status, lastHeartbeatAt: r.lastHeartbeatAt, presence }, now),
-      activeSessions: activeByRunner.get(r.id) ?? 0,
-      // Only on a runner draining for its self-update: the viewer's turns the drain waits for.
-      ...(updateTurns.has(r.id) ? { updateTurns: updateTurns.get(r.id) } : {}),
-      // Only while it drains and something of the viewer's waits on it: the banner and attention item (D3).
-      ...(drainWaiting.has(r.id) ? { drainWaiting: drainWaiting.get(r.id) } : {}),
-      // Only on a self-managed runner held off a newer published beta release because Beta updates is off.
-      ...(!managedRunner
-        ? (() => {
-            const held = this.releases?.betaHeldFor(r.id, {
-              acceptBetaUpdates: ownerAcceptsBetas,
-              runnerVersion: r.version ?? null,
-            });
-            return held ? { betaHeld: held } : {};
-          })()
-        : {}),
-      // Surface the `/` autocomplete catalog under clean names (mirrors the heartbeat DTO).
-      commands: (availableCommands ?? []) as unknown as SlashCommandInfo[],
-      skills: (availableSkills ?? []) as unknown as SlashCommandInfo[],
-    }));
+    }, index) => {
+      const managed = !!managedRunner;
+      const activeSessions = activeByRunner.get(r.id) ?? 0;
+      const { queuedSessions, queuedHoldReason } = resolveRunnerQueuedCapacity(
+        { id: r.id, status: r.status, maxConcurrent: r.maxConcurrent, selfUpdate, managedRunner, presence },
+        queuedGatesByRunner.get(r.id),
+        activeSessions,
+        now,
+      );
+      const integrationJobs = runnerIntegrationJobsView(
+        { managed, maxConcurrent: r.maxConcurrent },
+        integrationJobsByRunner.get(r.id),
+      );
+      const hasActiveWork = hasRunnerActiveWork({ activeSessions, queuedSessions, integrationJobs });
+      return {
+        ...r,
+        managed,
+        // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
+        // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
+        // no profile loaded.
+        maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
+        // When it was last present — a beat from either record of it, or heard over the link: what every client reads
+        // "last seen", and offline, from.
+        lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),
+        // Without the part of a removed Default, as the engines are.
+        planUsage: usedPlanUsage(r.planUsage, used[index]),
+        // Never expose null or malformed JSON: clients can always index this as a provider map.
+        runtimeDefaultModels: sanitizeRuntimeDefaultModels(runtimeDefaultModels),
+        selfUpdate: sanitizeRunnerSelfUpdate(selfUpdate),
+        // The effective verdict, never the stored one; null without the capability or a decided check.
+        region: runnerRegionView({ region, capabilities: r.capabilities }, new Date(now)),
+        engines: used[index],
+        // { engine: latest } — each engine's update warning stays hidden while this equals its update.latest.
+        engineUpdateDismissals: sanitizeEngineUpdateDismissals(engineUpdateDismissals),
+        agentFix: agentFixes.get(r.id) ?? null,
+        antigravity: antigravityState({ capabilities: r.capabilities, engines: used[index] }),
+        install: installStateOf({
+          installStatus,
+          installEngine,
+          installCommand,
+          installMessage,
+          installMode,
+        }),
+        accountRemove: accountRemoveStateOf({
+          accountRemoveEngine,
+          codexAccountRemoveAccount,
+          codexAccountRemoveStatus,
+          codexAccountRemoveMessage,
+          codexAccountRemoveSessions: removalSessionIds,
+          sessions: removalSessions.get(r.id),
+        }),
+        claudeAccountSwap: claudeAccountSwapStateOf(
+          { claudeAccountSwapAccount, claudeAccountSwapStatus, claudeAccountSwapMessage, claudeAccountSwapForeign },
+          swapWaiting.get(r.id),
+        ),
+        online: runnerIsOnline({ status: r.status, lastHeartbeatAt: r.lastHeartbeatAt, presence }, now),
+        activeSessions,
+        queuedSessions,
+        queuedHoldReason,
+        integrationJobs,
+        hasActiveWork,
+        // Only on a runner draining for its self-update: the viewer's turns the drain waits for.
+        ...(updateTurns.has(r.id) ? { updateTurns: updateTurns.get(r.id) } : {}),
+        // Only while it drains and something of the viewer's waits on it: the banner and attention item (D3).
+        ...(drainWaiting.has(r.id) ? { drainWaiting: drainWaiting.get(r.id) } : {}),
+        // Only on a self-managed runner held off a newer published beta release because Beta updates is off.
+        ...(!managedRunner
+          ? (() => {
+              const held = this.releases?.betaHeldFor(r.id, {
+                acceptBetaUpdates: ownerAcceptsBetas,
+                runnerVersion: r.version ?? null,
+              });
+              return held ? { betaHeld: held } : {};
+            })()
+          : {}),
+        // Surface the `/` autocomplete catalog under clean names (mirrors the heartbeat DTO).
+        commands: (availableCommands ?? []) as unknown as SlashCommandInfo[],
+        skills: (availableSkills ?? []) as unknown as SlashCommandInfo[],
+      };
+    });
   }
 
   /**

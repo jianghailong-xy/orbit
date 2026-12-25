@@ -24,12 +24,17 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   admissionReviewResponse,
   claimNamesOf,
+  decideExposePolicyAdmission,
   decidePodAdmission,
   decidePodExecAdmission,
   decideSandboxPodAdmission,
+  decideServiceExecAdmission,
+  decideServiceExposePolicyAdmission,
+  decideServicePodAdmission,
   decideVolumePoolClaimDelete,
   decideVolumePoolPvUpdate,
   noSandboxesDecision,
+  noServicesDecision,
   podImages,
   volumePoolIdsOf,
   type PodAdmissionDecision,
@@ -40,16 +45,20 @@ import {
   type VolumePoolAdmissionRow,
 } from './managed-runner-admission';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
-import { SANDBOX_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
+import { MANAGED_RUNNER_PREVIEW_GATE, MANAGED_RUNNER_PREVIEW_OFF, type ManagedRunnerPreviewGate } from './managed-runner-preview-gate';
+import { SANDBOX_NAMESPACE, SERVICE_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
 import { volumePoolIdOfClaim } from './managed-runner-resources';
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
+import { MANAGED_RUNNER_SERVICES_GATE, MANAGED_RUNNER_SERVICES_OFF, accountServicesEnabled, type ManagedRunnerServicesGate } from './managed-runner-services-gate';
 import { sandboxDeploymentId, sandboxPodOfName, WINDOWS_CONTAINER, WINDOWS_INIT } from './managed-sandbox-pods';
+import { serviceOfExposePolicy, servicePodOfName } from './managed-service-pods';
 import { isWindowsSandboxPath } from './windows-sandbox-path';
 
 const WINDOWS_EXEC_REFUSED: PodAdmissionDecision = { allowed: false, code: 'WINDOWS_EXEC_REFUSED', message: 'The sandbox does not authorize this command.' };
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 import { decideMountPeerPolicyAdmission, sandboxOfMountPeerPolicy, type PolicyAdmissionRequest } from './sandbox-mount-direct';
+import { accountPreviewsEnabled, sandboxOfExposePolicy } from './sandbox-preview';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
 export const MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE = 'MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE';
@@ -270,10 +279,167 @@ export async function reviewMountPeerPolicyAdmission(
 }
 
 /**
+ * The decision for one request of the sandbox manager on an `expose-<id>` NetworkPolicy (`decideExposePolicyAdmission`):
+ * for a create, the sandbox and its preview routes are read from the database, and they, never the policy, say whether
+ * there is one to admit. A failed read throws, which the API server, with `failurePolicy: Fail`, takes as a refusal.
+ */
+export async function reviewExposePolicyAdmission(
+  prisma: Pick<PrismaService, 'managedSandbox'>,
+  profile: ManagedRunnerProfile,
+  gate: Pick<ManagedRunnerPreviewGate, 'enabled'>,
+  request: PolicyAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const sandbox = profile.sandbox;
+  if (!sandbox) return { allowed: false, code: 'NO_SANDBOXES', message: 'this deployment has no sandboxes, so no NetworkPolicy of a sandbox manager is admitted' };
+  const deploymentId = sandboxDeploymentId(profile);
+  const sandboxId = request.operation === 'CREATE' && request.userInfo?.username === sandbox.context.username
+    ? sandboxOfExposePolicy(request.name || request.object?.metadata?.name)
+    : null;
+  const row = sandboxId
+    ? await prisma.managedSandbox.findUnique({
+      where: { id: sandboxId, deploymentId },
+      select: {
+        deploymentId: true, kind: true, state: true,
+        account: { select: { preferences: true } },
+        _count: { select: { routes: { where: { revokedAt: null } } } },
+      },
+    })
+    : null;
+  return decideExposePolicyAdmission(
+    request,
+    row ? { deploymentId: row.deploymentId, kind: row.kind, state: row.state, accountPreviews: accountPreviewsEnabled(row.account), routes: row._count.routes } : null,
+    {
+      namespace: sandbox.context.namespace,
+      managerUsername: sandbox.context.username,
+      deploymentId,
+      edgeNamespace: sandbox.preview?.edgeNamespace ?? null,
+      on: gate.enabled,
+    },
+  );
+}
+
+/** One NetworkPolicy request, by its name: an expose policy's own decision, and the mount's for every other name. */
+export async function reviewPolicyAdmission(
+  prisma: Pick<PrismaService, 'managedSandbox' | 'managedSandboxExec'>,
+  profile: ManagedRunnerProfile,
+  gate: Pick<ManagedRunnerPreviewGate, 'enabled'>,
+  request: PolicyAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const name = request.name || request.object?.metadata?.name || request.oldObject?.metadata?.name;
+  return sandboxOfExposePolicy(name) !== null
+    ? reviewExposePolicyAdmission(prisma, profile, gate, request)
+    : reviewMountPeerPolicyAdmission(prisma, profile, request);
+}
+
+/** Pod admission in `orbit-cloud-services`, backed by the `ManagedService` row in PostgreSQL. */
+export async function reviewServicePodAdmission(
+  prisma: Pick<PrismaService, 'managedService'>,
+  profile: ManagedRunnerProfile,
+  gate: Pick<ManagedRunnerServicesGate, 'enabled'>,
+  request: PodAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  if (!profile.sandbox || !profile.services) return noServicesDecision();
+  const named = request.operation === 'CREATE' ? servicePodOfName(request.object?.metadata?.name ?? request.name) : null;
+  const row = named
+    ? await prisma.managedService.findUnique({
+      where: { id: named.id },
+      select: {
+        id: true,
+        deploymentId: true,
+        state: true,
+        queuedFrom: true,
+        sourceKind: true,
+        imageRef: true,
+        imageDigest: true,
+        pvcName: true,
+        reservedCpu: true,
+        reservedMemoryMiB: true,
+        reservedEphemeralMiB: true,
+        reservedPods: true,
+      },
+    })
+    : null;
+  return decideServicePodAdmission(request, row, {
+    sandbox: profile.sandbox,
+    services: profile.services,
+    deploymentId: sandboxDeploymentId(profile),
+    enabled: gate.enabled,
+  });
+}
+
+/** `pods/exec` admission for service configuration and sandbox promotion. */
+export async function reviewServiceExecAdmission(
+  prisma: Pick<PrismaService, 'managedService'>,
+  profile: ManagedRunnerProfile,
+  gate: Pick<ManagedRunnerServicesGate, 'enabled'>,
+  request: PodAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const deploymentId = sandboxDeploymentId(profile);
+  const named = request.userInfo?.username === profile.services?.context.username && request.namespace === profile.services?.context.namespace
+    ? servicePodOfName(request.name)
+    : null;
+  const row = named && named.kind !== 'unpack'
+    ? await prisma.managedService.findUnique({
+      where: { id: named.id },
+      select: { deploymentId: true, state: true, podName: true, sourceKind: true },
+    })
+    : null;
+  return decideServiceExecAdmission(request, row, {
+    services: profile.services,
+    deploymentId,
+    enabled: gate.enabled,
+  });
+}
+
+/** NetworkPolicy admission for `orbit-service-manager` in `orbit-cloud-services`. */
+export async function reviewServiceExposePolicyAdmission(
+  prisma: Pick<PrismaService, 'managedService'>,
+  profile: ManagedRunnerProfile,
+  gate: Pick<ManagedRunnerServicesGate, 'enabled'>,
+  request: PolicyAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const services = profile.services;
+  if (!services) return noServicesDecision();
+  const deploymentId = sandboxDeploymentId(profile);
+  const serviceId = request.operation === 'CREATE' && request.userInfo?.username === services.context.username
+    ? serviceOfExposePolicy(request.name || request.object?.metadata?.name)
+    : null;
+  const row = serviceId
+    ? await prisma.managedService.findUnique({
+      where: { id: serviceId },
+      select: {
+        deploymentId: true,
+        state: true,
+        account: { select: { preferences: true } },
+        _count: { select: { routes: { where: { revokedAt: null } } } },
+      },
+    })
+    : null;
+  return decideServiceExposePolicyAdmission(
+    request,
+    row
+      ? {
+        deploymentId: row.deploymentId,
+        state: row.state,
+        accountServices: accountServicesEnabled(row.account),
+        routes: row._count.routes,
+      }
+      : null,
+    {
+      namespace: services.context.namespace,
+      managerUsername: services.context.username,
+      deploymentId,
+      edgeNamespace: profile.sandbox?.preview?.edgeNamespace ?? null,
+      on: gate.enabled,
+    },
+  );
+}
+
+/**
  * POST /api/managed-runner/admission — the single-Pod admission webhook
  * (managed-runner-admission.ts), and with the profile's sandbox section its three sandbox configurations: Pods in the
  * sandbox namespace (`reviewSandboxPodAdmission`), the sandbox manager's `pods/exec` CONNECTs
- * (`decidePodExecAdmission`) and its NetworkPolicy writes (`reviewMountPeerPolicyAdmission`). Each request goes to the
+ * (`decidePodExecAdmission`) and its NetworkPolicy writes (`reviewPolicyAdmission`). Each request goes to the
  * decision its own content names, whichever configuration
  * sent it. Raw ids both ways (`@MachineProtocol()`): the answer echoes the
  * request's `uid` exactly. 200 with `allowed` true or false is a decision; anything else is the
@@ -287,6 +453,8 @@ export class ManagedRunnerAdmissionController {
     private readonly prisma: PrismaService,
     @Inject(MANAGED_RUNNER_RUNTIME) private readonly runtime: ManagedRunnerRuntime | null,
     @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate: ManagedRunnerSandboxGate = MANAGED_RUNNER_SANDBOX_OFF,
+    @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly previewGate: ManagedRunnerPreviewGate = MANAGED_RUNNER_PREVIEW_OFF,
+    @Optional() @Inject(MANAGED_RUNNER_SERVICES_GATE) private readonly servicesGate: ManagedRunnerServicesGate = MANAGED_RUNNER_SERVICES_OFF,
   ) {}
 
   private async reviewExec(request: PodAdmissionRequest, profile: ManagedRunnerProfile): Promise<PodAdmissionDecision> {
@@ -307,6 +475,7 @@ export class ManagedRunnerAdmissionController {
     });
     if (!row) return { allowed: false, code: 'NO_SUCH_SANDBOX', message: 'No sandbox owns this Pod.' };
     if (row.kind === 'LINUX') return decision;
+    if (row.kind === 'MACOS') return { allowed: false, code: 'NO_SUCH_SANDBOX', message: 'A macOS sandbox runs on a Mac and has no Pod.' };
     if (row.kind === 'WINDOWS') return (await this.windowsExecAllowed(request, id, row)) ? decision : WINDOWS_EXEC_REFUSED;
     const refused: PodAdmissionDecision = { allowed: false, code: 'ANDROID_EXEC_REFUSED', message: 'The device does not authorize this command.' };
     const options = request.object as unknown as { container?: string; tty?: boolean; stdin?: boolean; stdout?: boolean; stderr?: boolean; command?: string[] } | undefined;
@@ -369,12 +538,21 @@ export class ManagedRunnerAdmissionController {
     if (!runtime?.available) throw new ServiceUnavailableException(managedRunnerUnavailableReason());
     if (runtime.profile.backend === 'docker') throw admissionNotApplicable();
     const profile = runtime.profile;
+    const isServiceManager = Boolean(profile.services && request.userInfo?.username === profile.services.context.username);
     const decision = request.operation === 'CONNECT'
-      ? await this.reviewExec(request, profile)
+      ? isServiceManager
+        ? await reviewServiceExecAdmission(this.prisma, profile, this.servicesGate, request)
+        : await this.reviewExec(request, profile)
       : request.resource?.resource === 'networkpolicies'
-        ? await reviewMountPeerPolicyAdmission(this.prisma, profile, request as unknown as PolicyAdmissionRequest)
+        ? isServiceManager
+          ? await reviewServiceExposePolicyAdmission(this.prisma, profile, this.servicesGate, request as unknown as PolicyAdmissionRequest)
+          : await reviewPolicyAdmission(this.prisma, profile, this.previewGate, request as unknown as PolicyAdmissionRequest)
         : request.resource?.resource === 'persistentvolumeclaims' || request.resource?.resource === 'persistentvolumes'
           ? await reviewVolumePoolAdmission(this.prisma, profile, request as unknown as VolumeAdmissionRequest)
+        : profile.services && request.namespace === profile.services.context.namespace
+          ? await reviewServicePodAdmission(this.prisma, profile, this.servicesGate, request)
+          : request.namespace === SERVICE_NAMESPACE
+            ? noServicesDecision()
         : profile.sandbox && request.namespace === profile.sandbox.context.namespace
           ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
           : request.namespace === SANDBOX_NAMESPACE

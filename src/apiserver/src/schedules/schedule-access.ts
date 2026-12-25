@@ -90,8 +90,9 @@ function claudeCheckOnly(level: AccessLevel | null | undefined, provider: string
  *   * `notify`, a line in front of the owner;
  *   * `model_tier_add`, the one write that is not the run's own: the daily new-model check edits no code, and what it
  *     finds is a row (docs/model-tier-table-design.md §7.1). The server refuses it for an owner who is not an admin;
- *   * reads: tasks, sessions (their turns included), projects, the wiki, Documents and the model tier table
- *     (`model_tier_list`, admin owners only);
+ *   * reads: tasks, sessions (listed by status, newest turn first, as well as searched and read, their turns
+ *     included; a daily check lists the owner's FAILED sessions with `session_list`), projects, the wiki,
+ *     Documents and the model tier table (`model_tier_list`, admin owners only);
  *   * the guide, which reads the operation catalogue and asks the server nothing.
  *
  * Absent on purpose: `bg_run` (a shell outside Claude's check), `session_merge`, `task_start`, `task_update`,
@@ -111,6 +112,7 @@ export const CHECK_ONLY_CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   'mcp__orbit__task_get',
   'mcp__orbit__task_list',
   'mcp__orbit__session_get',
+  'mcp__orbit__session_list',
   'mcp__orbit__session_search',
   'mcp__orbit__session_turns',
   'mcp__orbit__project_get',
@@ -145,7 +147,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__integration_request_promotion', 'mcp__orbit__integration_retry',
   'mcp__orbit__integration_skip_merge_check', 'mcp__orbit__landing_policy_propose_change',
   'mcp__orbit__landing_submit_candidate', 'mcp__orbit__merge_receipt', 'mcp__orbit__merge_receipts',
-  'mcp__orbit__open_item_hand_over', 'mcp__orbit__open_item_resolve', 'mcp__orbit__policy_gate_amend_plan',
+  'mcp__orbit__open_item_resolve', 'mcp__orbit__policy_gate_amend_plan',
   'mcp__orbit__policy_gate_record_verdict',
   'mcp__orbit__policy_gate_submit_plan', 'mcp__orbit__project_blocker_resolve',
   'mcp__orbit__project_create', 'mcp__orbit__project_crossings', 'mcp__orbit__project_delete',
@@ -161,7 +163,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__schedule_run_now', 'mcp__orbit__schedule_run_stop', 'mcp__orbit__schedule_wakeup',
   'mcp__orbit__session_await', 'mcp__orbit__session_complete', 'mcp__orbit__session_create',
   'mcp__orbit__session_delete', 'mcp__orbit__session_end', 'mcp__orbit__session_interrupt',
-  'mcp__orbit__session_list', 'mcp__orbit__session_merge', 'mcp__orbit__session_move', 'mcp__orbit__session_reply',
+  'mcp__orbit__session_merge', 'mcp__orbit__session_move', 'mcp__orbit__session_reply',
   'mcp__orbit__session_send', 'mcp__orbit__settings_get', 'mcp__orbit__settings_propose', 'mcp__orbit__subagent_rate',
   'mcp__orbit__task_attribution', 'mcp__orbit__task_await', 'mcp__orbit__task_batch_pin', 'mcp__orbit__task_comment',
   'mcp__orbit__task_confirmation_return', 'mcp__orbit__task_confirmation_review', 'mcp__orbit__task_create',
@@ -185,7 +187,13 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   // Orbit Cloud sandboxes (runner-go sandbox_tools.go): a check creates and runs nothing in one.
   'mcp__orbit__sandbox_create', 'mcp__orbit__sandbox_wake', 'mcp__orbit__sandbox_list',
   'mcp__orbit__sandbox_mount', 'mcp__orbit__sandbox_unmount',
+  'mcp__orbit__sandbox_expose', 'mcp__orbit__sandbox_unexpose',
   'mcp__orbit__sandbox_extend', 'mcp__orbit__sandbox_stop', 'mcp__orbit__sandbox_delete',
+  // Orbit Cloud hosted services (runner-go service_tools.go): a check operates no hosted services.
+  'mcp__orbit__service_create', 'mcp__orbit__service_deploy', 'mcp__orbit__service_list',
+  'mcp__orbit__service_get', 'mcp__orbit__service_logs', 'mcp__orbit__service_restart',
+  'mcp__orbit__service_stop', 'mcp__orbit__service_start', 'mcp__orbit__service_delete',
+  'mcp__orbit__service_secret_request',
 ];
 
 /**

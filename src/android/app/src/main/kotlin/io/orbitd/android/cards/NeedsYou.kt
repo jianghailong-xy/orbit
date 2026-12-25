@@ -61,12 +61,23 @@ enum class ReaderSide { ABOVE, BELOW }
 /** One card waiting in the conversation on screen, and whether the reader answers it by replying (a question) or by
  * pressing a door (an exception that became theirs, a pause only they can lift). [glyph] is the capsule's mark when this row
  * is the one a press goes to and it is neither: a landing waiting for Merge into main carries the merge's. */
-data class BelowRow(val rowId: String, val isQuestion: Boolean, val glyph: NeedsYouGlyph? = null)
+data class BelowRow(
+    val rowId: String,
+    val isQuestion: Boolean,
+    val glyph: NeedsYouGlyph? = null,
+    val aroundTarget: String? = null,
+)
 
 /** What is waiting in THIS conversation: how many, the row a press goes to, the bar's line, and the mark of the card a press
- * goes to (OrbitKit `WaitingBelow`). */
-data class WaitingBelow(val count: Int, val rowId: String, val text: String, val side: ReaderSide? = null,
-    val glyph: NeedsYouGlyph = NeedsYouGlyph.QUESTION)
+ * goes to (OrbitKit `WaitingBelow`). [aroundTarget] is non-nil when the row lies outside the loaded window and a press jumps via `?around=`. */
+data class WaitingBelow(
+    val count: Int,
+    val rowId: String,
+    val text: String,
+    val side: ReaderSide? = null,
+    val glyph: NeedsYouGlyph = NeedsYouGlyph.QUESTION,
+    val aroundTarget: String? = null,
+)
 
 /** The needs-you bar's rules (OrbitKit `NeedsYouLogic`, `SessionGrouping`), read off the Open snapshot the directory
  * already holds and the cards this conversation draws — so the bar costs no request. */
@@ -79,7 +90,8 @@ object NeedsYouLogic {
     fun below(rows: List<BelowRow>, side: ReaderSide?): WaitingBelow? {
         val first = rows.firstOrNull() ?: return null
         return WaitingBelow(rows.size, first.rowId, belowText(rows.size, rows.all { it.isQuestion }, side), side,
-            first.glyph ?: if (first.isQuestion) NeedsYouGlyph.QUESTION else NeedsYouGlyph.WARNING)
+            first.glyph ?: if (first.isQuestion) NeedsYouGlyph.QUESTION else NeedsYouGlyph.WARNING,
+            aroundTarget = first.aroundTarget)
     }
 
     /** "1 open question below" while every card counted is a question; "2 waiting below" otherwise. The direction word
@@ -106,7 +118,11 @@ object NeedsYouLogic {
                 CardFamily.OWNER_CONFIRMATION -> if (CardVerb.CONFIRM_OWNER in card.actions &&
                     card.source.obj("waiting")?.obj("review")?.text("state") != "UNDER_REVIEW") add(BelowRow(card.key, true))
                 CardFamily.OWNER_QUESTION -> if (owned) add(BelowRow(card.key, true))
-                CardFamily.EXCEPTION -> if (owned) add(BelowRow(card.key, false))
+                CardFamily.EXCEPTION -> if (owned) add(BelowRow(
+                    card.key,
+                    isQuestion = false,
+                    aroundTarget = SessionCardPlacement.markerIdOf(card),
+                ))
                 CardFamily.PROMOTION -> if (card.source.text("state") == "READY" && card.actions.isNotEmpty()) add(BelowRow(card.key, true))
                 else -> Unit
             }
@@ -150,12 +166,34 @@ object NeedsYouLogic {
     /** The prefix of an owner request's row address: the pending request this conversation filed, drawn inline where it was filed. */
     const val ownerRequestPrefix = "owner-request:"
 
-    /** The pending owner requests this conversation drew inline (iOS `.ownerRequest` rows of `openBelowRows`), by where each sits:
-     * [placed] is [OwnerRequests.place]'s map (row index, -1 ahead of every loaded row), walked in that order, a row's own
-     * requests oldest first. Not a question: the owner answers it by a door. -1 is drawn only once no older rows remain. */
-    fun ownerRequestRows(placed: Map<Int, List<OwnerRequest>>, hasOlder: Boolean = false): List<BelowRow> =
-        placed.entries.filter { !(it.key < 0 && hasOlder) }.sortedBy { it.key }
+    /**
+     * Pending owner requests for this conversation: in-window ones ordered by their placed row index,
+     * plus off-window pending ones carrying `aroundTarget = owner_request:<publicId>` so tapping the
+     * waiting capsule jumps directly to their page via `GET /sessions/:id/events/page?around=`.
+     */
+    fun ownerRequestRows(
+        placed: Map<Int, List<OwnerRequest>>,
+        hasOlder: Boolean = false,
+        allRequests: List<OwnerRequest> = emptyList(),
+        detached: Boolean = false,
+    ): List<BelowRow> {
+        val inWindowIds = placed.values.flatten().mapTo(HashSet()) { it.id }
+        val preWindow = if (hasOlder || detached) {
+            allRequests.filter { it.pending && it.id !in inWindowIds }.map { req ->
+                BelowRow(
+                    rowId = ownerRequestPrefix + req.id,
+                    isQuestion = false,
+                    aroundTarget = io.orbitd.android.core.realtime.TimelineMarker.id(
+                        io.orbitd.android.core.realtime.TimelineMarkerKind.OWNER_REQUEST,
+                        io.orbitd.android.core.realtime.TimelineMarker.toPublicId(req.id),
+                    ),
+                )
+            }
+        } else emptyList()
+        val inWindow = placed.entries.filter { !(it.key < 0 && hasOlder) }.sortedBy { it.key }
             .flatMap { entry -> entry.value.filter { it.pending }.map { BelowRow(ownerRequestPrefix + it.id, false) } }
+        return if (hasOlder && !detached) preWindow + inWindow else inWindow + preWindow
+    }
 
     /** The address the coordinator's done card is drawn under (`CardFocus`). */
     fun doneKey(projectId: String) = "done:$projectId"

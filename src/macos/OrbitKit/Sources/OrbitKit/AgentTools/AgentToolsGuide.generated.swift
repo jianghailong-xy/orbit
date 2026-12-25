@@ -803,7 +803,6 @@ let agentToolsGuideJSON = #"""
       "tools": [
         "ask_owner",
         "notify",
-        "open_item_hand_over",
         "request_owner_action",
         "settings_get",
         "settings_propose",
@@ -839,12 +838,30 @@ let agentToolsGuideJSON = #"""
       "tools": [
         "sandbox_create",
         "sandbox_delete",
+        "sandbox_expose",
         "sandbox_extend",
         "sandbox_list",
         "sandbox_mount",
         "sandbox_stop",
+        "sandbox_unexpose",
         "sandbox_unmount",
         "sandbox_wake"
+      ]
+    },
+    {
+      "id": "services",
+      "label": "Orbit Cloud services",
+      "tools": [
+        "service_create",
+        "service_delete",
+        "service_deploy",
+        "service_get",
+        "service_list",
+        "service_logs",
+        "service_restart",
+        "service_secret_request",
+        "service_start",
+        "service_stop"
       ]
     },
     {

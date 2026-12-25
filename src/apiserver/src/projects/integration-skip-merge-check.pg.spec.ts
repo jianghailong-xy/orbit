@@ -819,75 +819,17 @@ test('the skip is ONE generation: the next landing of the same task is handed it
     }
   });
 
-test('the account owner needs no card: their own press is the approval, and the row records them',
+test('a failed check is the coordinator\'s: the account owner\'s own press is refused, and queues nothing',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      // The owner's own door answers an item that is THEIRS, and who a failed landing's item belongs
-      // to is the contract's answer, not this file's: the failure opens a coordinator item, with or
-      // without a coordinator conversation (owner ruling 2026-12-09), and this door refuses it by name
-      // ("use the project coordinator's integration_retry door") — integration-retry.pg.spec's own
-      // refusal case. Only the coordinator's open_item_hand_over makes it the owner's, so each world
-      // here is handed its item first, and the owner's press on it is what this case is about. Same
-      // for the two refusals below: each is about a failure that is not a check failure, so each needs
-      // the hand-over too to reach it rather than the ownership refusal in front of it.
-      const handOver = async (of: World, taskId: string) => {
-        const [opened] = await itemsOf(stack.db, taskId);
-        await stack.openItems.handOver(of.ownerId, of.projectId, opened!.id, {
-          note: 'Handed to the owner for their own press',
-        }, { kind: 'SESSION', sessionId: of.coordinatorSessionId });
-      };
       const w = await world(stack, 'skip-owner');
       const { task } = await failedLanding(stack, w, 'skip-owner');
-      await handOver(w, task.taskId);
-      const skipped = await ownerSkip(stack, w, task.taskId, REASON);
-
-      const rows = await landings(stack.db, task.taskId);
-      const second = rows[1]!;
-      assert.equal(skipped.jobId, second.id);
-      assert.equal(second.skipMergeCheck, true);
-      assert.equal(second.skipReason, REASON);
-      assert.equal(second.skipApprovedByUserId, w.ownerId);
-      assert.equal(second.skipApprovalId, null, 'no card was raised, and none is claimed');
-      assert.equal(second.retryRequestedByUserId, w.ownerId, 'the owner asked, on the user channel');
-      assert.equal(second.retryRequestedBySessionId, null);
-      const segment = await stack.db.projectLanding.findFirstOrThrow({
-        where: { taskId: task.taskId, subject: 'TASK' },
-        select: { sessionId: true },
-      });
-      assert.equal(skipped.landingSessionId, segment.sessionId,
-        'the owner door answers the same landing session as the coordinator door');
-
-      // An error is not a check: the machinery stopping is answered by running the landing again,
-      // and the next task's landing is where that is said — its own world, so the queue this case
-      // reads holds exactly the one job it is about.
-      const other = await world(stack, 'skip-owner-error');
-      const errored = await failedLanding(stack, other, 'skip-owner-error', {
-        state: 'ERROR',
-        phase: 'PUSH',
-        sourceSha: 'a'.repeat(40),
-        targetShaBefore: 'c'.repeat(40),
-        errorCode: 'PUSH_REJECTED',
-        errorDetail: { reason: 'the remote refused a non-fast-forward push' },
-      });
-      await handOver(other, errored.task.taskId);
-      const refused = await denied(() => ownerSkip(stack, other, errored.task.taskId, REASON));
-      assert.equal(refused.status, 409);
-      assert.equal(refused.code, 'INTEGRATION_SKIP_CHECK_NOT_A_CHECK_FAILURE');
-      assert.match(refused.message, /integration_retry/);
-      // And a conflict, which is the branch's: only a branch that changed answers one.
-      const conflicted = await world(stack, 'skip-owner-conflict');
-      const clashed = await failedLanding(stack, conflicted, 'skip-owner-conflict', {
-        state: 'CONFLICT',
-        phase: 'REBASE',
-        sourceSha: 'a'.repeat(40),
-        targetShaBefore: 'c'.repeat(40),
-        conflicts: ['src/apiserver/src/projects/project-open-item.ts'],
-      });
-      await handOver(conflicted, clashed.task.taskId);
-      const conflictRefusal = await denied(() => ownerSkip(stack, conflicted, clashed.task.taskId, REASON));
-      assert.equal(conflictRefusal.status, 409);
-      assert.equal(conflictRefusal.code, 'INTEGRATION_RETRY_NOT_APPLICABLE');
+      const refused = await denied(() => ownerSkip(stack, w, task.taskId, REASON));
+      assert.equal(refused.status, 403);
+      assert.equal(refused.code, 'INTEGRATION_RETRY_OWNER_ONLY');
+      assert.match(refused.message, /with the project's coordinator/);
+      assert.equal((await landings(stack.db, task.taskId)).length, 1);
     } finally {
       await stack.db.$disconnect();
     }

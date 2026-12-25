@@ -47,8 +47,10 @@ export interface FencingReceiptV1 {
   schemaVersion: 1;
   kind: typeof FENCING_RECEIPT_KIND;
   /** NODE_POWER_OFF: the old node powered off through its BMC or hypervisor and kept off.
-   *  STORAGE_FENCE: every client of the old node persistently blocklisted by a tested procedure. */
-  method: 'NODE_POWER_OFF' | 'STORAGE_FENCE';
+   *  STORAGE_FENCE: every client of the old node persistently blocklisted by a tested procedure.
+   *  NODE_REBOOT: the node rebooted after the predecessor ran, came back with a new kernel boot ID,
+   *    and the storage image was independently verified to have no watchers afterward. */
+  method: 'NODE_POWER_OFF' | 'STORAGE_FENCE' | 'NODE_REBOOT';
   predecessor: {
     runnerId: string;
     generation: number;
@@ -64,9 +66,17 @@ export interface FencingReceiptV1 {
   /** The fencing action, as the operator performed it. */
   action: { performedBy: string; performedAt: string; description: string; reference: string };
   /** The independent observation that the action took effect. */
-  verification: { observedBy: string; observedAt: string; result: 'POWERED_OFF' | 'CLIENTS_BLOCKLISTED'; evidenceReference: string };
+  verification: { observedBy: string; observedAt: string; result: 'POWERED_OFF' | 'CLIENTS_BLOCKLISTED' | 'NODE_REBOOTED'; evidenceReference: string };
   /** NODE_POWER_OFF only. */
   nodePowerOff?: { mechanism: 'BMC' | 'HYPERVISOR'; quarantined: true; quarantineReference: string };
+  /** NODE_REBOOT only: post-reboot evidence that every predecessor process ended and no storage client remains. */
+  nodeReboot?: {
+    rebootedAt: string;
+    bootedAt: string;
+    bootId: string;
+    storageWatchersVerifiedNoneAt: string;
+    evidenceReference: string;
+  };
   /** STORAGE_FENCE only. A temporary blocklist, one lock break or a token rotation is not a fence. */
   storageFence?: {
     procedureReference: string;
@@ -217,7 +227,9 @@ export function readFencingReceipt(
   if (at('schemaVersion') !== 1) problems.push('schemaVersion must be 1');
   if (at('kind') !== FENCING_RECEIPT_KIND) problems.push(`kind must be ${FENCING_RECEIPT_KIND}`);
   const method = at('method');
-  if (method !== 'NODE_POWER_OFF' && method !== 'STORAGE_FENCE') problems.push('method must be NODE_POWER_OFF or STORAGE_FENCE');
+  if (method !== 'NODE_POWER_OFF' && method !== 'STORAGE_FENCE' && method !== 'NODE_REBOOT') {
+    problems.push('method must be NODE_POWER_OFF, STORAGE_FENCE or NODE_REBOOT');
+  }
 
   // Bound to this predecessor and this volume, field by field.
   same('predecessor.runnerId', predecessor.runnerId);
@@ -270,6 +282,17 @@ export function readFencingReceipt(
     if (at('storageFence.persistent') !== true) problems.push('storageFence.persistent must be true: a temporary blocklist is not a fence');
     if (at('storageFence.expiresAt') !== null) problems.push('storageFence.expiresAt must be null: an expiring blocklist is not a fence');
     text('storageFence.rejoinPolicy');
+  }
+
+  if (method === 'NODE_REBOOT') {
+    if (at('verification.result') !== 'NODE_REBOOTED') problems.push('verification.result must be NODE_REBOOTED for NODE_REBOOT');
+    const rebootedAt = time('nodeReboot.rebootedAt');
+    const bootedAt = time('nodeReboot.bootedAt');
+    if (bootedAt < rebootedAt) problems.push('nodeReboot.bootedAt is before nodeReboot.rebootedAt');
+    text('nodeReboot.bootId');
+    const watchersVerifiedAt = time('nodeReboot.storageWatchersVerifiedNoneAt');
+    if (watchersVerifiedAt < bootedAt) problems.push('nodeReboot.storageWatchersVerifiedNoneAt is before nodeReboot.bootedAt');
+    text('nodeReboot.evidenceReference');
   }
 
   if (problems.length) return { ok: false, problems };

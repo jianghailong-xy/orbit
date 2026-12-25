@@ -743,6 +743,8 @@ from their own terminal (S17) runs for no session.
   - a sandbox is active while the supervisor runs any command or a client is attached;
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - the session it runs for, if any, also counts while it has a turn running or a job;
+  - a preview's owner reaching it, signed in, counts at their last byte; a public visitor does not
+    ([cloud-services-design.md](cloud-services-design.md) §4.1);
   - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
     15 minutes rather than holding the cluster's room for 8 hours;
   - each run's idle time is counted from that run's start, so a woken sandbox gets its own 15 minutes.
@@ -1027,22 +1029,26 @@ secret.
   stopped), and no Sandboxes section when it has none. The owner decided this on 2026-12-03; until then the panel
   listed every sandbox of the account. Each row shows:
   - its purpose as its headline (§5), and its state;
-  - under it, its image, said short and once: the reference's last name with its tag, and the first twelve digits of
-    its digest (`orbit-sandbox @5653ad480628`, `postgres:17 @e711be2c7ff6`), never the registry or the full
-    `…@sha256:…` reference; then its disk used of its size;
+  - under it, its operating system, by logo and name (Linux, Windows or Android; one with no kind is Linux, and a kind
+    the client does not know is not named), then its image, said short: the reference's last name with its tag
+    (`orbit-sandbox`, `postgres:17`), never the registry or the digest; then its disk used of its size;
   - the time left (running) or the purge date (stopped);
   - **Stop** (running);
   - **Delete**, with a confirmation that names what is deleted.
 
-  A sandbox made before create asked for a purpose has none: its row is headed by that image line instead, and the
-  line under it starts at the disk.
+  A sandbox made before create asked for a purpose has none: its row is headed by its image instead, and the
+  line under it goes from the system to the disk.
 
   A purged sandbox leaves this list. Its row is kept with the session it ran for and its reasons, and Settings →
   Sandboxes, below, shows it with its history.
 - **Settings → Sandboxes** (S19–S21, S26–S32, web; `/settings/sandboxes`, a page only where the deployment has
   sandboxes: `GET /users/me` answers `sandboxesAvailable`). It reads as a statement of what the account uses, history
   last (boards `docs/mocks/sandboxes-page-rethink/02` to `05`):
-  - **Enable sandboxes** (S31), first, in a card of its own under the page's heading: the switch (§3), with the line a
+  - **Sandbox types**, at the top: a tile for each type this server has turned on, with its logo, name and what it is for (Linux
+    "Any container image", Windows "Installers and apps", Android "Phone or tablet"). It informs; the tiles are not
+    buttons. The types are the usage answer's `kinds`; from an older server, which sends none, the section is hidden
+    (board `docs/mocks/sandbox-os-label`, option B; web, macOS, iOS and Android).
+  - **Enable sandboxes** (S31), next, in a card of its own: the switch (§3), with the line a
     setting changed from a conversation gets. Turning it off asks first and names how many running sandboxes will stop;
     turning it on saves at once.
   - **This month's figure**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran, for the
@@ -1068,7 +1074,8 @@ secret.
     - The figure is what was asked for, not what was used, and is a usage figure, not a bill (S28).
   - **Running and pending** (S30): only the sandboxes running or on their way to it (starting, copying the checkout,
     waking, stopping), the running ones first, then the largest share. A row names the sandbox by its purpose (one from
-    before purposes by its image and the day it was made, "orbit-sandbox, made Dec 3"), says what it is doing
+    before purposes by its image and the day it was made, "orbit-sandbox, made Dec 3"), shows its operating system's
+    logo with the state mark on its corner and names the system first in the line under it, says what it is doing
     ("Running · 1h 50m left", "Starting") and the session it works for, linked by title, its share of the current month
     (the answer's `months[0].sandboxes`, 0 for one that has not run yet), with a thin bar against the largest, and
     **Stop** while it runs. A stopped, failed or deleted sandbox is not listed: it is under All sandboxes, and the
@@ -1082,7 +1089,7 @@ secret.
     `GET /sandboxes/account` remains for full reads), ordered running (and on
     their way), stopped and cancelled, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
     (a failed one its failure, without the state or code it starts with; a deleted one the date and reason its storage
-    went), the time left or the purge date, its disk and its image in the short form; and its total core-hours over all
+    went), the time left or the purge date, its disk, its operating system's logo and name, and its image in the short form; and its total core-hours over all
     its runs (from the page's per-row `coreHours` / `GET /sandboxes/usage`'s `sandboxes`, 0 for one that never ran), with
     no per-row History toggle or `⋯` menu.
     The server still exposes `GET /sandboxes/:id/history` (oldest first), though the list rows do not open it.
@@ -1474,7 +1481,9 @@ amendment says so.
 - **`seed: checkout`** needs nothing new: the runner watches for `SEEDING` for up to 2 hours (§7.1).
 - **Commands.** `orbit sandbox exec`, `cp` and `bg_run {sandbox}` refuse a queued sandbox as they refuse any that is
   not running (409 `SANDBOX_NOT_RUNNING`), in words that say why: "The sandbox is queued for room on Orbit Cloud:
-  only a running sandbox takes commands."
+  only a running sandbox takes commands." `orbit sandbox exec` and `bg_run {sandbox}` first wait, for up to 2 hours,
+  while the sandbox is queued or on its way up (§6: `QUEUED`, `RESOLVING` to `STARTING`, `SEEDING`, `WAKING`), then
+  run the command.
 
 ### 16.2 Order and fairness
 

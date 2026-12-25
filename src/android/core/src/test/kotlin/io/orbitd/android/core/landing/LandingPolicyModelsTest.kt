@@ -256,4 +256,34 @@ class LandingPolicyModelsTest {
         assertEquals("Show more", LandingPolicyCopy.changeShowMore)
         assertEquals("Show less", LandingPolicyCopy.changeShowLess)
     }
+
+    @Test fun queuedToLandAndFastCarriedDecodeAndFormat() {
+        val raw = """{
+            "id":"cand-q2","projectId":"proj-1","upstreamRef":"refs/heads/main","state":"QUEUED_TO_LAND",
+            "queuedToLandAt":"2026-12-22T12:00:00.000Z","queuePosition":2,"queueLength":3,"queuedBy":"OWNER",
+            "fastCarried":true,"fastCarryFromBaseSha":"1111111222222233333333444444445555555566",
+            "candidatePatchDigest":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+            "approvalCarried":true,"createdAt":"2026-12-22T12:00:00.000Z",
+            "plan":{
+                "id":"p1","candidateId":"cand-q2","riskLevel":"LOW","rationale":"disjoint",
+                "steps":[{"id":"s1","planId":"p1","candidateId":"cand-q2","stageIndex":0,"kind":"SHELL","name":"Unit tests","status":"FAST_CARRIED","originalReceiptBaseSha":"1111111222222233333333444444445555555566"}]
+            }
+        }"""
+        val c = ProjectLandingCandidate.decode(Json.parseToJsonElement(raw).jsonObject)!!
+        assertTrue(c.isQueuedToLand)
+        assertTrue(c.fastCarried)
+        assertTrue(c.approvalCarried)
+        assertEquals(2, c.queuePosition)
+        assertEquals(3, c.queueLength)
+        assertEquals("OWNER", c.queuedBy)
+        assertTrue(c.plan!!.steps.single().isFastCarried)
+        assertTrue(c.plan!!.steps.single().isPassed)
+        assertFalse(c.waitsOnOwner)
+        assertEquals("Queued to land (#2)", LandingCandidateCopy.queuedToLandPos(2))
+        assertEquals("Queued to land (#1 · priority)", LandingCandidateCopy.queuedToLandPos(1, priority = true))
+        assertEquals("Approved · Queued (#2)", LandingCandidateCopy.approvedQueuedPos(2))
+        assertEquals("Fast-carried onto main · rebased 1111111 → 2222222", LandingCandidateCopy.fastCarriedOnto("main", "1111111", "2222222"))
+        assertEquals("Carried from verified receipt on 1111111", LandingCandidateCopy.fastCarriedStepDetail("1111111"))
+        assertEquals("Owner approval carried · patch unchanged (abcdef01)", LandingCandidateCopy.approvalCarried("abcdef01"))
+    }
 }

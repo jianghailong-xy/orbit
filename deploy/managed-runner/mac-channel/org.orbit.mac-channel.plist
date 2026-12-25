@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- /Users/orbit-vm/Library/LaunchAgents/org.orbit.mac-channel.plist on the Mac: owned by orbit-vm, mode 0644. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.orbit.mac-channel</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/orbit-vm/orbit-mac-channel/bin/orbit-mac-channel</string>
+		<string>serve</string>
+		<string>--config</string>
+		<string>/Users/orbit-vm/orbit-mac-channel/channel.json</string>
+	</array>
+	<!-- A clean state restores only in the user's own console session. -->
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<!-- It stops its machines when it is asked to end, for at most 45 s. -->
+	<key>ExitTimeOut</key>
+	<integer>60</integer>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>StandardErrorPath</key>
+	<string>/Users/orbit-vm/orbit-mac-channel/channel.log</string>
+</dict>
+</plist>

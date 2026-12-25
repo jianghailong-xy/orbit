@@ -260,9 +260,20 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
         assertDeclares(web, "DECISION_RECEIPT_NOTE", EvidenceDecisions.receiptNoteLabel,
                        "the label over a confirm's note")
 
+        for (name, words) in [("CONFIRMED", EvidenceDecisions.receiptConfirmed),
+                              ("SENT_BACK", EvidenceDecisions.receiptSentBack),
+                              ("OPEN", EvidenceDecisions.receiptOpen), ("HIDE", EvidenceDecisions.receiptHide),
+                              ("LOADING", EvidenceDecisions.receiptLoading), ("UNREAD", EvidenceDecisions.receiptUnread),
+                              ("PROVENANCE", EvidenceDecisions.receiptProvenance)] {
+            assertDeclares(web, "DECISION_RECEIPT_\(name)", words, "the Mac's compact receipt")
+        }
+
         let decided = RecordedEvidenceDecision(
             taskId: "t", title: "T", projectId: nil, evidenceRevision: "8", decision: .confirm,
             note: nil, decidedAt: "2026-09-16T09:45:00.000Z", decidedByType: "USER")
+        XCTAssertEqual(EvidenceDecisions.receiptMeta(decided), "· rev 8 · by you")
+        assertContains(web, "`· rev ${decided.evidenceRevision} · ${byWho}`", "the compact receipt's meta")
+        assertContains(web, "decided.decidedByType === 'AGENT' ? 'by agent' : 'by you'", "who answered it")
         let line = template(EvidenceDecisions.receiptLine(decided), [
             (EvidenceDecisions.confirmAction, "${action}"),
             ("8", "${decided.evidenceRevision}"),
@@ -288,5 +299,38 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
         let web = try flatWebCard()
         assertDeclares(web, "EVIDENCE_DECISION_SENT_TO_COORDINATOR", EvidenceDecisions.sentToCoordinator,
                        "the delivery receipt")
+    }
+
+    func testEvidenceDecisionReceiptCardUsesAsciiColonAndApprovalHeaderTypography() throws {
+        let root = try repoRoot()
+        let approvals = try String(
+            contentsOf: root.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift"),
+            encoding: .utf8)
+        let receiptCard = try XCTUnwrap(
+            approvals.components(separatedBy: "private struct EvidenceDecisionReceiptCard: View {").dropFirst().first?
+                .components(separatedBy: "\n/// The fourth receipt").first
+        )
+        XCTAssertTrue(receiptCard.contains(".font(.orbitProse.bold())"),
+                      "EvidenceDecisionReceiptCard heading must match ApprovalHeader (.orbitProse.bold())")
+        XCTAssertTrue(receiptCard.contains(#"Text("\(EvidenceDecisions.noteLabel(decided)): \(note)")"#),
+                      "EvidenceDecisionReceiptCard must use ASCII ': ' separator")
+        XCTAssertFalse(receiptCard.contains("："),
+                       "EvidenceDecisionReceiptCard must not contain fullwidth Chinese colon")
+    }
+
+    func testSettledFoldSignatureInvalidatesTranscriptRowsMemoKey() throws {
+        let root = try repoRoot()
+        let consoleModel = try String(
+            contentsOf: root.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"),
+            encoding: .utf8)
+        let consoleView = try String(
+            contentsOf: root.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(consoleModel.contains("var settledFoldSignature: [String: SettledExceptionFold.Standing]"),
+                      "ConsoleModel must expose settledFoldSignature derived from settledFoldStanding")
+        XCTAssertTrue(consoleView.contains("let settledFoldSignature: [String: SettledExceptionFold.Standing]"),
+                      "TranscriptRowsMemo.Key must include settledFoldSignature")
+        XCTAssertTrue(consoleView.contains("settledFoldSignature: console.settledFoldSignature"),
+                      "foldedRows must pass console.settledFoldSignature into TranscriptRowsMemo.Key")
     }
 }

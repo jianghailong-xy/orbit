@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccountSandboxView } from '@orbit/shared';
-import { listAccountSandboxesPage, sandboxUsage, stopSandbox } from '../../api';
+import type { AccountSandboxView, SandboxPreviewView } from '@orbit/shared';
+import { exposeSandbox, grantPreview, listAccountSandboxesPage, sandboxUsage, stopSandbox, unexposeSandbox } from '../../api';
+import { copyText } from '../../lib/clipboard';
 import { AppLink } from '../../components/AppLink';
+import { SandboxOsIcon } from '../../components/SandboxOsIcon';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { Button } from '../../components/ui/Button';
 import { Popconfirm } from '../../components/ui/Popconfirm';
@@ -16,16 +18,20 @@ import {
   deletedLine,
   ephemeralStopCopy,
   failureLine,
+  formatPublicUntil,
   groupRank,
-  imageLine,
+  isEphemeral,
+  machineDetail,
   machineLabel,
   monthLabel,
+  osName,
   purposeLine,
   queuedLine,
   queuedPlaceLine,
   historyResources,
   runWhen,
   runningNowLine,
+  SANDBOX_OS,
   sandboxResourceStrip,
   sandboxSizeLine,
   shiftMonth,
@@ -57,6 +63,30 @@ function SessionLink({ id, title }: { id: string; title: string }) {
   return <AppLink to={`/sessions/${linkId(id)}`}>{title || 'Untitled conversation'}</AppLink>;
 }
 
+/** The sandbox's system as its logo, with its state on the corner. */
+function OsMark({ row }: { row: AccountSandboxView }) {
+  return (
+    <span className="sandbox-os-mark" aria-hidden>
+      <SandboxOsIcon kind={row.kind} />
+      <span className="sandbox-state-mark" data-state={row.state} />
+    </span>
+  );
+}
+
+/** What it runs, its system's name first and strongest: "Linux · orbit-sandbox · ". */
+function MachineLead({ row }: { row: AccountSandboxView }) {
+  const os = osName(row);
+  const detail = machineDetail(row);
+  return (
+    <>
+      {os && <b className="sandbox-os-name">{os}</b>}
+      {os && detail && ' · '}
+      {detail}
+      {' · '}
+    </>
+  );
+}
+
 /**
  * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 to 05): the account's switch, Enable sandboxes, at the top; then what the account
  * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by day;
@@ -66,17 +96,21 @@ function SessionLink({ id, title }: { id: string; title: string }) {
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
 export function SandboxesSettingsPage() {
-  const { prefs, save } = usePreferences();
+  const { me, prefs, save } = usePreferences();
   const client = useQueryClient();
   const toast = useToast();
   const now = useNow(30_000);
   const switchRef = useRef<HTMLDivElement>(null);
+  const previewsSwitchRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [askingPreviews, setAskingPreviews] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [monthsBack, setMonthsBack] = useState(0);
   const enabled = prefs.sandboxesEnabled ?? true;
+  const previewsAvailable = me?.previewsAvailable === true;
+  const previewsEnabled = prefs.previewsEnabled ?? true;
 
   const activeList = useQuery({
     queryKey: [QUERY_KEY, 'account', 'active'],
@@ -139,6 +173,8 @@ export function SandboxesSettingsPage() {
   })();
   const totalCount = historyPages.data?.pages[0]?.total ?? activeList.data?.total ?? 0;
 
+  // The types this server has turned on; none from an apiserver that does not say.
+  const kinds = (usage.data?.kinds ?? []).filter((kind) => SANDBOX_OS[kind]);
   const current = usage.data?.months[0];
   const isCurrentMonth = monthsBack === 0;
   const viewedMonth = current ? shiftMonth(current.month, -monthsBack) : null;
@@ -178,6 +214,7 @@ export function SandboxesSettingsPage() {
     stopping.length,
     stopping.filter((row) => row.kind === 'ANDROID').length,
     stopping.filter((row) => row.kind === 'WINDOWS').length,
+    stopping.filter((row) => row.kind === 'MACOS').length,
   );
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
   const queued = activeRows.filter((row) => row.state === 'QUEUED').length;
@@ -196,7 +233,21 @@ export function SandboxesSettingsPage() {
     <div className="settings-page sandboxes-page">
       <SettingsHeader title="Sandboxes" description="Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service." />
 
-      {/* The switch first, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+      {kinds.length > 0 && (
+        <SettingsSection title="Sandbox types">
+          <ul className="sandbox-types">
+            {kinds.map((kind) => (
+              <li key={kind} className="sandbox-type" data-kind={kind}>
+                <SandboxOsIcon kind={kind} />
+                <span className="sandbox-type-name">{SANDBOX_OS[kind]!.name}</span>
+                <span className="sandbox-type-use">{SANDBOX_OS[kind]!.use}</span>
+              </li>
+            ))}
+          </ul>
+        </SettingsSection>
+      )}
+
+      {/* Then the switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
       <SettingsCard>
         <SettingsRow
           anchor={S.sandboxesEnabled.anchor}
@@ -214,6 +265,23 @@ export function SandboxesSettingsPage() {
             </div>
           }
         />
+        {previewsAvailable && (
+          <SettingsRow
+            anchor={S.previewsEnabled.anchor}
+            title="Enable previews"
+            description={S.previewsEnabled.description}
+            control={
+              <div ref={previewsSwitchRef}>
+                <Switch
+                  aria-label="Enable previews"
+                  checked={previewsEnabled}
+                  onCheckedChange={(on) => (on ? save.mutate({ previewsEnabled: true }) : setAskingPreviews(true))}
+                  loading={save.isPending}
+                />
+              </div>
+            }
+          />
+        )}
       </SettingsCard>
 
       <SettingsCard>
@@ -304,6 +372,32 @@ export function SandboxesSettingsPage() {
         onConfirm={() => save.mutateAsync({ sandboxesEnabled: false }).then(refresh)}
       />
 
+      {previewsAvailable && (
+        <Popconfirm
+          anchor={previewsSwitchRef}
+          open={askingPreviews}
+          onOpenChange={setAskingPreviews}
+          title="Turn off sandbox previews?"
+          description="Agents can no longer expose preview URLs for your sandboxes, and existing previews stop serving."
+          confirmText="Turn off"
+          danger
+          side="bottom"
+          align="end"
+          onConfirm={() => save.mutateAsync({ previewsEnabled: false }).then(refresh)}
+        />
+      )}
+
+      {previewsAvailable && (
+        <ActivePreviewsSection
+          rows={activeRows}
+          loaded={activeList.isFetched}
+          onRefresh={() => {
+            void refresh();
+            void client.invalidateQueries({ queryKey: ['share-links'] });
+          }}
+        />
+      )}
+
       <SettingsSection title="History">
         <SettingsCard>
           {totalCount === 0 ? (
@@ -365,7 +459,6 @@ function BillRow({
   largest: number;
   onStop: () => unknown;
 }) {
-  const machine = machineLabel(row);
   const stopCopy = ephemeralStopCopy(row);
   const live = row.state === 'RUNNING';
   const metered = METERED.has(row.state);
@@ -380,11 +473,11 @@ function BillRow({
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <div className="sandbox-bill-top">
-        <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
+        <OsMark row={row} />
         <div className="settings-row-text">
           <div className="settings-row-title sandbox-account-name">{billName(row)}</div>
           <div className="settings-row-description sandbox-account-facts">
-            {machine && purposeLine(row) && `${machine} · `}
+            {purposeLine(row) && <MachineLead row={row} />}
             {state}
             {row.runsForSessionId === null ? (
               ' · for your own terminal'
@@ -423,7 +516,7 @@ function BillRow({
             <span className="sandbox-meter-label">Memory</span>
             <span className="sandbox-meter-value">{res.memory}</span>
           </div>
-          {!machine && (
+          {!isEphemeral(row) && (
             <div className={`sandbox-meter${res.disk.warn ? ' warn' : ''}`} data-resource="disk">
               <span className="sandbox-meter-label">Disk</span>
               <span className="sandbox-meter-value">{res.disk.detail}</span>
@@ -440,7 +533,7 @@ function BillRow({
   );
 }
 
-/** One sandbox under All sandboxes: its state with its reason, its disk and image, and its total core-hours. */
+/** One sandbox under All sandboxes: its system and image, its state with its reason, its disk, and its total core-hours. */
 function SandboxRow({
   row,
   now,
@@ -450,8 +543,6 @@ function SandboxRow({
   now: number;
   coreHours: number | null;
 }) {
-  const machine = machineLabel(row);
-  const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
   const gone = row.state === 'PURGED';
   const failed = row.state === 'FAILED' ? failureLine(row) : null;
@@ -463,15 +554,15 @@ function SandboxRow({
   const ran = runWhen(row, now);
   const res = historyResources(row);
   return (
-    <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
-      <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
+    <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-kind={row.kind} data-sandbox-id={row.id}>
+      <OsMark row={row} />
       <div className="settings-row-text">
-        <div className="settings-row-title sandbox-account-name">{purpose ?? machine ?? image}</div>
+        <div className="settings-row-title sandbox-account-name">{purpose ?? machineLabel(row)}</div>
         <div className="settings-row-description sandbox-account-facts">
+          {purpose && <MachineLead row={row} />}
           {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
-          {machine ? (purpose && ` · ${machine}`) : ` · ${image}${digest ? ` @${digest}` : ''}`}
         </div>
-        <div className="sandbox-meters sandbox-history-meters" aria-label={`When and resources for ${purpose ?? machine ?? image}`}>
+        <div className="sandbox-meters sandbox-history-meters" aria-label={`When and resources for ${purpose ?? machineLabel(row)}`}>
           <div className="sandbox-meter" data-resource="when">
             {ran && (
               <>
@@ -507,5 +598,116 @@ function SandboxRow({
         <span className="sandbox-bill-hours">{coreHours === null ? '…' : coreHoursLine(coreHours)}</span>
       </div>
     </div>
+  );
+}
+
+function ActivePreviewsSection({
+  rows,
+  loaded,
+  onRefresh,
+}: {
+  rows: AccountSandboxView[];
+  loaded: boolean;
+  onRefresh: () => void;
+}) {
+  const toast = useToast();
+  const items = rows.flatMap((row) =>
+    (row.previews ?? [])
+      .filter((preview) => preview.state !== 'REVOKED')
+      .map((preview) => ({ row, preview })),
+  );
+  const openPreview = useMutation({
+    mutationFn: (preview: SandboxPreviewView) => grantPreview(new URL(preview.url).host),
+    onSuccess: ({ authorizationUrl }) => {
+      window.open(authorizationUrl, '_blank', 'noopener,noreferrer');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const toggleVisibility = useMutation({
+    mutationFn: ({ sandboxId, port, visibility }: { sandboxId: string; port: number; visibility: 'owner' | 'public' }) =>
+      exposeSandbox(sandboxId, { port, visibility }),
+    onSuccess: (_data, vars) => {
+      onRefresh();
+      toast.success(vars.visibility === 'public' ? 'Preview is now public' : 'Preview is now private');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const removePreview = useMutation({
+    mutationFn: ({ sandboxId, port }: { sandboxId: string; port: number }) => unexposeSandbox(sandboxId, { port }),
+    onSuccess: () => {
+      onRefresh();
+      toast.success('Preview removed');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  return (
+    <SettingsSection title="Active previews">
+      <SettingsCard>
+        {items.length === 0 ? (
+          <div className="settings-row settings-empty">{loaded ? 'No active previews.' : 'Loading…'}</div>
+        ) : (
+          items.map(({ row, preview }) => {
+            const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
+            const chip = isPublic ? `Public until ${formatPublicUntil(preview.publicUntil!)}` : 'Only you';
+            const title = purposeLine(row) ?? machineLabel(row);
+            const canOpen = preview.state !== 'STOPPED';
+            return (
+              <div key={preview.id} className="settings-row sandbox-account-preview-row" data-preview-id={preview.id}>
+                <div className="settings-row-main">
+                  <div className="settings-row-title">
+                    {title} · Port {preview.port}{' '}
+                    <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+                  </div>
+                  <div className="settings-row-description">
+                    {preview.url} · {preview.state === 'LIVE' ? 'Live' : preview.state === 'STARTING' ? 'Starting' : 'Stopped'}
+                  </div>
+                </div>
+                <div className="settings-row-control sandbox-preview-actions">
+                  <Button
+                    size="small"
+                    disabled={!canOpen || openPreview.isPending}
+                    onClick={() => openPreview.mutate(preview)}
+                  >
+                    Open
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      void copyText(preview.url).then((ok) =>
+                        ok ? toast.success('Preview URL copied') : toast.error("Couldn't copy the preview URL"),
+                      )
+                    }
+                  >
+                    Copy URL
+                  </Button>
+                  <Button
+                    size="small"
+                    disabled={toggleVisibility.isPending}
+                    onClick={() =>
+                      toggleVisibility.mutate({
+                        sandboxId: row.id,
+                        port: preview.port,
+                        visibility: isPublic ? 'owner' : 'public',
+                      })
+                    }
+                  >
+                    {isPublic ? 'Make private' : 'Make public'}
+                  </Button>
+                  <Button
+                    size="small"
+                    danger
+                    disabled={removePreview.isPending}
+                    onClick={() => removePreview.mutate({ sandboxId: row.id, port: preview.port })}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </SettingsCard>
+    </SettingsSection>
   );
 }

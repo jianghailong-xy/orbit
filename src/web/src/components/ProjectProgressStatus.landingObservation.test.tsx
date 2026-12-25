@@ -79,21 +79,9 @@ const UNOBSERVED: ProjectOpenItemRow = {
   outcome: null,
 };
 
-/** The same item, handed to the owner by the coordinator: the owner's projection of the cell. */
-const UNOBSERVED_HANDED_OVER: ProjectOpenItemRow = {
-  ...UNOBSERVED,
-  itemId: '4pLUnobservedOwner001',
-  assignee: 'OWNER',
-  assigneeReason: 'HANDED_OVER',
-  escalateAt: null,
-  escalatedAt: at(5 * MINUTE),
-  actions: ['ASK_COORDINATOR_AGAIN', 'OPEN_TASK_SESSION', 'OBSERVE', 'CANCEL_TASK'],
-  primaryAction: 'ASK_COORDINATOR_AGAIN',
-};
-
 /** The owner pressed Observe again, and the observation it queued has not run yet (§10.8, H1). */
 const UNOBSERVED_OBSERVING: ProjectOpenItemRow = {
-  ...UNOBSERVED_HANDED_OVER,
+  ...UNOBSERVED,
   itemId: '4pLUnobservedSeen0001',
   handling: {
     sessionId: null,
@@ -243,26 +231,6 @@ describe('LANDING_UNOBSERVED — work not seen on its line (§10.7)', () => {
     expect(doc.body.textContent).not.toContain('Mark as handled');
   });
 
-  it('keeps its title as the first line once the heading says how it became the owner’s', () => {
-    const doc = card(UNOBSERVED_HANDED_OVER);
-    expect(doc.querySelector('.project-open-item-heading')?.textContent)
-      .toBe('Now yours — the coordinator handed it over');
-    const lines = Array.from(doc.querySelectorAll('.project-open-item-detail')).map((line) => line.textContent);
-    expect(lines).toEqual([
-      'Not on main yet: Ship the delivery mode picker',
-      'Its commit was not found on the line · delivered 9f1c2ab7e4d0',
-    ]);
-    expect(doc.querySelector('.project-open-item-card')?.className).toContain('is-owner');
-    expect(doors(doc).map((door) => [door.label, door.weight])).toEqual([
-      ['Ask the coordinator again', 'primary'],
-      ['Open task session', 'secondary'],
-      ['Observe again', 'link'],
-      ['Cancel task', 'link'],
-    ]);
-    // The pinned strip points at it: it is a card the owner answers by pressing.
-    expect(isOwnerExceptionCard(UNOBSERVED_HANDED_OVER)).toBe(true);
-  });
-
   it('says an observation is in flight in its own words, never as the rerun of a landing', () => {
     const doc = card(UNOBSERVED_OBSERVING);
     const handling = doc.querySelector('.project-open-item-handling');
@@ -279,18 +247,6 @@ describe('LANDING_UNOBSERVED — work not seen on its line (§10.7)', () => {
     expect(observingLine('feature/v1.1.1')).toBe('Observing feature/v1.1.1…');
   });
 
-  it('says the same on the project page’s Open items row', () => {
-    const html = renderToStaticMarkup(
-      <MemoryRouter>
-        <QueryClientProvider client={client({ needsYou: [UNOBSERVED_OBSERVING], withCoordinator: [] })}>
-          <ProjectOpenItems projectId={PROJECT_ID} now={NOW} />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-    expect(html).toContain('Not on main yet: Ship the delivery mode picker');
-    expect(html).toContain('Observing main… — queued · asked 4m ago');
-    expect(html).not.toContain('the rerun of the landing');
-  });
 });
 
 describe('the item a project’s failing observations open (IE:observe, §10.6 O-J4)', () => {

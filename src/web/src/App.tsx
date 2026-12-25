@@ -42,6 +42,7 @@ import { StorageFilesPage } from './pages/drive/StorageFilesPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminSignInPage } from './pages/AdminSignInPage';
 import { AdminEmailPage } from './pages/AdminEmailPage';
+import { AdminDingTalkPage } from './pages/AdminDingTalkPage';
 import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
@@ -65,6 +66,7 @@ import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
 import { SharedLinksPage } from './pages/SharedLinksPage';
 import { AccessTokensPage } from './pages/AccessTokensPage';
 import { SecretsPage } from './pages/SecretsPage';
+import { DingTalkIntegrationPage } from './pages/DingTalkIntegrationPage';
 import { FeishuConnectGroupPage } from './pages/FeishuConnectGroupPage';
 import { FeishuIntegrationPage } from './pages/FeishuIntegrationPage';
 import { GithubIntegrationPage } from './pages/GithubIntegrationPage';
@@ -83,6 +85,7 @@ import { HelpHomePage } from './pages/help/HelpHomePage';
 import { HelpArticlePage } from './pages/help/HelpArticlePage';
 import { HelpCategoryPage, HelpPlaceholderPage } from './pages/help/HelpCategoryPage';
 import { HelpQuestionPage, HelpQuestionsPage } from './pages/help/HelpQuestionsPage';
+import { PreviewOpenPage } from './pages/PreviewOpenPage';
 
 // Backward-compat: old links nested a session under its runner with raw UUIDs
 // (`/workspaces/<uuid>/sessions/<uuid>`). Redirect them to the flat short URL.
@@ -227,8 +230,8 @@ function InfrastructureRoute() {
 // Signed out on an in-app page: log in first, then come back to it. The page (path + query) rides
 // along as `next`, which LoginPage follows after a successful login — so an Orbit link clicked on
 // a share page, or a pasted task URL, isn't lost to the default landing. The bare root has nowhere
-// better to return to than where login lands anyway, so it keeps the plain /login. On Orbit's own hosted
-// service the root is the public front page instead, whatever query the link to it carried.
+// better to return to than where login lands anyway, so it keeps the plain /login. On a deployment with
+// its homepage on, the root is that page instead, whatever query the link to it carried.
 function LoginRedirect() {
   const { pathname, search } = useLocation();
   if (pathname === '/' && servesPublicHome()) return <HomePage />;
@@ -386,6 +389,8 @@ export function App() {
           in first, and an address that is none of them is said not to exist. */}
       <Route element={authed ? <Outlet /> : <LoginRedirect />}>
         <>
+          {/* The preview handshake keeps its signed host and state through login, then leaves Orbit for the preview origin. */}
+          <Route path="preview/open" element={<DocView><PreviewOpenPage /></DocView>} />
           {/* The app shell hosts one routed view at a time. The default landing is the first
               workspace's session list — the bare root resolves it via <DefaultLanding>, and login
               redirects to it too; the task list lives at "/tasks". Each view wraps itself in its
@@ -404,6 +409,7 @@ export function App() {
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
+            <Route path="integrations/dingtalk" element={<AdminDingTalkPage />} />
           </Route>
           {/* The Orbit Cloud runner's browser in a tab of its own (docs/runner-browser-design.md §5, option C): only the
               viewer and a slim bar. Not found while the server's browser switch is off. */}
@@ -434,6 +440,8 @@ export function App() {
             <Route path="integrations/feishu" element={<FeishuIntegrationPage />} />
             {/* Connecting a Feishu group, opened from the bot's card with its one-time ticket (docs/feishu-bot-design.md §8.1). */}
             <Route path="integrations/feishu/connect-group" element={<FeishuConnectGroupPage />} />
+            {/* The account's own DingTalk app (docs/design/dingtalk-bot.md). */}
+            <Route path="integrations/dingtalk" element={<DingTalkIntegrationPage />} />
             {/* The account's GitHub connection (docs/github-workspace-design.md §8). */}
             <Route path="integrations/github" element={<GithubIntegrationPage />} />
             {/* Adding a machine from Settings stays in Settings; a new account's first sign-in still lands on the welcome card at /runners/register. */}

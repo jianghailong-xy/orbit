@@ -45,7 +45,7 @@ import {
 } from '../RunnerEngines';
 import { EngineKeysFooter } from '../EngineKeysFooter';
 import { useRunnerTokenRotation } from '../RunnerTokenRotation';
-import type { Runner } from '../TasksSidePanel';
+import type { Runner, RunnerQueuedHoldReason } from '../TasksSidePanel';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/ConfirmDialog';
@@ -76,7 +76,6 @@ import {
   RUNNER_ABOUT,
   RUNNER_ABOUT_HOSTNAME,
   RUNNER_ABOUT_LAST_CHECK_IN,
-  RUNNER_ABOUT_LAST_UPDATE,
   RUNNER_ABOUT_NAME,
   RUNNER_ABOUT_REGISTERED,
   RUNNER_ABOUT_REPOS_FOLDER,
@@ -99,6 +98,14 @@ import {
   RUNNER_MAX_CONCURRENT_DECREASE,
   RUNNER_MAX_CONCURRENT_INCREASE,
   RUNNER_EDIT,
+  RUNNER_HOLD_AT_CAPACITY,
+  RUNNER_HOLD_CHECKOUT_BUSY,
+  RUNNER_HOLD_DISK_LOW,
+  RUNNER_HOLD_LIMIT_HELD,
+  RUNNER_HOLD_MEMORY_LOW,
+  RUNNER_HOLD_STOPPING,
+  RUNNER_HOLD_UPDATING,
+  RUNNER_LANDING_JOBS,
   RUNNER_NEEDS_ATTENTION,
   RUNNER_OFFLINE,
   RUNNER_UPDATE_NOW,
@@ -107,7 +114,6 @@ import {
   runnerUpdateNowConfirmTitle,
   RUNNER_ONLINE,
   RUNNER_REPAIR,
-  RUNNER_ROOT_NO_BYPASS,
   RUNNER_RUNS_AS_REGULAR_USER,
   RUNNER_RUNS_AS_ROOT,
   RUNNER_SET_A_RESERVE,
@@ -124,8 +130,8 @@ import {
   runnerOfflineLastSeen,
   runnerRunningOf,
   runnerRunningNow,
+  runnerQueuedCount,
   runnerMaxBelowRunning,
-  runnerUpdatedFromTo,
   runnerVersionUpdatingTo,
   runnerWorkspaceRunning,
 } from '../../lib/runnerCopy';
@@ -159,6 +165,8 @@ const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigr
 
 const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by sessions on this machine.';
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
+/** Under Runs As: root costs one permission mode, as claude refuses Bypass under root. */
+const ROOT_NO_BYPASS_HERE = 'Sessions here can’t use Bypass permissions.';
 const DELETE_MACHINE = 'Delete machine';
 const DELETE_MACHINE_NOTE =
   'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.';
@@ -205,12 +213,22 @@ const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
  *
  * What was RunnerDetailPage's machine half; the rules and copy are runnerAttention's and runnerCopy's.
  */
+const HOLD_REASON_COPY: Record<RunnerQueuedHoldReason, string> = {
+  runner_memory_low: RUNNER_HOLD_MEMORY_LOW,
+  disk_below_floor: RUNNER_HOLD_DISK_LOW,
+  runner_updating: RUNNER_HOLD_UPDATING,
+  runner_stopping: RUNNER_HOLD_STOPPING,
+  checkout_busy: RUNNER_HOLD_CHECKOUT_BUSY,
+  limit_held: RUNNER_HOLD_LIMIT_HELD,
+  runner_at_capacity: RUNNER_HOLD_AT_CAPACITY,
+};
+
 /**
  * How often the machine page re-reads the runners: every 4 s while an engine install or an account
  * removal on this machine is in flight, as the old engine card list did, since its progress lives on
- * the runner row; every 15 s otherwise. A finished install (not an update) still counts: the row waits
- * for the probe that retires it. So does a removal the machine reported done while it still reports
- * the account.
+ * the runner row; every 5 s while the runner is online with active or queued work; every 15 s
+ * otherwise. A finished install (not an update) still counts: the row waits for the probe that
+ * retires it. So does a removal the machine reported done while it still reports the account.
  */
 export function machinePagePollMs(runners: Runner[] | undefined, runnerId: string | null): number {
   const r = runners?.find((one) => one.id === runnerId);
@@ -223,7 +241,16 @@ export function machinePagePollMs(runners: Runner[] | undefined, runnerId: strin
       (r.accountRemove?.status === 'done' && !!r.online &&
         !!r.engines?.some((e) => e.engine === r.accountRemove?.engine &&
           e.accounts?.some((a) => a.id === r.accountRemove?.account))));
-  return inFlight ? 4_000 : 15_000;
+  if (inFlight) return 4_000;
+  const activeWork =
+    !!r &&
+    !!r.online &&
+    (Boolean(r.hasActiveWork) ||
+      (r.activeSessions ?? 0) > 0 ||
+      (r.queuedSessions ?? 0) > 0 ||
+      (r.integrationJobs?.running ?? 0) > 0 ||
+      (r.integrationJobs?.queued ?? 0) > 0);
+  return activeWork ? 5_000 : 15_000;
 }
 
 /** The lines of an update run that need the person reading it: the failures, and an install Orbit
@@ -272,6 +299,11 @@ export function MachineSettingsPage() {
   const workspaces = runnerId ? workspacesOnRunner(workspacesQ.data ?? [], runnerId) : [];
   // Each workspace's sessions in flight, for its row's "N running" — the sidebar's own tallies.
   const sessionCounts = useQuery(workspaceSessionCountsQuery()).data ?? [];
+  const runningIn = (workspaceId: string) => sessionCounts.find((count) => count.workspaceId === workspaceId)?.running ?? 0;
+  // Those with something running first, then by name; never by how many, which would keep moving the rows.
+  const listedWorkspaces = [...workspaces].sort(
+    (a, b) => Number(runningIn(b.id) > 0) - Number(runningIn(a.id) > 0) || a.name.localeCompare(b.name),
+  );
   // The newest runner release anyone can see: this instance's /dl/version.json, or any of the
   // account's runners, whichever is newer.
   const latestVersion = latestRunnerVersion(useQuery(publishedRunnerVersionQuery()).data, runners.data ?? []);
@@ -446,12 +478,34 @@ export function MachineSettingsPage() {
   // Max Concurrent's use: how many of its slots are taken now — online only, as the head's count; amber when all are.
   const running =
     runner.online && typeof runner.maxConcurrent === 'number' && runner.maxConcurrent > 0
-      ? {
-          active: runner.activeSessions ?? 0,
-          max: runner.maxConcurrent,
-          percent: Math.min(100, Math.round(((runner.activeSessions ?? 0) / runner.maxConcurrent) * 100)),
-          full: (runner.activeSessions ?? 0) >= runner.maxConcurrent,
-        }
+      ? (() => {
+          const active = runner.activeSessions ?? 0;
+          const max = runner.maxConcurrent;
+          const queued = runner.queuedSessions ?? 0;
+          const percent = Math.min(100, Math.max(0, Math.round((active / max) * 100)));
+          const queuedPercent =
+            queued > 0 ? Math.min(100 - percent, Math.max(0, Math.round((queued / max) * 100))) : 0;
+          const full = active >= max;
+          const holdReason =
+            queued > 0 && active < max && runner.queuedHoldReason
+              ? (HOLD_REASON_COPY[runner.queuedHoldReason] ?? null)
+              : null;
+          return { active, max, queued, percent, queuedPercent, full, holdReason };
+        })()
+      : null;
+  const landingJobs =
+    runner.online &&
+    runner.integrationJobs &&
+    runner.integrationJobs.running + runner.integrationJobs.queued > 0
+      ? (() => {
+          const { running: active, queued, maxConcurrent: max } = runner.integrationJobs!;
+          const percent = max > 0 ? Math.min(100, Math.max(0, Math.round((active / max) * 100))) : 0;
+          const queuedPercent =
+            queued > 0 && active < max && max > 0
+              ? Math.min(100 - percent, Math.max(0, Math.round((queued / max) * 100)))
+              : 0;
+          return { active, queued, max, percent, queuedPercent, full: active >= max };
+        })()
       : null;
   // A managed runner's memory ceiling: the stepper stops there, as the server would lower anything above it.
   const maxCeiling = runner.maxConcurrentCeiling ?? undefined;
@@ -505,7 +559,8 @@ export function MachineSettingsPage() {
   const managedWaiting = !!managedRow && managedRow.kind !== 'available' && !version;
   // Orbit Cloud's version line: the build it runs (`Build 95884b1 · Nov 16`), never "Kept up to date by Orbit".
   const managedBuild = isManaged ? managedVersionLine(managed, version, managedOutcome) : null;
-  const versionNote = (() => {
+  // `next`: the note names the release that waits, so it isn't read as being about the version beside it.
+  const versionNote = ((): { text: string; warn: boolean; next?: boolean } | null => {
     // Orbit rolls the managed runner's image; its Update card (managed.status.update) says when one waits.
     if (isManaged) return managedBuild || isReleaseVersion(version) ? { text: MANAGED_RUNNER_UPDATED_BY_ORBIT, warn: false } : null;
     if (!version || !latestVersion) return null;
@@ -521,28 +576,27 @@ export function MachineSettingsPage() {
       return { text: runnerVersionUpdatingTo(target), warn: true };
     }
     const state = runner.selfUpdate?.state;
-    if (state === 'heldByRollout') return { text: RUNNER_VERSION_NOT_ROLLED_OUT, warn: false };
+    if (state === 'heldByRollout') return { text: `${latestVersion} ${RUNNER_VERSION_NOT_ROLLED_OUT}`, warn: false, next: true };
     if (state === 'enabled' || state === 'waitingForIdle') {
       const quiet = runner.selfUpdate?.quietWindowSeconds;
       return {
-        text: quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet)) : RUNNER_VERSION_INSTALLS_WHEN_IDLE,
+        text: `${latestVersion} ${quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet)) : RUNNER_VERSION_INSTALLS_WHEN_IDLE}`,
         warn: false,
+        next: true,
       };
     }
     if (state) return null;
-    return runner.runsAsRoot ? { text: RUNNER_VERSION_INSTALLS_WHEN_IDLE, warn: false } : null;
+    return runner.runsAsRoot ? { text: `${latestVersion} ${RUNNER_VERSION_INSTALLS_WHEN_IDLE}`, warn: false, next: true } : null;
   })();
-  // The last update it installed into itself, for a runner that reports it: when, and its versions.
+  // How it came to the version it runs, under Version, for a runner that reports the last update it
+  // installed into itself. Nothing when it has been moved to another version by hand since.
   const lastUpdate = (() => {
     const report = runner.selfUpdate;
     // A managed runner never installs a release into itself: Orbit replaces its image.
-    if (!report || isManaged) return null;
-    const versions =
-      report.lastUpdatedFrom && report.lastUpdatedTo
-        ? runnerUpdatedFromTo(report.lastUpdatedFrom, report.lastUpdatedTo)
-        : report.lastUpdatedTo;
-    const parts = [report.lastUpdatedAt ? fmtTime(report.lastUpdatedAt) : null, versions];
-    return parts.filter(Boolean).join(RUNNER_LINE_SEPARATOR) || '—';
+    if (!report?.lastUpdatedAt || isManaged) return null;
+    if (report.lastUpdatedTo && report.lastUpdatedTo !== version) return null;
+    const updated = report.lastUpdatedFrom ? `Updated from ${report.lastUpdatedFrom}` : 'Updated';
+    return [updated, fmtTime(report.lastUpdatedAt)].join(RUNNER_LINE_SEPARATOR);
   })();
   // The Update card's Update Now… (interrupting the turns in flight) replaces About's Update Runner Now,
   // which only asks for an earlier check, on a runner that takes it.
@@ -695,7 +749,7 @@ export function MachineSettingsPage() {
 
   // The old page's Actions, and the escape hatches that sat in Engines' and About's heads (board-3 ①②):
   // Rename, Update runner now (where a check now can change something), Update engines and Refresh
-  // models (while it is online, as before), Rotate token, Delete.
+  // models (while it is online, as before), Rotate token, Delete (neither on Orbit Cloud).
   const kebab: MenuItem[] = [
     { key: 'rename', icon: <EditOutlined />, label: 'Rename', onSelect: openRename },
     ...(canUpdateNow
@@ -727,29 +781,34 @@ export function MachineSettingsPage() {
           },
         ]
       : []),
-    {
-      key: 'rotate',
-      icon: <KeyOutlined />,
-      label: 'Rotate token',
-      onSelect: () => rotation.confirmRotate(runner, actionsButton),
-    },
-    { type: 'separator', key: 'divider' },
-    {
-      key: 'delete',
-      icon: <DeleteOutlined />,
-      label: 'Delete',
-      danger: true,
-      onSelect: () =>
-        void confirm({
-          title: `Delete “${shownName}”?`,
-          description: DELETE_MACHINE_NOTE,
-          confirmText: 'Delete',
-          danger: true,
-          cancelText: 'Cancel',
-          onConfirm: () => deleteMut.mutateAsync(),
-          returnFocus: actionsButton,
-        }),
-    },
+    // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
+    ...(isManaged
+      ? []
+      : ([
+          {
+            key: 'rotate',
+            icon: <KeyOutlined />,
+            label: 'Rotate token',
+            onSelect: () => rotation.confirmRotate(runner, actionsButton),
+          },
+          { type: 'separator', key: 'divider' },
+          {
+            key: 'delete',
+            icon: <DeleteOutlined />,
+            label: 'Delete',
+            danger: true,
+            onSelect: () =>
+              void confirm({
+                title: `Delete “${shownName}”?`,
+                description: DELETE_MACHINE_NOTE,
+                confirmText: 'Delete',
+                danger: true,
+                cancelText: 'Cancel',
+                onConfirm: () => deleteMut.mutateAsync(),
+                returnFocus: actionsButton,
+              }),
+          },
+        ] satisfies MenuItem[])),
   ];
 
   // The status pill: online and how many of its sessions are running, amber when something needs a
@@ -828,7 +887,13 @@ export function MachineSettingsPage() {
 
       {/* Orbit Cloud's own Update card (docs/managed-runner-update-now-design.md): its image is behind. */}
       {managed && (
-        <ManagedUpdateCard managed={managed} machine={shownName} runnerId={runnerId ?? ""} idle={(runner.activeSessions ?? 0) === 0} onChange={refreshOutcome} />
+        <ManagedUpdateCard
+          managed={managed}
+          machine={shownName}
+          runnerId={runnerId ?? ""}
+          idle={runner.hasActiveWork != null ? !runner.hasActiveWork : (runner.activeSessions ?? 0) === 0}
+          onChange={refreshOutcome}
+        />
       )}
 
       {/* Held back from a newer beta by the account's Beta updates (docs/runner-beta-updates-design.md): that line, in the
@@ -1040,8 +1105,11 @@ export function MachineSettingsPage() {
             <CapacityMeter
               title={RUNNER_MAX_CONCURRENT}
               value={running ? runnerRunningOf(running.active, running.max) : String(runner.maxConcurrent ?? '—')}
+              queuedLabel={running && running.queued > 0 ? runnerQueuedCount(running.queued) : null}
               percent={running?.percent}
+              queuedPercent={running?.queuedPercent}
               warn={running?.full}
+              holdNote={running?.holdReason}
               action={
                 <Button
                   ref={maxButton}
@@ -1055,6 +1123,16 @@ export function MachineSettingsPage() {
                 </Button>
               }
             />
+            {landingJobs && (
+              <CapacityMeter
+                title={RUNNER_LANDING_JOBS}
+                value={runnerRunningOf(landingJobs.active, landingJobs.max)}
+                queuedLabel={landingJobs.queued > 0 ? runnerQueuedCount(landingJobs.queued) : null}
+                percent={landingJobs.percent}
+                queuedPercent={landingJobs.queuedPercent}
+                warn={landingJobs.full}
+              />
+            )}
             <SettingsRow
               title={RUNNER_KEEP_FREE}
               control={
@@ -1106,8 +1184,8 @@ export function MachineSettingsPage() {
           </SettingsCard>
         ) : (
           <SettingsCard>
-            {workspaces.map((workspace) => {
-              const running = sessionCounts.find((count) => count.workspaceId === workspace.id)?.running ?? 0;
+            {listedWorkspaces.map((workspace) => {
+              const running = runningIn(workspace.id);
               return (
                 <Link
                   key={workspace.id}
@@ -1154,53 +1232,52 @@ export function MachineSettingsPage() {
               </span>
             }
           />
-          <SettingsRow anchor="hostname" title={RUNNER_ABOUT_HOSTNAME} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
           <SettingsRow
             title={RUNNER_ABOUT_VERSION}
+            description={lastUpdate ?? undefined}
             control={
               <span className="machine-about-value">
                 {managedBuild ?? (isManaged && !isReleaseVersion(version) ? '—' : (version ?? '—'))}
-                {versionNote && <small className={versionNote.warn ? 'warn' : undefined}>{versionNote.text}</small>}
+                {versionNote && <small className={versionNote.warn ? 'warn' : versionNote.next ? 'next' : undefined}>{versionNote.text}</small>}
               </span>
             }
           />
-          {lastUpdate && (
-            <SettingsRow title={RUNNER_ABOUT_LAST_UPDATE} control={<span className="machine-about-value">{lastUpdate}</span>} />
-          )}
-          <SettingsRow title={RUNNER_ABOUT_RUNS_AS} control={<span className="machine-about-value">{runsAs}</span>} />
+          <SettingsRow
+            title={RUNNER_ABOUT_RUNS_AS}
+            description={runner.runsAsRoot ? ROOT_NO_BYPASS_HERE : undefined}
+            control={<span className="machine-about-value">{runsAs}</span>}
+          />
           <SettingsRow
             title={RUNNER_ABOUT_REPOS_FOLDER}
-            control={<span className="machine-about-value">{runner.reposRoot || '—'}</span>}
-          />
-          <SettingsRow
-            title={RUNNER_ABOUT_LAST_CHECK_IN}
             control={
-              <span className="machine-about-value">{runner.lastHeartbeatAt ? ago(runner.lastHeartbeatAt, nowMs) : '—'}</span>
+              <span className="machine-about-value">
+                {runner.reposRoot ? <code className="machine-workdir">{tildePath(runner.reposRoot)}</code> : '—'}
+              </span>
             }
           />
+          <SettingsRow anchor="hostname" title={RUNNER_ABOUT_HOSTNAME} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
           <SettingsRow
             title={RUNNER_ABOUT_REGISTERED}
             control={<span className="machine-about-value">{fmtDate(runner.enrolledAt)}</span>}
           />
         </SettingsCard>
-        {/* Root costs one permission mode: claude refuses Bypass under root. Said here because the
-            picker only ever drops it without a word. */}
-        {runner.runsAsRoot && <div className="rd-hint">{RUNNER_ROOT_NO_BYPASS}</div>}
       </SettingsSection>
 
-      <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
-        <SettingsCard>
-          <SettingsRow
-            title={DELETE_MACHINE}
-            description={DELETE_MACHINE_NOTE}
-            control={
-              <Button danger loading={deleteMut.isPending} onClick={confirmDelete}>
-                Delete
-              </Button>
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
+      {!isManaged && (
+        <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
+          <SettingsCard>
+            <SettingsRow
+              title={DELETE_MACHINE}
+              description={DELETE_MACHINE_NOTE}
+              control={
+                <Button danger loading={deleteMut.isPending} onClick={confirmDelete}>
+                  Delete
+                </Button>
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       <Dialog
         className="runner-dialog machine-max-dialog"
@@ -1245,6 +1322,12 @@ export function MachineSettingsPage() {
             <>
               {RUNNER_LINE_SEPARATOR}
               <span className="machine-max-concurrent-now">{runnerRunningNow(running.active)}</span>
+              {running.queued > 0 && (
+                <>
+                  {RUNNER_LINE_SEPARATOR}
+                  <span className="machine-max-concurrent-queued">{runnerQueuedCount(running.queued)}</span>
+                </>
+              )}
             </>
           )}
         </div>
@@ -1290,30 +1373,54 @@ export function MachineSettingsPage() {
 }
 
 /** A Capacity reading: its name, how much is used of how much (`3 of 16 running`) and an action on one
- *  line, and a bar of the share across the row under them — amber when warn. No bar without a share. */
+ *  line, and a bar of the share across the row under them — amber when warn, with an optional
+ *  35%-opacity amber queued segment and a single-line hold explanation beneath. No bar without a share. */
 function CapacityMeter({
   title,
   value,
+  queuedLabel,
   percent,
+  queuedPercent,
   warn,
+  holdNote,
   action,
 }: {
   title: string;
   value: string;
+  queuedLabel?: string | null;
   percent?: number;
+  queuedPercent?: number;
   warn?: boolean;
+  holdNote?: string | null;
   action?: ReactNode;
 }) {
   return (
     <div className="settings-row machine-meter">
       <div className="machine-meter-line">
         <div className="settings-row-title">{title}</div>
-        <div className="machine-meter-value">{value}</div>
+        <div className="machine-meter-value">
+          {value}
+          {queuedLabel && (
+            <>
+              {RUNNER_LINE_SEPARATOR}
+              <span className="machine-meter-queued-count">{queuedLabel}</span>
+            </>
+          )}
+        </div>
         {action}
       </div>
       {percent != null && (
         <div className={`rd-disk-bar machine-meter-bar${warn ? ' warn' : ''}`}>
           <span style={{ width: `${percent}%` }} />
+          {queuedPercent != null && queuedPercent > 0 && (
+            <span className="machine-meter-queued" style={{ width: `${queuedPercent}%` }} />
+          )}
+        </div>
+      )}
+      {holdNote && (
+        <div className="machine-meter-hold">
+          <span className="machine-meter-hold-dot" aria-hidden="true" />
+          <span>{holdNote}</span>
         </div>
       )}
     </div>

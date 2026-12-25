@@ -42,7 +42,7 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  *
  * No sandbox kind has a per-account running cap, and none added later gets one (the owner's decisions of 2026-12-06 and
  * 2026-12-22): a create or a wake is admitted however many the account runs, and queues when there is no room for it: the
- * namespace's ResourceQuota is full, or, for Android and Windows, no KVM slot is free. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
+ * namespace's ResourceQuota is full, or, for Android and Windows, no KVM slot is free, or, for macOS, no Mac has a free slot. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
  * of 2026-12-04): a create at it recycles the account's oldest stopped sandbox, in the create's own transaction
  * (`recycleAtKeptLimit`), and refuses `SANDBOX_KEPT_LIMIT` only when every kept sandbox holds compute. A wake takes no
  * new volume, so it is not held to the kept limit and recycles nothing. Since 2026-12-15 a volume the quota refuses
@@ -85,11 +85,11 @@ const logger = new Logger('Sandboxes');
 export const SANDBOX_LOCK_NAMESPACE = 4002020;
 
 /**
- * Android and Windows machines have no volume (docs/windows-sandbox-design.md §3): they are discarded on stop, and are
+ * Android, Windows and macOS machines have no volume (docs/windows-sandbox-design.md §3): they are discarded on stop, and are
  * never kept, recycled, woken or swept for a PVC.
  */
 export function isEphemeralSandbox(kind: ManagedSandboxKind | undefined): boolean {
-  return kind === 'ANDROID' || kind === 'WINDOWS';
+  return kind === 'ANDROID' || kind === 'WINDOWS' || kind === 'MACOS';
 }
 
 /** A create at the kept limit with no stopped sandbox to recycle: every kept one holds compute. */
@@ -256,12 +256,14 @@ function diskOfCpu(cpuMillis: number, diskGiB: number | undefined, sizes: Sandbo
 export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
-  | 'kind' | 'imageDigest' | 'androidProfile' | 'windowsProfile' | 'podName' | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
+  | 'kind' | 'imageDigest' | 'androidProfile' | 'windowsProfile' | 'macosProfile' | 'podName' | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
 > & Partial<Pick<SandboxSize, 'cpuMillis'>> & {
   /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
   memoryMiB?: number;
   /** What a runner from before disk followed CPU may still send: accepted only when it is what the CPU gives. */
   diskGiB?: number;
+  /** A macOS sandbox's size, which its profile states (macos-sandbox-profile.ts). */
+  macosSize?: { cpuMillis: number; memoryMiB: number; ephemeralMiB: number };
   /** When it was created, on the lifecycle's clock: the row's `createdAt` and its history's first line. Absent, now. */
   at?: Date;
   /** The no-room queue at the call (§16.1); absent, the request is never queued here. */
@@ -319,6 +321,7 @@ async function recycleAtKeptLimit(
     where: { id: oldest.id },
     data: { state: 'PURGED', purgeReason: 'RECYCLED', purgedAt: now, stateDeadlineAt: null },
   });
+  await tx.managedSandboxRoute.deleteMany({ where: { sandboxId: recycled.id } });
   await recordSandboxEvent(tx, { sandboxId: recycled.id, kind: 'PURGED', purgeReason: 'RECYCLED', at: now });
   return recycled;
 }
@@ -342,11 +345,11 @@ export async function createSandbox(
   sizes: SandboxSizes = sandboxSizes(undefined),
   keptLimit: number = SANDBOX_KEPT_CAP,
 ): Promise<CreatedSandbox> {
-  const { cpuMillis, memoryMiB, diskGiB, at, queue, ...row } = input;
+  const { cpuMillis, memoryMiB, diskGiB, macosSize, at, queue, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
-    // An Android or Windows machine: its profile's fixed size, no volume, no disk, nothing recycled for it.
-    const fixed = row.kind === 'ANDROID' ? androidSandboxSize : row.kind === 'WINDOWS' ? windowsSandboxSize : null;
+    // An Android, Windows or macOS machine: its profile's fixed size, no volume, no disk, nothing recycled for it.
+    const fixed = row.kind === 'ANDROID' ? androidSandboxSize : row.kind === 'WINDOWS' ? windowsSandboxSize : row.kind === 'MACOS' ? macosSize! : null;
     const compute = fixed ?? computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
     const size: SandboxSize = { ...compute, diskGiB: fixed ? 0 : diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);

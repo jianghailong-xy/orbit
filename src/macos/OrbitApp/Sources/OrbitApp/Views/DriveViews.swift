@@ -2652,7 +2652,7 @@ struct DriveStoragePane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(DriveLogic.everythingElse).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(minHeight: 22)
-                Text("Conversation pictures, attachments, evidence files and earlier uploads.\(limited) Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")
+                Text("Conversation pictures, attachments, evidence files and earlier uploads.\(limited) Files agents upload stay until you delete them or their session.")
                     .font(.orbitNote)
                     .lineSpacing(4.5)
                     .foregroundStyle(OrbitTokens.Palette.text2)

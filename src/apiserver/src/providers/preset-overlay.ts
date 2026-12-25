@@ -106,6 +106,9 @@ export function ownsNoModels(row: PresetBackedRow): boolean {
 export const noModelsRefusal = (slug: string): string =>
   `provider "${slug}" has no models configured: add one to it in Settings → Providers`;
 
+/** The pattern every noModelsRefusal matches, for the claim that clears it (SQL LIKE). */
+export const NO_MODELS_ERROR_LIKE = 'provider "%" has no models configured: %';
+
 /**
  * Whether this row's model space contains `model` — what a provider switch on a live session asks
  * before deciding whether the session keeps the model it is running or restarts on the new

@@ -132,6 +132,7 @@ func init() {
 		integrationPullRequestCapabilityV1,
 		landingStepSandboxCapabilityV1,
 		landingStepSandboxMountCapabilityV1,
+		landingFastCarryCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
 		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,
@@ -153,6 +154,8 @@ func init() {
 		kimiAccountRemoveCapabilityV1,
 		kimiAccountMoveCapabilityV1,
 		sessionMoveCapabilityV1,
+		sessionHandoffCapabilityV1,
+		sessionMachineMoveCapabilityV1,
 		wikiRepoOpCapabilityV1,
 		wikiRepoOpReadCapabilityV1,
 		wikiRepoOpFolderCapabilityV1,
@@ -979,9 +982,15 @@ func retryIdempotentWhile(
 	}
 }
 
+type takeoverResponse struct {
+	Status string `json:"status"`
+	// Only a same-workspace machine switch asks the releasing runner to publish code.
+	MoveSyncID string `json:"moveSyncId,omitempty"`
+}
+
 // takeoverTurnLeases revokes the process identity observed in a claim/reclaim snapshot.
 // expectedLeaseOwner is a CAS predecessor; empty means the session has never had a modern owner.
-func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedLeaseOwner string) (string, error) {
+func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedLeaseOwner string) (takeoverResponse, error) {
 	body := map[string]interface{}{
 		"leaseOwner":         t.leaseOwner,
 		"expectedLeaseOwner": nil,
@@ -989,11 +998,9 @@ func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedL
 	if expectedLeaseOwner != "" {
 		body["expectedLeaseOwner"] = expectedLeaseOwner
 	}
-	var response struct {
-		Status string `json:"status"`
-	}
+	var response takeoverResponse
 	err := t.do(ctx, "POST", "/runner/sessions/"+sessionID+"/takeover-leases", body, &response, 15*time.Second)
-	return response.Status, err
+	return response, err
 }
 
 func retryTakeoverTurnLeases(ctx context.Context, takeover func(context.Context) error) error {
@@ -1141,17 +1148,23 @@ func takeoverChunk(ctx context.Context, t *Transport, jobs []*ClaimedSession) ([
 // A claim/reclaim response can be stale by the time this process handles it, so a local
 // equality check cannot substitute for the Session row lock in takeover-leases.
 func takeoverClaimedSession(ctx context.Context, t *Transport, job *ClaimedSession) (string, error) {
-	var status string
+	var response takeoverResponse
 	err := retryTakeoverTurnLeases(ctx, func(attemptCtx context.Context) error {
 		var err error
-		status, err = t.takeoverTurnLeases(attemptCtx, job.SessionID, job.LeaseOwner)
+		response, err = t.takeoverTurnLeases(attemptCtx, job.SessionID, job.LeaseOwner)
 		return err
 	})
 	if err == nil {
 		job.LeaseOwner = t.leaseOwner
 	}
-	return status, err
+	return response.Status, err
 }
+
+// turnCompleteShellOutputCap is how much of a shell turn's output, its end, goes with the turn's completion. The whole
+// of it is the transcript's: the control plane keeps the last 16 KiB of an acceptance command's, for its round's record,
+// and reads nothing more. Sent whole, an output of some 8 MB made the completion more than the link carries in one call,
+// so an acceptance command that had passed was never settled and was handed out and run again without end.
+const turnCompleteShellOutputCap = 64 << 10
 
 func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCompleteRequest) (string, error) {
 	var r TurnCompleteResponse
@@ -1162,13 +1175,27 @@ func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCo
 	b.Draining = t.draining != nil && t.draining()
 	// Every path a completion is sent by, a kept one an earlier process journaled included (secret_wire.go).
 	b = scrubTurnComplete(b, sessionID)
+	// Cut after the scrub, so that no held value is cut in two and missed by it.
+	if b.ShellOutput != nil && len(*b.ShellOutput) > turnCompleteShellOutputCap {
+		tail := string(cappedUTF8Tail([]byte(*b.ShellOutput), turnCompleteShellOutputCap))
+		b.ShellOutput = &tail
+	}
 	// What this completion reports of the worktree is newer than any heartbeat sample scanned before
 	// now (worktreeReportClock). Recorded before the send: one still in flight already outranks them.
 	worktreeReports.reported(sessionID)
-	err := retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
-		r = TurnCompleteResponse{}
-		return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
-	}, isRetryableTransportError)
+	send := func() error {
+		return retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
+			r = TurnCompleteResponse{}
+			return t.do(attemptCtx, "POST", "/runner/sessions/"+sessionID+"/turn-complete", b, &r, 35*time.Second)
+		}, isRetryableTransportError)
+	}
+	err := send()
+	if b.ShellOutput != nil && isTransportHTTPStatus(err, http.StatusRequestEntityTooLarge) {
+		// The exit code is what settles the turn, and the output only illustrates it.
+		logln("the completion of shell turn", b.TurnID, "of", sessionID, "is too large; sending it without its output:", err)
+		b.ShellOutput = nil
+		err = send()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1294,6 +1321,13 @@ func (t *Transport) integrationJobProgress(ctx context.Context, jobID string, b 
 func (t *Transport) integrationJobOutput(ctx context.Context, jobID string, b IntegrationJobOutputRequest) error {
 	var out IntegrationJobOutputResponse
 	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/output", b, &out, 15*time.Second)
+}
+
+// integrationJobFastCarryAttest has the control plane record the candidate a LAND_CANDIDATE carried onto its moved
+// target (landing_fast_carry.go). Asked again with the same carry it answers the same, and a 409 is a refusal: the claim
+// moved on, or the candidate may not be carried any more.
+func (t *Transport) integrationJobFastCarryAttest(ctx context.Context, jobID string, b IntegrationFastCarryAttestRequest) error {
+	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/fast-carry-attest", b, nil, 15*time.Second)
 }
 
 // integrationJobRelease hands a claimed job back (contract §2.2 J-T11): released, it is queued for the
@@ -1869,6 +1903,22 @@ type backgroundWakeReceipt struct {
 func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWakeReceipt, error) {
 	var receipt backgroundWakeReceipt
 	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/background-wake", wake, &receipt, 15*time.Second)
+	return receipt, err
+}
+
+// acceptancePreflightReceipt is what the control plane did with a preflight's missing names: WARNED when it told the
+// task's owner and coordinator and holds the warning for the run's opening message, ALREADY_WARNED for a report it
+// had, IGNORED when the session is no task run with an acceptance command.
+type acceptancePreflightReceipt struct {
+	Outcome string `json:"outcome"`
+}
+
+// acceptancePreflight reports the programs a task's acceptance command calls that this runner's login shell cannot
+// find (acceptance_preflight.go).
+func (t *Transport) acceptancePreflight(sessionID string, missing []string) (acceptancePreflightReceipt, error) {
+	var receipt acceptancePreflightReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/acceptance-preflight",
+		map[string][]string{"missing": missing}, &receipt, 15*time.Second)
 	return receipt, err
 }
 
@@ -2501,23 +2551,6 @@ func (t *Transport) resolveOpenItem(sessionID, id, itemID, note string) (json.Ra
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST",
 		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/resolve",
-		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
-	return out, err
-}
-
-// handOverOpenItem deliberately gives one of the project's coordinator items to the account
-// owner, retaining the explanation on the item.  The session header is the authority: the server
-// checks it against the project's coordinator pointer and performs the assignment CAS.
-func (t *Transport) handOverOpenItem(sessionID, id, itemID, note string) (json.RawMessage, error) {
-	if err := validatePathSegmentID(id); err != nil {
-		return nil, err
-	}
-	if err := validatePathSegmentID(itemID); err != nil {
-		return nil, err
-	}
-	var out json.RawMessage
-	err := t.doHeaders(nil, "POST",
-		"/runner/projects/"+url.PathEscape(id)+"/open-items/"+url.PathEscape(itemID)+"/hand-over",
 		map[string]interface{}{"note": note}, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }

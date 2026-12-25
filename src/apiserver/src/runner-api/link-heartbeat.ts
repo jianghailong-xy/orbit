@@ -7,6 +7,7 @@ import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sanitizePlanUsageAccounts } from '../providers/plan-usage-accounts';
@@ -18,7 +19,7 @@ import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
 import { stripNul } from './strip-nul';
 import { RUNNER_JOB_STATES_SQL } from '../projects/in-flight-job-states';
-import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
+import { jobCheckoutSql } from '../projects/integration-job-runners';
 import { machineDriftSql, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 
 /**
@@ -110,6 +111,7 @@ export const HEARTBEAT_FACTS = {
   runtimeDefaultModels: 'REPORT',
   sessions: 'REPORT',
   agentDirProbes: 'REPORT',
+  sessionMoveResults: 'DELIVERY',
   cloneReports: 'DELIVERY',
   conditionSamples: 'DELIVERY',
   repos: 'REPORT',
@@ -242,6 +244,11 @@ export const HEARTBEAT_DELIVERIES = {
       'workspaces/workspace-machines.service.ts#retry', 'workspaces/workspace-machines.service.ts#detach'],
     pending: 'a GitHub workspace of the runner PENDING or CLONING: every full answer lists it until a report ends its clone',
   },
+  sessionMoveRequests: {
+    how: 'MARKED',
+    writers: ['sessions/sessions.service.ts#switchMachine'],
+    pending: 'a machine switch push or fetch awaiting confirmation',
+  },
   mainCheckoutRequests: {
     how: 'MARKED',
     writers: ['workspaces/main-checkout.service.ts#read', 'workspaces/main-checkout.service.ts#act'],
@@ -283,7 +290,7 @@ export const HEARTBEAT_DELIVERIES = {
       'projects/project-integration-job.ts#queueLandTask', 'projects/project-integration-job.ts#queuePromotionJob',
       'runner-api/runner-api.controller.ts#integrationJobRelease', 'queue/dispatch-pause.service.ts#wake',
     ],
-    pending: 'a job of the runner queued or running: every beat may claim it, hand it out again or take it over',
+    pending: 'a job the runner may run queued, or one of its own or that it holds running: every beat may claim it, hand it out again or take it over',
   },
   wikiRepoOps: {
     how: 'MARKED',
@@ -911,7 +918,9 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
   const clearMerge = Prisma.sql`(v."branchMergedGiven" AND v."branchMerged" = false AND s."merge_status" = 'merged' AND NOT ${landedTip})`;
   return Prisma.sql`
     UPDATE "session" s
-       SET "isolation_status" = CASE WHEN v."isolationGiven" THEN v."isolationStatus" ELSE s."isolation_status" END,
+       SET "move_sync_ref" = CASE WHEN v."isolationStatus" = 'worktree' THEN NULL ELSE s."move_sync_ref" END,
+           "move_sync_sha" = CASE WHEN v."isolationStatus" = 'worktree' THEN NULL ELSE s."move_sync_sha" END,
+           "isolation_status" = CASE WHEN v."isolationGiven" THEN v."isolationStatus" ELSE s."isolation_status" END,
            "base_sha" = CASE WHEN v."baseShaGiven" THEN v."baseSha" ELSE s."base_sha" END,
            "changed_files" = v."changedFiles",
            "worktree_dirty" = CASE WHEN v."worktreeDirtyGiven" THEN v."worktreeDirty" ELSE s."worktree_dirty" END,
@@ -954,7 +963,9 @@ const MAX_DIRECTORY_PROBES = 200;
  * directory and no address of its own. Two UPDATEs of the same readings, chained in lock order: this runner's live
  * workspaces (rank 15), then this runner's active machine rows of those workspaces (rank 18,
  * docs/workspace-machines-design.md §3.3), so the legacy columns and the machine row they mirror agree after the
- * statement. `ids` is the probed workspace ids, for the drift check the statement carries.
+ * statement. The checkout's git remotes have no legacy column: only the machine row keeps them
+ * (migration 2319_source_remote_missing_and_machine_remotes). `ids` is the probed workspace ids, for the drift check
+ * the statement carries.
  */
 function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
   workspaces: (after: Prisma.Sql) => Prisma.Sql;
@@ -1070,7 +1081,8 @@ function diskBytes(value: unknown): string | null {
 /**
  * What a full reconcile left in flight that a beat renews, settles, redelivers or claims — one statement, read after the
  * reconcile: a merge or commit pending on a session of the runner (whichever process holds it), a Codex reset of the
- * runner still active, an integration job or a repository operation of its workspaces queued or running, a GitHub
+ * runner still active, an integration job it may run queued (projects/integration-job-runners.ts) or one of its own or
+ * that it holds running, a repository operation of its workspaces queued or running, a GitHub
  * workspace's clone PENDING or CLONING, a remote
  * SubAgent run it is the target of still RUNNING, a relay slot of its own in flight. Any of them keeps the runner reconciling in full on every beat, as it would over HTTPS.
  */
@@ -1088,9 +1100,11 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
       )
       OR EXISTS (
         SELECT 1 FROM "project_integration_job" j
-          JOIN "session" s ON s."id" = j."session_id"
-          JOIN "workspace_machine" m ON m."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
-         WHERE m."runner_id" = ${runnerId}::uuid AND j."state" IN ${RUNNER_JOB_STATES_SQL}
+          JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
+          LEFT JOIN "session" s ON s."id" = j."session_id"
+         CROSS JOIN LATERAL ${jobCheckoutSql(Prisma.sql`${runnerId}::uuid`, 'j', 'cb', 's')} checkout
+         WHERE j."state" IN ${RUNNER_JOB_STATES_SQL}
+           AND (checkout."own" OR j."state" = 'QUEUED' OR j."runner_id" = ${runnerId}::uuid)
       )
       OR EXISTS (
         SELECT 1 FROM "owner_request_secret" g
@@ -1160,6 +1174,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || (answer.remoteSubagentRuns?.length ?? 0) > 0
     || (answer.stopSubagentRunIds?.length ?? 0) > 0
     || (answer.stopBackgroundJobs?.length ?? 0) > 0
+    || (answer.sessionMoveRequests?.length ?? 0) > 0
     || (answer.mainCheckoutRequests?.length ?? 0) > 0
     || (answer.cursorKeyChecks?.length ?? 0) > 0
     || (answer.secretGrantsRemoving?.length ?? 0) > 0

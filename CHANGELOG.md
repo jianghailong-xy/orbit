@@ -19,6 +19,10 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Added
 
+- The Feishu and Lark bot takes images, files, voice messages, videos and rich text, in direct messages and in group
+  @mentions, up to 25 MB a file; before, it answered that only text was supported. **Upgrade impact:** an app connected
+  earlier needs the `im:message:readonly` permission added in its developer console and a new version published; until
+  then text keeps working and the bot answers a file with what to add.
 - A public front page on the hosted service (web): a signed-out visitor to `orbitd.io/` now sees what Orbit is
   (every machine, many agents, one project, Orbit Cloud, and the requests that reach a person) instead of the sign-in
   page, with links to sign in, the downloads, the help center and the source. A server you run yourself is unchanged:
@@ -43,6 +47,12 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Changed
 
+- Runners follow OpenCode 2 (npm's `@opencode/cli`). They used to ask npm for `opencode-ai`, OpenCode 1's package,
+  which stopped at 1.19.6, so OpenCode 1.19 counted as up to date for good and OpenCode 2 was never updated. The Orbit
+  Cloud image moves from OpenCode 2.6.3 to 2.6.4. **Upgrade impact:** a runner on OpenCode 1 moves to OpenCode 2 by
+  itself (`opencode upgrade --major`) once no OpenCode session is running on it, and conversations started on
+  OpenCode 1 go on there. To keep a runner on OpenCode 1, set `ORBIT_NO_ENGINE_UPDATE=1` on it, which also stops the
+  updates of its other engines.
 - The public roadmap now separates current work, recently shipped work, and later direction, and no longer
   lists the onboarding, configuration-reference, API-reference, or release-verification work as upcoming.
 - The community guide states a sustainable maintainer response and community update cadence, including the

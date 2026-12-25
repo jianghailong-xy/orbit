@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 export interface GuideAt {
   /** A question a new conversation starts from (a Help center search hands its words over). */
   query?: string | null;
-  /** An article's slug, held as a new conversation's context ("Ask the guide about this"). */
+  /** An article's slug, held as a new conversation's context ("Ask the assistant about this"). */
   article?: string | null;
   /** The conversation to show (◷ past conversations), or null for a new one. */
   askSession?: string | null;
@@ -88,7 +88,7 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
 
   const openGuide = useCallback((at?: GuideAt) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'guide', backLabel: 'Assistant', onEvict: noop }, 'push');
     setState((prev) => {
       // A session named continues that one; a question or an article handed over, or null, starts a new one.
       if (at?.askSession) return { ...CLOSED, draft: prev.draft, askSession: at.askSession, history: false };
@@ -101,14 +101,16 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
 
   const explainFailure = useCallback((failure: GuideFailure) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'guide', backLabel: 'Assistant', onEvict: noop }, 'push');
     setState(prev => ({ ...CLOSED, failure, draft: prev.draft + 1 }));
     void createHelpAsk({ surface: 'failure-card', failure, content: 'Why?' }).then(
       ({ id }) => {
         void qc?.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
         setState(prev => prev.failure === failure ? { ...prev, askSession: id } : prev);
       },
-      () => setState(prev => prev.failure === failure ? { ...prev, failureError: 'The explanation could not be loaded.' } : prev),
+      // The server's own reason: viewing as another user is read-only, for one, and trying again cannot change that.
+      (error: Error) => setState(prev => prev.failure === failure
+        ? { ...prev, failureError: error.message || 'The explanation could not be loaded.' } : prev),
     );
   }, [enabled, qc]);
 

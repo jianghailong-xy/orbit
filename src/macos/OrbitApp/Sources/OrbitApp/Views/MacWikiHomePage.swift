@@ -5,7 +5,7 @@ import OrbitKit
 /// The macOS desktop Wiki home page, matching `src/web/src/components/WikiHome.tsx` and the desktop
 /// `@media (min-width: 961px)` `.wk-home` rules in `src/web/src/index.css`:
 ///
-/// - No inline search bar (`.wk-page--railed > .wk-search { display: none; }` — ⌘K searches the wiki globally).
+/// - No inline search bar (`.wk-page--railed > .wk-search { display: none; }`): the directory column has it.
 /// - Starts with the content state line (`31 documents · 31 written`), then bordered cards with 16pt gaps.
 /// - Switches from 1 column to 2 columns when the main column reaches 1100pt, with Principles and Setup spanning full width.
 /// - Document leads are rendered as plain text (`WikiArticleLogic.plainWords`), stripping raw markdown backticks and bold markers.

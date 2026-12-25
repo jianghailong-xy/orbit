@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import GithubSlugger from 'github-slugger';
 import MarkdownIt from 'markdown-it';
-import markdownLinkCheck from 'markdown-link-check';
 import { lint } from 'markdownlint/promise';
 
 const markdown = new MarkdownIt({ html: true });
@@ -51,25 +50,26 @@ function anchorsFor(source, isMarkdown) {
   return anchors;
 }
 
-export async function checkLocalLinks(file, source, root, tracked, config) {
-  const base = pathToFileURL(`${path.dirname(path.join(root, file))}${path.sep}`).href;
-  // Keep CI deterministic and credential-free: only repository links are checked.
-  // Fragment validation below handles GitHub slugs across files and Setext headings.
-  const results = await new Promise((resolve, reject) => markdownLinkCheck(source, {
-    ...config,
-    baseUrl: base,
-    ignoreDisable: true,
-    ignorePatterns: [...(config.ignorePatterns || []), { pattern: external }, { pattern: '^#' }],
-  }, (error, links) => error ? reject(error) : resolve(links)));
+// Every target a rendered document links to or embeds, once each. markdown-link-check did this through cheerio,
+// whose domutils carries GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr (docs/dependency-security.md).
+export function linksIn(source) {
+  const html = markdown.render(source).replace(/<!--[\s\S]*?-->/g, '');
+  const tags = /<(?:(?:a|area|link)\b[^>]*?\shref|(?:audio|embed|iframe|img|input|source|track|video)\b[^>]*?\ssrc)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi;
+  return [...new Set([...html.matchAll(tags)].map((match) => markdown.utils.unescapeAll(match[1] ?? match[2])))];
+}
+
+// Keep CI deterministic and credential-free: only repository links are checked.
+// Fragment validation below handles GitHub slugs across files and Setext headings.
+export async function checkLocalLinks(file, source, root, tracked) {
   const errors = [];
-  for (const result of results) {
-    if (external.test(result.link)) continue;
-    const url = new URL(result.link, pathToFileURL(path.join(root, file)));
+  for (const link of linksIn(source)) {
+    if (external.test(link)) continue;
+    const url = new URL(link, pathToFileURL(path.join(root, file)));
     const target = fileURLToPath(url);
     const relative = path.relative(root, target).split(path.sep).join('/');
     const inRepository = tracked.has(relative) || [...tracked].some((name) => name.startsWith(`${relative}/`));
-    if (!inRepository || result.status === 'dead' || result.status === 'error') {
-      errors.push(`${file}: missing tracked local target: ${result.link}`);
+    if (!inRepository || !existsSync(target)) {
+      errors.push(`${file}: missing tracked local target: ${link}`);
       continue;
     }
     const fragment = decodeURIComponent(url.hash.slice(1));
@@ -77,7 +77,7 @@ export async function checkLocalLinks(file, source, root, tracked, config) {
     let anchorTarget = target;
     if (statSync(target).isDirectory()) anchorTarget = path.join(target, 'README.md');
     if (!tracked.has(path.relative(root, anchorTarget).split(path.sep).join('/'))) {
-      errors.push(`${file}: missing tracked local target: ${result.link}`);
+      errors.push(`${file}: missing tracked local target: ${link}`);
       continue;
     }
     const contents = readFileSync(anchorTarget, 'utf8');
@@ -86,7 +86,7 @@ export async function checkLocalLinks(file, source, root, tracked, config) {
     const validLine = line && Number(line[1]) > 0 && Number(line[2] || line[1]) >= Number(line[1]) &&
       Number(line[2] || line[1]) <= contents.split('\n').length - Number(contents.endsWith('\n'));
     if (!validLine && !anchorsFor(contents, isMarkdown).has(fragment)) {
-      errors.push(`${file}: missing local anchor: ${result.link}`);
+      errors.push(`${file}: missing local anchor: ${link}`);
     }
   }
   return errors;
@@ -106,11 +106,10 @@ async function main() {
   const issues = await lintMarkdown(files, JSON.parse(readFileSync('.markdownlint-cli2.jsonc', 'utf8')).config);
   console.log(`Summary: ${count(issues.length, 'issue')} in ${count(new Set(issues.map((issue) => issue.fileName)).size, 'file')}`);
   for (const issue of issues) console.error(formatIssue(issue));
-  const config = JSON.parse(readFileSync('.markdown-link-check.json', 'utf8'));
   const errors = [];
   const trackedSet = new Set(tracked);
   for (const file of files) {
-    errors.push(...await checkLocalLinks(file, readFileSync(file, 'utf8'), root, trackedSet, config));
+    errors.push(...await checkLocalLinks(file, readFileSync(file, 'utf8'), root, trackedSet));
   }
   for (const error of errors) console.error(error);
   console.log(`Checked ${files.length} public Markdown files; ${errors.length} local link/anchor errors.`);

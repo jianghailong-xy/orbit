@@ -2,15 +2,19 @@ import { STRIPS_KEEP_MS } from '../lib/useStripsHeld';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
-import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
-import { ApiError, listSandboxes, stopSandbox } from '../api';
+import { backgroundRow, type BackgroundRowInput, type SandboxPreviewView, type SandboxView } from '@orbit/shared';
+import { ApiError, exposeSandbox, grantPreview, listSandboxes, stopSandbox, unexposeSandbox } from '../api';
+import { copyText } from '../lib/clipboard';
 import {
   accountDiskLine,
   ephemeralStopCopy,
+  failureReason,
+  formatPublicUntil,
   historyTime,
-  imageLine,
+  machineDetail,
   machineLabel,
   orderSandboxes,
+  osName,
   purposeLine,
   queuedCountLine,
   SANDBOX_REVEAL_EVENT,
@@ -20,6 +24,7 @@ import {
 import { useToast } from '../lib/toast';
 import { ago } from '../lib/watches';
 import { FoldedName, useRotation } from './BackgroundShellsTray';
+import { SandboxOsIcon } from './SandboxOsIcon';
 import { Popconfirm } from './ui/Popconfirm';
 import { useNow } from './WatchParts';
 
@@ -31,7 +36,7 @@ const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
  * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image and disk,
  * the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
  * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
- * is no Delete here: Android and Windows machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
+ * is no Delete here: Android, Windows and macOS machines are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
  * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
@@ -160,14 +165,14 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
 }
 
 /**
- * A sandbox as an item of the Background row's rule: named by its purpose, else its profile or image; running until it settles.
+ * A sandbox as an item of the Background row's rule: named by its purpose, else its system and its profile or image; running until it settles.
  * No stop time is kept, so a stopped one ends at its purge date (always 30 days after its last stop), a deleted one when
  * it was deleted, and a failed one, which has neither, when it was created.
  */
 function asBackgroundItem(row: SandboxView): BackgroundRowInput {
   return {
     shellId: row.id,
-    command: machineLabel(row) ?? imageLine(row).image,
+    command: machineLabel(row),
     description: purposeLine(row) ?? undefined,
     startedSeq: Date.parse(row.createdAt),
     status: !SETTLED.has(row.state) ? 'running' : row.state === 'FAILED' ? 'failed' : 'killed',
@@ -186,17 +191,20 @@ function SandboxRow({
   now: number;
   onStop: () => Promise<unknown>;
 }) {
-  const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
-  const machine = machineLabel(row);
-  const imageText = machine ?? (
+  const os = osName(row);
+  const detail = machineDetail(row);
+  const machine = (
     <>
-      {image}
-      {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
+      {os && <b className="sandbox-os-name">{os}</b>}
+      {os && detail && ' · '}
+      {detail && <span className="sandbox-image">{detail}</span>}
     </>
   );
   const time = timeLine(row, now);
-  const facts = [accountDiskLine(row), time].filter(Boolean).join(' · ');
+  // A macOS sandbox can fail for what a person has to put right (its Mac is locked): it says so here (docs/mocks/macos-sandbox, Q2).
+  const why = row.kind === 'MACOS' && row.state === 'FAILED' ? failureReason(row) : null;
+  const facts = [accountDiskLine(row), time, why].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
     <div
@@ -205,12 +213,15 @@ function SandboxRow({
       data-sandbox-id={row.id}
     >
       <div className="bg-shell-head">
+        <span className="sandbox-row-os">
+          <SandboxOsIcon kind={row.kind} />
+        </span>
         {purpose ? (
           <span className="bg-shell-cmd sandbox-purpose" title={purpose}>
             {purpose}
           </span>
         ) : (
-          <span className="bg-shell-cmd sandbox-image">{imageText}</span>
+          <span className="bg-shell-cmd">{machine}</span>
         )}
         <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt) : undefined}>
           {stateLine(row)}{purgedAt && ` ${ago(purgedAt, now)}`}
@@ -239,13 +250,98 @@ function SandboxRow({
         <div className="bg-shell-sub sandbox-facts">
           {purpose && (
             <>
-              <span className="sandbox-image">{imageText}</span>
+              {machine}
               {facts && ' · '}
             </>
           )}
           {facts}
         </div>
       )}
+      {(row.previews?.length ?? 0) > 0 && (
+        <div className="sandbox-previews">
+          {row.previews!.map((preview) => (
+            <SandboxPreviewRow key={preview.id} sandboxId={row.id} preview={preview} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SandboxPreviewRow({ sandboxId, preview }: { sandboxId: string; preview: SandboxPreviewView }) {
+  const toast = useToast();
+  const client = useQueryClient();
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: [QUERY_KEY] });
+    void client.invalidateQueries({ queryKey: ['share-links'] });
+  };
+  const openPreview = useMutation({
+    mutationFn: () => grantPreview(new URL(preview.url).host),
+    onSuccess: ({ authorizationUrl }) => {
+      window.open(authorizationUrl, '_blank', 'noopener,noreferrer');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const toggleVisibility = useMutation({
+    mutationFn: (visibility: 'owner' | 'public') => exposeSandbox(sandboxId, { port: preview.port, visibility }),
+    onSuccess: (_data, visibility) => {
+      refresh();
+      toast.success(visibility === 'public' ? 'Preview is now public' : 'Preview is now private');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const removePreview = useMutation({
+    mutationFn: () => unexposeSandbox(sandboxId, { port: preview.port }),
+    onSuccess: () => {
+      refresh();
+      toast.success('Preview removed');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
+  const chip = isPublic ? `Public until ${formatPublicUntil(preview.publicUntil!)}` : 'Only you';
+  const canOpen = preview.state !== 'STOPPED' && preview.state !== 'REVOKED';
+  return (
+    <div className="sandbox-preview-row" data-preview-id={preview.id} data-preview-port={preview.port}>
+      <span className="sandbox-preview-port">:{preview.port}</span>
+      <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+      <div className="sandbox-preview-actions">
+        <button
+          type="button"
+          className="chat-subagent-link"
+          disabled={!canOpen || openPreview.isPending}
+          onClick={() => openPreview.mutate()}
+        >
+          Open
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link"
+          onClick={() =>
+            void copyText(preview.url).then((ok) =>
+              ok ? toast.success('Preview URL copied') : toast.error("Couldn't copy the preview URL"),
+            )
+          }
+        >
+          Copy URL
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link"
+          disabled={toggleVisibility.isPending || preview.state === 'REVOKED'}
+          onClick={() => toggleVisibility.mutate(isPublic ? 'owner' : 'public')}
+        >
+          {isPublic ? 'Make private' : 'Make public'}
+        </button>
+        <button
+          type="button"
+          className="chat-subagent-link chat-job-stop-btn"
+          disabled={removePreview.isPending}
+          onClick={() => removePreview.mutate()}
+        >
+          Remove
+        </button>
+      </div>
     </div>
   );
 }

@@ -138,7 +138,7 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	// run_in_background* while leaving Bash itself alone. It fails open: a settings file
 	// we could not write, or an exe we could not resolve, leaves the engine's own
 	// background shells working exactly as before.
-	if path, err := writeClaudeSettingsForEnv(scratchDir, orbitExe, a.FastMode, !claudeSupportsBase64PDF(a.Env)); err == nil && path != "" {
+	if path, err := writeClaudeSettings(scratchDir, orbitExe, a.FastMode); err == nil && path != "" {
 		// A scheduled CHECK_ONLY run keeps the user settings' env and credential helpers through this file, since it
 		// loads no settings file of its own below (schedule_check_only.go); so does a condition's run (condition_run.go).
 		if a.ScheduledCheckOnly || a.ConditionRun {
@@ -203,10 +203,6 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 // the SDK opt-in is settled when the process starts. So a session that changes it gets a
 // re-spawn (session.go's `reload`), like a provider switch and unlike an effort change.
 func writeClaudeSettings(scratchDir, orbitExe string, fastMode bool) (string, error) {
-	return writeClaudeSettingsForEnv(scratchDir, orbitExe, fastMode, false)
-}
-
-func writeClaudeSettingsForEnv(scratchDir, orbitExe string, fastMode, guardPDFRead bool) (string, error) {
 	if scratchDir == "" {
 		return "", nil
 	}
@@ -245,10 +241,10 @@ func writeClaudeSettingsForEnv(scratchDir, orbitExe string, fastMode, guardPDFRe
 			// Claude's own Workflow launch, which Auto's classifier otherwise refuses in a session whose Agent and
 			// Task tools Orbit denied (bgGuardDecision).
 			{"matcher": "Workflow", "hooks": guard},
-		}
-		if guardPDFRead {
-			// Non-Anthropic endpoints reject base64 PDF `document` blocks emitted by Read (claude_pdf.go).
-			preToolUse = append(preToolUse, map[string]interface{}{"matcher": "Read", "hooks": guard})
+			// Guard PDF Reads: non-Anthropic endpoints reject all base64 PDF document blocks, and
+			// on any endpoint reading a >4 MiB PDF without `pages` overflows Orbit's stdout scanner.
+			// Non-PDF and allowed PDF reads return no verdict so permissions stay untouched.
+			{"matcher": "Read", "hooks": guard},
 		}
 		settings["hooks"] = map[string]interface{}{
 			"PreToolUse": preToolUse,
@@ -311,6 +307,8 @@ func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args 
 		envDocuments+"="+documentsEnv(job.DocumentsDisabled),
 		envBrowser+"="+browserEnv(job.BrowserEnabled),
 		envSandbox+"="+sandboxEnv(job.SandboxEnabled),
+		envPreview+"="+previewEnv(job.PreviewEnabled),
+		envServices+"="+servicesEnv(job.ServicesEnabled),
 		envWorkflows+"="+workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun+"="+scheduleRunEnv(job.ScheduleRun),
 		envScheduledCheckOnly+"="+scheduledCheckOnlyEnv(job.Agent.ScheduledCheckOnly),

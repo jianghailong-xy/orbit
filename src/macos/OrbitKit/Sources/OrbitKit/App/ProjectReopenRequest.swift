@@ -15,6 +15,20 @@ public enum ProjectReopenCopy {
     public static let keep = "Keep it"
     public static let projectPageRow = "An agent asked to reopen this project"
     public static let declined = "Declined"
+    public static let openProject = "Open project"
+    public static let foot = "Reopening keeps what was accepted. The project closes again when its criteria are met."
+
+    /// "↺ Reopened “Share to Orbit” · Nov 23 14:02", as the web folds an answered card. The server writes the
+    /// project's title into the request's own (`Reopen project “<title>”?`).
+    public static func reopenedLine(_ request: OwnerRequest) -> String {
+        var title = request.title
+        if title.hasPrefix("Reopen project “"), title.hasSuffix("”?") {
+            title = String(title.dropFirst("Reopen project “".count).dropLast(2))
+        }
+        let line = "↺ Reopened “\(title)”"
+        guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else { return line }
+        return "\(line) · \(monthDay(date)) \(clock(date))"
+    }
 
     /// "DONE since Nov 18" / "Cancelled since Nov 18".
     public static func settledLine(status: String?, settledAt: String?) -> String {
