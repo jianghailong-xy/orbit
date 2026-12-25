@@ -107,6 +107,8 @@ export const SOURCE_FIX_ACTION_WHY: Readonly<Record<SourceFixAction, string>> = 
   SYNC_INTEGRATION_LINE:
     'A prerequisite has landed, but the line this run starts from has not absorbed it yet.',
   ENABLE_ISOLATION: 'The runner could not create an isolated worktree on the pinned commit.',
+  FIX_RUNNER_CHECKOUT:
+    'The runner could not create or restore this run’s checkout — a full disk or a stale path on that machine, not this run’s baseline.',
   UPGRADE_RUNNER: 'This runner is too old to start from a pinned project commit.',
   START_NEW_RUN: 'That baseline is closed to a second resolution, so this run cannot be restarted.',
   FIX_CODEBASE_CONFIG: 'This project’s repository binding is not valid.',

@@ -160,6 +160,7 @@ public enum SessionRunStart {
         "BASE_SHA_UNAVAILABLE": "RESTORE_COMMIT",
         "DEPENDENCY_BASE_NOT_LANDED": "SYNC_INTEGRATION_LINE",
         "WORKTREE_REQUIRED": "ENABLE_ISOLATION",
+        "CHECKOUT_FAILED": "FIX_RUNNER_CHECKOUT",
         "SOURCE_PROTOCOL_UNSUPPORTED": "UPGRADE_RUNNER",
         "SOURCE_PIN_IMMUTABLE": "START_NEW_RUN",
         "CODEBASE_AUTHORITY_INVALID": "FIX_CODEBASE_CONFIG",
@@ -375,6 +376,9 @@ public enum SessionRunStart {
         case "ENABLE_ISOLATION":
             return ("The runner couldn't make an isolated checkout",
                     "This run needed its own worktree on the pinned commit, and the workspace wouldn't give it one.")
+        case "FIX_RUNNER_CHECKOUT":
+            return ("The runner couldn't create or restore this run's checkout",
+                    "A full disk or a stale path on that machine stopped it — nothing about the run's baseline is wrong.")
         case "BIND_CODEBASE":
             return ("This project has no repository bound to it",
                     "A task that produces code starts from a commit, and nothing says which repository this project's code lives in.")
@@ -438,8 +442,12 @@ public enum SessionRunStart {
         case "ENABLE_ISOLATION":
             return "The runner could not create a separate worktree at the pinned commit: check that "
                 + "this workspace's workDir is a git repository and that worktree isolation is not turned off, "
-                + "and work through the `git worktree add` error in "
-                + "the runner's own words above, then start it. " + again
+                + "then start it. " + again
+        case "FIX_RUNNER_CHECKOUT":
+            return "The runner could not create or restore this run's checkout: its disk may be full, a stale "
+                + "directory may be in the way at its worktree path, or `git worktree add` failed for the "
+                + "reason in the runner's own words above. Free space or clear the stale path on that "
+                + "machine, then start it. " + again
         case "RETRY_OR_FIX_CREDENTIALS":
             return "The runner could not reach the repository or its credentials were refused. Check the network "
                 + "connection and the runner's git credentials for this repository, then start it. " + again

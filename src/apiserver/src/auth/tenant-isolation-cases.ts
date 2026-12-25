@@ -725,6 +725,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /runners/:id/claude-history': { request: (of) => ({ params: { id: of.runnerId }, query: { workDir: '/census' } }) },
   'POST /runners/:id/dir-probe': { request: (of) => ({ params: { id: of.runnerId }, body: { path: '/census' } }) },
   'GET /runners/:id/dir-probe': { request: (of) => ({ params: { id: of.runnerId }, query: { path: '/census' } }) },
+  'POST /runners/:id/worktree-reclaim': { request: (of) => ({ params: { id: of.runnerId }, body: { includeIdle: true } }) },
   'POST /runners/:id/rotate-token': { request: (of) => ({ params: { id: of.runnerId } }) },
   'GET /runners/:id/codex-rate-limit-reset': { request: (of) => ({ params: { id: of.runnerId } }) },
   'POST /runners/:id/codex-rate-limit-reset': {
@@ -1060,6 +1061,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  'GET /runners/:id/worktree-reclaim':
+    'the runner is read by (id, ownerId), so another account\'s machine is the 404 of one that names nothing before any operation is read (runners/runners.service.ts:1564); worktree-reclaim.spec.ts also checks foreign-owner reads',
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
   'GET /admin/sandboxes/usage/:userId':
     "an administrator reading another account is the route's purpose, and only an ADMIN reaches it: SandboxAdminController is behind SandboxesAvailableGuard, JwtAuthGuard and AdminRoleGuard (managed-runners/sandbox-admin.controller.ts:25), so a member is refused 403 before the handler; it only reads that account's usage and writes nothing",

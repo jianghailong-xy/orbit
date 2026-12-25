@@ -81,10 +81,11 @@ final class SessionRunStartCopyParityTests: XCTestCase {
             XCTAssertTrue(fixRef.contains(run), "the port dropped \(run)")
         }
 
-        // The other two named actions, whole.
+        // The other named actions, whole.
         for (action, run) in [
             ("RESTORE_COMMIT", "The repository of the runner that runs it does not have the pinned commit: fetch or restore it into that repository, then start it."),
-            ("ENABLE_ISOLATION", "The runner could not create a separate worktree at the pinned commit: check that this workspace's workDir is a git repository and that worktree isolation is not turned off, and work through the `git worktree add` error in the runner's own words above, then start it."),
+            ("ENABLE_ISOLATION", "The runner could not create a separate worktree at the pinned commit: check that this workspace's workDir is a git repository and that worktree isolation is not turned off, then start it."),
+            ("FIX_RUNNER_CHECKOUT", "The runner could not create or restore this run's checkout: its disk may be full, a stale directory may be in the way at its worktree path, or `git worktree add` failed for the reason in the runner's own words above. Free space or clear the stale path on that machine, then start it."),
         ] {
             assertSays(server, run, in: Self.refusal)
             XCTAssertTrue(SessionRunStart.nextStep(fixAction: action, ref: nil).contains(run),
