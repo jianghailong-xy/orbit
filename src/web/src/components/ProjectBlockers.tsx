@@ -49,6 +49,8 @@ export interface ProjectBlocker {
     taskIds?: string[];
   } & Record<string, unknown>;
   firstSeenAt: string;
+  /** When it became USER-owned by escalation, or null (`project-blocker-resolution.ts` serves it). */
+  escalatedAt?: string | null;
   resolvedAt: string | null;
   resolvedBy: 'AUTO' | 'USER' | 'COORDINATOR' | null;
   resolutionNote: string | null;
@@ -341,7 +343,8 @@ function BlockerRow({
   const sourceRefusal = blockerSourceRefusalLine(blocker);
   const refusedTaskIds = blockerRefusedTaskIds(blocker);
   return (
-    <li className="project-blockers-row">
+    // `blocker-<id>` is where a Brief BLOCKER row lands (contract §13.5).
+    <li className="project-blockers-row" id={`blocker-${blocker.id}`}>
       <div className="project-blockers-main">
         <div className="project-blockers-headline">
           <Badge tone={headline.color}>{headline.tag}</Badge>

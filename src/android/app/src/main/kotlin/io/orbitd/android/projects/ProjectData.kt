@@ -221,6 +221,8 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     suspend fun cancelPromotion(id: String, promotionId: String) = send("promotion:cancel:$promotionId",
         listOf("projects", id, "promotions", promotionId, "cancel")) as? JsonObject
     suspend fun delete(id: String) = send("delete", listOf("projects", id), HttpMethod.DELETE)
+    /** The owner's Accept of work that landed without their confirmation (contract §10.8). */
+    suspend fun acceptOpenItem(id: String, itemId: String) = send("accept:$itemId", listOf("projects", id, "open-items", itemId, "accept"))
     suspend fun resumeFuse(id: String, episode: String) = send(episode, listOf("projects", id, "fuse", episode, "resume"))
     suspend fun resolveBlocker(id: String, blocker: String, reason: String) = send(blocker, listOf("projects", id, "blockers", blocker, "resolve"),
         body = buildJsonObject { put("reason", reason) })

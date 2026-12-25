@@ -338,6 +338,17 @@ class ExceptionCardsTest {
         val backfill = landed(taskId = null, actions = listOf("ACCEPT"))
         assertEquals(listOf("ACCEPT"), ExceptionCards.drawn(backfill))
         assertEquals(listOf(CardVerb.ACCEPT), cards(backfill).single().actions)
+        // Where the landed card is drawn, and what it offers (iOS `LandingObservationTests`).
+        assertTrue(ExceptionCards.landedCardHere(item) && ExceptionCards.landedCardHere(backfill))
+        assertFalse("an exception keeps its own card", ExceptionCards.landedCardHere(row()))
+        assertFalse(ExceptionCards.landedCardHere(JsonObject(item + ("assignee" to JsonPrimitive("COORDINATOR")))))
+        assertTrue(ExceptionCards.landedAcceptable(item) && ExceptionCards.landedSession(item))
+        assertFalse("the server did not list it", ExceptionCards.landedAcceptable(landed(actions = listOf("OPEN_TASK_SESSION"))))
+        assertFalse("the deploy-time item names no session", ExceptionCards.landedSession(backfill))
+        assertEquals("Reached main without your confirmation" to "Fix the login redirect", ExceptionCards.landedTitleParts(item.text("title")!!))
+        assertEquals("Reached release/2.0 without your confirmation" to "Ship it",
+            ExceptionCards.landedTitleParts("Reached release/2.0 without your confirmation: Ship it"))
+        assertEquals(ExceptionCards.landedTitle to "Something else", ExceptionCards.landedTitleParts("Something else"))
         assertEquals("the escalation's and the pause's words are theirs", listOf(ExceptionCards.escalatedTitle, ExceptionCards.pauseTitle),
             listOf(ExceptionCards.title(row()), ExceptionCards.title(row(kind = "FUSE_PAUSED"))))
     }
