@@ -499,4 +499,35 @@ describe('searching the Brief', () => {
       '4 waiting items are hidden by your search.Checked just now',
     );
   });
+
+  it('stays honest when a search hides waiting items and a refresh fails', async () => {
+    await mount();
+    await waitForUi(() => expect(rows().length).toBe(3));
+
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/projects?status=OPEN') return Promise.reject(new Error('offline'));
+      if (!(path in ANSWERS)) return Promise.reject(new Error(`unstubbed endpoint: ${path}`));
+      return Promise.resolve(ANSWERS[path]) as Promise<never>;
+    });
+    await act(async () => {
+      await client!.refetchQueries();
+    });
+    await waitForUi(() => expect(mounted().querySelector('.projects-brief-banner')).not.toBeNull());
+
+    await typeSearch('Quiet');
+
+    await waitForUi(() => expect(rows().length).toBe(0));
+    expect(text()).not.toContain('Nothing needs you.');
+    expect(text()).not.toContain('No project is asking for you.');
+    expect(text()).not.toContain('No other project is asking for you.');
+    expect(mounted().querySelector('.projects-brief-headline')?.textContent).toBe(
+      '5 things needed you, across 3 projects.',
+    );
+    expect(mounted().querySelector('.projects-brief-search-empty')?.textContent).toBe(
+      'No waiting items match your search.',
+    );
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toContain(
+      "Can't say whether anything else is asking for you.",
+    );
+  });
 });
