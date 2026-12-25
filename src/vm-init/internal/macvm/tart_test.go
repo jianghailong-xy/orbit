@@ -33,7 +33,7 @@ run) echo $$ > "$vm/pid"; [ -e "$vm/refuse" ] && { echo 'Error: VZErrorDomain Co
 suspend) echo state > "$vm/state.vzvmsave"; touch "$vm/stop" ;;
 stop) [ -e "$vm/pid" ] || { echo "VM \"$2\" is not running" >&2; exit 2; }; touch "$vm/stop" ;;
 ip) echo 192.168.64.2 ;;
-clone) echo "prune ${TART_NO_AUTO_PRUNE-on}" >> "$TART_HOME/calls"; mkdir -p "$TART_HOME/vms/$3"; at="$TART_HOME/cache/OCIs/${2%@*}"
+clone) echo "prune ${TART_NO_AUTO_PRUNE-on}" >> "$TART_HOME/calls"; mkdir -p "$TART_HOME/vms/$3"; at="$TART_HOME/cache/OCIs/$(echo "${2%@*}" | sed s/:/%3A/)"
   mkdir -p "$at/sha256:real"; [ "${2#*@}" = sha256:real ] || ln -s sha256:real "$at/${2#*@}" ;;
 exec) shift; [ "$1" = -i ] && { interactive=1; shift; }; shift
   for a; do shift; [ "$a" = /usr/local/bin/orbit-mac-agent ] && a="$TART_HOME/agent"; set -- "$@" "$a"; done
