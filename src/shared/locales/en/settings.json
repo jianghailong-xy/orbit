@@ -378,6 +378,8 @@
   "sandboxesDescription": "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs.",
   "previews": "Previews",
   "previewsDescription": "Agents can expose a port of a running Linux sandbox on a preview URL for this account. Turning this off removes the preview tools from their sessions.",
+  "services": "Services",
+  "servicesDescription": "Agents can deploy and manage hosted services for this account. Turning this off prevents new deploys and removes the service tools from their sessions.",
   "storedFiles": "Storage used",
   "storedFilesDescription": "All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.",
   "subtitleGeneral": "How new sessions start, account-wide.",

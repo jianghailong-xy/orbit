@@ -814,6 +814,8 @@ export const messages: Messages = {
   "settings.sandboxesDescription": [["text","Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs."]],
   "settings.previews": [["text","Previews"]],
   "settings.previewsDescription": [["text","Agents can expose a port of a running Linux sandbox on a preview URL for this account. Turning this off removes the preview tools from their sessions."]],
+  "settings.services": [["text","Services"]],
+  "settings.servicesDescription": [["text","Agents can deploy and manage hosted services for this account. Turning this off prevents new deploys and removes the service tools from their sessions."]],
   "settings.storedFiles": [["text","Storage used"]],
   "settings.storedFilesDescription": [["text","All the files this account keeps, the Drive and everything else, each counted once however many sessions use it."]],
   "settings.subtitleGeneral": [["text","How new sessions start, account-wide."]],

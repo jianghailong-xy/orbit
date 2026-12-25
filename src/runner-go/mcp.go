@@ -50,6 +50,7 @@ func mcpServerFromEnv(t *Transport) *mcpServer {
 		browserOn:             browserToolsEnabledFromEnv(),
 		sandboxOn:             sandboxToolsEnabledFromEnv(),
 		previewOn:             previewToolsEnabledFromEnv(),
+		servicesOn:            serviceToolsEnabledFromEnv(),
 		workflowsOff:          !workflowsEnabledFromEnv(),
 		scheduleRun:           scheduleRunFromEnv(),
 		sessionRole:           sessionRoleFromEnv(),
@@ -75,6 +76,7 @@ type mcpServer struct {
 	browserOn             bool   // spawned with ORBIT_BROWSER=on: the browser tools (browser_tools.go)
 	sandboxOn             bool   // spawned with ORBIT_SANDBOX=on: the sandbox tools (sandbox_tools.go)
 	previewOn             bool   // spawned with ORBIT_PREVIEW=on: sandbox_expose and sandbox_unexpose (sandbox_tools.go)
+	servicesOn            bool   // spawned with ORBIT_SERVICES=on: the hosted service tools (service_tools.go)
 	workflowsOff          bool   // spawned with ORBIT_WORKFLOWS=off: no workflow tool (subagent_workflow.go)
 	scheduleRun           bool   // spawned with ORBIT_SCHEDULE_RUN=1: a scheduled run's session (schedule_tools.go)
 	sessionRole           string // spawned with ORBIT_SESSION_ROLE=POLICY_GATE|LANDING_VERIFIER (landing_tools.go)
@@ -571,6 +573,10 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 	}
 	// And the sandbox tools (sandbox_tools.go).
 	if result, handled := s.callSandboxTool(name, args); handled {
+		return result
+	}
+	// And the hosted service tools (service_tools.go).
+	if result, handled := s.callServiceTool(name, args); handled {
 		return result
 	}
 	// So are the file tools: `orbit file` runs the same runFileTool (file_tools.go).

@@ -148,7 +148,7 @@ test('admission: exactly the policy of a live route is created, any expose polic
 test("a route is open only on the run its key is of, and its host survives a client that folds case", () => {
   const started = new Date('2026-12-24T10:00:00.000Z');
   const route = {
-    id: OTHER_SANDBOX, sandboxId: SANDBOX, port: 5173, host: previewHost(SANDBOX, 5173, 'preview.invalid'), visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false,
+    id: OTHER_SANDBOX, sandboxId: SANDBOX, serviceId: null, port: 5173, host: previewHost(SANDBOX, 5173, 'preview.invalid'), visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false,
     createdBySessionId: null, lastIngressAt: null, revokedAt: null, peerPublicKey: 'a'.repeat(64), peerRunStartedAt: started, createdAt: started,
   } satisfies ManagedSandboxRoute;
   const stateOf = (over: Partial<ManagedSandboxRoute>, sandbox: Parameters<typeof previewView>[1]) => previewView({ ...route, ...over }, sandbox).state;

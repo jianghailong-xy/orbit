@@ -393,7 +393,7 @@ export class ShareLinksService {
     ]);
     const links: ShareLinkView[] = [
       ...rows.map((row) => this.view(row, now)),
-      ...previewRoutes.map((route): ShareLinkView => ({
+      ...previewRoutes.filter((route) => route.sandbox !== null).map((route): ShareLinkView => ({
         id: route.id,
         kind: 'PREVIEW',
         token: route.host,
@@ -407,8 +407,8 @@ export class ShareLinksService {
         state: 'ACTIVE',
         stateReason: null,
         root: {
-          id: route.sandbox.id,
-          title: route.sandbox.purpose?.trim() || `Port ${route.port} preview`,
+          id: route.sandbox!.id,
+          title: route.sandbox!.purpose?.trim() || `Port ${route.port} preview`,
           port: route.port,
           url: `https://${route.host}`,
         },

@@ -814,6 +814,8 @@ export const messages: Messages = {
   "settings.sandboxesDescription": [["text","Agent 可以为此账号创建 Orbit Cloud 沙箱并唤醒已停止的 Linux 沙箱。关闭此开关会停止所有运行中的沙箱。Linux 磁盘会保留 30 天，Android 设备、Windows 和 macOS 沙箱（含其中的文件和已安装程序）会被销毁。"]],
   "settings.previews": [["text","预览"]],
   "settings.previewsDescription": [["text","Agent 可以为此账号将运行中的 Linux 沙盒端口暴露为预览链接。关闭此开关会从其会话中移除预览工具。"]],
+  "settings.services": [["text","服务"]],
+  "settings.servicesDescription": [["text","Agent 可以为此账号部署和管理托管服务。关闭此开关会阻止新的部署，并从其会话中移除服务工具。"]],
   "settings.storedFiles": [["text","已用存储空间"]],
   "settings.storedFilesDescription": [["text","此账号保存的全部文件（网盘及其他内容），无论被多少会话引用，每个文件仅计入一次。"]],
   "settings.subtitleGeneral": [["text","全局控制新会话的启动方式。"]],
