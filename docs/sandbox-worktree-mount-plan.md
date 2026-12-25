@@ -1190,11 +1190,17 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   when the runner queues PONG. None supplies a missing watcher change for that drain. An unsettled
   generation still prevents contents caching, and an untrusted subtree still requires round trips.
   Dirty paths from the drain are refreshed before PONG without waiting for an optional walk to finish.
-  A waiting refresh interrupts a scan or deferred expansion at its next entry boundary: the partial
-  directory listing is discarded and requeued, and any changes already gathered are queued before the
-  view is released. Settlement yields between independent paths. This stays sound because every dirty
-  path of the PING's own drain is still read again and its CHANGE queued before PONG; an interrupted
-  optional pass supplies none of those changes and reads its partial directory again after the refresh.
+  A waiting refresh interrupts a scan or deferred expansion at its next entry boundary. The directory
+  read saves its next unread position and charges the entries read to the walk budget, so the retry
+  resumes with new progress instead of restarting under continuous changes. A refresh that ran while
+  the read was paused replaces the saved view of every name it refreshed; the resumed read therefore
+  cannot publish an older view of that name. Settlement yields between independent paths.
+  If interruption leaves a newly served directory's subtree unexpanded, that directory and the
+  remaining queued subtrees are marked TRUST off and queued for later expansion. The completed scan
+  still sends every later difference and deletion before TRUST on. This stays sound because every
+  dirty path of the PING's own drain is read again and its CHANGE queued before PONG, saved optional
+  listings are reconciled with intervening refreshes, and the daemon cannot mistake an unexpanded
+  directory for an empty or complete one while it is untrusted.
   The daemon answers from its tree and contents only within **750 ms** of the newest P it holds a PONG for. Past that
   (a stream stalled, slow or lost), each such request waits until a PONG brings the view back within 750 ms, or the
   reattach (§6.5), or `EIO` at L (§6.4.5). On a working stream the newest answered P is at most the 250 ms between

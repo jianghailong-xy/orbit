@@ -204,6 +204,7 @@ type Server struct {
 	listMu         sync.Mutex // one listing is put together at a time
 
 	walkAt        time.Time // the change loop's own: when its walk debt is paid
+	walkReads     map[string]*walkRead
 	testWalkEntry func()
 
 	mu      sync.Mutex
