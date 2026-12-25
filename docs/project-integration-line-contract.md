@@ -2932,7 +2932,7 @@ Projects 页多一个默认视图 **Brief**，与既有的 **All projects** 并�
 - **页头**：有条目时 `<n> thing(s) need(s) you, across <p> project(s).`——`1 thing needs you, across 1 project.`、`19 things need you, across 6 projects.`；`<n>` 是两组条目总数，`<p>` 是有条目的项目数。下一行 `<m> other project(s) moved today.`（`<m>` 为 0 时不画）。
 - **其余一行**：没有条目的 OPEN 项目恰好分成两类，以 `lastActivityAt`（任务最后一次写入与协调会话最后一轮取较新）距今是否不足 24 小时（`BRIEF_QUIET_MS`，与 `QUIET_MS` 同）为界：`<m> moved today ›` 与 `<q> quiet for a day or more ›`，两者都打开 All projects 并按该类过滤。计数为 0 的那一段不画，两段都为 0 时整行不画。说 quiet 不说 stopped：列表还分不出协调会话已结束与两轮之间。
 - **收尾行**：左 `No other project is asking for you.`，右 `Checked <age> ago`。`<age>` 不足 5 秒写 `Checked just now`，不足一分钟按秒（`Checked 40s ago`），其后同 §13.4 的 `<age>`。这句话成立，是因为 §13.2 已经列出所有面向 owner 的项目级种类。
-- **搜索收窄**：有搜索词的客户端（web）只用搜索词收窄列出的行，页头计数、零状态、其余一行与收尾行仍按全部已加载的 OPEN 项目计算；若搜索藏起了至少一条等待条目且未处于刷新失败态，收尾行改写 `<n> waiting item(s) is/are hidden by your search.`（不写 `No other project is asking for you.` 或 `No project is asking for you.`），若全部等待条目都被搜索藏起，不进入零状态，改为提示 `No waiting items match your search.`。
+- **搜索收窄**：有搜索词的客户端（web）只用搜索词收窄列出的行，页头计数、零状态、其余一行与收尾行仍按全部已加载的 OPEN 项目计算；若搜索藏起了至少一条等待条目且未处于刷新失败态，收尾行改写 `<n> waiting item(s) is/are hidden by your search.`（不写 `No other project is asking for you.` 或 `No project is asking for you.`），若全部等待条目都被搜索藏起，不进入零状态，改为提示 `No waiting items match your search.`（若同时选中了种类过滤 chip 而仅当前种类无匹配行，则提示 `No waiting items of this kind match your search.`）。
 
 ### 13.7 三种状态（B6）
 

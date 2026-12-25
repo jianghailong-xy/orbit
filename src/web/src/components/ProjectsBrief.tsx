@@ -279,7 +279,11 @@ export function BriefBody({
       ) : null}
 
       {groups.length === 0 && hiddenBySearch > 0 ? (
-        <p className="projects-brief-search-empty">No waiting items match your search.</p>
+        <p className="projects-brief-search-empty">
+          {kind === 'ALL'
+            ? 'No waiting items match your search.'
+            : 'No waiting items of this kind match your search.'}
+        </p>
       ) : null}
 
       {groups.map((group) => {

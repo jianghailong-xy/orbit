@@ -530,4 +530,52 @@ describe('searching the Brief', () => {
       "Can't say whether anything else is asking for you.",
     );
   });
+
+  it('distinguishes a kind chip filter from all waiting items when search matches another kind', async () => {
+    const manyProjects = [
+      ...Array.from({ length: 6 }, (_, i) => {
+        const id = `0195c0de-0000-7000-8000-0000000000e${i + 1}`;
+        return project(id, `Blocker project ${i + 1}`, {
+          attention: {
+            ...NO_ATTENTION,
+            userBlockers: 1,
+            maxSeverity: 'CRITICAL',
+            attentionSinceAt: ago((10 + i) * DAY),
+          },
+        });
+      }),
+      project(WIKI, 'Wiki run failures', {
+        attention: { ...NO_ATTENTION, startRequest: { waitingSince: ago(30 * DAY) } },
+      }),
+    ];
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/projects?status=OPEN') return Promise.resolve(manyProjects) as Promise<never>;
+      if (path === '/workspaces' || path === '/runners') return Promise.resolve([]) as Promise<never>;
+      if (path === `/projects/${WIKI}/open-items`) return Promise.resolve(ANSWERS[path]) as Promise<never>;
+      const match = path.match(/^\/projects\/(0195c0de-0000-7000-8000-0000000000e\d)$/);
+      if (match) {
+        return Promise.resolve({
+          id: match[1],
+          blockers: {
+            open: [blocker(`b-${match[1]}`, 'USER', 10 * DAY, 'Need decision')],
+            resolved: [],
+            resolvedCount: 0,
+          },
+        }) as Promise<never>;
+      }
+      return Promise.reject(new Error(`unstubbed endpoint: ${path}`));
+    });
+
+    await mount();
+    await waitForUi(() => expect(mounted().querySelectorAll('.projects-brief-chip').length).toBeGreaterThan(0));
+
+    await press(buttonNamed('Blockers 6'));
+    await typeSearch('Wiki');
+
+    await waitForUi(() => expect(rows().length).toBe(0));
+    expect(mounted().querySelector('.projects-brief-search-empty')?.textContent).toBe(
+      'No waiting items of this kind match your search.',
+    );
+    expect(text()).not.toContain('No waiting items match your search.');
+  });
 });
