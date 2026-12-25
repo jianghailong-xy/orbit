@@ -45,4 +45,38 @@ final class OwnerCardPhoneTextTests: XCTestCase {
                        "2 settled")
         XCTAssertEqual(SettledExceptionFold.line(receipts: [ExceptionCards.handled]), "1 marked as handled")
     }
+
+    // MARK: the fold row, in both languages
+
+    /// The fold row: one catalog template with the count and the word in it, and a fallback word
+    /// for the cards that ended somewhere else.
+    func testTheFoldRowIsOneTemplateInBothLanguages() {
+        typealias P = OrbitL10n.Projects
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(SettledExceptionFold.noLongerOpenWord, en.t(P.projectExceptionFoldNoLongerOpen))
+        XCTAssertEqual(SettledExceptionFold.Words(zh).noLongerOpenWord,
+                       zh.t(P.projectExceptionFoldNoLongerOpen))
+        XCTAssertNotEqual(zh.t(P.projectExceptionFoldNoLongerOpen),
+                          en.t(P.projectExceptionFoldNoLongerOpen), "the fallback word has no Chinese")
+        XCTAssertEqual(SettledExceptionFold.Words(zh).show, zh.t(P.projectNativeLaneShow))
+        XCTAssertEqual(SettledExceptionFold.Words(zh).hide, zh.t(P.projectNativeLaneHide))
+
+        XCTAssertEqual(SettledExceptionFold.line(receipts: [nil], l10n: zh),
+                       zh.t(P.projectExceptionFoldLine,
+                            ["count": .text("1"), "word": .text(zh.t(P.projectExceptionFoldNoLongerOpen))]))
+        // A receipt goes in as the reader's own language wrote it: in English it is lowercased so
+        // the sentence reads as a clause, and in Chinese — which has no case — it is left alone.
+        let zhHandled = ExceptionCards.Words(zh).handled
+        let zhAccepted = ExceptionCards.Words(zh).accepted
+        XCTAssertEqual(SettledExceptionFold.line(receipts: [zhHandled, zhHandled], l10n: zh),
+                       zh.t(P.projectExceptionFoldLine,
+                            ["count": .text("2"), "word": .text(zhHandled)]),
+                       "no lowercasing in Chinese, and still one template")
+        XCTAssertEqual(SettledExceptionFold.line(receipts: [zhAccepted, zhHandled],
+                                                 l10n: zh),
+                       zh.t(P.projectExceptionFoldLine,
+                            ["count": .text("2"), "word": .text(zh.t(P.criteriaDecisionBadgeSettled))]),
+                       "a mix reads as the shared word, in the other language too")
+    }
+
 }

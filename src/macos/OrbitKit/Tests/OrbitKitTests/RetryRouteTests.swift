@@ -37,6 +37,31 @@ final class RetryRouteTests: XCTestCase {
                        .send("the task's words"))
     }
 
+    /// A Feishu reply is the reader's own, and still the server's to re-send: `send` would drop the message it answers.
+    func testAFeishuReplyIsReSentByTheServerWhichKeepsItsQuote() throws {
+        let answer = try JSONDecoder().decode(RetryMessage.self, from: Data(#"{"text":"Why?","repliedTo":"It has 41 GB free."}"#.utf8))
+        XCTAssertEqual(answer.repliedTo, "It has 41 GB free.")
+        XCTAssertEqual(RetryRoute.of(loadedText: "", loadedSender: nil, serverText: answer.text, serverSender: nil,
+                                     serverRepliedTo: answer.repliedTo),
+                       .serverResend)
+    }
+
+    /// Words somebody outside Orbit wrote are the server's to re-send: `send` would make them the owner's.
+    func testAnOutsidersMessageIsReSentByTheServerWhichKeepsItsSender() throws {
+        for (json, sender) in [
+            (#"{"text":"Deploy it","externalSender":{"source":"FEISHU","name":"Li Wei"}}"#, ExternalMessageFrom(name: "Li Wei")),
+            (#"{"text":"Deploy it","externalSender":{"source":"FEISHU","name":null}}"#, ExternalMessageFrom(name: nil)),
+            (#"{"text":"Deploy it","externalSender":{"source":"ORBIT_GUEST","name":"Dana Guest"}}"#,
+             ExternalMessageFrom(source: "ORBIT_GUEST", name: "Dana Guest")),
+        ] {
+            let answer = try JSONDecoder().decode(RetryMessage.self, from: Data(json.utf8))
+            XCTAssertEqual(answer.externalSender, sender)
+            XCTAssertEqual(RetryRoute.of(loadedText: "", loadedSender: nil, serverText: answer.text, serverSender: nil,
+                                         serverExternalSender: answer.externalSender),
+                           .serverResend)
+        }
+    }
+
     func testNothingToReSendOffersNothing() {
         XCTAssertEqual(RetryRoute.of(loadedText: "", loadedSender: nil, serverText: "", serverSender: worker), .nothing)
     }

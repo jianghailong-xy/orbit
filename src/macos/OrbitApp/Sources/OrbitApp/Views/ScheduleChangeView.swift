@@ -15,6 +15,7 @@ private typealias SC = ScheduleCopy
 /// A change conversation's head: the strip naming the schedule, which opens it, and Orbit's opening — the
 /// schedule as it was when the conversation was opened, and what can change at once or needs Allow (board ② 3).
 struct ScheduleChangeOpeningView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let opening: ScheduleChangeOpening
 
@@ -23,7 +24,7 @@ struct ScheduleChangeOpeningView: View {
             strip
             lead
             rows
-            Text(SC.ChangeConversation.tail)
+            Text(l10n.t(SC.ChangeConversation.tail))
                 .font(.orbitSubtext)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -35,7 +36,7 @@ struct ScheduleChangeOpeningView: View {
     private var strip: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "calendar").foregroundStyle(Color.scheduleAccent)
-            (Text(opening.title).bold() + Text("\(SC.separator)\(opening.runsIn)"))
+            (Text(opening.title).bold() + Text(SC.separator + ScheduleDisplay.runsInWords(opening.runsIn, l10n: l10n)))
                 .lineLimit(2)
             Spacer(minLength: 8)
             Button(openLabel) { model.openSchedule(opening.scheduleId) }
@@ -51,15 +52,15 @@ struct ScheduleChangeOpeningView: View {
     /// The phone's strip says Open, the Mac's — as the web's — Open in Scheduled.
     private var openLabel: String {
         #if os(iOS)
-        SC.ChangeConversation.openSchedule
+        l10n.t(SC.ChangeConversation.openSchedule)
         #else
-        SC.ChangeConversation.openInScheduled
+        l10n.t(SC.ChangeConversation.openInScheduled)
         #endif
     }
 
     /// "What should change about **Codex stable check**? This is what it does now:" — the title in bold.
     private var lead: some View {
-        let text = ScheduleDisplay.changeConversationLead(opening.title)
+        let text = ScheduleDisplay.changeConversationLead(opening.title, l10n: l10n)
         let parts = text.components(separatedBy: opening.title)
         var out = Text("")
         for (index, part) in parts.enumerated() {
@@ -74,7 +75,7 @@ struct ScheduleChangeOpeningView: View {
     /// The bordered key/value box: Does, When, Runs in, May, Costs.
     private var rows: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(ScheduleDisplay.changeOpeningRows(opening), id: \.label) { row in
+            ForEach(ScheduleDisplay.changeOpeningRows(opening, l10n: l10n), id: \.label) { row in
                 ScheduleFactRow(label: row.label) { Text(row.text) }
             }
         }
@@ -87,6 +88,7 @@ struct ScheduleChangeOpeningView: View {
 /// The draft change conversation (board ② 3, ③): shown before any session exists. The person's first words open
 /// the change conversation and the page gives way to it; a schedule that gained one meanwhile goes straight there.
 struct ScheduleChangePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let scheduleID: String
     @State private var opening: ScheduleChangeOpening?
@@ -99,12 +101,12 @@ struct ScheduleChangePage: View {
         #if os(iOS)
         NavigationStack {
             bodyContent
-                .navigationTitle(opening.map { ScheduleDisplay.changeConversationTitle($0.title) } ?? "")
+                .navigationTitle(opening.map { ScheduleDisplay.changeConversationTitle($0.title, l10n: l10n) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { model.scheduled?.changeDraft = nil } label: {
-                            Label(SC.Nav.scheduled, systemImage: "chevron.left")
+                            Label(l10n.t(SC.Nav.scheduled), systemImage: "chevron.left")
                         }
                         .accessibilityIdentifier("schedule-change-back")
                     }
@@ -122,7 +124,7 @@ struct ScheduleChangePage: View {
                     #if os(macOS)
                     // The web board ③: the title over the strip, as the Mac's right-hand panel.
                     if let opening {
-                        Text(ScheduleDisplay.changeConversationTitle(opening.title))
+                        Text(ScheduleDisplay.changeConversationTitle(opening.title, l10n: l10n))
                             .font(.title2.weight(.bold))
                     }
                     #endif
@@ -149,7 +151,7 @@ struct ScheduleChangePage: View {
     /// The composer, focused: "Say what to change…". The first words open the conversation.
     private var composer: some View {
         HStack(spacing: 10) {
-            TextField(SC.ChangeConversation.placeholder, text: $words, axis: .vertical)
+            TextField(l10n.t(SC.ChangeConversation.placeholder), text: $words, axis: .vertical)
                 .font(.orbitControl)
                 .focused($typing)
                 .submitLabel(.send)

@@ -1,5 +1,9 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -77,23 +81,24 @@ internal class WikiSettingsActions(
 internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabel: (String) -> String? = { null },
     server: WikiSystemModelStatus? = null, busy: Boolean = false, actions: WikiSettingsActions = WikiSettingsActions(),
     workspaces: WikiSpaceWorkspaces? = null, trashed: Int = 0, health: WikiSpaceHealth? = null, now: Instant = Instant.now()) {
+    val l10n = LocalOrbitL10n.current
     val mode = WikiModeLogic.mode(space.settings)
-    val repoCard = health?.let { WikiRepoCardLogic.card(it, now) }
-    val runNow = health?.let { WikiRepoCardLogic.runNow(it, now) }
+    val repoCard = health?.let { WikiRepoCardLogic.card(it, now, l10n = l10n) }
+    val runNow = health?.let { WikiRepoCardLogic.runNow(it, now, l10n = l10n) }
     var confirmingFolder by remember { mutableStateOf(false) }
     if (confirmingFolder) {
         AlertDialog(onDismissRequest = { confirmingFolder = false }, modifier = Modifier.testTag("wiki-use-folder-dialog"),
-            title = { Text(WikiRepoCardCopy.useFolderTitle) },
-            text = { Text(WikiRepoCardCopy.useFolderNote) },
+            title = { Text(WikiRepoCardCopy.useFolderTitle(l10n)) },
+            text = { Text(WikiRepoCardCopy.useFolderNote(l10n)) },
             confirmButton = {
                 TextButton(onClick = { confirmingFolder = false; actions.runNow(true) }, modifier = Modifier.testTag("wiki-use-folder-confirm")) {
-                    Text(WikiRepoCardCopy.useFolder)
+                    Text(WikiRepoCardCopy.useFolder(l10n))
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmingFolder = false }) { Text(WikiModeCopy.cancel) } })
+            dismissButton = { TextButton(onClick = { confirmingFolder = false }) { Text(WikiModeCopy.cancel(l10n)) } })
     }
     val maintenance = space.settings?.maintenance ?: WikiMaintenanceSettings.default
-    PageBar.Bind(route, WikiModeCopy.settingsTitle)
+    PageBar.Bind(route, WikiModeCopy.settingsTitle(l10n))
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-settings-page"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "space") {
             Text(listOfNotNull(space.slug, space.repoUrlNorm).joinToString(" · "), Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp)
@@ -104,7 +109,7 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
         WikiModeLogic.SettingsSection.entries.forEach { section ->
             when (section) {
                 WikiModeLogic.SettingsSection.REVIEW_MODE -> {
-                    item(key = "review-mode-header") { WikiPlanSectionHead(section.title) }
+                    item(key = "review-mode-header") { WikiPlanSectionHead(section.title(l10n)) }
                     item(key = "review-mode") {
                         WikiCard(Modifier.testTag("wiki-settings-review-mode")) {
                             WikiModeLogic.modes.forEachIndexed { index, value ->
@@ -115,17 +120,17 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
                     }
                     item(key = "review-mode-footer") {
                         Text(buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiModeCopy.floorsLead) }
-                            append(" " + WikiModeCopy.floorsNote)
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiModeCopy.floorsLead(l10n)) }
+                            append(" " + WikiModeCopy.floorsNote(l10n))
                         }, Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp).testTag("wiki-settings-floors"), style = WikiType.label,
                             color = WikiPalette.secondary)
                     }
                 }
                 WikiModeLogic.SettingsSection.WORKSPACES -> {
-                    item(key = "workspaces-header") { WikiPlanSectionHead(section.title) }
+                    item(key = "workspaces-header") { WikiPlanSectionHead(section.title(l10n)) }
                     if (workspaces != null) item(key = "workspaces") {
                         WikiCard(Modifier.testTag("wiki-settings-workspaces")) {
-                            if (workspaces.workspaces.isEmpty()) Text(WikiModeCopy.workspacesEmpty,
+                            if (workspaces.workspaces.isEmpty()) Text(WikiModeCopy.workspacesEmpty(l10n),
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("wiki-settings-workspaces-empty"),
                                 style = WikiType.prose, color = WikiPalette.secondary)
                             workspaces.workspaces.forEachIndexed { index, row ->
@@ -140,14 +145,14 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
                     }
                     item(key = "workspaces-footer") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            WikiPlanFootnoteText(WikiModeCopy.workspacesLead, "wiki-settings-workspaces-lead")
-                            WikiPlanFootnoteText(if (space.repoUrlNorm == null) WikiModeCopy.workspacesJoinNoRepository else WikiModeCopy.workspacesJoin,
+                            WikiPlanFootnoteText(WikiModeCopy.workspacesLead(l10n), "wiki-settings-workspaces-lead")
+                            WikiPlanFootnoteText(if (space.repoUrlNorm == null) WikiModeCopy.workspacesJoinNoRepository(l10n) else WikiModeCopy.workspacesJoin(l10n),
                                 "wiki-settings-workspaces-join")
                         }
                     }
                 }
                 WikiModeLogic.SettingsSection.MAINTENANCE -> {
-                    item(key = "maintenance-header") { WikiPlanSectionHead(section.title) }
+                    item(key = "maintenance-header") { WikiPlanSectionHead(section.title(l10n)) }
                     item(key = "maintenance") {
                         WikiCard(Modifier.testTag("wiki-settings-maintenance")) {
                             if (maintenance.enabled) {
@@ -155,61 +160,61 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
                                     SettingsRepoRows(card, busy, actions.runNow, actions.setUp) { confirmingFolder = true }
                                     HorizontalDivider(Modifier.padding(start = 16.dp))
                                 }
-                                SettingsValueRow(WikiModeCopy.status, "wiki-settings-status") {
+                                SettingsValueRow(WikiModeCopy.status(l10n), "wiki-settings-status") {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Box(Modifier.size(7.dp).background(LocalOrbitColors.current.success, CircleShape))
-                                        Text(WikiModeCopy.on, style = WikiType.prose, color = WikiPalette.secondary)
+                                        Text(WikiModeCopy.on(l10n), style = WikiType.prose, color = WikiPalette.secondary)
                                     }
                                 }
                                 val place = maintenance.workspaceId?.let(workspaceLabel) ?: maintenance.workspaceId ?: "—"
-                                SettingsValueRow(WikiModeCopy.repoFrom, "wiki-settings-workspace-row", place)
-                                if (server != null) SettingsValueRow(WikiModeCopy.model, "wiki-settings-model-row") { WikiModelValue(server) }
-                                SettingsValueRow(WikiModeCopy.dailyLimit, "wiki-settings-daily-row", WikiModeCopy.runsADay(maintenance.dailyRunLimit))
-                                SettingsValueRow(WikiModeCopy.lookback, "wiki-settings-lookback-row", WikiModeCopy.lookbackLabel(maintenance.lookbackDays), divider = false)
+                                SettingsValueRow(WikiModeCopy.repoFrom(l10n), "wiki-settings-workspace-row", place)
+                                if (server != null) SettingsValueRow(WikiModeCopy.model(l10n), "wiki-settings-model-row") { WikiModelValue(server) }
+                                SettingsValueRow(WikiModeCopy.dailyLimit(l10n), "wiki-settings-daily-row", WikiModeCopy.runsADay(maintenance.dailyRunLimit, l10n = l10n))
+                                SettingsValueRow(WikiModeCopy.lookback(l10n), "wiki-settings-lookback-row", WikiModeCopy.lookbackLabel(maintenance.lookbackDays, l10n = l10n), divider = false)
                             } else {
-                                SettingsValueRow(WikiModeCopy.maintenanceName, "wiki-settings-off-row", WikiModeCopy.off)
-                                SettingsButtonRow(WikiModeCopy.setUp, "wiki-settings-set-up", busy, onClick = actions.setUp)
+                                SettingsValueRow(WikiModeCopy.maintenanceName(l10n), "wiki-settings-off-row", WikiModeCopy.off(l10n))
+                                SettingsButtonRow(WikiModeCopy.setUp(l10n), "wiki-settings-set-up", busy, onClick = actions.setUp)
                             }
                         }
                     }
                     if (server != null) item(key = "maintenance-privacy") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!maintenance.enabled) WikiPlanFootnoteText(WikiModeCopy.maintenanceNoteServer, "wiki-settings-note-server")
-                            WikiPlanFootnoteText(WikiModeCopy.privacyNote, "wiki-settings-privacy")
+                            if (!maintenance.enabled) WikiPlanFootnoteText(WikiModeCopy.maintenanceNoteServer(l10n), "wiki-settings-note-server")
+                            WikiPlanFootnoteText(WikiModeCopy.privacyNote(l10n), "wiki-settings-privacy")
                         }
-                    } else if (!maintenance.enabled) item(key = "maintenance-footer") { WikiPlanFootnote(WikiModeCopy.maintenanceNoteServer) }
+                    } else if (!maintenance.enabled) item(key = "maintenance-footer") { WikiPlanFootnote(WikiModeCopy.maintenanceNoteServer(l10n)) }
                     if (maintenance.enabled) item(key = "maintenance-actions") {
                         WikiCard {
-                            SettingsButtonRow(WikiModeCopy.maintenanceEdit + "…", "wiki-settings-edit", busy, onClick = actions.setUp)
+                            SettingsButtonRow(WikiModeCopy.maintenanceEdit(l10n) + "…", "wiki-settings-edit", busy, onClick = actions.setUp)
                             HorizontalDivider(Modifier.padding(start = 16.dp))
                             runNow?.let { run ->
-                                SettingsButtonRow(WikiRepoCardCopy.runNow, "wiki-settings-run-now", busy || !run.canRun) { actions.runNow(false) }
+                                SettingsButtonRow(WikiRepoCardCopy.runNow(l10n), "wiki-settings-run-now", busy || !run.canRun) { actions.runNow(false) }
                                 run.blocked?.let {
                                     Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("wiki-settings-run-blocked"),
                                         style = WikiType.label, color = WikiPalette.secondary)
                                 }
                                 HorizontalDivider(Modifier.padding(start = 16.dp))
                             }
-                            SettingsButtonRow(WikiModeCopy.turnOff, "wiki-settings-turn-off", busy, destructive = true, onClick = actions.turnOff)
+                            SettingsButtonRow(WikiModeCopy.turnOff(l10n), "wiki-settings-turn-off", busy, destructive = true, onClick = actions.turnOff)
                         }
                     }
                 }
                 WikiModeLogic.SettingsSection.TRASH -> {
-                    item(key = "trash-header") { WikiPlanSectionHead(section.title, color = MaterialTheme.colorScheme.error) }
+                    item(key = "trash-header") { WikiPlanSectionHead(section.title(l10n), color = MaterialTheme.colorScheme.error) }
                     item(key = "trash") {
                         WikiCard(Modifier.testTag("wiki-settings-move-to-trash")) {
-                            SettingsButtonRow(WikiModeCopy.trashOpen, "wiki-settings-move-to-trash-open", busy, destructive = true, onClick = actions.moveToTrash)
+                            SettingsButtonRow(WikiModeCopy.trashOpen(l10n), "wiki-settings-move-to-trash-open", busy, destructive = true, onClick = actions.moveToTrash)
                         }
                     }
-                    item(key = "trash-footer") { WikiPlanFootnote(WikiModeCopy.trashNote) }
+                    item(key = "trash-footer") { WikiPlanFootnote(WikiModeCopy.trashNote(l10n)) }
                     // The way to Trash while it holds a wiki: a card of its own under the note, as Edit… and Turn off stand
                     // under Maintenance's, with no heading of its own, so the page's sections stay the web's.
                     if (trashed > 0) item(key = "trash-row") {
                         WikiCard {
                             WikiRowButton("wiki-settings-trash", onClick = actions.openTrash) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(WikiModeCopy.trash, Modifier.weight(1f), style = WikiType.prose)
-                                    Text(WikiModeCopy.trashRowCount(trashed), style = WikiType.prose, color = WikiPalette.secondary)
+                                    Text(WikiModeCopy.trash(l10n), Modifier.weight(1f), style = WikiType.prose)
+                                    Text(WikiModeCopy.trashRowCount(trashed, l10n = l10n), style = WikiType.prose, color = WikiPalette.secondary)
                                     Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = WikiPalette.secondary)
                                 }
                             }
@@ -225,17 +230,18 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
  * own single-choice list. */
 @Composable
 private fun SettingsModeRow(value: String, mode: String, busy: Boolean, choose: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().selectable(selected = value == mode, enabled = !busy, role = Role.RadioButton, onClick = choose)
         .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp).testTag("wiki-settings-mode:$value"),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(WikiModeCopy.modeLabel(value), Modifier.alignByBaseline(), style = WikiType.prose,
+                Text(WikiModeCopy.modeLabel(value, l10n = l10n), Modifier.alignByBaseline(), style = WikiType.prose,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (busy) 0.38f else 1f))
-                if (value == WikiModeLogic.defaultMode) Text(WikiModeCopy.modeDefault, Modifier.alignByBaseline(), style = WikiType.label,
+                if (value == WikiModeLogic.defaultMode) Text(WikiModeCopy.modeDefault(l10n), Modifier.alignByBaseline(), style = WikiType.label,
                     color = WikiPalette.secondary)
             }
-            Text(WikiModeCopy.modeNote(value), style = WikiType.label, color = WikiPalette.secondary)
+            Text(WikiModeCopy.modeNote(value, l10n = l10n), style = WikiType.label, color = WikiPalette.secondary)
         }
         if (value == mode) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(22.dp).align(Alignment.CenterVertically),
             tint = MaterialTheme.colorScheme.primary)
@@ -259,6 +265,7 @@ private fun SettingsValueRow(label: String, tag: String, divider: Boolean = true
 
 @Composable
 private fun SettingsRepoRows(card: WikiRepoCard, busy: Boolean, runNow: (Boolean) -> Unit, change: () -> Unit, useFolder: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val tint = when (card.tone) {
         WikiRepoCard.Tone.MUTED -> WikiPalette.secondary
         WikiRepoCard.Tone.WARN -> WikiPalette.amber
@@ -270,22 +277,23 @@ private fun SettingsRepoRows(card: WikiRepoCard, busy: Boolean, runNow: (Boolean
         Text(card.line, style = WikiType.label, color = WikiPalette.secondary, modifier = Modifier.testTag("wiki-settings-repo-line"))
     }
     HorizontalDivider(Modifier.padding(start = 16.dp))
-    SettingsButtonRow(WikiRepoCardCopy.checkAndRun, "wiki-settings-run-now", busy || !card.canRun) { runNow(false) }
+    SettingsButtonRow(WikiRepoCardCopy.checkAndRun(l10n), "wiki-settings-run-now", busy || !card.canRun) { runNow(false) }
     card.blocked?.let {
         Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("wiki-settings-run-blocked"),
             style = WikiType.label, color = WikiPalette.secondary)
     }
     HorizontalDivider(Modifier.padding(start = 16.dp))
-    SettingsButtonRow(WikiRepoCardCopy.changeWorkspace, "wiki-settings-change-workspace", busy, onClick = change)
+    SettingsButtonRow(WikiRepoCardCopy.changeWorkspace(l10n), "wiki-settings-change-workspace", busy, onClick = change)
     if (card.useFolder) {
         HorizontalDivider(Modifier.padding(start = 16.dp))
-        SettingsButtonRow(WikiRepoCardCopy.useFolder, "wiki-settings-use-folder", busy || !card.canRun, onClick = useFolder)
+        SettingsButtonRow(WikiRepoCardCopy.useFolder(l10n), "wiki-settings-use-folder", busy || !card.canRun, onClick = useFolder)
     }
 }
 
 /** The probe's answer under the workspace picker (mock 44 ⑤), in the server's words and its tone's colour. */
 @Composable
 private fun WikiProbeAnswerBox(answer: WikiRepoProbeAnswer?, checking: Boolean) {
+    val l10n = LocalOrbitL10n.current
     val colors = LocalOrbitColors.current
     val tint = when (answer?.tone) {
         "ok" -> colors.success
@@ -296,7 +304,7 @@ private fun WikiProbeAnswerBox(answer: WikiRepoProbeAnswer?, checking: Boolean) 
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
         .padding(horizontal = 10.dp, vertical = 8.dp).testTag("wiki-settings-probe:${answer?.tone ?: if (checking) "checking" else "failed"}")) {
-        Text(answer?.title ?: if (checking) WikiRepoCardCopy.probeChecking else WikiRepoCardCopy.probeFailed, style = WikiType.label, color = tint,
+        Text(answer?.title ?: if (checking) WikiRepoCardCopy.probeChecking(l10n) else WikiRepoCardCopy.probeFailed(l10n), style = WikiType.label, color = tint,
             fontWeight = if (answer != null) FontWeight.SemiBold else FontWeight.Normal)
         answer?.note?.let { Text(it, style = WikiType.label, color = tint) }
     }
@@ -314,12 +322,13 @@ private fun SettingsButtonRow(title: String, tag: String, busy: Boolean, destruc
  * the list, greyed, and says it will not come back by itself. */
 @Composable
 private fun SettingsWorkspaceRow(row: WikiSpaceWorkspaceRow, busy: Boolean, change: (Boolean) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().toggleable(row.inWiki, enabled = !busy, role = Role.Switch, onValueChange = change)
         .padding(horizontal = 16.dp, vertical = 10.dp).testTag("wiki-settings-workspace-row:${row.id}"), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(row.name, style = WikiType.prose, color = if (row.inWiki) MaterialTheme.colorScheme.onSurface else WikiPalette.secondary)
             row.runner?.let { Text(it, style = WikiType.label, color = WikiPalette.secondary) }
-            if (!row.inWiki) Text(WikiModeCopy.workspaceLeftOut, style = WikiType.label, color = WikiPalette.secondary)
+            if (!row.inWiki) Text(WikiModeCopy.workspaceLeftOut(l10n), style = WikiType.label, color = WikiPalette.secondary)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = row.inWiki, onCheckedChange = null, enabled = !busy)
@@ -329,11 +338,12 @@ private fun SettingsWorkspaceRow(row: WikiSpaceWorkspaceRow, busy: Boolean, chan
 /** The workspaces with no repository, in a menu: a press adds the one picked, at once. */
 @Composable
 private fun SettingsAddWorkspaceRow(addable: List<WikiSpaceWorkspaceRow>, busy: Boolean, add: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        SettingsButtonRow(WikiModeCopy.addWorkspace, "wiki-settings-add-workspace", busy) { expanded = true }
+        SettingsButtonRow(WikiModeCopy.addWorkspace(l10n), "wiki-settings-add-workspace", busy) { expanded = true }
         OrbitDropdownMenu(expanded, { expanded = false }) {
-            Text(WikiModeCopy.addWorkspaceGroup, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = WikiType.label, color = WikiPalette.secondary)
+            Text(WikiModeCopy.addWorkspaceGroup(l10n), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = WikiType.label, color = WikiPalette.secondary)
             addable.forEach { row ->
                 DropdownMenuItem(text = {
                     Column {
@@ -385,6 +395,7 @@ internal fun WikiMaintenanceForm(title: String, note: String, submitLabel: Strin
     workspaceNote: (String?) -> String, initial: WikiMaintenanceChoice, server: WikiSystemModelStatus?, busy: Boolean, refusal: String? = null,
     probe: (suspend (String) -> WikiRepoProbeAnswer?)? = null,
     close: () -> Unit, submit: suspend (WikiMaintenanceChoice) -> Boolean) {
+    val l10n = LocalOrbitL10n.current
     var choice by rememberSaveable(stateSaver = choiceSaver) { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -397,7 +408,7 @@ internal fun WikiMaintenanceForm(title: String, note: String, submitLabel: Strin
         if (probe != null && picked != null) { probing = true; probed = probe(picked); probing = false }
     }
     WikiSheet(saving, close, Modifier.testTag("wiki-settings-form")) {
-        SheetBar(title, WikiModeCopy.cancel, submitLabel, confirmEnabled = !saving && !busy && picked != null && probed?.canTurnOn != false,
+        SheetBar(title, WikiModeCopy.cancel(l10n), submitLabel, confirmEnabled = !saving && !busy && picked != null && probed?.canTurnOn != false,
             confirmTag = "wiki-settings-form-submit",
             cancel = close, cancelEnabled = !saving) {
             saving = true
@@ -407,11 +418,11 @@ internal fun WikiMaintenanceForm(title: String, note: String, submitLabel: Strin
         refusal?.let { PlanRefusedLines(listOf(it), "wiki-settings-form-refused") }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             WikiPlanFootnoteText(note, "wiki-settings-form-note")
-            WikiPlanSectionHead(WikiModeCopy.repoFrom)
+            WikiPlanSectionHead(WikiModeCopy.repoFrom(l10n))
             WikiCard {
-                val label = if (picked == null) WikiModeCopy.noWorkspace else workspaces.firstOrNull { sameWikiId(it.id, picked) }?.label ?: picked
-                SettingsPickerRow(WikiModeCopy.repoFrom, label, "wiki-settings-workspace") { done ->
-                    if (picked == null) SettingsPickerItem(WikiModeCopy.noWorkspace, true, "wiki-settings-workspace:none") { done() }
+                val label = if (picked == null) WikiModeCopy.noWorkspace(l10n) else workspaces.firstOrNull { sameWikiId(it.id, picked) }?.label ?: picked
+                SettingsPickerRow(WikiModeCopy.repoFrom(l10n), label, "wiki-settings-workspace") { done ->
+                    if (picked == null) SettingsPickerItem(WikiModeCopy.noWorkspace(l10n), true, "wiki-settings-workspace:none") { done() }
                     workspaces.forEachIndexed { index, option ->
                         if (option.group != null && option.group != workspaces.getOrNull(index - 1)?.group)
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).testTag("wiki-settings-group:${option.group}"),
@@ -431,33 +442,33 @@ internal fun WikiMaintenanceForm(title: String, note: String, submitLabel: Strin
             WikiPlanFootnoteText(workspaceNote(picked), "wiki-settings-workspace-note")
             if (server != null) {
                 // Set by the deployment: shown, never picked, and nothing here writes the provider.
-                WikiPlanSectionHead(WikiModeCopy.model)
-                WikiCard { SettingsValueRow(WikiModeCopy.model, "wiki-settings-form-model") { WikiModelValue(server) } }
-                WikiPlanFootnote(WikiModeCopy.modelNote)
+                WikiPlanSectionHead(WikiModeCopy.model(l10n))
+                WikiCard { SettingsValueRow(WikiModeCopy.model(l10n), "wiki-settings-form-model") { WikiModelValue(server) } }
+                WikiPlanFootnote(WikiModeCopy.modelNote(l10n))
             }
-            WikiPlanSectionHead(WikiModeCopy.dailyLimit)
+            WikiPlanSectionHead(WikiModeCopy.dailyLimit(l10n))
             WikiCard {
-                SettingsStepperRow(WikiModeCopy.runsADay(choice.dailyRunLimit), choice.dailyRunLimit, WikiMaintenanceSettings.dailyRunLimitRange,
+                SettingsStepperRow(WikiModeCopy.runsADay(choice.dailyRunLimit, l10n = l10n), choice.dailyRunLimit, WikiMaintenanceSettings.dailyRunLimitRange,
                     "wiki-settings-daily") { choice = choice.copy(dailyRunLimit = it) }
             }
-            WikiPlanFootnote(WikiModeCopy.dailyLimitNote)
-            WikiPlanSectionHead(WikiModeCopy.lookback)
+            WikiPlanFootnote(WikiModeCopy.dailyLimitNote(l10n))
+            WikiPlanSectionHead(WikiModeCopy.lookback(l10n))
             WikiCard {
-                SettingsPickerRow(WikiModeCopy.lookback, WikiModeCopy.lookbackLabel(WikiModeLogic.lookbackDays(choice.lookback, choice.lookbackDays)),
+                SettingsPickerRow(WikiModeCopy.lookback(l10n), WikiModeCopy.lookbackLabel(WikiModeLogic.lookbackDays(choice.lookback, choice.lookbackDays), l10n = l10n),
                     "wiki-settings-lookback") { done ->
                     WikiModeLogic.LookbackChoice.entries.forEach { pick ->
-                        SettingsPickerItem(WikiModeCopy.lookbackLabel(WikiModeLogic.lookbackDays(pick, choice.lookbackDays)), pick == choice.lookback,
+                        SettingsPickerItem(WikiModeCopy.lookbackLabel(WikiModeLogic.lookbackDays(pick, choice.lookbackDays), l10n = l10n), pick == choice.lookback,
                             "wiki-settings-lookback:${pick.name.lowercase()}") { done(); choice = choice.copy(lookback = pick) }
                     }
                 }
                 if (choice.lookback == WikiModeLogic.LookbackChoice.DAYS) {
                     HorizontalDivider(Modifier.padding(start = 16.dp))
-                    SettingsStepperRow(WikiModeCopy.lookbackLabel(choice.lookbackDays), choice.lookbackDays,
+                    SettingsStepperRow(WikiModeCopy.lookbackLabel(choice.lookbackDays, l10n = l10n), choice.lookbackDays,
                         1..WikiMaintenanceSettings.lookbackDaysRange.last, "wiki-settings-lookback-days") { choice = choice.copy(lookbackDays = it) }
                 }
             }
-            WikiPlanFootnote(WikiModeCopy.lookbackNote)
-            if (server != null) WikiPlanFootnoteText(WikiModeCopy.privacyNote, "wiki-settings-form-privacy")
+            WikiPlanFootnote(WikiModeCopy.lookbackNote(l10n))
+            if (server != null) WikiPlanFootnoteText(WikiModeCopy.privacyNote(l10n), "wiki-settings-form-privacy")
         }
     }
 }
@@ -487,10 +498,11 @@ private fun WikiHasAWikiTag(text: String) {
 
 @Composable
 private fun SettingsPickerItem(text: String, picked: Boolean, tag: String, offline: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     DropdownMenuItem(text = { Text(text, color = if (offline) WikiPalette.secondary else Color.Unspecified) }, onClick = onClick, enabled = enabled,
         modifier = Modifier.semantics { selected = picked }.testTag(tag),
         leadingIcon = { if (picked) Icon(painterResource(R.drawable.ic_check), null) else Spacer(Modifier.size(24.dp)) },
-        trailingIcon = if (offline) ({ Text(WikiStartCopy.workspaceOffline, style = WikiType.label, color = WikiPalette.secondary) }) else null)
+        trailingIcon = if (offline) ({ Text(WikiStartCopy.workspaceOffline(l10n), style = WikiType.label, color = WikiPalette.secondary) }) else null)
 }
 
 /** iOS's `Stepper`: what it says, and − and + within its range. */
@@ -575,6 +587,7 @@ internal fun rememberWikiWorkspaceChoices(store: WikiStore, data: DirectoryData)
  * ([WikiStartLogic.setUpChoices], [WikiStartLogic.workspaceDefault]), so that one press is enough. */
 @Composable
 internal fun WikiSetUpSheet(store: WikiStore, space: WikiSpace, data: DirectoryData, close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val choices = rememberWikiWorkspaceChoices(store, data).choices
     var members by remember { mutableStateOf<WikiSpaceWorkspaces?>(null) }
@@ -584,17 +597,17 @@ internal fun WikiSetUpSheet(store: WikiStore, space: WikiSpace, data: DirectoryD
     val maintenance = space.settings?.maintenance ?: WikiMaintenanceSettings.default
     val offered = WikiStartLogic.setUpChoices(choices, members?.workspaces.orEmpty(), maintenance.workspaceId)
     val current = choices.firstOrNull { sameWikiId(it.id, maintenance.workspaceId) }?.id ?: maintenance.workspaceId
-    WikiMaintenanceForm(WikiModeCopy.setUpTitle, WikiModeCopy.maintenanceNoteServer, if (maintenance.enabled) WikiModeCopy.save else WikiModeCopy.turnOn,
-        offered.map { it.option() }, WikiStartLogic.workspaceDefault(offered, current, state.fromWorkspaceId), { WikiModeCopy.repoFromNote },
+    WikiMaintenanceForm(WikiModeCopy.setUpTitle(l10n), WikiModeCopy.maintenanceNoteServer(l10n), if (maintenance.enabled) WikiModeCopy.save(l10n) else WikiModeCopy.turnOn(l10n),
+        offered.map { it.option() }, WikiStartLogic.workspaceDefault(offered, current, state.fromWorkspaceId), { WikiModeCopy.repoFromNote(l10n) },
         WikiMaintenanceChoice(null, maintenance.dailyRunLimit, WikiModeLogic.lookbackChoice(maintenance.lookbackDays),
             WikiModeLogic.lookbackDaysOffered(maintenance.lookbackDays)),
         state.systemModel?.takeIf { state.serverExecutes }, state.busy,
         probe = { id -> optional { store.client.probeMaintenance(space.id, id) } }, close = close) { choice ->
         val answer = store.updateSpace(space, wikiMaintenanceUpdate(choice))
-        if (answer != null) notice = answer else OrbitToasts.show(WikiCopy.settingsSaved)
+        if (answer != null) notice = answer else OrbitToasts.show(WikiCopy.settingsSaved(l10n))
         answer == null
     }
-    WikiRefusalAlert(WikiCopy.settingsSaveFailed, notice) { notice = null }
+    WikiRefusalAlert(WikiCopy.settingsSaveFailed(l10n), notice) { notice = null }
 }
 
 /** Create wiki (the web's `WikiCreateDialog`, mock 41): the same form, its workspaces under their repositories. Choosing the
@@ -605,6 +618,7 @@ internal fun WikiSetUpSheet(store: WikiStore, space: WikiSpace, data: DirectoryD
  * one request, which is what the home then shows; [created] runs once it has. */
 @Composable
 internal fun WikiCreateSheet(store: WikiStore, data: DirectoryData, workspaceId: String? = null, created: () -> Unit = {}, close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val choices = rememberWikiWorkspaceChoices(store, data).choices
     var refusal by rememberSaveable { mutableStateOf<String?>(null) }
@@ -614,11 +628,11 @@ internal fun WikiCreateSheet(store: WikiStore, data: DirectoryData, workspaceId:
     val offered = WikiStartLogic.createOffered(groups)
     val maintenance = WikiMaintenanceSettings.default
     fun workspace(id: String?) = offered.firstOrNull { sameWikiId(it.id, id) }
-    WikiMaintenanceForm(WikiStartCopy.create, WikiStartCopy.createNote, WikiStartCopy.createSubmit,
+    WikiMaintenanceForm(WikiStartCopy.create(l10n), WikiStartCopy.createNote(l10n), WikiStartCopy.createSubmit(l10n),
         groups.flatMap { group -> group.choices.map { it.option(group.repository).copy(enabled = !group.hasWiki,
-            note = WikiStartCopy.hasAWiki.takeIf { group.hasWiki }) } },
+            note = WikiStartCopy.hasAWiki(l10n).takeIf { group.hasWiki }) } },
         WikiStartLogic.workspaceDefault(offered, workspace(workspaceId)?.id, state.fromWorkspaceId),
-        { id -> workspace(id)?.repository?.let(WikiStartCopy::createRepositoryNote) ?: WikiModeCopy.repoFromNote },
+        { id -> workspace(id)?.repository?.let(WikiStartCopy::createRepositoryNote) ?: WikiModeCopy.repoFromNote(l10n) },
         WikiMaintenanceChoice(null, maintenance.dailyRunLimit, WikiModeLogic.lookbackChoice(maintenance.lookbackDays),
             WikiModeLogic.lookbackDaysOffered(maintenance.lookbackDays)),
         state.systemModel?.takeIf { state.serverExecutes }, state.busy, refusal, close = close) { choice ->
@@ -637,6 +651,7 @@ internal fun WikiCreateSheet(store: WikiStore, data: DirectoryData, workspaceId:
 /** The screen: the space on the Wiki home, its settings page, and the Set up sheet (iOS `WikiSettingsView`). */
 @Composable
 internal fun WikiSettingsScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     var settingUp by rememberSaveable { mutableStateOf(false) }
@@ -660,11 +675,11 @@ internal fun WikiSettingsScreen(store: WikiStore, route: OrbitRoute, data: Direc
     val choices = rememberWikiWorkspaceChoices(store, data).choices
     val space = state.currentSpace
     if (space == null) {
-        PageBar.Bind(route, WikiModeCopy.settingsTitle)
-        Box(Modifier.fillMaxSize().testTag("wiki-settings-loading"), contentAlignment = Alignment.Center) { LoadingMessage("Loading…") }
+        PageBar.Bind(route, WikiModeCopy.settingsTitle(l10n))
+        Box(Modifier.fillMaxSize().testTag("wiki-settings-loading"), contentAlignment = Alignment.Center) { LoadingMessage(l10n.t(Common.loading)) }
         return
     }
-    fun finish(answer: String?) { if (answer != null) notice = answer else OrbitToasts.show(WikiCopy.settingsSaved) }
+    fun finish(answer: String?) { if (answer != null) notice = answer else OrbitToasts.show(WikiCopy.settingsSaved(l10n)) }
     val server = state.systemModel?.takeIf { state.serverExecutes }
     WikiSettingsPage(route, space, workspaceLabel = { id -> choices.firstOrNull { sameWikiId(it.id, id) }?.label }, server = server, busy = state.busy,
         actions = WikiSettingsActions(
@@ -681,16 +696,16 @@ internal fun WikiSettingsScreen(store: WikiStore, route: OrbitRoute, data: Direc
             runNow = { acceptFolder -> scope.launch {
                 val answer = store.runMaintenanceNow(space, acceptFolder)
                 health = optional { store.client.health(space.id) } ?: health
-                if (answer != null) notice = answer else OrbitToasts.show(WikiRepoCardCopy.runStarted)
+                if (answer != null) notice = answer else OrbitToasts.show(WikiRepoCardCopy.runStarted(l10n))
             } }),
         workspaces = members, trashed = state.trash.size, health = health)
     if (settingUp) WikiSetUpSheet(store, space, data, close = { settingUp = false })
-    WikiRefusalAlert(WikiCopy.settingsSaveFailed, notice) { notice = null }
+    WikiRefusalAlert(WikiCopy.settingsSaveFailed(l10n), notice) { notice = null }
     if (confirmingTrash) {
         val name = WikiSpaceLogic.names(state.spaces)[space.id] ?: space.title ?: space.slug
         AlertDialog(onDismissRequest = { confirmingTrash = false }, modifier = Modifier.testTag("wiki-move-to-trash-dialog"),
-            title = { Text(WikiModeCopy.trashQuestion(name)) },
-            text = { Text(WikiModeCopy.trashMessage(trashEntries, space.docs?.written ?: 0, space.repoUrlNorm)) },
+            title = { Text(WikiModeCopy.trashQuestion(name, l10n = l10n)) },
+            text = { Text(WikiModeCopy.trashMessage(trashEntries, space.docs?.written ?: 0, space.repoUrlNorm, l10n = l10n)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmingTrash = false
@@ -698,16 +713,16 @@ internal fun WikiSettingsScreen(store: WikiStore, route: OrbitRoute, data: Direc
                         // The page goes as soon as the wiki does, back to the one the Wiki opens now, or to its empty state.
                         trashRefusal = store.moveToTrash(space) {
                             nav.back()
-                            OrbitToasts.show(WikiModeCopy.movedToTrash(name))
+                            OrbitToasts.show(WikiModeCopy.movedToTrash(name, l10n = l10n))
                         }
                     }
-                }, modifier = Modifier.testTag("wiki-move-to-trash-confirm")) { Text(WikiModeCopy.trashConfirm, color = MaterialTheme.colorScheme.error) }
+                }, modifier = Modifier.testTag("wiki-move-to-trash-confirm")) { Text(WikiModeCopy.trashConfirm(l10n), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingTrash = false }, modifier = Modifier.testTag("wiki-move-to-trash-cancel")) { Text(WikiModeCopy.cancel) }
+                TextButton(onClick = { confirmingTrash = false }, modifier = Modifier.testTag("wiki-move-to-trash-cancel")) { Text(WikiModeCopy.cancel(l10n)) }
             })
     }
-    WikiRefusalAlert(WikiModeCopy.trashFailed, trashRefusal) { trashRefusal = null }
+    WikiRefusalAlert(WikiModeCopy.trashFailed(l10n), trashRefusal) { trashRefusal = null }
 }
 
 // MARK: - Trash
@@ -718,6 +733,7 @@ internal fun WikiSettingsScreen(store: WikiStore, route: OrbitRoute, data: Direc
  * an alert, in the server's own words — a restore while a newer wiki holds the repository among them. */
 @Composable
 internal fun WikiTrashScreen(store: WikiStore, route: OrbitRoute) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     /** The wiki Delete permanently is asking about, by id. */
@@ -725,15 +741,15 @@ internal fun WikiTrashScreen(store: WikiStore, route: OrbitRoute) {
     var restoreRefusal by rememberSaveable { mutableStateOf<String?>(null) }
     var purgeRefusal by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(store) { store.loadTrash() }
-    PageBar.Bind(route, WikiModeCopy.trash)
+    PageBar.Bind(route, WikiModeCopy.trash(l10n))
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-trash-page"), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
-        item(key = "lead") { WikiPlanFootnoteText(WikiModeCopy.trashLead, "wiki-trash-lead") }
+        item(key = "lead") { WikiPlanFootnoteText(WikiModeCopy.trashLead(l10n), "wiki-trash-lead") }
         item(key = "rows") {
             when (presentation(state.trashState, state.trash.isEmpty())) {
-                LoadPresentation.LOADING -> LoadingMessage("Loading…")
-                LoadPresentation.FAILED -> StatusMessage("Trash couldn't be loaded", "Check the connection, then try again.") { scope.launch { store.loadTrash() } }
+                LoadPresentation.LOADING -> LoadingMessage(l10n.t(Common.loading))
+                LoadPresentation.FAILED -> StatusMessage(l10n.t(Wiki.trashLoadFailed), l10n.t(Wiki.checkConnection)) { scope.launch { store.loadTrash() } }
                 LoadPresentation.EMPTY -> WikiCard(Modifier.testTag("wiki-trash-empty")) {
-                    Text(WikiModeCopy.trashEmpty, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), style = WikiType.prose,
+                    Text(WikiModeCopy.trashEmpty(l10n), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), style = WikiType.prose,
                         color = WikiPalette.secondary)
                 }
                 LoadPresentation.CONTENT, LoadPresentation.CONTENT_WITH_ERROR -> WikiCard(Modifier.testTag("wiki-trash-rows")) {
@@ -742,7 +758,7 @@ internal fun WikiTrashScreen(store: WikiStore, route: OrbitRoute) {
                         TrashRow(row, state.busy, restore = {
                             scope.launch {
                                 val refusal = store.restore(row)
-                                if (refusal != null) restoreRefusal = refusal else OrbitToasts.show(WikiModeCopy.restored(row.name))
+                                if (refusal != null) restoreRefusal = refusal else OrbitToasts.show(WikiModeCopy.restored(row.name, l10n = l10n))
                             }
                         }, purge = { purging = row.id })
                     }
@@ -752,34 +768,35 @@ internal fun WikiTrashScreen(store: WikiStore, route: OrbitRoute) {
     }
     state.trash.firstOrNull { it.id == purging }?.let { row ->
         AlertDialog(onDismissRequest = { purging = null }, modifier = Modifier.testTag("wiki-trash-purge-dialog"),
-            title = { Text(WikiModeCopy.purgeQuestion) },
-            text = { Text(WikiModeCopy.purgeBody(row.entries)) },
+            title = { Text(WikiModeCopy.purgeQuestion(l10n)) },
+            text = { Text(WikiModeCopy.purgeBody(row.entries, l10n = l10n)) },
             confirmButton = {
                 TextButton(onClick = {
                     purging = null
                     scope.launch { purgeRefusal = store.purge(row) }
-                }, modifier = Modifier.testTag("wiki-trash-purge-confirm")) { Text(WikiModeCopy.purgeConfirm, color = MaterialTheme.colorScheme.error) }
+                }, modifier = Modifier.testTag("wiki-trash-purge-confirm")) { Text(WikiModeCopy.purgeConfirm(l10n), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { purging = null }, modifier = Modifier.testTag("wiki-trash-purge-cancel")) { Text(WikiModeCopy.cancel) }
+                TextButton(onClick = { purging = null }, modifier = Modifier.testTag("wiki-trash-purge-cancel")) { Text(WikiModeCopy.cancel(l10n)) }
             })
     }
-    WikiRefusalAlert(WikiModeCopy.restoreFailed, restoreRefusal) { restoreRefusal = null }
-    WikiRefusalAlert(WikiModeCopy.purgeFailed, purgeRefusal) { purgeRefusal = null }
+    WikiRefusalAlert(WikiModeCopy.restoreFailed(l10n), restoreRefusal) { restoreRefusal = null }
+    WikiRefusalAlert(WikiModeCopy.purgeFailed(l10n), purgeRefusal) { purgeRefusal = null }
 }
 
 /** One wiki in Trash: its name over when it was moved, what it holds and when it is deleted for good — one stop to
  * TalkBack — then Restore and Delete permanently…, each a stop of its own. */
 @Composable
 private fun TrashRow(row: WikiTrashRow, busy: Boolean, restore: () -> Unit, purge: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp).semantics(mergeDescendants = true) {}
         .testTag("wiki-trash-row:${row.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(row.name, style = WikiType.prose)
-        Text(WikiModeCopy.trashRowLine(row.deletedAt, row.purgeAt, row.entries), style = WikiType.subtext, color = WikiPalette.secondary)
+        Text(WikiModeCopy.trashRowLine(row.deletedAt, row.purgeAt, row.entries, l10n = l10n), style = WikiType.subtext, color = WikiPalette.secondary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = restore, enabled = !busy, modifier = Modifier.testTag("wiki-trash-restore:${row.id}")) { Text(WikiModeCopy.restore) }
+            TextButton(onClick = restore, enabled = !busy, modifier = Modifier.testTag("wiki-trash-restore:${row.id}")) { Text(WikiModeCopy.restore(l10n)) }
             TextButton(onClick = purge, enabled = !busy, modifier = Modifier.testTag("wiki-trash-delete:${row.id}")) {
-                Text(WikiModeCopy.deletePermanently, color = MaterialTheme.colorScheme.error.copy(alpha = if (busy) 0.38f else 1f))
+                Text(WikiModeCopy.deletePermanently(l10n), color = MaterialTheme.colorScheme.error.copy(alpha = if (busy) 0.38f else 1f))
             }
         }
     }

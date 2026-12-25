@@ -839,8 +839,9 @@ function pushHarness() {
       } as ConfigService;
       const device = { id: 'd-1', token: 'device', userId: OWNER_ID, platform: 'ios', bundleId: 'io.orbitd.app', environment: 'production', loginSessionId: null };
       const push = new PushService({ ...(prisma as object), deviceToken: { findMany: async () => [device] } } as never, config);
-      (push as unknown as { deliver: unknown }).deliver = async (_t: unknown, body: string, _type: unknown, _p: unknown, collapseId?: string) => {
-        const payload = JSON.parse(body) as { aps: { alert: { title: string; body: string } }; sessionID: string; kind: string };
+      (push as unknown as { deliver: unknown }).deliver = async (_t: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string), _type: unknown, _p: unknown, collapseId?: string) => {
+        const raw = typeof body === 'function' ? body('en') : body;
+        const payload = JSON.parse(raw) as { aps: { alert: { title: string; body: string } }; sessionID: string; kind: string };
         pushes.push({ ...payload.aps.alert, sessionID: payload.sessionID, kind: payload.kind, collapseId });
         return 1;
       };

@@ -1,5 +1,6 @@
-import type { OwnerItemKind, OwnerItemPushKind } from '@orbit/shared';
+import type { OwnerItemKind, OwnerItemPushKind, UiLanguage } from '@orbit/shared';
 import { OWNER_ITEM_PUSH_KINDS } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
 import { CoordinatorQuestion, ownerItemKind } from '../projects/project-open-item';
 import { FusePausedPayload, fusePausedWhy } from '../projects/project-fuse';
 
@@ -54,40 +55,45 @@ const MAX_BODY_CHARS = 200;
  * the pause — because a person who reads a banner and then opens the card must find the same
  * sentence, not a second paraphrase of it.
  */
-export function ownerItemAlert(item: OwnerItemAlertInput): OwnerItemAlert | null {
+export function ownerItemAlert(item: OwnerItemAlertInput, locale: UiLanguage = 'en'): OwnerItemAlert | null {
   const kind = ownerItemKind(item);
   if (kind === null) return null;
-  const title = alertTitle(kind, item);
-  const body = oneLine(withProject(alertBody(kind, item), item.projectTitle));
+  const title = alertTitle(kind, item, locale);
+  const body = oneLine(withProject(alertBody(kind, item, locale), item.projectTitle));
   if (!title || !body) return null;
   return { kind: OWNER_ITEM_PUSH_KINDS[kind], title, body };
 }
 
-function alertTitle(kind: OwnerItemKind, item: OwnerItemAlertInput): string {
+function alertTitle(kind: OwnerItemKind, item: OwnerItemAlertInput, locale: UiLanguage): string {
+  const { t } = serverTranslator(locale);
   switch (kind) {
     case 'PROMOTION_APPROVAL':
       // "Merge orbit/project-x into main?" — the branches, because that is what is being decided.
       // The item's own title counts the tasks instead, and is the fallback while the candidate is
       // unreadable: a merge approval with no wording at all would ring a phone about nothing.
       return item.promotion
-        ? `Merge ${shortRef(item.promotion.sourceRef)} into ${shortRef(item.promotion.upstreamRef)}?`
+        ? t('server.pushOwnerItemMergeTitle', {
+            source: shortRef(item.promotion.sourceRef),
+            upstream: shortRef(item.promotion.upstreamRef),
+          })
         : item.title;
     case 'COORDINATOR_QUESTION':
-      return COORDINATOR_QUESTION_TITLE;
+      return t('server.pushOwnerItemCoordinatorQuestionTitle');
     case 'FUSE_PAUSED':
-      return FUSE_PAUSED_TITLE;
+      return t('server.pushOwnerItemFusePausedTitle');
     case 'ESCALATED':
-      return escalationTitle(item);
+      return escalationTitle(item, locale);
     case 'LANDED_WITHOUT_CONFIRMATION':
-      return LANDED_WITHOUT_CONFIRMATION_TITLE;
+      return t('server.pushOwnerItemLandedWithoutConfirmationTitle');
   }
 }
 
-function alertBody(kind: OwnerItemKind, item: OwnerItemAlertInput): string {
+function alertBody(kind: OwnerItemKind, item: OwnerItemAlertInput, locale: UiLanguage): string {
+  const { t } = serverTranslator(locale);
   switch (kind) {
     case 'PROMOTION_APPROVAL': {
-      const tasks = item.promotion?.taskCount ?? 0;
-      return `${tasks} ${tasks === 1 ? 'task' : 'tasks'} passed checks on the combined tree`;
+      const count = item.promotion?.taskCount ?? 0;
+      return t('server.pushOwnerItemMergeBody', { count });
     }
     case 'COORDINATOR_QUESTION':
       // The question itself, not the item title: the title is the question with `Coordinator asks:`
@@ -95,7 +101,7 @@ function alertBody(kind: OwnerItemKind, item: OwnerItemAlertInput): string {
       return (item.payload as CoordinatorQuestion | null)?.question?.trim() || item.title;
     case 'FUSE_PAUSED':
       // Which spend crossed and against which limit — the first clause of the card's own line.
-      return fusePausedWhy(item.payload as FusePausedPayload);
+      return fusePausedWhy(item.payload as FusePausedPayload, locale);
     case 'ESCALATED':
     case 'LANDED_WITHOUT_CONFIRMATION':
       // §7.6 V12: the item's own title, `Reached <branch> without your confirmation: <task>` — or, for
@@ -109,8 +115,10 @@ function alertBody(kind: OwnerItemKind, item: OwnerItemAlertInput): string {
  * (the lease it outlived plus X-E5's fifteen minutes). It is the one ESCALATED item an owner is told
  * about: every other exception stays with the coordinator.
  */
-function escalationTitle(item: OwnerItemAlertInput): string {
-  return `Now yours — no report from the runner for ${silentMinutes(item)}m`;
+function escalationTitle(item: OwnerItemAlertInput, locale: UiLanguage): string {
+  return serverTranslator(locale).t('server.pushOwnerItemEscalatedLeaseExpired', {
+    minutes: String(silentMinutes(item)),
+  });
 }
 
 /**
@@ -128,13 +136,6 @@ function silentMinutes(item: OwnerItemAlertInput): number {
     : openedAt - item.waitingSince.getTime();
   return Math.max(1, Math.floor(silentMs / MINUTE));
 }
-
-/** The heading the question card carries (`CoordinatorQuestionCard.COORDINATOR_QUESTION_HEADING`). */
-const COORDINATOR_QUESTION_TITLE = 'The coordinator has a question';
-/** The title the pause card was opened with (`project-fuse.FUSE_PAUSED_TITLE`). */
-const FUSE_PAUSED_TITLE = 'The coordinator paused itself';
-/** The kind word every client draws for this item (§7.6 V12/V13, §10.7), as the push's title. */
-const LANDED_WITHOUT_CONFIRMATION_TITLE = 'Landed without your confirmation';
 
 const MINUTE = 60_000;
 

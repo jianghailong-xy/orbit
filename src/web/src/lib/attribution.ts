@@ -13,7 +13,9 @@
  * the raw code rather than as an empty chip that looks like "fine".
  */
 
-import type { OwnerCardTranslation } from '@orbit/shared';
+import { t as englishT, type createTranslator, type PlainMessageKey, type OwnerCardTranslation } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 export type AttributionProjectStatus = 'OPEN' | 'DONE' | 'CANCELLED';
 
@@ -131,32 +133,54 @@ export function publicIdOf(row: { projectId: string; projectPublicId?: string })
   return row.projectPublicId ?? row.projectId;
 }
 
-/** What a crossing's state is CALLED. Closed map; anything unlisted renders as its own code. */
-export const CROSSING_STATE_LABEL: Readonly<Record<CrossingState, string>> = {
-  PENDING: 'Waiting for your answer',
-  APPROVED: 'Approved, not yet applied',
-  DENIED: 'Refused',
-  APPLIED: 'Applied',
-};
+/** What a crossing's state is CALLED, as catalog keys. Closed map; anything unlisted renders as its own code. */
+export const CROSSING_STATE_LABEL_KEY = {
+  PENDING: 'projects.taskAttrWaitingAnswer',
+  APPROVED: 'projects.taskAttrApproved',
+  DENIED: 'projects.taskAttrRefused',
+  APPLIED: 'projects.taskAttrApplied',
+} as const satisfies Record<CrossingState, PlainMessageKey>;
 
 /**
  * What each state means for the reader, in one clause. Beside the label rather than instead of it:
  * the label says what the row IS and this says what follows from it.
  */
-export const CROSSING_STATE_MEANING: Readonly<Record<CrossingState, string>> = {
-  PENDING: 'the work is not filed anywhere until you answer',
-  APPROVED: 'the writer may now file it; it has not been filed yet',
-  DENIED: 'refusing is final for this crossing — file the work yourself if you change your mind',
-  APPLIED: 'this answer has been spent; it authorises nothing further',
-};
+export const CROSSING_STATE_MEANING_KEY = {
+  PENDING: 'projects.taskAttrPendingMeaning',
+  APPROVED: 'projects.taskAttrApprovedMeaning',
+  DENIED: 'projects.taskAttrRefusedMeaning',
+  APPLIED: 'projects.taskAttrAppliedMeaning',
+} as const satisfies Record<CrossingState, PlainMessageKey>;
+
+/** The same for a request to move a task that already exists (ProjectCrossingsCard MOVE_TASK_STATE_MEANING). */
+export const MOVE_TASK_STATE_MEANING_KEY = {
+  PENDING: 'projects.taskAttrMovePending',
+  APPROVED: 'projects.taskAttrMoveApproved',
+  DENIED: 'projects.taskAttrMoveRefused',
+  APPLIED: 'projects.taskAttrMoveApplied',
+} as const satisfies Record<CrossingState, PlainMessageKey>;
 
 /** Why a fact is absent. A screen that printed nothing here would read as "there is none". */
-export const ABSENT_REASON_LABEL: Readonly<Record<string, string>> = {
-  FILED_UNDER_NO_PROJECT: 'This task is filed under no project.',
-  NO_DISCOVERY_RECORDED: 'Nothing was recorded about where this work was noticed.',
-  NO_CROSSING_DECLARED: 'No declared crossing touches this task.',
-  NOTHING_BLOCKING_ATTRIBUTION: 'Nothing is blocking where this work counts.',
-};
+export const ABSENT_REASON_KEY = {
+  FILED_UNDER_NO_PROJECT: 'projects.taskAttrNoProject',
+  NO_DISCOVERY_RECORDED: 'projects.taskAttrNoDiscovery',
+  NO_CROSSING_DECLARED: 'projects.taskAttrNoCrossing',
+  NOTHING_BLOCKING_ATTRIBUTION: 'projects.taskAttrNothingBlocking',
+} as const satisfies Record<string, PlainMessageKey>;
+
+const inEnglish = <K extends string>(keys: Readonly<Record<K, PlainMessageKey>>): Readonly<Record<K, string>> =>
+  Object.fromEntries(Object.entries<PlainMessageKey>(keys).map(([code, key]) => [code, englishT(key)])) as Record<K, string>;
+
+/** The maps above in English. */
+export const CROSSING_STATE_LABEL = inEnglish(CROSSING_STATE_LABEL_KEY);
+export const CROSSING_STATE_MEANING = inEnglish(CROSSING_STATE_MEANING_KEY);
+export const ABSENT_REASON_LABEL: Readonly<Record<string, string>> = inEnglish(ABSENT_REASON_KEY);
+
+/** The words for a code in the interface's language, falling back to the code itself. */
+export function wordsFor(keys: Readonly<Record<string, PlainMessageKey>>, code: string, t: TranslateFn): string {
+  const key = keys[code];
+  return key ? t(key) : code;
+}
 
 /** The label for a code, falling back to the code itself — never to silence. */
 export function labelFor(map: Readonly<Record<string, string>>, code: string | null): string {

@@ -725,6 +725,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /runners/:id/claude-history': { request: (of) => ({ params: { id: of.runnerId }, query: { workDir: '/census' } }) },
   'POST /runners/:id/dir-probe': { request: (of) => ({ params: { id: of.runnerId }, body: { path: '/census' } }) },
   'GET /runners/:id/dir-probe': { request: (of) => ({ params: { id: of.runnerId }, query: { path: '/census' } }) },
+  'POST /runners/:id/worktree-reclaim': { request: (of) => ({ params: { id: of.runnerId }, body: { includeIdle: true } }) },
   'POST /runners/:id/rotate-token': { request: (of) => ({ params: { id: of.runnerId } }) },
   'GET /runners/:id/codex-rate-limit-reset': { request: (of) => ({ params: { id: of.runnerId } }) },
   'POST /runners/:id/codex-rate-limit-reset': {
@@ -1060,6 +1061,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  'GET /runners/:id/worktree-reclaim':
+    'the runner is read by (id, ownerId), so another account\'s machine is the 404 of one that names nothing before any operation is read (runners/runners.service.ts:1564); worktree-reclaim.spec.ts also checks foreign-owner reads',
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
   'GET /admin/sandboxes/usage/:userId':
     "an administrator reading another account is the route's purpose, and only an ADMIN reaches it: SandboxAdminController is behind SandboxesAvailableGuard, JwtAuthGuard and AdminRoleGuard (managed-runners/sandbox-admin.controller.ts:25), so a member is refused 403 before the handler; it only reads that account's usage and writes nothing",
@@ -1081,6 +1084,29 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' and no line of its history (managed-runners/sandbox-control.ts:342 (history)); sandbox-usage.pg.spec.ts reads another account's sandbox both ways round, and sandbox-settings-wire.pg.spec.ts sends another account's sandbox at a web login over HTTP",
   'DELETE /sandboxes/:id':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  // ── hosted services (docs/cloud-services-design.md §5.2): the census apiserver runs with the services switch off ──
+  'GET /services/:id':
+    "read by (id, the caller's account, deploymentId) and nothing else, so another account's id answers 404 before anything is read (managed-runners/service-control.ts:292); service-control.pg.spec.ts sends another account's service to every route",
+  'GET /services/:id/logs':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before any Pod exec runs (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/deploy':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/restart':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/stop':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/start':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'DELETE /services/:id':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /services/:id/visibility':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:442); service-control.pg.spec.ts sends another account's service",
+  'GET /services/:id/secrets':
+    "read by (id, the caller's account, deploymentId) and returns write-only metadata only, so another account's id answers 404 (managed-runners/service-control.ts:409); service-control.pg.spec.ts sends another account's service",
+  'PUT /services/:id/secrets/:name':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:420); service-control.pg.spec.ts sends another account's service",
+  'DELETE /services/:id/secrets/:name':
+    "read by (id, the caller's account, deploymentId) and gated by interactive LOGIN without an acting session, so another account's id answers 404 before anything is written (managed-runners/service-control.ts:431); service-control.pg.spec.ts sends another account's service",
   // ── Drive's /documents alias, where its case spends a spare (DRIVE_SPARE_SPENDING_ALIASES) ─────────────────────
   ...Object.fromEntries(Object.entries(DRIVE_SPARE_SPENDING_ALIASES).map(([route, scoped]) => [route,
     `the same handler as ${route.replace(' /documents/', ' /drive/')}, whose case above holds it across accounts: `
@@ -1561,6 +1587,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   },
   'POST /push/unregister body registrationKey': {
     request: (of, mine) => ({ params: {}, body: { token: mine.deviceToken, platform: 'android', registrationKey: of.deviceRegistrationId } }),
+  },
+  'PATCH /push/locale body registrationKey': {
+    request: (of) => ({ params: {}, body: { platform: 'android', registrationKey: of.deviceRegistrationId, locale: 'zh-Hans' } }),
   },
   'POST /runners/:id/codex-rate-limit-reset body workspaceId': {
     request: (of, mine) => ({

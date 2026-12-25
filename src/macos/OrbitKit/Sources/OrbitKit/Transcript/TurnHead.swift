@@ -45,9 +45,13 @@ public struct TurnHeadLine: Equatable, Sendable {
 }
 
 public enum TurnHead {
-    public static func workedFor(_ duration: String) -> String { "Worked for \(duration)" }
-    public static func workingFor(_ duration: String) -> String { "Working for \(duration)" }
-    public static let working = "Working…"
+    public static func workedFor(_ duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.transcriptWorkedFor, ["duration": .text(l10n.spanWords(duration))])
+    }
+    public static func workingFor(_ duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.transcriptWorkingFor, ["duration": .text(l10n.spanWords(duration))])
+    }
+    public static let working = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptWorking)
 
     /// The head of every turn the window draws, keyed by the id of the message that opened it.
     ///
@@ -115,14 +119,15 @@ public enum TurnHead {
     /// newest turn of a running session counts up; a turn that neither ended nor can still be running
     /// — its end is past the loaded window — says nothing rather than something wrong. A turn is never
     /// under a second: "Worked for 0s" reads as a bug, not as a measurement.
-    public static func label(_ line: TurnHeadLine, running: Bool, now: Date = Date()) -> String? {
+    public static func label(_ line: TurnHeadLine, running: Bool, now: Date = Date(),
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let start = ThinkingSummary.date(line.startTs)
         if let start, let end = ThinkingSummary.date(line.endTs), end >= start {
-            return workedFor(span(end.timeIntervalSince(start)))
+            return workedFor(span(end.timeIntervalSince(start)), l10n: l10n)
         }
         guard line.endTs == nil, running, line.newest else { return nil }
-        guard let start else { return working }
-        return workingFor(span(now.timeIntervalSince(start)))
+        guard let start else { return l10n.t(OrbitL10n.Sessions.transcriptWorking) }
+        return workingFor(span(now.timeIntervalSince(start)), l10n: l10n)
     }
 
     private static func span(_ seconds: TimeInterval) -> String {

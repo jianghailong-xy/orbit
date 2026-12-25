@@ -67,6 +67,7 @@ const (
 	objectSchedule      operationObject = "schedule"
 	objectBrowser       operationObject = "browser"
 	objectSandbox       operationObject = "sandbox"
+	objectService       operationObject = "service"
 	// The catalogue itself: what the guide reads to say which operation answers a request.
 	objectCatalog operationObject = "catalog"
 )
@@ -3192,6 +3193,21 @@ func buildOperationCatalog() []*operation {
 				}, "runnerId"),
 			},
 			map[string]interface{}{
+				"name": "runner_worktree_reclaim",
+				"description": "Safely reclaim session checkouts inside the owning live runner, without shelling out to rm or git worktree remove. " +
+					"Every eligible ended checkout is considered; includeIdle=true also considers idle resumable checkouts, including merged conversations, even above the free-space floor. " +
+					"Active, dirty, unpushed, occupied, and otherwise unsafe checkouts are always kept and reported with their skip reasons. " +
+					"The runner coordinates its checkout holds and takeover fences, marks resumable checkouts absent, atomically renames each checkout aside, and drains it asynchronously. " +
+					"Returns reclaimed ids and count, every skipped id and reason, free bytes before and after, and bytes queued for asynchronous deletion. " +
+					"With wait=true, polls until the result is available; otherwise returns the pending operation, which a later identical request reads again. " +
+					"Only available in a session with orchestration enabled, and reaches every runner of the account.",
+				"inputSchema": obj(map[string]interface{}{
+					"runnerId":    map[string]interface{}{"type": "string", "description": "The runner whose checkouts to reclaim. Use runner_list to look up a runner's id."},
+					"includeIdle": map[string]interface{}{"type": "boolean", "description": "Also reclaim clean, fully pushed, idle resumable checkouts. Default false."},
+					"wait":        map[string]interface{}{"type": "boolean", "description": "Wait until the runner reports the structured result. Default false."},
+				}, "runnerId"),
+			},
+			map[string]interface{}{
 				"name": "runner_delete",
 				"description": "Delete one of this owner's runners — a machine runner_list shows — with every agent/workspace bound to it, as Delete on that runner's page in the Orbit app does. " +
 					"The machine itself is untouched: it can no longer reach Orbit, and registering it again adds it back; a rented machine still has to be released where it was rented. " +
@@ -3301,6 +3317,8 @@ func buildOperationCatalog() []*operation {
 	add(gateAlways, browserToolDescriptors(obj)...)
 	// The Orbit Cloud sandboxes (sandbox_tools.go): left out of the tool list while the server's switch is off.
 	add(gateAlways, sandboxToolDescriptors(obj)...)
+	// The Orbit Cloud hosted services (service_tools.go): left out of the tool list while the server's switch is off.
+	add(gateAlways, serviceToolDescriptors(obj)...)
 	// Always advertised: an agent that cannot see the tool falls back to
 	// Bash(run_in_background), and a session without the runner socket gets a
 	// refusal that says why rather than a silently engine-owned process.
@@ -4389,6 +4407,7 @@ var runnerCLICapabilities = []cliCapabilitySpec{
 	{Tool: "runner_list", Argv: []string{"orbit", "runner", "list"}, Usage: "orbit runner list [--json]", Arguments: []string{"--json"}},
 	{Tool: "runner_engine_install", Argv: []string{"orbit", "runner", "install"}, Usage: "orbit runner install --runner-id ID --engine ENGINE [--update] [--wait] [--json]", Arguments: []string{"--runner-id <id> (required)", engineArgument() + " (required)", "--update (every engine CLI on the runner, instead of installing --engine)", "--wait (until the runner reports the outcome)", "--json"}, Mutates: true},
 	{Tool: "runner_engine_install_status", Argv: []string{"orbit", "runner", "install-status"}, Usage: "orbit runner install-status --runner-id ID [--json]", Arguments: []string{"--runner-id <id> (required)", "--json"}},
+	{Tool: "runner_worktree_reclaim", Argv: []string{"orbit", "runner", "worktree-reclaim"}, Usage: "orbit runner worktree-reclaim --runner-id ID [--include-idle] [--wait] [--json]", Arguments: []string{"--runner-id <id> (required)", "--include-idle (also reclaim clean, fully pushed idle resumable checkouts)", "--wait (until the runner reports the outcome)", "--json"}, Mutates: true},
 	{Tool: "runner_delete", Argv: []string{"orbit", "runner", "delete"}, Usage: "orbit runner delete --runner-id ID [--json]", Arguments: []string{"--runner-id <id> (required)", "--json"}, Mutates: true},
 }
 
@@ -4788,6 +4807,7 @@ func finishOperationCatalog(ops []*operation) []*operation {
 		{"settings", settingsCLICapabilities},
 		{"browser", browserCLICapabilities},
 		{"sandbox", sandboxCLICapabilities},
+		{"service", serviceCLICapabilities},
 		{"account", userCLICapabilities},
 		{"guide", guideCLICapabilities},
 	}
@@ -5539,6 +5559,13 @@ var catalogMetadata = map[string]operationMeta{
 		Object: objectRunner,
 		Intent: "Read where an engine install or update stands.",
 	},
+	"runner_worktree_reclaim": {
+		Object:      objectRunner,
+		Intent:      "Reclaim safe session checkouts inside the owning runner and report every skip.",
+		Risk:        riskHigh,
+		Destructive: true,
+		Returns:     "The operation and, when finished, reclaimed ids, skipped ids with reasons, free bytes before/after, and queued deletion bytes.",
+	},
 	"runner_delete": {
 		Object:      objectRunner,
 		Intent:      "Delete a runner and the agents bound to it.",
@@ -5822,6 +5849,86 @@ var catalogMetadata = map[string]operationMeta{
 		Returns:         "The sandbox (JSON): id, state.",
 	},
 
+	// ── Orbit Cloud hosted services ──
+	"service_create": {
+		Object:          objectService,
+		Intent:          "Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceCreateApprovalToolName,
+		SuccessEvidence: "A receipt with the service's id, url, state (PROVISIONING or AWAITING_SECRETS), and write-only secret status.",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets (names and set/missing only).",
+	},
+	"service_deploy": {
+		Object:          objectService,
+		Intent:          "Deploy a new release to an existing hosted service using single-PVC recreate cutover.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceDeployApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING and the updated command/source.",
+		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, secrets.",
+	},
+	"service_list": {
+		Object:          objectService,
+		Intent:          "List the account's hosted services with state, URL, visibility, and write-only secret names (set/missing only).",
+		SuccessEvidence: "An array of services with their states, URLs, and secret statuses (never secret values).",
+		Returns:         "JSON: services[] of id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+	},
+	"service_get": {
+		Object:          objectService,
+		Intent:          "Inspect one hosted service's state, URL, visibility, and write-only secret names (set/missing only).",
+		SuccessEvidence: "The service record with its state, URL, and secret statuses (never secret values).",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+	},
+	"service_logs": {
+		Object:          objectService,
+		Intent:          "Read bounded, secret-redacted stdout/stderr logs from a hosted service's rotated ring buffer.",
+		SuccessEvidence: "The log window with offsets, truncation flag, and redacted data.",
+		Returns:         "JSON: startOffset, nextOffset, oldestOffset, endOffset, truncated, hasMore, data.",
+	},
+	"service_restart": {
+		Object:          objectService,
+		Intent:          "Restart a hosted service on a fresh Pod, reloading current secrets into supervisor RAM.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceRestartApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING or AWAITING_SECRETS.",
+		Returns:         "The service (JSON): id, name, state, url.",
+	},
+	"service_stop": {
+		Object:          objectService,
+		Intent:          "Stop a hosted service (ending compute metering while preserving its volume and secrets).",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceStopApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state STOPPED or STOPPING.",
+		Returns:         "The service (JSON): id, name, state, stopReason.",
+	},
+	"service_start": {
+		Object:          objectService,
+		Intent:          "Start a stopped, failed, or crash-looped hosted service using its existing volume and secrets.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceStartApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING or AWAITING_SECRETS.",
+		Returns:         "The service (JSON): id, name, state, url.",
+	},
+	"service_delete": {
+		Object:          objectService,
+		Intent:          "Permanently delete a hosted service, its volume, its route, and all stored secrets.",
+		Destructive:     true,
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceDeleteApprovalToolName,
+		SuccessEvidence: "A receipt with state DELETED.",
+		Returns:         "The service (JSON): id, name, state.",
+	},
+	"service_secret_request": {
+		Object:          objectService,
+		Intent:          "File a write-only SECRET owner card storing values in ManagedServiceSecret; agents see names and set/missing only.",
+		Approval:        approvalKindOwner,
+		SuccessEvidence: "A receipt with requestId, state PENDING, requested names, and set/missing statuses.",
+		Returns:         "JSON: requestId, state, serviceId, names, secrets (names and set/missing only).",
+	},
+
 	// ── the guide ──
 	"guide": {
 		Object:          objectCatalog,
@@ -5889,6 +5996,8 @@ func catalogSurfaceSwitch(parts []string, op *operation) []string {
 		parts = append(parts, "wiki_switch")
 	case op.CLIFamily == "browser":
 		parts = append(parts, "browser_switch")
+	case op.CLIFamily == "service":
+		parts = append(parts, "services_switch")
 	}
 	if len(parts) > 1 && parts[0] == "always" {
 		return parts[1:]

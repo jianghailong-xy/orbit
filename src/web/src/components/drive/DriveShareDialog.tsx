@@ -15,6 +15,7 @@ import {
   type DriveShareLink,
   type DriveShareWarning,
 } from '../../lib/drive';
+import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { publicLinkUrl } from '../../lib/shareLinks';
 import { useToast } from '../../lib/toast';
 
@@ -22,8 +23,8 @@ import { useToast } from '../../lib/toast';
 const shapeLabel = (kind: string) => kind.charAt(0).toUpperCase() + kind.slice(1);
 
 /** Said whenever the scan stopped before the end of the file (25 MiB or 20 s, §9). */
-export const partialNote = (checkedBytes: number) =>
-  `Only the first ${formatSize(checkedBytes)} of this file was checked for secrets.`;
+export const partialNote = (checkedBytes: number, t: Translator['t'] = englishTranslator.t) =>
+  t('drive.sharePartialNote', { size: formatSize(checkedBytes) });
 
 type Phase =
   | { at: 'checking' }
@@ -47,6 +48,7 @@ export function DriveShareDialog({
   existing: DriveShareLink | null;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const client = useQueryClient();
   const toast = useToast();
   const showOnly = existing != null && existing.root.pinnedIsCurrent;
@@ -100,36 +102,36 @@ export function DriveShareDialog({
     try {
       await stopSharing(link.id);
       await client.invalidateQueries({ queryKey: ['drive', 'share-links'] });
-      toast.success('Stopped sharing', file.name);
+      toast.success(t('drive.stoppedSharing'), file.name);
       onClose();
     } catch (error) {
-      toast.error("Couldn't stop sharing", messageOf(error));
+      toast.error(t('drive.failedStopSharing'), messageOf(error));
     }
   };
 
   const footer =
     phase.at === 'warn' ? (
       <>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button
           variant="primary"
           className="files-share-anyway"
           onClick={() => void share(phase.partial, phase.checkedBytes)}
         >
-          Share anyway
+          {t('drive.shareAnyway')}
         </Button>
       </>
     ) : phase.at === 'shared' ? (
       <>
         <Button danger variant="text" onClick={() => void stop(phase.link)}>
-          Stop sharing
+          {t('drive.stopSharing')}
         </Button>
         <Button variant="primary" onClick={onClose}>
-          Done
+          {t('common.done')}
         </Button>
       </>
     ) : (
-      <Button onClick={onClose}>{phase.at === 'failed' ? 'Close' : 'Cancel'}</Button>
+      <Button onClick={onClose}>{phase.at === 'failed' ? t('common.close') : t('common.cancel')}</Button>
     );
 
   return (
@@ -138,53 +140,53 @@ export function DriveShareDialog({
       onClose={onClose}
       width={480}
       className="files-share-dialog"
-      title={`Share “${file.name}”`}
-      description="Anyone with the link can view and download this one file without signing in. The link shows the version you share; a later change is shared only when you share that version."
+      title={t('drive.shareDialogTitle', { name: file.name })}
+      description={t('drive.shareDescriptionWeb')}
       footer={footer}
     >
       {(phase.at === 'checking' || phase.at === 'sharing') && (
         <div className="files-share-status" role="status">
-          {phase.at === 'checking' ? 'Checking the file for secrets…' : 'Making the link…'}
+          {phase.at === 'checking' ? t('drive.shareChecking') : t('drive.shareMaking')}
         </div>
       )}
       {phase.at === 'warn' && (
         <div className="files-share-warning" role="alert">
           <div className="files-share-warning-head">
-            <WarningFilled aria-hidden="true" /> This file looks like it holds secrets
+            <WarningFilled aria-hidden="true" /> {t('drive.shareSecretsHeading')}
           </div>
-          <div>Anyone with the link could read them:</div>
+          <div>{t('drive.shareSecretsLead')}</div>
           <ul className="files-share-findings">
             {phase.warnings.map((warning) => (
               <li key={`${warning.kind}-${warning.line}`}>
                 <span>{shapeLabel(warning.kind)}</span>
-                <span className="files-share-line">line {warning.line}</span>
+                <span className="files-share-line">{t('drive.shareWarningLine', { line: String(warning.line) })}</span>
               </li>
             ))}
           </ul>
-          {phase.partial && <div className="files-share-partial">{partialNote(phase.checkedBytes)}</div>}
-          <div>You can still share it. Remove them from the file first if they should stay private.</div>
+          {phase.partial && <div className="files-share-partial">{partialNote(phase.checkedBytes, t)}</div>}
+          <div>{t('drive.shareSecretsRemoveFoot')}</div>
         </div>
       )}
       {phase.at === 'shared' && (
         <div className="files-share-done">
           <div className="files-share-url">
-            <Input readOnly value={publicLinkUrl(phase.link.token)} aria-label="Share link" />
+            <Input readOnly value={publicLinkUrl(phase.link.token)} aria-label={t('drive.shareLinkInputAria')} />
             <Button
               onClick={() =>
                 void copyText(publicLinkUrl(phase.link.token)).then((copied) =>
-                  copied ? toast.success('Link copied') : toast.error("Couldn't copy the link"),
+                  copied ? toast.success(t('drive.linkCopied')) : toast.error(t('drive.failedCopyLink')),
                 )
               }
             >
-              Copy
+              {t('drive.copyLink')}
             </Button>
           </div>
-          {phase.partial && <div className="files-share-partial">{partialNote(phase.checkedBytes)}</div>}
+          {phase.partial && <div className="files-share-partial">{partialNote(phase.checkedBytes, t)}</div>}
         </div>
       )}
       {phase.at === 'failed' && (
         <div className="files-share-failed" role="alert">
-          Couldn't share the file: {phase.message}
+          {t('drive.failedShareFile', { reason: phase.message })}
         </div>
       )}
     </Dialog>

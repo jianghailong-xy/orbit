@@ -2,6 +2,9 @@ package io.orbitd.android.reader
 
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.landing.ProjectLandingCandidate
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import kotlinx.serialization.json.JsonObject
 
 // A LANDING session's read (contract §2.9 LS6): what `GET /sessions/:id`'s landing view carries, decoded for the two places that
@@ -10,25 +13,33 @@ import kotlinx.serialization.json.JsonObject
 // web 3a432a788b and Swift 19079501ce.
 
 /**
- * The merge card's words for a timed-out merge job (board v4 04 c5/c6, revision 16): the web's `projectMerge.ts` and OrbitKit's
- * `PromotionCards` (App/OwnerItemCards.swift). LandingSessionCopyParityTest holds every word to both.
+ * The merge card's words for a timed-out merge job (board v4 04 c5/c6, revision 16), in the reader's language: the catalog keys the
+ * web's `projectMerge.ts` / `landingSession.ts` and OrbitKit's `PromotionCards` (App/OwnerItemCards.swift) draw.
+ * LandingSessionCopyParityTest holds every key to both.
  */
-object LandingSessionCopy {
-    const val ABANDON = "Abandon"
-    const val RERUN_THE_CHECK = "Re-run the check"
+open class LandingSessionWords(val l10n: OrbitL10n) {
+    val ABANDON get() = l10n.t(Projects.mergeAbandon)
+    val RERUN_THE_CHECK get() = l10n.t(Projects.mergeRerunCheck)
     /** What the merge card's Re-run the check records as its reason: the owner route requires one (`RetryIntegrationDto.reason`)
-     *  (web's `RERUN_CHECK_REASON`, Swift's `rerunCheckReason`). */
-    const val RERUN_CHECK_REASON = "Re-run the timed-out check from the merge card."
-    const val ABANDON_FAILED = "Abandon failed"
-    const val RERUN_FAILED = "Re-run failed"
+     *  (web's `RERUN_CHECK_REASON`, Swift's `rerunCheckReason`). The server keeps it, so it stays English. */
+    val RERUN_CHECK_REASON = "Re-run the timed-out check from the merge card."
+    val ABANDON_FAILED get() = l10n.t(Projects.landingPageAbandonFailed)
+    val RERUN_FAILED get() = l10n.t(Projects.landingPageRerunFailed)
+
+    /** A door that did not go through, under the card: "Re-run failed — <why>." */
+    fun rerunFailed(reason: String) = l10n.t(Projects.mergeRerunFailedWhy, mapOf("reason" to reason.trimEnd('.')))
+    fun abandonFailed(reason: String) = l10n.t(Projects.mergeAbandonFailedWhy, mapOf("reason" to reason.trimEnd('.')))
 
     /** The others beside the merge job, when the card does not list them: `+1 job queued` (web `moreJobsQueued`). */
     fun moreJobsQueued(count: Int): String? {
         val others = count - 1
         if (others <= 0) return null
-        return "+$others job${if (others == 1) "" else "s"} queued"
+        return l10n.t(Projects.mergeMoreJobsQueued, mapOf("count" to others))
     }
 }
+
+/** [LandingSessionWords] in English. */
+object LandingSessionCopy : LandingSessionWords(OrbitL10n(UiLanguage.EN))
 
 /** The check a v2 claim is running, as the landing view carries it (the project integration read's `ProjectIntegrationCheck`). */
 data class LandingAttemptCheck(val name: String?, val index: Int, val count: Int, val budgetSeconds: Int, val startedAt: String?)

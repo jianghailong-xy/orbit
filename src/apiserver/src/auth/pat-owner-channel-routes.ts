@@ -28,6 +28,11 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /owner-requests/:id/apply-landing-policy',
   // The owner's Confirm on a PUBLIC_PREVIEW card: the only door that writes PUBLIC and publicUntil.
   'POST /owner-requests/:id/confirm-public-preview',
+  // Hosted services (docs/cloud-services-design.md §3.2, §3.4, §5.2): public visibility and write-only secrets are the
+  // account owner's interactive LOGIN actions, never a PAT or an acting session.
+  'POST /services/:id/visibility',
+  'PUT /services/:id/secrets/:name',
+  'DELETE /services/:id/secrets/:name',
   // The guide's machine checks (docs/guide-in-ask-design.md §4.4, §6): asking a machine to collect, sending what it
   // collected to the guide's model, and discarding it are the person's own presses. Each also refuses an acting
   // session, GUIDE_OWNER_CHANNEL_ONLY.

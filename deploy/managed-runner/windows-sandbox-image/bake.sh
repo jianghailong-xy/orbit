@@ -35,10 +35,12 @@ if [[ -s "$work/base/vm.json" ]]; then
   echo "$(ts) $profile of $commit is baked already: $work/base"
   exit 0
 fi
-# W1's guard rules: the one pinned node, and the node profiles every Windows Pod names (node/node-profiles.sh).
+# W1's guard rules: this machine is the pinned node workstation (HPC's hostname is workstation too, and its node is
+# hpc), and it has the node profiles every Windows Pod names (node/node-profiles.sh).
 grep -qE '^node-name:[[:space:]]*workstation[[:space:]]*$' /etc/rancher/k3s/config.yaml.d/90-node-name.yaml ||
   die "k3s's node-name is not pinned to workstation."
-[[ $(kubectl get nodes -o name) == node/workstation ]] || die "The cluster has other nodes than workstation."
+node_ip=$(kubectl get node workstation -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+[[ -n "$node_ip" && " $(hostname -I) " == *" $node_ip "* ]] || die "This machine is not the cluster's node workstation."
 cmp -s "$here/node/orbit-win-passt.json" /var/lib/kubelet/seccomp/profiles/orbit-win-passt.json &&
   cmp -s "$here/node/orbit-win-passt" /etc/apparmor.d/orbit-win-passt &&
   grep -q '^orbit-win-passt ' /sys/kernel/security/apparmor/profiles ||
@@ -91,7 +93,7 @@ spec_sha() { python3 -I -c 'import hashlib, json, sys; print(hashlib.sha256(json
 
 # W1's capacity rule (W1b's gate): the bake takes a KVM slot only while no other Pod holds one, so one stays free for an
 # Android sandbox; CPU, memory and ephemeral storage left after it still fit one Android Pod (2 CPU, 8Gi, 2Gi); every
-# Cloud runner the account has (the mr- Pods of orbit-cloud, however many there are, at least one) is Ready and none
+# Cloud runner the account has (the mr- Pods of orbit-cloud on any node, at least one) is Ready and none
 # restarts during the hold; no Pod of orbit-cloud or orbit-cloud-sandboxes waits to be scheduled; the node is healthy. All
 # of it has to hold for two minutes, because production Pods start in bursts: on 2026-12-10 the managed runners came up
 # one by one over 90 s, and a gate that opened early in the burst left no room for Android. It waits, saying why once
@@ -144,8 +146,7 @@ def refusal():
     runners = [p for p in pods if p["metadata"]["name"].startswith("mr-")]
     fleet = sorted((p["metadata"]["name"], sum(c.get("restartCount", 0) for c in p["status"].get("containerStatuses", [])))
                    for p in runners)
-    ready = sum(p["spec"].get("nodeName") == "workstation" and
-                any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in runners)
+    ready = sum(any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in runners)
     if not runners:
         return "no Cloud runner is running"
     if ready < len(runners):

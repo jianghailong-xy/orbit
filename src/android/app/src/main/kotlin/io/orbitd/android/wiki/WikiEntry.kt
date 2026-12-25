@@ -1,5 +1,10 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -47,6 +52,7 @@ import io.orbitd.android.ui.OrbitMenuDivider
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiEntryScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val entryId = requireNotNull(route.id)
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -56,7 +62,7 @@ internal fun WikiEntryScreen(store: WikiStore, route: OrbitRoute, data: Director
     var retiring by rememberSaveable { mutableStateOf(false) }
     var reason by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
-    var noticeTitle by rememberSaveable { mutableStateOf(WikiCopy.entrySaveFailed) }
+    var noticeTitle by rememberSaveable { mutableStateOf(WikiCopy.entrySaveFailed(l10n)) }
     var menu by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(entryId) { store.loadEntry(entryId) }
@@ -66,24 +72,24 @@ internal fun WikiEntryScreen(store: WikiStore, route: OrbitRoute, data: Director
     LaunchedEffect(detail) { detail?.let { store.noteLinkCards(wikiEntryCardRefs(it)) } }
     fun finish(answer: String?, done: String, failed: String) { if (answer != null) { noticeTitle = failed; notice = answer } else OrbitToasts.show(done) }
     PageBar.Bind(route, title = "", actions = if (detail == null) null else ({
-        TextButton(onClick = { form = "edit" }, enabled = !state.busy, modifier = Modifier.testTag("wiki-entry-edit")) { Text(WikiCopy.edit) }
+        TextButton(onClick = { form = "edit" }, enabled = !state.busy, modifier = Modifier.testTag("wiki-entry-edit")) { Text(WikiCopy.edit(l10n)) }
         Box {
             IconButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("wiki-entry-more")) {
                 Icon(painterResource(R.drawable.ic_more), "More actions")
             }
             OrbitDropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text(WikiCopy.supersede) }, modifier = Modifier.testTag("wiki-entry-supersede"),
+                DropdownMenuItem(text = { Text(WikiCopy.supersede(l10n)) }, modifier = Modifier.testTag("wiki-entry-supersede"),
                     onClick = { menu = false; form = "supersede" })
-                DropdownMenuItem(text = { Text(WikiCopy.retire, color = MaterialTheme.colorScheme.error) }, modifier = Modifier.testTag("wiki-entry-retire"),
+                DropdownMenuItem(text = { Text(WikiCopy.retire(l10n), color = MaterialTheme.colorScheme.error) }, modifier = Modifier.testTag("wiki-entry-retire"),
                     onClick = { menu = false; retiring = true })
                 OrbitMenuDivider()
-                DropdownMenuItem(text = { Text(WikiCopy.copyLink) }, modifier = Modifier.testTag("wiki-entry-copy-link"), onClick = {
+                DropdownMenuItem(text = { Text(WikiCopy.copyLink(l10n)) }, modifier = Modifier.testTag("wiki-entry-copy-link"), onClick = {
                     menu = false
                     // The entry's page on the web — `/wiki/<space>/e/<id>` — the drawer's own Copy link.
                     val slug = state.spaces.firstOrNull { sameWikiId(it.id, detail.entry.spaceId) }?.slug ?: state.currentSpace?.slug
                     if (!slug.isNullOrEmpty()) {
                         clipboard.setText(AnnotatedString("${nav.server.trimEnd('/')}/wiki/$slug/e/${wikiPublicId(detail.entry.id)}"))
-                        OrbitToasts.show(WikiCopy.linkCopied)
+                        OrbitToasts.show(WikiCopy.linkCopied(l10n))
                     }
                 })
             }
@@ -98,34 +104,34 @@ internal fun WikiEntryScreen(store: WikiStore, route: OrbitRoute, data: Director
                 state.linkTitle("session", id) ?: data.sessions.values.flatten().firstOrNull { ObjectId.same(it.id, id) }?.name
             }, sourceTitle = { source -> wikiSourceCard(source)?.let { (kind, id) -> state.linkTitle(kind, id) } },
                 openSession = nav::session, openTask = nav::task,
-                confirm = { scope.launch { finish(store.confirm(detail.entry), WikiModeCopy.confirmed, WikiCopy.entryConfirmFailed) } },
-                reject = { why -> scope.launch { finish(store.reject(detail.entry.id, why), WikiModeCopy.rejected, WikiCopy.entryRejectFailed) } })
-            state.isMissing(entryId) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { StatusMessage(WikiCopy.noEntrySelected, "") }
+                confirm = { scope.launch { finish(store.confirm(detail.entry), WikiModeCopy.confirmed(l10n), WikiCopy.entryConfirmFailed(l10n)) } },
+                reject = { why -> scope.launch { finish(store.reject(detail.entry.id, why), WikiModeCopy.rejected(l10n), WikiCopy.entryRejectFailed(l10n)) } })
+            state.isMissing(entryId) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { StatusMessage(WikiCopy.noEntrySelected(l10n), "") }
             state.loadFailed(entryId) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                StatusMessage("The entry couldn't be loaded", "Check the connection, then try again.") { scope.launch { store.loadEntry(entryId) } }
+                StatusMessage(l10n.t(Wiki.entryLoadFailed), l10n.t(Wiki.checkConnection)) { scope.launch { store.loadEntry(entryId) } }
             }
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMessage("Loading…") }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMessage(l10n.t(Common.loading)) }
         }
     }
     val shown = detail?.entry
     if (form != null && shown != null) WikiEntryForm(form == "edit", shown, close = { form = null }) { title, summary ->
         val edit = form == "edit"
         val answer = if (edit) store.edit(shown, title, summary) else store.supersede(shown, title, summary)
-        finish(answer, if (edit) WikiCopy.saved else WikiCopy.superseded, if (edit) WikiCopy.entrySaveFailed else WikiCopy.entrySupersedeFailed)
+        finish(answer, if (edit) WikiCopy.saved(l10n) else WikiCopy.superseded(l10n), if (edit) WikiCopy.entrySaveFailed(l10n) else WikiCopy.entrySupersedeFailed(l10n))
         answer == null
     }
-    if (retiring) AlertDialog(onDismissRequest = { retiring = false; reason = "" }, title = { Text(WikiCopy.retire) },
+    if (retiring) AlertDialog(onDismissRequest = { retiring = false; reason = "" }, title = { Text(WikiCopy.retire(l10n)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(WikiCopy.retireNote)
-            OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth().testTag("wiki-retire-reason"), placeholder = { Text(WikiCopy.reasonPlaceholder) })
+            Text(WikiCopy.retireNote(l10n))
+            OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth().testTag("wiki-retire-reason"), placeholder = { Text(WikiCopy.reasonPlaceholder(l10n)) })
         } },
         confirmButton = { TextButton(enabled = reason.isNotBlank(), modifier = Modifier.testTag("wiki-retire-confirm"), onClick = {
             val why = reason.trim(); reason = ""; retiring = false
             val entry = state.detail(entryId)?.entry
             // A retirement says why, as the web's does: no reason, no Retire.
-            if (entry != null && why.isNotEmpty()) scope.launch { finish(store.retire(entry, why), WikiCopy.retired, WikiCopy.entryRetireFailed) }
-        }) { Text(WikiCopy.retireConfirm, color = if (reason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)) } },
-        dismissButton = { TextButton(onClick = { retiring = false; reason = "" }) { Text("Cancel") } })
+            if (entry != null && why.isNotEmpty()) scope.launch { finish(store.retire(entry, why), WikiCopy.retired(l10n), WikiCopy.entryRetireFailed(l10n)) }
+        }) { Text(WikiCopy.retireConfirm(l10n), color = if (reason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)) } },
+        dismissButton = { TextButton(onClick = { retiring = false; reason = "" }) { Text(l10n.t(Common.cancel)) } })
     WikiRefusalAlert(noticeTitle, notice) { notice = null }
 }
 
@@ -133,23 +139,24 @@ internal fun WikiEntryScreen(store: WikiStore, route: OrbitRoute, data: Director
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WikiEntryForm(edit: Boolean, entry: WikiEntry, close: () -> Unit, submit: suspend (String, String) -> Boolean) {
+    val l10n = LocalOrbitL10n.current
     var title by rememberSaveable(edit, entry.id) { mutableStateOf(entry.title ?: "") }
     var summary by rememberSaveable(edit, entry.id) { mutableStateOf(entry.summary ?: "") }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val blank = title.isBlank() || summary.isBlank()
     WikiSheet(saving, close, Modifier.testTag("wiki-entry-form")) {
-        SheetBar(if (edit) WikiCopy.edit else WikiCopy.supersede, "Cancel", if (edit) WikiCopy.save else WikiCopy.supersedeConfirm,
+        SheetBar(if (edit) WikiCopy.edit(l10n) else WikiCopy.supersede(l10n), "Cancel", if (edit) WikiCopy.save(l10n) else WikiCopy.supersedeConfirm(l10n),
             confirmEnabled = !blank && !saving, confirmTag = "wiki-entry-form-save", cancel = close, cancelEnabled = !saving) {
             saving = true
             val newTitle = title.trim(); val newSummary = summary.trim()
             scope.launch { val landed = submit(newTitle, newSummary); saving = false; if (landed) close() }
         }
         Column(Modifier.padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().testTag("wiki-entry-form-title"), placeholder = { Text(WikiCopy.titlePlaceholder) }, singleLine = true)
-            OutlinedTextField(summary, { summary = it }, Modifier.fillMaxWidth().testTag("wiki-entry-form-summary"), placeholder = { Text(WikiCopy.summaryPlaceholder) },
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().testTag("wiki-entry-form-title"), placeholder = { Text(WikiCopy.titlePlaceholder(l10n)) }, singleLine = true)
+            OutlinedTextField(summary, { summary = it }, Modifier.fillMaxWidth().testTag("wiki-entry-form-summary"), placeholder = { Text(WikiCopy.summaryPlaceholder(l10n)) },
                 minLines = 2, maxLines = 5)
-            Text(if (edit) WikiCopy.editNote else WikiCopy.supersedeNote, style = WikiType.label, color = WikiPalette.secondary)
+            Text(if (edit) WikiCopy.editNote(l10n) else WikiCopy.supersedeNote(l10n), style = WikiType.label, color = WikiPalette.secondary)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -172,12 +179,13 @@ internal fun SheetBar(title: String, cancelLabel: String, confirmLabel: String?,
 @Composable
 private fun WikiEntryPage(detail: WikiEntryDetail, now: Instant, busy: Boolean, sessionTitle: (String) -> String?,
     sourceTitle: (WikiSource) -> String?, openSession: (String) -> Unit, openTask: (String) -> Unit, confirm: () -> Unit, reject: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val entry = detail.entry
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-entry-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "head") { EntryHead(detail, now, busy, confirm, reject) }
         // Details
-        val rows = WikiLogic.fieldRows(entry.kind, entry.fields)
-        sectionHeader(WikiCopy.details)
+        val rows = WikiLogic.fieldRows(entry.kind, entry.fields, l10n = l10n)
+        sectionHeader(WikiCopy.details(l10n))
         // A section with no rows is its header alone, as an empty inset-grouped section is on iOS.
         if (rows.isNotEmpty()) item(key = "details") {
             WikiCard {
@@ -190,10 +198,10 @@ private fun WikiEntryPage(detail: WikiEntryDetail, now: Instant, busy: Boolean, 
             }
         }
         // Sources
-        sectionHeader(WikiCopy.sources, detail.sources.size)
+        sectionHeader(WikiCopy.sources(l10n), detail.sources.size)
         item(key = "sources") {
             WikiCard {
-                if (detail.sources.isEmpty()) CardNote(WikiCopy.noSources)
+                if (detail.sources.isEmpty()) CardNote(WikiCopy.noSources(l10n))
                 detail.sources.forEachIndexed { i, source ->
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
                     SourceRow(source, sourceTitle(source), openSession, openTask)
@@ -202,44 +210,44 @@ private fun WikiEntryPage(detail: WikiEntryDetail, now: Instant, busy: Boolean, 
         }
         // Anchors
         val anchors = entry.anchors.orEmpty()
-        sectionHeader(WikiCopy.anchors, anchors.size)
+        sectionHeader(WikiCopy.anchors(l10n), anchors.size)
         item(key = "anchors") {
             WikiCard {
-                if (anchors.isEmpty()) CardNote(WikiCopy.noAnchors)
+                if (anchors.isEmpty()) CardNote(WikiCopy.noAnchors(l10n))
                 anchors.forEach { anchor ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("◎", Modifier.clearAndSetSemantics {}, style = WikiType.meta, color = WikiPalette.secondary)
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             SelectionContainer { Text(WikiLogic.anchorLabel(anchor), style = WikiType.mono) }
-                            if (WikiLogic.anchorDeferred(anchor)) Text(WikiCopy.anchorDeferred, style = WikiType.label, color = WikiPalette.secondary)
-                            WikiMarkText(WikiLogic.anchorStateMark(anchor))
+                            if (WikiLogic.anchorDeferred(anchor)) Text(WikiCopy.anchorDeferred(l10n), style = WikiType.label, color = WikiPalette.secondary)
+                            WikiMarkText(WikiLogic.anchorStateMark(anchor, l10n = l10n))
                         }
                     }
                 }
             }
             // What re-checks the anchors, said only when there are some to re-check.
-            if (anchors.isNotEmpty()) Text(WikiCopy.anchorsNote, Modifier.padding(horizontal = 32.dp, vertical = 4.dp), style = WikiType.label, color = WikiPalette.secondary)
+            if (anchors.isNotEmpty()) Text(WikiCopy.anchorsNote(l10n), Modifier.padding(horizontal = 32.dp, vertical = 4.dp), style = WikiType.label, color = WikiPalette.secondary)
         }
         // Where it's used
-        sectionHeader(WikiCopy.whereUsed)
+        sectionHeader(WikiCopy.whereUsed(l10n))
         item(key = "used") {
             WikiCard {
-                val note = WikiModeLogic.whereUsedNote(entry.status, entry.trust)
+                val note = WikiModeLogic.whereUsedNote(entry.status, entry.trust, l10n = l10n)
                 note?.let { CardNote(it) }
-                if (detail.exposure.isEmpty()) { if (note == null) CardNote(WikiCopy.noUseYet) }
+                if (detail.exposure.isEmpty()) { if (note == null) CardNote(WikiCopy.noUseYet(l10n)) }
                 else {
                     val pushed = detail.exposure.filter { it.channel == "push" }.mapNotNull { it.sessionId }.toSet().size
                     val fetched = detail.exposure.count { it.channel == "get" }
-                    Text(WikiCopy.pushedTo(pushed, fetched), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.subtext)
+                    Text(WikiCopy.pushedTo(pushed, fetched, l10n = l10n), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.subtext)
                     detail.exposure.take(3).forEach { row -> ExposureRow(row, now, sessionTitle, openSession) }
                 }
             }
         }
         // History
-        sectionHeader(WikiCopy.history)
+        sectionHeader(WikiCopy.history(l10n))
         item(key = "history") {
             WikiCard {
-                if (detail.history.isEmpty()) CardNote(WikiCopy.noHistory)
+                if (detail.history.isEmpty()) CardNote(WikiCopy.noHistory(l10n))
                 detail.history.forEachIndexed { index, revision ->
                     HistoryRow(revision, if (index == 0) detail.history.getOrNull(1) else null, now)
                 }
@@ -265,12 +273,13 @@ private fun CardNote(text: String) {
 /** The kind and topics, the title, trust/anchor/pinned/web-derived chips, the owner's answers and the mark bar. */
 @Composable
 private fun EntryHead(detail: WikiEntryDetail, now: Instant, busy: Boolean, confirm: () -> Unit, reject: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val entry = detail.entry
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val topics = entry.topics.orEmpty().joinToString(" · ")
         Text(buildAnnotatedString {
             withStyle(SpanStyle(color = if (entry.kind == "pitfall") WikiPalette.amber else WikiPalette.secondary)) { append(wikiKindGlyph(entry.kind) + " ") }
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(WikiCopy.kindLabel(entry.kind)) }
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(WikiCopy.kindLabel(entry.kind, l10n = l10n)) }
             if (topics.isNotEmpty()) withStyle(SpanStyle(color = WikiPalette.secondary)) { append(" · $topics") }
         }, style = WikiType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         SelectionContainer {
@@ -279,37 +288,38 @@ private fun EntryHead(detail: WikiEntryDetail, now: Instant, busy: Boolean, conf
                 textDecoration = if (entry.isEnded) TextDecoration.LineThrough else null)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (WikiCopy.trustLabel(entry.trust).isNotEmpty()) WikiBadge(WikiCopy.trustLabel(entry.trust), WikiLogic.trustTone(entry.trust), check = entry.trust == "confirmed")
-            WikiLogic.anchorMark(entry.anchorState, entry.anchorCheckedRef)?.let { mark ->
+            if (WikiCopy.trustLabel(entry.trust, l10n = l10n).isNotEmpty()) WikiBadge(WikiCopy.trustLabel(entry.trust, l10n = l10n), WikiLogic.trustTone(entry.trust), check = entry.trust == "confirmed")
+            WikiLogic.anchorMark(entry.anchorState, entry.anchorCheckedRef, l10n = l10n)?.let { mark ->
                 WikiBadge((if (mark.tone == WikiTone.GREEN) "" else "⚠ ") + mark.word, mark.tone, check = mark.tone == WikiTone.GREEN)
             }
-            if (entry.pinned == true) WikiBadge(WikiCopy.pinned, WikiTone.MUTED)
-            if (entry.tainted == true) WikiBadge(WikiCopy.webDerived, WikiTone.AMBER)
+            if (entry.pinned == true) WikiBadge(WikiCopy.pinned(l10n), WikiTone.MUTED)
+            if (entry.tainted == true) WikiBadge(WikiCopy.webDerived(l10n), WikiTone.AMBER)
         }
         // What a review mode applied: the owner's two answers under the head, then what its mark means for agents.
         if (WikiModeLogic.answerable(entry.status, entry.trust)) EntryAnswers(entry, busy, confirm, reject)
-        WikiModeLogic.banner(entry.status, entry.trust, entry.tainted == true)?.let { MarkBar(detail, it, now) }
+        WikiModeLogic.banner(entry.status, entry.trust, entry.tainted == true, l10n = l10n)?.let { MarkBar(detail, it, now) }
     }
 }
 
 /** Confirm (for what agents are not sent yet) and Reject ▾, two large buttons side by side. */
 @Composable
 private fun EntryAnswers(entry: WikiEntry, busy: Boolean, confirm: () -> Unit, reject: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var reasons by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (WikiModeLogic.canConfirm(entry.status, entry.trust)) Button(onClick = confirm, enabled = !busy,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-entry-confirm")) {
             // Said without its tick (TalkBack handed "✓ Confirm" to the voice as written).
-            Text("✓ " + WikiModeCopy.confirm, Modifier.semantics { contentDescription = WikiModeCopy.confirm }) }
+            Text("✓ " + WikiModeCopy.confirm(l10n), Modifier.semantics { contentDescription = WikiModeCopy.confirm(l10n) }) }
         Box(Modifier.weight(1f)) {
             OutlinedButton(onClick = { reasons = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wiki-entry-reject"),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Text(WikiCopy.reject + " ▾", Modifier.semantics { contentDescription = WikiCopy.reject }) }
+                Text(WikiCopy.reject(l10n) + " ▾", Modifier.semantics { contentDescription = WikiCopy.reject(l10n) }) }
             OrbitDropdownMenu(reasons, { reasons = false }) {
                 // The four reasons, headed by where the reason goes.
-                Text(WikiModeCopy.rejectOnRecord, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.label, color = WikiPalette.secondary)
+                Text(WikiModeCopy.rejectOnRecord(l10n), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WikiType.label, color = WikiPalette.secondary)
                 WikiCopy.rejectReasons.forEach { reason ->
-                    DropdownMenuItem(text = { Text(WikiCopy.rejectReasonLabel(reason)) }, modifier = Modifier.testTag("wiki-entry-reject:$reason"),
+                    DropdownMenuItem(text = { Text(WikiCopy.rejectReasonLabel(reason, l10n = l10n)) }, modifier = Modifier.testTag("wiki-entry-reject:$reason"),
                         onClick = { reasons = false; reject(reason) })
                 }
             }
@@ -320,11 +330,12 @@ private fun EntryAnswers(entry: WikiEntry, busy: Boolean, confirm: () -> Unit, r
 /** The bar under the head: the mark's word and what it means, then who checked it and who applied it. */
 @Composable
 private fun MarkBar(detail: WikiEntryDetail, banner: WikiModeLogic.Banner, now: Instant) {
+    val l10n = LocalOrbitL10n.current
     val entry = detail.entry
     val current = detail.history.maxByOrNull { it.revision ?: 0 }
     val verification = detail.verification
     val line = WikiModeLogic.checkedLine(verification?.verdict, verification?.model, entry.tainted == true,
-        current?.let { historyWord(it.authorKind) }, current?.createdAt?.let { WikiDate.relative(it, now) }, verification?.evidence)
+        current?.let { historyWord(it.authorKind, l10n) }, current?.createdAt?.let { WikiDate.relative(it, now, l10n = l10n) }, verification?.evidence, l10n = l10n)
     val tone = WikiPalette.color(banner.tone)
     Row(Modifier.fillMaxWidth().background(if (banner.tone == WikiTone.AMBER) WikiPalette.amberWash else tone.copy(alpha = if (banner.tone == WikiTone.MUTED) 0.08f else 0.12f),
         RoundedCornerShape(10.dp)).padding(10.dp).testTag("wiki-entry-mark"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -340,9 +351,9 @@ private fun MarkBar(detail: WikiEntryDetail, banner: WikiModeLogic.Banner, now: 
 }
 
 /** Who wrote a revision, in the History section's own words. */
-private fun historyWord(kind: String?) = when (kind) {
-    "owner" -> WikiCopy.historyConfirmedBy; "maintenance" -> WikiCopy.historyMaintenance; "system" -> WikiCopy.historySystem
-    else -> WikiCopy.historyProposedBy
+private fun historyWord(kind: String?, l10n: OrbitL10n = wikiEnL10n) = when (kind) {
+    "owner" -> WikiCopy.historyConfirmedBy(l10n); "maintenance" -> WikiCopy.historyMaintenance(l10n); "system" -> WikiCopy.historySystem(l10n)
+    else -> WikiCopy.historyProposedBy(l10n)
 }
 
 /** A kind's glyph (iOS `WikiGlyph.kind`, the web's kind icons). */
@@ -373,6 +384,7 @@ private fun sourceGlyph(kind: String?) = when (kind) {
 /** A source: the record it cites, and the quote it was cited for with whether the server found it there. A task or a session opens. */
 @Composable
 private fun SourceRow(source: WikiSource, title: String?, openSession: (String) -> Unit, openTask: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val opens = source.kind == "task" || (source.kind == "turn" && source.locator["turnId"] != null)
     val ref = source.ref
     Column(Modifier.fillMaxWidth().clickable(enabled = opens && ref != null, role = Role.Button) {
@@ -381,7 +393,7 @@ private fun SourceRow(source: WikiSource, title: String?, openSession: (String) 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(sourceGlyph(source.kind), Modifier.clearAndSetSemantics {}, style = WikiType.meta, color = MaterialTheme.colorScheme.primary)
             // A turn is shown as the session it is in when it names one, as the web's card does.
-            Text(if (source.kind == "turn" && opens) "Session" else WikiLogic.sourceWord(source.kind), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
+            Text(if (source.kind == "turn" && opens) "Session" else WikiLogic.sourceWord(source.kind, l10n = l10n), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
             if (title == null) Text(WikiLogic.sourceRef(source), Modifier.weight(1f), style = WikiType.mono.copy(fontSize = WikiType.meta.fontSize), color = WikiPalette.secondary,
                 maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             else Spacer(Modifier.weight(1f))
@@ -396,7 +408,7 @@ private fun SourceRow(source: WikiSource, title: String?, openSession: (String) 
                 Text(quote, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(8.dp)).padding(8.dp),
                     style = WikiType.mono)
             }
-            Text(if (source.quoteVerified == true) WikiCopy.quoteVerified else WikiCopy.quoteUnverified, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
+            Text(if (source.quoteVerified == true) WikiCopy.quoteVerified(l10n) else WikiCopy.quoteUnverified(l10n), Modifier.fillMaxWidth(), textAlign = TextAlign.End,
                 style = WikiType.meta.copy(fontWeight = FontWeight.SemiBold),
                 color = if (source.quoteVerified == true) io.orbitd.android.ui.LocalOrbitColors.current.success else WikiPalette.secondary)
         }
@@ -405,10 +417,11 @@ private fun SourceRow(source: WikiSource, title: String?, openSession: (String) 
 
 @Composable
 private fun ExposureRow(row: WikiExposure, now: Instant, sessionTitle: (String) -> String?, openSession: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val id = row.sessionId
-    val title = id?.let(sessionTitle) ?: id?.let { "Session ${it.take(8)}" } ?: "A session without an id"
-    val how = if (row.channel == "push") WikiCopy.pushedAtStart else "wiki_get"
-    val time = row.at?.let { WikiDate.relative(it, now) }
+    val title = id?.let(sessionTitle) ?: id?.let { l10n.t(Wiki.sessionShort, mapOf("id" to it.take(8))) } ?: l10n.t(Wiki.sessionWithoutId)
+    val how = if (row.channel == "push") WikiCopy.pushedAtStart(l10n) else "wiki_get"
+    val time = row.at?.let { WikiDate.relative(it, now, l10n = l10n) }
     Row(Modifier.fillMaxWidth().clickable(enabled = id != null, role = Role.Button) { id?.let(openSession) }.heightIn(min = 48.dp)
         .padding(horizontal = 16.dp, vertical = 8.dp).testTag("wiki-exposure:${id ?: "none"}"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -416,20 +429,21 @@ private fun ExposureRow(row: WikiExposure, now: Instant, sessionTitle: (String) 
             Text(title, style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(how, time).joinToString(" · "), style = WikiType.label, color = WikiPalette.secondary)
         }
-        WikiBadge(if (row.channel == "push") WikiCopy.pushedBadge else WikiCopy.fetchedBadge, WikiTone.MUTED)
+        WikiBadge(if (row.channel == "push") WikiCopy.pushedBadge(l10n) else WikiCopy.fetchedBadge(l10n), WikiTone.MUTED)
     }
 }
 
 /** One revision: its number, who wrote it, and when — the newest with the way back to the one before it. */
 @Composable
 private fun HistoryRow(revision: WikiRevision, next: WikiRevision?, now: Instant) {
-    var meta = revision.createdAt?.let { WikiDate.relative(it, now) } ?: ""
-    next?.revision?.let { meta += " · " + WikiCopy.compareWith(it) }
+    val l10n = LocalOrbitL10n.current
+    var meta = revision.createdAt?.let { WikiDate.relative(it, now, l10n = l10n) } ?: ""
+    next?.revision?.let { meta += " · " + WikiCopy.compareWith(it, l10n = l10n) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(WikiCopy.revision(revision.revision ?: 0), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), CircleShape)
+        Text(WikiCopy.revision(revision.revision ?: 0, l10n = l10n), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), CircleShape)
             .padding(horizontal = 6.dp, vertical = 2.dp), style = WikiType.mono.copy(fontSize = WikiType.meta.fontSize, fontWeight = FontWeight.SemiBold))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(historyWord(revision.authorKind), style = WikiType.prose.copy(fontWeight = FontWeight.SemiBold))
+            Text(historyWord(revision.authorKind, l10n), style = WikiType.prose.copy(fontWeight = FontWeight.SemiBold))
             if (meta.isNotEmpty()) Text(meta, style = WikiType.label, color = WikiPalette.secondary)
         }
     }

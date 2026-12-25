@@ -71,6 +71,7 @@ object ManagementFixture {
     @Volatile var runnerCapacity = 2
     @Volatile var poolLabel = "Team Codex"
     @Volatile var theme = "system"
+    @Volatile var uiLanguage: String? = null
     @Volatile var shareFails = false
     /** The account also has a wiki space's link, which GET share-links lists only to a client that names WIKI. */
     @Volatile var wikiLinks = false
@@ -166,7 +167,7 @@ object ManagementFixture {
     @Volatile private var opened = 0
 
     fun reset() {
-        calls.clear(); workspaceName = "Alpha"; runnerAlias = "Old alias"; runnerCapacity = 2; poolLabel = "Team Codex"; theme = "system"; shareFails = false; accessFails = false
+        calls.clear(); workspaceName = "Alpha"; runnerAlias = "Old alias"; runnerCapacity = 2; poolLabel = "Team Codex"; theme = "system"; uiLanguage = null; shareFails = false; accessFails = false
         wikiLinks = false
         viewerRole = "ADMIN"; viewerCreates = true; membersCanAdd = false; membersCanAddAccounts = false; loginState = "ACTIVE"
         secondRunner = false; runnerOnline = true; runnerTwoOnline = true; runnerOrder = listOf(RUNNER, RUNNER_TWO); removedRunners = emptySet(); selfUpdate = null
@@ -218,7 +219,7 @@ object ManagementFixture {
 
     private val now get() = Instant.now()
     private fun user() = """{"id":"$ME","email":"a13@example.test","name":"Fixture","role":"MEMBER","avatarUpdatedAt":null,
-        "preferences":{"theme":"$theme","defaultPermissionMode":"auto","enableOrchestration":true${modelRouting?.let { ",\"modelRouting\":$it" }.orEmpty()}${optimizeFor?.let { ",\"optimizeFor\":\"$it\"" }.orEmpty()}${relaxBlockedPins?.let { ",\"relaxBlockedPins\":$it" }.orEmpty()}${cardFreeTaskCreates?.let { ",\"cardFreeTaskCreates\":$it" }.orEmpty()}${recaps?.let { ",\"recaps\":$it" }.orEmpty()}${subagentBlocked?.let { ",\"subagentBlockedProviders\":" + JsonArray(it.map(::JsonPrimitive)) }.orEmpty()}}}"""
+        "preferences":{"theme":"$theme"${uiLanguage?.let { ",\"uiLanguage\":\"$it\"" }.orEmpty()},"defaultPermissionMode":"auto","enableOrchestration":true${modelRouting?.let { ",\"modelRouting\":$it" }.orEmpty()}${optimizeFor?.let { ",\"optimizeFor\":\"$it\"" }.orEmpty()}${relaxBlockedPins?.let { ",\"relaxBlockedPins\":$it" }.orEmpty()}${cardFreeTaskCreates?.let { ",\"cardFreeTaskCreates\":$it" }.orEmpty()}${recaps?.let { ",\"recaps\":$it" }.orEmpty()}${subagentBlocked?.let { ",\"subagentBlockedProviders\":" + JsonArray(it.map(::JsonPrimitive)) }.orEmpty()}}}"""
     private fun workspace() = """{"id":"$WORKSPACE","name":"$workspaceName","runnerId":"$RUNNER","enabled":true,"workDir":"/srv/alpha",
         "lastProvider":"claude","effort":"","env":{},"position":0,"createdAt":"2026-09-01T00:00:00Z"$workspaceExtra}"""
     private fun runners() = runnerOrder.filter { (it == RUNNER || secondRunner) && it !in removedRunners }.joinToString(",", "[", "]") {
@@ -285,6 +286,7 @@ object ManagementFixture {
             "users/me" -> ok(user())
             "users/me/preferences" -> {
                 body()["theme"]?.let { theme = it.jsonPrimitive.content }
+                body()["uiLanguage"]?.let { uiLanguage = it.jsonPrimitive.content }
                 body()["modelRouting"]?.let { modelRouting = it.jsonPrimitive.boolean }
                 body()["optimizeFor"]?.let { optimizeFor = it.jsonPrimitive.content }
                 body()["relaxBlockedPins"]?.let { relaxBlockedPins = it.jsonPrimitive.boolean }

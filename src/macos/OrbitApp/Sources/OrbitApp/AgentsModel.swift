@@ -187,8 +187,8 @@ final class AgentsModel {
     }
 
     /// Display name for a group header (runner display-name, else id, else "Shared" for host).
-    func runnerLabel(_ runnerId: String?) -> String {
-        guard let id = runnerId else { return "Shared" }
+    func runnerLabel(_ runnerId: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let id = runnerId else { return l10n.t(OrbitL10n.Sessions.listShared) }
         return runnerNames[id] ?? id
     }
 
@@ -1049,7 +1049,16 @@ final class AgentsModel {
     }
 
     private func friendly(_ error: Error) -> String {
-        if case APIError.unauthorized = error { return "Session expired — sign in again." }
-        return "Request failed — check your connection."
+        if case APIError.unauthorized = error { return Self.sessionExpired }
+        return OrbitL10n(.en).t(OrbitL10n.Sessions.listRequestFailed)
+    }
+
+    private static let sessionExpired = OrbitL10n(.en).t(OrbitL10n.Sessions.listSessionExpired)
+
+    /// `errorText` in the UI language, for a view that draws it.
+    func localizedErrorText(_ l10n: OrbitL10n) -> String? {
+        errorText.map {
+            l10n.t($0 == Self.sessionExpired ? OrbitL10n.Sessions.listSessionExpired : OrbitL10n.Sessions.listRequestFailed)
+        }
     }
 }

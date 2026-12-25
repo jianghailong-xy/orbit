@@ -15,7 +15,21 @@ import {
   type HelpPlatform,
   type HelpSearchHit,
   type HelpSearchResult,
+  type MessageKey,
 } from '@orbit/shared';
+import { uiTranslator } from '../common/ui-language';
+
+const HELP_CATEGORY_TITLE_KEYS: Readonly<Record<HelpCategorySlug, MessageKey>> = {
+  'get-started': 'server.helpCategoryGetStarted',
+  'workspaces-and-sessions': 'server.helpCategoryWorkspacesAndSessions',
+  'projects-and-tasks': 'server.helpCategoryProjectsAndTasks',
+  wiki: 'server.helpCategoryWiki',
+  'machines-and-engines': 'server.helpCategoryMachinesAndEngines',
+  'models-keys-and-accounts': 'server.helpCategoryModelsKeysAndAccounts',
+  'phone-and-desktop-apps': 'server.helpCategoryPhoneAndDesktopApps',
+  'integrations-and-api': 'server.helpCategoryIntegrationsAndApi',
+  'admin-and-self-hosting': 'server.helpCategoryAdminAndSelfHosting',
+};
 
 /**
  * The help article library (docs/help, design: docs/mocks/help-center board 03), read once at boot. It ships with
@@ -305,8 +319,11 @@ export class HelpLibrary {
   }
 
   index(admin: boolean, language: HelpLanguage = DEFAULT_HELP_LANGUAGE): HelpIndex {
+    const { t } = uiTranslator(language);
     return {
-      categories: HELP_CATEGORIES.filter((c) => admin || c.slug !== HELP_ADMIN_CATEGORY).map(({ slug, title }) => ({ slug, title })),
+      categories: HELP_CATEGORIES
+        .filter((c) => admin || c.slug !== HELP_ADMIN_CATEGORY)
+        .map(({ slug }) => ({ slug, title: (t as (key: MessageKey) => string)(HELP_CATEGORY_TITLE_KEYS[slug]) })),
       articles: this.visible(admin, language).map((e) => meta(e.article)),
     };
   }

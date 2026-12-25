@@ -13,6 +13,10 @@ struct ProjectLandingSettingsView: View {
     let onUpdatePolicy: (UpdateProjectLandingPolicyBody) async -> String?
     let onNotice: (String?) -> Void
 
+    @Environment(\.l10n) private var l10n
+    /// The section's words in the reader's language.
+    private var copy: LandingSettingsCopy.Words { LandingSettingsCopy.Words(l10n) }
+
     @State private var editingPolicy = false
     @State private var policyDraft = ""
     @State private var guardrailsExpanded = false
@@ -41,7 +45,7 @@ struct ProjectLandingSettingsView: View {
     }
 
     private var transportChip: String {
-        LandingSettingsCopy.transportChip(policy: policy, deliveryMode: integration?.deliveryMode)
+        copy.transportChip(policy: policy, deliveryMode: integration?.deliveryMode)
     }
 
     private var effectiveGuardrailCount: Int {
@@ -67,7 +71,7 @@ struct ProjectLandingSettingsView: View {
     private var targetRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Text(LandingSettingsCopy.target)
+                Text(copy.target)
                     .font(.orbitProse.weight(.medium))
                 Spacer(minLength: 8)
                 if integration?.locked == true {
@@ -107,7 +111,7 @@ struct ProjectLandingSettingsView: View {
                     .lineLimit(1)
                     .accessibilityIdentifier("landing-transport-badge")
             }
-            Text(LandingSettingsCopy.targetHint)
+            Text(copy.targetHint)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -119,10 +123,10 @@ struct ProjectLandingSettingsView: View {
     private var authorityRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Text(LandingSettingsCopy.intoTarget(targetBranch))
+                Text(copy.intoTarget(targetBranch))
                     .font(.orbitProse.weight(.medium))
                 Spacer(minLength: 8)
-                Picker(LandingSettingsCopy.intoTarget(targetBranch), selection: Binding(
+                Picker(copy.intoTarget(targetBranch), selection: Binding(
                     get: { currentAuthority },
                     set: { next in
                         guard next != currentAuthority else { return }
@@ -133,8 +137,8 @@ struct ProjectLandingSettingsView: View {
                         }
                     }
                 )) {
-                    Text(LandingSettingsCopy.authorityAutomatic).tag(LandingAuthority.automatic)
-                    Text(LandingSettingsCopy.authorityAskMe).tag(LandingAuthority.askOwner)
+                    Text(copy.authorityAutomatic).tag(LandingAuthority.automatic)
+                    Text(copy.authorityAskMe).tag(LandingAuthority.askOwner)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -142,7 +146,7 @@ struct ProjectLandingSettingsView: View {
                 .disabled(busy)
                 .accessibilityIdentifier("landing-authority-picker")
             }
-            Text(LandingSettingsCopy.authorityHint(currentAuthority))
+            Text(copy.authorityHint(currentAuthority))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -153,7 +157,7 @@ struct ProjectLandingSettingsView: View {
 
     private var policyCardRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(LandingSettingsCopy.landingPolicy)
+            Text(copy.landingPolicy)
                 .font(.orbitProse.weight(.medium))
 
             if editingPolicy {
@@ -166,7 +170,7 @@ struct ProjectLandingSettingsView: View {
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1))
                         .accessibilityIdentifier("landing-policy-editor")
                     HStack(spacing: 10) {
-                        Button(LandingSettingsCopy.savePolicy) {
+                        Button(copy.savePolicy) {
                             let trimmed = policyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                             Task {
                                 let err = await onUpdatePolicy(UpdateProjectLandingPolicyBody(policyText: trimmed))
@@ -179,7 +183,7 @@ struct ProjectLandingSettingsView: View {
                         .disabled(busy)
                         .accessibilityIdentifier("landing-policy-save")
 
-                        Button(LandingSettingsCopy.cancelEdit) {
+                        Button(copy.cancelEdit) {
                             editingPolicy = false
                         }
                         .buttonStyle(.bordered)
@@ -191,7 +195,7 @@ struct ProjectLandingSettingsView: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     let text = policy?.policyText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    Text(text.isEmpty ? LandingSettingsCopy.policyEmptyNote : text)
+                    Text(text.isEmpty ? copy.policyEmptyNote : text)
                         .font(.orbitSubtext)
                         .foregroundStyle(text.isEmpty ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -202,20 +206,20 @@ struct ProjectLandingSettingsView: View {
 
                     HStack(spacing: 8) {
                         let confirmed = policy?.isConfirmed == true
-                        Text(confirmed ? LandingSettingsCopy.yourPolicyBadge : LandingSettingsCopy.draftPolicyBadge)
+                        Text(confirmed ? copy.yourPolicyBadge : copy.draftPolicyBadge)
                             .font(.orbitMeta.weight(.semibold))
                             .foregroundStyle(confirmed ? Color.accentColor : Color.orange)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background((confirmed ? Color.accentColor : Color.orange).opacity(0.12), in: Capsule())
                         if let confirmedAt = policy?.confirmedAt {
-                            Text(LandingSettingsCopy.confirmed(ago: RelativeTime.ago(confirmedAt, now: now)))
+                            Text(copy.confirmed(ago: RelativeTime.ago(confirmedAt, now: now).map(l10n.agoWords)))
                                 .font(.orbitMeta)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 8)
-                        Button(LandingSettingsCopy.editPolicy) {
+                        Button(copy.editPolicy) {
                             PlatformHaptics.tap()
                             policyDraft = policy?.policyText ?? ""
                             editingPolicy = true
@@ -228,7 +232,7 @@ struct ProjectLandingSettingsView: View {
                 }
             }
 
-            Text(LandingSettingsCopy.policyWikiHint)
+            Text(copy.policyWikiHint)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -248,17 +252,17 @@ struct ProjectLandingSettingsView: View {
             } label: {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(LandingSettingsCopy.hardGuardrails)
+                        Text(copy.hardGuardrails)
                             .font(.orbitProse.weight(.medium))
                             .foregroundStyle(.primary)
-                        Text(LandingSettingsCopy.hardGuardrailsHint)
+                        Text(copy.hardGuardrailsHint)
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
                     HStack(spacing: 4) {
-                        Text(LandingSettingsCopy.hardGuardrailsCount(effectiveGuardrailCount))
+                        Text(copy.hardGuardrailsCount(effectiveGuardrailCount))
                             .font(.orbitSubtext.weight(.medium))
                             .foregroundStyle(.secondary)
                         Image(systemName: guardrailsExpanded ? "chevron.down" : "chevron.right")
@@ -290,7 +294,7 @@ struct ProjectLandingSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.orbitLabel.weight(.semibold))
                     Text(command).font(.orbitMono).foregroundStyle(.secondary)
-                    Text(LandingSettingsCopy.legacyGuardrailNote)
+                    Text(copy.legacyGuardrailNote)
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                 }
@@ -301,8 +305,8 @@ struct ProjectLandingSettingsView: View {
 
             Toggle(isOn: $requireGithubPr) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LandingSettingsCopy.requireGithubPr).font(.orbitSubtext.weight(.medium))
-                    Text(LandingSettingsCopy.requireGithubPrHint)
+                    Text(copy.requireGithubPr).font(.orbitSubtext.weight(.medium))
+                    Text(copy.requireGithubPrHint)
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                 }
@@ -316,7 +320,7 @@ struct ProjectLandingSettingsView: View {
                         Text(item.command).font(.orbitMono).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Button(LandingSettingsCopy.removeGuardrail, role: .destructive) {
+                    Button(copy.removeGuardrail, role: .destructive) {
                         shellGuardrails.removeAll { $0.id == item.id }
                     }
                     .buttonStyle(.borderless)
@@ -328,19 +332,19 @@ struct ProjectLandingSettingsView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(LandingSettingsCopy.addShellGuardrail)
+                Text(copy.addShellGuardrail)
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(.secondary)
-                TextField(LandingSettingsCopy.guardrailNamePlaceholder, text: $newGuardrailName)
+                TextField(copy.guardrailNamePlaceholder, text: $newGuardrailName)
                     .textFieldStyle(.roundedBorder)
                     .font(.orbitSubtext)
                     .disabled(busy)
                 HStack(spacing: 8) {
-                    TextField(LandingSettingsCopy.guardrailCommandPlaceholder, text: $newGuardrailCommand)
+                    TextField(copy.guardrailCommandPlaceholder, text: $newGuardrailCommand)
                         .textFieldStyle(.roundedBorder)
                         .font(.orbitMono)
                         .disabled(busy)
-                    Button("Add") {
+                    Button(l10n.t(OrbitL10n.Settings.providersAdd)) {
                         let name = newGuardrailName.trimmingCharacters(in: .whitespacesAndNewlines)
                         let cmd = newGuardrailCommand.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !name.isEmpty, !cmd.isEmpty else { return }
@@ -357,7 +361,7 @@ struct ProjectLandingSettingsView: View {
             }
 
             HStack(spacing: 10) {
-                Button(LandingSettingsCopy.saveGuardrails) {
+                Button(copy.saveGuardrails) {
                     var specs: [HardGuardrailSpec] = []
                     if requireGithubPr { specs.append(.requireGithubPr) }
                     for item in shellGuardrails {
@@ -375,7 +379,7 @@ struct ProjectLandingSettingsView: View {
                 .disabled(busy)
                 .accessibilityIdentifier("landing-hard-guardrails-save")
 
-                Button(LandingSettingsCopy.cancelEdit) {
+                Button(copy.cancelEdit) {
                     guardrailsExpanded = false
                 }
                 .buttonStyle(.bordered)

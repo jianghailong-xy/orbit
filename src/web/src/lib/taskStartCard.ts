@@ -1,4 +1,6 @@
-import type { TaskStartCard, TaskStartCriterion } from '@orbit/shared';
+import { t as englishT, type createTranslator, type TaskStartCard, type TaskStartCriterion } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The turn that starts a task's run, as the control plane recorded it beside the echo — the reading
@@ -51,42 +53,32 @@ function criterionOf(value: unknown): TaskStartCriterion | null {
 }
 
 /** The card's name, on its head. */
-export const TASK_START_LABEL = 'Task started';
-/** The chip a run started by a schedule, a prerequisite finishing or a first run carries. */
-export const TASK_START_AUTO_LABEL = 'Auto-started';
-export const TASK_START_SHOW_DETAILS = 'Show details';
-export const TASK_START_HIDE_DETAILS = 'Hide details';
-export const TASK_START_CRITERIA_HEADING = 'Acceptance criteria';
-export const TASK_START_INSTRUCTIONS_HEADING = 'List instructions';
-export const TASK_START_SHOW_COMMAND = 'Show full command';
-export const TASK_START_HIDE_COMMAND = 'Show less';
-export const TASK_START_OPEN_TASK = 'Open the task ↗';
-/** The fold the brief the agent read stays behind. */
-export const TASK_START_RAW_SUMMARY = 'What the agent was told';
+export const TASK_START_LABEL = englishT('projects.taskStartLabel');
+export const TASK_START_OPEN_TASK = englishT('projects.taskStartOpenTask');
 
 /**
  * The judgment each criterion declares, in the words the task panel's chip already uses
  * (`COMPLETION_CRITERION_CHIP`, TaskDetailPanel.tsx — a test holds the two to each other; the panel
- * is not imported here because it imports the transcript this card is drawn in).
+ * is not imported here because it imports the transcript this card is drawn in). As catalog keys.
  */
-export const TASK_START_JUDGED_BY: Record<TaskStartCriterion, string> = {
-  EXECUTABLE: 'Judged by · its acceptance command',
-  VERIFICATION: 'Judged by · an independent check',
-  EVIDENCE_JUDGMENT: 'Judged by · submitted evidence',
-  OWNER_CONFIRMED: 'Judged by · the account owner',
-};
+export const TASK_START_JUDGED_BY = {
+  EXECUTABLE: 'sessions.approvalBatchJudgedCommand',
+  VERIFICATION: 'sessions.approvalBatchJudgedCheck',
+  EVIDENCE_JUDGMENT: 'sessions.approvalBatchJudgedEvidence',
+  OWNER_CONFIRMED: 'sessions.approvalBatchJudgedOwner',
+} as const satisfies Record<TaskStartCriterion, string>;
 
 /** What the declared judgment means for this run, in one line. */
-export function taskStartJudgedHow(card: TaskStartCard): string | null {
+export function taskStartJudgedHow(card: TaskStartCard, t: TranslateFn = englishT): string | null {
   switch (card.completionCriterion) {
     case 'EXECUTABLE':
-      return `Runs after each turn: exit ${card.acceptanceExpectedExitCode ?? 0} → Done, else Failed.`;
+      return t('projects.taskStartHowCommand', { code: String(card.acceptanceExpectedExitCode ?? 0) });
     case 'OWNER_CONFIRMED':
-      return 'You confirm it in Orbit once the run says it is done — or send it back.';
+      return t('projects.taskStartHowOwner');
     case 'EVIDENCE_JUDGMENT':
-      return 'The run submits evidence; an independent session confirms it.';
+      return t('projects.taskStartHowEvidence');
     case 'VERIFICATION':
-      return 'A separate verification task judges the work; this run does not settle it.';
+      return t('projects.taskStartHowVerification');
     default:
       return null;
   }

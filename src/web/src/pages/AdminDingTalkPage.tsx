@@ -5,6 +5,7 @@ import { api } from '../api';
 import { SettingsCard, SettingsHeader, SettingsRow } from '../components/settings';
 import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
+import { englishTranslator, useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { connectedAppsText } from './AdminIntegrationsPage';
 
@@ -15,13 +16,12 @@ export const dingtalkAdminQuery = () =>
     queryFn: () => api<DingTalkAdminSettings>('/admin/integrations/dingtalk'),
   });
 
-export const ALLOW_DINGTALK_LABEL = 'Allow accounts to connect DingTalk bots';
-export const ALLOW_DINGTALK_HINT =
-  'Off by default. Each account connects a DingTalk app of its own, and one apiserver holds one connection to DingTalk for every '
-  + 'app that is switched on. Turning this off disconnects them all; the apps stay saved.';
+export const ALLOW_DINGTALK_LABEL = englishTranslator.t('admin.dingtalkAllowLabel');
+export const ALLOW_DINGTALK_HINT = englishTranslator.t('admin.dingtalkAllowHint');
 
 /** Admin → Integrations → DingTalk bots: the one switch, off by default, and how many apps accounts have connected. */
 export function AdminDingTalkPage() {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const settings = useQuery(dingtalkAdminQuery());
@@ -30,25 +30,25 @@ export function AdminDingTalkPage() {
     mutationFn: (allowed: boolean) => api<DingTalkAdminSettings>('/admin/integrations/dingtalk', { method: 'PUT', body: { allowed } }),
     onSuccess: (saved) => {
       qc.setQueryData(dingtalkAdminQuery().queryKey, saved);
-      message.success(saved.allowed ? 'DingTalk bots allowed' : 'DingTalk bots turned off');
+      message.success(saved.allowed ? t('admin.dingtalkAllowedToast') : t('admin.dingtalkOffToast'));
     },
-    onError: (e: Error) => message.error("Couldn't change the setting", e.message),
+    onError: (e: Error) => message.error(t('admin.couldNotChangeSetting'), e.message),
   });
 
   return (
     <div className="settings-page">
-      <SettingsHeader title="DingTalk bots" description="Lets each account connect a DingTalk app of its own." />
+      <SettingsHeader title={t('admin.navDingTalkBots')} description={t('admin.dingtalkDesc')} />
       {settings.isPending ? (
         <Spinner />
       ) : settings.isError ? (
         <p className="admin-signin-error" role="alert">
-          Couldn’t load the integrations: {settings.error.message}
+          {t('admin.feishuLoadError', { error: settings.error.message })}
         </p>
       ) : (
         <SettingsCard>
           <SettingsRow
-            title={<span id={switchId}>{ALLOW_DINGTALK_LABEL}</span>}
-            description={ALLOW_DINGTALK_HINT}
+            title={<span id={switchId}>{t('admin.dingtalkAllowLabel')}</span>}
+            description={t('admin.dingtalkAllowHint')}
             control={
               <Switch
                 aria-labelledby={switchId}
@@ -58,7 +58,7 @@ export function AdminDingTalkPage() {
               />
             }
           />
-          <SettingsRow title="Connected apps" description={connectedAppsText(settings.data)} />
+          <SettingsRow title={t('admin.feishuConnectedAppsTitle')} description={connectedAppsText(settings.data, t)} />
         </SettingsCard>
       )}
     </div>

@@ -58,6 +58,7 @@ type supervisor struct {
 	running     map[int]chan unix.WaitStatus // child pid -> its exit status
 	commands    map[string]*command          // by id, running and ended
 	ingress     *ingressForwarder            // TCP 7421 mTLS preview forwarder
+	service     *serviceManager              // hosted service supervisor
 }
 
 func newSupervisor(vol, exe string, targets []string) *supervisor {
@@ -77,6 +78,7 @@ func newSupervisor(vol, exe string, targets []string) *supervisor {
 		commands:        map[string]*command{},
 	}
 	s.ingress = newIngressForwarder(s.acceptingCommands)
+	s.service = newServiceManager(s)
 	return s
 }
 
@@ -251,6 +253,9 @@ func (s *supervisor) stop() {
 	if s.ingress != nil {
 		s.ingress.close()
 	}
+	if s.service != nil {
+		s.service.close()
+	}
 	n := s.signalAll(unix.SIGTERM)
 	logf("stopping: SIGTERM sent to %d processes", n)
 	if left := s.waitForOthers(stopGrace); left > 0 {
@@ -344,6 +349,8 @@ type status struct {
 	LastIngressAt *ingressActivity `json:"lastIngressAt,omitempty"`
 	// Ingress reports the TCP 7421 preview forwarder's state once exposed.
 	Ingress *ingressStatus `json:"ingress,omitempty"`
+	// Service reports the supervised hosted service's state and health once configured.
+	Service *serviceStatus `json:"service,omitempty"`
 }
 
 type diskUse struct {
@@ -432,6 +439,10 @@ func (s *supervisor) handle(c *net.UnixConn) {
 			return
 		}
 		send(c, control{Unexpose: res})
+	case "configure-service":
+		s.handleConfigureService(c, req)
+	case "service-logs":
+		s.handleServiceLogs(c, req)
 	default:
 		send(c, control{Error: "unknown operation " + req.Op})
 	}
@@ -480,6 +491,9 @@ func (s *supervisor) status() *status {
 	}
 	if s.ingress != nil {
 		st.Ingress, st.LastIngressAt = s.ingress.snapshot()
+	}
+	if s.service != nil {
+		st.Service = s.service.snapshot()
 	}
 	return st
 }

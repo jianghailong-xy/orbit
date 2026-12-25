@@ -23,6 +23,7 @@ export type SettingTier = 1 | 2 | 3;
 export const SETTING_TIER_KEYS = {
   1: [
     'theme',
+    'uiLanguage',
     'translationEnabled',
     'translationLanguage',
     'translationAgentLanguage',
@@ -46,7 +47,9 @@ export const SETTING_TIER_KEYS = {
 // Orbit Cloud sandboxes for the account, so it is agent reach: tier 3. Turning it off stops what runs.
 // `previewsEnabled` (Settings › Sandboxes, docs/cloud-services-design.md §6) decides whether agents may expose
 // preview URLs for the account, so it is agent reach too: tier 3. Turning it off removes the preview tools.
-  3: ['enableOrchestration', 'defaultPermissionMode', 'subagentBlockedProviders', 'cardFreeTaskCreates', 'sandboxesEnabled', 'previewsEnabled'],
+// `servicesEnabled` (Settings › Services, docs/cloud-services-design.md §6) decides whether agents may deploy and
+// manage hosted services for the account, so it is agent reach too: tier 3.
+  3: ['enableOrchestration', 'defaultPermissionMode', 'subagentBlockedProviders', 'cardFreeTaskCreates', 'sandboxesEnabled', 'previewsEnabled', 'servicesEnabled'],
 } as const satisfies Record<SettingTier, readonly string[]>;
 
 export type TieredSettingKey = (typeof SETTING_TIER_KEYS)[SettingTier][number];
@@ -72,6 +75,7 @@ export function settingTier(key: string): SettingTier | undefined {
  */
 export const SETTING_DEFAULTS: Readonly<Record<TieredSettingKey, unknown>> = {
   theme: 'system',
+  uiLanguage: 'system',
   translationEnabled: false,
   translationLanguage: DEFAULT_TRANSLATION_LANGUAGE,
   translationAgentLanguage: DEFAULT_AGENT_LANGUAGE,
@@ -100,9 +104,12 @@ export const SETTING_DEFAULTS: Readonly<Record<TieredSettingKey, unknown>> = {
   cardFreeTaskCreates: 8,
   // On unless explicitly false, as the apiserver reads it (managed-runners/managed-sandbox-capacity.ts).
   sandboxesEnabled: true,
-  // On unless explicitly false, as the apiserver will read it where a preview is admitted
+  // On unless explicitly false, as the apiserver reads it where a preview is admitted
   // (docs/cloud-services-design.md §6): agents may propose turning it off, never on.
   previewsEnabled: true,
+  // On unless explicitly false, as the apiserver reads it where a hosted service is admitted
+  // (docs/cloud-services-design.md §6): agents may propose turning it off, never on.
+  servicesEnabled: true,
 };
 
 /** A key's value in force: the stored one, or its default when the account never wrote it. */
@@ -125,6 +132,7 @@ export const NARROWING_PERMISSION_MODES: readonly string[] = ['plan', 'default']
  *                             count before it widens; an equal or lower count, 0 included, narrows
  *   sandboxesEnabled          true → false narrows; false → true widens
  *   previewsEnabled           true → false narrows; false → true widens
+ *   servicesEnabled           true → false narrows; false → true widens
  *
  * `defaultPermissionMode` is ranked by those two values on purpose, not by an order of all six modes: whether
  * `dontAsk` is stricter than `acceptEdits` depends on the engine and the allow-list.
@@ -134,6 +142,7 @@ export function widensAgentReach(key: TieredSettingKey, from: unknown, to: unkno
     case 'enableOrchestration':
     case 'sandboxesEnabled':
     case 'previewsEnabled':
+    case 'servicesEnabled':
       return to === true && from !== true;
     case 'subagentBlockedProviders': {
       const kept = new Set(Array.isArray(to) ? to : []);
@@ -168,6 +177,7 @@ const row = (setting: { title: string; path: string; anchor: string }): SettingR
 
 export const SETTING_ROWS: Readonly<Record<TieredSettingKey, SettingRow>> = {
   theme: row(PERSONAL_SETTINGS.theme),
+  uiLanguage: row(PERSONAL_SETTINGS.uiLanguage),
   translationEnabled: row(PERSONAL_SETTINGS.translationEnabled),
   translationLanguage: row(PERSONAL_SETTINGS.translationLanguage),
   translationAgentLanguage: row(PERSONAL_SETTINGS.agentLanguage),
@@ -191,6 +201,7 @@ export const SETTING_ROWS: Readonly<Record<TieredSettingKey, SettingRow>> = {
   cardFreeTaskCreates: row(PERSONAL_SETTINGS.cardFreeTaskCreates),
   sandboxesEnabled: row(PERSONAL_SETTINGS.sandboxesEnabled),
   previewsEnabled: row(PERSONAL_SETTINGS.previewsEnabled),
+  servicesEnabled: row(PERSONAL_SETTINGS.servicesEnabled),
 };
 
 /** The link a reply puts on a setting's name; clients open Settings on its row (design §6), or null when it has no row. */
@@ -227,7 +238,7 @@ export function settingOwnerOnlyBody(keys: readonly TieredSettingKey[]): {
 function settingOwnerOnlyMessage(keys: readonly TieredSettingKey[]): string {
   const names = keys.map((key) => `"${SETTING_ROWS[key].title}"`);
   if (keys.length === 1) {
-    return keys[0] === 'enableOrchestration' || keys[0] === 'sandboxesEnabled' || keys[0] === 'previewsEnabled'
+    return keys[0] === 'enableOrchestration' || keys[0] === 'sandboxesEnabled' || keys[0] === 'previewsEnabled' || keys[0] === 'servicesEnabled'
       ? `${names[0]} gives agents more reach; only you can turn it on, in Settings.`
       : `This change to ${names[0]} gives agents more reach; only you can make it, in Settings.`;
   }

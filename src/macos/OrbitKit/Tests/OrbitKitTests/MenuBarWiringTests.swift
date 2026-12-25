@@ -26,15 +26,19 @@ final class MenuBarWiringTests: XCTestCase {
 
         XCTAssertFalse(content.contains("ForEach(model.menuSummary.items)"),
                        "MenuBarContent must not duplicate the session list in the tray")
-        XCTAssertTrue(content.contains("Need you") && content.contains("All clear") && content.contains("Running"),
+        XCTAssertTrue(content.contains("OrbitL10n.Common.menuBarNeedYou")
+                      && content.contains("OrbitL10n.Common.menuBarAllClear")
+                      && content.contains("OrbitL10n.Common.running"),
                       "MenuBarContent must render the Need you / All clear and Running KPI tiles")
         XCTAssertTrue(content.contains("NeedsYouLogic.banner(waiting: model.needsYouSessions)"),
                       "Need you tile must jump to the oldest waiting session or owner item")
         XCTAssertTrue(content.contains("Text(\"Orbitd\")")
-                      && content.contains("Open Orbitd") && content.contains("New Session…")
-                      && content.contains("Search Sessions…") && content.contains("Quit Orbitd"),
+                      && content.contains("OrbitL10n.Common.openOrbitd") && content.contains("OrbitL10n.Macos.newSession")
+                      && content.contains("OrbitL10n.Macos.searchSessions") && content.contains("OrbitL10n.Common.quitOrbitd"),
                       "MenuBarContent must expose the Orbitd brand title and core launch/quit actions")
-        XCTAssertTrue(content.contains("Connect this Mac") && content.contains("Restart") && content.contains("Stop"),
+        XCTAssertTrue(content.contains("OrbitL10n.Common.menuBarConnectThisMac")
+                      && content.contains("OrbitL10n.Common.menuBarRestart")
+                      && content.contains("OrbitL10n.Common.menuBarStop"),
                       "RunnerTraySection must expose context-aware local-Mac controls")
         XCTAssertTrue(content.contains("private enum MenuBarPalette"),
                       "Dynamic colors must stay hoisted as static constants in MenuBarPalette")
@@ -57,7 +61,7 @@ final class MenuBarWiringTests: XCTestCase {
     func testOrbitAppHonorsThemeAndShowsMenuBarBadgeTitle() throws {
         let app = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/OrbitApp.swift")
 
-        XCTAssertTrue(app.contains("MenuBarContent()\n                .environment(model)\n                .preferredColorScheme(model.preferredColorScheme)"),
+        XCTAssertTrue(app.contains("MenuBarContent()\n                .environment(model)\n                .environment(\\.l10n, model.l10n)\n                .environment(\\.locale, Locale(identifier: model.resolvedUiLanguage.rawValue))\n                .preferredColorScheme(model.preferredColorScheme)"),
                       "MenuBarExtra content must honor model.preferredColorScheme")
         XCTAssertTrue(app.contains(".labelStyle(.titleAndIcon)"),
                       "MenuBarBadgeLabel must render the numeric count beside the menu-bar icon")

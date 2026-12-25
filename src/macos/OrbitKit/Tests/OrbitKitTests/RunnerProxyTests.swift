@@ -269,7 +269,7 @@ final class RunnerProxyTests: XCTestCase {
                       "Local runner detail page should disconnect through RunnerControl")
 
         let pane = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerControlPane.swift")
-        XCTAssertTrue(pane.contains("SettingsMacSwitch(label: \"Use a proxy\", isOn: $proxyEnabled)"),
+        XCTAssertTrue(pane.contains("SettingsMacSwitch(label: l10n.t(OrbitL10n.Projects.runnerLocalUseProxy), isOn: $proxyEnabled)"),
                       "Network proxy section should be gated by a Use a proxy toggle")
         XCTAssertTrue(pane.contains("if proxyEnabled {"),
                       "Proxy URL/No proxy/Bypass rows should only appear when the proxy toggle is on")

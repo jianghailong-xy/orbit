@@ -12,8 +12,10 @@ import {
   CONDITION_STILL_WAITING_DAYS,
   CONDITION_STILL_WAITING_KIND,
   CONDITION_STILL_WAITING_OPTIONS,
+  type UiLanguage,
 } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
+import { serverTranslator } from '../common/server-locale';
 
 type Tx = Prisma.TransactionClient;
 
@@ -42,10 +44,11 @@ function line(text: string, max: number): string {
   return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
 }
 
-export function stillWaitingCopy(text: string): { title: string; why: string; body: string } {
+export function stillWaitingCopy(text: string, locale: UiLanguage = 'en'): { title: string; why: string; body: string } {
+  const { t } = serverTranslator(locale);
   return {
-    title: line(`Still waiting for ${text}. Keep waiting?`, 120),
-    body: line(`It has not held in ${CONDITION_STILL_WAITING_DAYS} days.`, 180),
+    title: line(t('server.pushConditionStillWaitingTitle', { text }), 120),
+    body: line(t('server.pushConditionStillWaitingBody', { days: String(CONDITION_STILL_WAITING_DAYS) }), 180),
     why: line(
       `This task starts when ${text}, and that has not held in ${CONDITION_STILL_WAITING_DAYS} days. `
       + `Keep waiting asks again in ${CONDITION_STILL_WAITING_DAYS} days. Stop ends the check; the task stays open, `

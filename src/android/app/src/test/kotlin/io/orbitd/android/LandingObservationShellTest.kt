@@ -50,10 +50,12 @@ class LandingObservationShellTest {
         await { exists(hasTestTag("open-item:${LandingObservationItems.LANDED}")) }
         fun says(item: String, text: String) =
             compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("open-item:$item")), useUnmergedTree = true).assertExists()
-        says(LandingObservationItems.LANDED, "Reached main without your confirmation: Fix the login redirect")
+        says(LandingObservationItems.LANDED, "Reached main without your confirmation")
+        says(LandingObservationItems.LANDED, "Fix the login redirect")
         says(LandingObservationItems.LANDED, "7d3e9b01c2a4 is on main · seen by Orbit")
-        // Accept is answered on its card: the row's press is the one this page carries out, as the browser's row is.
-        compose.onNodeWithTag("open-item:${LandingObservationItems.LANDED}:action").assertTextEquals(ExceptionCards.openTaskSession)
+        // Landed work is decided here, on the card the conversation draws (iOS `openItem`).
+        compose.onNodeWithTag("open-item:${LandingObservationItems.LANDED}:accept").assertTextEquals(ExceptionCards.accept)
+        compose.onNodeWithTag("open-item:${LandingObservationItems.LANDED}:session").assertTextEquals("${ExceptionCards.openTaskSession} →")
         compose.onAllNodesWithTag("open-item:${LandingObservationItems.LANDED}:handling", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("open-item:${LandingObservationItems.UNOBSERVED}").assertDoesNotExist()
         compose.onNodeWithTag("open-item:${LandingObservationItems.OBSERVE_FAILING}").assertDoesNotExist()

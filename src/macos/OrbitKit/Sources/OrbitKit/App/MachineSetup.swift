@@ -268,42 +268,43 @@ public enum MachineSetup {
         return root + separator + name
     }
 
-    public static func folderVerdict(_ probe: DirProbe, machine: String) -> FolderVerdict {
+    public static func folderVerdict(_ probe: DirProbe, machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> FolderVerdict {
         func refused(_ text: String) -> FolderVerdict {
             FolderVerdict(tone: .bad, text: text, short: text, usable: false)
         }
         if let error = probe.error, !error.isEmpty {
-            return refused(MachineSetupCopy.setupCouldNotCheck(machine: machine, why: error))
+            return refused(MachineSetupCopy.setupCouldNotCheck(machine: machine, why: error, l10n: l10n))
         }
-        if !probe.exists { return refused(MachineSetupCopy.setupNoSuchDirectory(machine: machine)) }
-        if !probe.isDir { return refused(MachineSetupCopy.setupNotADirectory(machine: machine)) }
-        let short = probe.isGit ? MachineSetupCopy.setupGit(branch: probe.branch) : MachineSetupCopy.SETUP_NOT_GIT
-        return FolderVerdict(tone: probe.isGit ? .ok : .warn, text: MachineSetupCopy.SETUP_FOUND_PREFIX + short,
+        if !probe.exists { return refused(MachineSetupCopy.setupNoSuchDirectory(machine: machine, l10n: l10n)) }
+        if !probe.isDir { return refused(MachineSetupCopy.setupNotADirectory(machine: machine, l10n: l10n)) }
+        let short = probe.isGit ? MachineSetupCopy.setupGit(branch: probe.branch, l10n: l10n) : MachineSetupCopy.notGit(l10n)
+        return FolderVerdict(tone: probe.isGit ? .ok : .warn, text: MachineSetupCopy.foundPrefix(l10n) + short,
                              short: short, usable: true)
     }
 
     /// What the folder step's name finds at `<root>/<name>`, asked before anything is sent. Nothing there is a new
     /// folder, made as the session starts; a directory is used as it stands, read as any folder is; a file can't
     /// become one.
-    public static func newFolderVerdict(_ probe: DirProbe, machine: String) -> FolderVerdict {
+    public static func newFolderVerdict(_ probe: DirProbe, machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> FolderVerdict {
         func refused(_ text: String) -> FolderVerdict {
             FolderVerdict(tone: .bad, text: text, short: text, usable: false)
         }
         if let error = probe.error, !error.isEmpty {
-            return refused(MachineSetupCopy.setupCouldNotCheck(machine: machine, why: error))
+            return refused(MachineSetupCopy.setupCouldNotCheck(machine: machine, why: error, l10n: l10n))
         }
         if !probe.exists {
-            return FolderVerdict(tone: .ok, text: MachineSetupCopy.SETUP_NEW_FOLDER_META,
-                                 short: MachineSetupCopy.SETUP_NEW_FOLDER_DONE, usable: true)
+            return FolderVerdict(tone: .ok, text: MachineSetupCopy.newFolderMeta(l10n),
+                                 short: MachineSetupCopy.newFolderDone(l10n), usable: true)
         }
-        if !probe.isDir { return refused(MachineSetupCopy.setupNewFolderIsFile(machine: machine)) }
-        return folderVerdict(probe, machine: machine)
+        if !probe.isDir { return refused(MachineSetupCopy.setupNewFolderIsFile(machine: machine, l10n: l10n)) }
+        return folderVerdict(probe, machine: machine, l10n: l10n)
     }
 
     /// What Create workspace makes the workspace in on that answer: a new folder while nothing is there, else the directory that is,
     /// which is then a folder like any other and is sent by its path.
-    public static func newFolderPick(_ probe: DirProbe, name: String, root: String, machine: String) -> PickedFolder? {
-        let verdict = newFolderVerdict(probe, machine: machine)
+    public static func newFolderPick(_ probe: DirProbe, name: String, root: String, machine: String,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> PickedFolder? {
+        let verdict = newFolderVerdict(probe, machine: machine, l10n: l10n)
         guard verdict.usable else { return nil }
         return probe.exists
             ? .existing(path: probe.path, note: verdict.short)
@@ -326,8 +327,8 @@ public enum MachineSetup {
 
     /// What Create workspace picks on a full path's answer: the directory as it stands. Nothing is made for a path
     /// outside the machine's home, so one that isn't there is refused as any folder is (web `folderPathPick`).
-    public static func folderPathPick(_ probe: DirProbe, machine: String) -> PickedFolder? {
-        let verdict = folderVerdict(probe, machine: machine)
+    public static func folderPathPick(_ probe: DirProbe, machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> PickedFolder? {
+        let verdict = folderVerdict(probe, machine: machine, l10n: l10n)
         return verdict.usable ? .existing(path: probe.path, note: verdict.short) : nil
     }
 
@@ -343,12 +344,12 @@ public enum MachineSetup {
     /// What the typed folder would make the workspace in, on the machine's answer about it (`found`). A managed runner
     /// that isn't up takes a name unchecked, but a full path only once it has been checked.
     public static func typedPick(folder: String, found: DirProbe?, root: String, machine: String,
-                                 managedState: ManagedSetupState?) -> PickedFolder? {
+                                 managedState: ManagedSetupState?, l10n: OrbitL10n = OrbitL10n(.en)) -> PickedFolder? {
         let fullPath = isFolderPath(folder)
         if managedState != nil { return fullPath ? nil : uncheckedFolder(name: folder, root: root) }
         guard let found else { return nil }
-        if fullPath { return folderPathPick(found, machine: machine) }
-        return isValidNewFolder(folder) ? newFolderPick(found, name: folder, root: root, machine: machine) : nil
+        if fullPath { return folderPathPick(found, machine: machine, l10n: l10n) }
+        return isValidNewFolder(folder) ? newFolderPick(found, name: folder, root: root, machine: machine, l10n: l10n) : nil
     }
 
     /// The folder the workspace's Name follows: the typed name, or a full path's last segment.
@@ -414,29 +415,30 @@ public enum MachineSetup {
     /// a full path is taken too (New workspace on a machine that has one): the directory a name goes in.
     public static func folderLine(folder: String, createError: String?, found: DirProbe?, unanswered: Bool,
                                   machine: String, managedState: ManagedSetupState? = nil,
-                                  pathHintRoot: String? = nil) -> SetupFolderLine {
+                                  pathHintRoot: String? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> SetupFolderLine {
         // Why the last Create workspace was refused stands in for the rest until the next try.
-        if let createError { return .createFailed(MachineSetupCopy.setupCreateFailed(why: createError)) }
+        if let createError { return .createFailed(MachineSetupCopy.setupCreateFailed(why: createError, l10n: l10n)) }
         if folder.isEmpty {
-            guard var root = pathHintRoot else { return .meta(MachineSetupCopy.SETUP_FOLDER_HINT) }
+            guard var root = pathHintRoot else { return .meta(MachineSetupCopy.folderHint(l10n)) }
             while root.hasSuffix("/") || root.hasSuffix("\\") { root.removeLast() }
-            return .meta(MachineSetupCopy.setupFolderOrPathHint(root: root))
+            return .meta(MachineSetupCopy.setupFolderOrPathHint(root: root, l10n: l10n))
         }
         let fullPath = isFolderPath(folder)
-        if !fullPath, !isValidNewFolder(folder) { return .verdict(MachineSetupCopy.SETUP_NEW_FOLDER_INVALID, .bad) }
-        if managedState != nil, fullPath { return .meta(MachineSetupCopy.setupPathUnchecked(machine: machine)) }
+        if !fullPath, !isValidNewFolder(folder) { return .verdict(MachineSetupCopy.newFolderInvalid(l10n), .bad) }
+        if managedState != nil, fullPath { return .meta(MachineSetupCopy.setupPathUnchecked(machine: machine, l10n: l10n)) }
         if let state = managedState {
-            return .meta(state == .preparing ? ManagedRunnerCopy.Setup.FolderUnchecked.preparing : ManagedRunnerCopy.Setup.FolderUnchecked.asleep)
+            return .meta(state == .preparing ? ManagedRunnerCopy.Setup.FolderUnchecked.preparing(l10n)
+                         : ManagedRunnerCopy.Setup.FolderUnchecked.asleep(l10n))
         }
         if let found {
             // A full path must already be there: it says what it found, or that nothing is.
             if fullPath {
-                let verdict = folderVerdict(found, machine: machine)
+                let verdict = folderVerdict(found, machine: machine, l10n: l10n)
                 return .verdict(verdict.text, verdict.tone)
             }
-            let verdict = newFolderVerdict(found, machine: machine)
+            let verdict = newFolderVerdict(found, machine: machine, l10n: l10n)
             // Nothing there yet reads as a note; anything there says what it is, and so does a check that failed.
-            if !found.exists, verdict.usable { return .meta(MachineSetupCopy.SETUP_NEW_FOLDER_WITH_WORKSPACE) }
+            if !found.exists, verdict.usable { return .meta(MachineSetupCopy.newFolderWithWorkspace(l10n)) }
             return .verdict(verdict.text, verdict.tone)
         }
         return unanswered ? .noAnswer : .checking
@@ -506,14 +508,14 @@ public struct WorkspaceNameField: Equatable, Sendable {
     /// Edited down to nothing: the workspace has no name to be made with.
     public func missing(folder: String) -> Bool { edited != nil && name(folder: folder).isEmpty }
 
-    public static func placeholder(folder: String) -> String {
-        folder.isEmpty ? MachineSetupCopy.SETUP_NAME_PLACEHOLDER : folder
+    public static func placeholder(folder: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        folder.isEmpty ? MachineSetupCopy.namePlaceholder(l10n) : folder
     }
 
     /// The line under it, and whether it is a refusal.
-    public func line(folder: String) -> (text: String, bad: Bool) {
-        if missing(folder: folder) { return (MachineSetupCopy.SETUP_NAME_EMPTY, true) }
-        return (edited != nil ? MachineSetupCopy.SETUP_NAME_EDITED : MachineSetupCopy.SETUP_NAME_HINT, false)
+    public func line(folder: String, l10n: OrbitL10n = OrbitL10n(.en)) -> (text: String, bad: Bool) {
+        if missing(folder: folder) { return (MachineSetupCopy.nameEmpty(l10n), true) }
+        return (edited != nil ? MachineSetupCopy.nameEdited(l10n) : MachineSetupCopy.nameHint(l10n), false)
     }
 }
 

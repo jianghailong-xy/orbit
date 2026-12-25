@@ -277,11 +277,12 @@ public enum LocalRunnerStatus {
     /// `installed` is whether the LaunchAgent plist exists on disk — distinct from whether it's
     /// currently loaded/running, so a stopped-but-installed service no longer reads as "not
     /// installed" (which it did before the app could install the service itself).
-    public static func line(hasConfig: Bool, installed: Bool, status: ServiceStatus) -> String {
-        guard hasConfig else { return "Not set up on this Mac" }
-        if status.running { return "Running · pid \(status.pid ?? 0)" }
-        if installed || status.loaded { return "Stopped" }
-        return "Service not installed"
+    public static func line(hasConfig: Bool, installed: Bool, status: ServiceStatus,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard hasConfig else { return l10n.t(OrbitL10n.Projects.runnerLocalNotSetUp) }
+        if status.running { return l10n.t(OrbitL10n.Projects.runnerLocalRunningPid, ["pid": .text("\(status.pid ?? 0)")]) }
+        if installed || status.loaded { return l10n.t(OrbitL10n.Common.menuBarStopped) }
+        return l10n.t(OrbitL10n.Projects.runnerLocalServiceNotInstalled)
     }
 }
 
@@ -350,23 +351,23 @@ public struct RunnerProxyConfig: Equatable, Sendable {
     public var isEnabled: Bool { !trimmedURL.isEmpty }
 
     /// Returns a user-facing validation error, or nil when the configuration is valid.
-    public func validationError() -> String? {
+    public func validationError(l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let raw = trimmedURL
         if raw.isEmpty { return nil }
         if raw.rangeOfCharacter(from: .whitespacesAndNewlines) != nil {
-            return "Proxy URL cannot contain spaces or line breaks."
+            return l10n.t(OrbitL10n.Projects.runnerLocalProxyNoSpaces)
         }
         guard let comps = URLComponents(string: raw),
               let scheme = comps.scheme?.lowercased(),
               Self.supportedSchemes.contains(scheme)
         else {
-            return "Proxy URL must start with http://, https://, socks5://, or socks5h://."
+            return l10n.t(OrbitL10n.Projects.runnerLocalProxyScheme)
         }
         guard let host = comps.host, !host.isEmpty else {
-            return "Proxy URL must include a host (for example http://127.0.0.1:7890)."
+            return l10n.t(OrbitL10n.Projects.runnerLocalProxyNeedsHost)
         }
         if noProxy.rangeOfCharacter(from: .newlines) != nil {
-            return "No proxy list cannot contain line breaks."
+            return l10n.t(OrbitL10n.Projects.runnerLocalNoProxyLineBreaks)
         }
         return nil
     }
@@ -760,12 +761,14 @@ public struct LocalMacSidebarState: Equatable, Sendable {
         localRunner: Runner?,
         serverRunner: Runner?,
         hasAttention: Bool,
-        now: Date
+        now: Date,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> LocalMacSidebarState {
+        let thisMac = l10n.t(OrbitL10n.Macos.thisMac)
         guard hasLocalRunner else {
             return LocalMacSidebarState(
-                title: "This Mac",
-                trailingTag: isStarting ? nil : "Off",
+                title: thisMac,
+                trailingTag: isStarting ? nil : l10n.t(OrbitL10n.Common.off),
                 indicator: isStarting ? .progress : .notConnected,
                 runnerID: nil
             )
@@ -773,8 +776,8 @@ public struct LocalMacSidebarState: Equatable, Sendable {
 
         if !matchesCurrentServer {
             return LocalMacSidebarState(
-                title: "This Mac",
-                trailingTag: "Other server",
+                title: thisMac,
+                trailingTag: l10n.t(OrbitL10n.Projects.runnerLocalOtherServer),
                 indicator: isStarting ? .progress : .attention,
                 runnerID: nil
             )
@@ -782,8 +785,8 @@ public struct LocalMacSidebarState: Equatable, Sendable {
 
         if serverRunnerMissing {
             let trimmed = configName?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = (trimmed?.isEmpty == false ? trimmed! : "This Mac")
-            let tag = title.caseInsensitiveCompare("This Mac") == .orderedSame ? nil : "This Mac"
+            let title = (trimmed?.isEmpty == false ? trimmed! : thisMac)
+            let tag = title.caseInsensitiveCompare(thisMac) == .orderedSame ? nil : thisMac
             return LocalMacSidebarState(
                 title: title,
                 trailingTag: tag,
@@ -795,11 +798,11 @@ public struct LocalMacSidebarState: Equatable, Sendable {
         let resolvedRunner = localRunner ?? serverRunner
         let title: String
         if let resolvedRunner {
-            title = RunnerPageFormat.displayName(resolvedRunner)
+            title = RunnerPageFormat.displayName(resolvedRunner, l10n: l10n)
         } else if let trimmed = configName?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
             title = trimmed
         } else {
-            title = "This Mac"
+            title = thisMac
         }
 
         let indicator: LocalMacSidebarIndicator
@@ -816,7 +819,7 @@ public struct LocalMacSidebarState: Equatable, Sendable {
             indicator = .online
         }
 
-        let tag = title.caseInsensitiveCompare("This Mac") == .orderedSame ? nil : "This Mac"
+        let tag = title.caseInsensitiveCompare(thisMac) == .orderedSame ? nil : thisMac
         return LocalMacSidebarState(
             title: title,
             trailingTag: tag,
@@ -835,31 +838,44 @@ public struct LocalMacSidebarState: Equatable, Sendable {
         "launch at login",
     ]
 
-    public static func matches(query: String, title: String, hostname: String?) -> Bool {
+    /// The English keywords, which the CLI and the docs use, and what the row and its page say in the reader's language.
+    static func localKeywords(_ l10n: OrbitL10n) -> [String] {
+        guard l10n.language != .en else { return localKeywords }
+        return localKeywords + [
+            l10n.t(OrbitL10n.Macos.thisMac), l10n.t(OrbitL10n.Projects.runnerLocalProxyTitle),
+            l10n.t(OrbitL10n.Projects.runnerLocalSection), LaunchAtLoginCopy.sectionTitle(l10n),
+            LaunchAtLoginCopy.toggleTitle(l10n),
+        ]
+    }
+
+    public static func matches(query: String, title: String, hostname: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return true }
         if title.localizedCaseInsensitiveContains(trimmed) { return true }
         if let hostname, !hostname.isEmpty, hostname.localizedCaseInsensitiveContains(trimmed) { return true }
-        return localKeywords.contains { $0.localizedCaseInsensitiveContains(trimmed) }
+        return localKeywords(l10n).contains { $0.localizedCaseInsensitiveContains(trimmed) }
     }
 
     /// True when the search matched a local-only keyword (such as "proxy" or "at login") rather than
     /// the machine's name or hostname, so clicking the row jumps straight to the local settings sub-page.
-    public static func prefersLocalSubpage(query: String, title: String, hostname: String?) -> Bool {
+    public static func prefersLocalSubpage(query: String, title: String, hostname: String?,
+                                           l10n: OrbitL10n = OrbitL10n(.en)) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         if title.localizedCaseInsensitiveContains(trimmed) { return false }
         if let hostname, !hostname.isEmpty, hostname.localizedCaseInsensitiveContains(trimmed) { return false }
-        return localKeywords.contains {
-            $0 != "This Mac" && $0.localizedCaseInsensitiveContains(trimmed)
+        let thisMac = l10n.t(OrbitL10n.Macos.thisMac)
+        return localKeywords(l10n).contains {
+            $0 != "This Mac" && $0 != thisMac && $0.localizedCaseInsensitiveContains(trimmed)
         }
     }
 
     /// Whether a runner row matches a sidebar search query (by display name or hostname).
-    public static func matchesRunner(_ runner: Runner, query: String, managedRunnerID: String?) -> Bool {
+    public static func matchesRunner(_ runner: Runner, query: String, managedRunnerID: String?,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return true }
-        if RunnerPageFormat.displayName(runner, managedRunnerID: managedRunnerID)
+        if RunnerPageFormat.displayName(runner, managedRunnerID: managedRunnerID, l10n: l10n)
             .localizedCaseInsensitiveContains(trimmed) { return true }
         if let hostname = runner.hostname, !hostname.isEmpty,
            hostname.localizedCaseInsensitiveContains(trimmed) { return true }

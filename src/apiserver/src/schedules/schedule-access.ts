@@ -158,7 +158,8 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__project_send', 'mcp__orbit__project_update', 'mcp__orbit__provider_create',
   'mcp__orbit__provider_delete', 'mcp__orbit__provider_list', 'mcp__orbit__provider_test', 'mcp__orbit__provider_update',
   'mcp__orbit__request_owner_action', 'mcp__orbit__runner_delete', 'mcp__orbit__runner_engine_install',
-  'mcp__orbit__runner_engine_install_status', 'mcp__orbit__runner_list', 'mcp__orbit__schedule_create',
+  'mcp__orbit__runner_engine_install_status', 'mcp__orbit__runner_list', 'mcp__orbit__runner_worktree_reclaim',
+  'mcp__orbit__schedule_create',
   'mcp__orbit__schedule_delete', 'mcp__orbit__schedule_pause', 'mcp__orbit__schedule_resume',
   'mcp__orbit__schedule_run_now', 'mcp__orbit__schedule_run_stop', 'mcp__orbit__schedule_wakeup',
   'mcp__orbit__session_await', 'mcp__orbit__session_complete', 'mcp__orbit__session_create',
@@ -189,6 +190,11 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__sandbox_mount', 'mcp__orbit__sandbox_unmount',
   'mcp__orbit__sandbox_expose', 'mcp__orbit__sandbox_unexpose',
   'mcp__orbit__sandbox_extend', 'mcp__orbit__sandbox_stop', 'mcp__orbit__sandbox_delete',
+  // Orbit Cloud hosted services (runner-go service_tools.go): a check operates no hosted services.
+  'mcp__orbit__service_create', 'mcp__orbit__service_deploy', 'mcp__orbit__service_list',
+  'mcp__orbit__service_get', 'mcp__orbit__service_logs', 'mcp__orbit__service_restart',
+  'mcp__orbit__service_stop', 'mcp__orbit__service_start', 'mcp__orbit__service_delete',
+  'mcp__orbit__service_secret_request',
 ];
 
 /**

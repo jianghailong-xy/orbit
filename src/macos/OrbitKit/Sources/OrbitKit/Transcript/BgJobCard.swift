@@ -7,7 +7,7 @@ import Foundation
 /// call's own receipt, the job's runner reports (the Background list's `BackgroundProc`), the wake turns
 /// the control plane opened for it (`BackgroundWakeText`), and the tail read route.
 ///
-/// Web parity: `src/web/src/lib/bgJobCard.ts` and `components/JobCard.tsx`, whose words
+/// Web parity: `src/web/src/lib/bgJobCard.ts` and `components/JobCard.tsx`, whose catalog keys
 /// `BgJobCardCopyParityTests` holds these to.
 public enum BgJobCard {
     /// Orbit's background-job tool, as every engine's MCP name for it reaches the transcript.
@@ -132,16 +132,13 @@ public enum BgJobCard {
     /// Who stopped a killed job, in one line: the wording the wake glosses use for each reason (apiserver
     /// runner-api/background-job-wake.ts `KILLED_BECAUSE`), cut to its first clause, and the board's own
     /// line for the agent's bg_kill. Nil for a reason none of them names.
-    public static func killedBy(_ reason: String?) -> String? {
+    public static func killedBy(_ reason: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch reason {
-        case "requested": return "Killed by the agent."
-        case "stopped_by_owner", "stop": return "The person who owns this session stopped it from the app."
-        case "runner_shutdown":
-            return "The runner process hosting it stopped — a restart or a self-update — and the job was killed with it."
-        case "session_cancelled":
-            return "The session was cancelled, or handed to another runner process, and the job was killed with it."
-        case "not_allowed":
-            return "It never ran: this session's permission mode asked the owner first, and they did not allow it."
+        case "requested": return l10n.t(OrbitL10n.Sessions.transcriptJobKilledByAgent)
+        case "stopped_by_owner", "stop": return l10n.t(OrbitL10n.Sessions.transcriptJobKilledByOwner)
+        case "runner_shutdown": return l10n.t(OrbitL10n.Sessions.transcriptJobKilledWithRunner)
+        case "session_cancelled": return l10n.t(OrbitL10n.Sessions.transcriptJobKilledWithSession)
+        case "not_allowed": return l10n.t(OrbitL10n.Sessions.transcriptJobNotAllowed)
         default: return nil
         }
     }
@@ -281,15 +278,15 @@ public enum BgJobCard {
     /// The card for one bg_run call. `canStop` is whether there is a session to ask (a console, not an export).
     public static func look(input: JSONValue, jobId: String?, startedAt: String?, proc: BackgroundProc?,
                             wakes: [WakeSeen], tail: BackgroundJobTail?, live: Bool, canStop: Bool,
-                            where place: String?, now: Date = Date()) -> Look {
+                            where place: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> Look {
         let state = state(proc: proc, wakes: wakes, tail: tail, live: live)
         let phase = state.phase
         let running = phase == .running
         let text = output(phase: phase, proc: proc, wakes: wakes, tail: tail)
         let start = startedAt.flatMap(RelativeTime.parse) ?? proc?.startedAt.flatMap(RelativeTime.parse)
         let end = running ? now : state.endedAt.flatMap(RelativeTime.parse)
-        let elapsed = start.flatMap { start in end.map { BgJobCard.elapsed($0.timeIntervalSince(start)) } }
-        let killedBy = phase == .killed ? BgJobCard.killedBy(state.reason) : nil
+        let elapsed = start.flatMap { start in end.map { l10n.spanWords(BgJobCard.elapsed($0.timeIntervalSince(start))) } }
+        let killedBy = phase == .killed ? BgJobCard.killedBy(state.reason, l10n: l10n) : nil
         let ended = phase == .done || phase == .failed || phase == .killed
         let foldedLines = lastLines(text, running ? 1 : 2)
         let folded: Folded
@@ -309,13 +306,14 @@ public enum BgJobCard {
             kind: kind,
             phase: phase,
             elapsed: elapsed,
-            quietChip: running ? state.quietMs.map(quiet) : nil,
-            endChip: phase == .failed ? state.exitCode.map(exit) : phase == .killed ? killed : nil,
+            quietChip: running ? state.quietMs.map { quiet($0, l10n: l10n) } : nil,
+            endChip: phase == .failed ? state.exitCode.map { exit($0, l10n: l10n) }
+                : phase == .killed ? l10n.t(OrbitL10n.Sessions.transcriptJobKilled) : nil,
             folded: folded,
             lines: lines(text),
             killedBy: killedBy,
             stoppable: running && canStop && proc?.stoppable == true && jobId != nil,
-            meta: meta(jobId: jobId, kind: kind, startedAt: start, ranFor: ended ? elapsed : nil, where: place))
+            meta: meta(jobId: jobId, kind: kind, startedAt: start, ranFor: ended ? elapsed : nil, where: place, l10n: l10n))
     }
 
     /// What the tail read does next (the route's documented pace, R2): read again in 5 s while the job
@@ -355,41 +353,51 @@ public enum BgJobCard {
     public static let tailPaceSeconds: TimeInterval = 5
     public static let tailRetrySeconds: TimeInterval = 30
 
-    public static let showFullOutput = "Show full output"
-    public static func showAll(_ n: Int) -> String { "Show all \(n) lines" }
-    public static func quiet(_ ms: Int) -> String { "quiet \(WatchProjection.duration(TimeInterval(ms) / 1000))" }
-    public static func exit(_ code: Int) -> String { "exit \(code)" }
-    public static let killed = "killed"
-    public static let stop = "Stop"
-    public static let stopConfirm = "Stop this job?"
-    public static let rawSummary = "What the agent read"
-    public static func wokeHead(_ n: Int) -> String { "Woke the agent \(n) \(n == 1 ? "time" : "times")" }
+    public static func showAll(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.transcriptJobShowAll, ["count": .text("\(n)")])
+    }
+    public static func quiet(_ ms: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let span = l10n.spanWords(WatchProjection.duration(TimeInterval(ms) / 1000))
+        return l10n.t(OrbitL10n.Sessions.transcriptJobQuiet, ["span": .text(span)])
+    }
+    public static func exit(_ code: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.transcriptJobExit, ["code": .text("\(code)")])
+    }
+    public static let stop = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptStop)
+    public static let stopConfirm = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptJobStopTitle)
+    public static func wokeHead(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.transcriptJobWoke, ["count": .number(n)])
+    }
 
     /// The opened card's metadata line: `bgj_9f3a · watch · started 10:20 · ran 12m 40s · on workstation`.
-    public static func meta(jobId: String?, kind: String, startedAt: Date?, ranFor: String?, where place: String?) -> String {
-        let started = startedAt.map { "started \(clock($0))" }
-        let parts: [String?] = [jobId, kind, started, ranFor.map { "ran \($0)" },
-                                place.flatMap { $0.isEmpty ? nil : "on \($0)" }]
+    public static func meta(jobId: String?, kind: String, startedAt: Date?, ranFor: String?, where place: String?,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let started = startedAt.map { l10n.t(OrbitL10n.Sessions.transcriptJobStarted, ["time": .text(clock($0))]) }
+        let ran = ranFor.map { l10n.t(OrbitL10n.Sessions.transcriptJobRan, ["duration": .text($0)]) }
+        let on = place.flatMap { $0.isEmpty ? nil : l10n.t(OrbitL10n.Sessions.transcriptOnPlace, ["place": .text($0)]) }
+        let parts: [String?] = [jobId, kind, started, ran, on]
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     /// One time the job woke the agent: `10:32 · exit 1 · read by the agent at 10:32`.
-    public static func wakeLine(_ wake: WakeSeen) -> String {
+    public static func wakeLine(_ wake: WakeSeen, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let job = wake.job
         let what: String
         if let stall = job.stall {
-            what = quiet(stall.quietForMs ?? 0)
+            what = quiet(stall.quietForMs ?? 0, l10n: l10n)
         } else if !job.ended {
-            what = "new output"
+            what = l10n.t(OrbitL10n.Sessions.transcriptJobNewOutput)
         } else if job.status == "killed" {
-            what = killed
+            what = l10n.t(OrbitL10n.Sessions.transcriptJobKilled)
         } else if let code = job.exitCode {
-            what = exit(code)
+            what = exit(code, l10n: l10n)
         } else {
             what = job.status
         }
         let parts: [String?] = [wake.ts.flatMap(SubagentCardEnd.clock), what,
-                                wake.readAt.flatMap(SubagentCardEnd.clock).map { "read by the agent at \($0)" }]
+                                wake.readAt.flatMap(SubagentCardEnd.clock).map {
+                                    l10n.t(OrbitL10n.Sessions.subagentReadAt, ["time": .text($0)])
+                                }]
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 

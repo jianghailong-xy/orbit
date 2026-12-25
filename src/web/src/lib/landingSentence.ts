@@ -1,6 +1,10 @@
-import type { IntegrationTimelineEntry, ProjectPromotionView, SessionLandingView } from '@orbit/shared';
+import type { IntegrationTimelineEntry, ProjectPromotionView, Segment, SessionLandingView } from '@orbit/shared';
 import { mainBranchName } from './projectStart';
 import type { LandingStep } from './landingSteps';
+import { englishTranslator, type Translator } from './locale';
+
+/** What a sentence is said with: plain text and the runs of a catalog sentence. */
+export type SentenceTranslator = Pick<Translator, 't' | 'segments'>;
 
 /**
  * A landing as a chat turn's reply (owner 2026-11-11, docs/mocks/landings-chat-turns): one plain sentence that says how the
@@ -8,29 +12,10 @@ import type { LandingStep } from './landingSteps';
  * every client (OrbitKit `LandingSentenceCopy`, Kotlin `LandingSentenceCopy`); the facts are the landing view's fields: the
  * settled state, the result line's `landedSha`, the attempt's `targetRef`, the count of attempts. Nothing is read out of a
  * server sentence.
+ *
+ * Each case is one catalog sentence (`projects.landingSaid…`) with its bold run in `<0>` and its code runs in `<1>`; a
+ * language orders the runs as it needs.
  */
-export const LANDING_SENTENCE_COPY = {
-  LANDED: 'Landed',
-  ON: 'on',
-  ON_THE_SECOND_TRY: 'on the second try',
-  ON_TRY: 'on try',
-  MERGED: 'Merged',
-  INTO: 'into',
-  ALREADY_LANDED: 'Already landed:',
-  WAS_ON_THE_LINE: 'was on the project line before this landing',
-  NOTHING_TO_LAND_FOR: 'Nothing to land for',
-  NO_COMMITS: 'its branch has no commits beyond the project line',
-  DID_NOT_LAND: 'Did not land',
-  AND_NOTHING_WAS_PUSHED: 'and nothing was pushed',
-  STOPPED_LANDING: 'Stopped landing',
-  LANDING: 'Landing',
-  READY_TO_LAND: 'Ready to land',
-  AWAITING_YOUR_APPROVAL: 'awaiting your approval',
-  STEPS: 'steps',
-  STEP: 'step',
-  GENERATION: 'Generation',
-  FAILED: 'failed',
-} as const;
 
 /** One run of a sentence: plain, the task in bold, or a line or commit as code. */
 export interface SentencePart {
@@ -58,51 +43,58 @@ export interface SentenceFacts {
   nothingPushed?: boolean;
 }
 
-const plain = (text: string): SentencePart => ({ text });
-const strong = (text: string): SentencePart => ({ text, strong: true });
-const code = (text: string): SentencePart => ({ text, code: true });
+/** A catalog sentence as runs: `<0>` is bold and `<1>` is code. */
+export function sentenceParts(segments: readonly Segment[]): SentencePart[] {
+  return segments.map((segment) => segment.type === 'text' ? { text: segment.text }
+    : segment.index === 0 ? { text: sentenceRunText(segment.children), strong: true }
+      : { text: sentenceRunText(segment.children), code: true });
+}
+
+function sentenceRunText(segments: readonly Segment[]): string {
+  return segments.map((segment) => segment.type === 'text' ? segment.text : sentenceRunText(segment.children)).join('');
+}
 
 /** The sentence, run by run. */
-export function landingSentence(facts: SentenceFacts): SentencePart[] {
-  const C = LANDING_SENTENCE_COPY;
-  const where = (): SentencePart[] => {
-    const parts: SentencePart[] = [];
-    if (facts.line) parts.push(plain(` ${C.ON} `), code(facts.line));
-    if (facts.sha) parts.push(plain(' · '), code(facts.sha));
-    return parts;
-  };
+export function landingSentence(facts: SentenceFacts, { t, segments }: SentenceTranslator = englishTranslator): SentencePart[] {
+  const { task } = facts;
+  const say = (...args: Parameters<SentenceTranslator['segments']>) => sentenceParts(segments(...args));
+  const where: SentencePart[] = facts.line && facts.sha ? say('projects.landingSaidOnLineAt', { line: facts.line, sha: facts.sha })
+    : facts.line ? say('projects.landingSaidOnLine', { line: facts.line })
+      : facts.sha ? say('projects.landingSaidAt', { sha: facts.sha }) : [];
+  const end: SentencePart = { text: t('projects.landingSaidEnd') };
   switch (facts.kind) {
     case 'LANDED': {
       const tries = facts.tries ?? 1;
-      const after = tries === 2 ? `, ${C.ON_THE_SECOND_TRY}` : tries > 2 ? `, ${C.ON_TRY} ${tries}` : '';
-      return [plain(`${C.LANDED} `), strong(facts.task), ...where(), plain(`${after}.`)];
+      const after = tries === 2 ? [{ text: t('projects.landingSaidSecondTry') }]
+        : tries > 2 ? [{ text: t('projects.landingSaidOnTry', { tries: String(tries) }) }] : [];
+      return [...say('projects.landingSaidLanded', { task }), ...where, ...after, end];
     }
     case 'MERGED': {
       const merge = facts.merge;
-      if (!merge) return [plain(`${C.MERGED} ${C.INTO} `), strong(facts.task), plain('.')];
-      const tasks = `${merge.tasks} ${merge.tasks === 1 ? 'task' : 'tasks'}`;
+      if (!merge) return [...say('projects.landingSaidMergedInto', { task }), end];
       return [
-        plain(`${C.MERGED} `), strong(tasks), plain(` ${C.INTO} ${merge.main}`),
-        ...(merge.sha ? [plain(' · '), code(merge.sha)] : []),
-        plain(` · ${merge.automatic ? 'automatically' : 'by you'}.`),
+        ...say('projects.landingSaidMerged', { count: merge.tasks, main: merge.main }),
+        ...(merge.sha ? say('projects.landingSaidAt', { sha: merge.sha }) : []),
+        { text: t(merge.automatic ? 'projects.landingSaidAutomatically' : 'projects.landingSaidByYou') }, end,
       ];
     }
     case 'ALREADY_LANDED':
-      return [plain(`${C.ALREADY_LANDED} `), strong(facts.task), plain(` ${C.WAS_ON_THE_LINE}.`)];
+      return say('projects.landingSaidAlreadyLanded', { task });
     case 'NOTHING_TO_LAND':
-      return [plain(`${C.NOTHING_TO_LAND_FOR} `), strong(facts.task), plain(`: ${C.NO_COMMITS}.`)];
+      return say('projects.landingSaidNothingToLand', { task });
     case 'NOT_LANDED': {
       // The card's failure sentence already says whether anything was pushed; only without one does the sentence say it.
-      const reason = (facts.reason ?? '').replace(/\.+$/u, '');
-      const tail = reason ? lowerFirst(reason) : facts.nothingPushed ? C.AND_NOTHING_WAS_PUSHED.replace(/^and /u, '') : '';
-      return [plain(`${C.DID_NOT_LAND} `), strong(facts.task), plain(tail ? `: ${tail}.` : '.')];
+      const reason = (facts.reason ?? '').replace(/[.。]+$/u, '');
+      const why = reason ? lowerFirst(reason) : facts.nothingPushed ? t('projects.landingFixNothingPushed') : '';
+      return why ? say('projects.landingSaidDidNotLandWhy', { task, why }) : say('projects.landingSaidDidNotLand', { task });
     }
     case 'STOPPED':
-      return [plain(`${C.STOPPED_LANDING} `), strong(facts.task), plain('.')];
+      return say('projects.landingSaidStopped', { task });
     case 'AWAITING_OWNER':
-      return [plain(`${C.READY_TO_LAND} `), strong(facts.task), ...where(), plain(` · ${C.AWAITING_YOUR_APPROVAL}.`)];
+      return [...say('projects.landingSaidReadyToLand', { task }), ...where, { text: t('projects.landingSaidAwaitingApproval') }, end];
     case 'RUNNING':
-      return [plain(`${C.LANDING} `), strong(facts.task), ...(facts.line ? [plain(` ${C.ON} `), code(facts.line)] : []), plain('…')];
+      return [...say('projects.landingSaidLanding', { task }),
+        ...(facts.line ? say('projects.landingSaidOnLine', { line: facts.line }) : []), { text: '…' }];
   }
 }
 
@@ -209,9 +201,8 @@ export function sentenceFacts(input: {
  *  landing took several; a merge round's own section title (`Merge check · 1 · 2 steps`), since its sections are its check and
  *  its merge. The failed count rides beside it, in red, as the chat's `· 1 failed`. */
 export function stepsLabel(steps: readonly LandingStep[], section: { generation: number; title: string; kind: string },
-  several: boolean): string {
-  const C = LANDING_SENTENCE_COPY;
-  const count = `${steps.length} ${steps.length === 1 ? C.STEP : C.STEPS}`;
+  several: boolean, t: Translator['t'] = englishTranslator.t): string {
+  const count = t('projects.landingSaidSteps', { count: steps.length });
   if (!several) return count;
-  return section.kind === 'LAND_TASK' ? `${C.GENERATION} ${section.generation} · ${count}` : `${section.title} · ${count}`;
+  return section.kind === 'LAND_TASK' ? t('projects.landingSaidGeneration', { number: String(section.generation), steps: count }) : `${section.title} · ${count}`;
 }

@@ -1,14 +1,14 @@
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { HELP_CATEGORIES } from '@orbit/shared';
 import { AskTheGuideAbout } from '../../components/GuidePanel';
 import { HelpMarkdown } from '../../components/help/HelpMarkdown';
 import { Spinner } from '../../components/ui/Spinner';
-import { articleMeta, forPlatform, tableOfContents } from '../../lib/help/helpContent';
+import { articleMeta, forPlatform, helpCategoryTitle, tableOfContents } from '../../lib/help/helpContent';
 import { useHelpVote } from '../../lib/help/helpFeedback';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpArticleQuery } from '../../lib/help/helpQueries';
 import { useHelpAccount } from '../../lib/help/useHelpAccount';
+import { renderSegments, useLocale } from '../../lib/locale';
 import { useDocumentTitle } from './useDocumentTitle';
 
 /**
@@ -18,6 +18,7 @@ import { useDocumentTitle } from './useDocumentTitle';
  * moves to the article's own.
  */
 export function HelpArticlePage() {
+  const { t, segments, resolved } = useLocale();
   const { category = '', slug = '' } = useParams();
   const { language } = useHelpLanguage();
   const article = useQuery(helpArticleQuery(slug, language));
@@ -34,43 +35,45 @@ export function HelpArticlePage() {
   if (article.isError || !article.data) {
     return (
       <div className="help-column">
-        <h1 className="help-title">This article doesn't exist</h1>
+        <h1 className="help-title">{t('common.helpArticleNotFound')}</h1>
         <p className="help-sub">
-          It may have moved, or it is for administrators only. <Link to="/help">Back to Help</Link>
+          {renderSegments(segments('common.helpArticleNotFoundDetail'), {
+            0: (children) => <Link to="/help">{children}</Link>,
+          })}
         </p>
       </div>
     );
   }
   const a = article.data;
   if (a.category !== category) return <Navigate to={helpArticlePath(a)} replace />;
-  const categoryTitle = HELP_CATEGORIES.find((c) => c.slug === a.category)?.title ?? a.category;
+  const categoryTitle = helpCategoryTitle(a.category, t);
   const toc = tableOfContents(forPlatform(a.body, 'web'));
   return (
     <div className="help-article-wrap">
       <article className="help-article">
-        <nav className="help-breadcrumb" aria-label="Breadcrumb">
-          <Link to="/help">Help</Link>
+        <nav className="help-breadcrumb" aria-label={t('common.helpBreadcrumb')}>
+          <Link to="/help">{t('common.helpTitle')}</Link>
           <span aria-hidden> › </span>
           <Link to={`/help/${a.category}`}>{categoryTitle}</Link>
         </nav>
         <h1 className="help-title">{a.title}</h1>
-        <div className="help-meta">{articleMeta(a)}</div>
+        <div className="help-meta">{articleMeta(a, t, resolved)}</div>
         <HelpMarkdown body={a.body} account={links} />
-        <div className="help-feedback" role="group" aria-label="Did this help?">
-          <span>Did this help?</span>
+        <div className="help-feedback" role="group" aria-label={t('common.helpDidThisHelp')}>
+          <span>{t('common.helpDidThisHelp')}</span>
           <button type="button" className="help-feedback-button" data-answer="yes" aria-pressed={vote === 'yes'} onClick={() => choose('yes')}>
-            Yes
+            {t('common.helpYes')}
           </button>
           <button type="button" className="help-feedback-button" data-answer="no" aria-pressed={vote === 'no'} onClick={() => choose('no')}>
-            No
+            {t('common.helpNo')}
           </button>
         </div>
         {/* Signed in, every article ends by handing the reader to the guide, holding the article (board 04 ④ ④). */}
         {signedIn && <AskTheGuideAbout slug={a.slug} />}
       </article>
       {toc.length > 0 && (
-        <aside className="help-toc" aria-label="On this page">
-          <div className="help-toc-title">On this page</div>
+        <aside className="help-toc" aria-label={t('common.helpOnThisPage')}>
+          <div className="help-toc-title">{t('common.helpOnThisPage')}</div>
           {toc.map((heading) => (
             <a
               key={heading.id}

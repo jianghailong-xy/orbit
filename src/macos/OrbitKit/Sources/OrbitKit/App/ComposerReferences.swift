@@ -187,13 +187,6 @@ public enum ComposerReferences {
         "windows": "Windows",
     ]
 
-    private static let monthDayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.setLocalizedDateFormatFromTemplate("MMM d")
-        return f
-    }()
-
     // MARK: - Query extraction & picking
 
     /// The active `@` (or `#`) query being typed at `caretUTF16` (defaults to end of `text`), or
@@ -402,7 +395,7 @@ public enum ComposerReferences {
 
     /// Compact relative time matching web `ComposerRefMenu.tsx`'s `rowTime`:
     /// `"now"`, `"12m"`, `"3h"`, `"Yesterday"`, `"5d"`, or short month/day.
-    public static func rowTime(_ iso: String?, now: Date = Date()) -> String? {
+    public static func rowTime(_ iso: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
         let minutes = Int(floor(now.timeIntervalSince(date) / 60.0))
         if minutes < 1 { return "now" }
@@ -412,7 +405,7 @@ public enum ComposerReferences {
         let days = hours / 24
         if days == 1 { return "Yesterday" }
         if days < 7 { return "\(days)d" }
-        return monthDayFormatter.string(from: date)
+        return l10n.formatDate(date, template: "MMMd")
     }
 
     /// Local workspace & machine matches for a typed `@` query (prefix matches first, then

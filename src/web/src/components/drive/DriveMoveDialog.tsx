@@ -4,7 +4,8 @@ import { DownOutlined, FolderFilled, FolderAddOutlined, RightOutlined } from '@a
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Input } from '../ui/Input';
-import { createDriveFolder, driveFolderQuery, messageOf, moveDriveEntry, type DriveEntry } from '../../lib/drive';
+import { createDriveFolder, driveFolderQuery, driveItemCount, messageOf, moveDriveEntry, type DriveEntry } from '../../lib/drive';
+import { useLocale } from '../../lib/locale';
 import { useToast } from '../../lib/toast';
 
 interface Pick {
@@ -30,6 +31,7 @@ function PickerFolder({
   open: ReadonlySet<string>;
   toggle: (id: string) => void;
 }) {
+  const { t } = useLocale();
   const isOpen = open.has(folder.id);
   const listing = useQuery({ ...driveFolderQuery(folder.root ? null : folder.id), enabled: isOpen });
   const here = moving.length > 0 && moving.every((entry) => entry.parentId === folder.id);
@@ -50,7 +52,7 @@ function PickerFolder({
         <button
           type="button"
           className="files-tree-toggle"
-          aria-label={isOpen ? `Close ${folder.name}` : `Open ${folder.name}`}
+          aria-label={isOpen ? t('drive.closeFolderAria', { folder: folder.name }) : t('drive.openFolderAria', { folder: folder.name })}
           onClick={(event) => {
             event.stopPropagation();
             toggle(folder.id);
@@ -60,7 +62,7 @@ function PickerFolder({
         </button>
         <FolderFilled className="files-folder-icon" aria-hidden="true" />
         <span>{folder.name}</span>
-        {here && <span className="files-picker-note">(here now)</span>}
+        {here && <span className="files-picker-note">{t('drive.moveHereNow')}</span>}
       </div>
       {isOpen &&
         !itself &&
@@ -97,6 +99,7 @@ export function DriveMoveDialog({
   onClose: () => void;
   onMoved?: () => void;
 }) {
+  const { t, resolved } = useLocale();
   const client = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([rootId]));
@@ -113,7 +116,7 @@ export function DriveMoveDialog({
     });
 
   const makeFolder = async () => {
-    const under = picked ?? { id: rootId, name: 'Drive' };
+    const under = picked ?? { id: rootId, name: t('drive.title') };
     const name = (naming ?? '').trim();
     if (!name) return;
     try {
@@ -144,8 +147,8 @@ export function DriveMoveDialog({
     }
     if (moved.length > 0) {
       await client.invalidateQueries({ queryKey: ['drive'] });
-      if (moved.length === 1) toast.success(`Moved to ${picked.name}`, moved[0]!.name);
-      else toast.success(`Moved ${moved.length} items to ${picked.name}`, moved.map((e) => e.name).join(', '));
+      if (moved.length === 1) toast.success(t('drive.movedTo', { folder: picked.name }), moved[0]!.name);
+      else toast.success(t('drive.movedItemsTo', { count: String(moved.length), folder: picked.name }), moved.map((e) => e.name).join(', '));
       onMoved?.();
     }
     if (firstError !== null) {
@@ -156,7 +159,10 @@ export function DriveMoveDialog({
     onClose();
   };
 
-  const title = entries.length === 1 ? `Move “${entries[0]!.name}”` : `Move ${entries.length} items`;
+  const title =
+    entries.length === 1
+      ? t('drive.moveSingleTitle', { name: entries[0]!.name })
+      : t('drive.moveMultipleTitle', { items: driveItemCount(entries.length, t, resolved) });
 
   return (
     <Dialog
@@ -170,15 +176,15 @@ export function DriveMoveDialog({
         <>
           {naming === null ? (
             <Button className="files-move-new-folder" icon={<FolderAddOutlined />} onClick={() => setNaming('')}>
-              New folder
+              {t('drive.newFolder')}
             </Button>
           ) : (
             <span className="files-move-naming">
               <Input
                 autoFocus
                 size="small"
-                aria-label="New folder name"
-                placeholder="Folder name"
+                aria-label={t('drive.newFolderNameAria')}
+                placeholder={t('drive.folderNamePlaceholder')}
                 value={naming}
                 onChange={(event) => setNaming(event.target.value)}
                 onKeyDown={(event) => {
@@ -190,21 +196,21 @@ export function DriveMoveDialog({
                 }}
               />
               <Button size="small" onClick={() => void makeFolder()}>
-                Add
+                {t('drive.pickerAdd')}
               </Button>
             </span>
           )}
           <span className="files-move-spacer" />
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" disabled={!picked} loading={busy} onClick={() => void move()}>
-            {picked ? `Move to ${picked.name}` : 'Move'}
+            {picked ? t('drive.moveToFolder', { folder: picked.name }) : t('drive.move')}
           </Button>
         </>
       }
     >
-      <div className="files-picker" role="tree" aria-label="Folders">
+      <div className="files-picker" role="tree" aria-label={t('drive.folders')}>
         <PickerFolder
-          folder={{ id: rootId, name: 'Drive', root: true }}
+          folder={{ id: rootId, name: t('drive.title'), root: true }}
           depth={0}
           moving={entries}
           picked={picked?.id ?? null}

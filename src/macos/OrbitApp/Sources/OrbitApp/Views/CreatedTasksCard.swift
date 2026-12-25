@@ -22,6 +22,7 @@ struct CreatedTasksCard: View {
     @Environment(\.opensPagesOverConsole) private var overConsole
     /// On a wide shell, a task row opens beside the conversation (see `opensTasksOverPage`).
     @Environment(\.opensTasksOverPage) private var overPage
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     @State private var open = false
 
@@ -40,6 +41,8 @@ struct CreatedTasksCard: View {
     private static func listFloor(_ items: [SessionTaskCard.Row]) -> CGFloat {
         CGFloat(min(items.count, 2)) * rowHeight
     }
+
+    private var words: SessionCreatedTasksCopy.Words { SessionCreatedTasksCopy.Words(l10n) }
 
     var body: some View {
         // Read the observable state directly in `body` (outside `TimelineView`) so SwiftUI's
@@ -66,13 +69,13 @@ struct CreatedTasksCard: View {
 
     @ViewBuilder
     private func cardBody(summary: WatchSessionSummary?, watchedTitles: [String: String], now: Date) -> some View {
-        let watched = summary?.watchedTasks(now: now) { watchedTitles[$0.targetResourceId] }
-        if let card = SessionTaskCard(created: console.createdTasks.snapshot, watched: watched ?? []) {
+        let watched = summary?.watchedTasks(now: now, l10n: l10n) { watchedTitles[$0.targetResourceId] }
+        if let card = SessionTaskCard(created: console.createdTasks.snapshot, watched: watched ?? [], l10n: l10n) {
             VStack(spacing: 0) {
                 header(card)
                 if open {
                     Divider().opacity(0.5)
-                    list(card, staleLines: summary?.taskStaleLines(now: now) ?? [])
+                    list(card, staleLines: summary?.taskStaleLines(now: now, l10n: l10n) ?? [])
                 }
             }
             // The tray's floating-card language, so the stack above the composer reads as one
@@ -105,7 +108,7 @@ struct CreatedTasksCard: View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.square").font(.orbitMeta).foregroundStyle(.secondary)
             if let row = card.single {
-                Text(SessionCreatedTasksCopy.title)
+                Text(words.title)
                     .font(.orbitLabel.weight(.semibold))
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -119,7 +122,7 @@ struct CreatedTasksCard: View {
                 if row.watched { eye(stale: row.stale) }
                 trailing(row.pill)
             } else {
-                Text(SessionCreatedTasksCopy.title)
+                Text(words.title)
                     .font(.orbitLabel.weight(.semibold))
                     .lineLimit(1)
                     .fixedSize()
@@ -135,7 +138,7 @@ struct CreatedTasksCard: View {
                 }
                 // What runs, or the newest task, as the Agents line says it; the name yields, the
                 // title and the pill keep their size.
-                if let band = card.band {
+                if let band = card.band(l10n: l10n) {
                     bandText(band)
                         .font(.orbitMeta)
                         .lineLimit(1)
@@ -155,7 +158,7 @@ struct CreatedTasksCard: View {
         .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(open ? "Hides the tasks" : "Shows the tasks")
+        .accessibilityHint(l10n.t(open ? OrbitL10n.Projects.taskCreatedHides : OrbitL10n.Projects.taskCreatedShows))
     }
 
     /// The line's right edge: a running task is the spinner alone, in the column where the Agents and
@@ -175,7 +178,7 @@ struct CreatedTasksCard: View {
         Image(systemName: "eye")
             .font(.orbitMeta)
             .foregroundStyle(stale ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.tint))
-            .accessibilityLabel("Watching")
+            .accessibilityLabel(words.watching)
     }
 
     /// The band, secondary, led by a red `N failed · ` while any task failed.
@@ -263,13 +266,13 @@ struct CreatedTasksCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens the task")
+        .accessibilityHint(l10n.t(OrbitL10n.Projects.taskOpensTask))
     }
 
     /// When the row's task was created, or `elsewhere` for a watched task this session didn't create.
     private func age(_ row: SessionTaskCard.Row) -> String? {
-        guard let createdAt = row.createdAt else { return SessionCreatedTasksCopy.elsewhere }
-        return RelativeTime.format(createdAt)
+        guard let createdAt = row.createdAt else { return words.elsewhere }
+        return RelativeTime.format(createdAt).map(l10n.agoWords)
     }
 
     /// The title in the primary colour — a concrete colour, so a button's tint can't bleed into it —
@@ -277,7 +280,7 @@ struct CreatedTasksCard: View {
     private func rowTitle(_ row: SessionTaskCard.Row) -> Text {
         let title = Text(row.title).foregroundStyle(Color.primary)
         guard let replaced = row.replaces else { return title }
-        let suffix = SessionCreatedTasksCopy.separator + SessionCreatedTasksCopy.replaces(replaced.title)
+        let suffix = SessionCreatedTasksCopy.separator + words.replaces(replaced.title)
         return title + Text(suffix).foregroundStyle(.secondary)
     }
 }

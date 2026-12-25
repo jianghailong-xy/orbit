@@ -1,5 +1,10 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+
 /**
  * What every client says for each failure class: the card in the conversation, the mark in the session list, and the
  * phone alert (the session failure reasons plan, §4.2; the board the owner approved on 2026-12-18,
@@ -8,6 +13,7 @@ package io.orbitd.android.core.cards
  * Change a word here, in the golden file and in every other implementation together.
  */
 object SessionFailureCopy {
+    private val en = OrbitL10n(UiLanguage.EN)
 
     /** The failure classes (shared sessionFailureReason.ts SESSION_FAILURE_CLASSES), in their order there. */
     val CLASSES = listOf("HARNESS", "PROVIDER_LIMIT", "PROVIDER_UNAVAILABLE", "AUTH", "SETUP", "REQUEST", "TASK_CHECK", "POLICY_GATE")
@@ -19,15 +25,17 @@ object SessionFailureCopy {
     enum class MarkIcon { X, HAND, CLOCK }
 
     /** A failure class's mark (shared SESSION_FAILURE_MARKS). */
-    enum class Mark(val word: String, val tone: Tone, val icon: MarkIcon) {
-        ORBIT_ERROR("Orbit error", Tone.RED, MarkIcon.X),
-        LIMIT_REACHED("Limit reached", Tone.GREY, MarkIcon.CLOCK),
-        PROVIDER_UNAVAILABLE("Provider unavailable", Tone.GREY, MarkIcon.CLOCK),
-        SIGN_IN_NEEDED("Sign-in needed", Tone.AMBER, MarkIcon.HAND),
-        SETUP_NEEDED("Setup needed", Tone.AMBER, MarkIcon.HAND),
-        MESSAGE_REFUSED("Message refused", Tone.AMBER, MarkIcon.HAND),
-        CHECK_FAILED("Check failed", Tone.RED, MarkIcon.X),
-        WAITING_FOR_PREREQUISITE("Waiting for prerequisite", Tone.GREY, MarkIcon.CLOCK),
+    enum class Mark(val word: String, val tone: Tone, val icon: MarkIcon, private val key: String) {
+        ORBIT_ERROR("Orbit error", Tone.RED, MarkIcon.X, Sessions.failureMarkOrbitError),
+        LIMIT_REACHED("Limit reached", Tone.GREY, MarkIcon.CLOCK, Sessions.failureMarkLimitReached),
+        PROVIDER_UNAVAILABLE("Provider unavailable", Tone.GREY, MarkIcon.CLOCK, Sessions.failureMarkProviderUnavailable),
+        SIGN_IN_NEEDED("Sign-in needed", Tone.AMBER, MarkIcon.HAND, Sessions.failureMarkSignInNeeded),
+        SETUP_NEEDED("Setup needed", Tone.AMBER, MarkIcon.HAND, Sessions.failureMarkSetupNeeded),
+        MESSAGE_REFUSED("Message refused", Tone.AMBER, MarkIcon.HAND, Sessions.failureMarkMessageRefused),
+        CHECK_FAILED("Check failed", Tone.RED, MarkIcon.X, Sessions.failureMarkCheckFailed),
+        WAITING_FOR_PREREQUISITE("Waiting for prerequisite", Tone.GREY, MarkIcon.CLOCK, Sessions.failureMarkWaitingForPrerequisite);
+
+        fun label(l10n: OrbitL10n = en): String = l10n.t(key)
     }
 
     /** The mark of each class (shared CLASS_MARKS). */
@@ -50,23 +58,26 @@ object SessionFailureCopy {
 
     /** A card action, by the label the golden table gives it (shared SESSION_FAILURE_ACTION_LABELS). `{model}` is the
      * composer's next model. */
-    enum class Action(val label: String) {
-        TRY_NOW("Try now"),
-        TURN_OFF_AUTO_RETRY("Turn off auto-retry"),
-        TRY_AGAIN("Try again"),
-        CONTINUE("Continue"),
-        CHAT_ABOUT_THIS("Chat about this"),
+    enum class Action(val label: String, private val key: String) {
+        TRY_NOW("Try now", Sessions.failureActionTryNow),
+        TURN_OFF_AUTO_RETRY("Turn off auto-retry", Sessions.failureActionTurnOffAutoRetry),
+        TRY_AGAIN("Try again", Sessions.failureActionTryAgain),
+        CONTINUE("Continue", Sessions.failureActionContinue),
+        CHAT_ABOUT_THIS("Chat about this", Sessions.failureActionChatAboutThis),
         /** A switch, not a button. */
-        AUTO_RETRY("Auto-retry"),
-        SWITCH_ACCOUNT_OR_MODEL("Switch account or model"),
-        RETRY_ON_MODEL("Retry on {model}"),
-        OPEN_MACHINES_AND_MODELS("Open Machines & models"),
-        OPEN_THE_RUNNER("Open the runner"),
-        START_IT_AGAIN("Start it again"),
-        EDIT_MESSAGE("Edit message"),
-        SHOW_DETAILS("Show details"),
-        VIEW_CHECK_OUTPUT("View check output"),
-        OPEN_THE_PREREQUISITE("Open the prerequisite"),
+        AUTO_RETRY("Auto-retry", Sessions.failureActionAutoRetry),
+        SWITCH_ACCOUNT_OR_MODEL("Switch account or model", Sessions.failureActionSwitchAccountOrModel),
+        RETRY_ON_MODEL("Retry on {model}", Sessions.failureActionRetryOnModel),
+        OPEN_MACHINES_AND_MODELS("Open Machines & models", Sessions.failureActionOpenMachinesAndModels),
+        OPEN_THE_RUNNER("Open the runner", Sessions.failureActionOpenTheRunner),
+        START_IT_AGAIN("Start it again", Sessions.failureActionStartItAgain),
+        EDIT_MESSAGE("Edit message", Sessions.failureActionEditMessage),
+        SHOW_DETAILS("Show details", Sessions.failureActionShowDetails),
+        VIEW_CHECK_OUTPUT("View check output", Sessions.failureActionViewCheckOutput),
+        OPEN_THE_PREREQUISITE("Open the prerequisite", Sessions.failureActionOpenThePrerequisite);
+
+        fun localizedLabel(l10n: OrbitL10n = en, model: String? = null): String =
+            if (this == RETRY_ON_MODEL) l10n.t(key, mapOf("model" to (model ?: "{model}"))) else l10n.t(key)
     }
 
     /** The rows under Show details, on every card (shared SESSION_FAILURE_DETAILS). */
@@ -75,6 +86,12 @@ object SessionFailureCopy {
         const val code = "Code:"
         const val sessionId = "Session id:"
         const val copy = "Copy"
+
+        fun summary(l10n: OrbitL10n = en): String = l10n.t(Sessions.failureActionShowDetails)
+        fun hide(l10n: OrbitL10n = en): String = l10n.t(Sessions.failureActionHideDetails)
+        fun code(l10n: OrbitL10n = en): String = l10n.t(Sessions.failureDetailsCode)
+        fun sessionId(l10n: OrbitL10n = en): String = l10n.t(Sessions.failureDetailsSessionId)
+        fun copy(l10n: OrbitL10n = en): String = l10n.t(Sessions.failureDetailsCopy)
     }
 
     /** The server's `failureReason`, as the card reads it; null from an older server. */
@@ -122,26 +139,26 @@ object SessionFailureCopy {
     )
 
     /** Who answers the session, as the card names it: the built-in provider's name, or a configured one's own label. */
-    fun providerName(provider: String?, label: String? = null): String =
-        PROVIDER_NAMES[provider] ?: (label?.takeIf { it.isNotEmpty() } ?: "The provider")
+    fun providerName(provider: String?, label: String? = null, l10n: OrbitL10n = en): String =
+        PROVIDER_NAMES[provider] ?: (label?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.failureDefaultProvider))
 
-    /** A refused start's one-line diagnosis, per fixAction (shared SOURCE_FIX_ACTION_WHY): which of the contract's
-     * situations this is, before the next step says what to do about it. */
-    private val FIX_ACTION_WHY = mapOf(
-        "BIND_CODEBASE" to "This project has no repository bound to it, so there is nothing to start from.",
-        "FIX_WORKSPACE_REPO" to "The workspace this run belongs to is not the repository this project starts from.",
-        "RETRY_OR_FIX_CREDENTIALS" to "The runner could not reach the repository this ref lives in.",
-        "CLONE_WORKSPACE_REPO" to "The work folder is not a git checkout of the project’s repository.",
-        "FIX_WORKSPACE_REMOTE" to "The checkout on this machine does not have the git remote this project reads from.",
-        "FIX_REF" to "Its baseline is a branch that doesn’t exist yet — this project’s integration line has not been created.",
-        "RESTORE_COMMIT" to "The commit this run was pinned to is missing from the runner’s repository.",
-        "SYNC_INTEGRATION_LINE" to "A prerequisite has landed, but the line this run starts from has not absorbed it yet.",
-        "ENABLE_ISOLATION" to "The runner could not create an isolated worktree on the pinned commit.",
-        "UPGRADE_RUNNER" to "This runner is too old to start from a pinned project commit.",
-        "START_NEW_RUN" to "That baseline is closed to a second resolution, so this run cannot be restarted.",
-        "FIX_CODEBASE_CONFIG" to "This project’s repository binding is not valid.",
-        "ASSIGN_ON_FORK_RUNNER" to "This task starts from a session’s snapshot, which exists only on that session’s machine.",
-        "FORK_OUTSIDE_PROJECT" to "This project starts every task from its own line, so a task cannot start from a session’s snapshot here.",
+    /** A refused start's one-line diagnosis key, per fixAction (shared SOURCE_FIX_ACTION_WHY_KEYS). */
+    private val FIX_ACTION_WHY_KEYS = mapOf(
+        "BIND_CODEBASE" to Projects.projectRefusedBindCodebase,
+        "FIX_WORKSPACE_REPO" to Projects.projectRefusedWorkspaceRepo,
+        "RETRY_OR_FIX_CREDENTIALS" to Projects.projectRefusedCredentials,
+        "CLONE_WORKSPACE_REPO" to Projects.projectRefusedNoCheckout,
+        "FIX_WORKSPACE_REMOTE" to Projects.projectRefusedRemote,
+        "FIX_REF" to Projects.projectRefusedRef,
+        "RESTORE_COMMIT" to Projects.projectRefusedCommit,
+        "SYNC_INTEGRATION_LINE" to Projects.projectRefusedSync,
+        "ENABLE_ISOLATION" to Projects.projectRefusedIsolation,
+        "FIX_RUNNER_CHECKOUT" to Projects.projectRefusedRunnerCheckout,
+        "UPGRADE_RUNNER" to Projects.projectRefusedOldRunner,
+        "START_NEW_RUN" to Projects.projectRefusedClosedBaseline,
+        "FIX_CODEBASE_CONFIG" to Projects.projectRefusedCodebaseConfig,
+        "ASSIGN_ON_FORK_RUNNER" to Projects.projectRefusedForkRunner,
+        "FORK_OUTSIDE_PROJECT" to Projects.projectRefusedForkOutside,
     )
 
     /** The source refusal code's fixAction (shared SOURCE_FIX_ACTIONS), which pairs it with its diagnosis. */
@@ -155,6 +172,7 @@ object SessionFailureCopy {
         "BASE_SHA_UNAVAILABLE" to "RESTORE_COMMIT",
         "DEPENDENCY_BASE_NOT_LANDED" to "SYNC_INTEGRATION_LINE",
         "WORKTREE_REQUIRED" to "ENABLE_ISOLATION",
+        "CHECKOUT_FAILED" to "FIX_RUNNER_CHECKOUT",
         "SOURCE_PROTOCOL_UNSUPPORTED" to "UPGRADE_RUNNER",
         "SOURCE_PIN_IMMUTABLE" to "START_NEW_RUN",
         "CODEBASE_AUTHORITY_INVALID" to "FIX_CODEBASE_CONFIG",
@@ -170,76 +188,88 @@ object SessionFailureCopy {
     /** The branch a full ref names; a ref outside `refs/heads/` comes back whole (shared branchName). */
     private fun branchName(ref: String?): String? = ref?.removePrefix("refs/heads/")?.takeIf { it.isNotEmpty() }
 
-    private fun setupBody(code: String?, machine: String, engine: String, error: String?): String = when (code) {
-        "ENGINE_NOT_INSTALLED" -> "$engine isn’t installed on $machine"
-        "RUNNER_TOO_OLD" -> "Waiting for a newer runner"
-        "WORK_DIR_UNUSABLE" -> "The working directory on $machine can’t be used"
-        "CHECK_TOOL_MISSING" -> "The task’s check needs a tool that isn’t installed on $machine"
-        else -> SOURCE_FIX_ACTIONS[code]?.let(FIX_ACTION_WHY::get) ?: error ?: "$machine couldn’t start this run"
+    private fun setupBody(code: String?, machine: String, engine: String, error: String?, l10n: OrbitL10n): String = when (code) {
+        "ENGINE_NOT_INSTALLED" -> l10n.t(Sessions.failureSetupEngineNotInstalled, mapOf("engine" to engine, "machine" to machine))
+        "RUNNER_TOO_OLD" -> l10n.t(Sessions.failureSetupRunnerTooOld)
+        "WORK_DIR_UNUSABLE" -> l10n.t(Sessions.failureSetupWorkDirUnusable, mapOf("machine" to machine))
+        "CHECK_TOOL_MISSING" -> l10n.t(Sessions.failureSetupCheckToolMissing, mapOf("machine" to machine))
+        else -> SOURCE_FIX_ACTIONS[code]?.let(FIX_ACTION_WHY_KEYS::get)?.let { l10n.t(it) }
+            ?: error ?: l10n.t(Sessions.failureSetupDefault, mapOf("machine" to machine))
     }
 
     /** The card for one failure. An unknown class, or none, draws "This run failed" with the engine's or runner's words. */
-    fun card(input: Input): Card {
+    fun card(input: Input, l10n: OrbitL10n = en): Card {
         val cls = knownClass(input.reason?.cls)
         val code = input.reason?.code
         val error = firstLine(input.error)
-        val provider = input.provider?.takeIf { it.isNotEmpty() } ?: "The provider"
-        val engine = input.engine?.takeIf { it.isNotEmpty() } ?: "The engine"
-        val machine = input.machine?.takeIf { it.isNotEmpty() } ?: "This runner"
+        val defaultProvider = l10n.t(Sessions.failureDefaultProvider)
+        val isDefaultProvider = input.provider.isNullOrEmpty() || input.provider == "The provider" || input.provider == defaultProvider
+        val provider = if (isDefaultProvider) defaultProvider else input.provider!!
+        val providerLower = if (isDefaultProvider) l10n.t(Sessions.failureDefaultProviderLower) else provider
+        val providerShort = if (isDefaultProvider) l10n.t(Sessions.failureDefaultProviderShort) else provider
+        val engine = input.engine?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.failureDefaultEngine)
+        val machine = input.machine?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.failureDefaultMachine)
         val armed = !input.retrying.isNullOrEmpty()
-        // A retry the server has armed is said, and offered, the same way on every class whose card has no switch of its own.
-        val retry = if (armed) " Trying again ${input.retrying}." else ""
+        val retrySentence = if (armed) l10n.t(Sessions.failureTryingAgain, mapOf("retrying" to input.retrying!!)) else ""
+        val retry = if (armed) " $retrySentence" else ""
         val or = { main: Action, second: Action ->
             if (armed) listOf(Action.TRY_NOW, Action.TURN_OFF_AUTO_RETRY) else listOf(main, second)
         }
         return when (cls) {
             "HARNESS" -> {
-                val ran = if (armed) "" else if (input.workRan) " Some steps had already run. Continue picks up from there."
-                    else " Nothing had run yet, so it's safe to try again."
-                Card("Orbit hit a problem", "This wasn't caused by your message or your task.$retry$ran",
+                val ran = if (armed) "" else " " + l10n.t(if (input.workRan) Sessions.failureHarnessWorkRan else Sessions.failureHarnessNothingRan)
+                Card(l10n.t(Sessions.failureHarnessTitle), "${l10n.t(Sessions.failureHarnessBodyBase)}$retry$ran",
                     if (armed) Tone.GREY else Tone.RED, or(if (input.workRan) Action.CONTINUE else Action.TRY_AGAIN, Action.CHAT_ABOUT_THIS))
             }
-            "PROVIDER_LIMIT" -> Card(
-                "${input.limit?.takeIf { it.isNotEmpty() } ?: "Usage"} limit reached",
-                "${input.account?.takeIf { it.isNotEmpty() }?.let { "$it's" } ?: "The"} limit on ${if (provider == "The provider") "the provider" else provider} is used up." +
-                    (input.resets?.takeIf { it.isNotEmpty() }?.let { " It resets $it." } ?: ""),
-                Tone.GREY, listOf(Action.AUTO_RETRY, Action.SWITCH_ACCOUNT_OR_MODEL),
-                autoRetryNote = if (armed) retry.trim() else null)
-            "PROVIDER_UNAVAILABLE" -> Card("Provider unavailable", "$provider couldn't answer. Your message didn't cause this.",
-                Tone.GREY, listOf(Action.AUTO_RETRY, Action.RETRY_ON_MODEL), autoRetryNote = if (armed) retry.trim() else null)
+            "PROVIDER_LIMIT" -> {
+                val limit = input.limit?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.failureDefaultLimit)
+                val usedUp = input.account?.takeIf { it.isNotEmpty() }
+                    ?.let { l10n.t(Sessions.failureLimitBodyAccount, mapOf("account" to it, "provider" to providerLower)) }
+                    ?: l10n.t(Sessions.failureLimitBodyGeneric, mapOf("provider" to providerLower))
+                val resets = input.resets?.takeIf { it.isNotEmpty() }
+                    ?.let { " " + l10n.t(Sessions.failureLimitResets, mapOf("resets" to it)) } ?: ""
+                Card(l10n.t(Sessions.failureLimitTitle, mapOf("limit" to limit)), "$usedUp$resets",
+                    Tone.GREY, listOf(Action.AUTO_RETRY, Action.SWITCH_ACCOUNT_OR_MODEL),
+                    autoRetryNote = if (armed) retrySentence else null)
+            }
+            "PROVIDER_UNAVAILABLE" -> Card(l10n.t(Sessions.failureUnavailableTitle),
+                l10n.t(Sessions.failureUnavailableBody, mapOf("provider" to provider)),
+                Tone.GREY, listOf(Action.AUTO_RETRY, Action.RETRY_ON_MODEL), autoRetryNote = if (armed) retrySentence else null)
             "AUTH" -> {
                 val actions = or(Action.OPEN_MACHINES_AND_MODELS, Action.TRY_AGAIN)
                 if (code == "CREDENTIAL_REFUSED" && !input.apiKey) {
-                    Card("Sign in to ${input.engine?.takeIf { it.isNotEmpty() } ?: "the engine"}",
-                        "$machine's ${input.engine?.takeIf { it.isNotEmpty() } ?: "engine"} sign-in was refused. Sign in again, then retry.$retry",
+                    val named = input.engine?.takeIf { it.isNotEmpty() }
+                    Card(l10n.t(Sessions.failureAuthSignInTitle, mapOf("engine" to (named ?: l10n.t(Sessions.failureDefaultEngineLower)))),
+                        l10n.t(Sessions.failureAuthSignInBody, mapOf("machine" to machine, "engine" to (named ?: l10n.t(Sessions.failureDefaultEngineShort)))) + retry,
                         Tone.AMBER, actions)
                 } else {
                     val said = firstLine(input.reason?.said)?.removeSuffix(".")
-                    Card("$provider account needs attention",
-                        (said?.let { "$provider said: \"$it\". " } ?: "") +
-                            "Fix it in your ${if (provider == "The provider") "provider" else provider} account, then retry.$retry",
+                    val saidPart = said?.let { l10n.t(Sessions.failureAuthAccountSaid, mapOf("provider" to provider, "said" to it)) + " " } ?: ""
+                    Card(l10n.t(Sessions.failureAuthAccountTitle, mapOf("provider" to provider)),
+                        saidPart + l10n.t(Sessions.failureAuthAccountFix, mapOf("provider" to providerShort)) + retry,
                         Tone.AMBER, actions)
                 }
             }
-            "SETUP" -> Card("$machine isn't ready for this run",
-                setupBody(code, input.machine?.takeIf { it.isNotEmpty() } ?: "this runner", engine, error) +
+            "SETUP" -> Card(l10n.t(Sessions.failureSetupTitle, mapOf("machine" to machine)),
+                setupBody(code, input.machine?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.failureDefaultMachineLower), engine, error, l10n) +
                     if (armed) ".$retry" else "",
                 Tone.AMBER, or(Action.OPEN_THE_RUNNER, Action.START_IT_AGAIN))
-            "REQUEST" -> Card("$provider refused this message",
-                "Sending it again will get the same answer. Change the message and send it.",
+            "REQUEST" -> Card(l10n.t(Sessions.failureRequestTitle, mapOf("provider" to provider)),
+                l10n.t(Sessions.failureRequestBody),
                 Tone.AMBER, listOf(Action.EDIT_MESSAGE, Action.SHOW_DETAILS))
             "TASK_CHECK" -> {
                 val exited = CHECK_EXITED.find(input.error?.trim() ?: "")
-                Card("The task's check failed",
-                    (if (exited != null) "The command exited with ${exited.groupValues[1]}. The task expects ${exited.groupValues[2]}."
-                        else "The command didn't exit the way the task expects.") + retry,
+                val bodyBase = if (exited != null)
+                    l10n.t(Sessions.failureTaskCheckBodyExited, mapOf("actual" to exited.groupValues[1], "expected" to exited.groupValues[2]))
+                else l10n.t(Sessions.failureTaskCheckBodyDefault)
+                Card(l10n.t(Sessions.failureTaskCheckTitle), "$bodyBase$retry",
                     Tone.RED, or(Action.VIEW_CHECK_OUTPUT, Action.START_IT_AGAIN))
             }
-            "POLICY_GATE" -> Card("Waiting for a prerequisite",
-                if (code == "FORK_IN_BOUND_PROJECT") FIX_ACTION_WHY.getValue("FORK_OUTSIDE_PROJECT")
-                else "${branchName(input.branch) ?: "The project's branch"} doesn't have the work this task depends on yet. Orbit stopped the run before it started.",
+            "POLICY_GATE" -> Card(l10n.t(Sessions.failurePolicyGateTitle),
+                if (code == "FORK_IN_BOUND_PROJECT") l10n.t(FIX_ACTION_WHY_KEYS.getValue("FORK_OUTSIDE_PROJECT"))
+                else l10n.t(Sessions.failurePolicyGateBody, mapOf("branch" to (branchName(input.branch) ?: l10n.t(Sessions.failureDefaultBranch)))),
                 Tone.GREY, listOf(Action.OPEN_THE_PREREQUISITE, Action.CHAT_ABOUT_THIS))
-            else -> Card("This run failed", "${error ?: "No reason was recorded."}$retry",
+            else -> Card(l10n.t(Sessions.failureGenericTitle), "${error ?: l10n.t(Sessions.failureGenericNoReason)}$retry",
                 if (armed) Tone.GREY else Tone.RED, or(Action.TRY_AGAIN, Action.CHAT_ABOUT_THIS))
         }
     }
@@ -248,10 +278,10 @@ object SessionFailureCopy {
      * The phone alert's line for a failure: its card's title, never the raw error, which an engine may have filled with
      * the agent's own sentence. Null for a project rule that stopped the run on purpose: that is a wait, not a failure.
      */
-    fun alert(input: Input): String? {
+    fun alert(input: Input, l10n: OrbitL10n = en): String? {
         val cls = knownClass(input.reason?.cls)
         if (cls == "POLICY_GATE") return null
-        val title = card(input).title
-        return if (cls != null) "Failed · $title" else title
+        val title = card(input, l10n).title
+        return if (cls != null) l10n.t(Sessions.failureAlertPrefix, mapOf("title" to title)) else title
     }
 }

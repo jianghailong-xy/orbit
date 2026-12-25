@@ -1,5 +1,7 @@
 package io.orbitd.android.core.schedule
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import java.io.File
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
@@ -101,6 +103,17 @@ class ScheduleCopyParityTest {
             val form = if (row.str("form") == "long") ScheduleDisplay.RuleForm.long else ScheduleDisplay.RuleForm.short
             assertEquals(row.str("board"), row.str("text"), ScheduleDisplay.ruleText(rule, form))
         }
+    }
+
+    /** The same inputs under Chinese: no board phrase falls back to its English words. */
+    @Test fun thePhrasesFollowTheLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val short = rows("rules").filter { it.str("form") != "long" }.associate { it.str("text") to ScheduleRule.parse(it["rule"])!! }
+        assertEquals("每天 10:00", ScheduleDisplay.ruleText(short.getValue("Daily 10:00"), l10n = zh))
+        assertEquals("工作日 09:00", ScheduleDisplay.ruleText(short.getValue("Weekdays at 09:00"), l10n = zh))
+        assertEquals("14 次运行 · 41 分钟", ScheduleDisplay.usageText(14, 41, zh))
+        assertEquals("最多每周 7 次", ScheduleDisplay.costsParts(7, zh).text)
+        assertEquals("仅检查 · 只读取和汇报，不做任何修改", ScheduleDisplay.mayText("CHECK_ONLY", zh))
     }
 
     @Test fun costsAllowedUsageAndMay() {

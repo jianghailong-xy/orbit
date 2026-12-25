@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.schedule.ConditionDisplay
 import io.orbitd.android.core.schedule.ConditionView
 import io.orbitd.android.core.schedule.ScheduleCard
@@ -62,11 +64,11 @@ private fun bold(lead: String, rest: String): AnnotatedString = buildAnnotatedSt
 }
 
 /** "Check only · reads and reports, edits nothing", the label in bold. */
-internal fun mayText(level: String): AnnotatedString = ScheduleDisplay.accessCopy(level).let { bold(it.label, "${SC.separator}${it.detail}") }
+internal fun mayText(level: String, l10n: OrbitL10n): AnnotatedString = ScheduleDisplay.accessCopy(level, l10n).let { bold(it.label, "${SC.separator}${it.detail}") }
 
 /** "Up to 7 runs a week", the runs in bold. */
-internal fun costsText(runsPerWeek: Int): AnnotatedString {
-    val parts = ScheduleDisplay.costsParts(runsPerWeek)
+internal fun costsText(runsPerWeek: Int, l10n: OrbitL10n): AnnotatedString {
+    val parts = ScheduleDisplay.costsParts(runsPerWeek, l10n)
     return buildAnnotatedString { append(parts.before); withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(parts.emphasis) }; append(parts.after) }
 }
 
@@ -107,18 +109,19 @@ private class CardPress {
 fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspend (Boolean) -> ScheduledStore.PressResult) {
     val scope = rememberCoroutineScope()
     val press = remember(card.id) { CardPress() }
+    val l10n = LocalOrbitL10n.current
     val zone = java.util.TimeZone.getDefault().id
-    val whenText = card.`when`?.let { ScheduleDisplay.createWhen(it, Instant.now(), zone) }
-    // A WHEN rule's When lines: the server's, else worked out from the rule.
-    val conditionLines = card.`when`?.let { w -> w.rule.condition?.let { w.condition ?: ConditionDisplay.whenLines(it, runner = null,
-        diagnosticCommands = (w.rule as? ScheduleRule.When)?.diagnosticCommands.orEmpty()) } }
+    val whenText = card.`when`?.let { ScheduleDisplay.createWhen(it, Instant.now(), zone, l10n) }
+    // A WHEN rule's When lines: the server's, worded again, else worked out from the rule.
+    val conditionLines = card.`when`?.let { w -> w.rule.condition?.let { c -> w.condition?.let { ConditionDisplay.whenLinesWords(it, c, l10n) }
+        ?: ConditionDisplay.whenLines(c, runner = null, diagnosticCommands = (w.rule as? ScheduleRule.When)?.diagnosticCommands.orEmpty(), l10n = l10n) } }
     CardBox(tag = "schedule-create-card") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // A WHEN rule's card carries the gauge (condition-triggers board ③).
                 Icon(painterResource(if (conditionLines == null) R.drawable.ic_calendar else R.drawable.ic_gauge), null, Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.primary)
-                Text(SC.CreateCard.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+                Text(l10n.t(SC.CreateCard.title), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
             }
             if (!panel) card.title?.let { Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)) }
             card.readBack?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -128,7 +131,7 @@ fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspe
                     // checked, and the command verbatim — what Create approves.
                     val (lead, rest) = ConditionDisplay.whenTextParts(conditionLines, card.`when`?.rule?.condition)
                     Box(Modifier.testTag("schedule-create-when-condition")) {
-                        FactRow(SC.CreateCard.`when`) {
+                        FactRow(l10n.t(SC.CreateCard.`when`)) {
                             Text(bold(lead, rest), style = MaterialTheme.typography.bodyMedium)
                             val secondary = MaterialTheme.colorScheme.onSurfaceVariant
                             conditionLines.repeat?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
@@ -146,22 +149,22 @@ fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspe
                         }
                     }
                 } else whenText?.let { w ->
-                    FactRow(SC.CreateCard.`when`) {
+                    FactRow(l10n.t(SC.CreateCard.`when`)) {
                         Text(listOf(w.rule, w.zone).joinToString(SC.separator), style = MaterialTheme.typography.bodyMedium)
                         w.firstRun?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
                 card.runsIn?.let { r ->
-                    FactRow(SC.CreateCard.runsIn) { Text(ScheduleDisplay.runsInText(r.workspaceName ?: r.workspaceId, r.engine), style = MaterialTheme.typography.bodyMedium) }
+                    FactRow(l10n.t(SC.CreateCard.runsIn)) { Text(ScheduleDisplay.runsInText(r.workspaceName ?: r.workspaceId, r.engine, l10n), style = MaterialTheme.typography.bodyMedium) }
                 }
-                card.may?.let { m -> FactRow(SC.CreateCard.may) { Text(mayText(m.accessLevel), style = MaterialTheme.typography.bodyMedium) } }
-                card.costs?.let { c -> FactRow(SC.CreateCard.costs) { Text(costsText(c.runsPerWeek), style = MaterialTheme.typography.bodyMedium) } }
-                card.today?.let { t -> FactRow(SC.CreateCard.today) { Text(t.summary ?: t.key, style = MaterialTheme.typography.bodyMedium) } }
+                card.may?.let { m -> FactRow(l10n.t(SC.CreateCard.may)) { Text(mayText(m.accessLevel, l10n), style = MaterialTheme.typography.bodyMedium) } }
+                card.costs?.let { c -> FactRow(l10n.t(SC.CreateCard.costs)) { Text(costsText(c.runsPerWeek, l10n), style = MaterialTheme.typography.bodyMedium) } }
+                card.today?.let { t -> FactRow(l10n.t(SC.CreateCard.today)) { Text(t.summary ?: t.key, style = MaterialTheme.typography.bodyMedium) } }
             }
-            Text(card.notice ?: ScheduleDisplay.createNotice(null), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(card.notice?.let { ScheduleDisplay.noticeWords(it, l10n) } ?: ScheduleDisplay.createNotice(null, l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             press.said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheduleRed()) }
         }
-        if (card.isPending && !press.pressed) CardFoot(SC.Actions.notNow, SC.Actions.create, press.busy, "schedule-create-${card.id}",
+        if (card.isPending && !press.pressed) CardFoot(l10n.t(SC.Actions.notNow), l10n.t(SC.Actions.create), press.busy, "schedule-create-${card.id}",
             onDecline = { pressCard(scope, press, false, decide) }, onAllow = { pressCard(scope, press, true, decide) })
     }
 }
@@ -179,7 +182,8 @@ private fun pressCard(scope: kotlinx.coroutines.CoroutineScope, press: CardPress
 /** An envelope card (board 02 ②): "Let Codex stable check open PRs?", Now and Asked, the note, and Keep … / Allow. */
 @Composable
 fun ScheduleEnvelopeCard(card: ScheduleCard, scheduleTitle: String?, ruleNow: ScheduleRule?, decide: suspend (Boolean) -> ScheduledStore.PressResult) {
-    val text = ScheduleDisplay.envelopeCard(card, scheduleTitle, ruleNow) ?: return
+    val l10n = LocalOrbitL10n.current
+    val text = ScheduleDisplay.envelopeCard(card, scheduleTitle, ruleNow, l10n) ?: return
     val scope = rememberCoroutineScope()
     val press = remember(card.id) { CardPress() }
     val warn = scheduleWarn()
@@ -193,21 +197,21 @@ fun ScheduleEnvelopeCard(card: ScheduleCard, scheduleTitle: String?, ruleNow: Sc
                 if (card.envelope?.widens?.contains("PROBE_COMMAND") == true) {
                     // A new probe command (condition-triggers board ⑥ ③): both commands verbatim, since changing the command is
                     // changing what was approved.
-                    text.now?.let { now -> FactRow(SC.EnvelopeCard.now) { ConditionCommandBox(now.text) } }
-                    FactRow(SC.EnvelopeCard.asked) { ConditionCommandBox(text.asked.text) }
+                    text.now?.let { now -> FactRow(l10n.t(SC.EnvelopeCard.now)) { ConditionCommandBox(now.text) } }
+                    FactRow(l10n.t(SC.EnvelopeCard.asked)) { ConditionCommandBox(text.asked.text) }
                 } else if (card.envelope?.widens?.contains("DIAGNOSTIC_COMMANDS") == true) {
                     // New diagnostic commands: each side lists its commands verbatim, one box a line.
                     val boxes: @Composable (String) -> Unit = { side ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (side == ScheduleConditionCopy.diagnosticsNone) Text(side, style = MaterialTheme.typography.bodyMedium)
+                            if (side == l10n.t(ScheduleConditionCopy.diagnosticsNone)) Text(side, style = MaterialTheme.typography.bodyMedium)
                             else side.split("; ").forEach { ConditionCommandBox(it) }
                         }
                     }
-                    text.now?.let { now -> FactRow(SC.EnvelopeCard.now) { boxes(now.text) } }
-                    FactRow(SC.EnvelopeCard.asked) { boxes(text.asked.text) }
+                    text.now?.let { now -> FactRow(l10n.t(SC.EnvelopeCard.now)) { boxes(now.text) } }
+                    FactRow(l10n.t(SC.EnvelopeCard.asked)) { boxes(text.asked.text) }
                 } else {
-                    text.now?.let { now -> FactRow(SC.EnvelopeCard.now) { Text(now.text, style = MaterialTheme.typography.bodyMedium) } }
-                    FactRow(SC.EnvelopeCard.asked) {
+                    text.now?.let { now -> FactRow(l10n.t(SC.EnvelopeCard.now)) { Text(now.text, style = MaterialTheme.typography.bodyMedium) } }
+                    FactRow(l10n.t(SC.EnvelopeCard.asked)) {
                         val asked = text.asked
                         Text(if (asked.lead.isNotEmpty() && asked.text.startsWith(asked.lead)) bold(asked.lead, asked.text.removePrefix(asked.lead))
                             else AnnotatedString(asked.text), style = MaterialTheme.typography.bodyMedium)
@@ -217,7 +221,7 @@ fun ScheduleEnvelopeCard(card: ScheduleCard, scheduleTitle: String?, ruleNow: Sc
             Text(text.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             press.said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheduleRed()) }
         }
-        if (card.isPending && !press.pressed) CardFoot(text.keep, SC.Actions.allow, press.busy, "schedule-envelope-${card.id}",
+        if (card.isPending && !press.pressed) CardFoot(text.keep, l10n.t(SC.Actions.allow), press.busy, "schedule-envelope-${card.id}",
             onDecline = { pressCard(scope, press, false, decide) }, onAllow = { pressCard(scope, press, true, decide) })
     }
 }
@@ -230,7 +234,8 @@ fun ScheduleRecordLine(record: ScheduleChangeRecord, undo: (suspend () -> String
     var busy by remember { mutableStateOf(false) }
     var undone by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
-    val parts = ScheduleDisplay.changeLineParts(record)
+    val l10n = LocalOrbitL10n.current
+    val parts = ScheduleDisplay.changeLineParts(record, l10n = l10n)
     val undoable = ScheduleDisplay.recordUndoable(record) && !undone
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
         .padding(horizontal = 12.dp, vertical = 10.dp).testTag("schedule-record-line"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -244,9 +249,9 @@ fun ScheduleRecordLine(record: ScheduleChangeRecord, undo: (suspend () -> String
                 busy = true
                 scope.launch { said = undo(); undone = said == null; busy = false }
             }, enabled = undoable && !busy, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.testTag("schedule-record-undo-${record.revision}")) {
-                Text(SC.Actions.undo)
+                Text(l10n.t(SC.Actions.undo))
             }
-            if (open != null) TextButton(onClick = open, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(SC.Actions.open) }
+            if (open != null) TextButton(onClick = open, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(l10n.t(SC.Actions.open)) }
         }
         said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheduleRed()) }
     }
@@ -260,23 +265,24 @@ fun ScheduleRecordLine(record: ScheduleChangeRecord, undo: (suspend () -> String
 @Composable
 fun ScheduleChangeOpeningView(opening: ScheduleChangeOpening, openSchedule: (String) -> Unit) {
     val T = SC.ChangeConversation
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("schedule-change-opening"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Text(buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(opening.title) }
-                append(SC.separator); append(opening.runsIn)
+                append(SC.separator); append(ScheduleDisplay.runsInWords(opening.runsIn, l10n))
             }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { openSchedule(opening.scheduleId) }, contentPadding = PaddingValues(horizontal = 4.dp),
-                modifier = Modifier.testTag("schedule-change-open")) { Text(T.openSchedule) }
+                modifier = Modifier.testTag("schedule-change-open")) { Text(l10n.t(T.openSchedule)) }
         }
         // Orbit's first message (§8.2): what should change, the schedule as it is, and what it can do at once.
-        Text(boldTitle(ScheduleDisplay.fill(T.lead, mapOf("title" to opening.title)), opening.title), style = MaterialTheme.typography.bodyMedium)
+        Text(boldTitle(l10n.t(T.lead, mapOf("title" to opening.title)), opening.title), style = MaterialTheme.typography.bodyMedium)
         Column(Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
             .padding(12.dp).testTag("schedule-change-rows"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            scheduleChangeOpeningRows(opening).forEach { row -> FactRow(row.label) { Text(row.text, style = MaterialTheme.typography.bodyMedium) } }
+            scheduleChangeOpeningRows(opening, l10n).forEach { row -> FactRow(row.label) { Text(row.text, style = MaterialTheme.typography.bodyMedium) } }
         }
-        Text(T.tail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(l10n.t(T.tail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -295,21 +301,22 @@ private fun boldTitle(text: String, title: String): AnnotatedString {
 @Composable
 fun ScheduleRunStrip(schedule: ScheduleView, run: ScheduleRunView, condition: ConditionView? = null, notStarted: Boolean = false) {
     val zone = java.util.TimeZone.getDefault().id
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("schedule-run-strip"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (run.trigger == "CONDITION") {
             // A run its condition started names the firing, not a planned time (condition-triggers board ⑤ ②).
             Row(Modifier.testTag("schedule-run-fired"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_gauge), null, Modifier.size(16.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(ConditionDisplay.runFiredText(run, condition, schedule.accessLevel, zone), style = MaterialTheme.typography.bodyMedium)
+                Text(ConditionDisplay.runFiredText(run, condition, schedule.accessLevel, zone, l10n), style = MaterialTheme.typography.bodyMedium)
             }
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(16.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.primary)
-            val text = if (notStarted) ScheduleRunStatusDisplay.strip(run, schedule.accessLevel, zone)
-                else ScheduleDisplay.runStripText(run.plannedAt, run.startedAt, schedule.accessLevel, zone)
+            val text = if (notStarted) ScheduleRunStatusDisplay.strip(run, schedule.accessLevel, zone, l10n)
+                else ScheduleDisplay.runStripText(run.plannedAt, run.startedAt, schedule.accessLevel, zone, l10n)
             Text(text, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        ConditionDisplay.refusedText(run)?.let {
+        ConditionDisplay.refusedText(run, l10n)?.let {
             Text(it, Modifier.testTag("schedule-run-refused"), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -319,10 +326,11 @@ fun ScheduleRunStrip(schedule: ScheduleView, run: ScheduleRunView, condition: Co
 /** What a run reported, after its end (board 01 ⑦ 2): "Reported: Changed · codex@0.49.0" and its summary, or the failure's line. */
 @Composable
 fun ScheduleRunReport(run: ScheduleRunView, findings: List<ScheduleFindingView>) {
+    val l10n = LocalOrbitL10n.current
     val failed = ScheduleDisplay.runReportFailed(run.state)
     val facts = ScheduleDisplay.runFindingFacts(run, findings)
-    val head = if (failed) ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText)
-        else ScheduleDisplay.reportedText(run.state, run.key, facts.notified)
+    val head = if (failed) ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, l10n = l10n)
+        else ScheduleDisplay.reportedText(run.state, run.key, facts.notified, l10n)
     val tint = if (failed) scheduleRed() else scheduleGreen()
     val shape = RoundedCornerShape(10.dp)
     Row(Modifier.fillMaxWidth().clip(shape).background(tint.copy(alpha = 0.06f)).height(IntrinsicSize.Min).testTag("schedule-run-report")) {
@@ -447,6 +455,8 @@ sealed class ScheduleInsert {
 fun ScheduleConversationInsert(insert: ScheduleInsert, store: ScheduledStore, sessionId: String,
     openSchedule: (String) -> Unit) {
     val state by store.state.collectAsState()
+    val l10n = LocalOrbitL10n.current
+    SideEffect { store.l10n = l10n }
     when (insert) {
         is ScheduleInsert.Card -> {
             val card = state.card(insert.card.id)?.takeIf { it.state != insert.card.state || !it.isPending } ?: insert.card
@@ -504,10 +514,12 @@ fun ScheduleWaitingCard(item: ScheduleWaitingItem, store: ScheduledStore, openSe
     }
     val zone = store.timezone
     val now = Instant.now()
+    val l10n = LocalOrbitL10n.current
+    SideEffect { store.l10n = l10n }
     val warn = scheduleWarn()
     val card = item.scheduleChangeRequestId?.let(state::card)
     val approval = item.approvalId?.let { state.approvals[ScheduledStore.key(it)] }
-    val content = waitingContent(item, schedule, card, approval, zone, now)
+    val content = waitingContent(item, schedule, card, approval, zone, now, l10n)
     fun run(action: suspend () -> String?) {
         busy = true
         scope.launch { said = action(); busy = false; if (said == null) answered() }
@@ -517,7 +529,7 @@ fun ScheduleWaitingCard(item: ScheduleWaitingItem, store: ScheduledStore, openSe
         .testTag("schedule-waiting-${item.kind}")) {
         Row(Modifier.fillMaxWidth().background(warn.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 8.dp)) {
             Text(content.kind, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = warn)
-            Text(ScheduleDisplay.parse(item.createdAt)?.let { ScheduleDisplay.whenText(it, now, zone) }.orEmpty(),
+            Text(ScheduleDisplay.parse(item.createdAt)?.let { ScheduleDisplay.whenText(it, now, zone, l10n) }.orEmpty(),
                 style = MaterialTheme.typography.bodySmall, color = warn.copy(alpha = 0.8f))
         }
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -529,18 +541,18 @@ fun ScheduleWaitingCard(item: ScheduleWaitingItem, store: ScheduledStore, openSe
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (item.kind) {
                     "SCHEDULE_FAILED" -> {
-                        WaitingButton(SC.Actions.openRun, primary = true, busy) {
+                        WaitingButton(l10n.t(SC.Actions.openRun), primary = true, busy) {
                             val session = schedule?.lastRun?.sessionId
                             if (session != null) openSession(session) else openSchedule(item.scheduleId)
                         }
-                        WaitingButton(SC.Actions.pauseSchedule, primary = false, busy) { run { store.pauseAndDismiss(item.scheduleId, item.id) } }
+                        WaitingButton(l10n.t(SC.Actions.pauseSchedule), primary = false, busy) { run { store.pauseAndDismiss(item.scheduleId, item.id) } }
                     }
                     "SCHEDULE_HELD" -> {
                         val agent = schedule?.heldReason == "AGENT_DISABLED" || schedule?.heldReason == "AGENT_MISSING"
-                        WaitingButton(if (agent) SC.Actions.openAgentSettings else SC.Actions.openSchedule, primary = true, busy) {
+                        WaitingButton(l10n.t(if (agent) SC.Actions.openAgentSettings else SC.Actions.openSchedule), primary = true, busy) {
                             if (agent) openAgentSettings() else openSchedule(item.scheduleId)
                         }
-                        WaitingButton(SC.Actions.resume, primary = false, busy) { run { store.resume(item.scheduleId) } }
+                        WaitingButton(l10n.t(SC.Actions.resume), primary = false, busy) { run { store.resume(item.scheduleId) } }
                     }
                     "SCHEDULE_APPROVAL" -> {
                         val session = item.askedBySessionId
@@ -548,16 +560,16 @@ fun ScheduleWaitingCard(item: ScheduleWaitingItem, store: ScheduledStore, openSe
                         fun decide(allow: Boolean, always: Boolean) = run {
                             if (session == null || approvalId == null) null else store.decideApproval(session, approvalId, allow, always)
                         }
-                        WaitingButton(SC.Actions.deny, primary = false, busy, Modifier.weight(1f)) { decide(false, false) }
-                        WaitingButton(SC.Actions.allowOnce, primary = false, busy, Modifier.weight(1f)) { decide(true, false) }
-                        WaitingButton(SC.Actions.alwaysAllow, primary = true, busy, Modifier.weight(1f)) { decide(true, true) }
+                        WaitingButton(l10n.t(SC.Actions.deny), primary = false, busy, Modifier.weight(1f)) { decide(false, false) }
+                        WaitingButton(l10n.t(SC.Actions.allowOnce), primary = false, busy, Modifier.weight(1f)) { decide(true, false) }
+                        WaitingButton(l10n.t(SC.Actions.alwaysAllow), primary = true, busy, Modifier.weight(1f)) { decide(true, true) }
                     }
                     else -> {
-                        val keep = card?.let { ScheduleDisplay.envelopeCard(it, schedule?.title, schedule?.rule)?.keep } ?: SC.keep["other"].orEmpty()
+                        val keep = card?.let { ScheduleDisplay.envelopeCard(it, schedule?.title, schedule?.rule, l10n)?.keep } ?: SC.keep["other"]?.let { l10n.t(it) }.orEmpty()
                         WaitingButton(keep, primary = false, busy, Modifier.weight(1f)) {
                             run { card?.let { store.decline(it).said } }
                         }
-                        WaitingButton(SC.Actions.allow, primary = true, busy, Modifier.weight(1f)) {
+                        WaitingButton(l10n.t(SC.Actions.allow), primary = true, busy, Modifier.weight(1f)) {
                             run { card?.let { store.allow(it).said } }
                         }
                     }
@@ -579,36 +591,36 @@ private fun WaitingButton(title: String, primary: Boolean, busy: Boolean, modifi
 }
 
 private fun waitingContent(item: ScheduleWaitingItem, schedule: ScheduleView?, card: ScheduleCard?, approval: kotlinx.serialization.json.JsonObject?,
-    zone: String, now: Instant): WaitingContent {
+    zone: String, now: Instant, l10n: OrbitL10n): WaitingContent {
     val title = schedule?.title ?: item.title
     return when (item.kind) {
         "SCHEDULE_FAILED" -> {
             val run = schedule?.lastRun
             val t = ScheduleDisplay.failedWaiting(title, maxOf(schedule?.consecutiveFailures ?: 1, 1), run?.failureReason, run?.reasonText,
-                run?.summary, run?.plannedAt ?: item.createdAt, zone)
+                run?.summary, run?.plannedAt ?: item.createdAt, zone, l10n)
             WaitingContent(t.kind, t.title, t.body)
         }
         "SCHEDULE_HELD" -> {
             val t = ScheduleDisplay.heldWaiting(title, schedule?.heldReason, schedule?.nextDueAt ?: schedule?.lastRun?.plannedAt ?: item.createdAt,
-                schedule?.agentName, schedule?.workspaceName, now, zone)
+                schedule?.agentName, schedule?.workspaceName, now, zone, l10n)
             WaitingContent(t.kind, t.title, t.body)
         }
         "SCHEDULE_APPROVAL" -> {
             val rules = approval?.let(ScheduledStore::approvalRules).orEmpty()
             val deadline = ScheduleDisplay.parse(item.createdAt)?.plus(ScheduleDisplay.approvalTimeout)?.toString() ?: item.createdAt
             val t = ScheduleDisplay.approvalWaiting(title, deadline, schedule?.nextDueAt, ScheduledStore.ruleNames(rules),
-                schedule?.workspaceName.orEmpty(), now, zone)
+                schedule?.workspaceName.orEmpty(), now, zone, l10n)
             val command = ((approval?.get("input") as? kotlinx.serialization.json.JsonObject)?.get("command") as? JsonPrimitive)?.contentOrNull
             WaitingContent(t.kind, t.title, t.body, command, if (rules.isEmpty()) null else t.alwaysAllow)
         }
         else -> {
             val envelope = card?.envelope
-            val text = card?.let { ScheduleDisplay.envelopeCard(it, schedule?.title, schedule?.rule) }
-            if (envelope == null || text == null) WaitingContent(SC.Waiting.kindsSchedule, item.title, item.why)
+            val text = card?.let { ScheduleDisplay.envelopeCard(it, schedule?.title, schedule?.rule, l10n) }
+            if (envelope == null || text == null) WaitingContent(l10n.t(SC.Waiting.kindsSchedule), item.title, item.why)
             else {
                 val names = listOfNotNull(envelope.now, envelope.asked).mapNotNull { l -> l.runsIn.workspaceName?.let { l.runsIn.workspaceId to it } }.toMap()
-                WaitingContent(SC.Waiting.kindsSchedule, text.title, ScheduleDisplay.widenWaitingText(item.why, envelope.widens, envelope.now?.envelope,
-                    envelope.asked.envelope, schedule?.rule, ScheduleRule.parse(card.proposed?.get("rule")), names))
+                WaitingContent(l10n.t(SC.Waiting.kindsSchedule), text.title, ScheduleDisplay.widenWaitingText(item.why, envelope.widens, envelope.now?.envelope,
+                    envelope.asked.envelope, schedule?.rule, ScheduleRule.parse(card.proposed?.get("rule")), names, l10n))
             }
         }
     }

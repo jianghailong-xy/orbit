@@ -80,7 +80,9 @@ final class PendingSessionOperationsWiringTests: XCTestCase {
         let retry = try slice(code(try source("WorktreeModel.swift")),
                               from: "private func surfaceRetry(", to: "static func resultCard(")
         for card in ["Merged into", "Merge conflict in", "Couldn't merge into", "recovery.title",
-                     "Couldn't commit", "Changes committed", "No changes to commit"] {
+                     "Couldn't commit", "Changes committed", "No changes to commit",
+                     "consoleMergedInto", "consoleMergeFailed", "consoleCommitFailed", "consoleChangesCommitted",
+                     "consoleNothingToCommit"] {
             XCTAssertFalse(retry.contains(card), "`\(card)` is the followed request's card, not the poll's")
         }
     }
@@ -101,7 +103,9 @@ final class PendingSessionOperationsWiringTests: XCTestCase {
         XCTAssertTrue(poll.contains("await models[settled.sessionID]?.worktree.loadDetail()"),
                       "an answer the registry reads first reaches the bar on screen too, not a poll later")
         let report = try slice(registry, from: "private func report(", to: "\n    }")
-        XCTAssertTrue(report.contains("WorktreeModel.resultCard(of: operation.kind, in: detail)"))
+        XCTAssertTrue(report.contains("WorktreeModel.resultCard(of: operation.kind, in: detail,"))
+        XCTAssertTrue(report.contains("l10n: OrbitL10n(UiLanguageCache.resolved(for: baseURL))"),
+                      "the card is said in the account's language")
         XCTAssertTrue(report.contains("onToast(card, operation.sessionID)"))
 
         XCTAssertFalse(try slice(registry, from: "func focus(", to: "\n    }").contains("operationsPoll"))

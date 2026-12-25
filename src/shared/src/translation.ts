@@ -90,6 +90,11 @@
  *    and Send as written (send it again with `sendAsWritten: true`).
  */
 
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator, MessageKey } from './i18n/generated/keys.js';
+
+type Translate = ReturnType<typeof createTranslator>['t'];
+
 /** The curated languages DeepSeek translates well (owner decision, 2026-11-15). ONE list for both
  *  pickers, "Your language" and "Agents work in", on every client; the Swift and Kotlin copies
  *  mirror it under parity tests. The first seven codes after English are the ones shipped before
@@ -284,40 +289,20 @@ export function isTranslationFailureReason(value: unknown): value is Translation
 /**
  * The failure line's first sentence, before " · Retry · Send as written" (policy board
  * docs/ux/translation-failure-policy.html, the B column of frame 7): `message` under a held message (frame 4B),
- * `answer` under a card whose answer was refused 422 TRANSLATION_FAILED (frame 5). The same words on web, Apple and
- * Android: OrbitKit and Android core mirror this table, and all three walk `translation-failure-lines.fixture.json`.
- * GENERIC is today's line, for no reason, NO_KEY (frame 7 has no row for it) or a reason a client does not know.
+ * `answer` under a card whose answer was refused 422 TRANSLATION_FAILED (frame 5). The same catalog keys on web,
+ * Apple and Android (`sessions.translationFail*`): OrbitKit and Android core mirror this table, and all three walk
+ * `translation-failure-lines.fixture.json` in English. GENERIC is today's line, for no reason, NO_KEY (frame 7 has
+ * no row for it) or a reason a client does not know.
  */
 export const TRANSLATION_FAILURE_LINES = {
-  TIMEOUT: {
-    message: "The translator didn't answer in time, so it wasn't sent",
-    answer: "The translator didn't answer in time, so your answer wasn't sent",
-  },
-  UNREACHABLE: {
-    message: "The translator was unreachable, so it wasn't sent",
-    answer: "The translator was unreachable, so your answer wasn't sent",
-  },
-  REFUSED: {
-    message: "The translator refused the message, so it wasn't sent",
-    answer: "The translator refused the message, so your answer wasn't sent",
-  },
-  TRUNCATED: {
-    message: "Too long to translate, so it wasn't sent",
-    answer: "Too long to translate, so your answer wasn't sent",
-  },
-  DAMAGED: {
-    message: "The translation came back damaged, so it wasn't sent",
-    answer: "The translation came back damaged, so your answer wasn't sent",
-  },
-  UNAVAILABLE: {
-    message: "Translation is unavailable right now, so it wasn't sent",
-    answer: "Translation is unavailable right now, so your answer wasn't sent",
-  },
-  GENERIC: {
-    message: "Couldn't translate, so it wasn't sent",
-    answer: "Couldn't translate, so it wasn't sent",
-  },
-} as const;
+  TIMEOUT: { message: 'sessions.translationFailTimeoutMessage', answer: 'sessions.translationFailTimeoutAnswer' },
+  UNREACHABLE: { message: 'sessions.translationFailUnreachableMessage', answer: 'sessions.translationFailUnreachableAnswer' },
+  REFUSED: { message: 'sessions.translationFailRefusedMessage', answer: 'sessions.translationFailRefusedAnswer' },
+  TRUNCATED: { message: 'sessions.translationFailTruncatedMessage', answer: 'sessions.translationFailTruncatedAnswer' },
+  DAMAGED: { message: 'sessions.translationFailDamagedMessage', answer: 'sessions.translationFailDamagedAnswer' },
+  UNAVAILABLE: { message: 'sessions.translationFailUnavailableMessage', answer: 'sessions.translationFailUnavailableAnswer' },
+  GENERIC: { message: 'sessions.translationFailGenericMessage', answer: 'sessions.translationFailGenericAnswer' },
+} as const satisfies Record<string, { message: MessageKey; answer: MessageKey }>;
 export type TranslationFailureLine = keyof typeof TRANSLATION_FAILURE_LINES;
 
 /** Which row of TRANSLATION_FAILURE_LINES a failure draws. HTTP is "unreachable" for 429 and 5xx (the statuses
@@ -345,18 +330,69 @@ export function translationFailureLineOf(reason: unknown, httpStatus?: number | 
   }
 }
 
-/** The failure line's first sentence for a held message (`message`) or a refused card answer (`answer`). */
+/**
+ * The failure line's first sentence for a held message (`message`) or a refused card answer (`answer`), in the
+ * UI language of `t` (English when omitted, so existing callers and fixtures read as before). The Chinese catalog
+ * is code-split (`@orbit/shared/i18n/zh-Hans`), so a caller passes its loaded translator rather than a locale code.
+ */
 export function translationFailureSentence(
   of: 'message' | 'answer',
   reason: unknown,
   httpStatus?: number | null,
+  t: Translate = englishT,
 ): string {
-  return TRANSLATION_FAILURE_LINES[translationFailureLineOf(reason, httpStatus)][of];
+  return t(TRANSLATION_FAILURE_LINES[translationFailureLineOf(reason, httpStatus)][of]);
 }
 
 /** The composer tag's suffix while translation is unavailable (frame 6): "Chinese → English · unavailable, messages
- *  will wait", drawn in the warning style while MeTranslation.translationUnavailableUntil is in the future. */
-export const TRANSLATION_UNAVAILABLE_TAG = 'unavailable, messages will wait';
+ *  will wait", drawn in the warning style while MeTranslation.translationUnavailableUntil is in the future. English;
+ *  a localized surface draws `sessions.translationTagUnavailable`. */
+export const TRANSLATION_UNAVAILABLE_TAG = englishT('sessions.translationUnavailableTag');
+
+/** The catalog key of each language's name (`common.language*`): what a localized picker or tag draws in place
+ *  of TRANSLATION_LANGUAGE_NAMES, which stays the English name the server writes into prompts. */
+export const TRANSLATION_LANGUAGE_NAME_KEYS = {
+  en: 'common.languageEn',
+  'zh-Hans': 'common.languageZhHans',
+  'zh-Hant': 'common.languageZhHant',
+  ja: 'common.languageJa',
+  ko: 'common.languageKo',
+  es: 'common.languageEs',
+  fr: 'common.languageFr',
+  de: 'common.languageDe',
+  ru: 'common.languageRu',
+  pt: 'common.languagePt',
+  it: 'common.languageIt',
+  nl: 'common.languageNl',
+  ar: 'common.languageAr',
+  hi: 'common.languageHi',
+  tr: 'common.languageTr',
+  vi: 'common.languageVi',
+  th: 'common.languageTh',
+  id: 'common.languageId',
+  pl: 'common.languagePl',
+  uk: 'common.languageUk',
+  he: 'common.languageHe',
+  sv: 'common.languageSv',
+  cs: 'common.languageCs',
+  da: 'common.languageDa',
+  fi: 'common.languageFi',
+  el: 'common.languageEl',
+  hu: 'common.languageHu',
+  ro: 'common.languageRo',
+  ms: 'common.languageMs',
+  bn: 'common.languageBn',
+} as const satisfies Record<TranslationLanguage, MessageKey>;
+
+/** A language's name in the UI language of `t` ("Chinese (Simplified)" / "中文（简体）"). */
+export function translationLanguageName(lang: TranslationLanguage, t: Translate = englishT): string {
+  return t(TRANSLATION_LANGUAGE_NAME_KEYS[lang]);
+}
+
+/** A language's name without its parenthesis, as the composer tag reads it: both Chinese scripts read "Chinese". */
+export function translationLanguageShortName(lang: TranslationLanguage, t: Translate = englishT): string {
+  return lang === 'zh-Hans' || lang === 'zh-Hant' ? t('common.languageZhShort') : translationLanguageName(lang, t);
+}
 
 /** The answer to Retry and to Send as written. */
 export interface TranslationActionResponse {

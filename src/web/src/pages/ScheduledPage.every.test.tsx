@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SCHEDULE_COPY, scheduleFill } from '@orbit/shared';
 import {
   DRAFT_CARD,
   EVERY_ROWS,

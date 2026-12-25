@@ -26,16 +26,17 @@ import io.orbitd.android.cards.ReviewChoiceRow
 import io.orbitd.android.core.cards.OwnerReview
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.*
-import io.orbitd.android.core.landing.LandingOwnerReviewCopy as ReviewCopy
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 
 @Composable
 internal fun LandingReviewMeta(candidate: ProjectLandingCandidate) {
     val metadata = listOfNotNull(
-        candidate.shortTreeSha?.let(LandingCandidateCopy::candidateTree),
-        candidate.shortBaseSha?.let { "base $it" },
-        candidate.taskCount.takeIf { it > 0 }?.let { "$it ${if (it == 1) "task" else "tasks"}" },
+        candidate.shortTreeSha?.let(candidateCopy::candidateTree),
+        candidate.shortBaseSha?.let { LocalOrbitL10n.current.t(Projects.landingCardBase, mapOf("sha" to it)) },
+        candidate.taskCount.takeIf { it > 0 }?.let { LocalOrbitL10n.current.t(Projects.mergeTaskCount, mapOf("count" to it)) },
     ).joinToString(" · ")
     if (metadata.isNotEmpty()) {
         Text(metadata, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
@@ -53,13 +54,13 @@ internal fun LandingReviewExplanation(candidate: ProjectLandingCandidate, mode: 
     val summary = candidate.gateSummary?.trim()?.takeIf { it.isNotEmpty() }
     val (lead, detail) = if (mode == OwnerReviewMode.UNTRUSTED) {
         val unrun = unfinishedInjectionCount(candidate, mode)
-        ReviewCopy.untrustedLead to listOfNotNull(
+        reviewCopy.untrustedLead to listOfNotNull(
             summary,
-            ReviewCopy.untrustedTail,
-            if (unrun > 0) "${ReviewCopy.checksDidntRun(unrun)}, ${ReviewCopy.cantMergeYet}" else null,
+            reviewCopy.untrustedTail,
+            if (unrun > 0) LocalOrbitL10n.current.t(Projects.landingReviewUnfinished, mapOf("count" to unrun)) else null,
         ).joinToString(" ")
     } else {
-        ReviewCopy.whyItStopped to (reviewWhy(candidate, mode) ?: return)
+        reviewCopy.whyItStopped to (reviewWhy(candidate, mode) ?: return)
     }
     val message = buildAnnotatedString {
         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(lead) }
@@ -84,7 +85,7 @@ internal fun OwnerBriefBlock(brief: String, tag: String) {
             .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)).padding(10.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(ReviewCopy.whatChangesForYou, Modifier.testTag("$tag:head"),
+        Text(reviewCopy.whatChangesForYou, Modifier.testTag("$tag:head"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = accent)
         Text(brief, Modifier.testTag("$tag:body"), style = MaterialTheme.typography.bodySmall)
     }
@@ -94,7 +95,7 @@ internal fun OwnerBriefBlock(brief: String, tag: String) {
 @Composable
 internal fun ApprovalQueuedLine(tag: String) {
     Text(
-        "✓ ${ReviewCopy.approvedWaitsForLine}",
+        "✓ ${reviewCopy.approvedWaitsForLine}",
         Modifier.testTag(tag),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
         color = LocalOrbitColors.current.success,
@@ -124,16 +125,16 @@ internal fun MovedOnLandingCard(
             .border(1.dp, muted.copy(alpha = 0.22f), shape).padding(12.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("↷ ${ReviewCopy.movedOn}", Modifier.testTag("$tag:title"),
+        Text("↷ ${reviewCopy.movedOn}", Modifier.testTag("$tag:title"),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
         Row(Modifier.fillMaxWidth().testTag("$tag:moved-on"), verticalAlignment = Alignment.CenterVertically) {
-            val pushed = candidate.shortTreeSha?.let { ReviewCopy.treeNothingPushed(it, candidate.targetBranch) }
-                ?: LandingCandidateCopy.nothingPushedTo(candidate.targetBranch)
-            Text("${ReviewCopy.movedOnLine} $pushed", Modifier.weight(1f).testTag("$tag:line"),
+            val pushed = candidate.shortTreeSha?.let { reviewCopy.treeNothingPushed(it, candidate.targetBranch) }
+                ?: candidateCopy.nothingPushedTo(candidate.targetBranch)
+            Text("${reviewCopy.movedOnLine} $pushed", Modifier.weight(1f).testTag("$tag:line"),
                 style = MaterialTheme.typography.labelSmall, color = muted)
             if (link != null) {
                 TextButton(onClick = link, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.testTag("$tag:newer-landing")) {
-                    Text("${ReviewCopy.newerLanding} ›", style = MaterialTheme.typography.labelMedium)
+                    Text("${reviewCopy.newerLanding} ›", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -165,25 +166,25 @@ internal fun AgentsFixingLandingCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("◐ ${ReviewCopy.agentsFixingTitle}", Modifier.weight(1f).testTag("$tag:title"),
+            Text("◐ ${reviewCopy.agentsFixingTitle}", Modifier.weight(1f).testTag("$tag:title"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
-            StatusPill(ReviewCopy.agentsFixing, muted, "$tag:status")
+            StatusPill(reviewCopy.agentsFixing, muted, "$tag:status")
         }
         Text(
-            listOfNotNull(candidate.shortTreeSha?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+            listOfNotNull(candidate.shortTreeSha?.let(candidateCopy::candidateTree), candidateCopy.nothingPushedTo(candidate.targetBranch))
                 .joinToString(" · "),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = muted,
         )
         CoordinatorReviewRow(
-            heading = listOfNotNull(if (coordinatorSessionId != null) ReviewCopy.coordinator else ReviewCopy.agents, projectName)
+            heading = listOfNotNull(if (coordinatorSessionId != null) reviewCopy.coordinator else reviewCopy.agents, projectName)
                 .joinToString(" · "),
-            detail = ReviewCopy.agentsFixingLine(fixing?.name, steps.count { it.neverRan }),
-            linkTitle = ReviewCopy.openConversation,
+            detail = reviewCopy.agentsFixingLine(fixing?.name, steps.count { it.neverRan }),
+            linkTitle = reviewCopy.openConversation,
             link = coordinatorSessionId?.let { id -> { onOpenSession(id) } },
         )
         CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator, foldPassedShell = true)
         ReviewerFold(candidate, onOpenSession, "$tag:reviewer")
-        Text(ReviewCopy.nothingForYouNotInNeedsYou, Modifier.testTag("$tag:foot"), style = MaterialTheme.typography.labelSmall, color = muted)
+        Text(reviewCopy.nothingForYouNotInNeedsYou, Modifier.testTag("$tag:foot"), style = MaterialTheme.typography.labelSmall, color = muted)
     }
 }
 
@@ -236,7 +237,7 @@ internal fun LandingQuestionBlock(
             .padding(8.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("C  ${ReviewCopy.coordinatorAsks}", style = MaterialTheme.typography.labelMedium, color = warning)
+        Text("C  ${reviewCopy.coordinatorAsks}", style = MaterialTheme.typography.labelMedium, color = warning)
         Text(question.text, style = MaterialTheme.typography.bodyMedium)
         Column(Modifier.selectableGroup()) {
             question.optionOrder.forEach { index ->
@@ -246,13 +247,13 @@ internal fun LandingQuestionBlock(
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(question.tree?.let(ReviewCopy::appliesToTree).orEmpty(), Modifier.weight(1f),
+            Text(question.tree?.let(reviewCopy::appliesToTree).orEmpty(), Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
             Button(
                 onClick = { chosen?.let { submit(question.itemId, it) { submitted = true } } },
                 enabled = enabled && chosen != null,
                 modifier = Modifier.testTag("$tag:answer"),
-            ) { Text(ReviewCopy.answer) }
+            ) { Text(reviewCopy.answer) }
         }
     }
 }
@@ -263,26 +264,27 @@ internal fun LandingDeclineDialog(branch: String, acting: Boolean, close: () -> 
     var note by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { if (!acting) close() },
-        title = { Text(ReviewCopy.declineTitle) },
+        title = { Text(reviewCopy.declineTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(ReviewCopy.declineLead(branch))
+                Text(reviewCopy.declineLead(branch))
                 Column(Modifier.selectableGroup()) {
                     LandingDeclineKind.entries.forEach { option ->
-                        ReviewChoiceRow(option.label, option.hint, kind == option, !acting) { kind = option }
+                        val (label, hint) = reviewCopy.declineKind(option)
+                        ReviewChoiceRow(label, hint, kind == option, !acting) { kind = option }
                     }
                 }
                 OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth().testTag("landing-decline-note"),
-                    enabled = !acting, label = { Text(ReviewCopy.declineNote) }, maxLines = 4)
+                    enabled = !acting, label = { Text(reviewCopy.declineNote) }, maxLines = 4)
             }
         },
-        dismissButton = { TextButton(onClick = close, enabled = !acting) { Text(LandingCandidateCopy.cancel) } },
+        dismissButton = { TextButton(onClick = close, enabled = !acting) { Text(candidateCopy.cancel) } },
         confirmButton = {
             TextButton(
                 onClick = { submit(kind, note) },
                 enabled = !acting,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text(ReviewCopy.decline) }
+            ) { Text(reviewCopy.decline) }
         },
     )
 }
@@ -293,15 +295,15 @@ internal fun ReviewerFold(candidate: ProjectLandingCandidate, onOpenSession: (St
     var open by rememberSaveable(tag) { mutableStateOf(false) }
     val summary = listOfNotNull(
         candidate.plan?.rationale?.takeIf { it.isNotBlank() }?.let(::firstReviewSentence),
-        candidate.gateVerdict?.let { "verdict $it" },
+        candidate.gateVerdict?.let { LocalOrbitL10n.current.t(Projects.landingCardVerdictClause, mapOf("verdict" to it)) },
     ).joinToString(" · ")
     Row(Modifier.fillMaxWidth().testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("✦ ${ReviewCopy.reviewerPlanAndSignOff}", style = MaterialTheme.typography.labelMedium, color = AgentTone)
+            Text("✦ ${reviewCopy.reviewerPlanAndSignOff}", style = MaterialTheme.typography.labelMedium, color = AgentTone)
             if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        TextButton(onClick = { open = !open }) { Text(if (open) "${ReviewCopy.hide} ⌃" else "${ReviewCopy.show} ⌄") }
+        TextButton(onClick = { open = !open }) { Text(if (open) "${reviewCopy.hide} ⌃" else "${reviewCopy.show} ⌄") }
     }
     if (open) {
         CandidatePolicyAgentBox(candidate, false, onOpenSession, "$tag:plan")
@@ -318,14 +320,14 @@ internal fun LandingShellFold(steps: List<ProjectLandingPlanStep>, open: Boolean
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("✓", color = LocalOrbitColors.current.success)
-        Text(LandingCandidateCopy.badgeShell, style = MaterialTheme.typography.labelSmall, color = muted)
+        Text(candidateCopy.badgeShell, style = MaterialTheme.typography.labelSmall, color = muted)
         Column(Modifier.weight(1f)) {
-            Text(ReviewCopy.shellChecksPassed(steps.size), style = MaterialTheme.typography.labelMedium)
+            Text(reviewCopy.shellChecksPassed(steps.size), style = MaterialTheme.typography.labelMedium)
             Text(steps.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodySmall, color = muted,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         TextButton(onClick = toggle, contentPadding = PaddingValues(horizontal = 4.dp)) {
-            Text(if (open) "${ReviewCopy.hide} ⌃" else "${ReviewCopy.show} ⌄")
+            Text(if (open) "${reviewCopy.hide} ⌃" else "${reviewCopy.show} ⌄")
         }
     }
 }
@@ -348,10 +350,10 @@ internal fun DeclinedLandingReceipt(
     }
     var checksOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
     val (heading, detail) = when {
-        candidate.declineReasonKind == LandingDeclineKind.DO_NOT_LAND.name -> ReviewCopy.coordinatorStopped to ReviewCopy.coordinatorStoppedTail
+        candidate.declineReasonKind == LandingDeclineKind.DO_NOT_LAND.name -> reviewCopy.coordinatorStopped to reviewCopy.coordinatorStoppedTail
         candidate.declineReasonKind == LandingDeclineKind.NEEDS_CHANGES.name || replacement != null ->
-            ReviewCopy.coordinatorRevising to ReviewCopy.coordinatorRevisingTail
-        else -> ReviewCopy.coordinatorNotified to ReviewCopy.coordinatorNotifiedTail
+            reviewCopy.coordinatorRevising to reviewCopy.coordinatorRevisingTail
+        else -> reviewCopy.coordinatorNotified to reviewCopy.coordinatorNotifiedTail
     }
     val time = candidate.settledAt?.let { OwnerReview.receiptTime(it, now) }
     Column(
@@ -360,27 +362,33 @@ internal fun DeclinedLandingReceipt(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(listOfNotNull("× ${ReviewCopy.youDeclined}", time).joinToString(" · "), Modifier.weight(1f).testTag("$tag:title"),
+            Text(listOfNotNull("× ${reviewCopy.youDeclined}", time).joinToString(" · "), Modifier.weight(1f).testTag("$tag:title"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
-            StatusPill(ReviewCopy.declined, muted, "$tag:status")
+            StatusPill(reviewCopy.declined, muted, "$tag:status")
         }
         candidate.declineReason?.takeIf { it.isNotBlank() }?.let {
-            Text("“$it”", style = MaterialTheme.typography.bodySmall, color = muted)
+            Text("“${reviewCopy.recordedReason(it)}”", style = MaterialTheme.typography.bodySmall, color = muted)
         }
         val link = replacementSession?.let { id -> { onOpenSession(id) } }
             ?: replacement?.let { id -> review.revealReplacement?.let { reveal -> { reveal(id) } } }
-        CoordinatorReviewRow(heading, detail, ReviewCopy.newLanding, link)
+        CoordinatorReviewRow(heading, detail, reviewCopy.newLanding, link)
         if (checksOpen) {
             CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator, foldPassedShell = true)
             ReviewerFold(candidate, onOpenSession, "$tag:reviewer")
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(candidate.shortTreeSha?.let { ReviewCopy.treeNothingPushed(it, candidate.targetBranch) }
-                ?: LandingCandidateCopy.nothingPushedTo(candidate.targetBranch),
+            Text(candidate.shortTreeSha?.let { reviewCopy.treeNothingPushed(it, candidate.targetBranch) }
+                ?: candidateCopy.nothingPushedTo(candidate.targetBranch),
                 Modifier.weight(1f), style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = muted)
             TextButton(onClick = { checksOpen = !checksOpen }) {
-                Text(if (checksOpen) "${ReviewCopy.hideChecks} ⌃" else "${ReviewCopy.showChecks} ⌄")
+                Text(if (checksOpen) "${reviewCopy.hideChecks} ⌃" else "${reviewCopy.showChecks} ⌄")
             }
         }
     }
 }
+
+/** The review's words in the reader's language (the catalog's `projects.landingCard…` / `landingReview…`). */
+private val candidateCopy: LandingCandidateWords
+    @Composable @ReadOnlyComposable get() = LandingCandidateWords(LocalOrbitL10n.current)
+private val reviewCopy: LandingOwnerReviewWords
+    @Composable @ReadOnlyComposable get() = LandingOwnerReviewWords(LocalOrbitL10n.current)

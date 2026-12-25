@@ -157,45 +157,74 @@ public struct ScheduledRunCard: Codable, Equatable, Sendable {
     }
 }
 
-/// What the card says, in the web's own words: `lib/scheduledRunOpening.ts`'s `SCHEDULED_RUN_COPY`,
-/// which `ScheduledRunCopyParityTests` holds this end to.
+/// What the card says, as the web's own catalog keys: `lib/scheduledRunOpening.ts`'s `SCHEDULED_RUN_COPY`,
+/// which `ScheduledRunCopyParityTests` holds this end to. Each word function takes the reader's `l10n`.
 public enum ScheduledRunCardCopy {
-    public static let label = "Scheduled run started"
-    public static let firedLabel = "Condition run started"
-    public static func run(_ n: Int) -> String { "Run \(n)" }
-    public static let asked = "Asked"
-    public static let firedBecause = "Fired because"
-    public static func held(_ duration: String) -> String { "held \(duration)" }
-    public static let lastRun = "Last run"
-    public static let firstRun = "None, this is the first"
-    public static let reported = "Already reported"
-    public static let nothingReported = "Nothing yet"
-    public static let baseline = "baseline"
-    public static func more(_ n: Int) -> String { "+\(n) more" }
-    public static let note = "Note"
-    public static let prompt = "Prompt"
-    public static let showDetails = "Show details"
-    public static let hideDetails = "Hide details"
-    public static let openSchedule = "Open the scheduled task ↗"
-    public static let planned = "planned"
-    public static let fired = "fired"
-    public static let raw = "Show what the agent was handed"
-    public static let undelivered = "The session has not confirmed it received this."
+    private typealias P = OrbitL10n.Projects
+    public static let label = P.scheduledRunLabel
+    public static let firedLabel = P.scheduledRunFiredLabel
+    /// "Run {number}".
+    public static let runKey = P.scheduledRunNumber
+    /// "Asked: “{intent}”".
+    public static let askedKey = P.scheduledRunAsked
+    public static let firedBecause = P.scheduledRunFiredBecause
+    /// "{reading}, held {duration}".
+    public static let heldReading = P.scheduledRunHeldReading
+    public static let lastRun = P.scheduledRunLastRun
+    public static let firstRun = P.scheduledRunFirstRun
+    public static let reported = P.scheduledRunReported
+    public static let nothingReported = P.scheduledRunNothingReported
+    public static let baseline = P.scheduledRunBaseline
+    public static let moreKey = OrbitL10n.Common.moreCount
+    public static let note = OrbitL10n.Sessions.approvalNote
+    public static let prompt = P.scheduleHistoryFieldsPrompt
+    public static let showDetails = OrbitL10n.Sessions.approvalShowDetails
+    public static let hideDetails = OrbitL10n.Sessions.approvalCoordinatorHideDetails
+    public static let openSchedule = P.scheduledRunOpenSchedule
+    /// "{run} · planned {at}", "{run} · fired {at}".
+    public static let planned = P.scheduledRunPlanned
+    public static let fired = P.scheduledRunFired
+    public static let raw = P.scheduledRunRaw
+    public static let undelivered = OrbitL10n.Sessions.messageUndelivered
+    /// `SCHEDULED_RUN_COPY.state`, by state.
+    public static let states: [ScheduledRunCard.LastRunState: String] = [
+        .noChange: P.scheduledRunNoChange, .changed: P.scheduleRunStatesChanged, .failed: P.scheduleRunStatesFailed,
+    ]
+
+    /// "Run 12".
+    public static func run(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.say(runKey, ["number": String(n)])
+    }
+
+    /// "Asked: “Watch the release”".
+    public static func asked(_ intent: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.say(askedKey, ["intent": intent])
+    }
+
+    /// "+6 more".
+    public static func more(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.say(moreKey, ["count": String(n)])
+    }
+
+    /// How long a firing was held, which the block says in English ("10 min"), in the reader's language (the web's
+    /// `scheduledRunHeld`); any other words as they came.
+    public static func heldWords(_ held: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let parts = held.split(separator: " ")
+        let units = ["s": 1, "min": 60, "h": 3600]
+        guard parts.count == 2, let n = Int(parts[0]), let unit = units[String(parts[1])] else { return held }
+        return ConditionDisplay.durationText(n * unit, l10n: l10n)
+    }
 
     /// How many reported keys the folded card names before counting the rest
     /// (`SCHEDULED_RUN_FOLDED_KEYS`).
     public static let foldedKeys = 3
 
-    public static func state(_ state: ScheduledRunCard.LastRunState) -> String {
-        switch state {
-        case .noChange: return "No change"
-        case .changed: return "Changed"
-        case .failed: return "Failed"
-        }
+    public static func state(_ state: ScheduledRunCard.LastRunState, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(states[state]!)
     }
 
     /// `Sep 27` for `2026-09-27`: a calendar date, read in no zone (the web's `scheduledRunDay`).
-    public static func day(_ date: String) -> String {
+    public static func day(_ date: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let parts = date.split(separator: "-")
         guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
               (1...12).contains(month), (1...31).contains(day) else { return date }
@@ -204,21 +233,13 @@ public enum ScheduledRunCardCopy {
         components.month = month
         components.day = day
         guard let at = utcGregorian.date(from: components) else { return date }
-        return monthDayUTC.string(from: at)
+        return ScheduleDisplay.dateText(at, timezone: "UTC", l10n: l10n)
     }
 
     private static let utcGregorian: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         return calendar
-    }()
-
-    private static let monthDayUTC: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = TimeZone(identifier: "UTC")!
-        formatter.dateFormat = "MMM d"
-        return formatter
     }()
 
     /// The newest keys first — the block lists oldest first; the folded card names the newest.
@@ -233,28 +254,31 @@ public enum ScheduledRunCardCopy {
         return (shown, newest.count - shown.count + card.reportedMore)
     }
 
-    /// The value of the Fired because row: `condition · reading, held 2d`.
-    public static func firingLine(_ firing: ScheduledRunCard.Firing) -> String {
-        var line = "\(firing.condition) · \(firing.reading)"
-        if let held = firing.held { line += ", \(Self.held(held))" }
-        return line
+    /// The value of the Fired because row: `condition · reading, held 2 h`.
+    public static func firingLine(_ firing: ScheduledRunCard.Firing, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let reading = firing.held.map {
+            l10n.say(heldReading, ["reading": firing.reading, "duration": heldWords($0, l10n: l10n)])
+        } ?? firing.reading
+        return "\(firing.condition) · \(reading)"
     }
 
     /// The value of the Last run row.
-    public static func lastRunLine(_ card: ScheduledRunCard) -> String {
-        guard let lastRun = card.lastRun else { return firstRun }
-        return "\(state(lastRun.state)) · \(day(lastRun.date))"
+    public static func lastRunLine(_ card: ScheduledRunCard, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let lastRun = card.lastRun else { return l10n.t(firstRun) }
+        return "\(state(lastRun.state, l10n: l10n)) · \(day(lastRun.date, l10n: l10n))"
     }
 
     /// The card's head: "Scheduled run started", or "Condition run started" for a firing.
-    public static func heading(_ card: ScheduledRunCard) -> String {
-        card.trigger == .condition ? firedLabel : label
+    public static func heading(_ card: ScheduledRunCard, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(card.trigger == .condition ? firedLabel : label)
     }
 
     /// The footnote: "Run 12 · planned 18:00 Asia/Singapore", with the turn's own time when known.
-    public static func meta(_ card: ScheduledRunCard, ts: String? = nil, now: Date = Date()) -> String {
-        var line = "\(run(card.runNumber)) · \(card.trigger == .condition ? fired : planned) \(card.plannedLocal)"
-        if let ts, let relative = RelativeTime.format(ts, now: now) { line += " · \(relative)" }
+    public static func meta(_ card: ScheduledRunCard, ts: String? = nil, now: Date = Date(),
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var line = l10n.say(card.trigger == .condition ? fired : planned,
+                            ["run": run(card.runNumber, l10n: l10n), "at": card.plannedLocal])
+        if let ts, let relative = RelativeTime.format(ts, now: now) { line += " · \(l10n.agoWords(relative))" }
         return line
     }
 }

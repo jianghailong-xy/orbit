@@ -123,7 +123,7 @@ test('Feishu open access: a group nobody connected is served with the app\'s set
   await db.user.create({
     data: {
       id: ownerId, email: `feishu-group-open-${RUN}@feishu-group-open.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER',
-      preferences: { defaultPermissionMode: ACCOUNT_MODE },
+      preferences: { defaultPermissionMode: ACCOUNT_MODE, uiLanguage: 'en' },
     },
   });
   const runnerId = randomUUID();

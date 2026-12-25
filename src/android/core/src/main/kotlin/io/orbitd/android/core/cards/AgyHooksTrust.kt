@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 
 data class AgyHookLine(val group: String, val matcher: String, val command: String, val timeoutSeconds: Double?)
@@ -10,32 +13,35 @@ data class AgyHooksTrustCard(val path: String, val sha256: String, val content: 
 /** The server's snapshot of hooks.json and the programs it runs (shared/agyHookTrust.ts). */
 object AgyHooksTrust {
     const val tool = "orbit_agy_hooks_trust"
-    const val title = "Antigravity found hooks in this folder"
-    const val pinned = "Programs pinned with it"
-    const val trust = "Review and trust"
-    const val openFile = "Open file"
-    const val hideFile = "Hide file"
-    const val useBypass = "Use Bypass for this session"
-    const val useBypassHint = "Bypass turns off permission checks for the whole session. Nothing is trusted."
-    const val bypassUnavailable = "This runner runs as root, so its sessions can’t use Bypass."
-    const val footnote = "Trust stays while this file and the programs it runs are unchanged; any edit asks again. " +
-        "A trusted hook can block a tool call, never approve one: Orbit’s own permission checks still apply."
-    const val waiting = "Waiting for you · message held"
+    private val en = OrbitL10n(UiLanguage.EN)
 
-    fun lead(path: String) = "$path runs these before the session's tool calls:"
-    fun before(hook: AgyHookLine) = "Before ${matcherWords(hook.matcher)}" +
-        (hook.timeoutSeconds?.let { " · timeout ${it.toString().removeSuffix(".0")}s" } ?: "")
+    val title: String get() = en.t(Sessions.agyHooksTrustTitle)
+    val pinned: String get() = en.t(Sessions.agyHooksTrustPinned)
+    val trust: String get() = en.t(Sessions.agyHooksTrustAction)
+    val openFile: String get() = en.t(Sessions.agyHooksTrustOpenFile)
+    val hideFile: String get() = en.t(Sessions.agyHooksTrustHideFile)
+    val useBypass: String get() = en.t(Sessions.agyHooksTrustUseBypass)
+    val useBypassHint: String get() = en.t(Sessions.agyHooksTrustUseBypassHint)
+    val bypassUnavailable: String get() = en.t(Sessions.agyHooksTrustBypassUnavailable)
+    val footnote: String get() = en.t(Sessions.agyHooksTrustFootnote)
+    val waiting: String get() = en.t(Sessions.agyHooksTrustWaiting)
+
+    fun lead(path: String, l10n: OrbitL10n = en): String = l10n.t(Sessions.agyHooksTrustLead, mapOf("path" to path))
+    fun before(hook: AgyHookLine, l10n: OrbitL10n = en): String =
+        l10n.t(Sessions.agyHooksTrustBefore, mapOf("matcher" to matcherWords(hook.matcher, l10n))) +
+            (hook.timeoutSeconds?.let { " · " + l10n.t(Sessions.agyHooksTrustTimeout, mapOf("seconds" to it.toString().removeSuffix(".0"))) } ?: "")
 
     fun shortSha256(sha256: String) = if (sha256.length > 12) "${sha256.take(4)}…${sha256.takeLast(4)}" else sha256
 
     private val plainName = Regex("[A-Za-z0-9_.:-]+")
-    fun matcherWords(matcher: String): String {
+    fun matcherWords(matcher: String, l10n: OrbitL10n = en): String {
         val trimmed = matcher.trim()
-        if (trimmed.isEmpty() || trimmed == "*" || trimmed == ".*") return "every tool call"
+        if (trimmed.isEmpty() || trimmed == "*" || trimmed == ".*") return l10n.t(Sessions.agyHooksMatcherEvery)
         val names = trimmed.split('|').map { it.trim() }
-        if (!names.all { plainName.matches(it) }) return "tool calls matching $trimmed"
-        if (names.size == 1) return "$trimmed calls"
-        return "${names.dropLast(1).joinToString(", ")} and ${names.last()} calls"
+        if (!names.all { plainName.matches(it) }) return l10n.t(Sessions.agyHooksMatcherMatching, mapOf("matcher" to trimmed))
+        if (names.size == 1) return l10n.t(Sessions.agyHooksMatcherCalls, mapOf("list" to trimmed))
+        val list = l10n.t(Sessions.agyHooksMatcherList, mapOf("head" to names.dropLast(1).joinToString(", "), "tail" to names.last()))
+        return l10n.t(Sessions.agyHooksMatcherCalls, mapOf("list" to list))
     }
 
     fun read(input: JsonObject) = AgyHooksTrustCard(input.text("path").orEmpty(), input.text("sha256").orEmpty(), input.text("content").orEmpty(),

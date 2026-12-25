@@ -36,7 +36,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.EventSearchHit
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.FindHighlightAllBg
 import io.orbitd.android.text.SessionFindLogic
 import io.orbitd.android.watch.WatchTime
@@ -111,6 +115,7 @@ internal fun SessionFindOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    val l10n by rememberUpdatedState(LocalOrbitL10n.current)
 
     // Debounced server query on every keystroke.
     LaunchedEffect(state.isOpen, state.query) {
@@ -146,7 +151,7 @@ internal fun SessionFindOverlay(
             throw cancel
         } catch (_: Exception) {
             state.isSearching = false
-            state.errorMessage = "Couldn't search this session."
+            state.errorMessage = l10n.t(Sessions.transcriptFindFailed)
         }
     }
 
@@ -213,6 +218,7 @@ private fun SessionFindListSurface(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val l10n = LocalOrbitL10n.current
     Surface(
         modifier = modifier.fillMaxSize().testTag("session-find-sheet"),
         color = MaterialTheme.colorScheme.surface,
@@ -245,7 +251,7 @@ private fun SessionFindListSurface(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (state.query.isEmpty()) {
                             Text(
-                                "Find in session…",
+                                l10n.t(Sessions.transcriptFindPlaceholder),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -276,7 +282,7 @@ private fun SessionFindListSurface(
                                 .size(24.dp)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button) { state.query = "" }
-                                .semantics { contentDescription = "Clear search" },
+                                .semantics { contentDescription = l10n.t(Sessions.transcriptFindClear) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -289,7 +295,7 @@ private fun SessionFindListSurface(
                     }
                 }
                 Text(
-                    "Cancel",
+                    l10n.t(Common.cancel),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
@@ -305,16 +311,16 @@ private fun SessionFindListSurface(
             val trimmed = state.query.trim()
             when {
                 state.errorMessage != null -> FindEmptyMessage(state.errorMessage!!)
-                trimmed.isEmpty() -> FindEmptyMessage("Search messages, tool calls, and thinking across the entire session.")
+                trimmed.isEmpty() -> FindEmptyMessage(l10n.t(Sessions.transcriptFindHint))
                 state.isSearching && state.hits.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                            Text("Searching…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(l10n.t(Sessions.transcriptFindSearching), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                state.hits.isEmpty() -> FindEmptyMessage("No matches")
+                state.hits.isEmpty() -> FindEmptyMessage(l10n.t(Sessions.listNoMatches))
                 else -> {
                     Row(
                         modifier = Modifier
@@ -325,12 +331,12 @@ private fun SessionFindListSurface(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            SessionFindLogic.listSummary(state.hits.size, state.total, state.totalCapped),
+                            FindWords.summary(state.hits.size, state.total, state.totalCapped, l10n),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            "Newest first",
+                            l10n.t(Sessions.transcriptFindNewestFirst),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                         )
@@ -379,9 +385,10 @@ private fun SessionFindHitRow(
     isOlder: Boolean,
     onClick: () -> Unit,
 ) {
-    val label = SessionFindLogic.hitLabel(hit.type, hit.toolName)
+    val l10n = LocalOrbitL10n.current
+    val label = FindWords.hit(hit.type, hit.toolName, l10n)
     val isTool = SessionFindLogic.isToolHit(hit.type, hit.toolName)
-    val time = remember(hit.ts) { WatchTime.format(hit.ts, java.time.Instant.now()) }
+    val time = remember(hit.ts, l10n) { WatchTime.format(hit.ts, java.time.Instant.now())?.let { SpanWords.ago(it, l10n) } }
     val snippet = remember(hit.snippet, query) {
         buildAnnotatedString {
             for (seg in SessionFindLogic.splitHighlight(hit.snippet, query)) {
@@ -410,7 +417,7 @@ private fun SessionFindHitRow(
             )
             if (isOlder) {
                 Text(
-                    "older history",
+                    l10n.t(Sessions.transcriptFindOlder),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -446,13 +453,15 @@ private fun SessionFindCompactPill(
     onNext: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val status = SessionFindLogic.statusText(
+    val l10n = LocalOrbitL10n.current
+    val status = FindWords.status(
         query = state.query,
         isSearching = state.isSearching,
         hitsCount = state.hits.size,
         total = state.total,
         totalCapped = state.totalCapped,
         cursor = state.cursor,
+        l10n = l10n,
     )
     val noMatches = state.query.trim().isNotEmpty() && !state.isSearching && state.total == 0
     val hasHits = state.hits.isNotEmpty()
@@ -472,7 +481,7 @@ private fun SessionFindCompactPill(
                 .weight(1f)
                 .fillMaxHeight()
                 .clickable(role = Role.Button, onClick = onReopen)
-                .semantics { contentDescription = "Edit search" }
+                .semantics { contentDescription = l10n.t(Sessions.transcriptFindEdit) }
                 .testTag("session-find-reopen"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -516,21 +525,21 @@ private fun SessionFindCompactPill(
 
         FindPillIconButton(
             iconRes = R.drawable.ic_chevron_down,
-            contentDescription = "Previous match",
+            contentDescription = l10n.t(Sessions.transcriptFindPrevious),
             enabled = hasHits,
             rotation = 180f,
             onClick = onPrev,
         )
         FindPillIconButton(
             iconRes = R.drawable.ic_chevron_down,
-            contentDescription = "Next match",
+            contentDescription = l10n.t(Sessions.transcriptFindNext),
             enabled = hasHits,
             rotation = 0f,
             onClick = onNext,
         )
         FindPillIconButton(
             iconRes = R.drawable.ic_close,
-            contentDescription = "Close find",
+            contentDescription = l10n.t(Sessions.transcriptFindClose),
             enabled = true,
             rotation = 0f,
             onClick = onClose,

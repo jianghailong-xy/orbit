@@ -179,6 +179,8 @@ final class RunnerAgentFixTests: XCTestCase {
         let failed = try installFailed(agentFix())
         XCTAssertEqual(RunnerAgentFixLogic.installFailedState(failed, engine: "codex"),
                        .ready(hint: "Starts a session in orbit-dev on this machine, with Claude Code."))
+        XCTAssertEqual(RunnerAgentFixLogic.installFailedState(failed, engine: "codex", l10n: OrbitL10n(.zhHans)),
+                       .ready(hint: "将使用 Claude Code 在此机器的 orbit-dev 中启动一个会话。"))
         XCTAssertNil(RunnerAgentFixLogic.installFailedState(failed, engine: "claude"))
         XCTAssertNil(RunnerAgentFixLogic.installFailedState(try machine(agentFix()), engine: "codex"))
     }

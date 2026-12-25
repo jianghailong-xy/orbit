@@ -10004,6 +10004,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             // the route beside it says what smart selection picked, or would have picked.
             model: true,
             effort: true,
+            // The engine it is fixed to and whether it holds the task: the panel says when a re-pinned task's
+            // current run stays on another engine.
+            engine: true,
+            startsTaskWork: true,
             // What the run has cost so far, for the panel's status line and its Now card.
             costUsd: true,
             // The run's own outcome sentence ("runner offline", "acceptance command exited 1; expected 0"):

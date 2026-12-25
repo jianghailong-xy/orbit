@@ -8,6 +8,7 @@ import { AppModule } from './app.module';
 import { drainable, type DrainableServer, DRAIN_MS, endStreams, LINGER_MS, STOP_MS } from './common/graceful-stop';
 import { holdIdleConnections } from './common/idle-connections';
 import { httpRequestMetrics } from './common/http-request-metrics';
+import { HumanErrorLocaleFilter } from './common/human-error.filter';
 import { PublicIdExceptionFilter } from './common/public-id.filter';
 import { publicIdHeaders } from './common/public-id-headers';
 import { PublicIdInterceptor } from './common/public-id.interceptor';
@@ -105,7 +106,10 @@ async function bootstrap() {
   const httpAdapter = app.get(HttpAdapterHost).httpAdapter;
   app.useGlobalFilters(
     new TransientDbConflictFilter(
-      new RunnerLinkErrorFilter(new PublicIdExceptionFilter(httpAdapter), httpAdapter),
+      new RunnerLinkErrorFilter(
+        new HumanErrorLocaleFilter(new PublicIdExceptionFilter(httpAdapter)),
+        httpAdapter,
+      ),
       httpAdapter,
     ),
   );

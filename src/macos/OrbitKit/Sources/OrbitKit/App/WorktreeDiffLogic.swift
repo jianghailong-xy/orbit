@@ -131,7 +131,10 @@ public enum WorktreeDiff {
     public enum Mode: String, CaseIterable, Sendable {
         case unified, split
         public static let `default` = Mode.split
-        public var label: String { self == .unified ? "Unified" : "Split" }
+        public var label: String { label(l10n: OrbitL10n(.en)) }
+        public func label(l10n: OrbitL10n) -> String {
+            l10n.t(self == .unified ? OrbitL10n.Sessions.consoleDiffUnified : OrbitL10n.Sessions.consoleDiffSplit)
+        }
     }
 
     // MARK: file tree
@@ -281,6 +284,13 @@ public enum WorktreeDiff {
     public static let sheetMinimum = CGSize(width: 900, height: 560)
 
     /// Under a commit's head when `showsMoreThanCommit` holds (web `CommitHead`).
-    public static let showsMoreThanCommitNote =
-        "This file has other changes on the branch too, so its diff below is the file’s whole change, not this commit’s alone."
+    public static var showsMoreThanCommitNote: String { showsMoreThanCommitNote(l10n: OrbitL10n(.en)) }
+    public static func showsMoreThanCommitNote(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.branchMixedNote) }
+
+    /// "3 of 17" for a `Navigation.position` of "3/17"; empty stays empty.
+    public static func positionLabel(_ position: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let parts = position.split(separator: "/")
+        guard parts.count == 2 else { return position }
+        return l10n.t(OrbitL10n.Projects.worktreeDiffPosition, ["index": .text(String(parts[0])), "total": .text(String(parts[1]))])
+    }
 }

@@ -23,6 +23,7 @@ struct PendingTrayView: View {
     /// next turn: each such row says so in place of `Queued for next turn` (boards
     /// queued-card-runner-updating ⑤, queued-card-runner-full ②; web `usePendingTray`).
     var held: Session? = nil
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if !rows.isEmpty {
@@ -47,7 +48,7 @@ struct PendingTrayView: View {
             }
             .composerBandCard(cornerRadius: 12)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Messages not read yet")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.trayLabel))
             .padding(.bottom, .composerBandGap)
         }
     }
@@ -76,6 +77,7 @@ private struct PendingTrayRowView: View {
     var held: RunnerUpdatingFoot? = nil
     let onSteer: () -> Void
     let onWithdraw: () -> Void
+    @Environment(\.l10n) private var l10n
     /// One line, so a long message does not push the composer up the screen; pressed, the words open
     /// in place.
     @State private var open = false
@@ -88,12 +90,12 @@ private struct PendingTrayRowView: View {
                 .font(.orbitLabel)
                 .foregroundStyle(intoTurn ? Color.accentColor : Color.secondary)
                 .frame(width: 16)
-                .accessibilityLabel(intoTurn ? "Into the current turn" : "Queued for the next turn")
+                .accessibilityLabel(l10n.t(intoTurn ? OrbitL10n.Sessions.trayIntoTurn : OrbitL10n.Sessions.trayNextTurn))
             if let image = row.bubble.attachments.first(where: \.isImage) {
                 TrayThumb(attachment: image)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.text)
+                Text(row.words(l10n))
                     .font(row.bubble.shell ? .orbitMono : .orbitControl)
                     .foregroundStyle(row.bubble.text.isEmpty ? Color.secondary : Color.primary)
                     .lineLimit(open ? nil : 1)
@@ -103,7 +105,7 @@ private struct PendingTrayRowView: View {
                 if let held {
                     RunnerUpdatingTagView(foot: held)
                 } else {
-                    Text(row.state)
+                    Text(row.standingWords(l10n))
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                 }
@@ -112,11 +114,11 @@ private struct PendingTrayRowView: View {
             if !row.busy {
                 if row.offersSteer {
                     Button(action: onSteer) {
-                        Label("Steer", systemImage: "arrow.turn.down.right")
+                        Label(l10n.t(OrbitL10n.Sessions.traySteer), systemImage: "arrow.turn.down.right")
                             .font(.orbitLabel)
                     }
                     .buttonStyle(.borderless)
-                    .help("Send into the current turn now")
+                    .help(l10n.t(OrbitL10n.Sessions.traySteerHint))
                 }
                 if row.offersWithdraw {
                     Button(action: onWithdraw) {
@@ -127,8 +129,8 @@ private struct PendingTrayRowView: View {
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
-                    .help("Withdraw — back to the composer")
-                    .accessibilityLabel("Withdraw")
+                    .help(l10n.t(OrbitL10n.Sessions.trayWithdrawHint))
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.trayWithdraw))
                 }
             }
         }

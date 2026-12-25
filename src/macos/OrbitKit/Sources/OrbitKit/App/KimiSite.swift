@@ -95,4 +95,17 @@ public enum KimiSite: String, CaseIterable, Sendable, Identifiable {
         "Sign in with the \(domain) account you are adding, then enter this one-time code:"
     }
     public var useInstead: String { "Use \(domain) instead" }
+
+    // The same words in the reader's language (web RunnerSignIn.tsx keys).
+    public static func question(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerSignInWhichKimi) }
+    public static func separateAccounts(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerSignInKimiSites) }
+    public static func currentMark(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.pickerCurrent) }
+    public func place(_ l10n: OrbitL10n) -> String {
+        l10n.t(self == .mainlandCN ? OrbitL10n.Projects.runnerSignInMainlandChina : OrbitL10n.Projects.runnerSignInInternational)
+    }
+    public func openPage(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerSignInOpenDomain, ["domain": .text(domain)]) }
+    public func copyCodeAndOpen(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerSignInCopyAndOpen, ["domain": .text(domain)]) }
+    public func enterCode(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerSignInKimiYours, ["domain": .text(domain)]) }
+    public func enterCodeAdding(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerSignInKimiAdding, ["domain": .text(domain)]) }
+    public func useInstead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerSignInUseOther, ["domain": .text(domain)]) }
 }

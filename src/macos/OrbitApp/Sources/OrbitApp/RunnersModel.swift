@@ -25,6 +25,7 @@ final class RunnersModel {
     private(set) var healthBlocks: [AccountHealthBlock] = []
 
     private let api: APIClient
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
     /// Told every list `load` reads: the app's runner snapshot takes it, so a page polling the runners
     /// and the app's tick do not each read `/runners` (`AppModel.adoptRunnerRows`).
     @ObservationIgnored var onRead: (([Runner]) -> Void)?
@@ -389,8 +390,8 @@ final class RunnersModel {
     }
 
     private func friendly(_ error: Error) -> String {
-        if case APIError.unauthorized = error { return "Session expired — sign in again." }
-        return "Request failed — check your connection."
+        if case APIError.unauthorized = error { return l10n.t(OrbitL10n.Sessions.listSessionExpired) }
+        return l10n.t(OrbitL10n.Sessions.listRequestFailed)
     }
 }
 
