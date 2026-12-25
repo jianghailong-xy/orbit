@@ -1116,7 +1116,10 @@ private struct MergeTargetPickerSheet: View {
                         }
                         .buttonStyle(.plain)
                     } footer: {
+                        // Styled here: a plain list on iPhone draws a footer like one of its rows.
                         Text(l10n.t(OrbitL10n.Sessions.consoleMergeTypedNote))
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .listRowSeparator(.hidden)
                     }
                 }
             }
