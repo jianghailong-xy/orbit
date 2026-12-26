@@ -464,6 +464,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         OrbitDrawerShell(drawer, gesturesEnabled = drawerGestures,
             drawer = {
                 val projects = rememberDrawerProjects(app, signedIn.handle, api)
+                // A landing is no session: the workspace its project is listed in runs with it, as the project's folder does.
+                val sidebar by rememberProjectSidebar(app, signedIn.handle, api)
+                val landingWorkspaces = SessionProjectGrouping.landingWorkspaces(sidebar)
                 DrawerPanel(
                     header = { DrawerHeader { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
                     actions = {
@@ -519,7 +522,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 disabled = !workspace.enabled,
                                 stateLabel = if (runner?.online == false) ManagedRunner.row(runner.id, managedForLanding.shown?.status, l10n)?.label ?: l10n.t(Common.offline) else null,
                                 waiting = sessions.needsYouCount(),
-                                running = sessions.count { it.isRunning() || it.isRunningJob() }, live = drawerLive,
+                                running = sessions.count { it.isRunning() || it.isRunningJob() }
+                                    .coerceAtLeast(if (runner?.online != false && landingWorkspaces.any { ObjectId.same(it, workspace.id) }) 1 else 0), live = drawerLive,
                                 diskHeld = sessions.any(QueuedDiskLow::holds),
                                 machineNames = workspace.machineNames(data.runners),
                                 machines = workspace.machineBadge(managedStatus?.runnerId?.takeIf { ManagedRunner.managedSetupState(it, managedStatus) != null }, l10n),

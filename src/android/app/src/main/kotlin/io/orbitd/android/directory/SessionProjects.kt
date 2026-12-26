@@ -174,6 +174,13 @@ object SessionProjectGrouping {
     /** Open and Completed group; Trash, a tag (narrowed to or grouped by) and a search stay flat. */
     fun listShowsProjects(view: SessionView, byTag: Boolean, searching: Boolean = false) = view != SessionView.TRASH && !byTag && !searching
 
+    /** The workspaces a landing at work belongs to: each landing project's coordinator's (`GET /projects/sidebar`; web
+     * `landingWorkspaceIds`). An older server names none. */
+    internal fun landingWorkspaces(projects: List<JsonObject>, now: Instant = Instant.now()): Set<String> = projects.mapNotNull { project ->
+        project.text("coordinatorWorkspaceId")
+            ?.takeIf { SessionProjectCopy.landingLine(project.obj("integration"), now)?.tone == SessionLine.Tone.RUNNING }
+    }.toSet()
+
     /**
      * [sessions]: this workspace's for [view]; [folders]: its folders. [coordinators] and [contentSessions] are every workspace's: a
      * coordinator decides where its project's row is, and a member elsewhere still supplies its line. [folderId] lists a
