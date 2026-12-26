@@ -50,7 +50,7 @@ test.before(() => {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://api.deepseek.com/')) return realFetch(input, init);
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     asked.push(text);
     if (gate) await gate;
     return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: zh(text) } }] }) } as Response;
