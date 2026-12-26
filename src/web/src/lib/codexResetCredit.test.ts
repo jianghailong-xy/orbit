@@ -6,6 +6,7 @@ import {
   codexResetCreditDetails,
   codexResetRefusal,
   type CodexRateLimitResetRefusalCode,
+  t,
 } from '@orbit/shared';
 import { ApiError } from '../api';
 import {
@@ -91,7 +92,7 @@ describe('which reset entry a runner gets', () => {
       expect(codexResetCard(each.runner, NOW, false)?.availability).toEqual({
         kind: 'blocked',
         code: each.code,
-        reason: CODEX_RESET_REFUSAL_REASON[each.code],
+        reason: t(CODEX_RESET_REFUSAL_REASON[each.code]),
       });
       // The same function the API refuses with, over the inputs GET /runners carries.
       expect(
@@ -174,7 +175,7 @@ describe('after a reset that may have used a credit no refresh confirmed', () =>
         const runner = readAt(fetchedAt);
         expect({ fetchedAt, availability: codexResetCard(runner, NOW, false, operations)?.availability }).toEqual({
           fetchedAt,
-          availability: { kind: 'blocked', code: 'SNAPSHOT_STALE', reason: CODEX_RESET_UNREFRESHED_SPEND_REASON },
+          availability: { kind: 'blocked', code: 'SNAPSHOT_STALE', reason: t(CODEX_RESET_UNREFRESHED_SPEND_REASON) },
         });
         expect({ fetchedAt, admission: admission(runner, completedAt) }).toEqual({ fetchedAt, admission: 'SNAPSHOT_STALE' });
       }
@@ -211,14 +212,14 @@ describe('after a reset that may have used a credit no refresh confirmed', () =>
     expect(codexResetCard(readAt(minutesAgo(16)), NOW, false, operations)?.availability).toEqual({
       kind: 'blocked',
       code: 'SNAPSHOT_STALE',
-      reason: CODEX_RESET_REFUSAL_REASON.SNAPSHOT_STALE,
+      reason: t(CODEX_RESET_REFUSAL_REASON.SNAPSHOT_STALE),
     });
   });
 
   it('tells the reader a credit may be gone and when to try again, and never that none was used', () => {
-    expect(CODEX_RESET_UNREFRESHED_SPEND_REASON).toContain('may have used a credit');
-    expect(CODEX_RESET_UNREFRESHED_SPEND_REASON).toContain('Try again once the runner refreshes it');
-    expect(CODEX_RESET_UNREFRESHED_SPEND_REASON).not.toMatch(/no credit|not used|out of date/i);
+    expect(t(CODEX_RESET_UNREFRESHED_SPEND_REASON)).toContain('may have used a credit');
+    expect(t(CODEX_RESET_UNREFRESHED_SPEND_REASON)).toContain('Try again once the runner refreshes it');
+    expect(t(CODEX_RESET_UNREFRESHED_SPEND_REASON)).not.toMatch(/no credit|not used|out of date/i);
   });
 });
 

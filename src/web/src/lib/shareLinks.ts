@@ -1,5 +1,7 @@
+import { formatUiDate, type UiLanguage } from '@orbit/shared';
 import type { ShareLink } from '../api';
-import { ago } from './watches';
+import { englishTranslator, type Translator } from './locale';
+import { cardAgo } from './cardAgo';
 
 /**
  * The words and small facts the Share dialog and Settings → Shared links both say about a public
@@ -14,22 +16,36 @@ export const publicLinkUrl = (token: string): string => `${window.location.origi
 export const previewUrl = (token: string): string => `${publicLinkUrl(token)}?preview=1`;
 
 /** "Oct 2", the way the dialog and the list name a day. */
-export const shortDate = (iso: string): string =>
-  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+export const shortDate = (iso: string, locale: UiLanguage = 'en'): string =>
+  formatUiDate(new Date(iso), locale, { month: 'short', day: 'numeric' });
 
 /** "Viewed 14 times · last 2h ago", or "Not opened yet". Only opening the root page counts. */
-export function viewsLine(link: Pick<ShareLink, 'viewCount' | 'lastViewedAt'>, now: number): string {
-  if (link.viewCount === 0) return 'Not opened yet';
-  const times = link.viewCount === 1 ? 'once' : `${link.viewCount} times`;
-  return link.lastViewedAt ? `Viewed ${times} · last ${ago(link.lastViewedAt, now)}` : `Viewed ${times}`;
+export function viewsLine(
+  link: Pick<ShareLink, 'viewCount' | 'lastViewedAt'>,
+  now: number,
+  t: Translator['t'] = englishTranslator.t,
+): string {
+  if (link.viewCount === 0) return t('settings.shareNotOpenedYet');
+  return link.lastViewedAt
+    ? t('settings.shareViewedCountLast', { count: link.viewCount, ago: cardAgo(link.lastViewedAt, now, t) })
+    : t('settings.shareViewedCount', { count: link.viewCount });
 }
 
 /** Expires: Never (the default) or a number of days from now; expiring ends the link. */
-export const EXPIRY_CHOICES: readonly { value: string; label: string; days: number | null }[] = [
-  { value: 'never', label: 'Never', days: null },
-  { value: '1', label: '1 day', days: 1 },
-  { value: '7', label: '7 days', days: 7 },
-  { value: '30', label: '30 days', days: 30 },
+export const EXPIRY_CHOICES: readonly {
+  value: string;
+  label: string;
+  labelKey:
+    | 'settings.accessTokensExpiryNever'
+    | 'settings.shareExpiry1Day'
+    | 'settings.shareExpiry7Days'
+    | 'settings.shareExpiry30Days';
+  days: number | null;
+}[] = [
+  { value: 'never', label: 'Never', labelKey: 'settings.accessTokensExpiryNever', days: null },
+  { value: '1', label: '1 day', labelKey: 'settings.shareExpiry1Day', days: 1 },
+  { value: '7', label: '7 days', labelKey: 'settings.shareExpiry7Days', days: 7 },
+  { value: '30', label: '30 days', labelKey: 'settings.shareExpiry30Days', days: 30 },
 ];
 
 /** "N link(s)"-style counts: "1 message", "77 messages". */
@@ -40,21 +56,36 @@ export const countOf = (n: number, noun: string): string => `${n} ${noun}${n ===
  * is the root's own content, which every link includes. Conversations and a wiki's Footnotes are the
  * chips to notice: they can carry command output and file contents.
  */
-export function includeChips(link: Pick<ShareLink, 'kind' | 'include'> & { root?: { port?: number } }): { label: string; warn?: true }[] {
+export function includeChips(
+  link: Pick<ShareLink, 'kind' | 'include'> & { root?: { port?: number } },
+  t: Translator['t'] = englishTranslator.t,
+): { label: string; warn?: true }[] {
   const on = (layer: keyof ShareLink['include'], fallback: boolean) => link.include[layer] ?? fallback;
   if (link.kind === 'PREVIEW') {
-    return [{ label: link.root?.port ? `Port ${link.root.port}` : 'Live preview' }];
+    return [
+      {
+        label: link.root?.port
+          ? t('settings.shareLayerPreviewPort', { port: String(link.root.port) })
+          : t('settings.shareLayerLivePreview'),
+      },
+    ];
   }
   if (link.kind === 'SESSION') {
-    return [{ label: 'Messages' }, ...(on('toolOutput', true) ? [{ label: 'Tool output' }] : [])];
+    return [
+      { label: t('settings.shareLayerMessages') },
+      ...(on('toolOutput', true) ? [{ label: t('settings.shareLayerToolOutputChip') }] : []),
+    ];
   }
   if (link.kind === 'WIKI') {
-    return [{ label: 'Documents' }, ...(on('footnotes', false) ? [{ label: 'Footnotes', warn: true as const }] : [])];
+    return [
+      { label: t('settings.shareLayerDocuments') },
+      ...(on('footnotes', false) ? [{ label: t('settings.shareLayerFootnotes'), warn: true as const }] : []),
+    ];
   }
   return [
-    { label: 'Overview' },
-    ...(link.kind === 'PROJECT' && on('taskPages', true) ? [{ label: 'Task pages' }] : []),
-    ...(on('commentsAndFiles', false) ? [{ label: 'Comments' }] : []),
-    ...(on('conversations', false) ? [{ label: 'Conversations', warn: true as const }] : []),
+    { label: t('settings.shareLayerOverview') },
+    ...(link.kind === 'PROJECT' && on('taskPages', true) ? [{ label: t('settings.shareLayerTaskPages') }] : []),
+    ...(on('commentsAndFiles', false) ? [{ label: t('settings.shareLayerCommentsChip') }] : []),
+    ...(on('conversations', false) ? [{ label: t('settings.shareLayerConversations'), warn: true as const }] : []),
   ];
 }

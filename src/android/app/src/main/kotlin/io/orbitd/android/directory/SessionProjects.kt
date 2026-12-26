@@ -4,11 +4,14 @@ import androidx.compose.runtime.*
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.LandingCandidateStates
 import io.orbitd.android.core.landing.ProjectListActiveCandidate
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectAttention
-import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.projects.ProjectTime
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.realtime.PagePoll
@@ -98,8 +101,9 @@ data class SessionProjectMark(val projectId: String, val title: String, val stat
      * docs/mocks/session-row-project-abbr). Empty for a title with no letter or digit: the mark is its status. */
     val abbreviation: String get() = projectAbbreviation(title)
     /** The web's hover, here what the mark says to a screen reader: the title, the progress where it is known. */
-    val hint: String get() = taskCounts?.let { SessionProjectCopy.markProgressHint(title, it.done, it.total) }
-        ?: SessionProjectCopy.markHint(title)
+    val hint: String get() = hint(OrbitL10n(UiLanguage.EN))
+    fun hint(l10n: OrbitL10n): String = taskCounts?.let { SessionProjectCopy.markProgressHint(title, it.done, it.total, l10n) }
+        ?: SessionProjectCopy.markHint(title, l10n)
 }
 
 private val CJK_RANGES = listOf(0x3040..0x30FF, 0x3400..0x4DBF, 0x4E00..0x9FFF, 0xAC00..0xD7AF, 0xF900..0xFAFF, 0x20000..0x2FFFF)
@@ -184,14 +188,14 @@ object SessionProjectGrouping {
         byTag: Boolean, searching: Boolean = false, folderId: String? = null, runnerOffline: Boolean = false, now: Instant = Instant.now(),
         coordinators: List<DirectorySession> = emptyList(), contentSessions: List<DirectorySession>? = null,
         watching: Map<String, WatchSessionSummary> = emptyMap(), recaps: Boolean = true, workspaceId: String? = null,
-        line: ((DirectorySession) -> SessionLine)? = null): SessionProjectListing {
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN), line: ((DirectorySession) -> SessionLine)? = null): SessionProjectListing {
         // A LANDING row is platform work with no engine (LS6): it is never a project row's member, and it never counts among the
         // row's needs-you, running or background jobs, should a flat read ever carry one.
         val conversations = sessions.filterNot { it.isLanding }
         if (!listShowsProjects(view, byTag, searching))
             return SessionProjectListing(conversations, emptyList(), conversations, conversations.map { SessionProjectEntry.Session(it) }, emptyMap())
         fun watch(session: DirectorySession) = watching[watchKey(session.id)]
-        val sessionLine = line ?: { session -> SessionLine.make(session, live = true, watching = watch(session), recaps = recaps, now = now) }
+        val sessionLine = line ?: { session -> SessionLine.make(session, live = true, watching = watch(session), recaps = recaps, now = now, l10n = l10n) }
         val coordinatorByProject = mutableMapOf<String, DirectorySession>()
         for (session in coordinators + conversations) session.projectMembership?.takeIf { it.isCoordinator }?.let { coordinatorByProject[key(it.projectId)] = session }
         // The project whose row holds this session here, by its key: none for a session in no project, or for a member whose coordinator
@@ -244,7 +248,7 @@ object SessionProjectGrouping {
             }
             // The row's `mainBranch` (`GET /projects/sidebar`) names the merge and the sync.
             val mainBranch = RunSettings.mainBranchName(summary?.text("mainBranch"))
-            val landing = SessionProjectCopy.landingLine(summary?.obj("integration"), now, mainBranch)
+            val landing = SessionProjectCopy.landingLine(summary?.obj("integration"), now, mainBranch, l10n)
             val held = summary?.obj("attention")?.obj("coordinatorItems")
             val summaryOwnerItems = summary?.takeIf { view == SessionView.OPEN && it.text("status") in setOf(null, "OPEN") }
                 ?.obj("attention")?.objects("ownerItems").orEmpty()
@@ -254,7 +258,7 @@ object SessionProjectGrouping {
                 ?.let(ProjectAttention::leadOwnerItem)
                 ?.takeIf { (it.number("count") ?: 1) > 0 }
                 ?.let { item ->
-                    io.orbitd.android.cards.NeedsYouLogic.kindWord(item.text("kind").orEmpty(), mainBranch)
+                    io.orbitd.android.cards.NeedsYouLogic.kindWord(item.text("kind").orEmpty(), mainBranch, l10n)
                         ?.let { word -> SessionLine(word, SessionLine.Tone.APPROVAL) }
                 }
             val pause = ProjectPause.of(summary)
@@ -271,9 +275,9 @@ object SessionProjectGrouping {
                 ?.let { if (it.retryAt.isNullOrEmpty()) SessionProjectRow.CoordinatorDown.FAILED else SessionProjectRow.CoordinatorDown.RETRYING }
             val running = summary?.obj("buckets")?.number("running") ?: 0
             val pauseSaid = when (pauseLineKind) {
-                SessionProjectRow.PauseLine.DAILY_LIMIT -> SessionLine(ProjectPauseCopy.pausedAtLimit(pause.fuseObserved, pause.fuseLimit), SessionLine.Tone.WARNING)
-                SessionProjectRow.PauseLine.COORDINATOR_ENDED -> SessionLine(CoordinatorDownCopy.pausedCoordinatorEnded, SessionLine.Tone.WARNING)
-                SessionProjectRow.PauseLine.OWNER -> SessionLine(ProjectPauseCopy.pausedByYou(running, ProjectAttention.elapsedLabel(pause.pausedAt, now)), SessionLine.Tone.PREVIEW)
+                SessionProjectRow.PauseLine.DAILY_LIMIT -> SessionLine(ProjectPauseCopy.pausedAtLimit(pause.fuseObserved, pause.fuseLimit, l10n), SessionLine.Tone.WARNING)
+                SessionProjectRow.PauseLine.COORDINATOR_ENDED -> SessionLine(CoordinatorDownCopy.pausedCoordinatorEnded(l10n), SessionLine.Tone.WARNING)
+                SessionProjectRow.PauseLine.OWNER -> SessionLine(ProjectPauseCopy.pausedByYou(running, ProjectAttention.elapsedLabel(pause.pausedAt, now, l10n), l10n), SessionLine.Tone.PREVIEW)
                 null -> null
             }
             val (selected, target) = when {
@@ -286,16 +290,16 @@ object SessionProjectGrouping {
                 // 2a and 2b (design §4.2, owner 2026-11-19): a pause outranks everything but what waits on you; the daily limit outranks yours.
                 pauseSaid != null -> pauseSaid to (coordinator?.let { SessionProjectRow.Target.Session(it.id) } ?: SessionProjectRow.Target.Project(membership.projectId))
                 coordinator != null && coordinatorDown != null -> when (coordinatorDown) {
-                    SessionProjectRow.CoordinatorDown.FAILED -> SessionLine(CoordinatorDownCopy.coordinatorFailed, SessionLine.Tone.FAILED)
-                    SessionProjectRow.CoordinatorDown.RETRYING -> SessionLine(CoordinatorDownCopy.coordinatorRetrying, SessionLine.Tone.PREVIEW)
+                    SessionProjectRow.CoordinatorDown.FAILED -> SessionLine(CoordinatorDownCopy.coordinatorFailed(l10n), SessionLine.Tone.FAILED)
+                    SessionProjectRow.CoordinatorDown.RETRYING -> SessionLine(CoordinatorDownCopy.coordinatorRetrying(l10n), SessionLine.Tone.PREVIEW)
                 } to SessionProjectRow.Target.Session(coordinator.id)
-                coordinator != null && held != null -> SessionLine(listOfNotNull(SessionProjectCopy.coordinatorLead(held.text("leadKind")),
-                    ProjectAttention.elapsedLabel(held.text("oldestWaitingSince"), now)).joinToString(" · "), SessionLine.Tone.RUNNING) to
+                coordinator != null && held != null -> SessionLine(listOfNotNull(SessionProjectCopy.coordinatorLead(held.text("leadKind"), l10n),
+                    ProjectAttention.elapsedLabel(held.text("oldestWaitingSince"), now, l10n)).joinToString(" · "), SessionLine.Tone.RUNNING) to
                     SessionProjectRow.Target.Session(coordinator.id)
                 coordinator != null && coordinatorLine != null && !runnerOffline && coordinator.isRunning() -> coordinatorLine to SessionProjectRow.Target.Session(coordinator.id)
                 landing != null -> landing to (coordinator?.let { SessionProjectRow.Target.Session(it.id) } ?: SessionProjectRow.Target.Project(membership.projectId))
                 coordinator != null && coordinatorLine != null -> coordinatorLine to SessionProjectRow.Target.Session(coordinator.id)
-                else -> SessionLine(SessionProjectCopy.noCoordinator, SessionLine.Tone.PREVIEW) to SessionProjectRow.Target.Project(membership.projectId)
+                else -> SessionLine(SessionProjectCopy.noCoordinator(l10n), SessionLine.Tone.PREVIEW) to SessionProjectRow.Target.Project(membership.projectId)
             }
             // `latest` places and dates the row; the member that spoke last is carried as its liveness clock, which nothing orders or
             // dates by.
@@ -348,112 +352,163 @@ object SessionProjectGrouping {
 /** Project rows and pages say the web's `SESSION_PROJECT_COPY` words, through OrbitKit's `SessionProjectCopy`
  * (docs/session-list-projects-design.md §6). */
 object SessionProjectCopy {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     fun progress(done: Int, total: Int) = "$done/$total"
     /** The progress mark on a member's own row, where its project has no row (owner 2026-11-07): the web's hover, here what the mark
      * says to a screen reader. The way in is the long press's Sessions. */
-    fun markHint(title: String) = "$title · open its sessions"
+    fun markHint(title: String, l10n: OrbitL10n = en) = l10n.t(Sessions.projectMarkHint, mapOf("title" to title))
     /** The same, for a project the sidebar lists: its progress, which the mark itself no longer draws. */
-    fun markProgressHint(title: String, done: Int, total: Int) = "$title · $done/$total done · open its sessions"
+    fun markProgressHint(title: String, done: Int, total: Int, l10n: OrbitL10n = en) =
+        l10n.t(Sessions.projectMarkProgressHint, mapOf("title" to title, "done" to done, "total" to total))
     fun waitingSession(text: String, title: String) = "$text · $title"
-    const val noCoordinator = "No coordinator"
-    const val openSession = "Open Session"
+    val noCoordinator: String get() = noCoordinator(en)
+    fun noCoordinator(l10n: OrbitL10n) = l10n.t(Sessions.projectNoCoordinator)
+    val openSession: String get() = openSession(en)
+    fun openSession(l10n: OrbitL10n) = l10n.t(Sessions.projectOpenSession)
     /** The first item of a finished project's row menu (design §4.3, owner 2026-11-07). */
-    const val complete = "Complete"
-    const val sessions = "Sessions"
-    const val openProject = "Open Project"
-    const val pin = "Pin"
-    const val unpin = "Unpin"
-    const val move = "Move…"
+    val complete: String get() = complete(en)
+    fun complete(l10n: OrbitL10n) = l10n.t(Sessions.projectComplete)
+    val sessions: String get() = sessions(en)
+    fun sessions(l10n: OrbitL10n) = l10n.t(Sessions.projectSessions)
+    val openProject: String get() = openProject(en)
+    fun openProject(l10n: OrbitL10n) = l10n.t(Sessions.projectOpenProject)
+    val pin: String get() = pin(en)
+    fun pin(l10n: OrbitL10n) = l10n.t(Sessions.listPin)
+    val unpin: String get() = unpin(en)
+    fun unpin(l10n: OrbitL10n) = l10n.t(Sessions.listUnpin)
+    val move: String get() = move(en)
+    fun move(l10n: OrbitL10n) = l10n.t(Sessions.folderMoveEllipsis)
 
-    fun pageSubtitle(sessions: Int) = "Project · $sessions sessions"
+    fun pageSubtitle(sessions: Int, l10n: OrbitL10n = en) = l10n.t(Sessions.projectPageSubtitle, mapOf("count" to sessions))
     /** Before the members have been read: no count it cannot vouch for yet. */
-    const val pageSubtitleLoading = "Project"
-    const val coordinatorSection = "Coordinator"
-    fun pageProgress(done: Int, total: Int, running: Int) = "$done/$total done · $running running"
+    val pageSubtitleLoading: String get() = pageSubtitleLoading(en)
+    fun pageSubtitleLoading(l10n: OrbitL10n) = l10n.t(Sessions.projectProject)
+    val coordinatorSection: String get() = coordinatorSection(en)
+    fun coordinatorSection(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorSection)
+    fun pageProgress(done: Int, total: Int, running: Int, l10n: OrbitL10n = en) =
+        l10n.t(Sessions.projectPageProgress, mapOf("done" to done, "total" to total, "running" to running))
     /** A project nobody has started says so, rather than reading like one that runs nothing. */
-    fun pageNotStarted(tasks: Int) = "Not started · $tasks ${if (tasks == 1) "task" else "tasks"}"
+    fun pageNotStarted(tasks: Int, l10n: OrbitL10n = en) = l10n.t(Sessions.projectPageNotStarted, mapOf("count" to tasks))
     /** The start row when the coordinator has asked: since when, what it suggests, and the press that opens the start card. */
-    fun startAsked(ago: String) = "asked $ago"
+    fun startAsked(ago: String, l10n: OrbitL10n = en) = l10n.t(Sessions.projectStartAsked, mapOf("ago" to ago))
     /** …directly into the main branch the start opens with, [main] — the suggestion's own when nothing else is read. */
-    fun startSuggestion(settings: JsonObject, main: String = RunSettings.mainBranchName(settings.text("upstreamRef"))) =
-        "${if (settings.text("line") == "MAIN") RunSettings.lineMain(main) else "Project branch"} · " +
-        "${settings.number("maxConcurrentTasks") ?: 1} at a time"
-    const val startReview = "Review and start"
+    fun startSuggestion(settings: JsonObject, main: String = RunSettings.mainBranchName(settings.text("upstreamRef")),
+        l10n: OrbitL10n = en): String {
+        val count = settings.number("maxConcurrentTasks") ?: 1
+        return if (settings.text("line") == "MAIN") l10n.t(Sessions.projectSuggestMain, mapOf("branch" to main, "count" to count))
+            else l10n.t(Sessions.projectSuggestBranch, mapOf("count" to count))
+    }
+    val startReview: String get() = startReview(en)
+    fun startReview(l10n: OrbitL10n) = l10n.t(Sessions.projectStartReview)
     /** …and when nobody has, beside the owner's own Start…. */
-    const val startNotAsked = "The coordinator hasn’t asked yet"
+    val startNotAsked: String get() = startNotAsked(en)
+    fun startNotAsked(l10n: OrbitL10n) = l10n.t(Sessions.projectStartNotAsked)
     /** What either press opens, for a reader who cannot see the card it will put up. */
-    const val startHint = "Opens the start card: the criteria, the plan and how it runs."
+    val startHint: String get() = startHint(en)
+    fun startHint(l10n: OrbitL10n) = l10n.t(Sessions.projectStartHint)
 
     /** A runner that stopped reporting, in the row's own scale: "no report for 11m", or "no report yet". */
-    fun landingSilentWord(minutes: Int?) = minutes?.let { "no report for ${it}m" } ?: "no report yet"
+    fun landingSilentWord(minutes: Int?, l10n: OrbitL10n = en) =
+        minutes?.let { l10n.t(Sessions.projectNoReportFor, mapOf("minutes" to it)) } ?: l10n.t(Sessions.projectNoReportYet)
     /** §7.2 V6 in the row's own scale: the server judged the claim timed out — amber words and no needs-you dot, because a stopped
      * landing is a fact rather than a question. */
-    const val landingTimedOut = "timed out"
+    val landingTimedOut: String get() = landingTimedOut(en)
+    fun landingTimedOut(l10n: OrbitL10n) = l10n.t(Sessions.projectTimedOut)
     /** The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the lease, so not a timeout. */
-    const val landingNoWordFromRunner = "no word from runner"
+    val landingNoWordFromRunner: String get() = landingNoWordFromRunner(en)
+    fun landingNoWordFromRunner(l10n: OrbitL10n) = l10n.t(Sessions.projectNoWord)
     /** A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner will take it, so it is not "queued". */
-    const val landingBlockedByConflict = "blocked by merge conflict"
+    val landingBlockedByConflict: String get() = landingBlockedByConflict(en)
+    fun landingBlockedByConflict(l10n: OrbitL10n) = l10n.t(Sessions.projectBlockedByConflict)
 
     /** The project page's landing line, shortened for a row: "Merge to main · queued · 13m", "Landing · checking · 4m · <task>";
      * null when nothing is in flight, and "Landing · N jobs" from a server that sends only the count. A silent runner is said in
      * the state slot, never as a timeout: that is the job's own verdict, the server's to give. */
-    fun landingLine(integration: JsonObject?, now: Instant, main: String = RunSettings.defaultMainBranch): SessionLine? {
+    fun landingLine(integration: JsonObject?, now: Instant, main: String = RunSettings.defaultMainBranch, l10n: OrbitL10n = en): SessionLine? {
         ProjectListActiveCandidate.fromIntegration(integration)?.let { candidate ->
-            return ActiveCandidateLineCopy.line(candidate, now, main)
+            return ActiveCandidateLineCopy.line(candidate, now, main, l10n)
         }
         val count = integration?.number("activeJobCount") ?: 0
         val job = integration?.obj("inFlight")
-            ?: return if (count > 0) SessionLine("Landing · $count ${if (count == 1) "job" else "jobs"}", SessionLine.Tone.QUEUED) else null
+            ?: return if (count > 0) SessionLine(l10n.t(Sessions.projectLandingJobs, mapOf("count" to count)), SessionLine.Tone.QUEUED) else null
         val running = job.text("state") == "RUNNING"
         val heartbeat = ProjectTime.parse(job.text("heartbeatAt"))
-        val word = ProjectPage.jobWords(main)[job.text("kind").orEmpty()] ?: "Integration"
-        val head = if (count > 1) "$word $count jobs" else word
+        val word = jobWord(job.text("kind"), main, l10n)
+        val head = if (count > 1) l10n.t(Sessions.projectJobsCount, mapOf("job" to word, "count" to count)) else word
         val since = heartbeat ?: ProjectTime.parse(job.text("startedAt"))
         val minutes = since?.let { max(0, ProjectTime.between(it, now).toInt() / 60) } ?: 0
         // §7.2 V6: a server that derives the claim's liveness hands this row the fact, so it no longer reads the heartbeat against
         // the claim lease by itself. A timeout is the server's verdict and is said in amber words — not the needs-you ink, not its dot.
         job.text("liveness")?.takeIf { running }?.let { liveness ->
-            if (liveness == "LEASE_EXPIRED") return SessionLine(listOf(head, landingTimedOut, landingSilentWord(minutes)).joinToString(" · "),
+            if (liveness == "LEASE_EXPIRED") return SessionLine(listOf(head, landingTimedOut(l10n), landingSilentWord(minutes, l10n)).joinToString(" · "),
                 SessionLine.Tone.WARNING)
-            if (liveness == "SILENT") return SessionLine(listOf(head, "$landingNoWordFromRunner · ${minutes}m").joinToString(" · "),
+            if (liveness == "SILENT") return SessionLine(listOf(head, l10n.t(Sessions.projectNoWordFor, mapOf("minutes" to minutes))).joinToString(" · "),
                 SessionLine.Tone.QUEUED)
             // LIVE, QUIET and LEGACY: the runner is reporting (or reports only between steps, so its quiet is not silence). A healthy
             // long check stays "checking".
-            val state = ProjectPage.phaseWords(main)[job.text("phase").orEmpty()] ?: "running"
-            val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now),
+            val state = phaseWord(job.text("phase"), main, l10n)
+            val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now, l10n),
                 if (count > 1) null else job.text("taskTitle")).filter { it.isNotEmpty() }.joinToString(" · ")
             return SessionLine(text, SessionLine.Tone.RUNNING)
         }
         // An older server: the runner has gone quiet — the same claim lease the project page's landing row reads the same fact with.
         val silent = running && (heartbeat?.let { ProjectTime.between(it, now) > 600 } ?: true)
         val blocked = job.text("state") == "QUEUED" && job.obj("blockingReason")?.text("code") == "WAITING_MAIN_SYNC"
-        val state = if (blocked) landingBlockedByConflict else if (!running) "queued" else if (silent) landingSilentWord(heartbeat?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt() })
-            else ProjectPage.phaseWords(main)[job.text("phase").orEmpty()] ?: "running"
-        val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now),
+        val state = if (blocked) landingBlockedByConflict(l10n)
+            else if (!running) l10n.t(Sessions.projectStateQueued)
+            else if (silent) landingSilentWord(heartbeat?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt() }, l10n)
+            else phaseWord(job.text("phase"), main, l10n)
+        val text = listOfNotNull(head, state, ProjectAttention.elapsedLabel(job.text("startedAt"), now, l10n),
             if (count > 1) null else job.text("taskTitle")).filter { it.isNotEmpty() }.joinToString(" · ")
         return SessionLine(text, if (blocked) SessionLine.Tone.WARNING else if (running && !silent) SessionLine.Tone.RUNNING else SessionLine.Tone.QUEUED)
     }
 
+    /** What a landing job is doing, the project page's own word for its kind (`ProjectPage.jobWords`). */
+    private fun jobWord(kind: String?, main: String, l10n: OrbitL10n) = when (kind) {
+        "LAND_TASK" -> l10n.t(Sessions.projectJobLanding)
+        "CHECK_PROMOTION" -> l10n.t(Sessions.projectMergeCheck)
+        "LAND_PROMOTION" -> l10n.t(Sessions.projectMergeTo, mapOf("branch" to main))
+        else -> l10n.t(Sessions.projectJobIntegration)
+    }
+
+    /** …and for the phase it is in (`ProjectPage.phaseWords`). */
+    private fun phaseWord(phase: String?, main: String, l10n: OrbitL10n) = when (phase) {
+        "FETCH" -> l10n.t(Sessions.projectPhaseFetching)
+        "MAIN_SYNC" -> l10n.t(Sessions.projectPhaseSyncing, mapOf("branch" to main))
+        "REBASE" -> l10n.t(Sessions.projectPhaseRebasing)
+        "MERGE" -> l10n.t(Sessions.projectPhaseMerging)
+        "CHECK" -> l10n.t(Sessions.projectPhaseChecking)
+        "VERIFY" -> l10n.t(Sessions.projectCandidateVerifying)
+        "PUSH" -> l10n.t(Sessions.projectPhasePushing)
+        else -> l10n.t(Sessions.projectStateRunning)
+    }
+
     /** The project page's coordinator chip without its prefix, capitalised for the row; null for a kind this build does not know. */
-    fun coordinatorLead(kind: String?): String? = when (kind) {
-        "INTEGRATION_CONFLICT" -> "Resolving a merge conflict"
-        "INTEGRATION_CHECK_FAILED" -> "Checks failed"
-        "INTEGRATION_ERROR" -> "Handling an integration error"
-        "TASK_FAILED" -> "Handling a failed task"
-        "DELIVERY_REVIEW" -> "Reviewing a delivery"
+    fun coordinatorLead(kind: String?, l10n: OrbitL10n = en): String? = when (kind) {
+        "INTEGRATION_CONFLICT" -> l10n.t(Sessions.projectLeadConflict)
+        "INTEGRATION_CHECK_FAILED" -> l10n.t(Sessions.projectLeadChecksFailed)
+        "INTEGRATION_ERROR" -> l10n.t(Sessions.projectLeadIntegrationError)
+        "TASK_FAILED" -> l10n.t(Sessions.projectLeadTaskFailed)
+        "DELIVERY_REVIEW" -> l10n.t(Sessions.projectLeadDeliveryReview)
         // §10.7: work not seen on its line (the browser's `SESSION_PROJECT_COORDINATOR_COPY`, settled by R29-10).
-        "LANDING_UNOBSERVED" -> "Handling work not on the line yet"
+        "LANDING_UNOBSERVED" -> l10n.t(Sessions.projectLeadUnobserved)
         else -> null
     }
 
     /** What a project row's state says to a reader who cannot see its dot or spinner. */
-    fun statusWords(row: SessionProjectRow) = when (row.indicator) {
-        SessionProjectRow.Indicator.NEEDS_YOU -> "Waiting for you"
-        SessionProjectRow.Indicator.RUNNING -> "Session running"
-        null -> statusLabel(row.status)
+    fun statusWords(row: SessionProjectRow, l10n: OrbitL10n = en) = when (row.indicator) {
+        SessionProjectRow.Indicator.NEEDS_YOU -> l10n.t(Sessions.projectWaitingForYou)
+        SessionProjectRow.Indicator.RUNNING -> l10n.t(Common.sessionRunning)
+        null -> statusLabel(row.status, l10n)
     }
     /** `ProjectStatus.label`: a status this build does not know reads Unknown. */
-    fun statusLabel(status: String) = when (status) { "OPEN" -> "Open"; "DONE" -> "Done"; "CANCELLED" -> "Cancelled"; else -> "Unknown" }
+    fun statusLabel(status: String, l10n: OrbitL10n = en) = l10n.t(when (status) {
+        "OPEN" -> Sessions.projectStatusOpen
+        "DONE" -> Sessions.projectStatusDone
+        "CANCELLED" -> Sessions.projectStatusCancelled
+        else -> Sessions.projectStatusUnknown
+    })
 }
 
 /** A project sessions page's members (OrbitKit `SessionProjectMembers`, design §5). */
@@ -515,26 +570,45 @@ internal fun rememberProjectSidebar(app: OrbitApplication, handle: SessionHandle
  * `SESSION_PROJECT_COPY` words (docs/mocks/coordinator-down-project-row). Kept apart from [SessionProjectCopy], whose every word is held
  * to OrbitKit's Swift, until iOS's own copy lands. */
 object CoordinatorDownCopy {
-    const val coordinatorFailed = "Coordinator failed"
-    const val coordinatorRetrying = "Coordinator retrying"
-    const val pausedCoordinatorEnded = "Coordinator ended"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    val coordinatorFailed: String get() = coordinatorFailed(en)
+    fun coordinatorFailed(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorFailed)
+    val coordinatorRetrying: String get() = coordinatorRetrying(en)
+    fun coordinatorRetrying(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorRetrying)
+    val pausedCoordinatorEnded: String get() = pausedCoordinatorEnded(en)
+    fun pausedCoordinatorEnded(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorEnded)
 }
 
 /** Sidebar row stage and quiet copy for Agent-First Landing `activeCandidate` (Web/Apple Phase 2 parity).
  * Kept apart from [SessionProjectCopy], whose every constant is held to OrbitKit's Swift by `SessionProjectCopyParityTest`. */
 internal object ActiveCandidateLineCopy {
-    const val mergeCheck = "Merge check"
-    const val preparing = "preparing"
-    const val planning = "planning"
-    const val verifying = "verifying"
-    const val reviewingResults = "reviewing results"
-    const val landing = "landing"
-    const val awaitingPr = "awaiting PR"
-    fun mergeTo(branch: String) = "Merge to $branch"
-    fun verifyingProgress(completed: Int, total: Int) = "verifying ($completed/$total)"
-    fun noProgressFor(minutes: Int) = "no progress for ${minutes.coerceAtLeast(1)}m"
+    private val en = OrbitL10n(UiLanguage.EN)
 
-    fun line(candidate: ProjectListActiveCandidate, now: Instant, main: String = RunSettings.defaultMainBranch): SessionLine? {
+    val mergeCheck: String get() = mergeCheck(en)
+    fun mergeCheck(l10n: OrbitL10n) = l10n.t(Sessions.projectMergeCheck)
+    val preparing: String get() = preparing(en)
+    fun preparing(l10n: OrbitL10n) = l10n.t(Sessions.projectCandidatePreparing)
+    val planning: String get() = planning(en)
+    fun planning(l10n: OrbitL10n) = l10n.t(Sessions.projectCandidatePlanning)
+    val verifying: String get() = verifying(en)
+    fun verifying(l10n: OrbitL10n) = l10n.t(Sessions.projectCandidateVerifying)
+    val reviewingResults: String get() = reviewingResults(en)
+    fun reviewingResults(l10n: OrbitL10n) = l10n.t(Sessions.projectCandidateReviewing)
+    val landing: String get() = landing(en)
+    fun landing(l10n: OrbitL10n) = l10n.t(Sessions.projectCandidateLanding)
+    val awaitingPr: String get() = awaitingPr(en)
+    fun awaitingPr(l10n: OrbitL10n) = l10n.t(Sessions.projectAwaitingPr)
+    val queued: String get() = queued(en)
+    fun queued(l10n: OrbitL10n) = l10n.t(Sessions.projectStateQueued)
+    fun queuedPosition(position: Int, l10n: OrbitL10n = en) =
+        l10n.t(Sessions.projectStateQueuedPosition, mapOf("position" to position.toString()))
+    fun mergeTo(branch: String, l10n: OrbitL10n = en) = l10n.t(Sessions.projectMergeTo, mapOf("branch" to branch))
+    fun verifyingProgress(completed: Int, total: Int, l10n: OrbitL10n = en) =
+        l10n.t(Sessions.projectCandidateVerifyingCount, mapOf("done" to completed, "total" to total))
+    fun noProgressFor(minutes: Int, l10n: OrbitL10n = en) = l10n.t(Sessions.projectNoProgressFor, mapOf("minutes" to minutes.coerceAtLeast(1)))
+
+    fun line(candidate: ProjectListActiveCandidate, now: Instant, main: String = RunSettings.defaultMainBranch, l10n: OrbitL10n = en): SessionLine? {
         // AWAITING_OWNER is surfaced via attention.ownerItems approval line (amber dot, no spinner); terminal states draw nothing.
         if (candidate.isAwaitingOwner || candidate.isTerminal) return null
         val branch = candidate.upstreamRef.takeIf { it.isNotBlank() }?.removePrefix("refs/heads/")?.ifEmpty { main } ?: main
@@ -543,47 +617,47 @@ internal object ActiveCandidateLineCopy {
                 ?: ProjectTime.parse(candidate.startedAt)?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt().coerceAtLeast(1) }
                 ?: 1
             return SessionLine(
-                listOf(mergeCheck, noProgressFor(minutes)).joinToString(" · "),
+                listOf(mergeCheck(l10n), noProgressFor(minutes, l10n)).joinToString(" · "),
                 SessionLine.Tone.WARNING,
             )
         }
-        val elapsed = ProjectAttention.elapsedLabel(candidate.startedAt, now)
+        val elapsed = ProjectAttention.elapsedLabel(candidate.startedAt, now, l10n)
         return when (candidate.state) {
             LandingCandidateStates.PREPARING -> SessionLine(
-                listOfNotNull(mergeCheck, preparing, elapsed).joinToString(" · "),
+                listOfNotNull(mergeCheck(l10n), preparing(l10n), elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,
             )
             LandingCandidateStates.PLANNING -> SessionLine(
-                listOfNotNull(mergeCheck, planning, elapsed).joinToString(" · "),
+                listOfNotNull(mergeCheck(l10n), planning(l10n), elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,
             )
             LandingCandidateStates.VERIFYING -> {
                 val stage = candidate.stepProgress?.takeIf { it.total > 0 }
-                    ?.let { verifyingProgress(it.completed, it.total) }
-                    ?: verifying
+                    ?.let { verifyingProgress(it.completed, it.total, l10n) }
+                    ?: verifying(l10n)
                 SessionLine(
-                    listOfNotNull(mergeCheck, stage, elapsed).joinToString(" · "),
+                    listOfNotNull(mergeCheck(l10n), stage, elapsed).joinToString(" · "),
                     SessionLine.Tone.RUNNING,
                 )
             }
             LandingCandidateStates.JUDGING -> SessionLine(
-                listOfNotNull(mergeCheck, reviewingResults, elapsed).joinToString(" · "),
+                listOfNotNull(mergeCheck(l10n), reviewingResults(l10n), elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,
             )
             LandingCandidateStates.QUEUED_TO_LAND -> SessionLine(
                 listOfNotNull(
-                    mergeTo(branch),
-                    candidate.queuePosition?.takeIf { it > 0 }?.let { "queued (#$it)" } ?: "queued",
+                    mergeTo(branch, l10n),
+                    candidate.queuePosition?.takeIf { it > 0 }?.let { queuedPosition(it, l10n) } ?: queued(l10n),
                     elapsed,
                 ).joinToString(" · "),
                 SessionLine.Tone.QUEUED,
             )
             LandingCandidateStates.LANDING -> SessionLine(
-                listOfNotNull(mergeTo(branch), landing, elapsed).joinToString(" · "),
+                listOfNotNull(mergeTo(branch, l10n), landing(l10n), elapsed).joinToString(" · "),
                 SessionLine.Tone.RUNNING,
             )
             LandingCandidateStates.PULL_REQUEST -> SessionLine(
-                listOfNotNull(mergeTo(branch), awaitingPr, elapsed).joinToString(" · "),
+                listOfNotNull(mergeTo(branch, l10n), awaitingPr(l10n), elapsed).joinToString(" · "),
                 SessionLine.Tone.QUEUED,
             )
             else -> null
@@ -594,44 +668,60 @@ internal object ActiveCandidateLineCopy {
 /** The words of a project row's Pause and Resume (design §4.2 2a/2b, §4.3, §6; owner 2026-11-19). Kept apart from [SessionProjectCopy],
  * whose every word is held to OrbitKit's Swift, until iOS's own copy lands. */
 object ProjectPauseCopy {
-    const val pause = "Pause"
-    const val resume = "Resume"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    val pause: String get() = pause(en)
+    fun pause(l10n: OrbitL10n) = l10n.t(Sessions.projectPause)
+    val resume: String get() = resume(en)
+    fun resume(l10n: OrbitL10n) = l10n.t(Sessions.projectResume)
 
     /** 2a: the daily limit's pause, "Paused at the daily limit · 6/6 today"; a server that sent no reading says the sentence alone. */
-    fun pausedAtLimit(observed: Int?, limit: Int?) =
-        if (observed != null && limit != null) "Paused at the daily limit · $observed/$limit today" else "Paused at the daily limit"
+    fun pausedAtLimit(observed: Int?, limit: Int?, l10n: OrbitL10n = en) =
+        if (observed != null && limit != null) l10n.t(Sessions.projectPausedAtLimitCount, mapOf("observed" to observed, "limit" to limit))
+        else l10n.t(Sessions.projectPausedAtLimit)
     /** 2b: a pause of yours — while runs still finish, how many; else since when (`2h`, from `pausedAt`). */
-    fun pausedByYou(running: Int, ago: String?) = when {
-        running == 1 -> "Paused · 1 run finishing"
-        running > 1 -> "Paused · $running runs finishing"
-        else -> listOfNotNull("Paused", ago).joinToString(" · ")
+    fun pausedByYou(running: Int, ago: String?, l10n: OrbitL10n = en) = when {
+        running > 0 -> l10n.t(Sessions.projectPausedRuns, mapOf("count" to running))
+        ago != null -> l10n.t(Sessions.projectPausedAgo, mapOf("ago" to ago))
+        else -> l10n.t(Sessions.projectPaused)
     }
 
     /** The toast after Pause: what still moves, and what no longer does. */
-    const val pausedTitle = "Project paused"
-    fun pausedDetail(running: Int) = when {
-        running == 1 -> "1 run still going · nothing new starts or merges"
-        running > 1 -> "$running runs still going · nothing new starts or merges"
-        else -> "Nothing new starts or merges"
-    }
-    const val undo = "Undo"
-    const val undoDescription = "Resume the project"
+    val pausedTitle: String get() = pausedTitle(en)
+    fun pausedTitle(l10n: OrbitL10n) = l10n.t(Sessions.projectPausedTitle)
+    fun pausedDetail(running: Int, l10n: OrbitL10n = en) =
+        if (running > 0) l10n.t(Sessions.projectPausedStill, mapOf("count" to running)) else l10n.t(Sessions.projectPausedNothingNew)
+    val undo: String get() = undo(en)
+    fun undo(l10n: OrbitL10n) = l10n.t(Common.undo)
+    val undoDescription: String get() = undoDescription(en)
+    fun undoDescription(l10n: OrbitL10n) = l10n.t(Sessions.projectUndoDescription)
     /** After a Resume at the daily limit: approved to spend again, the limit not raised. */
-    const val resumedTitle = "Resumed"
-    const val limitNotRaised = "The daily limit was not raised · Change on the project page"
-    fun couldNot(resume: Boolean) = if (resume) "Couldn't resume the project" else "Couldn't pause the project"
+    val resumedTitle: String get() = resumedTitle(en)
+    fun resumedTitle(l10n: OrbitL10n) = l10n.t(Sessions.projectResumedTitle)
+    val limitNotRaised: String get() = limitNotRaised(en)
+    fun limitNotRaised(l10n: OrbitL10n) = l10n.t(Sessions.projectResumedLimitNote)
+    fun couldNot(resume: Boolean, l10n: OrbitL10n = en) = l10n.t(if (resume) Sessions.projectResumeRefused else Sessions.projectPauseRefused)
     /** The refusal in words, never a code: the owner's 403, a project nobody has started, else the server's own message. */
-    fun refusal(resume: Boolean, status: Int?, code: String?, message: String?): String? = when {
-        status == 403 -> "Only the project's owner can ${if (resume) "resume" else "pause"} it"
-        code == "PROJECT_NOT_STARTED" -> "The project hasn't started yet"
+    fun refusal(resume: Boolean, status: Int?, code: String?, message: String?, l10n: OrbitL10n = en): String? = when {
+        status == 403 -> l10n.t(if (resume) Sessions.projectOnlyOwnerResume else Sessions.projectOnlyOwnerPause)
+        code == "PROJECT_NOT_STARTED" -> l10n.t(Sessions.projectNotStartedYet)
         else -> message?.takeIf { it.isNotBlank() }
     }
 }
 
 /** One press a project row can take (design §4.3). */
-enum class ProjectRowAction(val label: String) {
-    PAUSE(ProjectPauseCopy.pause), RESUME(ProjectPauseCopy.resume), COMPLETE(SessionProjectCopy.complete),
-    PIN(SessionProjectCopy.pin), UNPIN(SessionProjectCopy.unpin), MOVE(SessionProjectCopy.move)
+enum class ProjectRowAction {
+    PAUSE, RESUME, COMPLETE, PIN, UNPIN, MOVE;
+
+    val label: String get() = label(OrbitL10n(UiLanguage.EN))
+    fun label(l10n: OrbitL10n): String = when (this) {
+        PAUSE -> ProjectPauseCopy.pause(l10n)
+        RESUME -> ProjectPauseCopy.resume(l10n)
+        COMPLETE -> SessionProjectCopy.complete(l10n)
+        PIN -> SessionProjectCopy.pin(l10n)
+        UNPIN -> SessionProjectCopy.unpin(l10n)
+        MOVE -> SessionProjectCopy.move(l10n)
+    }
 }
 
 /** The actions of a project row by its state (design §4.3, owner 2026-11-19; iOS `SessionProjectRowActions`). The first right-swipe

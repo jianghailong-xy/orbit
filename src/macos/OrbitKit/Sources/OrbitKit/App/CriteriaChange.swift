@@ -125,24 +125,40 @@ public struct CriteriaChangesSinceConfirmed: Codable, Equatable, Sendable {
 
 public enum CriteriaChanges {
 
-    public static let title = "Confirm the new criteria?"
-    /// The list of changes, as a screen reader is told it — and, on a phone, the head over it.
-    public static let whatChanged = "What changed"
-    public static let newKind = "New"
-    public static let stricterKind = "Stricter check"
-    /// A criterion changed some other way — reworded, or its check rewritten — which only an
-    /// approved proposal lands, and only while the confirmation was already behind.
-    public static let revisedKind = "Changed"
-    /// Where the project stands, as the meta line says it: running, and not held.
-    public static let running = "running"
-    public static let explains =
-        "The project keeps running. Orbit marks it done only against criteria you’ve confirmed, so "
-        + "until you confirm these it stays open even if every task finishes."
-    public static let chatPlaceholder = "What should change about these?"
+    /// The card's words in one UI language, read from the shared catalog (`projects.criteriaChange…`);
+    /// the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var title: String { l10n.t(OrbitL10n.Projects.criteriaChangeTitle) }
+        /// The list of changes, as a screen reader is told it — and, on a phone, the head over it.
+        public var whatChanged: String { l10n.t(OrbitL10n.Projects.criteriaChangeWhatChanged) }
+        public var newKind: String { l10n.t(OrbitL10n.Projects.criteriaChangeNew) }
+        public var stricterKind: String { l10n.t(OrbitL10n.Projects.criteriaChangeStricter) }
+        /// A criterion changed some other way — reworded, or its check rewritten — which only an
+        /// approved proposal lands, and only while the confirmation was already behind.
+        public var revisedKind: String { l10n.t(OrbitL10n.Projects.criteriaChangeRevised) }
+        /// Where the project stands, as the meta line says it: running, and not held.
+        public var running: String { l10n.t(OrbitL10n.Projects.criteriaChangeRunning) }
+        public var explains: String { l10n.t(OrbitL10n.Projects.criteriaChangeExplains) }
+        public var chatPlaceholder: String { l10n.t(OrbitL10n.Projects.criteriaChangeChatPlaceholder) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
+    public static var title: String { en.title }
+    public static var whatChanged: String { en.whatChanged }
+    public static var newKind: String { en.newKind }
+    public static var stricterKind: String { en.stricterKind }
+    public static var revisedKind: String { en.revisedKind }
+    public static var running: String { en.running }
+    public static var explains: String { en.explains }
+    public static var chatPlaceholder: String { en.chatPlaceholder }
 
     /// The check a stricter criterion replaced, under the one it has now.
-    public static func was(_ method: String) -> String {
-        "was: \(method)"
+    public static func was(_ method: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaChangeWas, ["method": .text(method)])
     }
 
     /// "5 · New", "2 · Stricter check": which criterion, and what happened to it.
@@ -153,49 +169,53 @@ public enum CriteriaChanges {
     /// Which project, that it is running, how many criteria before and now, and the seal a press
     /// confirms.
     public static func meta(projectTitle: String, confirmedCount: Int, count: Int,
-                            seal: String) -> String {
-        "\(projectTitle) · \(running) · \(confirmedCount) → \(count) criteria · seal \(seal)"
+                            seal: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaChangeMeta,
+               ["title": .text(projectTitle), "before": .number(confirmedCount), "count": .number(count),
+                "seal": .text(seal)])
     }
 
     /// The phone's head over the list: what it is, and how many rows it holds — the start card's
     /// section heads say their counts the same way (`StartProject.doneWhenHead`).
-    public static func whatChangedHead(_ count: Int) -> String {
-        "\(whatChanged) · \(count)"
+    public static func whatChangedHead(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(Words(l10n).whatChanged) · \(count)"
     }
 
     /// The criteria that read as they were confirmed, by number — and the confirmed ones that are
     /// gone, counted, because no text of theirs is left to show.
-    public static func unchanged(_ ordinals: [Int], removed: Int) -> String {
-        let same = ordinals.isEmpty
-            ? "" : "\(ordinals.map(String.init).joined(separator: ", ")) unchanged"
-        let gone = removed == 0 ? "" : "\(removed) removed"
+    public static func unchanged(_ ordinals: [Int], removed: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let same = ordinals.isEmpty ? "" : l10n.t(OrbitL10n.Projects.criteriaChangeUnchanged, [
+            "ordinals": .text(ordinals.map(String.init).joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))),
+        ])
+        let gone = removed == 0 ? "" : l10n.t(OrbitL10n.Projects.criteriaChangeRemoved, ["count": .number(removed)])
         return [same, gone].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    public static func showAll(_ count: Int) -> String {
-        "Show all \(count)"
+    public static func showAll(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.doneCardShowAll, ["count": .number(count)])
     }
 
-    public static func confirmLabel(_ count: Int) -> String {
-        "Confirm \(count) \(count == 1 ? "criterion" : "criteria")"
+    public static func confirmLabel(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaChangeConfirmLabel, ["count": .number(count)])
     }
 
     /// What a re-confirmation's receipt says after the count: what the new version changed,
     /// counted ("1 new, 1 stricter").
-    public static func summary(added: Int, stricter: Int, revised: Int, removed: Int) -> String {
+    public static func summary(added: Int, stricter: Int, revised: Int, removed: Int,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         [
-            added > 0 ? "\(added) new" : "",
-            stricter > 0 ? "\(stricter) stricter" : "",
-            revised > 0 ? "\(revised) changed" : "",
-            removed > 0 ? "\(removed) removed" : "",
-        ].filter { !$0.isEmpty }.joined(separator: ", ")
+            added > 0 ? l10n.t(OrbitL10n.Projects.criteriaChangeCountNew, ["count": .number(added)]) : "",
+            stricter > 0 ? l10n.t(OrbitL10n.Projects.criteriaChangeCountStricter, ["count": .number(stricter)]) : "",
+            revised > 0 ? l10n.t(OrbitL10n.Projects.criteriaChangeCountRevised, ["count": .number(revised)]) : "",
+            removed > 0 ? l10n.t(OrbitL10n.Projects.criteriaChangeRemoved, ["count": .number(removed)]) : "",
+        ].filter { !$0.isEmpty }.joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))
     }
 
     /// How many of each change a press confirms: the summary the review sheet's record of that
     /// press carries.
-    public static func counts(_ changes: CriteriaChangesSinceConfirmed) -> String {
+    public static func counts(_ changes: CriteriaChangesSinceConfirmed, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         summary(added: changes.added.count, stricter: changes.stricter.count,
-                revised: changes.revised.count, removed: changes.removed.count)
+                revised: changes.revised.count, removed: changes.removed.count, l10n: l10n)
     }
 
     /// Whether a conversation is asked this: a started, OPEN project with criteria and work, whose
@@ -234,32 +254,33 @@ public enum CriteriaChanges {
 
     /// The rows, new first, then stricter, then changed — each group in the criteria's own order,
     /// numbered by the SERVER's ordinals: `5`, `2` tells a reader which criteria moved.
-    public static func rows(_ changes: CriteriaChangesSinceConfirmed) -> [Row] {
-        changes.added.sorted { $0.ordinal < $1.ordinal }.map {
-            Row(id: "new:\($0.key)", mark: .new, kind: kind($0.ordinal, newKind), text: $0.text)
+    public static func rows(_ changes: CriteriaChangesSinceConfirmed, l10n: OrbitL10n = OrbitL10n(.en)) -> [Row] {
+        let words = Words(l10n)
+        return changes.added.sorted { $0.ordinal < $1.ordinal }.map {
+            Row(id: "new:\($0.key)", mark: .new, kind: kind($0.ordinal, words.newKind), text: $0.text)
         }
         + changes.stricter.sorted { $0.ordinal < $1.ordinal }.map {
-            Row(id: "stricter:\($0.key)", mark: .stricter, kind: kind($0.ordinal, stricterKind),
-                text: $0.verificationMethod, was: was($0.confirmedVerificationMethod))
+            Row(id: "stricter:\($0.key)", mark: .stricter, kind: kind($0.ordinal, words.stricterKind),
+                text: $0.verificationMethod, was: was($0.confirmedVerificationMethod, l10n: l10n))
         }
         + changes.revised.sorted { $0.ordinal < $1.ordinal }.map {
-            Row(id: "revised:\($0.key)", mark: .revised, kind: kind($0.ordinal, revisedKind),
+            Row(id: "revised:\($0.key)", mark: .revised, kind: kind($0.ordinal, words.revisedKind),
                 text: $0.text)
         }
     }
 
     /// The line under the list, for this set of changes.
-    public static func unchangedLine(_ changes: CriteriaChangesSinceConfirmed) -> String {
-        unchanged(changes.unchanged.sorted(), removed: changes.removed.count)
+    public static func unchangedLine(_ changes: CriteriaChangesSinceConfirmed, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        unchanged(changes.unchanged.sorted(), removed: changes.removed.count, l10n: l10n)
     }
 
     /// The meta line of the card drawn from this standing.
     public static func meta(_ standing: StandardSetConfirmationStanding,
-                            projectTitle: String) -> String {
+                            projectTitle: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         meta(projectTitle: projectTitle,
              confirmedCount: standing.confirmation?.criteriaMaterial.count ?? 0,
              count: standing.currentVersion.material.count,
-             seal: CriteriaDecisions.shortSeal(standing.currentVersion.digest))
+             seal: CriteriaDecisions.shortSeal(standing.currentVersion.digest), l10n: l10n)
     }
 
     /// Whether the card is still asking — what the needs-you bar counts: the standing is STALE and

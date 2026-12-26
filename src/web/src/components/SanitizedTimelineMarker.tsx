@@ -1,87 +1,95 @@
 import {
+  formatUiDate,
+  formatUiTime,
   sanitizeTimelineMarkerForViewer,
   type TimelineMarker,
   type TimelineMarkerKind,
 } from '@orbit/shared';
+import { englishTranslator, useLocale, type Translator } from '../lib/locale';
 import type { TranscriptInsert } from './Transcript';
 
-/** Human-readable English label for a timeline marker family (used in read-only markers and ⌘F hits). */
-export function timelineMarkerKindLabel(kind?: TimelineMarkerKind | string): string {
+type TranslateFn = Translator['t'];
+
+/** Human-readable label for a timeline marker family (used in read-only markers and ⌘F hits). */
+export function timelineMarkerKindLabel(
+  kind?: TimelineMarkerKind | string,
+  t: TranslateFn = englishTranslator.t,
+): string {
   switch (kind) {
     case 'closed_question':
-      return 'Question';
+      return t('sessions.timelineMarkerKindQuestion');
     case 'project_ruling':
-      return 'Ruling';
+      return t('sessions.timelineMarkerKindRuling');
     case 'permission_mode_change':
     case 'permission_mode_refusal':
-      return 'Mode change';
+      return t('sessions.timelineMarkerKindModeChange');
     case 'criteria_decision_receipt':
-      return 'Criteria decision';
+      return t('sessions.timelineMarkerKindCriteriaDecision');
     case 'evidence_decision_receipt':
-      return 'Evidence decision';
+      return t('sessions.timelineMarkerKindEvidenceDecision');
     case 'acceptance_confirmation_receipt':
-      return 'Acceptance';
+      return t('sessions.timelineMarkerKindAcceptance');
     case 'owner_decision_receipt':
-      return 'Owner decision';
+      return t('sessions.timelineMarkerKindOwnerDecision');
     case 'reviewer_return':
-      return 'Reviewer return';
+      return t('sessions.timelineMarkerKindReviewerReturn');
     case 'promotion_receipt':
-      return 'Merge receipt';
+      return t('sessions.timelineMarkerKindMergeReceipt');
     case 'promotion_blocked':
-      return 'Merge blocked';
+      return t('sessions.timelineMarkerKindMergeBlocked');
     case 'project_done_receipt':
-      return 'Project done';
+      return t('sessions.timelineMarkerKindProjectDone');
     case 'open_item':
-      return 'Exception';
+      return t('sessions.timelineMarkerKindException');
     case 'owner_request':
-      return 'Owner request';
+      return t('sessions.timelineMarkerKindOwnerRequest');
     case 'crossing_batch':
-      return 'Cross-project handoff';
+      return t('sessions.timelineMarkerKindCrossing');
     case 'schedule_card':
     case 'schedule_record':
-      return 'Schedule';
+      return t('sessions.timelineMarkerKindSchedule');
     case 'schedule_run_report':
-      return 'Scheduled run';
+      return t('sessions.timelineMarkerKindScheduledRun');
     default:
-      return 'Timeline';
+      return t('sessions.timelineMarkerKindDefault');
   }
 }
 
-function outcomeLabel(outcome: string | undefined): string | null {
+function outcomeLabel(outcome: string | undefined, t: TranslateFn): string | null {
   if (!outcome) return null;
   switch (outcome) {
     case 'APPROVE':
     case 'APPROVED':
-      return 'Approved';
+      return t('sessions.timelineOutcomeApproved');
     case 'REJECT':
     case 'REJECTED':
-      return 'Rejected';
+      return t('sessions.timelineOutcomeRejected');
     case 'CONFIRM':
     case 'CONFIRMED':
-      return 'Confirmed';
+      return t('sessions.timelineOutcomeConfirmed');
     case 'SEND_BACK':
     case 'RETURNED':
-      return 'Sent back';
+      return t('sessions.timelineOutcomeSentBack');
     case 'MERGED':
-      return 'Merged';
+      return t('sessions.timelineOutcomeMerged');
     case 'BLOCKED':
-      return 'Blocked';
+      return t('sessions.timelineOutcomeBlocked');
     case 'ANSWERED':
-      return 'Answered';
+      return t('sessions.timelineOutcomeAnswered');
     case 'WITHDRAWN':
-      return 'Withdrawn';
+      return t('sessions.timelineOutcomeWithdrawn');
     case 'STARTED':
-      return 'Started';
+      return t('sessions.timelineOutcomeStarted');
     case 'DONE':
-      return 'Done';
+      return t('sessions.timelineOutcomeDone');
     case 'LIVE':
-      return 'Recorded';
+      return t('sessions.timelineOutcomeRecorded');
     case 'SUPERSEDED':
-      return 'Superseded';
+      return t('sessions.timelineOutcomeSuperseded');
     case 'REFUSED':
-      return 'Refused';
+      return t('sessions.timelineOutcomeRefused');
     case 'RECORDED':
-      return 'Updated';
+      return t('sessions.timelineOutcomeUpdated');
     default:
       return outcome.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
   }
@@ -121,15 +129,16 @@ function markerTone(marker: TimelineMarker): 'neutral' | 'positive' | 'warning' 
  * HTML exports. Never renders owner-only action controls, live capability tokens, or router links.
  */
 export function SanitizedTimelineMarker({ marker }: { marker: TimelineMarker }) {
+  const { t, resolved } = useLocale();
   const clean = sanitizeTimelineMarkerForViewer(marker);
   if (!clean) return null;
-  const label = timelineMarkerKindLabel(clean.kind);
+  const label = timelineMarkerKindLabel(clean.kind, t);
   const title = clean.summary?.title?.trim() || label;
   const detail = clean.summary?.detail?.trim() || null;
   // Mode change titles already state the target mode; omit redundant mode badge.
   const outcome = clean.kind === 'permission_mode_change'
     ? null
-    : outcomeLabel(clean.summary?.outcome);
+    : outcomeLabel(clean.summary?.outcome, t);
   const tone = markerTone(clean);
   const at = new Date(clean.at);
   const validTime = !Number.isNaN(at.getTime());
@@ -147,8 +156,8 @@ export function SanitizedTimelineMarker({ marker }: { marker: TimelineMarker }) 
         {detail && <span className="timeline-marker-detail">{detail}</span>}
       </span>
       {validTime && (
-        <time className="timeline-marker-time" dateTime={clean.at} title={at.toLocaleString()}>
-          {at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}
+        <time className="timeline-marker-time" dateTime={clean.at} title={formatUiDate(at, resolved, { dateStyle: 'medium', timeStyle: 'short' })}>
+          {formatUiTime(at, resolved, { hour: '2-digit', minute: '2-digit', hour12: false })}
         </time>
       )}
     </div>

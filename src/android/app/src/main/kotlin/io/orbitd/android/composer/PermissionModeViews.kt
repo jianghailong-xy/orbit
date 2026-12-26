@@ -27,6 +27,7 @@ import io.orbitd.android.R
 import io.orbitd.android.core.cards.ModeCapsule
 import io.orbitd.android.core.cards.ModeLine
 import io.orbitd.android.core.cards.PermissionModeDisplay
+import io.orbitd.android.core.i18n.Segment
 import io.orbitd.android.core.protocol.PermissionModeChange
 import io.orbitd.android.core.protocol.PermissionModes
 import io.orbitd.android.core.protocol.SessionFacts
@@ -97,7 +98,7 @@ internal fun permissionModeGapAmber(): Color =
 /** What the mode menu opens on (A1, C1): why the control reads as it does — its lead in bold, amber where it names a gap — over a rule. */
 @Composable
 internal fun ModeMenuHead(capsule: ModeCapsule) {
-    val head = capsule.head ?: return
+    val head = composerWords().head(capsule.head ?: return)
     val lead = if (capsule.gap != null) permissionModeGapAmber() else MaterialTheme.colorScheme.onSurface
     Text(buildAnnotatedString {
         withStyle(SpanStyle(color = lead, fontWeight = FontWeight.SemiBold)) { append(head.lead) }
@@ -113,13 +114,17 @@ internal fun ModeMenuHead(capsule: ModeCapsule) {
 @Composable
 internal fun PermissionModeLineView(line: ModeLine) {
     val ink = if (line.gap) permissionModeGapAmber() else MaterialTheme.colorScheme.onSurfaceVariant
+    val said = composerWords().line(line)
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(line.key), verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_shield), null, Modifier.padding(top = 2.dp).size(16.dp), tint = ink)
         Text(buildAnnotatedString {
-            append(line.before)
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.mode) }
-            append(line.after)
+            said.forEach { part ->
+                when (part) {
+                    is Segment.Text -> append(part.value)
+                    is Segment.Tag -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part.plainText()) }
+                }
+            }
         }, style = MaterialTheme.typography.bodyMedium, color = ink)
     }
 }

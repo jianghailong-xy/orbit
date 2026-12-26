@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -11,21 +14,29 @@ import kotlinx.serialization.json.JsonObject
 data class SkipMergeCheckCard(val projectTitle: String, val taskTitle: String, val checkCommand: String, val failure: String,
     val reason: String, val mainBranch: String) {
     /** The heading holds one line, so the task's name takes the row under it. */
-    val taskLine get() = taskTitle.ifEmpty { "This task" }
-    val projectLine get() = projectTitle.takeIf { it.isNotEmpty() }?.let { "In $it" }
-    val note get() = "Once, and only this landing: the project’s check command is unchanged, and the next landing and every merge " +
-        "into $mainBranch are checked as before."
+    fun taskLine(l10n: OrbitL10n) = taskTitle.ifEmpty { l10n.t(Sessions.approvalSkipTaskFallback) }
+    fun projectLine(l10n: OrbitL10n) = projectTitle.takeIf { it.isNotEmpty() }?.let { l10n.t(Sessions.approvalSkipIn, mapOf("project" to it)) }
+    fun note(l10n: OrbitL10n) = l10n.t(Sessions.approvalSkipNote, mapOf("branch" to mainBranch))
     /** What a refusal names, ahead of the reason to be typed. */
-    val declineName get() = taskTitle.ifEmpty { "this landing" }
+    fun declineName(l10n: OrbitL10n) = taskTitle.ifEmpty { l10n.t(Sessions.cardsBusinessThisLanding) }
+    val taskLine get() = taskLine(ENGLISH)
+    val projectLine get() = projectLine(ENGLISH)
+    val note get() = note(ENGLISH)
+    val declineName get() = declineName(ENGLISH)
+    private companion object { val ENGLISH = OrbitL10n(UiLanguage.EN) }
 }
 
-/** The skip card's names and words. The server reads the card back by id, so there is no standing yes to offer. */
-object SkipMergeCheckCards {
+/** The skip card's names and words ([SkipMergeCheckWords] in the reader's language, English here). The server reads the card back
+ * by id, so there is no standing yes to offer. */
+open class SkipMergeCheckWords(val l10n: OrbitL10n) {
+    val heading get() = l10n.t(Sessions.approvalSkipTitle)
+    val commandCaption get() = l10n.t(Sessions.approvalSkipCommand)
+    val reasonCaption get() = l10n.t(Sessions.approvalSkipReason)
+    val action get() = l10n.t(Sessions.approvalSkipAction)
+}
+
+object SkipMergeCheckCards : SkipMergeCheckWords(OrbitL10n(UiLanguage.EN)) {
     const val tool = "orbit_integration_skip_merge_check"
-    const val heading = "Land without the check?"
-    const val commandCaption = "This landing runs without the merge check"
-    const val reasonCaption = "The agent says this red is the check’s, not the work’s"
-    const val action = "Land it without the check"
 
     fun read(input: JsonObject): SkipMergeCheckCard {
         fun text(key: String) = input.text(key).orEmpty()

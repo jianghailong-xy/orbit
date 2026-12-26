@@ -464,7 +464,12 @@ export class ConditionsService {
         });
         return {
           ownerId: condition.ownerId, conditionId: condition.id, sessionId: home, ownerRequestId,
-          title: copy.title, body: copy.body, collapseId: key,
+          title: copy.title, body: copy.body,
+          render: (locale) => {
+            const localized = stillWaitingCopy(condition.text, locale);
+            return { title: localized.title, body: localized.body };
+          },
+          collapseId: key,
         } satisfies ConditionAlert;
       }, loggedRetry(this.log, 'conditions.askStillWaiting'));
       if (alert) alerts.push(alert);
@@ -591,7 +596,7 @@ export class ConditionsService {
     now: Date,
   ): Promise<ConditionAlert | null> {
     if (!unknownIsNotified(reason) || !machine.unknownSince) return null;
-    const copy = unknownCopy({
+    const unknownInput = {
       text: condition.text,
       unit: condition.unit,
       reason,
@@ -600,7 +605,8 @@ export class ConditionsService {
       lastSampleAt: machine.lastSampleAt,
       approvedAt: condition.approvedAt,
       now,
-    });
+    };
+    const copy = unknownCopy(unknownInput);
     const key = unknownItemKey(condition.id, machine.unknownSince);
     const home = await this.homeSession(tx, condition);
     let ownerRequestId: string | null = null;
@@ -614,7 +620,12 @@ export class ConditionsService {
     }
     return {
       ownerId: condition.ownerId, conditionId: condition.id, sessionId: home, ownerRequestId,
-      title: copy.title, body: copy.body, collapseId: key,
+      title: copy.title, body: copy.body,
+      render: (locale) => {
+        const localized = unknownCopy(unknownInput, locale);
+        return { title: localized.title, body: localized.body };
+      },
+      collapseId: key,
     };
   }
 

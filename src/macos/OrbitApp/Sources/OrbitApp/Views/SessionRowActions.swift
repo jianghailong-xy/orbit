@@ -29,14 +29,14 @@ import OrbitKit
 enum SessionRowAction {
     static func pin(_ session: Session, in model: AppModel) -> RowSwipeAction {
         let pinned = session.pinnedAt != nil
-        return RowSwipeAction(title: pinned ? "Unpin" : "Pin",
+        return RowSwipeAction(title: model.l10n.t(pinned ? OrbitL10n.Sessions.listUnpin : OrbitL10n.Sessions.listPin),
                               systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
             model.setPinned(session, pinned: !pinned)
         }
     }
 
-    static func move(_ perform: @escaping () -> Void) -> RowSwipeAction {
-        RowSwipeAction(title: "Move", systemImage: "folder", tint: .indigo, perform: perform)
+    static func move(l10n: OrbitL10n = OrbitL10n(.en), _ perform: @escaping () -> Void) -> RowSwipeAction {
+        RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.folderMove), systemImage: "folder", tint: .indigo, perform: perform)
     }
 }
 
@@ -69,6 +69,7 @@ extension EnvironmentValues {
 /// session's actions. The rename editor and the purge confirmation live here, at the row's level.
 struct SessionRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let session: Session
     /// How this row's container navigates (see `SessionRowNavigation`).
     var navigation: SessionRowNavigation = .selection
@@ -119,7 +120,7 @@ struct SessionRow: View {
             leading: leadingActions, trailing: trailingActions,
             leadingFullSwipe: canPerformPositiveAction,
             draggable: draggable, drag: drag,
-            dragTitle: session.title ?? "Untitled session",
+            dragTitle: session.title ?? l10n.t(OrbitL10n.Sessions.listUntitled),
             hoverMenuItems: { pick in
                 #if os(macOS)
                 SessionRowContextMenu.menuNodes(
@@ -140,7 +141,7 @@ struct SessionRow: View {
         // The project's sessions, in a group of their own above this session's actions.
         if let onSessions {
             Section {
-                Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
+                Button(action: onSessions) { Label(SessionProjectCopy.Words(l10n).sessions, systemImage: "list.bullet") }
             }
         }
         // Rename stays out of the swipe actions — it opens an editor rather than performing
@@ -149,19 +150,19 @@ struct SessionRow: View {
         if !isTrash { renameButton }
         if !isTrash { pinAction.menuItem }
         if !isTrash, let onTag {
-            Button { onTag() } label: { Label("Tags…", systemImage: "tag") }
+            Button { onTag() } label: { Label(l10n.t(OrbitL10n.Sessions.tagTagsEllipsis), systemImage: "tag") }
         }
         positiveAction.menuItem
         // Share…, as the task and project menus spell the item that opens this same panel.
         if let shareAction {
             Button(action: shareAction.perform) {
-                Label(SharePanelCopy.share, systemImage: shareAction.systemImage)
+                Label(l10n.t(OrbitL10n.Sessions.listShareEllipsis), systemImage: shareAction.systemImage)
             }
         }
         // Move… after it, so the menu's tail runs Share… · Move… · Delete as the swipe does.
         if let moveAction {
             Button(action: moveAction.perform) {
-                Label("Move…", systemImage: moveAction.systemImage)
+                Label(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: moveAction.systemImage)
             }
         }
         Divider()
@@ -184,7 +185,7 @@ struct SessionRow: View {
     private var shareAction: RowSwipeAction? {
         #if os(iOS)
         guard !isTrash, let onShare else { return nil }
-        return RowSwipeAction(title: "Share", systemImage: "square.and.arrow.up", tint: .blue, perform: onShare)
+        return RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listShare), systemImage: "square.and.arrow.up", tint: .blue, perform: onShare)
         #else
         return nil
         #endif
@@ -196,15 +197,15 @@ struct SessionRow: View {
         guard !isTrash, let onMove else { return nil }
         // A member moves with its project's row, unless the list has no row for that project here.
         if onSessions == nil, let membership = session.projectMembership, membership.role != .coordinator { return nil }
-        return SessionRowAction.move(onMove)
+        return SessionRowAction.move(l10n: l10n, onMove)
     }
 
     private var positiveAction: RowSwipeAction {
         if isCompleted || isTrash {
-            return RowSwipeAction(title: "Move to Open", systemImage: "tray.and.arrow.up", tint: .blue,
+            return RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listMoveToOpen), systemImage: "tray.and.arrow.up", tint: .blue,
                                   isEnabled: canRestore) { model.moveSessionToOpen(session.id) }
         }
-        return RowSwipeAction(title: SessionCompletionPresentation.actionTitle,
+        return RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listComplete),
                               systemImage: "checkmark.circle", tint: .green,
                               isEnabled: canComplete) {
             model.sessionCompletionConfirmation = model.completeSession(session.id)
@@ -215,7 +216,7 @@ struct SessionRow: View {
         Button {
             model.requestRenameSession(session)
         } label: {
-            Label("Rename…", systemImage: "pencil")
+            Label(l10n.t(OrbitL10n.Sessions.listRename), systemImage: "pencil")
         }
     }
 
@@ -225,10 +226,10 @@ struct SessionRow: View {
 
     private var deleteAction: RowSwipeAction {
         if isTrash {
-            return RowSwipeAction(title: "Delete Permanently", systemImage: "trash.slash", tint: .red,
+            return RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listDeletePermanently), systemImage: "trash.slash", tint: .red,
                                   role: .destructive) { model.requestPurgeSession(session.id) }
         }
-        return RowSwipeAction(title: "Delete", systemImage: "trash", tint: .red,
+        return RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listDelete), systemImage: "trash", tint: .red,
                               role: .destructive) { model.deleteSession(session.id) }
     }
 }
@@ -254,6 +255,7 @@ extension SessionRow: Equatable {
 #if os(macOS)
 struct SessionRowContextMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let session: Session
     var scope: SessionView? = nil
     var onTag: (() -> Void)? = nil
@@ -270,21 +272,21 @@ struct SessionRowContextMenu: View {
         SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) {
             if let onSessions {
                 Section {
-                    Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
+                    Button(action: onSessions) { Label(SessionProjectCopy.Words(l10n).sessions, systemImage: "list.bullet") }
                 }
             }
             if !isTrash {
-                Button { model.requestRenameSession(session) } label: { Label("Rename…", systemImage: "pencil") }
+                Button { model.requestRenameSession(session) } label: { Label(l10n.t(OrbitL10n.Sessions.listRename), systemImage: "pencil") }
                 SessionRowAction.pin(session, in: model).menuItem
                 if let onTag {
-                    Button { onTag() } label: { Label("Tags…", systemImage: "tag") }
+                    Button { onTag() } label: { Label(l10n.t(OrbitL10n.Sessions.tagTagsEllipsis), systemImage: "tag") }
                 }
             }
             if isCompleted || isTrash {
-                RowSwipeAction(title: "Move to Open", systemImage: "tray.and.arrow.up", tint: .blue,
+                RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listMoveToOpen), systemImage: "tray.and.arrow.up", tint: .blue,
                                isEnabled: canRestore) { model.moveSessionToOpen(session.id) }.menuItem
             } else {
-                RowSwipeAction(title: SessionCompletionPresentation.actionTitle,
+                RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listComplete),
                                systemImage: "checkmark.circle", tint: .green,
                                isEnabled: canComplete) {
                     model.sessionCompletionConfirmation = model.completeSession(session.id)
@@ -292,14 +294,14 @@ struct SessionRowContextMenu: View {
             }
             if !isTrash, let onMove,
                !(onSessions == nil && session.projectMembership != nil && session.projectMembership?.role != .coordinator) {
-                Button(action: onMove) { Label("Move…", systemImage: "folder") }
+                Button(action: onMove) { Label(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: "folder") }
             }
             Divider()
             if isTrash {
-                RowSwipeAction(title: "Delete Permanently", systemImage: "trash.slash", tint: .red,
+                RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listDeletePermanently), systemImage: "trash.slash", tint: .red,
                                role: .destructive) { model.requestPurgeSession(session.id) }.menuItem
             } else {
-                RowSwipeAction(title: "Delete", systemImage: "trash", tint: .red,
+                RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listDelete), systemImage: "trash", tint: .red,
                                role: .destructive) { model.deleteSession(session.id) }.menuItem
             }
         }
@@ -315,10 +317,11 @@ struct SessionRowContextMenu: View {
         onMove: (() -> Void)? = nil,
         onSessions: (() -> Void)? = nil
     ) -> [OrbitMenuNode] {
+        let l10n = model.l10n
         let isCompleted = scope == .completed || (scope == .all && session.effectiveLifecycleState == .completed)
         let isTrash = scope == .trash
         if let pick, pick.ids.contains(session.id) {
-            return pickedNodes(pick, isCompleted: isCompleted, isTrash: isTrash)
+            return pickedNodes(pick, isCompleted: isCompleted, isTrash: isTrash, l10n: l10n)
         }
         let canComplete = session.capabilities?.canComplete ?? true
         let canRestore = session.capabilities?.canRestore ?? true
@@ -326,46 +329,46 @@ struct SessionRowContextMenu: View {
         var nodes: [OrbitMenuNode] = []
         if let onSessions {
             nodes.append(.section(header: nil, items: [
-                .action(OrbitMenuAction(SessionProjectCopy.sessions, systemImage: "list.bullet", action: onSessions))
+                .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).sessions, systemImage: "list.bullet", action: onSessions))
             ]))
         }
         var main: [OrbitMenuNode] = []
         if !isTrash {
-            main.append(.action(OrbitMenuAction("Rename…", systemImage: "pencil") {
+            main.append(.action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listRename), systemImage: "pencil") {
                 model.requestRenameSession(session)
             }))
             let pin = SessionRowAction.pin(session, in: model)
             main.append(.action(OrbitMenuAction(pin.title, systemImage: pin.systemImage, disabled: !pin.isEnabled, action: pin.perform)))
             if let onTag {
-                main.append(.action(OrbitMenuAction("Tags…", systemImage: "tag",
+                main.append(.action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.tagTagsEllipsis), systemImage: "tag",
                                                     trailing: tagCount > 0 ? .text("\(tagCount)") : nil,
                                                     action: onTag)))
             }
         }
         if isCompleted || isTrash {
-            main.append(.action(OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up", disabled: !canRestore) {
+            main.append(.action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listMoveToOpen), systemImage: "tray.and.arrow.up", disabled: !canRestore) {
                 model.moveSessionToOpen(session.id)
             }))
         } else {
-            main.append(.action(OrbitMenuAction(SessionCompletionPresentation.actionTitle,
+            main.append(.action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listComplete),
                                                 systemImage: "checkmark.circle", disabled: !canComplete) {
                 model.sessionCompletionConfirmation = model.completeSession(session.id)
             }))
         }
         if !isTrash, let onMove,
            !(onSessions == nil && session.projectMembership != nil && session.projectMembership?.role != .coordinator) {
-            main.append(.action(OrbitMenuAction("Move…", systemImage: "folder", action: onMove)))
+            main.append(.action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: "folder", action: onMove)))
         }
         nodes.append(.section(header: nil, items: main))
         if isTrash {
             nodes.append(.section(header: nil, items: [
-                .action(OrbitMenuAction("Delete Permanently", systemImage: "trash.slash", role: .destructive) {
+                .action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listDeletePermanently), systemImage: "trash.slash", role: .destructive) {
                     model.requestPurgeSession(session.id)
                 })
             ]))
         } else {
             nodes.append(.section(header: nil, items: [
-                .action(OrbitMenuAction("Delete", systemImage: "trash", role: .destructive) {
+                .action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listDelete), systemImage: "trash", role: .destructive) {
                     model.deleteSession(session.id)
                 })
             ]))
@@ -374,22 +377,22 @@ struct SessionRowContextMenu: View {
     }
 
     @MainActor
-    private static func pickedNodes(_ pick: SessionPick, isCompleted: Bool, isTrash: Bool) -> [OrbitMenuNode] {
-        let n = pick.ids.count
+    private static func pickedNodes(_ pick: SessionPick, isCompleted: Bool, isTrash: Bool, l10n: OrbitL10n) -> [OrbitMenuNode] {
+        let count: [String: OrbitL10n.Argument] = ["count": .number(pick.ids.count)]
         if isTrash {
             return [
-                .action(OrbitMenuAction("Move \(n) to Open", systemImage: "tray.and.arrow.up") { pick.act(.restore) }),
+                .action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consolePickedOpen, count), systemImage: "tray.and.arrow.up") { pick.act(.restore) }),
                 .divider,
-                .action(OrbitMenuAction("Delete \(n) Permanently…", systemImage: "trash.slash", role: .destructive) { pick.act(.purge) }),
+                .action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consolePickedDelete, count), systemImage: "trash.slash", role: .destructive) { pick.act(.purge) }),
             ]
         }
         let primary = isCompleted
-            ? OrbitMenuAction("Move \(n) to Open", systemImage: "tray.and.arrow.up") { pick.act(.restore) }
-            : OrbitMenuAction("Complete \(n)", systemImage: "checkmark.circle") { pick.act(.complete) }
+            ? OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consolePickedOpen, count), systemImage: "tray.and.arrow.up") { pick.act(.restore) }
+            : OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consolePickedComplete, count), systemImage: "checkmark.circle") { pick.act(.complete) }
         return [
             .action(primary),
             .divider,
-            .action(OrbitMenuAction("Move \(n) to Trash", systemImage: "trash", role: .destructive) { pick.act(.trash) }),
+            .action(OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consolePickedTrash, count), systemImage: "trash", role: .destructive) { pick.act(.trash) }),
         ]
     }
 }
@@ -399,6 +402,7 @@ struct SessionRowContextMenu: View {
 /// invalidate every `SessionRow` in the list.
 private struct SessionRowMenu<RowMenu: View>: View {
     @Environment(\.sessionPick) private var pick
+    @Environment(\.l10n) private var l10n
     let sessionID: String
     let isCompleted: Bool
     let isTrash: Bool
@@ -414,21 +418,21 @@ private struct SessionRowMenu<RowMenu: View>: View {
     }
 
     @ViewBuilder private func pickedMenu(_ pick: SessionPick) -> some View {
-        let n = pick.ids.count
+        let count: [String: OrbitL10n.Argument] = ["count": .number(pick.ids.count)]
         if isTrash {
-            Button { pick.act(.restore) } label: { Label("Move \(n) to Open", systemImage: "tray.and.arrow.up") }
+            Button { pick.act(.restore) } label: { Label(l10n.t(OrbitL10n.Sessions.consolePickedOpen, count), systemImage: "tray.and.arrow.up") }
             Divider()
             Button(role: .destructive) { pick.act(.purge) } label: {
-                Label("Delete \(n) Permanently…", systemImage: "trash.slash")
+                Label(l10n.t(OrbitL10n.Sessions.consolePickedDelete, count), systemImage: "trash.slash")
             }
         } else {
             if isCompleted {
-                Button { pick.act(.restore) } label: { Label("Move \(n) to Open", systemImage: "tray.and.arrow.up") }
+                Button { pick.act(.restore) } label: { Label(l10n.t(OrbitL10n.Sessions.consolePickedOpen, count), systemImage: "tray.and.arrow.up") }
             } else {
-                Button { pick.act(.complete) } label: { Label("Complete \(n)", systemImage: "checkmark.circle") }
+                Button { pick.act(.complete) } label: { Label(l10n.t(OrbitL10n.Sessions.consolePickedComplete, count), systemImage: "checkmark.circle") }
             }
             Divider()
-            Button(role: .destructive) { pick.act(.trash) } label: { Label("Move \(n) to Trash", systemImage: "trash") }
+            Button(role: .destructive) { pick.act(.trash) } label: { Label(l10n.t(OrbitL10n.Sessions.consolePickedTrash, count), systemImage: "trash") }
         }
     }
 }

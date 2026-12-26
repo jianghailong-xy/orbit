@@ -79,7 +79,7 @@ final class TaskDetailAgentFirstTests: XCTestCase {
         XCTAssertEqual(TaskDetailLogic.evidenceMeta(rows[0], when: when),
                        "Evidence r1 · sent back by a reviewing agent · Nov 12, 10:31 AM")
         XCTAssertEqual(TaskDetailLogic.evidenceMeta(rows[2], when: when), "Evidence r3 · submitted Nov 12, 10:31 AM")
-        let checks = try XCTUnwrap(rows[1].evidence?.checks).map(TaskDetailLogic.evidenceCheckText)
+        let checks = try XCTUnwrap(rows[1].evidence?.checks).map { TaskDetailLogic.evidenceCheckText($0) }
         XCTAssertEqual(checks, ["python3 -m unittest", "Commit 7c41e9a01", "File report.json", "Tool call toolu_2"])
     }
 

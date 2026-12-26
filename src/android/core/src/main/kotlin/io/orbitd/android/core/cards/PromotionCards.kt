@@ -1,5 +1,10 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,62 +49,63 @@ data class PromotionReceipt(val promotion: JsonObject, val moment: String) {
  * re-checking the combined tree, or the step it has reached — and Cancel goes dead once the job is pushing, which the server refuses
  * to call back.
  */
-object PromotionCards {
-    const val mergeToMain = "Merge to main"
+open class PromotionWords(val l10n: OrbitL10n) {
+    private fun t(key: String, vararg params: Pair<String, Any>) = l10n.t(key, mapOf(*params))
+    val mergeToMain get() = mergeTo("main")
     /** The press, said of the branch the merge goes into — [mergeToMain] for a project on main (web's `mergeTo`). */
-    fun mergeTo(main: String) = "Merge to $main"
-    const val notNow = "Not now"
-    const val merging = "Merging…"
-    const val cancel = "Cancel"
-    const val openCoordinator = "Open coordinator"
+    fun mergeTo(main: String) = t(Sessions.approvalMergeTo, "branch" to main)
+    val notNow get() = t(Sessions.ownerRequestNotNow)
+    val merging get() = t(Sessions.transcriptBandMerging)
+    val cancel get() = t(Common.cancel)
+    val openCoordinator get() = t(Projects.projectOpenCoordinator)
     /** §7.5's provenance mark. */
-    const val provenance = "FROM ORBIT"
-    const val mergedHeading = "✓ Merged into main"
-    fun mergedHeading(main: String) = "✓ Merged into $main"
+    val provenance get() = t(Projects.projectFromOrbit)
+    val mergedHeading get() = mergedHeading("main")
+    fun mergedHeading(main: String) = t(Projects.mergePageMerged, "branch" to main)
     /** C's heading when nobody pressed Merge: the receipt is the only place the owner learns Orbit merged it. */
-    const val mergedAutomaticallyHeading = "✓ Merged into main automatically"
-    fun mergedAutomaticallyHeading(main: String) = "✓ Merged into $main automatically"
+    val mergedAutomaticallyHeading get() = mergedAutomaticallyHeading("main")
+    fun mergedAutomaticallyHeading(main: String) = t(Projects.mergePageMergedAuto, "branch" to main)
     /** The receipt's row of what the merge put on the branch it went into: "Now on main". */
-    fun nowOn(main: String) = "Now on $main"
+    fun nowOn(main: String) = t(Projects.promoteNowOn, "branch" to main)
     /** Who merged it, where a pressed merge says "by you". */
-    const val byOrbit = "by Orbit"
+    val byOrbit get() = t(Projects.promoteByOrbit)
     /** What a merge the read no longer publishes says about itself, rather than vanishing. */
-    const val supersededTitle = "This merge is no longer on offer"
-    const val superseded = "A newer candidate replaced it, or it was answered somewhere else. The next one comes back here as its own card."
+    val supersededTitle get() = t(Projects.mergeNoLongerOnOffer)
+    val superseded get() = t(Projects.mergeSupersededBody)
     /** B's `You` row in the review, verbatim from mock 4: the whole point is that the reader may walk away. */
-    const val nothingToDo = "nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t"
+    val nothingToDo get() = t(Projects.promoteNothingToDo)
     /** D's press, which reads rather than acts: who has the branch. */
-    const val resolving = "Coordinator is resolving it"
+    val resolving get() = t(Projects.promoteResolving)
     /** The same press once the clock has handed the item to the reader. */
-    const val itIsYours = "It is yours"
+    val itIsYours get() = t(Projects.promoteYours)
     /** The trailing word on the conversation's line while the candidate is asking. */
-    const val review = "Review"
+    val review get() = t(Projects.mergeReview)
     /** The page card's badge while it asks. */
-    const val needsYouBadge = "Needs you"
+    val needsYouBadge get() = t(Common.needsYou)
     /** The page card's way into the full review. */
-    const val details = "Details"
+    val details get() = t(Projects.mergeDetails)
     /** B's sentence on the page card, where it stands alone rather than as the `You` row's value. */
-    const val pageNothingToDo = "Nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t."
+    val pageNothingToDo get() = t(Projects.mergeNothingToDo)
     /** The checking card's last line when Orbit merges a candidate that passes by itself: no card will ask. */
-    const val onPassMerges = "Merges on its own when it passes."
+    val onPassMerges get() = t(Projects.mergeOnPassMerges)
     /** The same line when a candidate that passes becomes the card that asks. */
-    const val onPassAsks = "Asks you when it passes."
+    val onPassAsks get() = t(Projects.mergeOnPassAsks)
     /** A confirmed merge the owner has asked to stop, before the push (§3.3 M-T10): the card's title and its one status line. */
-    const val cancellingTheMerge = "Cancelling the merge…"
-    const val cancelStopsSoon = "Stops at the runner’s next report, within 30 s · nothing has been pushed"
+    val cancellingTheMerge get() = t(Projects.mergeCancelling)
+    val cancelStopsSoon get() = t(Projects.mergeCancelStopsSoon)
     /** The ask that came after the push boundary: the push is the fact now. */
-    const val tooLateToCancel = "Too late to cancel — the push has started"
+    val tooLateToCancel get() = t(Projects.mergeTooLateToCancel)
     /** And that a pre-push cancel is not yet an outcome. */
-    const val cancelMayStillMerge = "If the push starts before it stops, the merge goes through and this card says so."
+    val cancelMayStillMerge get() = t(Projects.mergeCancelMayStillMerge)
     /** The cancelled-in-progress card's press, which is no longer a press. */
-    const val cancelRequestedLabel = "Cancel requested"
+    val cancelRequestedLabel get() = t(Projects.mergeCancelRequested)
     /** The head's clause while a stop has been asked for and the runner has not answered. */
-    const val stopRequestedClause = "stop requested"
+    val stopRequestedClause get() = t(Projects.mergeStopRequested)
 
     /** Why the asking card asks: the project lands directly on main, where no merge happens by itself. */
-    fun askReason(main: String) = "Asks you because this project lands directly on $main, where no merge happens by itself."
+    fun askReason(main: String) = t(Projects.promoteAsksBecauseMain, "branch" to main)
     /** The press under it, to How it runs, where Delivery skips the card. */
-    const val letAgentPushInstead = "Let the agent push instead…"
+    val letAgentPushInstead get() = t(Projects.promoteLetAgentPush)
     /** [askReason] for [view], only while it asks and the project's facts say why: a main line and Orbit landing the work. Either
      * unknown — not read yet, or a server that does not say — draws nothing. */
     fun askReason(view: JsonObject?, line: String?, deliveryMode: String?): String? =
@@ -117,7 +123,6 @@ object PromotionCards {
     private fun branch(view: JsonObject) = shortRef(view.text("sourceRef").orEmpty())
     private fun merged(view: JsonObject) = view.obj("merged")
     private fun automatic(view: JsonObject) = (merged(view)?.get("automatic") as? JsonPrimitive)?.booleanOrNull == true
-    private fun plural(n: Int, one: String) = "$n $one${if (n == 1) "" else "s"}"
 
     /** Which card to draw, or null while there is nothing to say: a candidate still being checked is not a question yet, and one
      * that was declined, cancelled or superseded is not one any more. */
@@ -136,27 +141,28 @@ object PromotionCards {
     fun mergingTitle(view: JsonObject): String {
         val branch = branch(view)
         val job = job(view)
-        if (job?.text("state") == "QUEUED") return "Merge queued: $branch into ${into(view)}"
-        if (job?.text("state") != "RUNNING") return "Merge confirmed: $branch into ${into(view)}"
-        if (job.text("phase") == "CHECK") return "Re-checking $branch before merging into ${into(view)}…"
-        return "Merging $branch into ${into(view)}…"
+        val names = arrayOf("source" to branch, "branch" to into(view))
+        if (job?.text("state") == "QUEUED") return t(Projects.promoteHeadingQueued, *names)
+        if (job?.text("state") != "RUNNING") return t(Projects.promoteHeadingConfirmed, *names)
+        if (job.text("phase") == "CHECK") return t(Projects.promoteHeadingRechecking, *names)
+        return t(Projects.promoteHeadingMerging, *names)
     }
 
     /** The card's heading, per state — the receipt's title once it has merged. */
     fun title(view: JsonObject): String = when (stage(view)) {
         PromotionStage.MERGING -> mergingTitle(view)
         PromotionStage.MERGED -> if (automatic(view)) mergedAutomaticallyHeading(into(view)) else mergedHeading(into(view))
-        PromotionStage.BLOCKED -> "${branch(view)} can’t merge into ${into(view)} yet"
-        else -> "Merge ${branch(view)} into ${into(view)}?"
+        PromotionStage.BLOCKED -> t(Projects.promoteHeadingBlocked, "source" to branch(view), "branch" to into(view))
+        else -> t(Projects.promoteHeadingAsk, "source" to branch(view), "branch" to into(view))
     }
 
     /** The review's title: the branch has its own row, outside the heading. */
     fun previewTitle(view: JsonObject?): String {
         view ?: return supersededTitle
         return when (stage(view)) {
-            PromotionStage.ASKING_YOU -> "Merge to ${into(view)}"
+            PromotionStage.ASKING_YOU -> mergeTo(into(view))
             PromotionStage.MERGING -> "${mergingActionLabel(view)} · ${into(view)}"
-            PromotionStage.BLOCKED -> "Merge to ${into(view)} blocked"
+            PromotionStage.BLOCKED -> t(Sessions.approvalMergeBlocked, "branch" to into(view))
             PromotionStage.MERGED -> title(view)
             null -> supersededTitle
         }
@@ -171,9 +177,9 @@ object PromotionCards {
     /** Every recorded check contributes to the verdict. */
     fun previewChecks(view: JsonObject): String {
         val checks = view.objects("checks")
-        if (checks.isEmpty()) return "No checks recorded"
-        if (checks.any { it.flag("timedOut") }) return "Checks timed out"
-        return if (checks.all(::passed)) "✓ Checks passed" else "✕ Checks failed"
+        if (checks.isEmpty()) return t(Sessions.approvalMergeChecksNone)
+        if (checks.any { it.flag("timedOut") }) return t(Sessions.approvalMergeChecksTimedOut)
+        return t(if (checks.all(::passed)) Sessions.approvalMergeChecksPassed else Sessions.approvalMergeChecksFailed)
     }
 
     /** Whether the asking card's checks row is the green one: every check passed and nothing conflicts. */
@@ -182,22 +188,22 @@ object PromotionCards {
     /** `project/bg-jobs · 7 commits ahead of main` — mock 4's Branch row. */
     fun branchLine(view: JsonObject): String {
         val ahead = view.number("commitsAhead") ?: return branch(view)
-        return "${branch(view)} · ${plural(ahead, "commit")} ahead of ${into(view)}"
+        return "${branch(view)} · ${t(Projects.mergeCommitsAhead, "count" to ahead, "branch" to into(view))}"
     }
 
     /** `4 landed on the branch` — how much this merge would carry. */
-    fun tasksLine(view: JsonObject) = "${view.strings("taskIds").size} landed on the branch"
+    fun tasksLine(view: JsonObject) = t(Projects.promoteTasksLanded, "count" to view.strings("taskIds").size)
 
     /** `✓ Passed on the combined tree · <command> · 6m 12s`, or what failed instead. */
     fun checksLine(view: JsonObject): String {
         val checks = view.objects("checks")
-        if (checks.isEmpty()) return "no checks recorded"
+        if (checks.isEmpty()) return t(Projects.mergeChecksNoneRecorded)
         return checks.joinToString("\n\n") { check ->
-            val elapsed = check.number("durationMs")?.let { " · ${duration(it)}" }.orEmpty()
+            val elapsed = check.number("durationMs")?.let { " · ${SpanWords.span(duration(it), l10n)}" }.orEmpty()
             val verdict = when {
-                passed(check) -> "✓ Passed on the combined tree"
-                check.flag("timedOut") -> "✕ Timed out on the combined tree"
-                else -> "✕ Failed on the combined tree"
+                passed(check) -> t(Projects.promoteChecksPassed)
+                check.flag("timedOut") -> t(Projects.mergeCheckTimedOutOnTree)
+                else -> t(Projects.mergeCheckFailedOnTree)
             }
             "$verdict · ${check.text("command").orEmpty()}$elapsed"
         }
@@ -206,43 +212,43 @@ object PromotionCards {
     /** The upstream row: whether this candidate conflicts with it. `no conflicts` is the fact the owner is deciding on. */
     fun upstreamLine(view: JsonObject): String {
         val n = view.strings("conflicts").size
-        return if (n > 0) "${plural(n, "file")} conflict with ${into(view)}" else "no conflicts"
+        return if (n > 0) t(Projects.mergeFilesConflictWith, "count" to n, "branch" to into(view)) else t(Projects.mergeNoConflicts)
     }
 
     /** `3 of 6 met on this branch — merging does not close the project`; null before the criteria were read. */
-    fun criteriaLine(met: Int, total: Int): String? = if (total > 0) "$met of $total met on this branch — merging does not close the project" else null
+    fun criteriaLine(met: Int, total: Int): String? = if (total > 0) t(Projects.promoteCriteriaMet, "met" to met, "total" to total) else null
 
     /** `exactly the tested tree 5e5bfca · as a merge commit` — what M-S3 promises, left without a tree when the server names none. */
     fun landsLine(view: JsonObject): String {
-        val how = if (view.text("landsAs") == "FAST_FORWARD") "as a fast-forward" else "as a merge commit"
+        val how = t(if (view.text("landsAs") == "FAST_FORWARD") Projects.mergeLandsFastForward else Projects.promoteAsMergeCommit)
         val tree = view.text("landsTreeSha") ?: return how
-        return "exactly the tested tree ${tree.take(7)} · $how"
+        return "${t(Projects.promoteTestedTree, "sha" to tree.take(7))} · $how"
     }
 
     /** The status row: where the merge's own job stands, and nothing a running job has not said. */
     fun mergingStatusLine(view: JsonObject): String {
         val into = into(view)
         val job = job(view)
-        if (job?.text("state") == "QUEUED") return "confirmed — queued to merge into $into"
-        if (job?.text("state") != "RUNNING") return "confirmed — waiting for merge execution"
+        if (job?.text("state") == "QUEUED") return t(Projects.mergeStatusQueued, "branch" to into)
+        if (job?.text("state") != "RUNNING") return t(Projects.mergeStatusWaiting)
         return when (job.text("phase")) {
-            "CHECK" -> if (view.text("state") == "RECHECKING") "$into moved since the check — re-checking the combined tree" else "re-checking the combined tree"
-            "FETCH" -> "confirmed — fetching the branches"
-            "MAIN_SYNC" -> "confirmed — syncing the branches"
-            "REBASE" -> "confirmed — rebasing the branch"
-            "MERGE" -> "confirmed — preparing the combined tree"
-            "VERIFY" -> "confirmed — verifying the tested tree"
-            "PUSH" -> "confirmed — publishing the tested tree to $into"
-            else -> "confirmed — starting the merge"
+            "CHECK" -> if (view.text("state") == "RECHECKING") t(Projects.mergeStatusMovedRechecking, "branch" to into) else t(Projects.mergeStatusRechecking)
+            "FETCH" -> t(Projects.mergeStatusFetching)
+            "MAIN_SYNC" -> t(Projects.mergeStatusSyncing)
+            "REBASE" -> t(Projects.mergeStatusRebasing)
+            "MERGE" -> t(Projects.mergeStatusPreparing)
+            "VERIFY" -> t(Projects.mergeStatusVerifying)
+            "PUSH" -> t(Projects.mergeStatusPublishing, "branch" to into)
+            else -> t(Projects.mergeStatusStarting)
         }
     }
 
     /** The label of the stage's dead press. */
     fun mergingActionLabel(view: JsonObject): String {
         val job = job(view)
-        if (job?.text("state") == "QUEUED") return "Queued"
-        if (job?.text("state") != "RUNNING") return "Confirmed"
-        return if (job.text("phase") == "CHECK") "Re-checking…" else merging
+        if (job?.text("state") == "QUEUED") return t(Sessions.displayQueued)
+        if (job?.text("state") != "RUNNING") return t(Sessions.ownerRequestConfirmed)
+        return if (job.text("phase") == "CHECK") t(Projects.promoteRechecking) else merging
     }
 
     /** A merge is called back only before its job pushes. */
@@ -272,10 +278,10 @@ object PromotionCards {
 
     /** C's commit row: what landed, who merged it, and when. */
     fun mergedLine(view: JsonObject, now: Instant = Instant.now()): String {
-        val merged = merged(view) ?: return "merged"
-        val time = merged.text("at")?.let { elapsed(it, now) }?.let { " · $it" }.orEmpty()
-        val who = if (automatic(view)) byOrbit else "by you"
-        return "${merged.text("sha").orEmpty().take(7)} · merge of ${branch(view)} · $who$time"
+        val merged = merged(view) ?: return t(Projects.promoteStateMerged)
+        val time = merged.text("at")?.let { elapsed(it, now) }?.let { " · ${SpanWords.span(it, l10n)}" }.orEmpty()
+        val who = if (automatic(view)) byOrbit else t(Projects.mergeByYou)
+        return "${merged.text("sha").orEmpty().take(7)} · ${t(Projects.promoteMergeOf, "source" to branch(view))} · $who$time"
     }
 
     /** C's undo row, on a merge Orbit made by itself; null on a pressed merge. */
@@ -284,20 +290,22 @@ object PromotionCards {
     /** D's first row: why it cannot merge. The job's own reason comes first (`blockedReason`): a branch already on main and a job
      * that errored are blocked with no checks and no conflicts, which the arrays alone would read as a failed check. */
     fun blockedLine(view: JsonObject): String {
-        if (view.text("blockedReason") == "ALREADY_LANDED") return "nothing to merge — ${branch(view)} is already on ${into(view)}"
-        if (view.text("blockedReason") == "ERROR") return "the merge stopped on an error — no check failed"
+        if (view.text("blockedReason") == "ALREADY_LANDED") return t(Projects.mergeNothingAlreadyOn, "source" to branch(view), "branch" to into(view))
+        if (view.text("blockedReason") == "ERROR") return t(Projects.mergeStoppedOnError)
         val conflicts = view.strings("conflicts")
-        if (conflicts.isEmpty()) return "the checks on the combined tree did not pass"
-        val more = if (conflicts.size > 3) " and ${conflicts.size - 3} more" else ""
-        return "${plural(conflicts.size, "file")} conflict with ${into(view)}: ${conflicts.take(3).joinToString(", ")}$more"
+        if (conflicts.isEmpty()) return t(Projects.mergeTreeDidNotPass)
+        val files = conflicts.take(3).joinToString(t(Projects.checkoutPathsSeparator))
+        return if (conflicts.size > 3) t(Projects.mergeFilesConflictMore, "count" to conflicts.size, "branch" to into(view), "files" to files,
+            "more" to conflicts.size - 3)
+        else t(Projects.mergeFilesConflictNamed, "count" to conflicts.size, "branch" to into(view), "files" to files)
     }
 
     /** D's reason in a few words, for a line too short for the files: `2 files conflict`, or `checks failed`. */
     fun blockedReason(view: JsonObject): String {
-        if (view.text("blockedReason") == "ALREADY_LANDED") return "nothing to merge"
-        if (view.text("blockedReason") == "ERROR") return "check errored"
+        if (view.text("blockedReason") == "ALREADY_LANDED") return t(Projects.mergeReasonNothing)
+        if (view.text("blockedReason") == "ERROR") return t(Projects.mergeReasonErrored)
         val n = view.strings("conflicts").size
-        return if (n > 0) "${plural(n, "file")} conflict" else "checks failed"
+        return if (n > 0) t(Projects.mergeReasonConflict, "count" to n) else t(Projects.mergeReasonChecksFailed)
     }
 
     /** Who holds a blocked candidate, off the project's open items (both groups). [PromotionHolder.Gone] is nobody: the coordinator
@@ -312,9 +320,9 @@ object PromotionCards {
      * not read yet says who state D means and stops; nobody holding it draws no press at all (null). */
     fun resolvingLine(holder: PromotionHolder, now: Instant = Instant.now()): String? {
         val row = when (holder) { PromotionHolder.Gone -> return null; PromotionHolder.Unread -> null; is PromotionHolder.Open -> holder.row }
-        val waited = row?.text("waitingSince")?.let(::parse)?.let { span(seconds(it, now)) }
+        val waited = row?.text("waitingSince")?.let(::parse)?.let { SpanWords.span(span(seconds(it, now)), l10n) }
         if (row?.text("assignee") != "OWNER") return resolving + (waited?.let { " · $it" }.orEmpty())
-        return itIsYours + (waited?.let { " · waiting $it" }.orEmpty())
+        return itIsYours + (waited?.let { " · ${t(Projects.promoteWaiting, "span" to it)}" }.orEmpty())
     }
 
     /** Whether the mark over that press turns: somebody else is working on the branch — never over the reader's own, nor nobody. */
@@ -328,7 +336,7 @@ object PromotionCards {
     fun resolvingIsYours(holder: PromotionHolder) = holder is PromotionHolder.Open && holder.row.text("assignee") == "OWNER"
 
     /** `asked 2h 10m ago`, A's footnote. */
-    fun askedLine(view: JsonObject, now: Instant = Instant.now()): String? = view.text("askedAt")?.let { ago(it, now) }?.let { "asked $it" }
+    fun askedLine(view: JsonObject, now: Instant = Instant.now()): String? = view.text("askedAt")?.let { ago(it, now) }?.let { t(Projects.mergeAsked, "ago" to SpanWords.ago(it, l10n)) }
 
     // The project's sessions page, and the conversation's one line (iOS 6b4bef713).
 
@@ -336,18 +344,18 @@ object PromotionCards {
     fun pageTitle(view: JsonObject): String {
         val into = into(view)
         return when (stage(view)) {
-            PromotionStage.ASKING_YOU -> "Merge into $into?"
+            PromotionStage.ASKING_YOU -> t(Projects.mergePageAsk, "branch" to into)
             PromotionStage.MERGING -> {
                 val job = job(view)
                 when {
-                    job?.text("state") == "QUEUED" -> "Merge into $into queued"
-                    job?.text("state") != "RUNNING" -> "Merge into $into confirmed"
-                    job.text("phase") == "CHECK" -> "Re-checking before merging into $into…"
-                    else -> "Merging into $into…"
+                    job?.text("state") == "QUEUED" -> t(Projects.mergePageQueued, "branch" to into)
+                    job?.text("state") != "RUNNING" -> t(Projects.mergePageConfirmed, "branch" to into)
+                    job.text("phase") == "CHECK" -> t(Projects.mergePageRechecking, "branch" to into)
+                    else -> t(Projects.mergePageMerging, "branch" to into)
                 }
             }
             PromotionStage.MERGED -> title(view)
-            PromotionStage.BLOCKED -> "Can’t merge into $into yet"
+            PromotionStage.BLOCKED -> t(Projects.mergePageBlocked, "branch" to into)
             null -> supersededTitle
         }
     }
@@ -367,7 +375,7 @@ object PromotionCards {
     /** `2 tasks · 10 files` — what the card carries, under the branch line that already says how many commits. */
     fun pageCounts(view: JsonObject): String {
         val files = view.number("filesChanged") ?: return taskCount(view)
-        return "${taskCount(view)} · ${plural(files, "file")}"
+        return "${taskCount(view)} · ${t(Projects.checkoutFiles, "count" to files)}"
     }
 
     /** The titles of the tasks a candidate carries, at most [limit], and how many more there are. A task the read did not name (a
@@ -379,7 +387,7 @@ object PromotionCards {
     }
 
     /** `+2 more`, under the titles — null when they were all named. */
-    fun moreTasks(more: Int): String? = if (more > 0) "+$more more" else null
+    fun moreTasks(more: Int): String? = if (more > 0) t(Projects.mergeMoreTasks, "count" to more) else null
 
     /** Every task a merge carries by title, in the server's order: the review's and the receipt's rows. */
     fun allTaskTitles(view: JsonObject) = view.objects("tasks").map { it.text("title").orEmpty() }
@@ -389,7 +397,7 @@ object PromotionCards {
     fun eventLine(view: JsonObject?): Pair<String, PromotionTone> {
         view ?: return supersededTitle to PromotionTone.QUIET
         return when (stage(view)) {
-            PromotionStage.ASKING_YOU -> "Merge into ${into(view)} is waiting for you" to PromotionTone.NEEDS_YOU
+            PromotionStage.ASKING_YOU -> t(Projects.mergeWaitingForYou, "branch" to into(view)) to PromotionTone.NEEDS_YOU
             PromotionStage.MERGING -> pageTitle(view) to PromotionTone.WORKING
             PromotionStage.BLOCKED -> "${pageTitle(view)} · ${blockedReason(view)}" to PromotionTone.BLOCKED
             PromotionStage.MERGED -> receiptLine(view) to PromotionTone.QUIET
@@ -400,33 +408,33 @@ object PromotionCards {
     /** The record's one line in the conversation: `✓ Merged into main · 8d5a868 · 2 tasks`, and ` · automatically` when nobody
      * pressed Merge. */
     fun receiptLine(view: JsonObject): String = buildList {
-        add("✓ Merged into ${into(view)}")
+        add(mergedHeading(into(view)))
         merged(view)?.text("sha")?.let { add(it.take(7)) }
         add(taskCount(view))
-        if (automatic(view)) add("automatically")
+        if (automatic(view)) add(t(Projects.mergeAutomatically))
     }.joinToString(" · ")
 
     /** The timeline row's heading on the sessions page. The check mark is the row's icon there. */
-    fun timelineTitle(view: JsonObject) = "Merged into ${into(view)}"
+    fun timelineTitle(view: JsonObject) = t(Projects.mergeMergedInto, "branch" to into(view))
 
     /** The timeline row's second line: `8d5a868 · 2 tasks · by you`, or `· automatically`. */
     fun timelineDetail(view: JsonObject): String =
-        listOfNotNull(merged(view)?.text("sha")?.take(7), taskCount(view), if (automatic(view)) "automatically" else "by you").joinToString(" · ")
+        listOfNotNull(merged(view)?.text("sha")?.take(7), taskCount(view), t(if (automatic(view)) Projects.mergeAutomatically else Projects.mergeByYou)).joinToString(" · ")
 
     /** The receipt's `Now on main` row. */
     fun nowOnMainLine(view: JsonObject) = taskCount(view)
 
     /** `5 commits · 10 files` — the receipt's size row, null when the read gave neither. */
-    fun changesLine(view: JsonObject): String? = listOfNotNull(view.number("commitsAhead")?.let { plural(it, "commit") },
-        view.number("filesChanged")?.let { plural(it, "file") }).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    fun changesLine(view: JsonObject): String? = listOfNotNull(view.number("commitsAhead")?.let { t(Projects.branchCommits, "count" to it) },
+        view.number("filesChanged")?.let { t(Projects.checkoutFiles, "count" to it) }).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
-    fun taskCount(view: JsonObject) = plural(view.strings("taskIds").size, "task")
+    fun taskCount(view: JsonObject) = t(Projects.mergeTaskCount, "count" to view.strings("taskIds").size)
 
     /** The merges a project has made, each with its moment — the timeline's rows and the conversation's records. */
     fun receipts(merged: List<JsonObject>): List<PromotionReceipt> =
         merged.mapNotNull { row -> row.obj("merged")?.text("at")?.let { PromotionReceipt(row, it) } }
 
-    /** How long a check took, to the second: "48s", "6m 12s", "1h 4m". */
+    /** How long a check took, to the second: "48s", "6m 12s", "1h 4m" — English; [SpanWords.span] says it in the reader's language. */
     fun duration(ms: Int): String {
         val total = maxOf(0, ms) / 1_000
         if (total < 60) return "${total}s"
@@ -461,3 +469,6 @@ object PromotionCards {
         }
     }
 }
+
+/** [PromotionWords] in English: the words every caller that does not know the reader's language draws, and the tests read. */
+object PromotionCards : PromotionWords(OrbitL10n(UiLanguage.EN))

@@ -13,11 +13,31 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.cards.AntigravityRepair
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.RunnerSignInCard
 import io.orbitd.android.management.rememberResumed
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** `AntigravityRepair.title` in the reader's language. */
+private fun AntigravityRepair.heading(runnerName: String?, l10n: OrbitL10n): String = when (this) {
+    AntigravityRepair.NEEDS_KEY -> l10n.t(Sessions.transcriptAgyNeedsAuthTitle)
+    AntigravityRepair.UPDATE_RUNNER -> l10n.t(Sessions.transcriptWaitingNewerRunner)
+    AntigravityRepair.NOT_INSTALLED -> l10n.t(Sessions.transcriptAgyNotInstalledTitle, mapOf("machine" to machine(runnerName, l10n)))
+}
+
+/** `AntigravityRepair.body` in the reader's language. */
+private fun AntigravityRepair.remedy(runnerName: String?, runnerVersion: String?, l10n: OrbitL10n): String = when (this) {
+    AntigravityRepair.NEEDS_KEY -> l10n.t(Sessions.transcriptAgyNeedsKeyDesc)
+    AntigravityRepair.UPDATE_RUNNER -> l10n.t(Sessions.transcriptAgyOldRunnerDesc, mapOf("machine" to machine(runnerName, l10n),
+        "version" to (runnerVersion?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.transcriptUnknownVersion))))
+    AntigravityRepair.NOT_INSTALLED -> l10n.t(Sessions.transcriptInstallFromMachines)
+}
+
+private fun machine(name: String?, l10n: OrbitL10n) = name?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.transcriptThisRunner)
 
 /**
  * iOS `AntigravityRepairCardView` (d2737d665, b173e3a28, cd8e8a41a): what keeps an Antigravity session from running, and the way
@@ -29,6 +49,7 @@ import kotlinx.coroutines.launch
 internal fun AntigravityRepairCard(repair: AntigravityRepair, console: SessionConsole) {
     val tint = LocalOrbitColors.current.needsYou
     val uri = LocalUriHandler.current
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     // Read again on arrival and on coming back to the app — from Machines & models, where a key may just have been connected.
     val resumed = rememberResumed()
@@ -39,31 +60,31 @@ internal fun AntigravityRepairCard(repair: AntigravityRepair, console: SessionCo
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("⚠", color = tint, modifier = Modifier.clearAndSetSemantics { })
-            Text(repair.title(console.runnerName), color = tint, fontWeight = FontWeight.SemiBold)
+            Text(repair.heading(console.runnerName, l10n), color = tint, fontWeight = FontWeight.SemiBold)
         }
-        Text(repair.body(console.runnerName, console.runnerVersion), style = MaterialTheme.typography.bodySmall,
+        Text(repair.remedy(console.runnerName, console.runnerVersion, l10n), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         val runner = console.runner
         // The session's own engine signs in with Google right here where this runner can; else what stops it, as the runner page says.
         if (repair == AntigravityRepair.NEEDS_KEY && console.provider == "antigravity") {
             if (runner != null && console.googleSignIn) RunnerSignInCard(console.management, runner, "antigravity", onSignedIn = { console.retry() })
-            else console.googleSignInHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            else if (console.googleSignInHint != null) Text(l10n.t(Sessions.transcriptAgyUpdateToSignIn), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // The install is a state of the session's machine, said in the conversation for as long as it runs (b173e3a28).
         if (console.installing || console.installInFlight) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-            Text("Installing Antigravity CLI…", style = MaterialTheme.typography.bodySmall)
+            Text(l10n.t(Sessions.transcriptInstallingNamed, mapOf("name" to "Antigravity CLI")), style = MaterialTheme.typography.bodySmall)
         }
         console.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (repair == AntigravityRepair.NEEDS_KEY) {
-                Button(onClick = { scope.launch { runCatching { uri.openUri(console.connectGeminiUrl()) } } }) { Text("Connect Gemini") }
+                Button(onClick = { scope.launch { runCatching { uri.openUri(console.connectGeminiUrl()) } } }) { Text(l10n.t(Sessions.transcriptConnectGemini)) }
                 val switch = console.geminiSwitch
-                OutlinedButton(enabled = switch != null, onClick = { switch?.let(console::switchTo) }) { Text("Switch to Gemini") }
+                OutlinedButton(enabled = switch != null, onClick = { switch?.let(console::switchTo) }) { Text(l10n.t(Sessions.transcriptSwitchToGemini)) }
             } else {
-                if (repair == AntigravityRepair.NOT_INSTALLED) Button(enabled = console.canInstallAntigravity, onClick = console::installAntigravity) { Text("Install") }
+                if (repair == AntigravityRepair.NOT_INSTALLED) Button(enabled = console.canInstallAntigravity, onClick = console::installAntigravity) { Text(l10n.t(Sessions.transcriptInstall)) }
                 val runnerId = console.runnerId
-                OutlinedButton(enabled = runnerId != null, onClick = { runnerId?.let { console.openRunner(it, "antigravity") } }) { Text("Open in Machines & models") }
+                OutlinedButton(enabled = runnerId != null, onClick = { runnerId?.let { console.openRunner(it, "antigravity") } }) { Text(l10n.t(Sessions.transcriptOpenInMachines)) }
             }
         }
     }

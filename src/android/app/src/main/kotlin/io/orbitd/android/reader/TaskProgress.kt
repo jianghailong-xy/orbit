@@ -1,5 +1,9 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 
 /**
@@ -81,17 +85,17 @@ internal object TaskProgressCopy {
         return if (calls > 0) "$calls" else null
     }
 
-    private fun tools(n: Int) = if (n == 1) "1 tool" else "$n tools"
-    private fun toolCalls(n: Int) = if (n == 1) "1 tool call" else "$n tool calls"
+    private val ENGLISH = OrbitL10n(UiLanguage.EN)
+    private fun toolCalls(n: Int, l10n: OrbitL10n) = l10n.t(Projects.taskProgressToolCalls, mapOf("count" to n))
 
     /** The right-hand word of an agent's row. */
-    fun detail(a: TaskProgress.Agent): String {
+    fun detail(a: TaskProgress.Agent, l10n: OrbitL10n = ENGLISH): String {
         val l = lane(a)
         return when {
-            l == Lane.FAILED -> "failed"
-            a.cached -> "cached"
-            l == Lane.QUEUED -> "queued"
-            else -> a.toolCalls?.let(::tools).orEmpty()
+            l == Lane.FAILED -> l10n.t(Projects.taskProgressFailed)
+            a.cached -> l10n.t(Projects.taskProgressCached)
+            l == Lane.QUEUED -> l10n.t(Projects.taskProgressQueued)
+            else -> a.toolCalls?.let { l10n.t(Projects.taskProgressTools, mapOf("count" to it)) }.orEmpty()
         }
     }
 
@@ -100,25 +104,26 @@ internal object TaskProgressCopy {
         if (lane(a) != Lane.RUNNING) "" else listOfNotNull(a.lastToolName, a.lastToolSummary).filter { it.isNotEmpty() }.joinToString(" ")
 
     /** 45s · 17m · 1h 5m */
-    fun duration(ms: Int): String {
+    fun duration(ms: Int, l10n: OrbitL10n = ENGLISH): String {
         val s = ms / 1000
-        if (s < 60) return "${s}s"
+        if (s < 60) return l10n.t(Sessions.ownerRequestSpanSeconds, mapOf("count" to "$s"))
         val m = s / 60
-        if (m < 60) return "${m}m"
+        if (m < 60) return l10n.t(Sessions.ownerRequestSpanMinutes, mapOf("count" to "$m"))
         val h = m / 60
-        return if (m % 60 == 0) "${h}h" else "${h}h ${m % 60}m"
+        return if (m % 60 == 0) l10n.t(Sessions.ownerRequestSpanHours, mapOf("count" to "$h"))
+            else l10n.t(Sessions.ownerRequestSpanHoursMinutes, mapOf("hours" to "$h", "minutes" to "${m % 60}"))
     }
 
     private fun totalToolCalls(p: TaskProgress) = p.usage?.toolUses ?: p.agents.sumOf { it.toolCalls ?: 0 }
 
     /** The footer under the list: "113 tool calls · 17m". */
-    fun footer(p: TaskProgress): String = buildList {
-        totalToolCalls(p).takeIf { it > 0 }?.let { add(toolCalls(it)) }
-        p.usage?.durationMs?.takeIf { it > 0 }?.let { add(duration(it)) }
+    fun footer(p: TaskProgress, l10n: OrbitL10n = ENGLISH): String = buildList {
+        totalToolCalls(p).takeIf { it > 0 }?.let { add(toolCalls(it, l10n)) }
+        p.usage?.durationMs?.takeIf { it > 0 }?.let { add(duration(it, l10n)) }
     }.joinToString(" · ")
 
     /** The background row's second line while the work runs: where a workflow is, what an agent is doing. */
-    fun trayLine(p: TaskProgress): String? {
+    fun trayLine(p: TaskProgress, l10n: OrbitL10n = ENGLISH): String? {
         val parts = mutableListOf<String>()
         if (p.agents.isNotEmpty()) {
             val groups = phaseGroups(p)
@@ -126,9 +131,10 @@ internal object TaskProgressCopy {
                 parts += (if (current.title.isEmpty()) "" else "${current.title} ") + "${current.done}/${current.total}"
             }
             val running = p.agents.filter { lane(it) == Lane.RUNNING }
-            if (running.size == 1) parts += "${running[0].label} running" else if (running.size > 1) parts += "${running.size} agents running"
+            if (running.size == 1) parts += l10n.t(Projects.taskProgressAgentRunning, mapOf("label" to running[0].label))
+            else if (running.size > 1) parts += l10n.t(Projects.taskProgressAgentsRunning, mapOf("count" to running.size))
         } else if (!p.lastToolName.isNullOrEmpty()) parts += p.lastToolName
-        totalToolCalls(p).takeIf { it > 0 }?.let { parts += toolCalls(it) }
+        totalToolCalls(p).takeIf { it > 0 }?.let { parts += toolCalls(it, l10n) }
         return parts.ifEmpty { null }?.joinToString(" · ")
     }
 

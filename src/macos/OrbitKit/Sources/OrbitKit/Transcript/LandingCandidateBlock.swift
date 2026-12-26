@@ -134,12 +134,13 @@ public struct LandingCandidateCall: Equatable, Sendable {
 
     /// The `landing_submit_candidate` tool-call item in `items` that claims `candidate` — matching
     /// either the candidate's own id or the candidate it caught up from (`catchUpFromId`, matching
-    /// web's `isActiveCandidateClaimed`).
+    /// web's `isActiveCandidateClaimed`), or one of the `ancestors` before that, nearest first.
     public static func mountedItemID(for candidate: ProjectLandingCandidate,
+                                     ancestors: [String] = [],
                                      in items: [TranscriptItem]) -> String? {
         if let direct = mountedItemID(candidateID: candidate.id, in: items) { return direct }
-        if let origin = candidate.catchUpFromId, !origin.isEmpty {
-            return mountedItemID(candidateID: origin, in: items)
+        for origin in [candidate.catchUpFromId].compactMap({ $0 }) + ancestors {
+            if let mounted = mountedItemID(candidateID: origin, in: items) { return mounted }
         }
         return nil
     }

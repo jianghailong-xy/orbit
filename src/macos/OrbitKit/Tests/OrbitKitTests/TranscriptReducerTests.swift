@@ -2752,27 +2752,22 @@ final class TurnEndOutcomeTests: XCTestCase {
                        "one accounted-for turn must not cover the next")
     }
 
-    /// The copy fence. There is no shared string table across the three clients: web and Swift each
-    /// hardcode their own and stay in step by convention, so the only thing that can catch a
-    /// one-sided edit is this test reading the other end's source.
+    /// The copy fence: the line is the catalog's, and web and Swift take it from the one key.
     ///
     /// Deliberately a failure and never an `XCTSkip` when the web constant cannot be found: a check
     /// that quietly opts out reports green on exactly the day the two ends drift apart.
     func testTheMarkerSaysTheSameWordsOnWeb() throws {
         let source = try String(contentsOf: try webTranscript(), encoding: .utf8)
 
-        let name = "TURN_ENDED_WITHOUT_REPLY"
-        let line = source.split(separator: "\n", omittingEmptySubsequences: false)
-            .first { $0.contains("export const \(name)") }
-        let quoted = line.flatMap { l -> String? in
-            guard let open = l.firstIndex(of: "'"), let close = l.lastIndex(of: "'"), open < close
-            else { return nil }
-            return String(l[l.index(after: open)..<close])
-        }
-
-        XCTAssertEqual(quoted, TurnOutcome.endedWithoutReply,
-                       "web's \(name) and OrbitKit's TurnOutcome.endedWithoutReply have drifted "
-                       + "apart (or web's is no longer a single-quoted one-liner this can read)")
+        let key = OrbitL10n.Sessions.transcriptTurnEndedWithoutReply
+        XCTAssertTrue(source.contains("export const TURN_ENDED_WITHOUT_REPLY = englishT('\(key)');"),
+                      "web's TURN_ENDED_WITHOUT_REPLY no longer reads the catalog key OrbitKit's does")
+        XCTAssertTrue(source.contains("? t('\(key)')"), "web draws the marker in the reader's language")
+        XCTAssertEqual(TurnOutcome.endedWithoutReply, OrbitL10n(.en).t(key))
+        // The transcript holds the English; the view draws it in the reader's language.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(zh.storedLine(TurnOutcome.endedWithoutReply), zh.t(key))
+        XCTAssertNotEqual(zh.t(key), TurnOutcome.endedWithoutReply)
     }
 
     func testFailureFollowsAnsweredMessageDetectsPreInboxFollowUpFailuresOnly() {

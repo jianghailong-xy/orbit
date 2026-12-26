@@ -61,10 +61,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.net.NetworkException
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -146,11 +149,12 @@ internal fun PersonalRecordLifecycle(record: PersonalRecord, revision: Long) {
 
 @Composable
 internal fun PersonalRecordStatus(record: PersonalRecord) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     if (record.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (record.stale && !record.busy) Text("Refresh required before making changes.")
+    if (record.stale && !record.busy) Text(l10n.t(Settings.refreshRequired))
     record.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    if (!record.busy) TextButton(onClick = { scope.launch { record.load() } }) { Text("Refresh") }
+    if (!record.busy) TextButton(onClick = { scope.launch { record.load() } }) { Text(l10n.t(Settings.refresh)) }
 }
 
 @Composable
@@ -236,6 +240,7 @@ internal fun AccountAvatar(name: String, photo: Bitmap?, size: Dp) {
 /** The card Settings' header opens: the photo and the name. Nothing is written until Save profile. */
 @Composable
 fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val scope = rememberCoroutineScope()
@@ -255,7 +260,7 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
         scope.launch {
             try { crop = withContext(Dispatchers.IO) { personalDecodePhoto(context.contentResolver, uri) } }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { failure = "Couldn't save your photo — that file isn't an image Orbit can read." }
+            catch (_: Exception) { failure = l10n.t(Settings.photoNotSavedReason, mapOf("reason" to l10n.t(Settings.photoUnreadable))) }
         }
     }
     val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { pick(it) }
@@ -268,7 +273,7 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
         else scope.launch {
             try { crop = withContext(Dispatchers.IO) { personalDecodePhoto(context.contentResolver, pending.uri) } }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { failure = "Couldn't save your photo — the camera photo couldn't be read." }
+            catch (_: Exception) { failure = l10n.t(Settings.photoNotSavedReason, mapOf("reason" to l10n.t(Settings.photoCameraUnreadable))) }
             finally { pending.close(context); if (cameraCapture === pending) cameraCapture = null }
         }
     }
@@ -289,7 +294,9 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
                         }
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
-                        failure = "${if (step is ProfileStep.Rename) "Couldn't save your name" else "Couldn't save your photo"} — ${personalFailure(e)}."
+                        val reason = personalFailure(e)
+                        failure = if (step is ProfileStep.Rename) l10n.t(Settings.nameNotSavedReason, mapOf("reason" to reason))
+                        else l10n.t(Settings.photoNotSavedReason, mapOf("reason" to reason))
                         record.load()
                         return@launch
                     }
@@ -304,7 +311,7 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
         if (user == null) { PersonalRecordStatus(record); return@Column }
         Box {
             Box(Modifier.clickable(null, ripple(bounded = false, radius = 48.dp), enabled = !saving, role = Role.Button) { menu = true }
-                .semantics { contentDescription = "Choose photo" }) {
+                .semantics { contentDescription = l10n.t(Settings.choosePhoto) }) {
                 AccountAvatar(name, when (val chosen = photo) {
                     is ProfilePhoto.Replaced -> chosen.preview; ProfilePhoto.Removed -> null; ProfilePhoto.Unchanged -> saved
                 }, 96.dp)
@@ -314,10 +321,10 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
                 }
             }
             OrbitDropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text("Photo library") }, onClick = {
+                DropdownMenuItem(text = { Text(l10n.t(Settings.photoLibrary)) }, onClick = {
                     menu = false; library.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 })
-                if (hasCamera) DropdownMenuItem(text = { Text("Take photo") }, onClick = {
+                if (hasCamera) DropdownMenuItem(text = { Text(l10n.t(Settings.takePhoto)) }, onClick = {
                     menu = false
                     try {
                         cameraCapture?.close(context)
@@ -325,25 +332,25 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
                         camera.launch(cameraCapture!!.uri)
                     } catch (_: Exception) {
                         cameraCapture?.close(context); cameraCapture = null
-                        failure = "Couldn't save your photo — the camera couldn't be opened."
+                        failure = l10n.t(Settings.photoNotSavedReason, mapOf("reason" to l10n.t(Settings.photoCameraUnavailable)))
                     }
                 })
-                DropdownMenuItem(text = { Text("Choose file") }, onClick = { menu = false; files.launch(arrayOf("image/*")) })
-                if (showsPhoto) DropdownMenuItem(text = { Text("Remove photo", color = MaterialTheme.colorScheme.error) },
+                DropdownMenuItem(text = { Text(l10n.t(Settings.chooseFile)) }, onClick = { menu = false; files.launch(arrayOf("image/*")) })
+                if (showsPhoto) DropdownMenuItem(text = { Text(l10n.t(Settings.removePhoto), color = MaterialTheme.colorScheme.error) },
                     onClick = { menu = false; photo = ProfilePhoto.Removed; failure = null })
             }
         }
         if (record.busy || record.stale) PersonalRecordStatus(record)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedTextField(name, { draft = it; failure = null }, Modifier.fillMaxWidth(), enabled = !saving,
-                label = { Text("Name") }, placeholder = { Text("Your name") }, singleLine = true)
-            Text(failure ?: "People in your shared pools see you by this name.", style = MaterialTheme.typography.bodySmall,
+                label = { Text(l10n.t(Settings.name)) }, placeholder = { Text(l10n.t(Settings.namePlaceholder)) }, singleLine = true)
+            Text(failure ?: l10n.t(Settings.nameCaption), style = MaterialTheme.typography.bodySmall,
                 color = if (failure == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
         }
         Button(onClick = ::save, enabled = !saving && record.ready && profileCanSave(name, user.text("name"), photo)) {
-            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Save profile")
+            if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(l10n.t(Settings.saveProfile))
         }
-        TextButton(onClick = done, enabled = !saving) { Text("Cancel") }
+        TextButton(onClick = done, enabled = !saving) { Text(l10n.t(Common.cancel)) }
     }
     crop?.let { source -> PersonalPhotoDialog(source, onDismiss = { crop = null }, onSave = { bytes ->
         crop = null; failure = null
@@ -354,6 +361,7 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
 /** The web Profile page's form: the current password, and the new one twice. */
 @Composable
 fun ChangePassword(api: ManagementApi) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var current by remember(api) { mutableStateOf("") }
     var fresh by remember(api) { mutableStateOf("") }
@@ -363,39 +371,41 @@ fun ChangePassword(api: ManagementApi) {
     val canSubmit = current.isNotEmpty() && fresh.length >= 6 && confirm == fresh
     val password = KeyboardOptions(keyboardType = KeyboardType.Password)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(current, { current = it }, Modifier.fillMaxWidth(), label = { Text("Current password") },
+        OutlinedTextField(current, { current = it }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Settings.currentPassword)) },
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = password, singleLine = true)
-        OutlinedTextField(fresh, { fresh = it; outcome = null }, Modifier.fillMaxWidth(), label = { Text("New password") },
+        OutlinedTextField(fresh, { fresh = it; outcome = null }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Settings.newPassword)) },
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = password, singleLine = true)
-        OutlinedTextField(confirm, { confirm = it }, Modifier.fillMaxWidth(), label = { Text("Confirm new password") },
+        OutlinedTextField(confirm, { confirm = it }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Settings.confirmNewPassword)) },
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = password, singleLine = true)
-        Text(outcome ?: if (confirm.isNotEmpty() && confirm != fresh) "Passwords do not match" else "At least 6 characters",
+        Text(outcome ?: if (confirm.isNotEmpty() && confirm != fresh) l10n.t(Settings.passwordsDoNotMatch) else l10n.t(Settings.passwordRule),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { scope.launch {
             busy = true
             try {
                 api.post("auth/change-password", buildJsonObject { put("currentPassword", current); put("newPassword", fresh) })
-                current = ""; fresh = ""; confirm = ""; outcome = "Password changed"
+                current = ""; fresh = ""; confirm = ""; outcome = l10n.t(Settings.passwordChanged)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                outcome = (e as? ApiError)?.messages?.joinToString("; ")?.ifBlank { null } ?: "Couldn't change password."
+                outcome = (e as? ApiError)?.messages?.joinToString("; ")?.ifBlank { null } ?: l10n.t(Settings.passwordChangeFailed)
             } finally { busy = false }
-        } }, enabled = canSubmit && !busy) { Text("Change password") }
+        } }, enabled = canSubmit && !busy) { Text(l10n.t(Settings.changePassword)) }
     }
 }
 
 /** The account's two switches (the web page's, in its words) and the alerts neither of them governs. */
 @Composable
 fun NotificationsPreferences(api: ManagementApi, revision: Long) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val scope = rememberCoroutineScope()
     val preferences = (record.value as? JsonObject)?.get("preferences") as? JsonObject
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Sent to all your devices", style = MaterialTheme.typography.titleMedium)
+        Text(l10n.t(Settings.notificationsSentAllDevices), style = MaterialTheme.typography.titleMedium)
         if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
-        listOf(Triple("notifySessionFinished", "When a session finishes", "Alert your devices when a run finishes on its own or fails for good."),
-            Triple("notifyAgentMessage", "When an agent asks for you", "Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute.")
+        listOf(
+            Triple("notifySessionFinished", l10n.t(Settings.notifySessionFinished), l10n.t(Settings.notifySessionFinishedDescription)),
+            Triple("notifyAgentMessage", l10n.t(Settings.notifyAgentMessage), l10n.t(Settings.notifyAgentMessageDescription)),
         ).forEach { (key, title, hint) ->
             // Absent means on: only the switch that moved is written. The row is the switch, read once by TalkBack.
             val on = (preferences?.get(key) as? JsonPrimitive)?.booleanOrNull != false
@@ -410,11 +420,16 @@ fun NotificationsPreferences(api: ManagementApi, revision: Long) {
                 scope.launch { record.mutate { api.patch("users/me/preferences", buildJsonObject { put(k, v) }) } }
             }
         }
-        Text("Always sent", style = MaterialTheme.typography.titleMedium)
-        listOf("Tool approvals", "Projects waiting on you", "Engine sign-outs", "Watch matches").forEach { kind ->
-            Row { Text(kind, Modifier.weight(1f)); Text("Always", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(l10n.t(Settings.notificationsAlwaysHeader), style = MaterialTheme.typography.titleMedium)
+        listOf(
+            l10n.t(Settings.notificationsAlwaysToolApprovals),
+            l10n.t(Settings.notificationsAlwaysProjectsWaiting),
+            l10n.t(Settings.notificationsAlwaysEngineSignOuts),
+            l10n.t(Settings.notificationsAlwaysWatchMatches),
+        ).forEach { kind ->
+            Row { Text(kind, Modifier.weight(1f)); Text(l10n.t(Settings.notificationsAlways), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Text("Each one waits on you, or is a watch you set up.", style = MaterialTheme.typography.bodySmall,
+        Text(l10n.t(Settings.notificationsAlwaysFooter), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -485,6 +500,7 @@ internal fun personalCropPhoto(source: Bitmap, square: Rect): Bitmap {
  */
 @Composable
 internal fun PersonalPhotoDialog(source: Bitmap, onDismiss: () -> Unit, onSave: (ByteArray) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val image = remember(source) { source.asImageBitmap() }
     var zoom by remember(source) { mutableFloatStateOf(1f) }
     var offset by remember(source) { mutableStateOf(Offset.Zero) }
@@ -501,9 +517,9 @@ internal fun PersonalPhotoDialog(source: Bitmap, onDismiss: () -> Unit, onSave: 
                     offset = AvatarCrop.clampedOffset(offset + pan, fitted, circle, zoom)
                 }
             }.semantics {
-                contentDescription = "Photo crop preview"
-                customActions = listOf(CustomAccessibilityAction("Zoom in") { zoomTo(zoom * 1.25f); true },
-                    CustomAccessibilityAction("Zoom out") { zoomTo(zoom / 1.25f); true })
+                contentDescription = l10n.t(Settings.photoCropPreview)
+                customActions = listOf(CustomAccessibilityAction(l10n.t(Settings.zoomIn)) { zoomTo(zoom * 1.25f); true },
+                    CustomAccessibilityAction(l10n.t(Settings.zoomOut)) { zoomTo(zoom / 1.25f); true })
             }) {
                 // Drawn, not laid out: a long photo at full zoom is wider than any layout size can be.
                 Canvas(Modifier.fillMaxSize()) {
@@ -521,7 +537,7 @@ internal fun PersonalPhotoDialog(source: Bitmap, onDismiss: () -> Unit, onSave: 
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = onDismiss, Modifier.size(48.dp).semantics { contentDescription = "Cancel" }) {
+                FilledTonalIconButton(onClick = onDismiss, Modifier.size(48.dp).semantics { contentDescription = l10n.t(Common.cancel) }) {
                     Text("✕", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.titleMedium)
                 }
                 Spacer(Modifier.weight(1f))
@@ -529,7 +545,7 @@ internal fun PersonalPhotoDialog(source: Bitmap, onDismiss: () -> Unit, onSave: 
                     val square = AvatarCrop.cropRect(photo, circle, zoom, offset)
                     val out = ByteArrayOutputStream(); personalCropPhoto(source, square).compress(Bitmap.CompressFormat.JPEG, 85, out)
                     onSave(out.toByteArray())
-                }, Modifier.height(48.dp)) { Text("Save") }
+                }, Modifier.height(48.dp)) { Text(l10n.t(Common.save)) }
             }
         }
     }

@@ -5,22 +5,30 @@ package io.orbitd.android.core.cards
 // English (apiserver `landing-fix-turn.ts#landingFixMessage`) and carries no card beside it, so the card is read back from those words:
 // a turn that does not have their shape parses as nothing and stays the message it was.
 
-/** The card's own words (board ② b). The steps and the lines it quotes are the turn's; these are only what the card adds around them. */
-object LandingFixCopy {
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+
+/** The card's own words (board ② b): [LandingFixWords] in the reader's language, [LandingFixCopy] in English. The steps and the lines
+ * it quotes are the turn's; these are only what the card adds around them. */
+open class LandingFixWords(val l10n: OrbitL10n) {
+    val FROM_ORBIT_LANDING get() = l10n.t(Projects.landingFixFromOrbit)
+    val CONFLICT get() = l10n.t(Projects.landingFixConflict)
+    val CHECK_FAILED get() = l10n.t(Projects.landingFixCheckFailed)
+    val AGENT_CHECK_FAILED get() = l10n.t(Projects.landingFixAgentCheckFailed)
+    val NOTHING_WAS_PUSHED get() = l10n.t(Projects.landingFixNothingWasPushed)
+    val THE_PROJECT_BRANCH get() = l10n.t(Projects.landingFixTheProjectBranch)
+    fun couldNotLand(target: String) = "${l10n.t(Projects.landingFixCouldNotLandOn)} $target"
+    /** The card's foot: what Orbit does next, the one rule, and the way out — the turn's last paragraph, shortened as the board does. */
+    fun footer(branch: String) = l10n.t(Projects.landingFixFoot, mapOf("branch" to branch))
+    /** The line a fix this session committed lands with (board ② b ③). */
+    fun landingAgain(sha: String) = l10n.t(Projects.landingFixLandingShaAgain, mapOf("sha" to sha))
+}
+
+object LandingFixCopy : LandingFixWords(OrbitL10n(UiLanguage.EN)) {
     /** The turn's first words, which no person's message is drafted with. */
     const val HEAD = "Orbit could not land your work for "
-    const val FROM_ORBIT_LANDING = "From Orbit · Landing"
-    const val CONFLICT = "Conflict"
-    const val CHECK_FAILED = "Check failed"
-    const val NOTHING_WAS_PUSHED = "Nothing was pushed."
-    const val THE_PROJECT_BRANCH = "the project branch"
-    fun couldNotLand(target: String) = "Orbit could not land your work on $target"
-    /** The card's foot: what Orbit does next, the one rule, and the way out — the turn's last paragraph, shortened as the board does. */
-    fun footer(branch: String) = "Orbit lands the new commit and runs the checks again. Do not push $branch. " +
-        "Not yours to fix? End your turn without committing and say why."
     const val OPEN_LANDING = "Open landing"
-    /** The line a fix this session committed lands with (board ② b ③). */
-    fun landingAgain(sha: String) = "Landing $sha again"
 }
 
 /** One failing runtime verifier (`AGENT_CHECK`) step quoted in a candidate landing-fix turn (§8.1). */
@@ -56,7 +64,8 @@ data class LandingFixTurn(
     val evidenceFiles: List<LandingFixEvidenceFile> = emptyList(),
 ) {
     /** The target as the card says it: a project branch is `the project branch`, which the title already names; anything else by name. */
-    val targetWords: String get() = if (target.startsWith("project/")) LandingFixCopy.THE_PROJECT_BRANCH else target
+    fun targetWords(l10n: OrbitL10n): String = if (target.startsWith("project/")) LandingFixWords(l10n).THE_PROJECT_BRANCH else target
+    val targetWords: String get() = targetWords(LandingFixCopy.l10n)
     val isAgentCheckFailure: Boolean get() = state == "AGENT_CHECK_FAILED" || agentChecks.isNotEmpty()
 }
 
@@ -178,13 +187,18 @@ object LandingFixTurns {
      * The sentence under the card's title (board ② b): for a conflict, how it conflicted and at which commit of the target — the target said
      * as [LandingFixTurn.targetWords], as the title already names it; for a failed check, the turn's own sentence.
      */
-    fun sentence(turn: LandingFixTurn): String {
+    fun sentence(turn: LandingFixTurn, l10n: OrbitL10n = LandingFixCopy.l10n): String {
         if (turn.state != "CONFLICT") return turn.failure
         val verb = CONFLICT.matchEntire("${turn.failure}:")?.groupValues?.get(1) ?: return turn.failure
-        return "Conflict while $verb ${turn.targetWords}"
+        val branch = turn.targetWords(l10n)
+        return when (verb) {
+            "rebasing onto" -> l10n.t(Projects.landingFixConflictRebasing, mapOf("branch" to branch))
+            "merging into" -> l10n.t(Projects.landingFixConflictMerging, mapOf("branch" to branch))
+            else -> l10n.t(Projects.landingFixConflictSyncing, mapOf("source" to verb.removePrefix("syncing ").removeSuffix(" into"), "branch" to branch))
+        }
     }
 
     /** A step as the card says it: the target named as [LandingFixTurn.targetWords], the rest the turn's words. */
-    fun step(turn: LandingFixTurn, step: String): String =
-        if (turn.target.startsWith("project/")) step.replace(turn.target, LandingFixCopy.THE_PROJECT_BRANCH) else step
+    fun step(turn: LandingFixTurn, step: String, l10n: OrbitL10n = LandingFixCopy.l10n): String =
+        if (turn.target.startsWith("project/")) step.replace(turn.target, LandingFixWords(l10n).THE_PROJECT_BRANCH) else step
 }

@@ -23,10 +23,16 @@ import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.SessionFailure
 import io.orbitd.android.core.cards.SessionFailureCopy
+import io.orbitd.android.core.cards.SessionRunStart
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.tasks.TaskApi
 import io.orbitd.android.tasks.TaskRunConflictCard
@@ -38,6 +44,7 @@ import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.UUID
 
@@ -47,19 +54,25 @@ internal data class FailureCardShown(val error: String, val after: Long)
 internal val LocalFailureCardShown = compositionLocalOf<FailureCardShown?> { null }
 
 /** Which limit a usage-limit failure says ran out, as its title names it, or null when it names none (shared `failureLimitName`). */
-internal fun failureLimitName(error: String?): String? {
+internal fun failureLimitName(error: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
     EngineErrors.quotaLimitModel(error)?.let { return it }
     val said = error.orEmpty().lowercase()
-    if ("hit your session limit" in said || "hit your 5-hour limit" in said) return "5-hour"
-    return if ("hit your weekly limit" in said) "Weekly" else null
+    if ("hit your session limit" in said || "hit your 5-hour limit" in said) return l10n.t(Sessions.failureLimit5Hour)
+    return if ("hit your weekly limit" in said) l10n.t(Sessions.failureLimitWeekly) else null
 }
 
 /** `at 6:20 PM` today, `on Wed, Aug 6, 1:00 PM` beyond it (web `resetsWhen`). */
-private fun resetsWhen(atMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+private fun resetsWhen(atMs: Long, nowMs: Long, l10n: OrbitL10n, zone: ZoneId = ZoneId.systemDefault()): String {
     val at = Instant.ofEpochMilli(atMs).atZone(zone)
     val sameDay = at.toLocalDate() == Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-    return if (sameDay) "at " + DateTimeFormatter.ofPattern("h:mm a", Locale.US).format(at)
-    else "on " + DateTimeFormatter.ofPattern("EEE, MMM d, h:mm a", Locale.US).format(at)
+    val formatted = if (l10n.language == UiLanguage.ZH_HANS) {
+        val fmt = if (sameDay) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+        else DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        fmt.withLocale(Locale.SIMPLIFIED_CHINESE).format(at)
+    } else {
+        DateTimeFormatter.ofPattern(if (sameDay) "h:mm a" else "EEE, MMM d, h:mm a", Locale.US).format(at)
+    }
+    return l10n.t(if (sameDay) Sessions.failureResetsAt else Sessions.failureResetsOn, mapOf("time" to formatted))
 }
 
 /**
@@ -74,6 +87,7 @@ private fun resetsWhen(atMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefa
 internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, console: SessionConsole, detail: JsonObject,
     events: List<RunEvent>, fresh: Boolean, chat: () -> Unit, openMachines: () -> Unit, openRunner: (String) -> Unit,
     openTask: (String) -> Unit, jumpToTurn: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val reason = SessionFailure.reasonOf(detail)
     val cls = SessionFailureCopy.knownClass(reason?.cls)
     val error = detail.text("error")?.trim()?.takeIf { it.isNotEmpty() }
@@ -92,7 +106,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
         console.reload(); console.composer.refreshCatalog()
     }
     val failedAtMs = detail.text("lastTurnAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-    val retrying = retryAt?.let { if (it > now) AutoRetryLogic.countdownText((it - now) / 1000.0) else "now" }
+    val retrying = retryAt?.let { if (it > now) AutoRetryLogic.countdownText((it - now) / 1000.0, l10n) else l10n.t(Sessions.failureRetryingNow) }
     val resetAtMs = if (cls == "PROVIDER_LIMIT") EngineErrors.parseQuotaResetAt(error, failedAtMs ?: now) ?: retryAt else null
     // The session runs on a configured key or pool, fixed in the provider's account, rather than on the engine's own sign-in.
     val apiKey = console.provider !in ProviderEngines.ALL_ENGINES
@@ -101,10 +115,10 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
     val runnerName = console.runnerName
     val providerLabel = console.providers.firstOrNull { it.string("slug") == console.provider }?.string("label")
     val undelivered = console.showsUndelivered
-    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel, undelivered) {
+    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel, undelivered, l10n) {
         SessionFailureCopy.card(SessionFailureCopy.Input(
             reason = reason, error = error,
-            provider = SessionFailureCopy.providerName(console.provider, providerLabel),
+            provider = SessionFailureCopy.providerName(console.provider, providerLabel, l10n),
             engine = ProviderEngines.cliName(console.engine),
             machine = runnerName,
             account = if (apiKey) null else runnerName,
@@ -112,10 +126,10 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             retrying = retrying,
             // A message lost before its echo is the last one, and nothing ran after it.
             workRan = !undelivered && SessionFailure.workRan(events, error, detail.text("engineStartedAt")),
-            limit = failureLimitName(error),
-            resets = resetAtMs?.let { resetsWhen(it, now) },
+            limit = failureLimitName(error, l10n),
+            resets = resetAtMs?.let { resetsWhen(it, now, l10n) },
             branch = detail.text("sourceRef") ?: detail.obj("sourceRefusalDetail")?.text("ref"),
-        ))
+        ), l10n)
     }
     // The provider classes' switch (the golden table's autoRetrySwitch): shown while a retry is armed or can be put back — a
     // quota whose reset is known, a provider error with attempts unspent — and gone where no retry can be armed, Try again then
@@ -155,6 +169,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
     val runnerId = console.runnerId
     var detailsOpen by rememberSaveable(detail.text("id")) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val startingAgain = l10n.t(SessionRunStart.startingAgain)
     /** Whether this page can make the press: a press that goes nowhere is not drawn (web parity). */
     fun drawable(action: SessionFailureCopy.Action): Boolean = when (action) {
         SessionFailureCopy.Action.AUTO_RETRY -> false // the switch row draws it
@@ -184,9 +199,9 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
                 starting = true; said = null
                 try {
                     taskApi.execute(task, UUID.randomUUID().toString(), revision = "run-start:${detail.text("id")}")
-                    said = io.orbitd.android.core.cards.SessionRunStart.startingAgain
+                    said = startingAgain
                 } catch (cancel: CancellationException) { throw cancel }
-                catch (failure: Exception) { said = "Couldn't start it again — ${failureReason(failure)}." }
+                catch (failure: Exception) { said = l10n.t(Sessions.failureCouldNotStartAgain, mapOf("reason" to failureReason(failure, l10n))) }
                 finally { starting = false; app.realtime.refreshSession() }
             } }
             SessionFailureCopy.Action.EDIT_MESSAGE -> console.composer.putBack(console.retryText)
@@ -217,7 +232,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (switch) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(SessionFailureCopy.Action.AUTO_RETRY.label, style = MaterialTheme.typography.bodySmall)
+                Text(SessionFailureCopy.Action.AUTO_RETRY.localizedLabel(l10n), style = MaterialTheme.typography.bodySmall)
                 copy.autoRetryNote?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -229,7 +244,8 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
             // The filled press is the first — unless the switch carries it (board's provider cards).
             val primary = if (switch) null else drawn.firstOrNull()
             drawn.forEach { action ->
-                val label = action.label.replace("{model}", nextModel?.string("label") ?: nextModel?.string("value").orEmpty())
+                val model = nextModel?.string("label") ?: nextModel?.string("value").orEmpty()
+                val label = action.localizedLabel(l10n, model)
                 val enabled = when (action) {
                     SessionFailureCopy.Action.TRY_NOW, SessionFailureCopy.Action.TRY_AGAIN, SessionFailureCopy.Action.CONTINUE,
                     SessionFailureCopy.Action.RETRY_ON_MODEL -> !console.retryInFlight && !composer.busy && !composer.waiting
@@ -247,15 +263,15 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
         said?.let { line ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(line, Modifier.weight(1f).testTag("session-failure-card:said"), style = MaterialTheme.typography.bodySmall,
-                    color = if (line == io.orbitd.android.core.cards.SessionRunStart.startingAgain) MaterialTheme.colorScheme.onSurfaceVariant else tint)
-                IconButton(onClick = { said = null }) { Icon(painterResource(R.drawable.ic_close), "Dismiss", Modifier.size(14.dp)) }
+                    color = if (line == startingAgain) MaterialTheme.colorScheme.onSurfaceVariant else tint)
+                IconButton(onClick = { said = null }) { Icon(painterResource(R.drawable.ic_close), l10n.t(Common.dismiss), Modifier.size(14.dp)) }
             }
         }
         // Show details: the raw error, the code and the session id, with Copy — on every card; REQUEST opens it from its second
         // action, every other card has it under the actions (the golden table's details rule).
         if (!drawn.contains(SessionFailureCopy.Action.SHOW_DETAILS)) {
             TextButton(onClick = { detailsOpen = !detailsOpen }, Modifier.testTag("session-failure-card:details-toggle")) {
-                Text(if (detailsOpen) "Hide details" else SessionFailureCopy.Details.summary)
+                Text(if (detailsOpen) SessionFailureCopy.Details.hide(l10n) else SessionFailureCopy.Details.summary(l10n))
             }
         }
         if (detailsOpen) Column(Modifier.testTag("session-failure-card:details"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -264,23 +280,23 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
                     fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            reason?.code?.let { Text("${SessionFailureCopy.Details.code} $it", fontFamily = FontFamily.Monospace,
+            reason?.code?.let { Text("${SessionFailureCopy.Details.code(l10n)} $it", fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text("${SessionFailureCopy.Details.sessionId} ${detail.text("id").orEmpty()}", fontFamily = FontFamily.Monospace,
+            Text("${SessionFailureCopy.Details.sessionId(l10n)} ${detail.text("id").orEmpty()}", fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = {
                 clipboard.setText(AnnotatedString(listOfNotNull(error, reason?.code, detail.text("id")).joinToString("\n")))
-            }, Modifier.testTag("session-failure-card:copy")) { Text(SessionFailureCopy.Details.copy) }
+            }, Modifier.testTag("session-failure-card:copy")) { Text(SessionFailureCopy.Details.copy(l10n)) }
         }
     }
     // Switch account or model's chooser: the credentials this session's engine can move to here (the region card's list).
     if (choosingProvider) AlertDialog(onDismissRequest = { choosingProvider = false },
-        title = { Text(SessionFailureCopy.Action.SWITCH_ACCOUNT_OR_MODEL.label) },
+        title = { Text(SessionFailureCopy.Action.SWITCH_ACCOUNT_OR_MODEL.localizedLabel(l10n)) },
         text = { Column(Modifier.testTag("session-failure-card:providers")) {
             otherProviders.forEach { choice ->
                 TextButton(onClick = { choosingProvider = false; console.switchTo(choice) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("session-failure-card:provider:${choice.id}")) { Text(choice.label) }
             }
         } },
-        confirmButton = {}, dismissButton = { TextButton(onClick = { choosingProvider = false }) { Text("Cancel") } })
+        confirmButton = {}, dismissButton = { TextButton(onClick = { choosingProvider = false }) { Text(l10n.t(Common.cancel)) } })
 }

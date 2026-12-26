@@ -67,8 +67,9 @@ public struct CrossingBatch: Equatable, Sendable, Identifiable {
     }
 
     /// The source project, by name only.
-    public var sourceTitle: String {
-        rows.first?.fromProject?.title ?? ProjectCrossings.unnamedProject
+    public var sourceTitle: String { sourceTitle(OrbitL10n(.en)) }
+    public func sourceTitle(_ l10n: OrbitL10n) -> String {
+        rows.first?.fromProject?.title ?? ProjectCrossings.Words(l10n).unnamedProject
     }
 }
 
@@ -203,195 +204,227 @@ public enum CrossingBatches {
 
     // MARK: the words
 
+    /// The card's fixed words in one UI language, read from the shared catalog (`projects.crossing…`
+    /// and the decision words it shares); the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func w(_ key: String) -> String { l10n.t(key) }
+
+        /// Who wrote the card, not where the tasks come from: the From/To lines under it say that.
+        public var provenance: String { w(OrbitL10n.Projects.crossingProvenance) }
+        public var fromLabel: String { w(OrbitL10n.Sessions.messageFrom) }
+        public var toLabel: String { w(OrbitL10n.Projects.criteriaMoveTo) }
+        public var toThisProject: String { w(OrbitL10n.Projects.crossingThisProject) }
+        /// The target end of a batch that takes its tasks out of its project.
+        public var toNoProject: String { w(OrbitL10n.Projects.crossingNoProjectEnd) }
+        public var approveLabel: String { w(OrbitL10n.Sessions.approvalApprove) }
+        public var refuseLabel: String { w(OrbitL10n.Projects.criteriaDecisionRefuse) }
+        public var viewDetails: String { w(OrbitL10n.Projects.startViewDetails) }
+        public var hideDetails: String { w(OrbitL10n.Sessions.approvalCoordinatorHideDetails) }
+        public var takeOutListHead: String { w(OrbitL10n.Projects.crossingListOut) }
+        /// The badge an answered move out earns, in place of an into-move's `moved`.
+        public var takenOutBadge: String { w(OrbitL10n.Projects.crossingBadgeTakenOut) }
+        public var takeOutConsequence: String { w(OrbitL10n.Projects.crossingOutApprove) }
+        public var takeOutManyConsequence: String { w(OrbitL10n.Projects.crossingOutManyApprove) }
+        public var moveManyApproveConsequence: String { w(OrbitL10n.Projects.crossingMovesApprove) }
+        public var recordedHead: String { w(OrbitL10n.Sessions.approvalDecisionRecorded) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
     /// The heading: the question while it asks, what happened once it is answered.
-    public static func title(_ batch: CrossingBatch) -> String {
-        let one = batch.rows.count == 1
-        if let verdict = batch.verdict { return answeredTitle(batch, verdict) }
-        if batch.out { return one ? takeOutTitle : takeOutManyTitle }
+    public static func title(_ batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let count: OrbitL10n.Argument = .number(batch.rows.count)
+        if let verdict = batch.verdict { return answeredTitle(batch, verdict, l10n: l10n) }
+        if batch.out { return l10n.t(OrbitL10n.Projects.crossingAskOut, ["count": count]) }
         if batch.kind == ProjectCrossings.moveKind, !batch.inTarget {
-            return one ? "Move this task into \(targetTitle(batch))?"
-                       : "Move these tasks into \(targetTitle(batch))?"
+            return l10n.t(OrbitL10n.Projects.crossingAskMoveInto,
+                          ["count": count, "target": .text(targetTitle(batch, l10n: l10n))])
         }
         switch batch.kind {
-        case ProjectCrossings.moveKind: return one ? "Move this task here?" : "Move these tasks here?"
-        case dependKind: return one ? "Allow this dependency?" : "Allow these dependencies?"
-        default: return one ? "File this task here?" : "File these tasks here?"
+        case ProjectCrossings.moveKind: return l10n.t(OrbitL10n.Projects.crossingAskMove, ["count": count])
+        case dependKind: return l10n.t(OrbitL10n.Projects.crossingAskDepend, ["count": count])
+        default: return l10n.t(OrbitL10n.Projects.crossingAskFile, ["count": count])
         }
     }
 
     /// An answered card's heading, in the past tense; a mixed answer says only that.
-    public static func answeredTitle(_ batch: CrossingBatch, _ verdict: CrossingBatch.Verdict) -> String {
-        let one = batch.rows.count == 1
-        let noun = batch.kind == dependKind ? (one ? "Dependency" : "Dependencies") : (one ? "Task" : "Tasks")
+    public static func answeredTitle(_ batch: CrossingBatch, _ verdict: CrossingBatch.Verdict,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let count: [String: OrbitL10n.Argument] = ["count": .number(batch.rows.count)]
         switch verdict {
-        case .mixed: return one ? "Request answered" : "Requests answered"
+        case .mixed: return l10n.t(OrbitL10n.Projects.crossingAnswered, count)
         case .refused:
-            if batch.out { return "\(noun) kept in the project" }
+            if batch.out { return l10n.t(OrbitL10n.Projects.crossingKept, count) }
             switch batch.kind {
-            case ProjectCrossings.moveKind: return one ? "Move refused" : "Moves refused"
-            case dependKind: return "\(noun) refused"
-            default: return one ? "Filing refused" : "Filings refused"
+            case ProjectCrossings.moveKind: return l10n.t(OrbitL10n.Projects.crossingMoveRefused, count)
+            case dependKind: return l10n.t(OrbitL10n.Projects.crossingDependRefused, count)
+            default: return l10n.t(OrbitL10n.Projects.crossingFilingRefused, count)
             }
         case .approved:
-            if batch.out { return "\(noun) taken out of the project" }
+            if batch.out { return l10n.t(OrbitL10n.Projects.crossingTakenOut, count) }
             switch batch.kind {
             case ProjectCrossings.moveKind:
-                return batch.inTarget ? "\(noun) moved here" : "\(noun) moved into \(targetTitle(batch))"
-            case dependKind: return "\(noun) allowed"
-            default: return "\(noun) filed here"
+                return batch.inTarget ? l10n.t(OrbitL10n.Projects.crossingMoved, count)
+                    : l10n.t(OrbitL10n.Projects.crossingMovedInto,
+                             count.merging(["target": .text(targetTitle(batch, l10n: l10n))]) { $1 })
+            case dependKind: return l10n.t(OrbitL10n.Projects.crossingDependAllowed, count)
+            default: return l10n.t(OrbitL10n.Projects.crossingFiled, count)
             }
         }
     }
 
     /// The project the batch goes into, by name — what the asking session's card says where the
     /// target's conversation says "this project".
-    public static func targetTitle(_ batch: CrossingBatch) -> String {
-        batch.rows.first?.toProject?.title ?? ProjectCrossings.unnamedProject
+    public static func targetTitle(_ batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        batch.rows.first?.toProject?.title ?? ProjectCrossings.Words(l10n).unnamedProject
     }
 
     /// "this project" in the target's conversation; the target's name in the asking session; "No
     /// project" for a move out.
-    public static func toText(_ batch: CrossingBatch) -> String {
-        if batch.out { return toNoProject }
-        return batch.inTarget ? toThisProject : targetTitle(batch)
+    public static func toText(_ batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if batch.out { return Words(l10n).toNoProject }
+        return batch.inTarget ? Words(l10n).toThisProject : targetTitle(batch, l10n: l10n)
     }
 
     /// The live badge: what is being asked.
-    public static func liveBadge(_ kind: String) -> String {
+    public static func liveBadge(_ kind: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case ProjectCrossings.moveKind: return "move"
-        case dependKind: return "depend"
-        default: return "file"
+        case ProjectCrossings.moveKind: return l10n.t(OrbitL10n.Projects.crossingBadgeMove)
+        case dependKind: return l10n.t(OrbitL10n.Projects.crossingBadgeDepend)
+        default: return l10n.t(OrbitL10n.Projects.crossingBadgeFile)
         }
     }
 
-    public static func badge(_ batch: CrossingBatch) -> String {
+    public static func badge(_ batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch batch.verdict {
-        case nil: return liveBadge(batch.kind)
-        case .approved?: return batch.out ? takenOutBadge
-            : (batch.kind == ProjectCrossings.moveKind ? "moved" : "approved")
-        case .refused?: return "refused"
-        case .mixed?: return "answered"
+        case nil: return liveBadge(batch.kind, l10n: l10n)
+        case .approved?: return batch.out ? Words(l10n).takenOutBadge
+            : l10n.t(batch.kind == ProjectCrossings.moveKind ? OrbitL10n.Projects.crossingBadgeMoved
+                                                             : OrbitL10n.Projects.crossingBadgeApproved)
+        case .refused?: return l10n.t(OrbitL10n.Projects.crossingBadgeRefused)
+        case .mixed?: return l10n.t(OrbitL10n.Projects.crossingBadgeAnswered)
         }
     }
 
-    public static func noun(_ kind: String, count: Int) -> String {
-        if kind == dependKind { return count == 1 ? "dependency" : "dependencies" }
-        return count == 1 ? "task" : "tasks"
-    }
-
-    public static func listHead(_ kind: String) -> String {
+    public static func listHead(_ kind: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case ProjectCrossings.moveKind: return "Tasks to move"
-        case dependKind: return "Tasks waited on"
-        default: return "Tasks to file"
+        case ProjectCrossings.moveKind: return l10n.t(OrbitL10n.Projects.crossingListMove)
+        case dependKind: return l10n.t(OrbitL10n.Projects.crossingListDepend)
+        default: return l10n.t(OrbitL10n.Projects.crossingListFile)
         }
     }
 
     /// The head over a batch's rows: a move out names what it takes out.
-    public static func listHead(for batch: CrossingBatch) -> String {
-        batch.out ? takeOutListHead : listHead(batch.kind)
+    public static func listHead(for batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        batch.out ? Words(l10n).takeOutListHead : listHead(batch.kind, l10n: l10n)
     }
 
     /// `8 tasks from Runner v1 · for criteria 4–11`; a move out says what it takes out and from where.
     /// Criteria are named by their number — the one a person reads on the project page — and a
     /// server too old to send one falls back to the criterion's words, never its opaque key.
-    public static func summary(_ batch: CrossingBatch) -> String {
-        let n = batch.rows.count
+    public static func summary(_ batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let args: [String: OrbitL10n.Argument] = ["count": .number(batch.rows.count),
+                                                  "source": .text(batch.sourceTitle(l10n))]
         if batch.out {
-            let what = "\(n) \(noun(batch.kind, count: n))"
             switch batch.verdict {
-            case nil: return "\(what) to take out of \(batch.sourceTitle)"
-            case .approved?: return "\(what) taken out of \(batch.sourceTitle)"
-            case .refused?: return "\(what) kept in \(batch.sourceTitle)"
-            case .mixed?: return "\(what) from \(batch.sourceTitle)"
+            case nil: return l10n.t(OrbitL10n.Projects.crossingCountToTakeOut, args)
+            case .approved?: return l10n.t(OrbitL10n.Projects.crossingCountTakenOut, args)
+            case .refused?: return l10n.t(OrbitL10n.Projects.crossingCountKept, args)
+            case .mixed?: return l10n.t(OrbitL10n.Projects.crossingCountTasks, args)
             }
         }
-        let head = "\(n) \(noun(batch.kind, count: n)) from \(batch.sourceTitle)"
+        let head = l10n.t(batch.kind == dependKind ? OrbitL10n.Projects.crossingCountDependencies
+                                                   : OrbitL10n.Projects.crossingCountTasks, args)
         var seen = Set<String>()
         let criteria = batch.rows.compactMap(\.requestedCriterion).filter { seen.insert($0.key).inserted }
         let ordinals = criteria.compactMap(\.ordinal)
         let texts = criteria.filter { $0.ordinal == nil }
-            .compactMap { criterionName($0).map { "“\($0)”" } }
+            .compactMap { criterionName($0, l10n: l10n).map { "“\($0)”" } }
         let named = Set(ordinals).count + texts.count
         guard named > 0 else { return head }
         var parts: [String] = []
-        if let range = criteriaRange(ordinals) { parts.append(range) }
+        if let range = criteriaRange(ordinals, l10n: l10n) { parts.append(range) }
         parts.append(contentsOf: texts)
-        return "\(head) · for \(named == 1 ? "criterion" : "criteria") \(parts.joined(separator: ", "))"
+        return "\(head) · " + l10n.t(OrbitL10n.Projects.crossingForCriteria, [
+            "count": .number(named),
+            "criteria": .text(parts.joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))),
+        ])
     }
 
     /// `4–11` when the numbers are a run, else `4, 6, 9`; nil for none.
-    public static func criteriaRange(_ ordinals: [Int]) -> String? {
+    public static func criteriaRange(_ ordinals: [Int], l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let numbers = Array(Set(ordinals)).sorted()
         guard !numbers.isEmpty else { return nil }
         let contiguous = numbers.enumerated().allSatisfy { index, number in
             index == 0 || number == numbers[index - 1] + 1
         }
         if numbers.count > 1, contiguous { return "\(numbers.first!)–\(numbers.last!)" }
-        return numbers.map(String.init).joined(separator: ", ")
+        return numbers.map(String.init).joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))
     }
 
     /// What a person calls a criterion: `Criterion 4`, or its words from a server that sends no
     /// number. Never its key, which is an opaque id. Nil when it has neither (deleted).
-    public static func criterionName(_ criterion: ProjectCrossing.Criterion) -> String? {
-        if let ordinal = criterion.ordinal { return "Criterion \(ordinal)" }
+    public static func criterionName(_ criterion: ProjectCrossing.Criterion,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if let ordinal = criterion.ordinal {
+            return l10n.t(OrbitL10n.Projects.crossingCriterionName, ["ordinal": .number(ordinal)])
+        }
         guard let text = criterion.text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !text.isEmpty else { return nil }
         return text
     }
 
     /// `move · 8 waiting`, while live.
-    public static func waitingLine(_ batch: CrossingBatch) -> String {
-        "\(liveBadge(batch.kind)) · \(ProjectCrossings.waiting(batch.pending.count))"
+    public static func waitingLine(_ batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(liveBadge(batch.kind, l10n: l10n)) · \(ProjectCrossings.Words(l10n).waiting(batch.pending.count))"
     }
 
-    /// Who wrote the card, not where the tasks come from: the From/To lines under it say that.
-    public static let provenance = "Written by Orbit — not the requesting agent."
-    public static let fromLabel = "From"
-    public static let toLabel = "To"
-    public static let toThisProject = "this project"
-    /// The target end of a batch that takes its tasks out of its project.
-    public static let toNoProject = "No project"
-    public static let approveLabel = "Approve"
-    public static let refuseLabel = "Refuse"
-    public static let viewDetails = "View details"
-    public static let hideDetails = "Hide details"
+    public static var provenance: String { en.provenance }
+    public static var fromLabel: String { en.fromLabel }
+    public static var toLabel: String { en.toLabel }
+    public static var toThisProject: String { en.toThisProject }
+    public static var toNoProject: String { en.toNoProject }
+    public static var approveLabel: String { en.approveLabel }
+    public static var refuseLabel: String { en.refuseLabel }
+    public static var viewDetails: String { en.viewDetails }
+    public static var hideDetails: String { en.hideDetails }
+    public static func viewDetails(l10n: OrbitL10n) -> String { Words(l10n).viewDetails }
+    public static func hideDetails(l10n: OrbitL10n) -> String { Words(l10n).hideDetails }
     /// How many rows the card shows before `Show k more`.
     public static let shownRows = 3
 
     // MARK: a move out of the project
 
-    public static let takeOutTitle = "Take this task out of the project?"
-    public static let takeOutManyTitle = "Take these tasks out of the project?"
-    public static let takeOutListHead = "Tasks to take out"
-    public static let takeOutApprove = "Take it out"
-    public static let takeOutManyApprove = "Take them out"
-    public static let takeOutRefuse = "Keep it here"
-    public static let takeOutManyRefuse = "Keep them here"
-    /// The badge an answered move out earns, in place of an into-move's `moved`.
-    public static let takenOutBadge = "taken out"
+    public static var takeOutTitle: String { OrbitL10n(.en).t(OrbitL10n.Projects.crossingAskOut, ["count": 1]) }
+    public static var takeOutManyTitle: String { OrbitL10n(.en).t(OrbitL10n.Projects.crossingAskOut, ["count": 2]) }
+    public static var takeOutListHead: String { en.takeOutListHead }
+    public static var takeOutApprove: String { OrbitL10n(.en).t(OrbitL10n.Projects.crossingTakeOut, ["count": 1]) }
+    public static var takeOutManyApprove: String { OrbitL10n(.en).t(OrbitL10n.Projects.crossingTakeOut, ["count": 2]) }
+    public static var takeOutRefuse: String { OrbitL10n(.en).t(OrbitL10n.Projects.crossingKeepHere, ["count": 1]) }
+    public static var takeOutManyRefuse: String { OrbitL10n(.en).t(OrbitL10n.Projects.crossingKeepHere, ["count": 2]) }
+    public static var takenOutBadge: String { en.takenOutBadge }
     /// The project page's confirm prompt says the same of one task.
-    public static let takeOutConsequence = ProjectCrossings.moveOutApproveConsequence
-    public static let takeOutManyConsequence =
-        "Confirming takes the tasks out of this project as soon as you answer; no project's acceptance counts them any more."
+    public static var takeOutConsequence: String { en.takeOutConsequence }
+    public static var takeOutManyConsequence: String { en.takeOutManyConsequence }
 
     /// The approve button's words: a move out takes its task(s) out, a batch into the project keeps
     /// `Approve`.
-    public static func approveLabel(for batch: CrossingBatch) -> String {
-        guard batch.out else { return approveLabel }
-        return batch.rows.count == 1 ? takeOutApprove : takeOutManyApprove
+    public static func approveLabel(for batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard batch.out else { return Words(l10n).approveLabel }
+        return l10n.t(OrbitL10n.Projects.crossingTakeOut, ["count": .number(batch.rows.count)])
     }
 
     /// The refuse button's words: a move out keeps the task(s) here, a batch into the project keeps
     /// `Refuse`.
-    public static func refuseLabel(for batch: CrossingBatch) -> String {
-        guard batch.out else { return refuseLabel }
-        return batch.rows.count == 1 ? takeOutRefuse : takeOutManyRefuse
+    public static func refuseLabel(for batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard batch.out else { return Words(l10n).refuseLabel }
+        return l10n.t(OrbitL10n.Projects.crossingKeepHere, ["count": .number(batch.rows.count)])
     }
 
-    public static func showMore(_ hidden: Int) -> String {
-        "Show \(hidden) more"
+    public static func showMore(_ hidden: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startStartedShowMore, ["count": .number(hidden)])
     }
 
     /// What a row is about, by name.
@@ -399,34 +432,38 @@ public enum CrossingBatches {
         row.kind == fileKind ? row.title : ProjectCrossings.subjectTitle(row)
     }
 
-    public static func requestedLine(_ row: ProjectCrossing) -> String? {
+    public static func requestedLine(_ row: ProjectCrossing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let criterion = row.requestedCriterion else { return nil }
-        let name = criterionName(criterion) ?? ProjectCrossings.moveCriterionGone
-        return "\(ProjectCrossings.moveRequestedCriterionLabel): \(name)"
+        let words = ProjectCrossings.Words(l10n)
+        let name = criterionName(criterion, l10n: l10n) ?? words.moveCriterionGone
+        return l10n.t(OrbitL10n.Projects.crossingLabelled,
+                      ["label": .text(words.moveRequestedCriterionLabel), "value": .text(name)])
     }
 
-    public static func withdrawnLine(_ row: ProjectCrossing) -> String? {
-        guard let criterion = row.withdrawnCriterion, let name = criterionName(criterion) else { return nil }
-        return "\(ProjectCrossings.moveWithdrawnCriterionLabel): \(name)"
+    public static func withdrawnLine(_ row: ProjectCrossing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard let criterion = row.withdrawnCriterion, let name = criterionName(criterion, l10n: l10n) else { return nil }
+        return l10n.t(OrbitL10n.Projects.crossingLabelled,
+                      ["label": .text(ProjectCrossings.Words(l10n).moveWithdrawnCriterionLabel), "value": .text(name)])
     }
 
     /// A row already answered names its state; a waiting one names nothing.
-    public static func stateLine(_ row: ProjectCrossing) -> String? {
-        ProjectCrossings.isAnswerable(row.state) ? nil : ProjectCrossings.label(row.state)
+    public static func stateLine(_ row: ProjectCrossing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        ProjectCrossings.isAnswerable(row.state) ? nil : ProjectCrossings.label(row.state, l10n: l10n)
     }
 
     /// A row's state line in its batch: once every row went the same way the receipt says it, so
     /// only a batch still asking or answered both ways names each row's state.
-    public static func stateLine(_ row: ProjectCrossing, in batch: CrossingBatch) -> String? {
+    public static func stateLine(_ row: ProjectCrossing, in batch: CrossingBatch,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch batch.verdict {
         case .approved?, .refused?: return nil
-        case nil, .mixed?: return stateLine(row)
+        case nil, .mixed?: return stateLine(row, l10n: l10n)
         }
     }
 
     /// The label over the quoted reasons: they are the agent's words, under a card Orbit wrote.
-    public static func reasonsHead(_ count: Int) -> String {
-        count == 1 ? "Reason given by the requesting agent" : "Reasons given by the requesting agent"
+    public static func reasonsHead(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.crossingReasonsHead, ["count": .number(count)])
     }
 
     /// Each distinct reason given, once, quoted, in the order first given.
@@ -439,49 +476,59 @@ public enum CrossingBatches {
         }
     }
 
-    public static let moveManyApproveConsequence =
-        "Confirming is the move: the tasks join the target project as soon as you answer, and nobody has to send the request again."
+    public static var moveManyApproveConsequence: String { en.moveManyApproveConsequence }
 
     /// What approving does.
-    public static func consequence(_ batch: CrossingBatch) -> String {
-        if batch.out { return batch.rows.count == 1 ? takeOutConsequence : takeOutManyConsequence }
-        guard batch.kind == ProjectCrossings.moveKind else { return ProjectCrossings.fileApproveConsequence }
-        return batch.rows.count == 1 ? ProjectCrossings.moveApproveConsequence : moveManyApproveConsequence
+    public static func consequence(_ batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        if batch.out { return batch.rows.count == 1 ? words.takeOutConsequence : words.takeOutManyConsequence }
+        guard batch.kind == ProjectCrossings.moveKind else { return ProjectCrossings.Words(l10n).fileApproveConsequence }
+        return batch.rows.count == 1 ? ProjectCrossings.Words(l10n).moveApproveConsequence
+                                     : words.moveManyApproveConsequence
     }
 
-    public static let recordedHead = "Decision recorded"
-
-    private static func verdictWord(_ verdict: CrossingBatch.Verdict) -> String {
-        switch verdict {
-        case .approved: return "Approved"
-        case .refused: return "Refused"
-        case .mixed: return "Answered"
-        }
-    }
+    public static var recordedHead: String { en.recordedHead }
 
     /// The part after `Decision recorded · `, or the whole line for an answer at another end. Nil
     /// while live.
-    public static func receiptVerdict(_ standing: Standing) -> String? {
+    public static func receiptVerdict(_ standing: Standing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch standing {
         case .live: return nil
         case .recorded(let verdict, let at):
-            return "✓ \(verdictWord(verdict)) by you at \(at.map { CriteriaDecisions.receiptClock($0) } ?? "")"
+            // No time recorded: the untimed sentence, never a dangling "at ".
+            guard let at else {
+                switch verdict {
+                case .approved: return l10n.t(OrbitL10n.Projects.crossingApprovedByYouUntimed)
+                case .refused: return l10n.t(OrbitL10n.Projects.crossingRefusedByYouUntimed)
+                case .mixed: return l10n.t(OrbitL10n.Projects.crossingAnsweredByYouUntimed)
+                }
+            }
+            let time: [String: OrbitL10n.Argument] = ["time": .text(CriteriaDecisions.receiptClock(at))]
+            switch verdict {
+            case .approved: return l10n.t(OrbitL10n.Projects.criteriaDecisionApprovedByYou, time)
+            case .refused: return l10n.t(OrbitL10n.Projects.criteriaDecisionRefusedByYou, time)
+            case .mixed: return l10n.t(OrbitL10n.Projects.crossingAnsweredByYou, time)
+            }
         case .elsewhere(let verdict):
-            return "\(verdictWord(verdict)) at another end"
+            switch verdict {
+            case .approved: return l10n.t(OrbitL10n.Projects.crossingApprovedElsewhere)
+            case .refused: return l10n.t(OrbitL10n.Projects.crossingRefusedElsewhere)
+            case .mixed: return l10n.t(OrbitL10n.Projects.crossingAnsweredElsewhere)
+            }
         }
     }
 
     /// The whole receipt line under an answered card.
-    public static func receiptLine(_ standing: Standing) -> String? {
-        guard let verdict = receiptVerdict(standing) else { return nil }
+    public static func receiptLine(_ standing: Standing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard let verdict = receiptVerdict(standing, l10n: l10n) else { return nil }
         if case .elsewhere = standing { return verdict }
-        return "\(recordedHead) · \(verdict)"
+        return "\(Words(l10n).recordedHead) · \(verdict)"
     }
 
     /// The card's one line about answers the door refused.
-    public static func refusalNote(_ count: Int) -> String? {
+    public static func refusalNote(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard count > 0 else { return nil }
-        return count == 1 ? "1 answer was not recorded" : "\(count) answers were not recorded"
+        return l10n.t(OrbitL10n.Projects.crossingAnswersNotRecorded, ["count": .number(count)])
     }
 
     /// One decision POST body per row still waiting, each with its own crossing key.

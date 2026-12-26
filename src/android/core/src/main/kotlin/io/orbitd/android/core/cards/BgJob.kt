@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -11,22 +13,13 @@ import java.time.format.DateTimeFormatter
 
 /**
  * A bg_run job as its one card in the transcript (the owner's job-card board, file 350t1lTONlrPMjilBdXx7, choices A1 B1 C1 D1 E1 F1 and
- * rulings R1-R4 of 2026-11-21; web `lib/bgJobCard.ts` and `JobCard.tsx`, word for word). What the card says is joined by the job's id
+ * rulings R1-R4 of 2026-11-21; web `lib/bgJobCard.ts` and `JobCard.tsx`, key for key). What the card says is joined by the job's id
  * (`bgj_…`) from four sources: the call's own receipt, the job's row in GET /sessions/:id/background, the wake turns the control plane
  * opened for it ([backgroundWake]), and the tail read route.
  */
 object BgJob {
     /** Orbit's background-job tool, as every engine's MCP name for it reaches the transcript. */
     const val TOOL = "mcp__orbit__bg_run"
-
-    // The words the card draws, the web's own (`JobCardCopyParityTest`).
-    const val showFullOutput = "Show full output"
-    const val stopTitle = "Stop this job?"
-    const val stop = "Stop"
-    const val cancel = "Cancel"
-    const val whatTheAgentRead = "What the agent read"
-    const val newOutput = "new output"
-    const val killed = "killed"
 
     /** The pace the tail route documents (apiserver sessions.controller `backgroundJobTail`): 5 s after each answer, 30 s after a 503/504. */
     const val TAIL_PACE_MS = 5_000L
@@ -99,12 +92,12 @@ object BgJob {
      * Who stopped a killed job, in one line: the wording the wake glosses use for each reason (apiserver runner-api/background-job-wake.ts
      * `KILLED_BECAUSE`), cut to its first clause, and the board's own line for the agent's bg_kill. Null for a reason none of them names.
      */
-    fun killedBy(reason: String?): String? = when (reason) {
-        "requested" -> "Killed by the agent."
-        "stopped_by_owner", "stop" -> "The person who owns this session stopped it from the app."
-        "runner_shutdown" -> "The runner process hosting it stopped — a restart or a self-update — and the job was killed with it."
-        "session_cancelled" -> "The session was cancelled, or handed to another runner process, and the job was killed with it."
-        "not_allowed" -> "It never ran: this session's permission mode asked the owner first, and they did not allow it."
+    fun killedBy(reason: String?, l10n: OrbitL10n = englishWords): String? = when (reason) {
+        "requested" -> l10n.t(Sessions.transcriptJobKilledByAgent)
+        "stopped_by_owner", "stop" -> l10n.t(Sessions.transcriptJobKilledByOwner)
+        "runner_shutdown" -> l10n.t(Sessions.transcriptJobKilledWithRunner)
+        "session_cancelled" -> l10n.t(Sessions.transcriptJobKilledWithSession)
+        "not_allowed" -> l10n.t(Sessions.transcriptJobNotAllowed)
         else -> null
     }
 
@@ -189,33 +182,38 @@ object BgJob {
     fun lastLines(text: String, n: Int): List<String> = lines(text).takeLast(n)
 
     /** The amber chip of a job that has gone quiet while still running: `quiet 10m`. */
-    fun quiet(ms: Long) = "quiet ${BackgroundWakeCard.duration(ms / 1000)}"
+    fun quiet(ms: Long, l10n: OrbitL10n = englishWords): String =
+        l10n.t(Sessions.transcriptJobQuiet, mapOf("span" to SpanWords.span(BackgroundWakeCard.duration(ms / 1000), l10n)))
 
-    fun exit(code: Int) = "exit $code"
+    fun exit(code: Int, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.transcriptJobExit, mapOf("code" to code))
 
-    fun showAll(n: Int) = "Show all $n lines"
+    fun showAll(n: Int, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.transcriptJobShowAll, mapOf("count" to n))
 
-    fun woke(n: Int) = "Woke the agent $n ${if (n == 1) "time" else "times"}"
+    fun woke(n: Int, l10n: OrbitL10n = englishWords): String = l10n.t(Sessions.transcriptJobWoke, mapOf("count" to n))
 
     /** One wake's row in the opened card: when, what it said, and when the agent read it. */
-    fun wakeRow(wake: WakeSeen, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun wakeRow(wake: WakeSeen, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = englishWords): String {
         val job = wake.job
         val stall = job.obj("stall")
         val what = when {
-            stall != null -> quiet((stall["quietForMs"] as? JsonPrimitive)?.longOrNull ?: 0L)
-            !job.flag("ended") -> newOutput
-            job.text("status") == "killed" -> killed
-            job.number("exitCode") != null -> exit(job.number("exitCode")!!)
+            stall != null -> quiet((stall["quietForMs"] as? JsonPrimitive)?.longOrNull ?: 0L, l10n)
+            !job.flag("ended") -> l10n.t(Sessions.transcriptJobNewOutput)
+            job.text("status") == "killed" -> l10n.t(Sessions.transcriptJobKilled)
+            job.number("exitCode") != null -> exit(job.number("exitCode")!!, l10n)
             else -> job.text("status").orEmpty()
         }
-        return listOfNotNull(wake.ts?.let { clock(it, zone) }, what, wake.readAt?.let { "read by the agent at ${clock(it, zone)}" })
+        val read = wake.readAt?.let { l10n.t(Sessions.subagentReadAt, mapOf("time" to clock(it, zone))) }
+        return listOfNotNull(wake.ts?.let { clock(it, zone) }, what, read)
             .filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
     /** The opened card's metadata line: `bgj_… · watch · started 10:20 · ran 12m 40s · on workstation`. */
-    fun meta(jobId: String?, kind: String, startMs: Long?, ranFor: String?, where: String?, zone: ZoneId = ZoneId.systemDefault()): String =
-        listOfNotNull(jobId, kind, startMs?.let { "started ${clock(Instant.ofEpochMilli(it).toString(), zone)}" }, ranFor?.let { "ran $it" },
-            where?.takeIf { it.isNotEmpty() }?.let { "on $it" }).joinToString(" · ")
+    fun meta(jobId: String?, kind: String, startMs: Long?, ranFor: String?, where: String?, zone: ZoneId = ZoneId.systemDefault(),
+        l10n: OrbitL10n = englishWords): String =
+        listOfNotNull(jobId, kind,
+            startMs?.let { l10n.t(Sessions.transcriptJobStarted, mapOf("time" to clock(Instant.ofEpochMilli(it).toString(), zone))) },
+            ranFor?.let { l10n.t(Sessions.transcriptJobRan, mapOf("duration" to it)) },
+            where?.takeIf { it.isNotEmpty() }?.let { l10n.t(Sessions.transcriptOnPlace, mapOf("place" to it)) }).joinToString(" · ")
 
     fun clock(iso: String, zone: ZoneId = ZoneId.systemDefault()): String = runCatching {
         DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.parse(iso))

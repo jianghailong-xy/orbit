@@ -55,6 +55,7 @@ const TABLE: Array<{ source: 'code' | 'kind' | 'refusal'; value: string; class: 
   { source: 'refusal', value: 'BASE_SHA_UNAVAILABLE', class: 'SETUP' },
   { source: 'refusal', value: 'DEPENDENCY_BASE_NOT_LANDED', class: 'POLICY_GATE' },
   { source: 'refusal', value: 'WORKTREE_REQUIRED', class: 'SETUP' },
+  { source: 'refusal', value: 'CHECKOUT_FAILED', class: 'SETUP' },
   { source: 'refusal', value: 'SOURCE_PROTOCOL_UNSUPPORTED', class: 'SETUP' },
   { source: 'refusal', value: 'SOURCE_PIN_IMMUTABLE', class: 'SETUP' },
   { source: 'refusal', value: 'CODEBASE_AUTHORITY_INVALID', class: 'SETUP' },

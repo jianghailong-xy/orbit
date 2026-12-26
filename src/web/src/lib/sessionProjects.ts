@@ -3,6 +3,8 @@
 import {
   INTEGRATION_CLAIM_STALE_MS,
   PROJECT_LANDING_CANDIDATE_TERMINAL_STATES,
+  t as englishT,
+  type createTranslator,
   type CoordinatorLeadKind,
   type OwnerItemKind,
   type ProjectListIntegration,
@@ -12,14 +14,15 @@ import {
   type SessionProjectMembership,
 } from '@orbit/shared';
 import type { SessionFolder } from '../api';
-import { JOB_PHASES, JOB_WORDS, jobPhases, jobWords } from '../components/ProjectPanoramaHeader';
 import { promotionInFlight } from './listBudget';
 import { elapsedLabel, type SidebarProject } from './projectAttention';
-import { DEFAULT_MAIN_BRANCH, mainBranchName, runLineMain } from './projectStart';
+import { DEFAULT_MAIN_BRANCH, mainBranchName } from './projectStart';
 import type { SessionListView } from './queries';
 import { sessionFolderListing, type FolderSessionReadings, type SessionFolderRow } from './sessionFolders';
 import { compareListed, type GroupableSession } from './sessionGrouping';
 import { drawnAsOpen, sessionLifecycleStateOf } from './sessionState';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 export interface SessionProjectSession extends GroupableSession {
   title?: string | null;
@@ -136,104 +139,161 @@ export interface SessionProjectListing<T> {
 export const listShowsProjects = (view: SessionListView, byTag: boolean, searching = false): boolean =>
   view !== 'trash' && !byTag && !searching;
 
-export const SESSION_PROJECT_COPY = {
+const PAGE_STATUS_KEYS: Record<string, 'sessions.projectStatusOpen' | 'sessions.projectStatusDone' | 'sessions.projectStatusCancelled'> = {
+  OPEN: 'sessions.projectStatusOpen',
+  DONE: 'sessions.projectStatusDone',
+  CANCELLED: 'sessions.projectStatusCancelled',
+};
+
+/** A project row's and its sessions page's words in the UI language of `t`. The catalog keys are the ones
+ *  OrbitKit's and Android's `SessionProjectCopy` read. */
+export const sessionProjectCopy = (t: TranslateFn = englishT) => ({
   progress: (done: number, total: number) => `${done}/${total}`,
-  progressHint: (sessions: number, running: number) => `${sessions} sessions · ${running} running`,
+  progressHint: (sessions: number, running: number) => t('sessions.projectProgressHint', { sessions: String(sessions), running: String(running) }),
   /** The progress mark on a member's own row, where its project has no row (owner 2026-11-07). */
-  markHint: (title: string) => `${title} · open its sessions`,
+  markHint: (title: string) => t('sessions.projectMarkHint', { title }),
   /** The same, for a project the sidebar lists: its progress, which the mark itself no longer draws. */
-  markProgressHint: (title: string, done: number, total: number) => `${title} · ${done}/${total} done · open its sessions`,
+  markProgressHint: (title: string, done: number, total: number) => 
+    t('sessions.projectMarkProgressHint', { title, done: String(done), total: String(total) }),
   waitingSession: (text: string, title: string) => `${text} · ${title}`,
-  noCoordinator: 'No coordinator',
+  noCoordinator: t('sessions.projectNoCoordinator'),
   /** A coordinator that is down, and a project paused because its coordinator ended
    *  (docs/mocks/coordinator-down-project-row). */
-  coordinatorFailed: 'Coordinator failed',
-  coordinatorRetrying: 'Coordinator retrying',
-  pausedCoordinatorEnded: 'Coordinator ended',
+  coordinatorFailed: t('sessions.projectCoordinatorFailed'),
+  coordinatorRetrying: t('sessions.projectCoordinatorRetrying'),
+  pausedCoordinatorEnded: t('sessions.projectCoordinatorEnded'),
   /** A project row whose title nothing the list read names: a project with no coordinator, no sidebar row and
    *  no member the list holds (a list read a page at a time). */
-  untitled: 'Project',
-  openSession: 'Open Session',
-  complete: 'Complete',
-  openCoordinator: 'Open Coordinator',
-  sessions: 'Sessions',
-  openProject: 'Open Project',
-  pin: 'Pin',
-  unpin: 'Unpin',
-  move: 'Move…',
-  pause: 'Pause',
-  resume: 'Resume',
+  untitled: t('sessions.projectProject'),
+  openSession: t('sessions.projectOpenSession'),
+  complete: t('sessions.projectComplete'),
+  openCoordinator: t('sessions.projectOpenCoordinator'),
+  sessions: t('sessions.projectSessions'),
+  openProject: t('sessions.projectOpenProject'),
+  pin: t('sessions.listPin'),
+  unpin: t('sessions.listUnpin'),
+  move: t('sessions.folderMoveEllipsis'),
+  pause: t('sessions.projectPause'),
+  resume: t('sessions.projectResume'),
   pausedAtLimit: (observed: number | null, limit: number | null) =>
-    observed != null && limit != null ? `Paused at the daily limit · ${observed}/${limit} today` : 'Paused at the daily limit',
-  pausedRuns: (n: number) => `Paused · ${n} ${n === 1 ? 'run' : 'runs'} finishing`,
-  pausedAgo: (ago: string | null) => ago ? `Paused · ${ago}` : 'Paused',
-  pausedTitle: 'Project paused',
+    observed != null && limit != null
+      ? t('sessions.projectPausedAtLimitCount', { observed: String(observed), limit: String(limit) })
+      : t('sessions.projectPausedAtLimit'),
+  pausedRuns: (n: number) => t('sessions.projectPausedRuns', { count: n }),
+  pausedAgo: (ago: string | null) => ago ? t('sessions.projectPausedAgo', { ago }) : t('sessions.projectPaused'),
+  pausedTitle: t('sessions.projectPausedTitle'),
   pausedStill: (n: number) => n > 0
-    ? `${n} ${n === 1 ? 'run' : 'runs'} still going · nothing new starts or merges`
-    : 'Nothing new starts or merges',
-  undo: 'Undo',
-  resumedTitle: 'Resumed',
-  resumedLimitNote: 'The daily limit was not raised · Change on the project page',
-  refusedTitle: (door: 'pause' | 'resume') => `Couldn't ${door} the project`,
+    ? t('sessions.projectPausedStill', { count: n })
+    : t('sessions.projectPausedNothingNew'),
+  undo: t('common.undo'),
+  resumedTitle: t('sessions.projectResumedTitle'),
+  resumedLimitNote: t('sessions.projectResumedLimitNote'),
+  refusedTitle: (door: 'pause' | 'resume') => t(door === 'pause' ? 'sessions.projectPauseRefused' : 'sessions.projectResumeRefused'),
   refusedReason: (door: 'pause' | 'resume', status: number | undefined, code: string | undefined, fallback: string) =>
-    status === 403 ? `Only the project's owner can ${door} it`
-      : code === 'PROJECT_NOT_STARTED' ? 'The project hasn\'t started yet'
+    status === 403 ? t(door === 'pause' ? 'sessions.projectOnlyOwnerPause' : 'sessions.projectOnlyOwnerResume')
+      : code === 'PROJECT_NOT_STARTED' ? t('sessions.projectNotStartedYet')
         : fallback,
-  pageSubtitle: (sessions: number) => `Project · ${sessions} sessions`,
+  pageSubtitle: (sessions: number) => t('sessions.projectPageSubtitle', { count: String(sessions) }),
   /** The page's subtitle before its members have been read: no count it cannot vouch for yet. */
-  pageSubtitleLoading: 'Project',
+  pageSubtitleLoading: t('sessions.projectProject'),
   /** The progress line of a project whose task counts no read has given: its status. */
-  pageStatus: (status: string) => ({ OPEN: 'Open', DONE: 'Done', CANCELLED: 'Cancelled' } as Record<string, string>)[status] ?? status,
-  pageEmpty: 'No sessions',
-  pageUnread: 'Couldn’t load sessions',
-  retry: 'Retry',
-  coordinatorSection: 'Coordinator',
-  pageProgress: (done: number, total: number, running: number) => `${done}/${total} done · ${running} running`,
+  pageStatus: (status: string) => {
+    const key = PAGE_STATUS_KEYS[status];
+    return key ? t(key) : status;
+  },
+  pageEmpty: t('sessions.listNoSessions'),
+  pageUnread: t('sessions.projectUnread'),
+  retry: t('common.retry'),
+  coordinatorSection: t('sessions.projectCoordinatorSection'),
+  pageProgress: (done: number, total: number, running: number) =>
+    t('sessions.projectPageProgress', { done: String(done), total: String(total), running: String(running) }),
   // A project nobody has started, and its start row (docs/mocks/project-start-sessions-page).
-  pageNotStarted: (tasks: number) => `Not started · ${tasks} ${tasks === 1 ? 'task' : 'tasks'}`,
-  startAsked: (ago: string) => `asked ${ago}`,
+  pageNotStarted: (tasks: number) => t('sessions.projectPageNotStarted', { count: tasks }),
+  startAsked: (ago: string) => t('sessions.projectStartAsked', { ago }),
   /** Directly into the main branch the start opens with (`startMainBranch`), or the suggestion's own
    *  where no integration read is at hand. */
   startSuggestion: (
     settings: Pick<ProjectStartSettings, 'line' | 'maxConcurrentTasks' | 'upstreamRef'>,
     main: string = mainBranchName(settings.upstreamRef),
   ) =>
-    `${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'} · ${settings.maxConcurrentTasks} at a time`,
-  startReview: 'Review and start',
-  startNotAsked: 'The coordinator hasn’t asked yet',
-  startHint: 'Opens the start card: the criteria, the plan and how it runs.',
-} as const;
+    settings.line === 'MAIN'
+      ? t('sessions.projectSuggestMain', { branch: main, count: String(settings.maxConcurrentTasks) })
+      : t('sessions.projectSuggestBranch', { count: String(settings.maxConcurrentTasks) }),
+  startReview: t('sessions.projectStartReview'),
+  startNotAsked: t('sessions.projectStartNotAsked'),
+  startHint: t('sessions.projectStartHint'),
+});
+/** The English words, for code that runs outside a rendered tree (and tests that read them). */
+export const SESSION_PROJECT_COPY = sessionProjectCopy();
 
-// Capitalized COORDINATOR_LEAD_COPY; literals also let OrbitKit read the shared wording. Work not seen on
+// Capitalized COORDINATOR_LEAD_COPY. Work not seen on
 // its line (§10.7) is in its final words, settled by R29-10 for the native clients to copy.
-export const SESSION_PROJECT_COORDINATOR_COPY: Record<CoordinatorLeadKind, string> = {
-  INTEGRATION_CONFLICT: 'Resolving a merge conflict',
-  INTEGRATION_CHECK_FAILED: 'Checks failed',
-  INTEGRATION_ERROR: 'Handling an integration error',
-  TASK_FAILED: 'Handling a failed task',
-  CHECK_UNAVAILABLE: 'Handling an unavailable check',
-  DELIVERY_REVIEW: 'Reviewing a delivery',
-  LANDING_UNOBSERVED: 'Handling work not on the line yet',
+const COORDINATOR_LEAD_KEYS = {
+  INTEGRATION_CONFLICT: 'sessions.projectLeadConflict',
+  INTEGRATION_CHECK_FAILED: 'sessions.projectLeadChecksFailed',
+  INTEGRATION_ERROR: 'sessions.projectLeadIntegrationError',
+  TASK_FAILED: 'sessions.projectLeadTaskFailed',
+  CHECK_UNAVAILABLE: 'sessions.projectLeadCheckUnavailable',
+  DELIVERY_REVIEW: 'sessions.projectLeadDeliveryReview',
+  LANDING_UNOBSERVED: 'sessions.projectLeadUnobserved',
+} as const satisfies Record<CoordinatorLeadKind, string>;
+export const sessionProjectLeadWord = (kind: CoordinatorLeadKind, t: TranslateFn = englishT): string => {
+  // A kind a newer server sends has no words here yet.
+  const key: (typeof COORDINATOR_LEAD_KEYS)[CoordinatorLeadKind] | undefined = COORDINATOR_LEAD_KEYS[kind];
+  return key ? t(key) : '';
+};
+export const SESSION_PROJECT_COORDINATOR_COPY = Object.fromEntries(
+  (Object.keys(COORDINATOR_LEAD_KEYS) as CoordinatorLeadKind[]).map((kind) => [kind, sessionProjectLeadWord(kind)]),
+) as Record<CoordinatorLeadKind, string>;
+
+/** A landing job by its kind, then its step (the project page's `jobWords` and `jobPhases`): a merge and a sync name `branch`. */
+const JOB_KEYS: Record<string, 'sessions.projectJobLanding' | 'sessions.projectJobStaging' | 'sessions.projectMergeCheck' | 'sessions.projectJobObservation' | 'sessions.projectJobPreparing' | 'sessions.projectJobVerifying'> = {
+  LAND_TASK: 'sessions.projectJobLanding',
+  STAGE_TASK: 'sessions.projectJobStaging',
+  CHECK_PROMOTION: 'sessions.projectMergeCheck',
+  OBSERVE_LANDING: 'sessions.projectJobObservation',
+  PREPARE_CANDIDATE: 'sessions.projectJobPreparing',
+  LANDING_STEP_SHELL: 'sessions.projectJobVerifying',
+};
+const PHASE_KEYS: Record<string, 'sessions.projectPhaseFetching' | 'sessions.projectPhaseRebasing' | 'sessions.projectPhaseMerging' | 'sessions.projectPhaseChecking' | 'sessions.projectCandidateVerifying' | 'sessions.projectPhasePushing' | 'sessions.projectPhaseObserving'> = {
+  FETCH: 'sessions.projectPhaseFetching',
+  REBASE: 'sessions.projectPhaseRebasing',
+  MERGE: 'sessions.projectPhaseMerging',
+  CHECK: 'sessions.projectPhaseChecking',
+  VERIFY: 'sessions.projectCandidateVerifying',
+  PUSH: 'sessions.projectPhasePushing',
+  OBSERVE: 'sessions.projectPhaseObserving',
+};
+const landingJobWord = (kind: string | null | undefined, branch: string, t: TranslateFn): string => {
+  if (kind === 'LAND_PROMOTION') return t('sessions.projectMergeTo', { branch });
+  if (kind === 'LAND_CANDIDATE') return t('sessions.projectJobLandingTo', { branch });
+  const key = kind ? JOB_KEYS[kind] : undefined;
+  return t(key ?? 'sessions.projectJobIntegration');
+};
+const landingPhaseWord = (phase: string | null | undefined, branch: string, t: TranslateFn): string => {
+  if (phase === 'MAIN_SYNC') return t('sessions.projectPhaseSyncing', { branch });
+  const key = phase ? PHASE_KEYS[phase] : undefined;
+  return t(key ?? 'sessions.projectStateRunning');
 };
 
 /** A runner that has stopped reporting, in this row's own scale: "no report for 11m", or
  *  "no report yet" for a claim nothing has come back from. The same fact the project page's row
  *  states as `LANDING_NO_REPORT`, and never a verdict about the work — a timeout is the job's own,
  *  and the server words it in the landing's `blockingReason`. OrbitKit: `SessionProjectCopy.landingSilentWord`. */
-export function landingSilentWord(minutes: number | null): string {
-  return minutes === null ? 'no report yet' : `no report for ${minutes}m`;
+export function landingSilentWord(minutes: number | null, t: TranslateFn = englishT): string {
+  return minutes === null ? t('sessions.projectNoReportYet') : t('sessions.projectNoReportFor', { minutes: String(minutes) });
 }
 
 /** §7.2 V6 in the row's own scale: the server judged the claim timed out — "timed out · no report
  *  for 23m", in amber words and with no needs-you dot, because a stopped landing is a fact, not a
  *  question. OrbitKit: `SessionProjectCopy.landingTimedOut`. */
-export const SESSION_PROJECT_TIMED_OUT = 'timed out';
+export const SESSION_PROJECT_TIMED_OUT = englishT('sessions.projectTimedOut');
 /** The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the lease,
  *  so not a timeout. OrbitKit: `SessionProjectCopy.landingNoWordFromRunner`. */
-export const SESSION_PROJECT_NO_WORD = 'no word from runner';
+export const SESSION_PROJECT_NO_WORD = englishT('sessions.projectNoWord');
 /** A queued job held until the project branch has absorbed main (`WAITING_MAIN_SYNC`): no runner will
  *  take it, so it is not "queued". OrbitKit: `SessionProjectCopy.landingBlockedByConflict`. */
-export const SESSION_PROJECT_BLOCKED = 'blocked by merge conflict';
+export const SESSION_PROJECT_BLOCKED = englishT('sessions.projectBlockedByConflict');
 
 /** The project page's landing line, shortened for a row that is not redrawn every second:
  *  "Merge to main · queued · 13m", "Landing · checking · 4m · <task>". Null when nothing is in
@@ -253,6 +313,7 @@ function summaryOwnerItemLine(
   items: readonly ProjectListOwnerItem[],
   main: string,
   fusePaused: boolean,
+  t: TranslateFn,
 ): SessionProjectLine | null {
   const candidates = items.filter((item) => item.count !== 0 && !(fusePaused && item.kind === 'FUSE_PAUSED'));
   if (candidates.length === 0) return null;
@@ -269,19 +330,20 @@ function summaryOwnerItemLine(
     }
   }
   const words: Record<OwnerItemKind, string> = {
-    PROMOTION_APPROVAL: `Approve merge to ${main}`,
-    COORDINATOR_QUESTION: 'Question from coordinator',
-    ESCALATED: 'Escalated to you',
-    FUSE_PAUSED: 'Paused',
-    LANDED_WITHOUT_CONFIRMATION: 'Landed without your confirmation',
+    PROMOTION_APPROVAL: t('sessions.lineApproveMerge', { branch: main }),
+    COORDINATOR_QUESTION: t('sessions.lineCoordinatorQuestion'),
+    ESCALATED: t('sessions.lineEscalated'),
+    FUSE_PAUSED: t('sessions.linePaused'),
+    LANDED_WITHOUT_CONFIRMATION: t('sessions.lineLandedUnconfirmed'),
   };
-  return { text: words[lead.kind] ?? 'Waiting for approval', tone: 'approval' };
+  return { text: words[lead.kind] ?? t('sessions.lineWaitingForApproval'), tone: 'approval' };
 }
 
 export function sessionProjectLandingLine(
   integration: ProjectListIntegration | null | undefined,
   now: number,
   main: string = DEFAULT_MAIN_BRANCH,
+  t: TranslateFn = englishT,
 ): SessionProjectLine | null {
   const candidate = integration?.activeCandidate;
   if (candidate && !TERMINAL_CANDIDATE_STATES.has(candidate.state)) {
@@ -292,55 +354,60 @@ export function sessionProjectLandingLine(
       const minutes = quietSeconds != null && Number.isFinite(quietSeconds)
         ? Math.max(1, Math.floor(quietSeconds / 60))
         : Math.max(1, Math.floor((now - Date.parse(candidate.startedAt)) / 60_000) || 1);
-      return { text: `Merge check · no progress for ${minutes}m`, tone: 'warning' };
+      return { text: [t('sessions.projectMergeCheck'), t('sessions.projectNoProgressFor', { minutes: String(minutes) })].join(' · '), tone: 'warning' };
     }
     const branch = mainBranchName(candidate.upstreamRef || main);
-    const elapsed = elapsedLabel(candidate.startedAt, now);
+    const elapsed = elapsedLabel(candidate.startedAt, now, t);
     const inFlightQueued = integration?.inFlight?.state === 'QUEUED';
     switch (candidate.state) {
       case 'PREPARING':
         return {
-          text: ['Merge check', 'preparing', elapsed].filter(Boolean).join(' · '),
+          text: [t('sessions.projectMergeCheck'), t('sessions.projectCandidatePreparing'), elapsed].filter(Boolean).join(' · '),
           tone: inFlightQueued ? 'queued' : 'running',
         };
       case 'PLANNING':
         return {
-          text: ['Merge check', 'planning', elapsed].filter(Boolean).join(' · '),
+          text: [t('sessions.projectMergeCheck'), t('sessions.projectCandidatePlanning'), elapsed].filter(Boolean).join(' · '),
           tone: 'running',
         };
       case 'VERIFYING': {
         const progress = candidate.stepProgress && candidate.stepProgress.total > 0
-          ? `verifying (${candidate.stepProgress.completed}/${candidate.stepProgress.total})`
-          : 'verifying';
+          ? t('sessions.projectCandidateVerifyingCount', {
+              done: String(candidate.stepProgress.completed),
+              total: String(candidate.stepProgress.total),
+            })
+          : t('sessions.projectCandidateVerifying');
         return {
-          text: ['Merge check', progress, elapsed].filter(Boolean).join(' · '),
+          text: [t('sessions.projectMergeCheck'), progress, elapsed].filter(Boolean).join(' · '),
           tone: 'running',
         };
       }
       case 'JUDGING':
         return {
-          text: ['Merge check', 'reviewing results', elapsed].filter(Boolean).join(' · '),
+          text: [t('sessions.projectMergeCheck'), t('sessions.projectCandidateReviewing'), elapsed].filter(Boolean).join(' · '),
           tone: 'running',
         };
       case 'QUEUED_TO_LAND': {
         const queuedLabel = candidate.queuePosition != null && candidate.queuePosition > 0
-          ? `queued (#${candidate.queuePosition})`
-          : 'queued';
+          ? t('sessions.projectStateQueuedPosition', { position: String(candidate.queuePosition) })
+          : t('sessions.projectStateQueued');
         return {
-          text: [`Merge to ${branch}`, queuedLabel, elapsed].filter(Boolean).join(' · '),
+          text: [t('sessions.projectMergeTo', { branch }), queuedLabel, elapsed].filter(Boolean).join(' · '),
           tone: 'queued',
         };
       }
       case 'LANDING':
         return {
-          text: [`Merge to ${branch}`, 'landing', elapsed].filter(Boolean).join(' · '),
+          text: [t('sessions.projectMergeTo', { branch }), t('sessions.projectCandidateLanding'), elapsed].filter(Boolean).join(' · '),
           tone: inFlightQueued ? 'queued' : 'running',
         };
       case 'PULL_REQUEST': {
         const prNumber = integration?.inFlight?.pullRequest?.number;
-        const prLabel = prNumber != null ? `awaiting PR #${prNumber}` : 'awaiting PR';
+        const prLabel = prNumber != null
+          ? t('sessions.projectAwaitingPrNumber', { number: String(prNumber) })
+          : t('sessions.projectAwaitingPr');
         return {
-          text: [`Merge to ${branch}`, prLabel, elapsed].filter(Boolean).join(' · '),
+          text: [t('sessions.projectMergeTo', { branch }), prLabel, elapsed].filter(Boolean).join(' · '),
           tone: 'queued',
         };
       }
@@ -348,11 +415,11 @@ export function sessionProjectLandingLine(
   }
   const count = integration?.activeJobCount ?? 0;
   const job = integration?.inFlight;
-  if (!job) return count > 0 ? { text: `Landing · ${count} ${count === 1 ? 'job' : 'jobs'}`, tone: 'queued' } : null;
+  if (!job) return count > 0 ? { text: t('sessions.projectLandingJobs', { count }), tone: 'queued' } : null;
   const heartbeat = Date.parse(job.heartbeatAt ?? '');
   const reported = Number.isFinite(heartbeat);
-  const word = (job.kind && jobWords(main)[job.kind as keyof typeof JOB_WORDS]) || 'Integration';
-  const head = count > 1 ? `${word} ${count} jobs` : word;
+  const word = landingJobWord(job.kind, main, t);
+  const head = count > 1 ? t('sessions.projectJobsCount', { job: word, count: String(count) }) : word;
   const since = Number.isFinite(heartbeat) ? heartbeat : Date.parse(job.startedAt);
   const minutes = Number.isFinite(since) ? Math.max(0, Math.floor((now - since) / 60_000)) : 0;
   // §7.2 V6: a server that derives the claim's liveness hands this row the fact, so it no longer
@@ -361,15 +428,15 @@ export function sessionProjectLandingLine(
   const liveness = job.liveness;
   if (liveness && job.state === 'RUNNING') {
     if (liveness === 'LEASE_EXPIRED') {
-      return { text: [head, SESSION_PROJECT_TIMED_OUT, landingSilentWord(minutes)].join(' · '), tone: 'warning' };
+      return { text: [head, t('sessions.projectTimedOut'), landingSilentWord(minutes, t)].join(' · '), tone: 'warning' };
     }
     if (liveness === 'SILENT') {
-      return { text: [head, `${SESSION_PROJECT_NO_WORD} · ${minutes}m`].join(' · '), tone: 'queued' };
+      return { text: [head, t('sessions.projectNoWordFor', { minutes: String(minutes) })].join(' · '), tone: 'queued' };
     }
     // LIVE, QUIET and LEGACY: the runner is reporting (or reports only between steps, so its
     // quiet is not silence). A healthy long check stays "checking".
     return {
-      text: [head, (job.phase && jobPhases(main)[job.phase]) || 'running', elapsedLabel(job.startedAt, now),
+      text: [head, landingPhaseWord(job.phase, main, t), elapsedLabel(job.startedAt, now, t),
         count > 1 ? null : job.taskTitle].filter(Boolean).join(' · '),
       tone: 'running',
     };
@@ -380,11 +447,12 @@ export function sessionProjectLandingLine(
   const silent = job.state === 'RUNNING' && (!reported || now - heartbeat > INTEGRATION_CLAIM_STALE_MS);
   const running = job.state === 'RUNNING' && !silent;
   const blocked = job.state === 'QUEUED' && job.blockingReason?.code === 'WAITING_MAIN_SYNC';
-  const state = blocked ? SESSION_PROJECT_BLOCKED : job.state !== 'RUNNING' ? 'queued'
-    : silent ? landingSilentWord(reported ? Math.max(0, Math.floor((now - heartbeat) / 60_000)) : null)
-      : (job.phase && jobPhases(main)[job.phase as keyof typeof JOB_PHASES]) || 'running';
+  const state = blocked ? t('sessions.projectBlockedByConflict')
+    : job.state !== 'RUNNING' ? t('sessions.projectStateQueued')
+      : silent ? landingSilentWord(reported ? Math.max(0, Math.floor((now - heartbeat) / 60_000)) : null, t)
+        : landingPhaseWord(job.phase, main, t);
   return {
-    text: [head, state, elapsedLabel(job.startedAt, now),
+    text: [head, state, elapsedLabel(job.startedAt, now, t),
       count > 1 ? null : job.taskTitle].filter(Boolean).join(' · '),
     tone: blocked ? 'warning' : running ? 'running' : 'queued',
   };
@@ -577,6 +645,8 @@ export type SessionProjectRowOptions<T> = {
   contentSessions?: readonly T[];
   sessionCounts?: ReadonlyMap<string, number>;
   line: (session: T) => SessionProjectLine;
+  /** The UI language's translator; English when omitted. */
+  t?: TranslateFn;
 } & FolderSessionReadings<T>;
 
 /** Where `GET /sessions/listing` placed a project's entry (docs/session-list-scale-design.md §3.2): a list
@@ -605,6 +675,8 @@ export function sessionProjectRow<T extends SessionProjectSession>(
   opts: SessionProjectRowOptions<T>,
   placed?: SessionProjectPlacement,
 ): SessionProjectRow<T> {
+  const t = opts.t ?? englishT;
+  const copy = sessionProjectCopy(t);
   const content = opts.contentSessions ? [...new Map([
     ...opts.contentSessions.filter((session) => session.projectMembership?.projectId === projectId),
     ...members,
@@ -640,18 +712,18 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     && coordinator.lastTurnOutcome === 'FAILED'
     ? (coordinator.retryAt ? 'retrying' as const : 'failed' as const) : null;
   const pausedLine: SessionProjectLine | null = fuse?.paused
-    ? { text: SESSION_PROJECT_COPY.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' }
+    ? { text: copy.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' }
     : coordinatorEnded
-      ? { text: SESSION_PROJECT_COPY.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
+      ? { text: copy.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
     : pausedAt
-      ? { text: runningNow > 0 ? SESSION_PROJECT_COPY.pausedRuns(runningNow) : SESSION_PROJECT_COPY.pausedAgo(elapsedLabel(pausedAt, now)), tone: 'paused', glyph: 'pause' }
+      ? { text: runningNow > 0 ? copy.pausedRuns(runningNow) : copy.pausedAgo(elapsedLabel(pausedAt, now, t)), tone: 'paused', glyph: 'pause' }
       : null;
   const main = mainBranchName(summary?.mainBranch);
   const summaryOwnerItems = open
     ? (summary?.attention?.ownerItems ?? []).filter((item) => item.count !== 0)
     : [];
-  const summaryOwnerLine = summaryOwnerItemLine(summaryOwnerItems, main, Boolean(fuse?.paused));
-  const landing = sessionProjectLandingLine(summary?.integration, opts.now ?? Date.now(), main);
+  const summaryOwnerLine = summaryOwnerItemLine(summaryOwnerItems, main, Boolean(fuse?.paused), t);
+  const landing = sessionProjectLandingLine(summary?.integration, opts.now ?? Date.now(), main, t);
   let line: SessionProjectLine;
   let target: SessionProjectRow<T>['target'];
   if (coordinatorLine?.tone === 'approval') {
@@ -659,7 +731,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     target = { kind: 'session', id: coordinator!.id };
   } else if (waiting.length) {
     const lead = waiting[0];
-    line = { text: SESSION_PROJECT_COPY.waitingSession(lines.get(lead.id)!.text, lead.title ?? ''), tone: 'approval' };
+    line = { text: copy.waitingSession(lines.get(lead.id)!.text, lead.title ?? ''), tone: 'approval' };
     target = { kind: 'session', id: lead.id };
   } else if (summaryOwnerLine) {
     line = summaryOwnerLine;
@@ -669,13 +741,12 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     target = coordinator ? { kind: 'session', id: coordinator.id } : { kind: 'project', id: projectId };
   } else if (coordinatorDown) {
     line = coordinatorDown === 'failed'
-      ? { text: SESSION_PROJECT_COPY.coordinatorFailed, tone: 'failed' }
-      : { text: SESSION_PROJECT_COPY.coordinatorRetrying, tone: 'preview' };
+      ? { text: copy.coordinatorFailed, tone: 'failed' }
+      : { text: copy.coordinatorRetrying, tone: 'preview' };
     target = { kind: 'session', id: coordinator!.id };
   } else if (coordinator && summary?.attention?.coordinatorItems) {
     const held = summary.attention.coordinatorItems;
-    const copy = SESSION_PROJECT_COORDINATOR_COPY[held.leadKind];
-    line = { text: [copy, elapsedLabel(held.oldestWaitingSince, opts.now ?? Date.now())].filter(Boolean).join(' · '), tone: 'running' };
+    line = { text: [sessionProjectLeadWord(held.leadKind, t), elapsedLabel(held.oldestWaitingSince, opts.now ?? Date.now(), t)].filter(Boolean).join(' · '), tone: 'running' };
     target = { kind: 'session', id: coordinator.id };
   } else if (coordinator && coordinatorLine && !opts.runnerOffline && opts.motion(coordinator) === 'spinner') {
     line = coordinatorLine;
@@ -687,7 +758,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     line = coordinatorLine;
     target = { kind: 'session', id: coordinator!.id };
   } else {
-    line = { text: SESSION_PROJECT_COPY.noCoordinator, tone: 'preview' };
+    line = { text: copy.noCoordinator, tone: 'preview' };
     target = { kind: 'project', id: projectId };
   }
   const latest = members.length
@@ -709,7 +780,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
   return {
     id: projectId,
     projectId,
-    title: summary?.title ?? membership?.projectTitle ?? SESSION_PROJECT_COPY.untitled,
+    title: summary?.title ?? membership?.projectTitle ?? copy.untitled,
     status: summary?.status ?? membership?.projectStatus ?? 'OPEN',
     members: [...members],
     sessionCount: Math.max(

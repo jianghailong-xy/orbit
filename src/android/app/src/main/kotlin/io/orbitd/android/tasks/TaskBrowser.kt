@@ -1,5 +1,6 @@
 package io.orbitd.android.tasks
 
+import io.orbitd.android.i18n.LocalOrbitL10n
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.net.ApiError
+import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.directory.orderedWorkspaceRows
 import io.orbitd.android.navigation.*
 import io.orbitd.android.taskprojects.RefreshNudge
@@ -80,6 +82,8 @@ private class TaskListData {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("orbit.tasks", Context.MODE_PRIVATE) }
     val api = remember(handle) { TaskApi(app.session, handle) { app.canWrite(handle) } }
@@ -150,7 +154,7 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                 header.await()?.let { if (current()) data.header = it }
             }
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { if (current()) data.error = taskError(failure) }
+        catch (failure: Exception) { if (current()) data.error = taskError(failure, l10n) }
         finally { if (generation == data.generation) data.loading = false }
         if (current() && data.again && data.attached) load(reset = false)
     }
@@ -176,8 +180,8 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
             try { operation() }
             catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
-                val conflict = TaskRunHandoff.readConflict(failure)
-                if (conflict != null) data.conflict = conflict else data.error = taskError(failure)
+                val conflict = TaskRunHandoff.readConflict(failure, l10n)
+                if (conflict != null) data.conflict = conflict else data.error = taskError(failure, l10n)
             } finally {
                 id?.let { data.busy = data.busy - it }
                 app.realtime.refreshDirectory()
@@ -189,9 +193,9 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
     fun run(task: JsonObject) { val id = task.text("id") ?: return; mutate(id) { api.execute(id, UUID.randomUUID().toString(), revisionOf(task)) } }
 
     val scopeTitle = when (listId) {
-        null -> TaskListCopy.allTasks
-        "none" -> TaskListCopy.noList
-        else -> data.lists.firstOrNull { ObjectId.same(it.text("id"), listId) }?.text("title") ?: data.header?.text("title") ?: "Task List"
+        null -> listWords.allTasks
+        "none" -> listWords.noList
+        else -> data.lists.firstOrNull { ObjectId.same(it.text("id"), listId) }?.text("title") ?: data.header?.text("title") ?: listWords.untitledList
     }
     val overview = data.overview ?: TaskOverview()
     val pinnedShown = if (!batches && TaskListLogic.pinsHappeningNow(filter, null, labels)) TaskListLogic.sorted(data.pinned, TaskSort.STATUS, false) else emptyList()
@@ -203,9 +207,9 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
         // The bar: the scope switcher and the one options menu — or, while selecting, the bulk bar.
         if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val all = allIds.isNotEmpty() && selected.containsAll(allIds)
-            TextButton(onClick = { selected = if (all) emptyList() else allIds }) { Text(if (all) TaskListCopy.deselectAll else TaskListCopy.selectAll) }
-            Text(TaskListCopy.selected(selected.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            TextButton(onClick = { selecting = false; selected = emptyList() }, modifier = Modifier.testTag("tasks-select-done")) { Text("Done", fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = { selected = if (all) emptyList() else allIds }) { Text(if (all) listWords.deselectAll else listWords.selectAll) }
+            Text(listWords.selected(selected.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = { selecting = false; selected = emptyList() }, modifier = Modifier.testTag("tasks-select-done")) { Text(l10n.t(Common.done), fontWeight = FontWeight.SemiBold) }
         } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { directoryOpen = true }, modifier = Modifier.weight(1f).testTag("tasks-scope")) {
                 Text("$scopeTitle ▾", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
@@ -218,9 +222,9 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                 labels = { labelsOpen = true }, refresh = { scope.launch { navigation(); load(reset = false) } })
         }
         if (batches) OutlinedTextField(labelQuery, { labelQuery = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("task-label-search"),
-            label = { Text(TaskListCopy.searchLabels) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
+            label = { Text(listWords.searchLabels) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
         else OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("task-search"),
-            label = { Text(TaskListCopy.searchTasks) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
+            label = { Text(listWords.searchTasks) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().testTag("tasks-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                 item {
@@ -233,12 +237,12 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                             scope.launch {
                                 try { open(OrbitRoute(Destination.SESSION, api.console(id))) }
                                 catch (cancel: CancellationException) { throw cancel }
-                                catch (failure: Exception) { data.error = taskError(failure) }
+                                catch (failure: Exception) { data.error = taskError(failure, l10n) }
                             }
                         } }
                         if (overview.total > 0) TaskProgressLine(overview)
                         val inProjects = overview.inProjectsTasks ?: 0
-                        if (query.projectId != null && inProjects > 0) Text("${TaskListCopy.scopeNoteLead} $inProjects ${TaskListCopy.scopeNoteTail(overview.inProjectsProjects ?: 0)} ${TaskListCopy.projectsLink}",
+                        if (query.projectId != null && inProjects > 0) Text("${listWords.scopeNote(inProjects, overview.inProjectsProjects ?: 0)} ${listWords.projectsLink}",
                             Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.PROJECTS, origin = Origin.LIST)) }.testTag("tasks-scope-note"),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -248,34 +252,34 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                         TaskListLogic.availableFilters(overview, filter).forEach { option ->
                             val count = overview.count(option)
                             FilterChip(filter == option, { filter = option; preferences.edit().putString(FILTER_PREFERENCE, option.name).apply() },
-                                label = { Text("${option.title} $count") }, modifier = Modifier.testTag("task-filter:${option.name}"))
+                                label = { Text("${option.title(l10n)} $count") }, modifier = Modifier.testTag("task-filter:${option.name}"))
                         }
                     }
                 }
                 if (labels.isNotEmpty()) item {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         labels.forEach { label -> InputChip(true, { labels = labels - label }, label = { Text(label) },
-                            trailingIcon = { Text("✕") }, modifier = Modifier.semantics { contentDescription = "Remove $label" }) }
+                            trailingIcon = { Text("✕") }, modifier = Modifier.semantics { contentDescription = listWords.removeLabel(label) }) }
                     }
                 }
                 if (batches) {
                     val table = data.labels
                     val rows = table?.objects("items").orEmpty().filter { labelQuery.isBlank() || it.text("label").orEmpty().contains(labelQuery.trim(), ignoreCase = true) }
-                    item { TaskSectionHeader(TaskListCopy.batchesView, table?.number("labelTotal")?.toString(), trailing = {
-                        Text(TaskListCopy.byLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }) }
+                    item { TaskSectionHeader(listWords.batchesView, table?.number("labelTotal")?.toString(), trailing = {
+                        Text(listWords.byLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }) }
                     items(rows, key = { "batch:${it.text("label")}" }) { row -> TaskBatchRow(row) { labels = listOf(row.text("label").orEmpty()); batches = false } }
                     if (table?.flag("truncated") == true) item {
-                        Text(TaskListCopy.showingLargest(table.objects("items").size, table.number("labelTotal") ?: 0), style = MaterialTheme.typography.bodySmall)
+                        Text(listWords.showingLargest(table.objects("items").size, table.number("labelTotal") ?: 0), style = MaterialTheme.typography.bodySmall)
                     }
-                    if (table != null && table.objects("items").isEmpty()) item { EmptyState(TaskListCopy.batchesView, TaskListCopy.noLabels) }
+                    if (table != null && table.objects("items").isEmpty()) item { EmptyState(listWords.batchesView, listWords.noLabels) }
                 } else {
                     if (pinnedShown.isNotEmpty()) {
-                        item { TaskSectionHeader(TaskListCopy.happeningNow, data.pinnedTotal.toString()) }
+                        item { TaskSectionHeader(listWords.happeningNow, data.pinnedTotal.toString()) }
                         items(pinnedShown, key = { "pinned:${it.text("id")}" }) { task -> ListedTask(task, selecting, task.text("id") in selected,
                             { id -> selected = if (id in selected) selected - id else selected + id }, open, { run(it) }, { toDelete = it }, connected, data.busy) }
                     }
                     if (rest.isNotEmpty()) {
-                        item { TaskSectionHeader(TaskListCopy.restHeader(sort, descending)) }
+                        item { TaskSectionHeader(listWords.restHeader(sort, descending)) }
                         items(rest, key = { "row:${it.text("id")}" }) { task -> ListedTask(task, selecting, task.text("id") in selected,
                             { id -> selected = if (id in selected) selected - id else selected + id }, open, { run(it) }, { toDelete = it }, connected, data.busy) }
                     }
@@ -295,33 +299,33 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
                                         data.cursor = page.text("nextCursor")
                                     }
                                 } catch (cancel: CancellationException) { throw cancel }
-                                catch (failure: Exception) { if (key == data.query) data.error = taskError(failure) }
+                                catch (failure: Exception) { if (key == data.query) data.error = taskError(failure, l10n) }
                                 finally { data.loadingMore = false }
                             }
                         }, enabled = !data.loadingMore && !data.loading, modifier = Modifier.fillMaxWidth().testTag("tasks-load-more")) {
-                            Text(if (data.loadingMore) TaskListCopy.loading else TaskListCopy.loadMore)
+                            Text(if (data.loadingMore) listWords.loading else listWords.loadMore)
                         }
                     }
                     if (data.loaded && pinnedShown.isEmpty() && rest.isEmpty()) item {
                         val q = search.trim()
-                        EmptyState(if (q.isEmpty()) TaskListLogic.emptyTitle(listId, filter) else TaskListCopy.noneMatch(q), null)
+                        EmptyState(if (q.isEmpty()) TaskListLogic.emptyTitle(listId, filter, l10n) else listWords.noneMatch(q), null)
                     }
                 }
             }
             if (data.loading && data.rows.isEmpty() && !data.loaded) CircularProgressIndicator(Modifier.align(Alignment.Center))
             else if (!data.loaded && data.error != null) Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("tasks-load-failed"),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(TaskListCopy.loadFailed, style = MaterialTheme.typography.titleMedium)
+                Text(listWords.loadFailed, style = MaterialTheme.typography.titleMedium)
                 Text(data.error.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { scope.launch { load(reset = true) } }) { Text("Retry") }
+                Button(onClick = { scope.launch { load(reset = true) } }) { Text(l10n.t(Common.retry)) }
             }
         }
         if (selecting) Row(Modifier.fillMaxWidth().padding(8.dp).testTag("tasks-bulk-bar"), horizontalArrangement = Arrangement.SpaceBetween) {
             val enabled = connected && selected.isNotEmpty() && selected.size <= TaskApi.BATCH_LIMIT
-            TextButton(onClick = { batchAction = TaskBatchAction.RUN }, enabled = enabled) { Text(TaskListCopy.run) }
-            TextButton(onClick = { batchAction = TaskBatchAction.STOP }, enabled = enabled) { Text(TaskListCopy.stop) }
-            TextButton(onClick = { batchAction = TaskBatchAction.ASSIGN }, enabled = enabled) { Text(TaskListCopy.setAssignee) }
-            TextButton(onClick = { batchAction = TaskBatchAction.DELETE }, enabled = enabled) { Text(TaskListCopy.delete, color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = { batchAction = TaskBatchAction.RUN }, enabled = enabled) { Text(listWords.run) }
+            TextButton(onClick = { batchAction = TaskBatchAction.STOP }, enabled = enabled) { Text(listWords.stop) }
+            TextButton(onClick = { batchAction = TaskBatchAction.ASSIGN }, enabled = enabled) { Text(listWords.setAssignee) }
+            TextButton(onClick = { batchAction = TaskBatchAction.DELETE }, enabled = enabled) { Text(listWords.delete, color = MaterialTheme.colorScheme.error) }
         }
     }
 
@@ -335,28 +339,28 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
             val trigger = UUID.randomUUID().toString()
             mutate(null) { api.batch(action, ids, trigger, assignee, revision = ids.sorted().joinToString(",") + ":" + trigger) }
         }
-        AlertDialog(onDismissRequest = { batchAction = null }, title = { Text(TaskListCopy.batchTitle(action, ids.size)) },
+        AlertDialog(onDismissRequest = { batchAction = null }, title = { Text(listWords.batchTitle(action, ids.size)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(TaskListCopy.batchMessage(action, ids.size))
+                Text(listWords.batchMessage(action, ids.size))
                 if (action == TaskBatchAction.ASSIGN) {
-                    orderedWorkspaceRows(workspaces).forEach { workspace -> TextButton(onClick = { finish(workspace.text("id")) }, enabled = connected) { Text(workspace.text("name") ?: "Workspace") } }
-                    TextButton(onClick = { finish(null) }, enabled = connected) { Text(TaskListCopy.unassigned) }
+                    orderedWorkspaceRows(workspaces).forEach { workspace -> TextButton(onClick = { finish(workspace.text("id")) }, enabled = connected) { Text(workspace.text("name") ?: l10n.t(Common.workspace)) } }
+                    TextButton(onClick = { finish(null) }, enabled = connected) { Text(listWords.unassigned) }
                 }
             } },
             confirmButton = { if (action != TaskBatchAction.ASSIGN) TextButton(onClick = { finish() }, enabled = connected, modifier = Modifier.testTag("tasks-bulk-confirm")) {
-                Text(when (action) { TaskBatchAction.RUN -> TaskListCopy.run; TaskBatchAction.STOP -> TaskListCopy.stop; else -> TaskListCopy.delete },
+                Text(when (action) { TaskBatchAction.RUN -> listWords.run; TaskBatchAction.STOP -> listWords.stop; else -> listWords.delete },
                     color = if (action == TaskBatchAction.RUN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             } },
-            dismissButton = { TextButton(onClick = { batchAction = null }) { Text("Cancel") } })
+            dismissButton = { TextButton(onClick = { batchAction = null }) { Text(l10n.t(Common.cancel)) } })
     }
     toDelete?.let { task ->
-        AlertDialog(onDismissRequest = { toDelete = null }, title = { Text(TaskListCopy.deleteTitle) }, text = { Text(TaskListCopy.deleteMessage) },
+        AlertDialog(onDismissRequest = { toDelete = null }, title = { Text(listWords.deleteTitle) }, text = { Text(listWords.deleteMessage) },
             confirmButton = { TextButton(onClick = {
                 toDelete = null
                 val id = task.text("id") ?: return@TextButton
                 mutate(id) { api.delete(id, revisionOf(task)) }
-            }, enabled = connected) { Text("Delete ${task.text("title").orEmpty()}", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } })
+            }, enabled = connected) { Text(listWords.deleteNamed(task.text("title").orEmpty()), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(l10n.t(Common.cancel)) } })
     }
     if (directoryOpen) TaskListsDirectory(data.lists, data.unlisted, listId, close = { directoryOpen = false }) { picked ->
         directoryOpen = false
@@ -371,6 +375,8 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
 @Composable
 private fun ListedTask(task: JsonObject, selecting: Boolean, checked: Boolean, toggle: (String) -> Unit, open: (OrbitRoute) -> Unit,
     run: (JsonObject) -> Unit, delete: (JsonObject) -> Unit, connected: Boolean, busy: Set<String>) {
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
     val id = task.text("id") ?: return
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -382,12 +388,12 @@ private fun ListedTask(task: JsonObject, selecting: Boolean, checked: Boolean, t
         }
         OrbitDropdownMenu(menu, { menu = false }) {
             // A task already going offers its run instead of a press that can only be refused.
-            val entry = TaskRunHandoff.entry(task)
+            val entry = TaskRunHandoff.entry(task, l10n)
             if (entry.kind == TaskRunHandoff.EntryKind.OPEN_RUN) DropdownMenuItem(text = { Text(entry.label) }, onClick = {
                 menu = false; open(OrbitRoute(if (entry.sessionId != null) Destination.SESSION else Destination.TASK, entry.sessionId ?: id))
             }) else if (TaskListLogic.canStart(task)) DropdownMenuItem(text = { Text(entry.label) }, enabled = connected && id !in busy,
                 onClick = { menu = false; run(task) })
-            DropdownMenuItem(text = { Text(TaskListCopy.delete, color = MaterialTheme.colorScheme.error) }, enabled = connected && id !in busy,
+            DropdownMenuItem(text = { Text(listWords.delete, color = MaterialTheme.colorScheme.error) }, enabled = connected && id !in busy,
                 onClick = { menu = false; delete(task) })
         }
     }
@@ -397,50 +403,58 @@ private fun ListedTask(task: JsonObject, selecting: Boolean, checked: Boolean, t
 @Composable
 private fun TaskOptionsMenu(batches: Boolean, sort: TaskSort, descending: Boolean, labelled: Boolean, select: () -> Unit, view: (Boolean) -> Unit,
     pickSort: (TaskSort) -> Unit, order: (Boolean) -> Unit, labels: () -> Unit, refresh: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.testTag("tasks-options").semantics { contentDescription = "Task options" }) {
+        TextButton(onClick = { open = true }, modifier = Modifier.testTag("tasks-options").semantics { contentDescription = listWords.options }) {
             Text(if (labelled) "⋯ •" else "⋯", style = MaterialTheme.typography.titleLarge)
         }
         OrbitDropdownMenu(open, { open = false }) {
-            DropdownMenuItem(text = { Text(TaskListCopy.selectTasks) }, enabled = !batches, onClick = { open = false; select() })
+            DropdownMenuItem(text = { Text(listWords.selectTasks) }, enabled = !batches, onClick = { open = false; select() })
             OrbitMenuDivider()
-            Text(TaskListCopy.viewAs, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
-            DropdownMenuItem(text = { Text(TaskListCopy.tasksView) }, leadingIcon = { Text(if (!batches) "✓" else " ") }, onClick = { open = false; view(false) })
-            DropdownMenuItem(text = { Column { Text(TaskListCopy.batchesView); Text(TaskListCopy.groupedByLabel, style = MaterialTheme.typography.bodySmall) } },
+            Text(listWords.viewAs, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+            DropdownMenuItem(text = { Text(listWords.tasksView) }, leadingIcon = { Text(if (!batches) "✓" else " ") }, onClick = { open = false; view(false) })
+            DropdownMenuItem(text = { Column { Text(listWords.batchesView); Text(listWords.groupedByLabel, style = MaterialTheme.typography.bodySmall) } },
                 leadingIcon = { Text(if (batches) "✓" else " ") }, onClick = { open = false; view(true) })
             OrbitMenuDivider()
-            Text("${TaskListCopy.sortBy} · ${TaskListCopy.restHeader(sort, descending)}", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            Text("${listWords.sortBy} · ${listWords.restHeader(sort, descending)}", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelMedium)
-            TaskSort.entries.forEach { option -> DropdownMenuItem(text = { Text(option.title) }, leadingIcon = { Text(if (option == sort) "✓" else " ") },
+            TaskSort.entries.forEach { option -> DropdownMenuItem(text = { Text(option.title(l10n)) }, leadingIcon = { Text(if (option == sort) "✓" else " ") },
                 onClick = { open = false; pickSort(option) }) }
-            DropdownMenuItem(text = { Text("Descending") }, leadingIcon = { Text(if (descending) "✓" else " ") }, onClick = { open = false; order(true) })
-            DropdownMenuItem(text = { Text("Ascending") }, leadingIcon = { Text(if (!descending) "✓" else " ") }, onClick = { open = false; order(false) })
+            DropdownMenuItem(text = { Text(listWords.descendingWord) }, leadingIcon = { Text(if (descending) "✓" else " ") }, onClick = { open = false; order(true) })
+            DropdownMenuItem(text = { Text(listWords.ascendingWord) }, leadingIcon = { Text(if (!descending) "✓" else " ") }, onClick = { open = false; order(false) })
             OrbitMenuDivider()
-            DropdownMenuItem(text = { Text(TaskListCopy.filterByLabel) }, onClick = { open = false; labels() })
-            DropdownMenuItem(text = { Text("Refresh") }, onClick = { open = false; refresh() })
+            DropdownMenuItem(text = { Text(listWords.filterByLabel) }, onClick = { open = false; labels() })
+            DropdownMenuItem(text = { Text(listWords.refresh) }, onClick = { open = false; refresh() })
         }
     }
 }
 
 @Composable
 private fun SteeringSessionButton(enabled: Boolean, open: () -> Unit) {
-    FilledTonalButton(onClick = open, enabled = enabled, modifier = Modifier.testTag("task-list-steering")) { Text(TaskListCopy.steeringSession) }
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
+    FilledTonalButton(onClick = open, enabled = enabled, modifier = Modifier.testTag("task-list-steering")) { Text(listWords.steeringSession) }
 }
 
 /** The bar and "Done 648 / 704": the one number the chips do not say. */
 @Composable
 private fun TaskProgressLine(overview: TaskOverview) {
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.testTag("tasks-progress")) {
         LinearProgressIndicator(progress = { overview.done.toFloat() / maxOf(overview.total, 1) }, modifier = Modifier.fillMaxWidth(),
             color = io.orbitd.android.ui.LocalOrbitColors.current.success)
-        Text("Done ${overview.done} / ${overview.total}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(listWords.doneOf(overview.done, overview.total), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 /** One label's progress: the label and how many are done, then a bar and how many are left. */
 @Composable
 private fun TaskBatchRow(row: JsonObject, open: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
     val total = row.number("total") ?: 0
     val done = row.number("done") ?: 0
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(vertical = 8.dp).testTag("batch:${row.text("label")}"),
@@ -452,7 +466,7 @@ private fun TaskBatchRow(row: JsonObject, open: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LinearProgressIndicator(progress = { done.toFloat() / maxOf(total, 1) }, modifier = Modifier.width(150.dp),
                 color = io.orbitd.android.ui.LocalOrbitColors.current.success)
-            Text(TaskListCopy.left(maxOf(total - done, 0)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(listWords.left(maxOf(total - done, 0)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     HorizontalDivider()
@@ -470,25 +484,27 @@ private fun EmptyState(title: String, detail: String?) {
 /** The directory of lists: All tasks, No list, then Active and Completed lists, searchable. */
 @Composable
 private fun TaskListsDirectory(lists: List<JsonObject>, unlisted: Int, current: String?, close: () -> Unit, pick: (String?) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
     val owned = lists.filter { !TaskListLogic.isProjectOnlyList(it) && (q.isEmpty() || it.text("title").orEmpty().contains(q, ignoreCase = true)) }
     val active = owned.filter { !TaskListLogic.listIsCompleted(it) }
     val completed = owned.filter(TaskListLogic::listIsCompleted)
-    AlertDialog(onDismissRequest = close, title = { Text(TaskListCopy.taskListsTitle) }, confirmButton = { TextButton(onClick = close) { Text("Done") } },
+    AlertDialog(onDismissRequest = close, title = { Text(listWords.taskListsTitle) }, confirmButton = { TextButton(onClick = close) { Text(l10n.t(Common.done)) } },
         text = {
             LazyColumn(Modifier.heightIn(max = 480.dp).testTag("task-lists-directory")) {
-                item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(TaskListCopy.searchLists) }, singleLine = true) }
+                item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(listWords.searchLists) }, singleLine = true) }
                 if (q.isEmpty()) {
-                    item { ScopeRow(TaskListCopy.allTasks, null, current == null) { pick(null) } }
-                    item { ScopeRow(TaskListCopy.noList, unlisted, current == "none") { pick("none") } }
+                    item { ScopeRow(listWords.allTasks, null, current == null) { pick(null) } }
+                    item { ScopeRow(listWords.noList, unlisted, current == "none") { pick("none") } }
                 }
-                if (active.isNotEmpty()) item { Text("Active", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp)) }
+                if (active.isNotEmpty()) item { Text(listWords.activeGroup, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp)) }
                 items(active, key = { "active:${it.text("id")}" }) { list -> ListRow(list, false, ObjectId.same(list.text("id"), current)) { pick(list.text("id")) } }
-                if (completed.isNotEmpty()) item { Text("Completed", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp)) }
+                if (completed.isNotEmpty()) item { Text(listWords.completedGroup, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp)) }
                 items(completed, key = { "done:${it.text("id")}" }) { list -> ListRow(list, true, ObjectId.same(list.text("id"), current)) { pick(list.text("id")) } }
                 if (q.isNotEmpty() && active.isEmpty() && completed.isEmpty()) item {
-                    Column { Text(TaskListCopy.noMatchingLists, style = MaterialTheme.typography.titleSmall); Text(TaskListCopy.noListMatches(q), style = MaterialTheme.typography.bodySmall) }
+                    Column { Text(listWords.noMatchingLists, style = MaterialTheme.typography.titleSmall); Text(listWords.noListMatches(q), style = MaterialTheme.typography.bodySmall) }
                 }
             }
         })
@@ -520,15 +536,17 @@ private fun ListRow(list: JsonObject, completed: Boolean, selected: Boolean, pic
 /** The labels picker: searchable, several at once, each with its count; Clear and Done. */
 @Composable
 private fun TaskLabelsSheet(rows: List<JsonObject>, initial: List<String>, close: () -> Unit, apply: (List<String>) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val listWords = TaskListWords(l10n)
     var picked by rememberSaveable { mutableStateOf(initial) }
     var query by rememberSaveable { mutableStateOf("") }
     val shown = rows.filter { query.isBlank() || it.text("label").orEmpty().contains(query.trim(), ignoreCase = true) }
-    AlertDialog(onDismissRequest = close, title = { Text(TaskListCopy.labelsTitle) },
-        confirmButton = { TextButton(onClick = { apply(rows.mapNotNull { it.text("label") }.filter { it in picked }) }, modifier = Modifier.testTag("task-labels-done")) { Text("Done") } },
-        dismissButton = { TextButton(onClick = { picked = emptyList() }, enabled = picked.isNotEmpty()) { Text(TaskListCopy.clearLabels) } },
+    AlertDialog(onDismissRequest = close, title = { Text(listWords.labelsTitle) },
+        confirmButton = { TextButton(onClick = { apply(rows.mapNotNull { it.text("label") }.filter { it in picked }) }, modifier = Modifier.testTag("task-labels-done")) { Text(l10n.t(Common.done)) } },
+        dismissButton = { TextButton(onClick = { picked = emptyList() }, enabled = picked.isNotEmpty()) { Text(listWords.clearLabels) } },
         text = {
             LazyColumn(Modifier.heightIn(max = 460.dp).testTag("task-labels")) {
-                item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(TaskListCopy.searchLabels) }, singleLine = true) }
+                item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text(listWords.searchLabels) }, singleLine = true) }
                 items(shown, key = { it.text("label").orEmpty() }) { row ->
                     val label = row.text("label").orEmpty()
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { picked = if (label in picked) picked - label else picked + label }

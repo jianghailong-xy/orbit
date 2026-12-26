@@ -1,7 +1,6 @@
 package io.orbitd.android.core.cards
 
 import io.orbitd.android.core.protocol.Wire
-import java.io.File
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -73,19 +72,19 @@ class ProviderWriteCardTest {
         assertEquals("1M", ProviderWriteCards.contextSize(1_000_000))
     }
 
-    /** The words are the web's and iOS's, read out of the sources that say them there. A missing source fails, never skips. */
+    /** The words are the web's, by the catalog keys both read. */
     @Test fun everyClientSaysTheCardTheSameWay() {
-        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/web/src/components/ApprovalPanel.tsx").exists() }
-        val web = File(root, "src/web/src/components/ApprovalPanel.tsx").readText()
-        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/OrbitAskPreview.swift").readText()
-        listOf(CardVerb.ADD_PROVIDER.label, CardVerb.SAVE_CHANGES.label, CardVerb.DELETE_IT.label, ProviderWriteCards.modelsReplace,
-            ProviderWriteCards.changeNote, ProviderWriteCards.deleteNote, ProviderWriteCards.keySet, "Protocol", "Base URL", "API key",
-            "Default model", "OpenAI Responses", "Anthropic Messages").forEach { words ->
-            assertTrue("the web says \"$words\"", web.contains(words))
-            assertTrue("iOS says \"$words\"", swift.contains(words))
-        }
-        listOf(ProviderWriteCards.createTool, ProviderWriteCards.updateTool, ProviderWriteCards.deleteTool).forEach {
-            assertTrue("iOS says \"${ProviderWriteCards.title(it)}\"", swift.contains(ProviderWriteCards.title(it)))
+        ApprovalCopyParity.assertShared("ProviderWriteCards.kt", listOf("approvalProviderLabel", "approvalProviderProtocol", "approvalProviderBaseUrl", "approvalProviderApiKey",
+            "approvalProviderKeySet", "approvalProviderDefaultModel", "approvalProviderContext", "approvalProviderModels",
+            "approvalProviderModelsReplace", "approvalProviderChangeNote", "approvalProviderDeleteNote"))
+        ApprovalCopyParity.assertShared("ApprovalWords.kt", listOf("approvalProviderAdd", "approvalSaveChanges", "approvalDeleteIt"))
+        assertEquals("Models · replaces the current list", ProviderWriteCards.modelsReplace)
+        assertEquals("Only the fields shown change. Everything else stays as it is.", ProviderWriteCards.changeNote)
+        assertEquals("The provider and its key are removed from your account.", ProviderWriteCards.deleteNote)
+        ApprovalCopyParity.assertTranslated("Change this provider?") { ProviderWriteCards.title(ProviderWriteCards.updateTool, it) }
+        ApprovalCopyParity.assertTranslated("Default model") { ProviderWriteCards.read(ProviderWriteCards.updateTool, update, it).fields.single().caption }
+        ApprovalCopyParity.assertTranslated("Qwen3 Coder 30B (Ollama, 64K) · 64K context") {
+            ProviderWriteCards.read(ProviderWriteCards.updateTool, update, it).models!![1].detail
         }
     }
 }

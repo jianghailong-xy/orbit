@@ -39,6 +39,7 @@ func catalogFullestCLIContext(t *testing.T) {
 	t.Setenv(envBrowser, "on")
 	t.Setenv(envSandbox, "on")
 	t.Setenv(envPreview, "on")
+	t.Setenv(envServices, "on")
 	// On the Orbit Cloud runner: browser_request_sign_in is offered only there (browser_tools.go).
 	t.Setenv(envManagedRunnerGeneration, "3")
 	t.Setenv("ORBIT_USER_TOKEN", "")
@@ -202,7 +203,7 @@ func TestEveryOperationHasCatalogMetadata(t *testing.T) {
 		objectAgent: true, objectRunner: true, objectProvider: true, objectWatch: true,
 		objectWiki: true, objectFile: true, objectOwner: true, objectAccount: true,
 		objectBackgroundJob: true, objectPermission: true, objectMergeReceipt: true, objectSchedule: true,
-		objectCatalog: true, objectSubagent: true, objectBrowser: true, objectSandbox: true,
+		objectCatalog: true, objectSubagent: true, objectBrowser: true, objectSandbox: true, objectService: true,
 	}
 	validRisks := map[operationRisk]bool{riskLow: true, riskMedium: true, riskHigh: true}
 	validApprovals := map[operationApproval]bool{approvalKindNone: true, approvalKindCard: true, approvalKindOwner: true}

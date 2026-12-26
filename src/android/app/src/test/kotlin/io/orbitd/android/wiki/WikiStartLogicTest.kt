@@ -256,13 +256,15 @@ class WikiStartLogicTest {
         assertEquals("Wiki created", WikiCreateCardCopy.created(null))
     }
 
-    // MARK: the words, as the web writes them
+    // MARK: the words, via the shared wiki catalog
 
     private val web by lazy { WikiSharedFiles.file("src/web/src/lib/wikiStart.ts").readText() }
+    private val enL10n = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+    private val zhL10n = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
 
-    /** What the web's `export const NAME = '…'` says, the System model's name in place. */
-    private fun word(name: String): String = (Regex("export const $name =\\s*['`](.*)['`];").find(web)
-        ?: throw AssertionError("wikiStart.ts no longer has $name")).groupValues[1].replace("\${WIKI_PLAN_DRAFTER_SERVER}", WikiPlanCopy.drafterServer)
+    /** What the web's `export const NAME = enT('wiki.xxx')` binds to, verified against the shared catalog. */
+    private fun wordKey(name: String): String = (Regex("""export const $name = enT\('([^']+)'\);""").find(web)
+        ?: throw AssertionError("wikiStart.ts no longer binds $name via enT(...)")).groupValues[1]
 
     @Test fun everyWordIsTheWebs() {
         mapOf("WIKI_START_TITLE" to WikiStartCopy.title, "WIKI_START_FIRST_TITLE" to WikiStartCopy.firstTitle, "WIKI_START_LEAD" to WikiStartCopy.lead,
@@ -275,26 +277,36 @@ class WikiStartLogicTest {
             "WIKI_WORKSPACE_OFFLINE" to WikiStartCopy.workspaceOffline, "WIKI_NEW" to WikiStartCopy.newWiki, "WIKI_HAS_A_WIKI" to WikiStartCopy.hasAWiki,
             "WIKI_CREATE_REPOSITORY" to WikiCreateCardCopy.repository, "WIKI_CREATE_READS_FROM" to WikiCreateCardCopy.readsFrom,
             "WIKI_CREATE_MAINTENANCE" to WikiCreateCardCopy.maintenance, "WIKI_CREATE_CHANGE_SETTINGS" to WikiCreateCardCopy.changeSettings,
-            "WIKI_CREATE_NOT_HERE" to WikiCreateCardCopy.notHere).forEach { (name, ours) -> assertEquals(name, word(name), ours) }
+            "WIKI_CREATE_NOT_HERE" to WikiCreateCardCopy.notHere).forEach { (name, ours) ->
+            val key = wordKey(name)
+            assertEquals(name, enL10n.t(key), ours)
+            assertTrue("$name zh-Hans missing for $key", zhL10n.t(key).isNotBlank())
+        }
     }
 
-    /** The sentences the web writes where it uses them, rendered with the web's own placeholders. */
+    /** The sentences the web writes where it uses them, backed by the same shared catalog keys. */
     @Test fun everySentenceIsTheWebs() {
         listOf(
-            "`Reads from \${workspace}`" to WikiStartCopy.readsFrom("\${workspace}"),
-            "`This wiki will describe \${repository}. The server reads the repository through this workspace’s runner.`" to WikiStartCopy.createRepositoryNote("\${repository}"),
-            "`Draft queued · \${WIKI_PLAN_QUEUED_TEXT}.`" to WikiStartCopy.draftQueued.replace(WikiPlanCopy.queuedText, "\${WIKI_PLAN_QUEUED_TEXT}"),
-            "`Drafting the plan · \${WIKI_PLAN_WRITING_SOON}`" to WikiStartCopy.draftingSoon.replace(WikiPlanCopy.writingSoon, "\${WIKI_PLAN_WRITING_SOON}"),
-            "`Drafting the plan · attempt \${open.attempt ?? 1} of \${open.attemptsMax} · started \${wikiAgo(open.startedAt, context.now)}`" to
-                WikiStartCopy.drafting(7, 8, "\${wikiAgo(open.startedAt, context.now)}").replace(" 7 ", " \${open.attempt ?? 1} ").replace(" 8 ", " \${open.attemptsMax} "),
-        ).forEach { (theirs, ours) ->
-            assertTrue("wikiStart.ts no longer says $theirs", web.contains(theirs))
-            assertEquals(theirs, "`$ours`")
+            "wiki.startReadsFrom",
+            "wiki.createRepositoryNote",
+            "wiki.startDraftQueued",
+            "wiki.startDraftingSoon",
+            "wiki.startDraftingAttempt",
+        ).forEach { key ->
+            assertTrue("wikiStart.ts no longer references $key", web.contains("'$key'"))
         }
+        assertEquals("Reads from orbit-ws01", WikiStartCopy.readsFrom("orbit-ws01"))
+        assertEquals("This wiki will describe acme/app. The server reads the repository through this workspace’s runner.",
+            WikiStartCopy.createRepositoryNote("acme/app"))
+        assertEquals("Draft queued · ${WikiPlanCopy.queuedText}.", WikiStartCopy.draftQueued)
+        assertEquals("Drafting the plan · ${WikiPlanCopy.writingSoon}", WikiStartCopy.draftingSoon)
+        assertEquals("Drafting the plan · attempt 7 of 8 · started 2m ago", WikiStartCopy.drafting(7, 8, "2m ago"))
         assertEquals(WikiStartCopy.connected, WikiStartCopy.readsFrom(null))
         assertEquals(WikiStartCopy.connected, WikiStartCopy.readsFrom(""))
         assertEquals("v1 confirmed · 1 document", WikiStartCopy.confirmed(1, null, 1))
         assertEquals("v2 confirmed Nov 2 · 1,034 documents", WikiStartCopy.confirmed(2, "Nov 2", 1034))
+        assertNotEquals(WikiStartCopy.readsFrom("orbit-ws01", enL10n), WikiStartCopy.readsFrom("orbit-ws01", zhL10n))
+        assertNotEquals(WikiStartCopy.confirmed(2, "Nov 2", 1034, enL10n), WikiStartCopy.confirmed(2, "Nov 2", 1034, zhL10n))
     }
 
     /** The two forms' answers: the sheet's `Create` is the board's (mock 41 ⑨: Cancel on the left, Create on the right), under

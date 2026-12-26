@@ -8,8 +8,9 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, ProjectStatus, TaskStatus } from '@prisma/client';
-import { type ProjectPauseReason, RunEventType, uuidToBase62 } from '@orbit/shared';
+import { type ProjectPauseReason, RunEventType, type UiLanguage, uuidToBase62 } from '@orbit/shared';
 
+import { serverTranslator } from '../common/server-locale';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -136,12 +137,14 @@ const COORDINATOR_ENDED = 'COORDINATOR_ENDED' satisfies ProjectPauseReason;
 export function coordinatorEndedPush(
   projectTitle: string,
   waiting: 'EVIDENCE' | 'EXCEPTION_ITEM' = 'EVIDENCE',
+  locale: UiLanguage = 'en',
 ): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
   return {
-    title: `${projectTitle}: paused`,
+    title: t('server.pushOrphanCoordinatorEndedTitle', { projectTitle }),
     body: waiting === 'EXCEPTION_ITEM'
-      ? 'Its coordinator has ended and an exception is waiting for it.'
-      : 'Its coordinator has ended and evidence is waiting for it.',
+      ? t('server.pushOrphanCoordinatorEndedException')
+      : t('server.pushOrphanCoordinatorEndedEvidence'),
   };
 }
 
@@ -412,6 +415,7 @@ export class ProjectOrphanSweepService {
       projectId,
       noticeId: derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`),
       ...coordinatorEndedPush(project.title, triggerKind),
+      render: (locale) => coordinatorEndedPush(project.title, triggerKind, locale),
       taskId,
       // A tap opens the conversation that ended: writing to it is what brings the coordinator back.
       sessionId: coordinator.id,
@@ -644,8 +648,12 @@ export class ProjectOrphanSweepService {
         ownerId,
         projectId,
         noticeId,
-        title: `${project.title}: nobody has this`,
+        title: serverTranslator('en').t('server.pushOrphanNobodyHasThisTitle', { projectTitle: project.title }),
         body: `${root.detail} ${describe(root)}`,
+        render: (locale) => ({
+          title: serverTranslator(locale).t('server.pushOrphanNobodyHasThisTitle', { projectTitle: project.title }),
+          body: `${root.detail} ${describe(root)}`,
+        }),
         taskId: root.taskId,
         sessionId: root.kind === 'TASK_RUN' ? root.subjectId : null,
       });

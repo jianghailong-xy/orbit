@@ -17,7 +17,9 @@ import {
   FEISHU_APP_TAKEN_MESSAGE,
   FEISHU_NOT_ALLOWED,
   FEISHU_NOT_ALLOWED_MESSAGE,
+  FEISHU_NO_APP_MESSAGE,
   FEISHU_OPEN_PLATFORM_ORIGINS,
+  FEISHU_REFUSAL_ERROR_KEYS,
   type FeishuAdminSettings,
   type FeishuAppChange,
   type FeishuAppConnect,
@@ -27,6 +29,7 @@ import {
   type FeishuMessageDetail,
   type FeishuPlatform,
 } from '@orbit/shared';
+import { humanErrorBody, withErrorKey } from '../common/human-error';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
@@ -93,19 +96,28 @@ function settingsOf(row: FeishuApp, connectedReplicas: number): FeishuAppSetting
 function refusal(platform: FeishuPlatform, check: Exclude<CredentialCheck, { ok: true }>): FeishuCredentialRefusal {
   const host = new URL(FEISHU_OPEN_PLATFORM_ORIGINS[platform]).host;
   if (check.code === 'FEISHU_CREDENTIALS_REJECTED') {
-    return {
-      code: check.code,
-      message: `Feishu did not accept this App ID and App Secret: ${check.feishuMsg || 'no reason given'} (code ${check.feishuCode}). Nothing was saved.`,
-      feishuCode: check.feishuCode,
-      feishuMsg: check.feishuMsg,
-    };
+    const reason = check.feishuMsg || 'no reason given';
+    return withErrorKey(
+      {
+        code: check.code,
+        message: `Feishu did not accept this App ID and App Secret: ${reason} (code ${check.feishuCode}). Nothing was saved.`,
+        feishuCode: check.feishuCode,
+        feishuMsg: check.feishuMsg,
+      },
+      'server.errFeishuCredentialsRejected',
+      { reason, code: String(check.feishuCode) },
+    );
   }
-  return {
-    code: check.code,
-    message: `Orbit could not check these credentials with ${host} (${check.reason}). Nothing was saved; try again.`,
-    feishuCode: null,
-    feishuMsg: null,
-  };
+  return withErrorKey(
+    {
+      code: check.code,
+      message: `Orbit could not check these credentials with ${host} (${check.reason}). Nothing was saved; try again.`,
+      feishuCode: null,
+      feishuMsg: null,
+    },
+    'server.errFeishuUnreachable',
+    { host, reason: check.reason },
+  );
 }
 
 /**
@@ -153,11 +165,17 @@ export class FeishuAppService {
    * another account holds is refused 409.
    */
   async connect(ownerId: string, input: FeishuAppConnect): Promise<FeishuIntegration> {
-    if (!(await this.allowed())) throw new ForbiddenException({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE });
+    if (!(await this.allowed())) {
+      throw new ForbiddenException(
+        withErrorKey({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE }, FEISHU_REFUSAL_ERROR_KEYS[FEISHU_NOT_ALLOWED]),
+      );
+    }
     const platform = input.platform;
     const appId = input.appId.trim();
     const appSecret = input.appSecret.trim();
-    if (appId === '' || appSecret === '') throw new BadRequestException('Enter both the App ID and the App Secret.');
+    if (appId === '' || appSecret === '') {
+      throw new BadRequestException(humanErrorBody('Enter both the App ID and the App Secret.', 'server.errFeishuCredentialsEmpty'));
+    }
     const appSecretEnc = encryptSecret(appSecret);
     const check = await checkCredentials({ platform, appId, appSecret });
     if (!check.ok) throw new BadRequestException(refusal(platform, check));
@@ -169,7 +187,9 @@ export class FeishuAppService {
         && error.code === 'P2002'
         && conflictingUniqueKey(error).includes(APP_ID_KEY)
       ) {
-        throw new ConflictException({ code: FEISHU_APP_TAKEN, message: FEISHU_APP_TAKEN_MESSAGE });
+        throw new ConflictException(
+          withErrorKey({ code: FEISHU_APP_TAKEN, message: FEISHU_APP_TAKEN_MESSAGE }, FEISHU_REFUSAL_ERROR_KEYS[FEISHU_APP_TAKEN]),
+        );
       }
       throw error;
     }
@@ -231,7 +251,7 @@ export class FeishuAppService {
         where: { id: change.defaultWorkspaceId, ownerId, ...VISIBLE_WORKSPACE },
         select: { id: true },
       });
-      if (!workspace) throw new NotFoundException('workspace not found');
+      if (!workspace) throw new NotFoundException(humanErrorBody('workspace not found', 'server.errWorkspaceNotFound'));
     }
     const data = {
       ...(change.enabled !== undefined ? { enabled: change.enabled } : {}),
@@ -243,11 +263,11 @@ export class FeishuAppService {
     };
     if (Object.keys(data).length > 0) {
       const { count } = await this.prisma.feishuApp.updateMany({ where: { ownerId }, data });
-      if (count === 0) throw new NotFoundException('No Feishu app is connected to this account.');
+      if (count === 0) throw new NotFoundException(humanErrorBody(FEISHU_NO_APP_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.NO_APP));
       return this.integration(ownerId);
     }
     const integration = await this.integration(ownerId);
-    if (!integration.app) throw new NotFoundException('No Feishu app is connected to this account.');
+    if (!integration.app) throw new NotFoundException(humanErrorBody(FEISHU_NO_APP_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.NO_APP));
     return integration;
   }
 
@@ -260,12 +280,19 @@ export class FeishuAppService {
   async saveAccess(ownerId: string, change: FeishuAccessChange): Promise<FeishuIntegration> {
     const live = async (id: string) =>
       (await this.prisma.workspace.count({ where: { id, ownerId, ...VISIBLE_WORKSPACE } })) > 0;
-    if (change.workspaceId && !(await live(change.workspaceId))) throw new NotFoundException('workspace not found');
+    if (change.workspaceId && !(await live(change.workspaceId))) {
+      throw new NotFoundException(humanErrorBody('workspace not found', 'server.errWorkspaceNotFound'));
+    }
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { id: true, openWorkspaceId: true } });
-    if (!app) throw new NotFoundException('No Feishu app is connected to this account.');
+    if (!app) throw new NotFoundException(humanErrorBody(FEISHU_NO_APP_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.NO_APP));
     const workspaceId = change.workspaceId !== undefined ? change.workspaceId : app.openWorkspaceId;
     if (change.mode === 'AVAILABILITY_SCOPE' && !(workspaceId && await live(workspaceId))) {
-      throw new BadRequestException({ code: FEISHU_OPEN_WORKSPACE_REQUIRED, message: FEISHU_OPEN_WORKSPACE_REQUIRED_MESSAGE });
+      throw new BadRequestException(
+        withErrorKey(
+          { code: FEISHU_OPEN_WORKSPACE_REQUIRED, message: FEISHU_OPEN_WORKSPACE_REQUIRED_MESSAGE },
+          FEISHU_REFUSAL_ERROR_KEYS[FEISHU_OPEN_WORKSPACE_REQUIRED],
+        ),
+      );
     }
     const { count } = await this.prisma.feishuApp.updateMany({
       where: { id: app.id, ownerId },
@@ -279,7 +306,7 @@ export class FeishuAppService {
         ...(change.sessionsPerDayTotal !== undefined ? { openSessionsPerDayTotal: change.sessionsPerDayTotal } : {}),
       },
     });
-    if (count === 0) throw new NotFoundException('No Feishu app is connected to this account.');
+    if (count === 0) throw new NotFoundException(humanErrorBody(FEISHU_NO_APP_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.NO_APP));
     this.logger.log(`account ${ownerId} set who can use its Feishu bot: ${change.mode}`);
     return this.integration(ownerId);
   }

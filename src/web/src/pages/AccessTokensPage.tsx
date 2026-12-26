@@ -9,14 +9,14 @@ import { NewAccessTokenDialog, type NewAccessToken } from '../components/NewAcce
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
 import { copyText } from '../lib/clipboard';
+import { englishTranslator, renderSegments, useLocale } from '../lib/locale';
 import { accessTokensQuery, workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 
 type Tab = 'active' | 'ended';
 
 /** Said beside the token the one time it is shown (§9). */
-export const SHOWN_ONCE =
-  'Copy it now — this is the only time it is shown. Once you leave this page, it can’t be seen again.';
+export const SHOWN_ONCE = englishTranslator.t('settings.accessTokensShownOnce');
 
 /**
  * Settings → Access tokens (docs/personal-access-token-design.md §9): the personal access tokens this
@@ -25,6 +25,7 @@ export const SHOWN_ONCE =
  * shown here once, in full, until the page is left or dismissed — the server keeps only its hash.
  */
 export function AccessTokensPage() {
+  const { t } = useLocale();
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const message = useToast();
@@ -51,22 +52,22 @@ export function AccessTokensPage() {
       setParams({}, { replace: true });
       refresh();
     },
-    onError: (e: Error) => message.error("Couldn't create the token", e.message),
+    onError: (e: Error) => message.error(t('settings.accessTokensCreateFailed'), e.message),
   });
   const revoke = useMutation({
     mutationFn: (token: AccessToken) => revokeAccessToken(token.id),
     onSuccess: (_, token) => {
       refresh();
-      message.success('Token revoked', `“${token.name}” stopped working.`);
+      message.success(t('settings.accessTokensRevoked'), t('settings.accessTokensRevokedDetail', { name: token.name }));
     },
-    onError: (e: Error) => message.error("Couldn't revoke the token", e.message),
+    onError: (e: Error) => message.error(t('settings.accessTokensRevokeFailed'), e.message),
   });
 
   return (
     <div className="settings-page settings-page--wide access-tokens-page">
       <SettingsHeader
-        title="Access tokens"
-        description="Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password."
+        title={t('settings.pageAccessTokens')}
+        description={t('settings.subtitleAccessTokens')}
         action={
           <Button
             variant="primary"
@@ -75,15 +76,15 @@ export function AccessTokensPage() {
               setCreating(true);
             }}
           >
-            New token
+            {t('settings.accessTokensNewButton')}
           </Button>
         }
       />
       {issue.data && <IssuedToken issued={issue.data} onDone={() => issue.reset()} />}
-      <div className="following-tabs" role="tablist" aria-label="Access tokens">
+      <div className="following-tabs" role="tablist" aria-label={t('settings.pageAccessTokens')}>
         {([
-          ['active', 'Active', active.length],
-          ['ended', 'Revoked & expired', ended.length],
+          ['active', t('settings.accessTokensTabActive'), active.length],
+          ['ended', t('settings.accessTokensTabEnded'), ended.length],
         ] as const).map(([key, label, count]) => (
           <button
             key={key}
@@ -105,9 +106,9 @@ export function AccessTokensPage() {
           </div>
         ) : tokensQ.isError ? (
           <div className="following-empty">
-            Couldn’t load your tokens: {tokensQ.error.message}{' '}
+            {t('settings.accessTokensCouldNotLoad')} {tokensQ.error.message}{' '}
             <Button size="small" onClick={() => void tokensQ.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           </div>
         ) : (
@@ -116,11 +117,7 @@ export function AccessTokensPage() {
             now={now}
             onRevoke={(token) => revoke.mutate(token)}
             revokingId={revoke.isPending ? revoke.variables?.id : null}
-            emptyText={
-              tab === 'active'
-                ? 'No active tokens. Create one to use the API or the orbit CLI as yourself.'
-                : 'No token has been revoked or has expired.'
-            }
+            emptyText={tab === 'active' ? t('settings.accessTokensEmptyActive') : t('settings.accessTokensEmptyEnded')}
           />
         )}
       </div>
@@ -138,28 +135,27 @@ export function AccessTokensPage() {
 
 /** The new token, in full, the one time it can be: with a way to copy it and why to do so now. */
 function IssuedToken({ issued, onDone }: { issued: IssuedAccessToken; onDone: () => void }) {
+  const { t, segments } = useLocale();
   const message = useToast();
   const copy = () =>
     void copyText(issued.token).then((ok) =>
-      ok ? message.success('Token copied') : message.error("Couldn't copy the token"),
+      ok ? message.success(t('settings.accessTokensTokenCopied')) : message.error(t('settings.accessTokensCopyFailed')),
     );
   return (
-    <section className="access-token-issued" aria-label="New access token">
+    <section className="access-token-issued" aria-label={t('settings.accessTokensNewRegion')}>
       <div className="access-token-issued-head">
         <CheckCircleFilled className="access-token-issued-icon" />
-        <span>
-          <b>{issued.name}</b> is ready
-        </span>
+        <span>{renderSegments(segments('settings.accessTokensNameReady', { name: issued.name }), { 0: (c) => <b>{c}</b> })}</span>
       </div>
-      <p className="access-token-issued-note">{SHOWN_ONCE}</p>
+      <p className="access-token-issued-note">{t('settings.accessTokensShownOnce')}</p>
       <div className="access-token-secret-row">
         <code className="access-token-secret">{issued.token}</code>
         <Button icon={<CopyOutlined />} onClick={copy}>
-          Copy
+          {t('settings.accessTokensCopy')}
         </Button>
       </div>
       <Button size="small" onClick={onDone}>
-        Done
+        {t('common.done')}
       </Button>
     </section>
   );

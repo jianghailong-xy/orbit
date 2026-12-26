@@ -166,9 +166,10 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
         commitWorkDir()
         commitInstructions()
     }
-    val subtitle = remember(live, saved, runners) {
+    val subtitleL10n = io.orbitd.android.i18n.LocalOrbitL10n.current
+    val subtitle = remember(live, saved, runners, subtitleL10n) {
         val managedId = runners.firstOrNull { it.flag("managed") }?.text("id")
-        settingsWorkspaceSubtitle(live ?: saved, runners, managedId)
+        settingsWorkspaceSubtitle(live ?: saved, runners, managedId, subtitleL10n)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (fromSettings && (subtitle != null || openWorkspace != null)) {
@@ -227,8 +228,8 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     if (hadWorkDirFocus && !it.isFocused) commitWorkDir()
                     hadWorkDirFocus = it.isFocused
                 },
-                label = { Text("Working directory") },
-                placeholder = { Text("/path/to/project on the runner (optional)") },
+                label = { Text(io.orbitd.android.i18n.LocalOrbitL10n.current.t(io.orbitd.android.core.i18n.generated.Sessions.listFormWorkDir)) },
+                placeholder = { Text(io.orbitd.android.i18n.LocalOrbitL10n.current.t(io.orbitd.android.core.i18n.generated.Sessions.listFormWorkDirExample)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { commitWorkDir(); focusManager.clearFocus() }),
@@ -261,8 +262,9 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
             // Saved at once, as on the web's Sessions section and the runner page's workspace rows.
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(io.orbitd.android.reader.MainCheckout.ISO_LABEL)
-                    Text("Each session runs in its own git worktree.", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                    val l10n = io.orbitd.android.i18n.LocalOrbitL10n.current
+                    Text(l10n.t(io.orbitd.android.core.i18n.generated.Projects.worktreeIsolationSwitch))
+                    Text(l10n.t(io.orbitd.android.core.i18n.generated.Projects.worktreeIsolationShortDetail), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
                 }
                 WorktreeIsolationSwitch(api, live ?: saved, reload = { live = api.get("workspaces/$id").jsonObject; changed() },
                     failed = { failure = it })
@@ -310,7 +312,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     color = Ink.muted)
             }
         }
-        FormSection(DANGER_ZONE, headerColor = Ink.red) {
+        FormSection(io.orbitd.android.i18n.LocalOrbitL10n.current.t(io.orbitd.android.core.i18n.generated.Settings.dangerZone), headerColor = Ink.red) {
             // The working copy's Enabled, read the other way round as the web's Danger zone switch.
             Row(Modifier.fillMaxWidth().toggleable(!enabled, role = Role.Switch) { disabled ->
                 val nextEnabled = !disabled

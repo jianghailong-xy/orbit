@@ -25,7 +25,7 @@ public struct ToolReceiptError: Equatable, Sendable {
     /// Extracts the failure reason from a failed Orbit tool receipt (`receiptVersion` + `ok: false`,
     /// excluding `outcome: "chat"` which is an owner reply handled by `OwnerChatReply`).
     /// Returns nil for non-receipt output, successful receipts, chat replies, and unparseable JSON.
-    public static func parse(_ result: String?) -> ToolReceiptError? {
+    public static func parse(_ result: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> ToolReceiptError? {
         guard let result else { return nil }
         let trimmed = result.drop { $0.isWhitespace || $0.isNewline }
         guard trimmed.first == "{", trimmed.contains("\"receiptVersion\"") else { return nil }
@@ -58,7 +58,7 @@ public struct ToolReceiptError: Equatable, Sendable {
             nonEmptyString(doc["recovery"]?["error"]?["message"]) ??
             nonEmptyString(doc["text"]) ??
             firstNote(doc["notes"]) ??
-            (outcome.map(capitalizeFirst) ?? "Tool call failed")
+            (outcome.map(capitalizeFirst) ?? l10n.t(OrbitL10n.Sessions.transcriptToolCallFailed))
 
         return ToolReceiptError(message: message, code: code, outcome: outcome)
     }

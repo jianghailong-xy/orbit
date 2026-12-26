@@ -19,6 +19,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.ProviderEngines
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -36,41 +41,71 @@ import java.util.Locale
  * [State.Failed] with why — never a 0 standing in for a number.
  */
 internal object DeepSeekBalance {
-    const val TITLE = "DeepSeek account balance"
-    const val TOP_UP = "Top up on DeepSeek"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    fun title(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekBalanceTitle)
+    fun topUp(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekTopUp)
+    fun total(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekTotal)
+    fun granted(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekGranted)
+    fun toppedUp(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekToppedUp)
+    fun refresh(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekRefresh)
+    fun retry(l10n: OrbitL10n = en) = l10n.t(Common.retry)
+    fun updated(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekUpdated)
+    fun lastTried(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekLastTried)
+    fun balance(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekBalance)
+    fun unknown(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekUnknown)
+    fun checking(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekChecking)
+    fun unavailable(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekUnavailable)
+    fun failedTitle(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekFailedTitle)
+    fun lowTitle(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekLowTitle)
+    fun lowDetail(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekLowDetail)
+    fun multiCurrency(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekMultiCurrency)
+    fun note(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekNote)
+    fun opensInBrowser(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekOpensInBrowser)
+    fun noAmountYet(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekNoAmountYet)
+    fun editKeyThenRetry(l10n: OrbitL10n = en) = l10n.t(Settings.deepseekEditKeyThenRetry)
+    fun worksWith(l10n: OrbitL10n = en) = l10n.t(Settings.providersWorksWith)
+    fun subscriptionToken(l10n: OrbitL10n = en) = l10n.t(Settings.providersSubscriptionToken)
+    fun defaultModel(l10n: OrbitL10n = en) = l10n.t(Settings.providersDefaultModel)
+    fun endpoint(l10n: OrbitL10n = en) = l10n.t(Settings.providersEndpoint)
+    fun editOnWeb(l10n: OrbitL10n = en) = l10n.t(Settings.providersEditOnWeb)
+    fun keyGone(l10n: OrbitL10n = en) = l10n.t(Settings.providersKeyGone)
+
+    val TITLE = title()
+    val TOP_UP = topUp()
     /** Where DeepSeek takes a top-up. Orbit can't top up for anyone; it only opens the page. */
     const val TOP_UP_URL = "https://platform.deepseek.com/top_up"
-    const val TOTAL = "Total"
-    const val GRANTED = "Granted"
-    const val TOPPED_UP = "Topped up"
-    const val REFRESH = "Refresh"
-    const val RETRY = "Retry"
-    const val UPDATED = "Updated"
-    const val LAST_TRIED = "Last tried"
-    const val BALANCE = "Balance"
-    const val UNKNOWN = "Unknown"
-    const val CHECKING = "Checking balance…"
+    val TOTAL = total()
+    val GRANTED = granted()
+    val TOPPED_UP = toppedUp()
+    val REFRESH = refresh()
+    val RETRY = retry()
+    val UPDATED = updated()
+    val LAST_TRIED = lastTried()
+    val BALANCE = balance()
+    val UNKNOWN = unknown()
+    val CHECKING = checking()
     /** A DeepSeek key's row on Machines & models when there is no balance to put at its end. */
-    const val UNAVAILABLE = "Unavailable"
-    const val FAILED_TITLE = "Couldn't get the balance"
-    const val LOW_TITLE = "Balance too low — DeepSeek calls will fail"
-    const val LOW_DETAIL = "Every session using a key on this account will fail at its next request. Orbit can't top up for you."
-    const val MULTI_CURRENCY = "Each currency is a separate balance; DeepSeek doesn't convert between them."
+    val UNAVAILABLE = unavailable()
+    val FAILED_TITLE = failedTitle()
+    val LOW_TITLE = lowTitle()
+    val LOW_DETAIL = lowDetail()
+    val MULTI_CURRENCY = multiCurrency()
     /** The web's note, in the fewer words a phone's footnote has room for. */
-    const val NOTE = "The balance of the whole DeepSeek account this key belongs to — everything using that account draws on it, so it isn't what Orbit or a session spent. Granted credit is spent first."
+    val NOTE = note()
     /** iOS says "in Safari"; on Android the page opens in the device's browser (the coordinator's decision on A13-16). */
-    const val OPENS_IN_BROWSER = "Opens platform.deepseek.com/top_up in your browser."
-    const val NO_AMOUNT_YET = "No amount is shown until DeepSeek answers."
+    val OPENS_IN_BROWSER = opensInBrowser()
+    val NO_AMOUNT_YET = noAmountYet()
     /** What to do about a rejected key: change it with the page's Edit key. */
-    const val EDIT_KEY_THEN_RETRY = "Edit the key, then retry."
+    val EDIT_KEY_THEN_RETRY = editKeyThenRetry()
     /** A key's page lists the engines it works with, a row each; a Claude subscription token's line says it is one (iOS T6). */
-    const val WORKS_WITH = "Works with"
-    const val SUBSCRIPTION_TOKEN = "subscription token"
-    const val DEFAULT_MODEL = "Default model"
-    const val ENDPOINT = "Endpoint"
+    val WORKS_WITH = worksWith()
+    val SUBSCRIPTION_TOKEN = subscriptionToken()
+    val DEFAULT_MODEL = defaultModel()
+    val ENDPOINT = endpoint()
     /** ProvidersOverview's: the key page's footer, and the page when the key has gone. */
-    const val EDIT_ON_WEB = "Adding or changing a key happens on the web."
-    const val KEY_GONE = "That provider no longer exists."
+    val EDIT_ON_WEB = editOnWeb()
+    val KEY_GONE = keyGone()
 
     private val presets = setOf("deepseek", "deepseek-harness")
 
@@ -104,7 +139,7 @@ internal object DeepSeekBalance {
         data class Failed(val failure: Failure, val message: String, val triedAt: String?) : State
     }
 
-    fun state(reading: Reading?): State = when (reading) {
+    fun state(reading: Reading?, l10n: OrbitL10n = en): State = when (reading) {
         null -> State.Loading
         is Reading.Unreachable -> State.Failed(Failure.UNREACHABLE, reading.why, null)
         is Reading.Answered -> {
@@ -113,33 +148,35 @@ internal object DeepSeekBalance {
                 // A read with no currency in it is no balance at all — never an empty, or zero, one.
                 val balances = answer.list("balances")
                 val available = answer.bool("isAvailable")
-                if (balances.isEmpty() || available == null) State.Failed(Failure.UPSTREAM, FAILED_TITLE, answer.str("fetchedAt"))
+                if (balances.isEmpty() || available == null) State.Failed(Failure.UPSTREAM, failedTitle(l10n), answer.str("fetchedAt"))
                 else State.Read(balances, !available, answer.text("fetchedAt"), answer.list("sharedWith"))
             } else State.Failed(when (answer.str("reason")) {
                 "KEY_REJECTED" -> Failure.KEY_REJECTED
                 "NETWORK" -> Failure.NETWORK
                 else -> Failure.UPSTREAM
-            }, answer.str("message") ?: FAILED_TITLE, answer.str("fetchedAt"))
+            }, answer.str("message") ?: failedTitle(l10n), answer.str("fetchedAt"))
         }
     }
 
     /** What a failure says: the server's sentence, then — for a rejected key — what to do about it from here. */
-    fun detail(failure: Failure, message: String) = if (failure == Failure.KEY_REJECTED) "$message $EDIT_KEY_THEN_RETRY" else message
+    fun detail(failure: Failure, message: String, l10n: OrbitL10n = en) =
+        if (failure == Failure.KEY_REJECTED) "$message ${editKeyThenRetry(l10n)}" else message
 
     /** What a DeepSeek key's row says at its end: the total — every currency, red once the account can't pay — or Unavailable,
      * orange, when there is no balance to show. Nothing while it loads. */
-    fun rowValue(state: State): PoolStatus? = when (state) {
+    fun rowValue(state: State, l10n: OrbitL10n = en): PoolStatus? = when (state) {
         State.Loading -> null
         is State.Read -> PoolStatus(state.balances.joinToString(" · ") { amount(it.text("totalBalance"), it.text("currency")) },
             if (state.low) "danger" else "neutral")
-        is State.Failed -> PoolStatus(UNAVAILABLE, "warning")
+        is State.Failed -> PoolStatus(unavailable(l10n), "warning")
     }
 
     /** The footnote's line about the other providers holding the same key, in three parts so their names can be set in bold. */
-    fun sameAccount(siblings: List<JsonObject>): Triple<String, String, String>? {
+    fun sameAccount(siblings: List<JsonObject>, l10n: OrbitL10n = en): Triple<String, String, String>? {
         val last = siblings.lastOrNull() ?: return null
         val names = if (siblings.size == 1) last.text("label") else siblings.dropLast(1).joinToString(", ") { it.text("label") } + " and " + last.text("label")
-        return Triple("Same DeepSeek account as ", names, if (siblings.size == 1) " — both show this balance." else " — all show this balance.")
+        val tail = l10n.t(if (siblings.size == 1) Settings.deepseekSameAccountTailOne else Settings.deepseekSameAccountTailMany)
+        return Triple(l10n.t(Settings.deepseekSameAccountLead), names, tail)
     }
 
     /** An amount as DeepSeek wrote it, with two decimals and its currency's sign: "¥110.00", "$5.00", "¥12,345.60", or "12.30 EUR". */
@@ -166,13 +203,14 @@ internal object DeepSeekBalance {
     }
 
     /** "Just now", "2 min ago", "3 h ago", "2 d ago": when the server last asked DeepSeek. */
-    fun ago(iso: String, nowMs: Long): String {
-        val at = isoMs(iso) ?: return UNKNOWN
+    fun ago(iso: String, nowMs: Long, l10n: OrbitL10n = en): String {
+        val at = isoMs(iso) ?: return unknown(l10n)
         val minutes = (nowMs - at) / 60_000
-        if (minutes < 1) return "Just now"
-        if (minutes < 60) return "$minutes min ago"
+        if (minutes < 1) return l10n.t(Settings.deepseekAgoJustNowCap)
+        if (minutes < 60) return l10n.t(Settings.deepseekAgoMin, mapOf("count" to minutes))
         val hours = minutes / 60
-        return if (hours < 24) "$hours h ago" else "${hours / 24} d ago"
+        return if (hours < 24) l10n.t(Settings.deepseekAgoHour, mapOf("count" to hours))
+        else l10n.t(Settings.deepseekAgoDay, mapOf("count" to hours / 24))
     }
 
     /** The host a key's endpoint is on — `api.deepseek.com` — which is all of it a phone's row has room for. */
@@ -210,6 +248,7 @@ internal fun rememberProviderKeyTitle(id: String, label: String) { keyNames[Obje
  * it (docs/mocks/provider-connect-fix-with-agent). */
 @Composable
 internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: String, back: () -> Unit, newSession: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val now = rememberNow(60_000)
@@ -240,61 +279,61 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
     val provider = key
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         when {
-            gone -> { Text(DeepSeekBalance.KEY_GONE, Modifier.padding(24.dp), color = Ink.muted); return@Column }
-            provider == null -> { Text(failure ?: "Loading…", Modifier.padding(24.dp), color = if (failure != null) Ink.red else Ink.muted); return@Column }
+            gone -> { Text(DeepSeekBalance.keyGone(l10n), Modifier.padding(24.dp), color = Ink.muted); return@Column }
+            provider == null -> { Text(failure ?: l10n.t(Common.loading), Modifier.padding(24.dp), color = if (failure != null) Ink.red else Ink.muted); return@Column }
         }
-        val state = DeepSeekBalance.state(reading)
-        if (DeepSeekBalance.applies(provider)) FormSection(DeepSeekBalance.TITLE, footerContent = { BalanceFooter(state) }) {
+        val state = DeepSeekBalance.state(reading, l10n)
+        if (DeepSeekBalance.applies(provider)) FormSection(DeepSeekBalance.title(l10n), footerContent = { BalanceFooter(state, l10n) }) {
             when (state) {
                 DeepSeekBalance.State.Loading -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text(DeepSeekBalance.CHECKING, color = Ink.muted)
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text(DeepSeekBalance.checking(l10n), color = Ink.muted)
                 }
                 is DeepSeekBalance.State.Read -> {
-                    if (state.low) BalanceAlert(Ink.red, DeepSeekBalance.LOW_TITLE, DeepSeekBalance.LOW_DETAIL)
+                    if (state.low) BalanceAlert(Ink.red, DeepSeekBalance.lowTitle(l10n), DeepSeekBalance.lowDetail(l10n))
                     state.balances.forEachIndexed { index, amount ->
                         if (index > 0 || state.low) HorizontalDivider()
-                        BalanceAmountRow(amount, first = index == 0, low = state.low)
+                        BalanceAmountRow(amount, first = index == 0, low = state.low, l10n = l10n)
                     }
                     HorizontalDivider()
-                    BalanceValueRow(DeepSeekBalance.UPDATED, DeepSeekBalance.ago(state.fetchedAt, now))
+                    BalanceValueRow(DeepSeekBalance.updated(l10n), DeepSeekBalance.ago(state.fetchedAt, now, l10n))
                     HorizontalDivider()
-                    RefreshRow(DeepSeekBalance.REFRESH, refreshing) { refresh() }
+                    RefreshRow(DeepSeekBalance.refresh(l10n), refreshing) { refresh() }
                     HorizontalDivider()
                     if (state.low) Button(onClick = { runCatching { uri.openUri(DeepSeekBalance.TOP_UP_URL) } }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        shape = RoundedCornerShape(14.dp)) { Text("${DeepSeekBalance.TOP_UP} ↗", fontWeight = FontWeight.SemiBold) }
-                    else TextButton(onClick = { runCatching { uri.openUri(DeepSeekBalance.TOP_UP_URL) } }) { Text("${DeepSeekBalance.TOP_UP} ↗") }
+                        shape = RoundedCornerShape(14.dp)) { Text("${DeepSeekBalance.topUp(l10n)} ↗", fontWeight = FontWeight.SemiBold) }
+                    else TextButton(onClick = { runCatching { uri.openUri(DeepSeekBalance.TOP_UP_URL) } }) { Text("${DeepSeekBalance.topUp(l10n)} ↗") }
                 }
                 is DeepSeekBalance.State.Failed -> {
-                    BalanceAlert(Ink.amber, DeepSeekBalance.FAILED_TITLE, DeepSeekBalance.detail(state.failure, state.message))
+                    BalanceAlert(Ink.amber, DeepSeekBalance.failedTitle(l10n), DeepSeekBalance.detail(state.failure, state.message, l10n))
                     HorizontalDivider()
-                    BalanceValueRow(DeepSeekBalance.BALANCE, DeepSeekBalance.UNKNOWN)
-                    state.triedAt?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.LAST_TRIED, DeepSeekBalance.ago(it, now)) }
+                    BalanceValueRow(DeepSeekBalance.balance(l10n), DeepSeekBalance.unknown(l10n))
+                    state.triedAt?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.lastTried(l10n), DeepSeekBalance.ago(it, now, l10n)) }
                     HorizontalDivider()
-                    RefreshRow(DeepSeekBalance.RETRY, refreshing) { refresh() }
+                    RefreshRow(DeepSeekBalance.retry(l10n), refreshing) { refresh() }
                 }
             }
         }
         // Every engine the key runs on, then the key itself (board 2): one key, one page, whichever engine a session spends it on.
         val engines = KeyEngines.engines(provider).map(ProviderEngines::cliName)
-        if (engines.isNotEmpty()) FormSection(DeepSeekBalance.WORKS_WITH, footer = KeyEngines.WORKS_WITH_FOOTER) {
+        if (engines.isNotEmpty()) FormSection(DeepSeekBalance.worksWith(l10n), footer = KeyEngines.worksWithFooter(l10n)) {
             engines.forEachIndexed { index, name ->
                 if (index > 0) HorizontalDivider()
                 Text(name, Modifier.padding(vertical = 10.dp))
             }
         }
-        val turnOffNote = KeyEngines.turnOffNote(engines)
-        FormSection(KeyEngines.KEY, footer = turnOffNote) {
-            BalanceValueRow(KeyEngines.PROTOCOL, KeyEngines.protocol(provider.str("runtime")))
-            providerKeyLine(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.DEFAULT_MODEL, it) }
-            DeepSeekBalance.endpointHost(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.ENDPOINT, it) }
+        val turnOffNote = KeyEngines.turnOffNote(engines, l10n)
+        FormSection(KeyEngines.keyHeader(l10n), footer = turnOffNote) {
+            BalanceValueRow(KeyEngines.protocolLabel(l10n), KeyEngines.protocol(provider.str("runtime")))
+            providerKeyLine(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.defaultModel(l10n), it) }
+            DeepSeekBalance.endpointHost(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.endpoint(l10n), it) }
             HorizontalDivider()
-            TextButton(onClick = { editing = true }) { Text(KeyEdit.EDIT) }
+            TextButton(onClick = { editing = true }) { Text(KeyEdit.edit(l10n)) }
         }
-        FormSection(DANGER_ZONE, headerColor = Ink.red, footer = deleteFailure) {
+        FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = deleteFailure) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { confirmingDelete = true }, enabled = !deleting,
-                    colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.DELETE) }
+                    colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.delete(l10n)) }
                 if (deleting) { Spacer(Modifier.weight(1f)); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
             }
         }
@@ -310,7 +349,7 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
             testStored = { keyTest { api.post("providers/mine/$providerId/test") } },
             fix = { handoff -> KeyFixHandoffs.pending = handoff; newSession() }), onDismiss = { editing = false })
         if (confirmingDelete) AlertDialog(onDismissRequest = { confirmingDelete = false },
-            title = { Text(KeyEdit.deleteTitle(provider.str("label") ?: provider.text("slug"))) }, text = { Text(KeyEdit.DELETE_DETAIL) },
+            title = { Text(KeyEdit.deleteTitle(provider.str("label") ?: provider.text("slug"), l10n)) }, text = { Text(KeyEdit.deleteDetail(l10n)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmingDelete = false; deleting = true; deleteFailure = null
@@ -319,22 +358,22 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
                         catch (e: CancellationException) { throw e } catch (e: Exception) { deleteFailure = personalFailure(e) }
                         deleting = false
                     }
-                }, colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.DELETE) }
-            }, dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text(KeyEdit.CANCEL) } })
+                }, colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.delete(l10n)) }
+            }, dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text(KeyEdit.cancel(l10n)) } })
     }
 }
 
 /** Whose balance this is: the whole account's, not what anything spent — and, while there is none, that none is drawn. */
 @Composable
-private fun ColumnScope.BalanceFooter(state: DeepSeekBalance.State) {
+private fun ColumnScope.BalanceFooter(state: DeepSeekBalance.State, l10n: OrbitL10n) {
     val style = MaterialTheme.typography.bodySmall
     when (state) {
         DeepSeekBalance.State.Loading -> Unit
-        is DeepSeekBalance.State.Failed -> Text(DeepSeekBalance.NO_AMOUNT_YET, style = style, color = Ink.muted)
+        is DeepSeekBalance.State.Failed -> Text(DeepSeekBalance.noAmountYet(l10n), style = style, color = Ink.muted)
         is DeepSeekBalance.State.Read -> {
-            Text(if (state.low) "${DeepSeekBalance.OPENS_IN_BROWSER} ${DeepSeekBalance.NOTE}" else DeepSeekBalance.NOTE, style = style, color = Ink.muted)
-            if (state.balances.size > 1) Text(DeepSeekBalance.MULTI_CURRENCY, style = style, color = Ink.muted)
-            DeepSeekBalance.sameAccount(state.sharedWith)?.let { (lead, names, tail) ->
+            Text(if (state.low) "${DeepSeekBalance.opensInBrowser(l10n)} ${DeepSeekBalance.note(l10n)}" else DeepSeekBalance.note(l10n), style = style, color = Ink.muted)
+            if (state.balances.size > 1) Text(DeepSeekBalance.multiCurrency(l10n), style = style, color = Ink.muted)
+            DeepSeekBalance.sameAccount(state.sharedWith, l10n)?.let { (lead, names, tail) ->
                 Text(buildAnnotatedString { append(lead); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(names) }; append(tail) },
                     style = style, color = Ink.muted)
             }
@@ -357,11 +396,11 @@ private fun BalanceAlert(tone: Color, title: String, detail: String) {
 
 /** One currency of the balance: its total, then how much of it was granted and how much topped up. */
 @Composable
-private fun BalanceAmountRow(amount: JsonObject, first: Boolean, low: Boolean) {
+private fun BalanceAmountRow(amount: JsonObject, first: Boolean, low: Boolean, l10n: OrbitL10n) {
     val currency = amount.text("currency")
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column {
-            if (first) Text(DeepSeekBalance.TOTAL, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            if (first) Text(DeepSeekBalance.total(l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(DeepSeekBalance.amount(amount.text("totalBalance"), currency),
                     style = (if (first) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall).copy(fontWeight = FontWeight.SemiBold),
@@ -377,8 +416,8 @@ private fun BalanceAmountRow(amount: JsonObject, first: Boolean, low: Boolean) {
             }
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            BalanceLegend(MaterialTheme.colorScheme.primary.copy(alpha = .35f), DeepSeekBalance.GRANTED, DeepSeekBalance.amount(amount.text("grantedBalance"), currency))
-            BalanceLegend(MaterialTheme.colorScheme.primary, DeepSeekBalance.TOPPED_UP, DeepSeekBalance.amount(amount.text("toppedUpBalance"), currency))
+            BalanceLegend(MaterialTheme.colorScheme.primary.copy(alpha = .35f), DeepSeekBalance.granted(l10n), DeepSeekBalance.amount(amount.text("grantedBalance"), currency))
+            BalanceLegend(MaterialTheme.colorScheme.primary, DeepSeekBalance.toppedUp(l10n), DeepSeekBalance.amount(amount.text("toppedUpBalance"), currency))
         }
     }
 }

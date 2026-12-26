@@ -7,7 +7,9 @@ import {
   MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS,
   PermissionMode,
   TRANSLATION_LANGUAGES,
+  UI_LANGUAGES,
   type TranslationLanguage,
+  type UiLanguagePreference,
 } from '@orbit/shared';
 
 import { MAX_CARD_FREE_TASK_CREATES } from '../runner-api/session-create-allowance';
@@ -63,6 +65,15 @@ export class UpdatePreferencesDto {
   @IsOptional()
   @IsIn(['system', 'light', 'dark'])
   theme?: 'system' | 'light' | 'dark';
+
+  /**
+   * Settings › Appearance (`uiLanguage`, docs/design/language-switching.md): the language Orbit's UI and
+   * human-facing server copy use. Independent of Session Translation (`translationLanguage` /
+   * `translationAgentLanguage`). Absent = 'system'.
+   */
+  @IsOptional()
+  @IsIn(['system', ...UI_LANGUAGES.map((l) => l.code)])
+  uiLanguage?: UiLanguagePreference;
 
   @IsOptional()
   @IsString()
@@ -259,6 +270,15 @@ export class UpdatePreferencesDto {
   @IsOptional()
   @IsBoolean()
   previewsEnabled?: boolean;
+
+  /**
+   * Whether this account's sessions may create and manage hosted services
+   * (Settings › Services, docs/cloud-services-design.md §6). Default on (absent = on), read where a
+   * service is admitted. Agents may propose turning it off, never on (tier 3).
+   */
+  @IsOptional()
+  @IsBoolean()
+  servicesEnabled?: boolean;
 
   /**
    * Optional account-level coordinator liveness window in seconds for the G3 Platform Dead-Man's

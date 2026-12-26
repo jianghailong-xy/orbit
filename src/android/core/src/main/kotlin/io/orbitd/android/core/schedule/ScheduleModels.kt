@@ -382,13 +382,14 @@ data class ScheduleChangeOpening(
 /** One row of the opening's key/value box. */
 data class ScheduleChangeOpeningRow(val label: String, val text: String)
 
-/** The opening's rows, in order, as label and text. */
-fun scheduleChangeOpeningRows(opening: ScheduleChangeOpening): List<ScheduleChangeOpeningRow> = listOf(
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.does, opening.does),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.`when`, opening.`when`),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.runsIn, opening.runsIn),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.may, opening.may),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.costs, opening.costs),
+/** The opening's rows, in order, as label and text: the server's own lines, each it can read in the reader's language. */
+fun scheduleChangeOpeningRows(opening: ScheduleChangeOpening,
+                              l10n: io.orbitd.android.core.i18n.OrbitL10n = ScheduleDisplay.EN): List<ScheduleChangeOpeningRow> = listOf(
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.does), opening.does),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.`when`), ScheduleDisplay.whenWords(opening.`when`, l10n)),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.runsIn), ScheduleDisplay.runsInWords(opening.runsIn, l10n)),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.may), ScheduleDisplay.mayWords(opening.may, l10n)),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.costs), ScheduleDisplay.costsWords(opening.costs, l10n)),
 )
 
 /**

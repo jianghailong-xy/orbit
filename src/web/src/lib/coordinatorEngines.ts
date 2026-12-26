@@ -22,7 +22,7 @@ export function useCoordinatorEngineChoices(workspaceId: string | null | undefin
     const workspace = list(workspaces.data).find((row) => row.id === workspaceId);
     const runner = workspace ? list(runners.data).find((row) => row.id === workspace.runnerId) : undefined;
     if (!workspace || !runner) return [];
-    const pools = [...list(sharedPools.data).map(sharedPoolAsProviderPool), ...list(accountPools.data)];
+    const pools = [...list(sharedPools.data).map((p) => sharedPoolAsProviderPool(p)), ...list(accountPools.data)];
     const sources: ChoiceSources = {
       configured: [...list(providers.data), ...poolsAsProviders(pools)],
       modelCatalog: runner.modelCatalog,

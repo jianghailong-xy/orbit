@@ -10,17 +10,16 @@ import { Segmented } from '../../components/ui/Segmented';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Switch } from '../../components/ui/Switch';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../../lib/locale';
 import { workspacesQuery } from '../../lib/queries';
 import {
   DEFAULT_REPORT_PERIOD,
   REPORT_PERIODS,
-  SUBAGENTS_FOOT,
-  WORKFLOWS_FOOT,
   costText,
   durationText,
+  noSubagentsSentence,
+  noWorkflowsSentence,
   percent,
-  periodPhrase,
-  plural,
   quotaPaceSentence,
   reportPeriod,
   routingSections,
@@ -35,7 +34,7 @@ import {
   type RunFigures,
   type TierRuns,
 } from '../../lib/routingReport';
-import { modelTierText, priceText, providersCountText, QUALITY_FOOT, subagentTiersQuery, tierText, type ProviderTierRow } from '../../lib/subagentTiers';
+import { modelTierText, priceText, subagentTiersQuery, tierText, type ProviderTierRow } from '../../lib/subagentTiers';
 import { usePreferences } from './preferences';
 import { PERSONAL_SETTINGS as S } from './settingsIndex';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../../components/ui/Tooltip';
@@ -43,19 +42,17 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../../components/ui/Tooltip';
 /** The Agent filter's value for every Agent: a public id is never this word. */
 const ALL_AGENTS = 'all';
 
+const enTranslator = englishTranslator;
+
 /** Each row's one line, kept with its title in the Settings index; the full text is the control's tooltip. */
 export const ROUTING_HINTS = {
   modelRouting: {
-    short: S.modelRouting.description,
-    full: "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's.",
+    short: enTranslator.t('settings.routeByTierShort'),
+    full: enTranslator.t('settings.routeByTierFull'),
   },
   optimizeFor: {
-    short: S.optimizeFor.description,
-    full:
-      'SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. ' +
-      'Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, ' +
-      "or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. " +
-      'Task runs still rank every account by quota.',
+    short: enTranslator.t('settings.optimizeForDescription'),
+    full: enTranslator.t('settings.optimizeForFull'),
   },
 } as const;
 
@@ -67,6 +64,7 @@ export const ROUTING_HINTS = {
  * report; they filter the runs, not the tiers.
  */
 export function ModelRoutingPage() {
+  const { t } = useLocale();
   const [editingProviders, setEditingProviders] = useState(false);
   const { prefs, save } = usePreferences();
   const [params, setParams] = useSearchParams();
@@ -89,30 +87,30 @@ export function ModelRoutingPage() {
   const workflows = report.data?.workflows ?? [];
   const providers = tiers.data?.providers ?? [];
   const agents = [
-    { value: ALL_AGENTS, label: 'All agents' },
+    { value: ALL_AGENTS, label: t('settings.modelRoutingAllAgents') },
     ...((workspaces.data ?? []) as Array<{ id: string; name: string }>).map((agent) => ({ value: agent.id, label: agent.name })),
   ];
+  const periodOptions = REPORT_PERIODS.map((option) => ({ value: option.value, label: t(option.labelKey) }));
   const tabs: Array<{ key: ReportView; label: string; count: number | null }> = [
-    { key: 'subagents', label: 'SubAgents', count: report.data ? subagentTotals(subagents).runs : null },
-    { key: 'workflows', label: 'Workflows', count: report.data ? workflowTotals(workflows).runs : null },
+    { key: 'subagents', label: t('settings.modelRoutingTabSubagents'), count: report.data ? subagentTotals(subagents).runs : null },
+    { key: 'workflows', label: t('settings.modelRoutingTabWorkflows'), count: report.data ? workflowTotals(workflows).runs : null },
   ];
-  const h = ROUTING_HINTS;
 
   return (
     <div className="settings-page settings-page--wide routing-report-page">
-      <SettingsHeader title="Model routing" description="Which tier each model takes SubAgent work at, and how that work went." />
+      <SettingsHeader title={t('settings.pageModelRouting')} description={t('settings.modelRoutingDescription')} />
 
-      <SettingsSection title="Routing">
+      <SettingsSection title={t('settings.modelRoutingSectionRouting')}>
         <SettingsCard>
           {/* Absent means on: only turning it off is ever written. */}
           <SettingsRow
             anchor={S.modelRouting.anchor}
-            title={S.modelRouting.title}
-            description={h.modelRouting.short}
-            tooltip={h.modelRouting.full}
+            title={t('settings.routeByTier')}
+            description={t('settings.routeByTierShort')}
+            tooltip={t('settings.routeByTierFull')}
             control={
               <Switch
-                aria-label="Route by tier"
+                aria-label={t('settings.routeByTier')}
                 checked={prefs.modelRouting !== false}
                 onCheckedChange={(v) => save.mutate({ modelRouting: v })}
                 loading={save.isPending}
@@ -125,18 +123,18 @@ export function ModelRoutingPage() {
           {prefs.modelRouting !== false && (
             <SettingsRow
               anchor={S.optimizeFor.anchor}
-              title={S.optimizeFor.title}
-              description={h.optimizeFor.short}
-              tooltip={h.optimizeFor.full}
+              title={t('settings.optimizeFor')}
+              description={t('settings.optimizeForDescription')}
+              tooltip={t('settings.optimizeForFull')}
               control={
                 <Segmented<'cost' | 'balance' | 'intelligence'>
-                  aria-label="Optimize For"
+                  aria-label={t('settings.optimizeFor')}
                   value={prefs.optimizeFor ?? 'balance'}
                   onValueChange={(v) => save.mutate({ optimizeFor: v })}
                   options={[
-                    { value: 'cost', label: 'Cost' },
-                    { value: 'balance', label: 'Balance' },
-                    { value: 'intelligence', label: 'Intelligence' },
+                    { value: 'cost', label: t('settings.optimizeCost') },
+                    { value: 'balance', label: t('settings.optimizeBalance') },
+                    { value: 'intelligence', label: t('settings.optimizeIntelligence') },
                   ]}
                 />
               }
@@ -145,11 +143,11 @@ export function ModelRoutingPage() {
           {/* Absent means off (docs/routing-account-health-design.md §7.5): a pinned task whose account can't run holds. */}
           <SettingsRow
             anchor={S.relaxBlockedPins.anchor}
-            title={S.relaxBlockedPins.title}
-            description={S.relaxBlockedPins.description}
+            title={t('settings.runPinnedElsewhere')}
+            description={t('settings.runPinnedElsewhereDescription')}
             control={
               <Switch
-                aria-label="Run pinned tasks elsewhere"
+                aria-label={t('settings.runPinnedElsewhere')}
                 checked={prefs.relaxBlockedPins === true}
                 onCheckedChange={(v) => save.mutate({ relaxBlockedPins: v })}
                 loading={save.isPending}
@@ -158,15 +156,18 @@ export function ModelRoutingPage() {
           />
           <SettingsRow
             anchor={S.subagentBlockedProviders.anchor}
-            title={S.subagentBlockedProviders.title}
+            title={t('settings.subagentBlockedProviders')}
             description={
               tiers.isSuccess && tiers.data?.providers
-                ? `${providersCountText(providers, prefs.subagentBlockedProviders ?? [])} enabled providers. ${S.subagentBlockedProviders.description}`
-                : S.subagentBlockedProviders.description
+                ? t('settings.subagentsAccountProvidersLine', {
+                    allowed: String(providers.filter((provider) => !(prefs.subagentBlockedProviders ?? []).includes(provider.slug)).length),
+                    total: String(providers.length),
+                  })
+                : t('settings.subagentBlockedProvidersDescription')
             }
             control={
               <Button onClick={() => setEditingProviders(true)} disabled={!tiers.isSuccess || !tiers.data?.providers}>
-                Edit
+                {t('common.edit')}
               </Button>
             }
           />
@@ -181,17 +182,17 @@ export function ModelRoutingPage() {
       )}
 
       <SettingsSection
-        title="Models"
+        title={t('settings.modelRoutingSectionModels')}
         action={
           <div className="routing-report-filters">
             <Select<ReportPeriod>
-              aria-label="Period"
-              options={REPORT_PERIODS}
+              aria-label={t('settings.modelRoutingPeriod')}
+              options={periodOptions}
               value={period}
               onValueChange={(value) => setParam('period', !value || value === DEFAULT_REPORT_PERIOD ? null : value)}
             />
             <Select
-              aria-label="Agent"
+              aria-label={t('settings.modelRoutingAgent')}
               options={agents}
               value={agentId ?? ALL_AGENTS}
               onValueChange={(value) => setParam('agent', !value || value === ALL_AGENTS ? null : value)}
@@ -201,9 +202,9 @@ export function ModelRoutingPage() {
       >
         {/* Task runs sent to a subscription behind pace (docs/model-routing-design.md §6.1), in the same period and Agent. */}
         {taskReport.data && (
-          <p className="routing-report-totals routing-report-pace">{quotaPaceSentence(taskReport.data.quotaPaceRuns, period)}</p>
+          <p className="routing-report-totals routing-report-pace">{quotaPaceSentence(taskReport.data.quotaPaceRuns, period, t)}</p>
         )}
-        <div className="following-tabs" role="tablist" aria-label="Model routing">
+        <div className="following-tabs" role="tablist" aria-label={t('settings.pageModelRouting')}>
           {tabs.map(({ key, label, count }) => (
             <button
               key={key}
@@ -225,9 +226,9 @@ export function ModelRoutingPage() {
             </div>
           ) : report.isError || (view === 'subagents' && tiers.isError) ? (
             <div className="following-empty">
-              Couldn’t load the report: {(report.error ?? tiers.error)?.message}{' '}
+              {t('settings.modelRoutingLoadFailed', { reason: (report.error ?? tiers.error)?.message ?? '' })}{' '}
               <Button size="small" onClick={() => void (report.isError ? report.refetch() : tiers.refetch())}>
-                Retry
+                {t('common.retry')}
               </Button>
             </div>
           ) : view === 'subagents' ? (
@@ -250,12 +251,13 @@ function ModelsView({
   report: { subagents: Parameters<typeof subagentTotals>[0] };
   period: ReportPeriod;
 }) {
+  const { t, segments } = useLocale();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [showIdle, setShowIdle] = useState(false);
   const groups = report.subagents;
-  const sections = routingSections(providers, groups);
+  const sections = routingSections(providers, groups, t);
   if (groups.length === 0 && sections.tiered.length === 0 && sections.idle.length === 0)
-    return <div className="following-empty">No SubAgents ran {periodPhrase(period)}.</div>;
+    return <div className="following-empty">{noSubagentsSentence(period, t)}</div>;
 
   const totals = subagentTotals(groups);
   const done = percent(totals.done, totals.ended);
@@ -272,24 +274,24 @@ function ModelsView({
   return (
     <>
       {groups.length === 0 ? (
-        <p className="routing-report-totals">No SubAgents ran {periodPhrase(period)}.</p>
+        <p className="routing-report-totals">{noSubagentsSentence(period, t)}</p>
       ) : (
         <p className="routing-report-totals">
-          <b>{plural(totals.runs, 'run')}</b>
-          {totals.workflowCalls > 0 && `, ${totals.workflowCalls} of them workflow call${totals.workflowCalls === 1 ? '' : 's'}`}
+          <b>{t('settings.modelRoutingRunsCount', { count: totals.runs })}</b>
+          {totals.workflowCalls > 0 && `, ${t('settings.modelRoutingWorkflowCallsOfThem', { count: totals.workflowCalls })}`}
           {done !== null && (
             <>
               {' · '}
-              <b>{done}%</b> done
+              {renderSegments(segments('settings.modelRoutingDonePercentRich', { percent: String(done) }), { 0: (c) => <b>{c}</b> })}
             </>
           )}
-          {` · ${totals.movedOn} moved on`}
-          {noSize !== null && ` · ${noSize}% without a size`}
+          {` · ${t('settings.modelRoutingMovedOnCount', { count: String(totals.movedOn) })}`}
+          {noSize !== null && ` · ${t('settings.modelRoutingWithoutSizePercent', { percent: String(noSize) })}`}
           {outside > 0 && (
             <>
               {' · '}
               <span className="model-routing-outside">
-                {outside === 1 ? '1 model' : `${outside} models`} ran outside {outside === 1 ? 'its tier' : 'their tiers'}
+                {t('settings.modelRoutingModelsOutsideTier', { count: outside })}
               </span>
             </>
           )}
@@ -299,34 +301,34 @@ function ModelsView({
         <table className="routing-report-table model-routing-table">
           <thead>
             <tr>
-              <th>Model</th>
-              <th>Tier</th>
-              <th>Quality</th>
-              <th>Price / M out</th>
-              <th>Ran at</th>
-              <th className="is-num">Runs</th>
-              <th className="is-num">Done</th>
+              <th>{t('settings.modelRoutingColModel')}</th>
+              <th>{t('settings.modelRoutingColTier')}</th>
+              <th>{t('settings.modelRoutingColQuality')}</th>
+              <th>{t('settings.modelRoutingColPrice')}</th>
+              <th>{t('settings.modelRoutingColRanAt')}</th>
+              <th className="is-num">{t('settings.modelRoutingColRuns')}</th>
+              <th className="is-num">{t('settings.modelRoutingColDone')}</th>
             </tr>
           </thead>
           <tbody>
-            {sections.tiered.length > 0 && <SectionRow title="Routed by tier" />}
+            {sections.tiered.length > 0 && <SectionRow title={t('settings.modelRoutingRoutedByTier')} />}
             {sections.tiered.map((block) => (
               <ModelBlock key={block.key} block={block} ranAt="tiers" open={open.has(block.key)} onToggle={() => toggle(block.key)} />
             ))}
-            {sections.named.length > 0 && <SectionRow title="Called by name" note="The SubAgent named its model, so no tier was picked." />}
+            {sections.named.length > 0 && <SectionRow title={t('settings.modelRoutingCalledByName')} note={t('settings.modelRoutingCalledByNameNote')} />}
             {sections.named.map((block) => (
-              <ModelBlock key={block.key} block={block} ranAt="Named" open={open.has(`named:${block.key}`)} onToggle={() => toggle(`named:${block.key}`)} />
+              <ModelBlock key={block.key} block={block} ranAt="named" open={open.has(`named:${block.key}`)} onToggle={() => toggle(`named:${block.key}`)} />
             ))}
-            {sections.notRouted.length > 0 && <SectionRow title="Not routed" />}
+            {sections.notRouted.length > 0 && <SectionRow title={t('settings.modelRoutingNotRouted')} />}
             {sections.notRouted.map((block) => (
-              <ModelBlock key={block.key} block={block} ranAt="Not routed" open={open.has(`not-routed:${block.key}`)}
+              <ModelBlock key={block.key} block={block} ranAt="not-routed" open={open.has(`not-routed:${block.key}`)}
                 onToggle={() => toggle(`not-routed:${block.key}`)} />
             ))}
             {sections.idle.length > 0 && (
               <tr className="model-routing-section">
                 <td colSpan={COLUMNS}>
                   <button type="button" className="model-routing-fold" aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)}>
-                    {showIdle ? '▾' : '▸'} No tier, no runs · {plural(sections.idle.length, 'model')}
+                    {showIdle ? '▾' : '▸'} {t('settings.modelRoutingNoTierNoRuns', { count: sections.idle.length })}
                   </button>
                 </td>
               </tr>
@@ -337,8 +339,8 @@ function ModelsView({
           </tbody>
         </table>
       </div>
-      <p className="routing-report-foot">{SUBAGENTS_FOOT}</p>
-      <p className="routing-report-foot">{QUALITY_FOOT}</p>
+      <p className="routing-report-foot">{t('settings.modelRoutingSubagentsFoot')}</p>
+      <p className="routing-report-foot">{t('settings.subagentsQualityFoot')}</p>
     </>
   );
 }
@@ -370,16 +372,17 @@ function ModelBlock({
   onToggle,
 }: {
   block: RoutingModelBlock;
-  ranAt: 'tiers' | 'Named' | 'Not routed';
+  ranAt: 'tiers' | 'named' | 'not-routed';
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useLocale();
   const single = block.accounts.length === 1 ? block.accounts[0] : null;
   const first = block.accounts[0];
   const quality = block.accounts.find((account) => account.model)?.model ?? null;
-  const tiers = new Set(block.accounts.map((account) => (account.model ? modelTierText(account.model) : '—')));
-  const prices = new Set(block.accounts.map((account) => (account.provider && account.model ? priceText(account.model, account.provider.billing) : '—')));
-  const varies = <span className="model-tiers-muted">Varies</span>;
+  const tiers = new Set(block.accounts.map((account) => (account.model ? modelTierText(account.model, t) : '—')));
+  const prices = new Set(block.accounts.map((account) => (account.provider && account.model ? priceText(account.model, account.provider.billing, t) : '—')));
+  const varies = <span className="model-tiers-muted">{t('settings.subagentsVaries')}</span>;
   return (
     <>
       <tr className={open ? 'is-open' : undefined}>
@@ -396,9 +399,9 @@ function ModelBlock({
               <span className="routing-report-model">{block.modelLabel}</span>
             </button>
           )}
-          <span className="routing-report-provider">{single ? single.providerLabel : plural(block.accounts.length, 'account')}</span>
+          <span className="routing-report-provider">{single ? single.providerLabel : t('settings.modelRoutingAccountsCount', { count: block.accounts.length })}</span>
           {ranAt === 'tiers' && block.outsideRuns > 0 && (
-            <div className="model-routing-flag">{single ? outsideText(single) : `${plural(block.outsideRuns, 'run')} outside its tier`}</div>
+            <div className="model-routing-flag">{single ? outsideText(single, t) : t('settings.modelRoutingRunsOutsideTier', { count: block.outsideRuns })}</div>
           )}
         </td>
         <td>
@@ -413,11 +416,11 @@ function ModelBlock({
         <tr key={account.key} className="model-routing-account">
           <td>
             <span className="model-routing-account-name">{account.providerLabel ?? first.providerLabel}</span>
-            {ranAt === 'tiers' && account.outsideRuns > 0 && <div className="model-routing-flag">{outsideText(account)}</div>}
+            {ranAt === 'tiers' && account.outsideRuns > 0 && <div className="model-routing-flag">{outsideText(account, t)}</div>}
           </td>
           <td>{account.provider && account.model ? <ModelTierCell provider={account.provider} model={account.model} /> : '—'}</td>
           <td />
-          <td className="model-tiers-price">{account.provider && account.model ? priceText(account.model, account.provider.billing) : '—'}</td>
+          <td className="model-tiers-price">{account.provider && account.model ? priceText(account.model, account.provider.billing, t) : '—'}</td>
           <RunCells figures={account} tiers={account.tiers} ranAt={ranAt} />
         </tr>
       ))}
@@ -426,23 +429,30 @@ function ModelBlock({
 }
 
 /** "20 runs at S, outside M", or for a model with no tier "No tier set, but routed 12 times". */
-function outsideText(account: RoutingModelRow): string {
+function outsideText(account: RoutingModelRow, t: Translator['t']): string {
   const at = account.tiers.filter((tier) => tier.outside).map((tier) => tier.tier);
   return account.model && account.model.levels.length === 0
-    ? `No tier set, but routed ${plural(account.outsideRuns, 'time')}`
-    : `${plural(account.outsideRuns, 'run')} at ${at.join(' · ')}, outside ${tierText(account.model?.levels ?? [])}`;
+    ? t('settings.modelRoutingNoTierRoutedTimes', { count: account.outsideRuns })
+    : t('settings.modelRoutingRunsAtOutside', {
+        count: account.outsideRuns,
+        at: at.join(' · '),
+        tiers: tierText(account.model?.levels ?? [], t),
+      });
 }
 
 /** Ran at, Runs and Done of a model or one of its accounts. */
-function RunCells({ figures, tiers, ranAt }: { figures: RunFigures; tiers: TierRuns[]; ranAt: 'tiers' | 'Named' | 'Not routed' }) {
+function RunCells({ figures, tiers, ranAt }: { figures: RunFigures; tiers: TierRuns[]; ranAt: 'tiers' | 'named' | 'not-routed' }) {
+  const { t } = useLocale();
   const share = percent(figures.done, figures.ended);
   return (
     <>
       <td>
-        {ranAt !== 'tiers' ? (
-          <span className="routing-report-tier-word">{ranAt}</span>
+        {ranAt === 'named' ? (
+          <span className="routing-report-tier-word">{t('settings.modelRoutingNamed')}</span>
+        ) : ranAt === 'not-routed' ? (
+          <span className="routing-report-tier-word">{t('settings.modelRoutingNotRouted')}</span>
         ) : figures.runs === 0 ? (
-          <span className="routing-report-tier-word">No runs</span>
+          <span className="routing-report-tier-word">{t('settings.modelRoutingNoRuns')}</span>
         ) : (
           <TierBar tiers={tiers} runs={figures.runs} />
         )}
@@ -456,47 +466,68 @@ function RunCells({ figures, tiers, ranAt }: { figures: RunFigures; tiers: TierR
 /** The tiers a model's runs were routed at, as one bar: a segment per tier, striped where it is outside the tier. Its
  *  tooltip, per segment, gives that tier's runs and share done. */
 function TierBar({ tiers, runs }: { tiers: TierRuns[]; runs: number }) {
-  const label = tiers.map((tier) => `${tier.tier} ${tier.runs}${tier.outside ? ' (outside its tier)' : ''}`).join(', ');
+  const { t } = useLocale();
+  const label = tiers
+    .map((tier) =>
+      tier.outside
+        ? t('settings.modelRoutingBarSegmentOutside', { tier: tier.tier, runs: String(tier.runs) })
+        : `${tier.tier} ${tier.runs}`,
+    )
+    .join(', ');
   return (
-    <div className="model-routing-bar" role="img" aria-label={`Ran at ${label}`}>
-      {tiers.map((tier) => (
-        <Fragment key={tier.tier}>
-          <Tooltip content={`${tier.tier}: ${plural(tier.runs, 'run')}${percent(tier.done, tier.ended) === null ? '' : `, ${percent(tier.done, tier.ended)}% done`}`} delay={TEXT_TOOLTIP_DELAY_MS}>
-            <i
-              className={`model-routing-bar-${tier.tier}${tier.outside ? ' is-outside' : ''}`}
-              style={{ flexGrow: tier.runs }}
-            >
-              {tier.runs / runs >= 0.15 ? tier.tier : ''}
-            </i>
-          </Tooltip>
-        </Fragment>
-      ))}
+    <div className="model-routing-bar" role="img" aria-label={t('settings.modelRoutingBarAriaLabel', { label })}>
+      {tiers.map((tier) => {
+        const tierDone = percent(tier.done, tier.ended);
+        const runsText = t('settings.modelRoutingRunsCount', { count: tier.runs });
+        const tip =
+          tierDone === null
+            ? t('settings.modelRoutingBarTooltip', { tier: tier.tier, runs: runsText })
+            : t('settings.modelRoutingBarTooltipDone', { tier: tier.tier, runs: runsText, percent: String(tierDone) });
+        return (
+          <Fragment key={tier.tier}>
+            <Tooltip content={tip} delay={TEXT_TOOLTIP_DELAY_MS}>
+              <i
+                className={`model-routing-bar-${tier.tier}${tier.outside ? ' is-outside' : ''}`}
+                style={{ flexGrow: tier.runs }}
+              >
+                {tier.runs / runs >= 0.15 ? tier.tier : ''}
+              </i>
+            </Tooltip>
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
 
 function WorkflowsView({ groups, period }: { groups: WorkflowReportGroup[]; period: ReportPeriod }) {
-  if (groups.length === 0) return <div className="following-empty">No workflows ran {periodPhrase(period)}.</div>;
+  const { t, segments } = useLocale();
+  if (groups.length === 0) return <div className="following-empty">{noWorkflowsSentence(period, t)}</div>;
   const totals = workflowTotals(groups);
   return (
     <>
       <p className="routing-report-totals">
-        <b>{plural(totals.runs, 'run')}</b> of {plural(totals.workflows, 'workflow')}
-        {' · '}
-        <b>{plural(totals.calls, 'call')}</b>, {totals.failedCalls} failed
-        {' · '}
-        <b>{costText(totals.costUsd)}</b>
+        {renderSegments(
+          segments('settings.modelRoutingWorkflowsTotals', {
+            runs: t('settings.modelRoutingRunsCount', { count: totals.runs }),
+            workflows: t('settings.modelRoutingWorkflowsCount', { count: totals.workflows }),
+            calls: t('settings.modelRoutingCallsCount', { count: totals.calls }),
+            failed: String(totals.failedCalls),
+            cost: costText(totals.costUsd),
+          }),
+          { 0: (c) => <b>{c}</b>, 1: (c) => <b>{c}</b>, 2: (c) => <b>{c}</b> },
+        )}
       </p>
       <div className="routing-report-scroll">
         <table className="routing-report-table">
           <thead>
             <tr>
-              <th>Workflow</th>
-              <th className="is-num">Runs</th>
-              <th className="is-num">Calls</th>
-              <th className="is-num">Failed</th>
-              <th className="is-num">Cost</th>
-              <th className="is-num">Duration</th>
+              <th>{t('settings.modelRoutingColWorkflow')}</th>
+              <th className="is-num">{t('settings.modelRoutingColRuns')}</th>
+              <th className="is-num">{t('settings.modelRoutingColCalls')}</th>
+              <th className="is-num">{t('settings.modelRoutingColFailed')}</th>
+              <th className="is-num">{t('settings.modelRoutingColCost')}</th>
+              <th className="is-num">{t('settings.modelRoutingColDuration')}</th>
             </tr>
           </thead>
           <tbody>
@@ -505,7 +536,11 @@ function WorkflowsView({ groups, period }: { groups: WorkflowReportGroup[]; peri
                 <td>
                   <div className="routing-report-name">
                     {group.name}
-                    {group.running > 0 && <span className="routing-report-running chat-tone-agent">{group.running} running</span>}
+                    {group.running > 0 && (
+                      <span className="routing-report-running chat-tone-agent">
+                        {t('settings.modelRoutingRunningCount', { count: String(group.running) })}
+                      </span>
+                    )}
                   </div>
                   {group.description && <div className="routing-report-desc">{group.description}</div>}
                 </td>
@@ -519,7 +554,7 @@ function WorkflowsView({ groups, period }: { groups: WorkflowReportGroup[]; peri
           </tbody>
         </table>
       </div>
-      <p className="routing-report-foot">{WORKFLOWS_FOOT}</p>
+      <p className="routing-report-foot">{t('settings.modelRoutingWorkflowsFoot')}</p>
     </>
   );
 }

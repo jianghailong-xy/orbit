@@ -54,7 +54,7 @@ server {
         set $apiserver apiserver:3000;
         include /etc/nginx/several-apiservers/first/*.conf;
         include /etc/nginx/handover/apiserver*.conf;
-        proxy_pass http://$apiserver/api/preview/authorize;
+        proxy_pass http://$apiserver/api/preview/authorize?authRequest=1;
         proxy_http_version 1.1;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
@@ -85,6 +85,10 @@ server {
             return 429;
         }
         if ($orbit_preview_action = "not-ready") {
+            add_header Retry-After $orbit_preview_retry_after always;
+            add_header Cache-Control "no-store" always;
+            add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+            add_header Referrer-Policy "no-referrer" always;
             return 503;
         }
         if ($orbit_preview_action = "stopped") {
@@ -107,6 +111,7 @@ server {
         auth_request /_orbit_preview_authorize;
         auth_request_set $orbit_preview_target $upstream_http_x_orbit_preview_target;
         auth_request_set $orbit_preview_cookie $upstream_http_cookie;
+        auth_request_set $orbit_preview_retry_after $upstream_http_retry_after;
         auth_request_set $orbit_preview_action $upstream_http_x_orbit_preview_action;
         auth_request_set $orbit_preview_location $upstream_http_x_orbit_preview_location;
         auth_request_set $orbit_preview_set_cookie $upstream_http_set_cookie;

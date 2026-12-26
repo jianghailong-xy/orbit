@@ -324,4 +324,55 @@ final class SessionCreatedTasksCopyParityTests: XCTestCase {
             XCTAssertEqual(band, c.band, c.name)
         }
     }
+
+    // MARK: the catalog keys, and Simplified Chinese
+
+    private func source(_ relative: String) throws -> String {
+        try String(contentsOf: try repoRoot().appendingPathComponent(relative), encoding: .utf8)
+    }
+
+    /// The fixture holds the English; the words themselves come from the same catalog keys at both
+    /// ends: the browser's strip, its shared sentence, the Tasks page's chip, and this client's copy.
+    func testBothEndsDrawTheWordsFromTheSameCatalogKeys() throws {
+        let web = try source("src/web/src/components/SessionCreatedTasksStrip.tsx")
+            + source("src/shared/src/sessionCreatedTasks.ts") + source("src/web/src/pages/TaskListView.tsx")
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/App/SessionCreatedTasksCopy.swift")
+        for key in ["sessions.transcriptTasks", "sessions.transcriptTasksOpenProject", "sessions.transcriptTasksElsewhere",
+                    "sessions.transcriptTasksWatching", "sessions.transcriptTasksReplaces", "sessions.displayCountRunning",
+                    "sessions.displayCountFailed", "sessions.transcriptTasksDone", "projects.listCreatedIn"] {
+            let parts = key.split(separator: ".")
+            let swiftKey = "OrbitL10n.\(parts[0].prefix(1).uppercased() + parts[0].dropFirst()).\(parts[1])"
+            XCTAssertTrue(web.contains("'\(key)'"), "the web's Tasks card is missing \(key)")
+            XCTAssertTrue(swift.contains(swiftKey), "SessionCreatedTasksCopy.swift is missing \(swiftKey)")
+        }
+    }
+
+    func testTheCardRendersInSimplifiedChinese() throws {
+        let l10n = OrbitL10n(.zhHans)
+        let zh = SessionCreatedTasksCopy.Words(l10n)
+        for (chinese, english) in [(zh.title, SessionCreatedTasksCopy.title),
+                                   (zh.openProject, SessionCreatedTasksCopy.openProject),
+                                   (zh.elsewhere, SessionCreatedTasksCopy.elsewhere),
+                                   (zh.replaces("x"), SessionCreatedTasksCopy.replaces("x")),
+                                   (zh.createdIn("x"), SessionCreatedTasksCopy.createdIn("x"))] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        XCTAssertEqual(SessionCreatedTasksCopy.countLine(running: 2, failed: 1, done: 4, total: 8, l10n: l10n),
+                       [l10n.t(OrbitL10n.Sessions.displayCountRunning, ["count": "2"]),
+                        l10n.t(OrbitL10n.Sessions.displayCountFailed, ["count": "1"]),
+                        l10n.t(OrbitL10n.Sessions.transcriptTasksDone, ["done": "4", "total": "8"])]
+                           .joined(separator: SessionCreatedTasksCopy.separator))
+        let created = SessionCreatedTasks(total: 3, running: 2, failed: 1, done: 0,
+                                          items: [row("t1", running: true), row("t2", running: true), row("t3")],
+                                          projects: [])
+        let card = try XCTUnwrap(SessionTaskCard(created: created, watched: [], l10n: l10n))
+        let band = try XCTUnwrap(card.band(l10n: l10n))
+        XCTAssertEqual(band.failedPart, l10n.t(OrbitL10n.Sessions.displayCountFailed, ["count": "1"]))
+        XCTAssertTrue(band.text.hasPrefix(l10n.t(OrbitL10n.Sessions.displayCountRunning, ["count": "2"])))
+        XCTAssertEqual(card.rows.first { $0.id == "t3" }?.pill?.label, l10n.t(OrbitL10n.Common.statusOpen))
+        XCTAssertEqual(card.rows.first { $0.id == "t1" }?.pill?.label, l10n.t(OrbitL10n.Common.running))
+        XCTAssertNotEqual(l10n.t(OrbitL10n.Common.statusOpen), "Open")
+        // English, through the default, is still the fixture's.
+        XCTAssertEqual(SessionTaskCard(created: created, watched: [])?.band?.failedPart, "1 failed")
+    }
 }

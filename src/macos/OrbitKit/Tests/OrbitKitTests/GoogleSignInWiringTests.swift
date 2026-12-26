@@ -92,11 +92,11 @@ final class GoogleSignInWiringTests: XCTestCase {
         XCTAssertEqual(try count(#"\botherSignIn\b"#, in: view), 2)
         XCTAssertEqual(try count(#"if appleOffered \|\| model\.signInMethods\.google \{\s*otherSignIn\s*\}"#, in: view), 1)
         XCTAssertEqual(try count(#"if model\.signInMethods\.google \{\s*Button \{\s*Task \{ await model\.loginWithGoogle\(\) \}"#, in: other), 1)
-        XCTAssertEqual(try count("Text\\(\"Continue with Google\"\\)", in: view), 1)
+        XCTAssertEqual(try count("Text\\(l10n\\.t\\(OrbitL10n\\.Auth\\.continueWithGoogle\\)\\)", in: view), 1)
         // The sign-up line only where Google (or Apple) opens accounts.
         let line = try slice(view, from: "private var signupLine: String? {", to: "\n    }\n")
         XCTAssertTrue(line.contains("let google = model.signInMethods.google && model.signInMethods.googleSignup"))
-        XCTAssertTrue(line.contains("case (false, true): return \"New to Orbit? Continue with Google to create an account.\""))
+        XCTAssertTrue(line.contains("case (false, true): return l10n.t(OrbitL10n.Auth.signupGoogleOnly)"))
         XCTAssertTrue(line.contains("case (false, false): return nil"))
     }
 
@@ -124,7 +124,7 @@ final class GoogleSignInWiringTests: XCTestCase {
                      "_ = try await api!.signInWithApple(request)",
                      "UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)",
                      "signedIn = true",
-                     "errorText = LoginFailure.appleMessage(for: error)"] {
+                     "errorText = LoginFailure.appleMessage(for: error, l10n: l10n)"] {
             XCTAssertTrue(apple.contains(step), step)
         }
     }
@@ -153,7 +153,7 @@ final class GoogleSignInWiringTests: XCTestCase {
                      "user = try? await api!.me()",
                      "signedIn = true",
                      "} catch GoogleSignInError.cancelled {",
-                     "errorText = LoginFailure.googleMessage(for: error)"] {
+                     "errorText = LoginFailure.googleMessage(for: error, l10n: l10n)"] {
             XCTAssertTrue(google.contains(step), step)
         }
         XCTAssertTrue(google.contains("GoogleWebAuthentication(anchor: anchor)"))

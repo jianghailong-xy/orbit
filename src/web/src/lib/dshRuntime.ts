@@ -1,4 +1,5 @@
 import type { RunnerEngineHealth } from '@orbit/shared';
+import { type PlainMessageKey } from '@orbit/shared';
 
 /**
  * What the clients need to know about DeepSeek Harness (`dsh`) that no other engine shares.
@@ -50,22 +51,22 @@ export function dshRunnerState(runner: DshRunnerFacts | null | undefined): DshRu
 }
 
 /** The words a picker row or a runner line uses for a state that blocks a session. */
-export const DSH_STATE_LABEL: Record<Exclude<DshRunnerState, 'ready'>, string> = {
-  updateRunner: 'Update runner',
-  unsupportedPlatform: 'Not supported here',
-  notInstalled: 'Not installed',
-  unsupportedVersion: 'Unsupported version',
+export const DSH_STATE_LABEL: Record<Exclude<DshRunnerState, 'ready'>, PlainMessageKey> = {
+  updateRunner: 'settings.runnerResourcesUpdate',
+  unsupportedPlatform: 'sessions.pickerCursorNotSupported',
+  notInstalled: 'settings.runnerEngineNotInstalled',
+  unsupportedVersion: 'sessions.pickerCursorUnsupportedVersion',
 };
 
 /** One sentence on what to do about it. */
 /** Under a ready row: why it says Uses API keys (docs/mocks/engine-api-key board 10). */
-export const DSH_KEY_ONLY_HINT = 'Runs only on a DeepSeek key — it has no sign-in of its own.';
+export const DSH_KEY_ONLY_HINT: PlainMessageKey = 'projects.runnerDshKeyOnly';
 
-export const DSH_STATE_HINT: Record<Exclude<DshRunnerState, 'ready'>, string> = {
-  updateRunner: 'This runner predates DeepSeek Harness. It updates itself when no session is running on it.',
-  unsupportedPlatform: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only.',
-  notInstalled: 'Install DeepSeek Harness on this runner from the Machines & models page.',
-  unsupportedVersion: 'This runner has a DeepSeek Harness version Orbit does not support. Reinstall it from the Machines & models page.',
+export const DSH_STATE_HINT: Record<Exclude<DshRunnerState, 'ready'>, PlainMessageKey> = {
+  updateRunner: 'sessions.transcriptDshRunnerPredates',
+  unsupportedPlatform: 'projects.runnerDshPlatforms',
+  notInstalled: 'projects.runnerDshInstallHere',
+  unsupportedVersion: 'projects.runnerDshBadVersion',
 };
 
 /**

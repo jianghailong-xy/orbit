@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -17,8 +19,6 @@ import java.time.Instant
  * as the owner can do nothing about it (E2, revised 2026-11-21); nothing running names the last one to end, failed or not (E3).
  */
 object BackgroundRow {
-    /** The row's visible label. */
-    const val LABEL = "Background"
     /** The screen-reader label's start; the count or the one name follows. */
     const val A11Y_PREFIX = "Background processes, "
     /** How long each name shows while the names rotate. */
@@ -103,7 +103,7 @@ object BackgroundRow {
     }
 
     /** What the folded row draws, or null for no row. */
-    fun row(list: List<Input>, clearedAt: String?, sessionLive: Boolean): Row? {
+    fun row(list: List<Input>, clearedAt: String?, sessionLive: Boolean, l10n: OrbitL10n = englishWords): Row? {
         val (running, ended) = shown(list, clearedAt, sessionLive)
         val shown = running + ended
         if (shown.isEmpty()) return null
@@ -124,19 +124,20 @@ object BackgroundRow {
 
         // How many run; no failed count (E2).
         val parts = buildList {
-            if (shown.size > 1 && running.isNotEmpty()) add(CountPart("running", "${running.size} running"))
+            if (shown.size > 1 && running.isNotEmpty()) add(CountPart("running", l10n.t(Sessions.displayCountRunning, mapOf("count" to running.size))))
         }
         val countLine = parts.takeIf { it.isNotEmpty() }?.joinToString(" · ") { it.text }
         val spoken = countLine ?: when (name) {
             is Name.One -> name.item.name
             is Name.Rotate -> name.items[0].name
         }
-        return Row(LABEL, name, parts, countLine, A11Y_PREFIX + spoken)
+        return Row(l10n.t(Sessions.transcriptToolBackground), name, parts, countLine,
+            l10n.t(Sessions.transcriptBackgroundSpoken, mapOf("summary" to spoken)))
     }
 
     /** The row for a session's list as the server sends it. */
-    fun rowOf(list: List<JsonObject>, clearedAt: String?, sessionLive: Boolean): Row? =
-        row(list.map(Input::of), clearedAt, sessionLive)
+    fun rowOf(list: List<JsonObject>, clearedAt: String?, sessionLive: Boolean, l10n: OrbitL10n = englishWords): Row? =
+        row(list.map(Input::of), clearedAt, sessionLive, l10n)
 
     private val ENDED = setOf("done", "failed", "killed")
 }

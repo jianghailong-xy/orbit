@@ -22,8 +22,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.orbitd.android.composer.PendingSendCopy
 import io.orbitd.android.composer.StagedAttachment
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 
 /**
  * The reader's message before the server has taken it (board docs/mocks/composer-sending-bubble/04-native-parity.html; web
@@ -35,6 +37,7 @@ import io.orbitd.android.composer.StagedAttachment
 @Composable
 internal fun PendingSendBubble(words: String, attachments: List<StagedAttachment>, sending: Boolean, reason: String?,
     retry: (() -> Unit)?, putBack: (() -> Unit)?, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     UserTurnColumn(Modifier.testTag(if (sending) "pending-send:sending" else "pending-send:not-sent")) {
         Box(Modifier.alpha(if (sending) DIMMED else 1f)) {
             androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -42,19 +45,19 @@ internal fun PendingSendBubble(words: String, attachments: List<StagedAttachment
                 if (words.isNotBlank()) UserWordsBubble(words, null, open)
             }
         }
-        if (sending) UserTurnMetaText(PendingSendCopy.SENDING)
+        if (sending) UserTurnMetaText(l10n.t(Sessions.trayStateSending))
         else {
             val error = MaterialTheme.colorScheme.error
             val style = MaterialTheme.typography.labelSmall
             Row(Modifier.testTag("pending-send-foot"), verticalAlignment = Alignment.CenterVertically) {
-                Text("⚠ ${PendingSendCopy.NOT_SENT}", color = error, style = style, fontWeight = FontWeight.SemiBold)
+                Text("⚠ ${l10n.t(Sessions.messageNotSent)}", color = error, style = style, fontWeight = FontWeight.SemiBold)
                 FootDot()
-                FootButton(PendingSendCopy.RETRY, "pending-send:retry", retry)
+                FootButton(l10n.t(Common.retry), "pending-send:retry", retry)
                 FootDot()
-                FootButton(PendingSendCopy.PUT_BACK, "pending-send:put-back", putBack)
+                FootButton(l10n.t(Sessions.trayPutBack), "pending-send:put-back", putBack)
             }
             reason?.takeIf { it.isNotBlank() }?.let {
-                Text(it, Modifier.testTag("pending-send-reason"), color = error, style = style, textAlign = TextAlign.End)
+                Text(StoredWords.line(it, l10n), Modifier.testTag("pending-send-reason"), color = error, style = style, textAlign = TextAlign.End)
             }
         }
     }

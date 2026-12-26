@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { generateToken, hashPassword } from '../common/crypto.util';
+import { resolveAccountLocale } from '../common/server-locale';
 import { enqueueWelcome } from '../email/email-outbox';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto';
@@ -40,7 +41,8 @@ export async function createOrResetUser(prisma: PrismaService, dto: CreateUserDt
     ? await prisma.user.update({ where: { email }, data: { passwordHash } })
     : await prisma.$transaction(async (tx) => {
         const created = await tx.user.create({ data: { email, name, passwordHash } });
-        await enqueueWelcome(tx, created, adminId);
+        const adminLocale = await resolveAccountLocale(tx, adminId);
+        await enqueueWelcome(tx, created, adminId, adminLocale);
         return created;
       });
 

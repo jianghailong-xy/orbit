@@ -28,7 +28,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.QueuedTurn
 import io.orbitd.android.reader.SteerDelivery
@@ -72,31 +76,78 @@ internal data class PendingTrayRow(
     val at: String?,
 )
 
-/** The tray's rows and its words, which are the web's and iOS's. */
-internal object PendingTray {
-    const val LABEL = "Messages not read yet"
-    const val QUEUED = "Queued for next turn"
-    const val WITHDRAWING = "Withdrawing…"
-    const val STEER = "Steer"
-    const val STEER_HINT = "Send into the current turn now"
-    const val WITHDRAW = "Withdraw"
-    const val WITHDRAW_HINT = "Withdraw — back to the composer"
-    const val QUEUE_FOR_NEXT_TURN = "Queue for next turn"
-    const val STEER_REFUSED = "Couldn't send it into this turn"
-    const val STEER_UNSUPPORTED = "This agent can't take a message mid-turn. It stays queued for the next turn."
-    const val TURN_OVER = "The turn is over or being stopped. It stays queued for the next turn."
-    const val TOO_LATE = "Too late to withdraw"
-    const val COULDNT_WITHDRAW = "Couldn't withdraw the message"
-    const val ALREADY_PROCESSING = "This message is already being processed and can't be withdrawn"
-    const val INTO_TURN = "Into the current turn"
-    const val NEXT_TURN = "Queued for the next turn"
+/** The tray's words in one UI language: the catalog's `sessions.tray*` keys, the web's and iOS's too. */
+internal class PendingTrayWords(val l10n: OrbitL10n) {
+    val label: String get() = l10n.t(Sessions.trayLabel)
+    val queued: String get() = l10n.t(Sessions.trayQueued)
+    val withdrawing: String get() = l10n.t(Sessions.trayWithdrawing)
+    val steer: String get() = l10n.t(Sessions.traySteer)
+    val steerHint: String get() = l10n.t(Sessions.traySteerHint)
+    val withdraw: String get() = l10n.t(Sessions.trayWithdraw)
+    val withdrawHint: String get() = l10n.t(Sessions.trayWithdrawHint)
+    val queueForNextTurn: String get() = l10n.t(Sessions.trayQueueForNextTurn)
+    val steerRefused: String get() = l10n.t(Sessions.traySteerRefused)
+    val steerUnsupported: String get() = l10n.t(Sessions.traySteerUnsupported)
+    val turnOver: String get() = l10n.t(Sessions.trayTurnOver)
+    val tooLate: String get() = l10n.t(Sessions.trayTooLate)
+    val couldntWithdraw: String get() = l10n.t(Sessions.trayCouldNotWithdraw)
+    val alreadyProcessing: String get() = l10n.t(Sessions.trayAlreadyProcessing)
+    val intoTurn: String get() = l10n.t(Sessions.trayIntoTurn)
+    val nextTurn: String get() = l10n.t(Sessions.trayNextTurn)
+    val expanded: String get() = l10n.t(Sessions.trayExpanded)
+    val collapsed: String get() = l10n.t(Sessions.trayCollapsed)
 
     /** Why a Steer was refused, by the reason CURRENT_WORK_UNAVAILABLE carries: the agent, or the turn. */
-    fun steerRefusal(reason: String?) = if (reason == "STEER_UNSUPPORTED") STEER_UNSUPPORTED else TURN_OVER
+    fun steerRefusal(reason: String?) = if (reason == "STEER_UNSUPPORTED") steerUnsupported else turnOver
 
     /** A Withdraw that came too late: the engine read it first. */
-    fun alreadyRead(engine: String) =
-        "${when (engine) { ProviderEngines.CODEX -> "Codex"; ProviderEngines.CLAUDE -> "Claude"; else -> "The agent" }} has already read it."
+    fun alreadyRead(engine: String): String = when (engine) {
+        ProviderEngines.CODEX -> l10n.t(Sessions.trayAlreadyRead, mapOf("engine" to "Codex"))
+        ProviderEngines.CLAUDE -> l10n.t(Sessions.trayAlreadyRead, mapOf("engine" to "Claude"))
+        else -> l10n.t(Sessions.trayAlreadyReadAgent)
+    }
+
+    /** How far a steer nothing has read yet has got: the engine has it, or nothing has taken it (`SteerDelivery.label`'s first two). */
+    fun unread(delivery: String?): String = l10n.t(if (delivery == "written") Sessions.trayStateWaiting else Sessions.trayStateSending)
+
+    /** What a row of pictures and files alone says instead of words: "1 image", "2 images, 1 file". */
+    fun summary(images: Int, files: Int): String {
+        val pictures = if (images > 0) l10n.t(Sessions.trayImages, mapOf("count" to images)) else ""
+        val others = if (files > 0) l10n.t(Sessions.trayFiles, mapOf("count" to files)) else ""
+        return if (pictures.isEmpty() || others.isEmpty()) pictures + others
+            else l10n.t(Sessions.trayImagesAndFiles, mapOf("images" to pictures, "files" to others))
+    }
+}
+
+/** The tray's words in the composition's UI language. */
+@Composable
+internal fun pendingTrayWords(): PendingTrayWords {
+    val l10n = LocalOrbitL10n.current
+    return remember(l10n.language) { PendingTrayWords(l10n) }
+}
+
+/** The tray's rows, and its words in English; a composable draws [pendingTrayWords]. */
+internal object PendingTray {
+    private val EN = PendingTrayWords(OrbitL10n(UiLanguage.EN))
+    val LABEL: String get() = EN.label
+    val QUEUED: String get() = EN.queued
+    val WITHDRAWING: String get() = EN.withdrawing
+    val STEER: String get() = EN.steer
+    val STEER_HINT: String get() = EN.steerHint
+    val WITHDRAW: String get() = EN.withdraw
+    val WITHDRAW_HINT: String get() = EN.withdrawHint
+    val QUEUE_FOR_NEXT_TURN: String get() = EN.queueForNextTurn
+    val STEER_REFUSED: String get() = EN.steerRefused
+    val STEER_UNSUPPORTED: String get() = EN.steerUnsupported
+    val TURN_OVER: String get() = EN.turnOver
+    val TOO_LATE: String get() = EN.tooLate
+    val COULDNT_WITHDRAW: String get() = EN.couldntWithdraw
+    val ALREADY_PROCESSING: String get() = EN.alreadyProcessing
+    val INTO_TURN: String get() = EN.intoTurn
+    val NEXT_TURN: String get() = EN.nextTurn
+    fun steerRefusal(reason: String?) = EN.steerRefusal(reason)
+    fun alreadyRead(engine: String) = EN.alreadyRead(engine)
+    fun summary(images: Int, files: Int): String = EN.summary(images, files)
 
     /**
      * The tray's rows, in the order they were sent (OrbitKit `PendingTray.rows`, web `pendingTrayRows`): the reader's steers nothing
@@ -104,7 +155,8 @@ internal object PendingTray {
      * out for each and what the server confirmed before anything else said so; [steerOffered], whether a turn is running on an engine
      * that can take a message into one.
      */
-    fun rows(unread: List<UnreadSteer>, queued: List<QueuedTurn>, state: ComposerState, steerOffered: Boolean): List<PendingTrayRow> {
+    fun rows(unread: List<UnreadSteer>, queued: List<QueuedTurn>, state: ComposerState, steerOffered: Boolean,
+        words: PendingTrayWords = EN): List<PendingTrayRow> {
         fun asked(set: Set<String>, turnId: String) = (ObjectId.canonical(turnId) ?: turnId) in set
         val steers = unread.map { steer ->
             val turnId = steer.event.turnId!!
@@ -114,9 +166,9 @@ internal object PendingTray {
             val taking = asked(state.withdrawing, turnId)
             row(turnId, intoTurn = !requeued, steer.event.personWords().trim(), Translation.turn(steer.event.fields["translation"]),
                 shell = false, steer.event.fields.objects("attachments"),
-                if (taking) WITHDRAWING else if (requeued) QUEUED else SteerDelivery.label(steer.delivery), busy = taking,
+                if (taking) words.withdrawing else if (requeued) words.queued else words.unread(steer.delivery), busy = taking,
                 offersWithdraw = !taking && !requeued && SteerDelivery.offersWithdraw(steer.delivery, steer.withdrawable),
-                offersSteer = false, steer = true, at = steer.event.ts)
+                offersSteer = false, steer = true, at = steer.event.ts, copy = words)
         }
         val echoed = steers.map { ObjectId.canonical(it.turnId) ?: it.turnId }.toSet()
         val waiting = queued.filter { it.inTray && !asked(echoed, it.turnId!!) }.map { turn ->
@@ -127,30 +179,25 @@ internal object PendingTray {
             val busy = taking || steering
             row(turnId, intoTurn, turn.event.fields.text("text").orEmpty().trim(), turn.translation, turn.shell,
                 turn.event.fields.objects("attachments"),
-                if (taking) WITHDRAWING else if (intoTurn) SteerDelivery.label(null) else QUEUED, busy = busy,
+                if (taking) words.withdrawing else if (intoTurn) words.unread(null) else words.queued, busy = busy,
                 // Not handed to a runner yet, either way: the server takes it back alone.
-                offersWithdraw = !busy, offersSteer = !busy && !intoTurn && !turn.shell && steerOffered, steer = intoTurn, at = turn.createdAt)
+                offersWithdraw = !busy, offersSteer = !busy && !intoTurn && !turn.shell && steerOffered, steer = intoTurn, at = turn.createdAt,
+                copy = words)
         }
         // A row this device just sent has no time yet: it is the newest. Stable for the rest.
         return (steers + waiting).filterNot { asked(state.withdrawn, it.turnId) }
             .sortedBy { row -> row.at?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: Long.MAX_VALUE }
     }
 
-    /** What a row of pictures and files alone says instead of words: "1 image", "2 images, 1 file". */
-    fun summary(images: Int, files: Int): String = listOfNotNull(
-        if (images > 0) "$images image${if (images == 1) "" else "s"}" else null,
-        if (files > 0) "$files file${if (files == 1) "" else "s"}" else null,
-    ).joinToString(", ")
-
     private fun row(turnId: String, intoTurn: Boolean, words: String, translation: Translation.Turn?, shell: Boolean,
         attachments: List<JsonObject>, state: String, busy: Boolean, offersWithdraw: Boolean, offersSteer: Boolean, steer: Boolean,
-        at: String?): PendingTrayRow {
+        at: String?, copy: PendingTrayWords): PendingTrayRow {
         val images = attachments.filter { (it.text("mime") ?: it.text("mimeType"))?.startsWith("image/") == true }
         // Translated (Settings › Translation): the row says, and Withdraw hands back, what the reader wrote, as their bubble shows it,
         // not the English delivered (web `queuedRow`'s `translation?.original`, OrbitKit `PendingTray.text(of:)`/`withdrawnText`).
         val shown = TranslationShown.userWords(words, translation, flipped = false).trim().takeIf { it.isNotEmpty() }
             ?.let { if (shell) "!$it" else it }
-        return PendingTrayRow(turnId, intoTurn, shown ?: summary(images.size, attachments.size - images.size), shown == null, shell,
+        return PendingTrayRow(turnId, intoTurn, shown ?: copy.summary(images.size, attachments.size - images.size), shown == null, shell,
             images.firstOrNull()?.text("id"), state, busy, offersWithdraw, offersSteer, steer, shown, at)
     }
 }
@@ -173,12 +220,13 @@ private val TRAY_MAX_HEIGHT = 248.dp
 internal fun PendingTrayCard(rows: List<PendingTrayRow>, enabled: Boolean, steer: (PendingTrayRow) -> Unit, withdraw: (PendingTrayRow) -> Unit,
     modifier: Modifier = Modifier, note: String? = null, held: (@Composable () -> Unit)? = null) {
     if (rows.isEmpty()) return
+    val words = pendingTrayWords()
     val shape = RoundedCornerShape(14.dp)
     // As wide as the parking strip's cards under it (`WatchingCardStack`, `SessionTasksCard`).
     Column(modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp).clip(shape)
         .background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
         .heightIn(max = TRAY_MAX_HEIGHT).verticalScroll(rememberScrollState())
-        .semantics { contentDescription = PendingTray.LABEL }.testTag("pending-tray")) {
+        .semantics { contentDescription = words.label }.testTag("pending-tray")) {
         rows.forEachIndexed { index, row ->
             key(row.turnId) {
                 if (index > 0) HorizontalDivider(Modifier.padding(start = 38.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -199,19 +247,20 @@ internal fun PendingTrayCard(rows: List<PendingTrayRow>, enabled: Boolean, steer
 
 @Composable
 private fun TrayRow(row: PendingTrayRow, enabled: Boolean, steer: () -> Unit, withdraw: () -> Unit, held: (@Composable () -> Unit)? = null) {
+    val words = pendingTrayWords()
     // One line, so a long message does not push the composer up the screen; tapped, the words open in place.
     var open by rememberSaveable(row.turnId) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
         .testTag("pending-tray:${row.turnId}"), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(if (row.intoTurn) R.drawable.ic_steer else R.drawable.ic_queue_next),
-            if (row.intoTurn) PendingTray.INTO_TURN else PendingTray.NEXT_TURN, Modifier.size(16.dp),
+            if (row.intoTurn) words.intoTurn else words.nextTurn, Modifier.size(16.dp),
             tint = if (row.intoTurn) MaterialTheme.colorScheme.primary else secondary)
         Spacer(Modifier.width(10.dp))
         row.image?.let { TrayThumb(it); Spacer(Modifier.width(8.dp)) }
         Column(Modifier.weight(1f).alpha(if (row.busy) 0.5f else 1f)) {
             Text(row.text, (if (row.filesOnly) Modifier else Modifier.clickable { open = !open }
-                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }).fillMaxWidth().testTag("pending-tray-text"),
+                .semantics { stateDescription = if (open) words.expanded else words.collapsed }).fillMaxWidth().testTag("pending-tray-text"),
                 maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                 fontFamily = if (row.shell) FontFamily.Monospace else null,
                 color = if (row.filesOnly) secondary else MaterialTheme.colorScheme.onSurface)
@@ -220,16 +269,16 @@ private fun TrayRow(row: PendingTrayRow, enabled: Boolean, steer: () -> Unit, wi
         }
         if (!row.busy) {
             if (row.offersSteer) Row(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(10.dp))
-                .clickable(enabled = enabled, onClickLabel = PendingTray.STEER_HINT, role = Role.Button, onClick = steer)
+                .clickable(enabled = enabled, onClickLabel = words.steerHint, role = Role.Button, onClick = steer)
                 .padding(horizontal = 8.dp).testTag("pending-tray-steer"), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val tint = if (enabled) MaterialTheme.colorScheme.primary else secondary
                 Icon(painterResource(R.drawable.ic_steer), null, Modifier.size(16.dp), tint = tint)
-                Text(PendingTray.STEER, style = MaterialTheme.typography.labelLarge, color = tint)
+                Text(words.steer, style = MaterialTheme.typography.labelLarge, color = tint)
             }
             if (row.offersWithdraw) Box(Modifier.minimumInteractiveComponentSize().clip(CircleShape)
-                .clickable(enabled = enabled, onClickLabel = PendingTray.WITHDRAW_HINT, role = Role.Button, onClick = withdraw)
-                .semantics { contentDescription = PendingTray.WITHDRAW }.testTag("pending-tray-withdraw"), contentAlignment = Alignment.Center) {
+                .clickable(enabled = enabled, onClickLabel = words.withdrawHint, role = Role.Button, onClick = withdraw)
+                .semantics { contentDescription = words.withdraw }.testTag("pending-tray-withdraw"), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_trash), null, Modifier.size(20.dp), tint = secondary)
             }
         }

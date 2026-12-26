@@ -363,7 +363,7 @@ final class PromotionPlacementTests: XCTestCase {
 
         let line = try section(card, from: "private struct PromotionReceiptLine: View",
                                to: "struct PromotionReceiptSheet: View")
-        XCTAssertTrue(line.contains("PromotionCards.receiptLine(promotion)"),
+        XCTAssertTrue(line.contains("PromotionCards.receiptLine(promotion, l10n: l10n)"),
                       "the line draws OrbitKit's words rather than ones composed here")
         XCTAssertTrue(line.contains("openReceipt(promotion)"), "its one press opens the record")
         for door in ["confirmMergeToMain", "declineMergeToMain", "cancelMergeToMain"] {
@@ -371,11 +371,11 @@ final class PromotionPlacementTests: XCTestCase {
         }
         let sheet = try section(card, from: "struct PromotionReceiptSheet: View",
                                 to: "private struct PromotionTasksRow: View")
-        XCTAssertTrue(sheet.contains("PromotionCards.title(promotion)"),
+        XCTAssertTrue(sheet.contains("PromotionCards.title(promotion, l10n: l10n)"),
                       "the record draws OrbitKit's heading rather than one composed here")
-        XCTAssertTrue(sheet.contains("PromotionCards.mergedLine(promotion)"),
+        XCTAssertTrue(sheet.contains("PromotionCards.mergedLine(promotion, l10n: l10n)"),
                       "and OrbitKit's line, which is the one naming the commit that landed")
-        XCTAssertTrue(sheet.contains("PromotionCards.nowOnMainLine(promotion)"),
+        XCTAssertTrue(sheet.contains("PromotionCards.nowOnMainLine(promotion, l10n: l10n)"),
                       "and what is on main now, by the tasks' names")
         XCTAssertFalse(sheet.contains("MergeToMain"), "nothing on the record decides anything")
 

@@ -31,6 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.orbitd.android.attachments.ImageViewer
 import io.orbitd.android.attachments.ImageViewerPage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.UUID
@@ -44,6 +48,7 @@ import java.util.UUID
 @Composable
 internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
     val context = LocalContext.current
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var attempt by remember(file) { mutableIntStateOf(0) }
     var data by remember(file) { mutableStateOf<ByteArray?>(null) }
@@ -59,7 +64,7 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
     LaunchedEffect(file, attempt) {
         data = null; image = null; dimensions = null; failure = null; loading = true
         try {
-            if (file.status.uppercase().startsWith("D")) { failure = WorktreeFileFailure.deleted; return@LaunchedEffect }
+            if (file.status.uppercase().startsWith("D")) { failure = WorktreeFileFailure.deleted(l10n); return@LaunchedEffect }
             val bytes = model.readFile(file.path)
             data = bytes
             val decoded = withContext(Dispatchers.Default) {
@@ -73,9 +78,9 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
                 }
             }
             image = decoded?.first; dimensions = decoded?.second
-            if (decoded == null && io.orbitd.android.text.MarkdownFileRef.looksLikeImage(file.path)) failure = WorktreeFileFailure.invalidImage
+            if (decoded == null && io.orbitd.android.text.MarkdownFileRef.looksLikeImage(file.path)) failure = WorktreeFileFailure.invalidImage(l10n)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { failure = WorktreeFileFailure.from(error) }
+        catch (error: Exception) { failure = WorktreeFileFailure.from(error, l10n) }
         finally { loading = false }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -83,7 +88,7 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
         if (uri != null && bytes != null) scope.launch {
             try { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Unavailable destination") } }
             catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { saveError = WorktreeFileFailure.failureReason(error) }
+            catch (error: Exception) { saveError = WorktreeFileFailure.failureReason(error, l10n) }
         }
     }
     fun share(bytes: ByteArray) = scope.launch {
@@ -97,16 +102,16 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"; putExtra(Intent.EXTRA_STREAM, uri); clipData = ClipData.newUri(context.contentResolver, name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }, "Share file"))
+            }, l10n.t(Sessions.attachmentShareFile)))
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { saveError = WorktreeFileFailure.failureReason(error) }
+        catch (error: Exception) { saveError = WorktreeFileFailure.failureReason(error, l10n) }
     }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (directory.isNotEmpty()) SelectionContainer { Text("▤ $directory", color = secondary, style = MaterialTheme.typography.labelLarge, maxLines = 2) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(extension.ifEmpty { "FILE" }, Modifier.clip(RoundedCornerShape(4.dp)).background(secondary.copy(alpha = 0.10f))
+                Text(extension.ifEmpty { l10n.t(Projects.worktreeFileKind) }, Modifier.clip(RoundedCornerShape(4.dp)).background(secondary.copy(alpha = 0.10f))
                     .padding(horizontal = 6.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = secondary)
                 dimensions?.let { Text(it, color = secondary, style = MaterialTheme.typography.labelLarge) }
                 data?.let {
@@ -122,10 +127,10 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
         when {
             loading -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
-                Text("Loading file…", Modifier.padding(top = 12.dp), color = secondary, style = MaterialTheme.typography.labelLarge)
+                Text(l10n.t(Projects.worktreeFileLoading), Modifier.padding(top = 12.dp), color = secondary, style = MaterialTheme.typography.labelLarge)
             }
             failed != null -> Centered("⌧", failed.title, failed.detail) {
-                if (failed.canRetry) OutlinedButton(onClick = { attempt++ }) { Text("↻ Retry") }
+                if (failed.canRetry) OutlinedButton(onClick = { attempt++ }) { Text("↻ " + l10n.t(Common.retry)) }
             }
             bitmap != null -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().background(secondary.copy(alpha = 0.06f)).verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -134,17 +139,17 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Scroll to explore", Modifier.weight(1f), color = secondary, style = MaterialTheme.typography.labelLarge)
-                    Text("⤢ Full screen", Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                    Text(l10n.t(Projects.worktreeFileScrollToExplore), Modifier.weight(1f), color = secondary, style = MaterialTheme.typography.labelLarge)
+                    Text("⤢ " + l10n.t(Projects.worktreeFileFullScreen), Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
                         .clickable(role = Role.Button) { viewer = true }.heightIn(min = 44.dp).padding(horizontal = 15.dp, vertical = 12.dp),
                         color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
-            else -> Centered(if (extension == "ZIP") "🗜" else "📄", "No preview available",
-                "This file can’t be previewed here.\nSave it to Files or open it in another app.") {
+            else -> Centered(if (extension == "ZIP") "🗜" else "📄", l10n.t(Projects.worktreeFileNoPreview),
+                l10n.t(Projects.worktreeFileNoPreviewSaveToFiles)) {
                 if (bytes != null) {
-                    Button(onClick = { save.launch(name) }, shape = CircleShape) { Text("⤓ Save to Files") }
-                    TextButton(onClick = { share(bytes) }) { Text("Share…") }
+                    Button(onClick = { save.launch(name) }, shape = CircleShape) { Text("⤓ " + l10n.t(Sessions.attachmentSaveToFiles)) }
+                    TextButton(onClick = { share(bytes) }) { Text(l10n.t(Sessions.listShareEllipsis)) }
                 }
             }
         }
@@ -153,8 +158,8 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
     if (viewer && image != null && shownBytes != null) {
         ImageViewer(listOf(ImageViewerPage(file.path, name, "image/*") { shownBytes }), startIndex = 0) { viewer = false }
     }
-    saveError?.let { reason -> AlertDialog(onDismissRequest = { saveError = null }, title = { Text("Couldn't save file") }, text = { Text(reason) },
-        confirmButton = { TextButton(onClick = { saveError = null }) { Text("OK") } }) }
+    saveError?.let { reason -> AlertDialog(onDismissRequest = { saveError = null }, title = { Text(l10n.t(Projects.worktreeFileCouldntSave)) }, text = { Text(reason) },
+        confirmButton = { TextButton(onClick = { saveError = null }) { Text(l10n.t(Common.ok)) } }) }
 }
 
 @Composable

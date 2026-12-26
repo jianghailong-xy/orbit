@@ -37,7 +37,7 @@ class OwnerRequestLaterReceiver : BroadcastReceiver() {
                 if (snoozes.until(id) > System.currentTimeMillis()) return
                 val result = goAsync()
                 app.processScope.launch(Dispatchers.IO) {
-                    try { app.push.repost(data) } catch (_: CancellationException) { } catch (_: Exception) { } finally { result.finish() }
+                    try { app.push.repost(data, app.l10nStore.l10n) } catch (_: CancellationException) { } catch (_: Exception) { } finally { result.finish() }
                 }
             }
         }

@@ -55,20 +55,26 @@ public struct TaskRunPin: Equatable, Sendable {
 
     /// What the Engine field says while no engine is pinned: the assignee's — or, under a provider an
     /// older client pinned alone, that provider's engine (web's placeholder).
-    public var inheritedEngine: String {
+    public var inheritedEngine: String { inheritedEngine(l10n: OrbitL10n(.en)) }
+
+    /// `inheritedEngine` in the reader's language (`projects.taskAssigneeEngine`).
+    public func inheritedEngine(l10n: OrbitL10n) -> String {
         pinnedProvider != nil
             ? ProviderEngines.cliName(runEngine)
-            : "\(TaskDetailCopy.assigneesEngine) · \(ProviderEngines.cliName(assigneeEngine))"
+            : l10n.t(OrbitL10n.Projects.taskAssigneeEngine, ["engine": .text(ProviderEngines.cliName(assigneeEngine))])
     }
 
     /// What "Engine default" runs a task on (only an engine named, contract §3.2): the runner's own
     /// sign-in, OpenCode's own configuration, the first DeepSeek key — by its name when there is one.
-    public static func engineDefaultLabel(engine: String, firstDeepSeekKey: String?, runnerName: String?) -> String {
+    public static func engineDefaultLabel(engine: String, firstDeepSeekKey: String?, runnerName: String?,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch engine {
-        case "dsh": return firstDeepSeekKey ?? "first DeepSeek key"
-        case "opencode": return "OpenCode's own sign-in"
-        case "pi": return "Pi's own config"
-        default: return runnerName.map { "sign-in on \($0)" } ?? "runner sign-in"
+        case "dsh": return firstDeepSeekKey ?? l10n.t(OrbitL10n.Projects.taskFirstDeepSeekKey)
+        case "opencode": return l10n.t(OrbitL10n.Projects.taskOpenCodeSignIn)
+        case "pi": return l10n.t(OrbitL10n.Projects.taskPiConfig)
+        default:
+            return runnerName.map { l10n.t(OrbitL10n.Projects.taskSignInOn, ["runner": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Projects.taskRunnerSignIn)
         }
     }
 

@@ -25,6 +25,7 @@ struct ProjectStartedCardView: View {
     var onCancelQueued: (() -> Void)?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     @Environment(\.startConfirmation) private var startConfirmation
     @State private var allTasks = false
     @State private var showingRaw = false
@@ -54,32 +55,32 @@ struct ProjectStartedCardView: View {
                     .font(.orbitSubtext)
             }
             if card.heldCount == 0 {
-                Text(ProjectStartedCard.noneHeld)
+                Text(ProjectStartedCard.Words(l10n).noneHeld)
                     .font(.orbitSubtext)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(ProjectStartedCard.heldLead(card.heldCount))
+                Text(ProjectStartedCard.heldLead(card.heldCount, l10n: l10n))
                     .font(.orbitSubtext)
                     .fixedSize(horizontal: false, vertical: true)
                 if !tasks.isEmpty { taskList }
-                if let toggle = ProjectStartedCard.tasksToggle(card, expanded: allTasks) {
+                if let toggle = ProjectStartedCard.tasksToggle(card, expanded: allTasks, l10n: l10n) {
                     Button(toggle) { allTasks.toggle() }
                         .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                 }
                 if unlisted > 0, allTasks || card.held.count <= ProjectStartedCard.tasksShown,
                    let url = ProjectStartedCard.projectLink(card) {
-                    Button(ProjectStartedCard.moreInProject(unlisted)) { openURL(url) }
+                    Button(ProjectStartedCard.moreInProject(unlisted, l10n: l10n)) { openURL(url) }
                         .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                 }
             }
             if let confirmed = ProjectStarted.confirmedCriteria(for: card, in: startConfirmation) {
                 AcceptanceReceiptFold(confirmed: confirmed)
             }
-            Text(ProjectStartedCard.meta(card, ts: ts))
+            Text(ProjectStartedCard.meta(card, ts: ts, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if undelivered {
-                Text(ProjectStartedCard.undelivered)
+                Text(ProjectStartedCard.Words(l10n).undelivered)
                     .font(.orbitMeta).foregroundStyle(.orange)
             }
             raw
@@ -103,11 +104,11 @@ struct ProjectStartedCardView: View {
         HStack(spacing: 6) {
             Image(systemName: "play.circle.fill")
                 .font(.orbitMeta).foregroundStyle(tone)
-            Text(ProjectStartedCard.label(card.by))
+            Text(ProjectStartedCard.label(card.by, l10n: l10n))
                 .font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
                 .lineLimit(1)
             Spacer(minLength: 6)
-            Text(ProjectStartedCard.kind(card.by))
+            Text(ProjectStartedCard.kind(card.by, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -155,7 +156,7 @@ struct ProjectStartedCardView: View {
     private func queuedFoot(_ cancel: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             QueuedWord()
-            Button("Cancel") { cancel() }
+            Button(l10n.t(OrbitL10n.Common.cancel)) { cancel() }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)
@@ -173,7 +174,7 @@ struct ProjectStartedCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
         } label: {
-            Text(ProjectStartedCard.told)
+            Text(ProjectStartedCard.Words(l10n).told)
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
         }

@@ -5,6 +5,9 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 
 /** The task card in a task's own run conversation (docs/task-run-sidebar-design.md), case for case OrbitKit's
  * `TaskRunCardTests`, and its words against the shared reason table and the iPhone's copy. */
@@ -112,28 +115,32 @@ class TaskRunCardTest {
 
     @Test fun theReasonsAreTheSharedTables() {
         val table = File(root, "src/shared/src/taskStatusReason.ts").readText().replace(Regex("""\s+"""), " ")
-        assertTrue(table.contains("CHECK_EXITED: (exitCode: number) => `check exited \${exitCode}`"))
-        listOf("RUN_STOPPED" to TaskStatusReason.RunStopped, "RUN_INTERRUPTED" to TaskStatusReason.RunInterrupted,
-            "OVER_BUDGET" to TaskStatusReason.OverBudget, "RUNNER_LOST" to TaskStatusReason.RunnerLost,
-            "RUN_FAILED" to TaskStatusReason.RunFailed).forEach { (key, reason) ->
-            assertTrue("$key says ${reason.text} on the web too", table.contains("$key: '${reason.text}'"))
+        listOf("CHECK_EXITED" to TaskStatusReason.CheckExited(1), "RUN_STOPPED" to TaskStatusReason.RunStopped,
+            "RUN_INTERRUPTED" to TaskStatusReason.RunInterrupted, "OVER_BUDGET" to TaskStatusReason.OverBudget,
+            "RUNNER_LOST" to TaskStatusReason.RunnerLost, "RUN_FAILED" to TaskStatusReason.RunFailed).forEach { (name, reason) ->
+            assertTrue("$name reads ${reason.key} on the web too", table.contains("$name: '${reason.key}'"))
         }
+        assertEquals("check exited 1", TaskStatusReason.CheckExited(1).text)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertEquals(zh.t(Projects.taskReasonCheckExited, mapOf("code" to "1")), TaskStatusReason.CheckExited(1).text(zh))
+        assertEquals(zh.t(Projects.taskReasonRunnerLost), TaskStatusReason.RunnerLost.text(zh))
+        assertNotEquals(TaskStatusReason.RunnerLost.text, TaskStatusReason.RunnerLost.text(zh))
     }
 
-    /** Every word of the card is the iPhone's: each constant here is a `TaskRunCardCopy` line of OrbitKit's. */
+    /** The card's words are the iPhone's keys: every key the card's words read, OrbitKit's TaskRunCard (or the view drawing it) reads too. */
     @Test fun theWordsAreTheIphones() {
-        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/TaskRunCard.swift").readText()
-        listOf(TaskRunCardCopy.KICKER, TaskRunCardCopy.FAILED, TaskRunCardCopy.NEEDS_YOU, TaskRunCardCopy.REVIEW_THE_EVIDENCE,
-            TaskRunCardCopy.ACCEPT, TaskRunCardCopy.SEND_BACK, TaskRunCardCopy.DELIVERED, TaskRunCardCopy.DONE, TaskRunCardCopy.WHY_IT_FAILED,
-            TaskRunCardCopy.OUTPUT, TaskRunCardCopy.PRINTED_NOTHING, TaskRunCardCopy.READ, TaskRunCardCopy.SHOW_LESS,
-            TaskRunCardCopy.RERUN_THE_CHECK, TaskRunCardCopy.RETRY_THE_TASK, TaskRunCardCopy.CLOSE_AS_NOT_NEEDED, TaskRunCardCopy.BRANCH,
-            TaskRunCardCopy.LEFT, TaskRunCardCopy.LANDING, TaskRunCardCopy.NOT_LANDED, TaskRunCardCopy.AFTER_YOU_ACCEPT,
-            TaskRunCardCopy.AFTER_ITS_DONE, TaskRunCardCopy.DONE_MEANS, TaskRunCardCopy.CRITERIA_TEXT_BRIEF, TaskRunCardCopy.SHOW,
-            TaskRunCardCopy.HIDE, TaskRunCardCopy.RUNS, TaskRunCardCopy.THIS_CONVERSATION, TaskRunCardCopy.EDIT, TaskRunCardCopy.UNTITLED_SESSION,
-        ).forEach { assertTrue("the iPhone says $it", swift.contains("= \"$it\"")) }
-        listOf(TaskRunCardCopy.needsYouEvidence("\\(revision)"), TaskRunCardCopy.evidenceAccepted("\\(revision)", "\\(time)"), TaskRunCardCopy.latestNote("\\(author)", "\\(day)"),
-            TaskRunCardCopy.versus("\\(main)"), TaskRunCardCopy.inMain("\\(main)"), TaskRunCardCopy.mergedInto("\\(target)"),
-            TaskRunCardCopy.filedFrom("\\(title)"),
-        ).forEach { assertTrue("the iPhone writes $it", swift.contains("\"$it\"")) }
+        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/TaskRunCard.swift").readText() +
+            File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/TasksView.swift").readText()
+        val kotlin = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/tasks/TaskRunCard.kt").readText()
+        val words = kotlin.substring(kotlin.indexOf("open class TaskRunCardWords("), kotlin.indexOf("object TaskRunCardCopy"))
+        val keys = Regex("""\bProjects\.([a-z]\w+)""").findAll(words).map { it.groupValues[1] }.toSet()
+        assertTrue(keys.size > 20)
+        val missing = keys.filter { !swift.contains("OrbitL10n.Projects.$it") }
+        assertTrue("TaskRunCard.swift and TasksView.swift never read $missing", missing.isEmpty())
+        assertEquals(" · this conversation", TaskRunCardCopy.HERE_SUFFIX)
+        assertEquals("Failed · check exited 1", TaskRunCardCopy.failed("check exited 1"))
+        val zh = TaskRunCardWords(OrbitL10n(UiLanguage.ZH_HANS))
+        assertEquals(OrbitL10n(UiLanguage.ZH_HANS).t(Projects.taskHereSuffix), zh.HERE_SUFFIX)
+        assertNotEquals(TaskRunCardCopy.KICKER, zh.KICKER)
     }
 }

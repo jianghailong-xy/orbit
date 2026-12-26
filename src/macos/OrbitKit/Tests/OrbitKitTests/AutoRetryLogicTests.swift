@@ -49,6 +49,30 @@ final class AutoRetryLogicTests: XCTestCase {
         XCTAssertEqual(s.retryNowNote, "The quota hasn’t reset yet — this will likely fail again.")
     }
 
+    /// The same states in Simplified Chinese: every line the card draws comes from the catalog.
+    func testTheCardSpeaksTheReadersLanguage() {
+        func zh(_ n: AutoRetryNotice, retryAt: Date? = nil, attempts: Int = 0, nothingToResend: Bool = false,
+                cursor: AutoRetryLogic.CursorQuota? = nil) -> AutoRetryLogic.State {
+            AutoRetryLogic.state(notice: n, live: true, retryAt: retryAt, attempts: attempts, provider: "deepseek",
+                                 runnerName: "wikova", hasRetryText: true, nothingToResend: nothingToResend, now: now,
+                                 cursor: cursor, timeZone: TimeZone(identifier: "UTC")!, l10n: OrbitL10n(.zhHans), rand: { 0 })
+        }
+        let armed = zh(notice(.quota), retryAt: now.addingTimeInterval(660))
+        XCTAssertEqual(armed.title, "已达到 5 小时用量上限")
+        XCTAssertTrue(armed.body.contains("“wikova”上 deepseek 的"), armed.body)
+        XCTAssertFalse(armed.autoLabel.contains("Auto-retry"))
+        XCTAssertFalse(armed.autoDetail.contains("server"))
+        XCTAssertEqual(OrbitL10n(.zhHans).countdownWords(armed.countdown ?? ""), "11 分钟后")
+        let gaveUp = zh(notice(.apiError), attempts: 3)
+        XCTAssertFalse(gaveUp.body.contains("Tried"), gaveUp.body)
+        let continues = zh(notice(.apiError), nothingToResend: true)
+        XCTAssertEqual(continues.retryNowNote, "将发送“\(AutoRetryLogic.continueMessage)”",
+                       "what the press sends is the platform's own sentence, whatever the card's language")
+        let cursor = zh(notice(.quota), cursor: .init(account: "Default", plan: "Free", resetsAt: "2026-10-03T00:00:00Z"))
+        XCTAssertTrue(cursor.cursorAnswer?.contains("10月3日") == true, cursor.cursorAnswer ?? "")
+        XCTAssertFalse(AutoRetryLogic.cursorElsewhereLink("Team", l10n: OrbitL10n(.zhHans)).contains("start"))
+    }
+
     /// A provider error leads with the error itself — which one it was is the only thing the reader
     /// can act on if it keeps happening — and its couple of minutes need no absolute time.
     func testArmedApiErrorShowsTheErrorVerbatim() {

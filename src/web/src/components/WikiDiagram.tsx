@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
-import { WIKI_DOC_DIAGRAM } from '../lib/wikiDocs';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 type Theme = 'light' | 'dark';
 type BeautifulMermaid = typeof import('beautiful-mermaid');
@@ -328,6 +329,7 @@ export function WikiDiagram({
   fallback?: ReactNode;
   onStatus?: (status: 'loading' | 'ready' | 'failed') => void;
 }) {
+  useLocale();
   const theme = usePageTheme();
   const id = `wk-diagram-${useId().replace(/[^A-Za-z0-9_-]/gu, '')}`;
   const [figure, setFigure] = useState<HTMLElement | null>(null);
@@ -391,7 +393,7 @@ export function WikiDiagram({
       ref={setFigure}
       className={className}
       role="img"
-      aria-label={WIKI_DOC_DIAGRAM}
+      aria-label={currentTranslator().t('wiki.docDiagram')}
       aria-busy={drawn === null}
       dangerouslySetInnerHTML={shown === null ? undefined : { __html: shown.svg }}
     />

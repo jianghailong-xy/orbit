@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsOptional, IsString, IsUUID, IsUrl, Matches, MaxLength, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { UI_LANGUAGES, type UiLanguage } from '@orbit/shared';
+
+const UI_LANGUAGE_CODES = UI_LANGUAGES.map((l) => l.code);
 
 /** A browser subscription's two keys (base64url): the P-256 public key and the 16-byte auth secret. */
 export class WebPushKeysDto {
@@ -43,6 +46,37 @@ export class RegisterDeviceTokenDto {
   @ValidateNested()
   @Type(() => WebPushKeysDto)
   webKeys?: WebPushKeysDto;
+
+  /** Resolved UI locale ('en' | 'zh-Hans') for localized push delivery (docs/design/language-switching.md). */
+  @IsOptional()
+  @IsIn(UI_LANGUAGE_CODES)
+  locale?: UiLanguage;
+}
+
+/**
+ * Non-rotating locale update for an existing push registration (docs/design/language-switching.md).
+ * Android updates in place by `registrationKey` (never re-registering, which rotates the key and clears
+ * notifications); iOS and Web update in place by `(platform, token)`.
+ */
+export class UpdateDeviceLocaleDto {
+  @IsIn(UI_LANGUAGE_CODES)
+  locale!: UiLanguage;
+
+  @IsOptional()
+  @IsIn(['ios', 'android', 'web'])
+  platform?: string;
+
+  /** Android: the `registrationKey` returned by `POST /push/register`. */
+  @ValidateIf((dto) => dto.platform === 'android' || dto.registrationKey !== undefined)
+  @IsUUID()
+  registrationKey?: string;
+
+  /** iOS / Web: the APNs hex token or Web Push endpoint. */
+  @ValidateIf((dto) => dto.platform !== 'android' && (dto.registrationKey === undefined || dto.token !== undefined))
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4096)
+  token?: string;
 }
 
 /** Drop a device token (sign-out). */

@@ -127,4 +127,13 @@ final class TranslationFailureReasonCopyTests: XCTestCase {
         XCTAssertEqual(ControlEventRoute.of(ev), .account)
         XCTAssertFalse(ControlEventRoute.of(ev).readsOpenList)
     }
+
+    func testThePreferencesChangedEventReadsTheAccount() throws {
+        let ev = try JSONDecoder().decode(ControlEvent.self, from: Data("""
+        {"type":"preferences.changed","sessionId":"","agentId":null,"ts":"t","data":{"id":"u1"}}
+        """.utf8))
+        XCTAssertEqual(ev.type, .preferencesChanged)
+        XCTAssertEqual(ControlEventRoute.of(ev), .account)
+        XCTAssertFalse(ControlEventRoute.of(ev).readsOpenList)
+    }
 }

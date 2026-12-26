@@ -33,9 +33,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.orbitd.android.R
 import io.orbitd.android.cards.Disclosure
 import io.orbitd.android.core.cards.BgJob
+import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -163,6 +167,7 @@ internal const val PHONE_WIDTH_DP = 600
 @Composable
 internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: Boolean = false) {
     val jobs = LocalJobCards.current
+    val l10n = LocalOrbitL10n.current
     val input = event.fields["input"] as? JsonObject
     val jobId = receipt?.jobId
     val shell = jobId?.let { jobs.shells[it] }
@@ -190,10 +195,10 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
     val now = rememberNow(running)
     val start = BgJob.millis(receipt?.startedAt) ?: BgJob.millis(shell?.text("startedTs"))
     val end = if (running) now else BgJob.millis(state.endedAt)
-    val elapsed = if (start != null && end != null) BgJob.elapsed(end - start) else null
+    val elapsed = if (start != null && end != null) SpanWords.span(BgJob.elapsed(end - start), l10n) else null
 
     val stoppable = BgJob.stoppable(phase, shell) && jobId != null && jobs.stop != null
-    val killedBy = if (phase == BgJob.Phase.KILLED) BgJob.killedBy(state.reason) else null
+    val killedBy = if (phase == BgJob.Phase.KILLED) BgJob.killedBy(state.reason, l10n) else null
     val folded = BgJob.lastLines(output, if (running) 1 else 2)
     val lines = BgJob.lines(output)
     val shown = if (allLines) lines else lines.takeLast(BgJob.OPEN_LINES)
@@ -222,9 +227,9 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {
                 Row(Modifier.fillMaxWidth().testTag("job-row")
-                    .combinedClickable(onClickLabel = if (open) "Hide output" else "Show output", role = Role.Button,
+                    .combinedClickable(onClickLabel = l10n.t(if (open) Sessions.transcriptHideOutput else Sessions.transcriptShowOutput), role = Role.Button,
                         onLongClick = if (stoppable && !open) ({ menu = true }) else null) { open = !open }
-                    .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+                    .semantics { stateDescription = l10n.t(if (open) Sessions.trayExpanded else Sessions.trayCollapsed) },
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_forward), null, Modifier.size(12.dp),
                         tint = MaterialTheme.colorScheme.outline)
@@ -232,14 +237,14 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
                     Text(title, Modifier.weight(1f).testTag("job-title"), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!phone) { kindChip(); elapsedChip() }
-                    state.quietMs?.takeIf { running }?.let { EndChip(BgJob.quiet(it), LocalOrbitColors.current.needsYou, "job-quiet") }
-                    state.exitCode?.takeIf { phase == BgJob.Phase.FAILED }?.let { EndChip(BgJob.exit(it), red, "job-exit") }
-                    if (phase == BgJob.Phase.KILLED) EndChip(BgJob.killed, grey, "job-killed")
+                    state.quietMs?.takeIf { running }?.let { EndChip(BgJob.quiet(it, l10n), LocalOrbitColors.current.needsYou, "job-quiet") }
+                    state.exitCode?.takeIf { phase == BgJob.Phase.FAILED }?.let { EndChip(BgJob.exit(it, l10n), red, "job-exit") }
+                    if (phase == BgJob.Phase.KILLED) EndChip(l10n.t(Sessions.transcriptJobKilled), grey, "job-killed")
                     JobMark(phase)
                 }
                 // The folded card's long press: Stop (R3), behind the same confirmation as the opened card's.
                 OrbitDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(BgJob.stop) }, modifier = Modifier.testTag("job-menu-stop"),
+                    DropdownMenuItem(text = { Text(l10n.t(Sessions.transcriptStop)) }, modifier = Modifier.testTag("job-menu-stop"),
                         onClick = { menu = false; confirming = true })
                 }
             }
@@ -257,14 +262,14 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
                             folded.forEach { line -> Text(line, style = mono, color = if (phase == BgJob.Phase.FAILED) red else grey, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis) }
                         }
-                        Text(BgJob.showFullOutput, Modifier.clickable(role = Role.Button) { open = true }.testTag("job-show-full"),
+                        Text(l10n.t(Sessions.transcriptJobShowFull), Modifier.clickable(role = Role.Button) { open = true }.testTag("job-show-full"),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
             if (open) Column(Modifier.padding(start = 18.dp).testTag("job-detail"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (command.isNotEmpty()) SelectionContainer { Text("$ $command", Modifier.testTag("job-command"), style = mono) }
-                Text(BgJob.meta(jobId, kind, start, if (ended) elapsed else null, jobs.where), Modifier.testTag("job-meta"),
+                Text(BgJob.meta(jobId, kind, start, if (ended) elapsed else null, jobs.where, l10n = l10n), Modifier.testTag("job-meta"),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = grey)
                 killedBy?.let { KilledLine(it) }
                 if (shown.isNotEmpty()) Column(Modifier.fillMaxWidth().background(grey.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
@@ -272,11 +277,11 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
                     // The normal text colour whatever the end: only the folded card's last lines turn red (web `.chat-job-output`).
                     SelectionContainer { Text(shown.joinToString("\n"), Modifier.testTag("job-output-text"),
                         style = mono.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize), color = MaterialTheme.colorScheme.onSurface) }
-                    if (shown.size < lines.size) Text(BgJob.showAll(lines.size), Modifier.clickable(role = Role.Button) { allLines = true }
+                    if (shown.size < lines.size) Text(BgJob.showAll(lines.size, l10n), Modifier.clickable(role = Role.Button) { allLines = true }
                         .testTag("job-show-all"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
                 if (stoppable) TextButton(onClick = { confirming = true }, Modifier.testTag("job-stop")) {
-                    Text(BgJob.stop, style = MaterialTheme.typography.labelMedium, color = red)
+                    Text(l10n.t(Sessions.transcriptStop), style = MaterialTheme.typography.labelMedium, color = red)
                 }
                 if (wakes.isNotEmpty()) JobWakes(wakes)
             }
@@ -291,10 +296,11 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
 @Composable
 internal fun StopJobDialog(jobId: String, onDone: () -> Unit) {
     val stop = LocalJobCards.current.stop ?: return
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!pending) onDone() }, modifier = Modifier.testTag("job-stop-dialog"),
-        title = { Text(BgJob.stopTitle) },
+        title = { Text(l10n.t(Sessions.transcriptJobStopTitle)) },
         confirmButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("job-stop-confirm"), onClick = {
             pending = true
             scope.launch {
@@ -303,8 +309,8 @@ internal fun StopJobDialog(jobId: String, onDone: () -> Unit) {
                 catch (_: Exception) { }
                 finally { pending = false }
             }
-        }) { Text(BgJob.stop, color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("job-stop-cancel"), onClick = onDone) { Text(BgJob.cancel) } })
+        }) { Text(l10n.t(Sessions.transcriptStop), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("job-stop-cancel"), onClick = onDone) { Text(l10n.t(Common.cancel)) } })
 }
 
 @Composable
@@ -320,14 +326,15 @@ private fun KilledLine(text: String, modifier: Modifier = Modifier) =
 /** The row's mark: a spinner while it runs, then how it ended — ✓, red ✕, or a grey ■ for a job somebody stopped. */
 @Composable
 private fun JobMark(phase: BgJob.Phase) {
+    val l10n = LocalOrbitL10n.current
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     when (phase) {
         BgJob.Phase.RUNNING -> CircularProgressIndicator(Modifier.size(14.dp).testTag("job-mark:running"), color = grey, strokeWidth = 2.dp)
-        BgJob.Phase.DONE -> Icon(painterResource(R.drawable.ic_check_circle), "done", Modifier.size(16.dp).testTag("job-mark:done"),
+        BgJob.Phase.DONE -> Icon(painterResource(R.drawable.ic_check_circle), l10n.t(Sessions.subagentDone), Modifier.size(16.dp).testTag("job-mark:done"),
             tint = LocalOrbitColors.current.success)
-        BgJob.Phase.FAILED -> Icon(painterResource(R.drawable.ic_x_circle), "failed", Modifier.size(16.dp).testTag("job-mark:failed"),
+        BgJob.Phase.FAILED -> Icon(painterResource(R.drawable.ic_x_circle), l10n.t(Sessions.subagentFailed), Modifier.size(16.dp).testTag("job-mark:failed"),
             tint = MaterialTheme.colorScheme.error)
-        BgJob.Phase.KILLED -> Box(Modifier.size(16.dp).background(grey, CircleShape).semantics { contentDescription = "killed" }
+        BgJob.Phase.KILLED -> Box(Modifier.size(16.dp).background(grey, CircleShape).semantics { contentDescription = l10n.t(Sessions.transcriptJobKilled) }
             .testTag("job-mark:killed"), contentAlignment = Alignment.Center) {
             Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(1.dp)))
         }
@@ -338,17 +345,18 @@ private fun JobMark(phase: BgJob.Phase) {
 /** Each time the job woke its agent: when, what it said, when the agent read it, and what it read. */
 @Composable
 private fun JobWakes(wakes: List<BgJob.WakeSeen>) {
+    val l10n = LocalOrbitL10n.current
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("job-wakes")
         .background(grey.copy(alpha = 0.06f), RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(grey.copy(alpha = 0.5f)))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(BgJob.woke(wakes.size), Modifier.testTag("job-wakes-head"), style = MaterialTheme.typography.bodySmall, color = grey)
+            Text(BgJob.woke(wakes.size, l10n), Modifier.testTag("job-wakes-head"), style = MaterialTheme.typography.bodySmall, color = grey)
             wakes.forEachIndexed { i, wake ->
                 var raw by rememberSaveable(wake.ts, i) { mutableStateOf(false) }
-                Text(BgJob.wakeRow(wake), Modifier.testTag("job-wake:$i"), style = MaterialTheme.typography.bodySmall,
+                Text(BgJob.wakeRow(wake, l10n = l10n), Modifier.testTag("job-wake:$i"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface)
-                Disclosure(BgJob.whatTheAgentRead, raw, "job-wake-raw:$i") { raw = !raw }
+                Disclosure(l10n.t(Sessions.transcriptWhatAgentRead), raw, "job-wake-raw:$i") { raw = !raw }
                 if (raw) SelectionContainer {
                     Text(wake.text, Modifier.testTag("job-wake-raw-text:$i"),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = grey)

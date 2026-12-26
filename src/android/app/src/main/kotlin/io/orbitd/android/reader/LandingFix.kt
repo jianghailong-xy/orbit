@@ -1,9 +1,13 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.number
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectTime
 import io.orbitd.android.taskprojects.SharePanelCopy
@@ -20,8 +24,21 @@ import kotlinx.serialization.json.JsonObject
 // apps draw the same board in a task of their own. The buttons keep Android's landing window's sentence case (`Open task`), as its
 // other doors do (board v4 07), where the iPhone board writes iOS's Title Case.
 
-/** The words. */
-object LandingFixWindowCopy {
+/** The words the app draws, in the reader's language ([LandingFixWindowCopy] says them in English). */
+open class LandingFixWindowWords(val l10n: OrbitL10n) {
+    /** The project page (board ④ d, e). */
+    val BEING_FIXED_BY_ITS_SESSION get() = l10n.t(Projects.landingFixGroup)
+    val IS_ON_IT get() = l10n.t(Projects.landingFixTheTasksSessionIsOnIt)
+    val NOTHING_WAS_PUSHED get() = l10n.t(Projects.landingFixNothingPushed)
+    val OPEN_SESSION_LINK get() = l10n.t(Projects.watchStripOpenSession)
+    val LANDING_FIXING get() = l10n.t(Projects.landingFixTaskRow)
+    fun round(n: Int) = l10n.t(Projects.landingFixRound, mapOf("round" to n, "limit" to LandingFixWindowCopy.ROUNDS))
+    /** The sheet's line when every open item is being fixed by its session (board ④ d: `2 · none waiting on you`). */
+    fun noneWaitingOnYou(open: Int) = l10n.t(Projects.landingFixNoneWaitingOnYou, mapOf("count" to open))
+}
+
+/** The words in English. The ones below [LandingFixWindowWords]'s are not drawn by any screen today. */
+object LandingFixWindowCopy : LandingFixWindowWords(OrbitL10n(UiLanguage.EN)) {
     /** The head's word while the task's session has it (board ② c ①). */
     const val FIXING = "Fixing"
     const val ITS_OWN_SESSION_IS_ON_IT = "its own session is on it"
@@ -30,7 +47,6 @@ object LandingFixWindowCopy {
     const val OPEN_SESSION = "Open session"
     /** The rounds W8 allows a task's own session for one landing. */
     const val ROUNDS = 2
-    fun round(n: Int) = "round $n of $ROUNDS"
     fun isFixingIt(age: String, round: Int) = "is fixing it · $age · ${round(round)}"
     fun hasIt(age: String) = "has it · $age"
     /** The footer's second sentence (board ② c ③): who decides, in the order they get the failure. */
@@ -65,14 +81,6 @@ object LandingFixWindowCopy {
         else -> "The task's session handed this back:"
     }
 
-    /** The project page (board ④ d, e). */
-    const val BEING_FIXED_BY_ITS_SESSION = "Being fixed by its session"
-    const val IS_ON_IT = "The task's session is on it"
-    const val NOTHING_WAS_PUSHED = "nothing was pushed"
-    const val OPEN_SESSION_LINK = "Open session ›"
-    const val LANDING_FIXING = "Landing · fixing"
-    /** The sheet's line when every open item is being fixed by its session (board ④ d: `2 · none waiting on you`). */
-    fun noneWaitingOnYou(open: Int) = "$open · none waiting on you"
 }
 
 /** An open item's `workSession` (§12.7): the session it went to, when, and — once handed back — when and why. */
@@ -87,10 +95,10 @@ data class LandingWorkSession(val sessionId: String, val offeredAt: String?, val
 
 object LandingFix {
     /** `4m`, `just now` — how long ago, as the board's lines say it. */
-    fun age(iso: String?, now: Instant): String {
-        val at = ProjectTime.parse(iso) ?: return "just now"
+    fun age(iso: String?, now: Instant, l10n: OrbitL10n = LandingFixWindowCopy.l10n): String {
+        val at = ProjectTime.parse(iso) ?: return l10n.t(Projects.landingFixJustNow)
         val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
-        return if (seconds < 60) "just now" else SharePanelCopy.span(seconds)
+        return if (seconds < 60) l10n.t(Projects.landingFixJustNow) else SpanWords.span(SharePanelCopy.span(seconds), l10n)
     }
 
     /** Last words as the hand-back quotes them: trimmed, and cut at 1,200 characters as the server already cuts them (apiserver
@@ -124,10 +132,10 @@ object LandingFix {
     fun beingFixed(items: JsonObject?): List<JsonObject> = items?.objects("withWorkSession").orEmpty().filter { workSession(it)?.held == true }
 
     /** `The task's session is on it · 4m · round 1 of 2 · nothing was pushed` (board ④ d ①). */
-    fun beingFixedLine(row: JsonObject, now: Instant): String {
-        val work = workSession(row) ?: return LandingFixWindowCopy.IS_ON_IT
-        return listOf(LandingFixWindowCopy.IS_ON_IT, age(work.offeredAt, now), LandingFixWindowCopy.round(work.round),
-            LandingFixWindowCopy.NOTHING_WAS_PUSHED).joinToString(" · ")
+    fun beingFixedLine(row: JsonObject, now: Instant, l10n: OrbitL10n = LandingFixWindowCopy.l10n): String {
+        val words = LandingFixWindowWords(l10n)
+        val work = workSession(row) ?: return words.IS_ON_IT
+        return listOf(words.IS_ON_IT, age(work.offeredAt, now, l10n), words.round(work.round), words.NOTHING_WAS_PUSHED).joinToString(" · ")
     }
 
     /** What stopped the newest attempt, as its own record says it: the server's sentence on its result line. */

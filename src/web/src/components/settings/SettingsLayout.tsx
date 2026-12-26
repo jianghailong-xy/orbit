@@ -1,3 +1,4 @@
+import { useLocale, useI18n } from '../../lib/locale';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,12 +44,11 @@ import {
   PieChartOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { MANAGED_RUNNER_COPY, type ManagedRunnerRow } from '@orbit/shared';
+import { managedRunnerCopy, type ManagedRunnerRow } from '@orbit/shared';
 import { api } from '../../api';
 import { routeId } from '../../lib/idCodec';
 import { machineName } from '../../lib/machineSetup';
 import { MachineOsIcon } from '../../lib/machineOs';
-import { MANAGED_UPDATE_ROW_LABEL, MANAGED_UPDATE_ROW_TITLE } from '../../lib/runnerCopy';
 import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
@@ -127,10 +127,10 @@ export const NARROW_SETTINGS_QUERY = '(max-width: 759.98px)';
 export const FOUND_ROW_MS = 2000;
 
 type MachineState = 'online' | 'attention' | 'offline';
-const MACHINE_STATE_LABEL: Record<MachineState, string> = {
-  online: 'Online',
-  attention: 'Needs you',
-  offline: 'Offline',
+const MACHINE_STATE_KEY: Record<MachineState, 'common.online' | 'common.needsYou' | 'common.offline'> = {
+  online: 'common.online',
+  attention: 'common.needsYou',
+  offline: 'common.offline',
 };
 
 type SettingsWorkspace = AttentionWorkspace & {
@@ -159,6 +159,7 @@ export function byRecentUse<T extends { lastActiveAt?: string | null }>(workspac
  * page opens full width with "‹ Settings" above it to go back to the list.
  */
 export function SettingsLayout() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const narrow = useMediaQuery(NARROW_SETTINGS_QUERY);
@@ -198,7 +199,7 @@ export function SettingsLayout() {
               {narrow && (
                 <button type="button" className="settings-back settings-back--list" onClick={() => navigate('/settings')}>
                   <LeftOutlined />
-                  <span>Settings</span>
+                  <span>{t('settings.title')}</span>
                 </button>
               )}
               <SettingChangedLineSlot.Provider value={SettingChangedLine}>
@@ -252,6 +253,7 @@ function useFoundRowFlash(): void {
 }
 
 function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const runners = (useQuery(runnersQuery()).data ?? []) as Runner[];
   const workspaces = (useQuery(workspacesQuery()).data ?? []) as SettingsWorkspace[];
@@ -268,7 +270,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   // The account's managed runner (docs/managed-runner-existing-account-entry-design.md): an entry while the
   // server offers one, then its own machine row in the shared state words. Nothing is read with the feature off.
   const { managed } = useManagedRunner();
-  const managedRowFor = (runner: Runner): ManagedRunnerRow | null => managedRowOf(managed, runner.id);
+  const managedRowFor = (runner: Runner): ManagedRunnerRow | null => managedRowOf(managed, runner.id, t);
   // Which runner is Orbit Cloud: its row's `managed`, else the status's runnerId (an older server).
   const managedRunnerId = useManagedRunnerId();
   const nowMs = Date.now();
@@ -280,12 +282,13 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const resourcePages = RESOURCE_PAGES.filter(
     (page) => (drive || page.path !== '/settings/storage') && (sandboxes || page.path !== '/settings/sandboxes'),
   );
-  const profileName = me?.name?.trim() || me?.email || PROFILE_PAGE.label;
+  const profileLabel = t(PROFILE_PAGE.labelKey);
+  const profileName = me?.name?.trim() || me?.email || profileLabel;
   const profileSub =
     me?.name?.trim() && me?.email && me.name.trim() !== me.email
       ? me.email
       : me?.email
-        ? PROFILE_PAGE.label
+        ? profileLabel
         : null;
   const profileInitial = (me?.name || me?.email || '').trim().charAt(0).toUpperCase();
   // The keys page is every key, or one vendor's (/settings/providers/:vendor); not a key's own pages.
@@ -300,7 +303,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
       nowMs,
       latestVersion,
       managed: runner.managed === true || !!managedRowFor(runner),
-    });
+    }, t);
     return items.length > 0 ? 'attention' : 'online';
   };
 
@@ -317,19 +320,19 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
 
   const machineOf = (workspace: SettingsWorkspace): string | null => {
     const runner = runners.find((r) => r.id === workspace.runnerId) ?? workspace.runner;
-    return runner ? machineName(runner, managedRunnerId) || null : null;
+    return runner ? machineName(runner, managedRunnerId, t) || null : null;
   };
 
   // New workspace starts by picking its machine; with no machine at all, registering one comes first.
   const addWorkspace = () => navigate(runners.length > 0 ? '/settings/workspaces/new' : '/settings/machines/new');
 
   return (
-    <nav className="settings-nav autohide-scrollbar" aria-label="Settings" style={sidebarWidthStyle()}>
+    <nav className="settings-nav autohide-scrollbar" aria-label={t('settings.title')} style={sidebarWidthStyle()}>
       <button type="button" className="settings-back" onClick={() => navigate(settingsReturnPath())}>
         <LeftOutlined />
-        <span>Back to Orbit</span>
+        <span>{t('settings.backToOrbit')}</span>
       </button>
-      <h1 className="settings-title">Settings</h1>
+      <h1 className="settings-title">{t('settings.title')}</h1>
       <SettingsSearch
         query={query}
         onQuery={onQuery}
@@ -342,7 +345,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           drive,
           sandboxes,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
-        })}
+        }, t)}
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
       <div className="settings-nav-groups" hidden={query.trim() !== ''}>
@@ -364,42 +367,42 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           </span>
         </NavLink>
 
-        <NavGroup title="Personal">
+        <NavGroup title={t('settings.groupPersonal')}>
           {PERSONAL_PAGES.map((page) => (
-            <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={page.label} />
+            <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={t(page.labelKey)} />
           ))}
         </NavGroup>
 
         {resourcePages.length > 0 && (
-          <NavGroup title="Resources">
+          <NavGroup title={t('settings.groupResources')}>
             {resourcePages.map((page) => (
-              <NavRow key={page.path} to={page.path} icon={RESOURCE_ICONS[page.path]} label={page.label} />
+              <NavRow key={page.path} to={page.path} icon={RESOURCE_ICONS[page.path]} label={t(page.labelKey)} />
             ))}
           </NavGroup>
         )}
 
-        <NavGroup title="Integrations">
+        <NavGroup title={t('settings.groupIntegrations')}>
           {INTEGRATION_PAGES.map((page) => (
-            <NavRow key={page.path} to={page.path} icon={INTEGRATION_ICONS[page.path]} label={page.label} />
+            <NavRow key={page.path} to={page.path} icon={INTEGRATION_ICONS[page.path]} label={t(page.labelKey)} />
           ))}
         </NavGroup>
 
         <NavGroup
-          title="Machines"
-          add={{ label: 'Add a machine', onClick: () => navigate('/settings/machines/new') }}
+          title={t('settings.groupMachines')}
+          add={{ label: t('settings.addMachine'), onClick: () => navigate('/settings/machines/new') }}
           empty={runners.length === 0 && !managed?.display.ensure}
         >
           {managed?.display.ensure && (
             <NavRow
               to="/settings/machines/managed"
               icon={<PlusOutlined />}
-              label={MANAGED_RUNNER_COPY.entry.title}
-              trailing={<span className="settings-nav-meta">{MANAGED_RUNNER_COPY.entry.action}</span>}
+              label={managedRunnerCopy(t).entry.title}
+              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
             />
           )}
           {runners.length === 0 ? (
             // With no machine at all, the group is the one way to register one, as Providers does.
-            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label="Add a machine" />
+            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label={t('settings.addMachine')} />
           ) : (
             <MachineRows
               runners={runners}
@@ -412,16 +415,16 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
         </NavGroup>
 
         <NavGroup
-          title="Providers"
-          add={{ label: 'Connect a provider', onClick: () => navigate('/settings/providers/new') }}
+          title={t('settings.groupProviders')}
+          add={{ label: t('settings.connectProvider'), onClick: () => navigate('/settings/providers/new') }}
           empty={keyCount === 0 && poolCount === 0}
         >
           {keyCount === 0 && poolCount === 0 ? (
             // With no key and no pool at all, the group is the one way to connect a provider.
             <>
-              <NavRow to="/settings/providers/new" icon={<PlusOutlined />} label="Connect a provider" />
+              <NavRow to="/settings/providers/new" icon={<PlusOutlined />} label={t('settings.connectProvider')} />
               {/* The built-in engines have model tiers with no key at all. */}
-              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={MODEL_ROUTING_PAGE.label} />
+              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={t(MODEL_ROUTING_PAGE.labelKey)} />
             </>
           ) : (
             <>
@@ -430,24 +433,24 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
               <NavRow
                 to="/settings/providers"
                 icon={<CloudOutlined />}
-                label="API keys"
+                label={t('settings.pageApiKeys')}
                 active={keysPage}
                 trailing={keyCount > 0 ? <span className="settings-nav-meta">{keyCount}</span> : undefined}
               />
               <NavRow
                 to="/settings/providers/pools"
                 icon={<BlockOutlined />}
-                label="Account pools"
+                label={t('settings.pageAccountPools')}
                 trailing={poolCount > 0 ? <span className="settings-nav-meta">{poolCount}</span> : undefined}
               />
               {/* Every model's tier, keys' and built-in engines', beside how its runs went: Model tiers and the
                   Routing report on one page. */}
-              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={MODEL_ROUTING_PAGE.label} />
+              <NavRow to={MODEL_ROUTING_PAGE.path} icon={<OrderedListOutlined />} label={t(MODEL_ROUTING_PAGE.labelKey)} />
             </>
           )}
         </NavGroup>
 
-        <NavGroup title="Workspaces" add={{ label: 'New workspace', onClick: addWorkspace }} empty={workspaces.length === 0}>
+        <NavGroup title={t('settings.groupWorkspaces')} add={{ label: t('settings.newWorkspace'), onClick: addWorkspace }} empty={workspaces.length === 0}>
           <WorkspaceRows workspaces={workspaces} machineOf={machineOf} />
         </NavGroup>
 
@@ -471,6 +474,7 @@ function SettingsSearch({
   onQuery: (query: string) => void;
   groups: SettingsHitGroup[];
 }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [chosen, setChosen] = useState(0);
   const hits = groups.flatMap((group) => group.hits);
@@ -496,8 +500,8 @@ function SettingsSearch({
         <SearchOutlined />
         <input
           type="search"
-          placeholder="Search settings"
-          aria-label="Search settings"
+          placeholder={t('settings.searchSettings')}
+          aria-label={t('settings.searchSettings')}
           value={query}
           onChange={(event) => {
             onQuery(event.target.value);
@@ -506,10 +510,10 @@ function SettingsSearch({
           onKeyDown={onKeyDown}
         />
       </label>
-      {searching && hits.length === 0 && <div className="settings-nav-none">Nothing in Settings matches.</div>}
+      {searching && hits.length === 0 && <div className="settings-nav-none">{t('settings.nothingMatches')}</div>}
       {searching &&
         groups.map((group) => (
-          <div key={group.title} className="settings-nav-group" role="group" aria-label={`${group.title} results`}>
+          <div key={group.title} className="settings-nav-group" role="group" aria-label={t('settings.searchResultsGroup', { group: group.title })}>
             <div className="settings-nav-heading">
               <span>{group.title}</span>
             </div>
@@ -576,6 +580,7 @@ function MachineRows({
 }) {
   const cloud = (managedId && all.find((runner) => routeId(runner.id) === routeId(managedId))) || null;
   const runners = cloud ? all.filter((runner) => runner !== cloud) : all;
+  const { t } = useI18n();
   const qc = useQueryClient();
   const message = useToast();
   const reorderMut = useMutation({
@@ -601,7 +606,7 @@ function MachineRows({
     },
     onError: (e: Error, _ids, context) => {
       if (context?.previous) qc.setQueryData(runnersQuery().queryKey, context.previous);
-      message.error("Couldn't reorder the machines", e.message);
+      message.error(t('settings.couldNotReorderMachines'), e.message);
     },
     onSuccess: (data) => qc.setQueryData(runnersQuery().queryKey, data),
     onSettled: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
@@ -625,7 +630,7 @@ function MachineRows({
           <NavRow
             to={`/settings/machines/${cloud.id}`}
             icon={<CloudOutlined />}
-            label={machineName(cloud, cloud.id)}
+            label={machineName(cloud, cloud.id, t)}
             trailing={<MachineRowState state={stateOf(cloud)} managedRow={managedRowOf(cloud)} update={cloudUpdate} />}
           />
         </div>
@@ -657,14 +662,16 @@ function MachineRowState({
   managedRow: ManagedRunnerRow | null;
   update?: boolean;
 }) {
+  const { t } = useI18n();
+  const stateLabel = t(MACHINE_STATE_KEY[state]);
   return managedRow ? (
     <ManagedRowState row={managedRow} update={update} />
   ) : (
-    <Tooltip content={MACHINE_STATE_LABEL[state]} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={stateLabel} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span
         className={`settings-dot settings-dot--${state}`}
         role="img"
-        aria-label={MACHINE_STATE_LABEL[state]}
+        aria-label={stateLabel}
       />
     </Tooltip>
   );
@@ -682,10 +689,11 @@ function MachineRow({
   managedRow: ManagedRunnerRow | null;
   dragDisabled: boolean;
 }) {
+  const { t } = useI18n();
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: runner.id, disabled: dragDisabled });
   // The managed runner (the one with a managed row) is Orbit Cloud.
-  const name = machineName(runner, managedRow ? runner.id : null);
+  const name = machineName(runner, managedRow ? runner.id : null, t);
   // The click a drag ends with is the drag's, not the link's. dnd-kit stops that click at the
   // document, before React's handlers, which leaves the browser to follow the link's href with a
   // full page load to the machine just moved; the window sees it first, and cancels it.
@@ -729,14 +737,14 @@ function MachineRow({
         label={name}
         trailing={<MachineRowState state={state} managedRow={managedRow} />}
       />
-      <Tooltip content="Drag to reorder" disabled={isDragging}>
+      <Tooltip content={t('common.dragToReorder')} disabled={isDragging}>
         <button
           ref={setActivatorNodeRef}
           type="button"
           className="settings-nav-grip"
           disabled={dragDisabled}
           {...attributes}
-          aria-label={`Reorder ${name}`}
+          aria-label={t('common.reorderItem', { name })}
           onKeyDown={(event) => listeners?.onKeyDown?.(event)}
         >
           <HolderOutlined />
@@ -748,13 +756,14 @@ function MachineRow({
 
 /** The managed runner's state on its machine row: a spinner while it moves, else a dot, and the short label. */
 export function ManagedRowState({ row, update }: { row: ManagedRunnerRow; update?: boolean }) {
+  const { t } = useLocale();
   // A newer build waits (managed.status.update): the same update dot and word a self-managed machine's row gets.
   if (update && row.tone === 'ready') {
     return (
-      <Tooltip content={MANAGED_UPDATE_ROW_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip content={t('settings.managedUpdateRowTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="settings-managed-state" data-kind={row.kind} data-update>
           <span className="settings-dot settings-dot--update" aria-hidden />
-          <span className="settings-nav-meta settings-nav-meta--update">{MANAGED_UPDATE_ROW_LABEL}</span>
+          <span className="settings-nav-meta settings-nav-meta--update">{t('settings.managedUpdateRowLabel')}</span>
         </span>
       </Tooltip>
     );

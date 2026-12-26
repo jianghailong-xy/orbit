@@ -19,6 +19,8 @@ import OrbitKit
 struct SessionMoveSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
+    private var words: SessionMoveCopy.Words { SessionMoveCopy.Words(l10n) }
     let session: Session
     /// The workspace the session is in — the list's own.
     let workspace: Agent
@@ -57,13 +59,13 @@ struct SessionMoveSheet: View {
                             Image(systemName: "folder.badge.plus")
                                 .frame(width: 24)
                                 .accessibilityHidden(true)
-                            Text(SessionMoveCopy.newFolder)
+                            Text(words.newFolder)
                             Spacer(minLength: 8)
                             if creating { ProgressView() }
                         }
                     }
                 } header: {
-                    Text(SessionMoveCopy.folderGroup(workspace: workspace.name))
+                    Text(SessionMoveCopy.folderGroup(workspace: workspace.name, l10n: l10n))
                 }
                 workspaceGroup
             }
@@ -74,27 +76,27 @@ struct SessionMoveSheet: View {
                                       close: { dismiss() }, reload: { await loadTargets() })
             }
             .task { await loadTargets() }
-            .navigationTitle(SessionMoveCopy.title)
+            .navigationTitle(words.title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .principal) { title }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(SessionMoveCopy.done) { dismiss() }
+                    Button(words.done) { dismiss() }
                 }
             }
-            .alert(SessionMoveCopy.newFolderTitle, isPresented: $naming) {
-                TextField(SessionMoveCopy.folderNamePlaceholder, text: $draft)
+            .alert(words.newFolderTitle, isPresented: $naming) {
+                TextField(words.folderNamePlaceholder, text: $draft)
                 // Default action, so Return in the field creates, as it saves in the rename alert.
-                Button(SessionMoveCopy.create) { create() }
+                Button(words.create) { create() }
                     .keyboardShortcut(.defaultAction)
-                Button(SessionMoveCopy.cancel, role: .cancel) {}
+                Button(words.cancel, role: .cancel) {}
             } message: {
-                Text(SessionMoveCopy.newFolderMessage)
+                Text(words.newFolderMessage)
             }
-            .alert(SessionMoveCopy.couldNotCreate, isPresented: failed) {
-                Button(SessionMoveCopy.ok, role: .cancel) {}
+            .alert(words.couldNotCreate, isPresented: failed) {
+                Button(words.ok, role: .cancel) {}
             } message: {
                 Text(failure ?? "")
             }
@@ -116,10 +118,10 @@ struct SessionMoveSheet: View {
     /// Move over the session's title, as a task's page puts its title over its state.
     private var title: some View {
         VStack(spacing: 1) {
-            Text(SessionMoveCopy.title)
+            Text(words.title)
                 .font(.headline)
             Text(SessionMoveCopy.sessionLine(SessionHeader.title(for: session, fallbackAgent: workspace.name),
-                                             targets))
+                                             targets, l10n: l10n))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(targets?.coordinates == nil ? 1 : 2)
@@ -138,7 +140,7 @@ struct SessionMoveSheet: View {
                 .foregroundStyle(option.folder == nil ? Color.secondary : Color.indigo)
                 .frame(width: 24)
                 .accessibilityHidden(true)
-            Text(option.folder?.name ?? SessionMoveCopy.noFolder)
+            Text(option.folder?.name ?? words.noFolder)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -164,19 +166,19 @@ struct SessionMoveSheet: View {
         if let targets {
             if !targets.targets.isEmpty {
                 Section {
-                    ForEach(SessionWorkspaceMoveLogic.rows(targets, providerName: providerName)) { row in
+                    ForEach(SessionWorkspaceMoveLogic.rows(targets, providerName: providerName, l10n: l10n)) { row in
                         workspaceTargetRow(row)
                     }
                 } header: {
-                    Text(SessionMoveCopy.anotherWorkspaceGroup)
+                    Text(words.anotherWorkspaceGroup)
                 } footer: {
-                    if let footer = SessionWorkspaceMoveLogic.groupFooter(targets) { Text(footer) }
+                    if let footer = SessionWorkspaceMoveLogic.groupFooter(targets, l10n: l10n) { Text(footer) }
                 }
             }
         } else if let targetsFailure {
             Section {
             } header: {
-                Text(SessionMoveCopy.anotherWorkspaceGroup)
+                Text(words.anotherWorkspaceGroup)
             } footer: {
                 Text(targetsFailure)
             }
@@ -184,10 +186,10 @@ struct SessionMoveSheet: View {
             Section {
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text(SessionMoveCopy.loadingWorkspaces).foregroundStyle(.secondary)
+                    Text(words.loadingWorkspaces).foregroundStyle(.secondary)
                 }
             } header: {
-                Text(SessionMoveCopy.anotherWorkspaceGroup)
+                Text(words.anotherWorkspaceGroup)
             }
         }
     }
@@ -242,7 +244,7 @@ struct SessionMoveSheet: View {
             targetsUnsupported = true
         } catch {
             // An answer already on screen stays; only an empty group says it couldn't be read.
-            if targets == nil { targetsFailure = SessionMoveCopy.targetsFailed(error) }
+            if targets == nil { targetsFailure = SessionMoveCopy.targetsFailed(error, l10n: l10n) }
         }
     }
 

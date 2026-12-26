@@ -2,6 +2,9 @@
 
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -95,6 +98,7 @@ internal fun wikiNoteStyle(color: Color) = SpanStyle(color = color, fontSize = W
 @Composable
 internal fun WikiArticlePage(article: WikiArticle, entries: List<WikiEntry>?, detail: (String) -> WikiEntryDetail? = { null },
     actions: WikiArticleActions = WikiArticleActions()) {
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable(stateSaver = openNoteSaver) { mutableStateOf<WikiOpenNote?>(null) }
     var expanded by rememberSaveable(stateSaver = wikiStringSetSaver) { mutableStateOf(emptySet<String>()) }
     val notes = remember(article.footnotes) { buildMap { article.footnotes.forEach { putIfAbsent(it.n, it) } } }
@@ -107,25 +111,25 @@ internal fun WikiArticlePage(article: WikiArticle, entries: List<WikiEntry>?, de
                     WikiPageTitle(article.title ?: article.topic.title ?: article.topic.slug, "wiki-article-title")
                 }
                 WikiArticleLogic.Section.TAGS -> item(key = "tags") {
-                    WikiTagFlow(articleTags(article, entries), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    WikiTagFlow(articleTags(article, entries, l10n), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
                 WikiArticleLogic.Section.UPDATED -> item(key = "updated") {
-                    WikiReadingNote(WikiArticleCopy.updated(article.generatedAt, article.ref, article.entryCount ?: 0))
+                    WikiReadingNote(WikiArticleCopy.updated(article.generatedAt, article.ref, article.entryCount ?: 0, l10n = l10n))
                 }
                 WikiArticleLogic.Section.BODY -> article.blocks.forEachIndexed { index, block ->
                     item(key = "block:$index") { ArticleBlock(block, index, open) { open = it } }
                 }
                 WikiArticleLogic.Section.FOOTNOTES -> {
-                    item(key = "footnotes") { WikiReadingHeader(WikiArticleCopy.footnotes, WikiArticleCopy.entriesCited(article.footnotes.size)) }
+                    item(key = "footnotes") { WikiReadingHeader(WikiArticleCopy.footnotes(l10n), WikiArticleCopy.entriesCited(article.footnotes.size, l10n = l10n)) }
                     article.footnotes.forEachIndexed { i, footnote ->
                         item(key = "footnote:$i") { ArticleFootnoteRow(footnote, actions.openEntry) }
                     }
                 }
                 WikiArticleLogic.Section.ENTRIES -> {
-                    item(key = "entries") { WikiReadingHeader(WikiArticleCopy.entries, WikiArticleCopy.entriesHint(article.entryIds?.size ?: held.size)) }
-                    if (entries != null && held.isEmpty()) item(key = "entries-none") { WikiReadingNote(WikiArticleCopy.noTopicEntries) }
-                    WikiArticleLogic.entryGroups(held, article.footnotes.map { it.entryId }).forEachIndexed { g, group ->
-                        articleEntryGroup(g, group, group.title in expanded, actions.openEntry) { all ->
+                    item(key = "entries") { WikiReadingHeader(WikiArticleCopy.entries(l10n), WikiArticleCopy.entriesHint(article.entryIds?.size ?: held.size, l10n = l10n)) }
+                    if (entries != null && held.isEmpty()) item(key = "entries-none") { WikiReadingNote(WikiArticleCopy.noTopicEntries(l10n)) }
+                    WikiArticleLogic.entryGroups(held, article.footnotes.map { it.entryId }, l10n = l10n).forEachIndexed { g, group ->
+                        articleEntryGroup(g, group, group.title in expanded, l10n, actions.openEntry) { all ->
                             expanded = if (all) expanded - group.title else expanded + group.title
                         }
                     }
@@ -147,17 +151,18 @@ internal fun WikiArticlePage(article: WikiArticle, entries: List<WikiEntry>?, de
 /** `Wiki · Clients & UI · UI 设计`: the topic's own article is one press away from a subtopic's. */
 @Composable
 private fun ArticleCrumb(article: WikiArticle, actions: WikiArticleActions) {
-    val parts = listOfNotNull(WikiCopy.title, article.topic.categoryTitle, article.topic.title ?: article.topic.slug)
+    val l10n = LocalOrbitL10n.current
+    val parts = listOfNotNull(WikiCopy.title(l10n), article.topic.categoryTitle, article.topic.title ?: article.topic.slug)
     Text(parts.joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = WikiType.label,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.fillMaxWidth().clickable(enabled = article.part > 0, role = Role.Button) { actions.openArticle(article.topic.slug, 0) }
             .heightIn(min = 48.dp).padding(horizontal = 16.dp).wrapContentHeight(Alignment.CenterVertically).testTag("wiki-article-crumb"))
 }
 
-private fun articleTags(article: WikiArticle, entries: List<WikiEntry>?): List<WikiTag> = buildList {
+private fun articleTags(article: WikiArticle, entries: List<WikiEntry>?, l10n: OrbitL10n): List<WikiTag> = buildList {
     article.topic.categoryTitle?.let { add(WikiTag(it, category = true)) }
     add(WikiTag(article.topic.title ?: article.topic.slug, category = false))
-    WikiArticleLogic.kindTags(entries.orEmpty().map { it.kind }).forEach { add(WikiTag(it, category = false)) }
+    WikiArticleLogic.kindTags(entries.orEmpty().map { it.kind }, l10n = l10n).forEach { add(WikiTag(it, category = false)) }
 }
 
 /** One block: its heading, then its sentences as one paragraph. */
@@ -196,6 +201,7 @@ private fun articleParagraph(block: WikiArticleBlock, index: Int, open: WikiOpen
 /** `1.  改 UI 先给效果图…` over `Convention · Confirmed`: the footnote list's row, which opens the entry. */
 @Composable
 private fun ArticleFootnoteRow(footnote: WikiArticleFootnote, openEntry: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val entry = footnote.entry
     Row(Modifier.fillMaxWidth().clickable(enabled = entry != null, role = Role.Button) { entry?.let { openEntry(it.id) } }
         .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp).testTag("wiki-footnote:${footnote.n}"),
@@ -206,23 +212,23 @@ private fun ArticleFootnoteRow(footnote: WikiArticleFootnote, openEntry: (String
             if (entry != null) {
                 Text(entry.title ?: entry.id, style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(WikiCopy.kindLabel(entry.kind) + " ·", style = WikiType.subtext, color = WikiPalette.secondary)
-                    wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it), WikiLogic.trustTone(it)) }
+                    Text(WikiCopy.kindLabel(entry.kind, l10n = l10n) + " ·", style = WikiType.subtext, color = WikiPalette.secondary)
+                    wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it, l10n = l10n), WikiLogic.trustTone(it)) }
                 }
-            } else Text(WikiArticleCopy.footnoteGone, style = WikiType.prose, color = WikiPalette.secondary)
+            } else Text(WikiArticleCopy.footnoteGone(l10n), style = WikiType.prose, color = WikiPalette.secondary)
         }
     }
 }
 
 /** One kind group: its heading, the rows it shows, and `Show N more` / `Show less`. */
-private fun LazyListScope.articleEntryGroup(g: Int, group: WikiArticleLogic.EntryGroup, all: Boolean, openEntry: (String) -> Unit,
-    toggle: (Boolean) -> Unit) {
+private fun LazyListScope.articleEntryGroup(g: Int, group: WikiArticleLogic.EntryGroup, all: Boolean, l10n: OrbitL10n,
+    openEntry: (String) -> Unit, toggle: (Boolean) -> Unit) {
     item(key = "group:$g") { WikiKindGroupHeader(group.title, group.entries.size, group.note) }
     (if (all) group.entries else group.entries.take(SHOWN_PER_GROUP)).forEachIndexed { i, entry ->
         item(key = "entry:$g:$i") { ArticleEntryRow(entry) { openEntry(entry.id) } }
     }
     if (group.entries.size > SHOWN_PER_GROUP) item(key = "group-more:$g") {
-        WikiReadingMore(if (all) WikiArticleCopy.showLess else WikiArticleCopy.showMore(group.entries.size - SHOWN_PER_GROUP),
+        WikiReadingMore(if (all) WikiArticleCopy.showLess(l10n) else WikiArticleCopy.showMore(group.entries.size - SHOWN_PER_GROUP, l10n = l10n),
             "wiki-article-group-more:$g") { toggle(all) }
     }
 }
@@ -230,13 +236,14 @@ private fun LazyListScope.articleEntryGroup(g: Int, group: WikiArticleLogic.Entr
 /** An entry under the article: its title — struck through once agents no longer get it — its mark, and its summary. */
 @Composable
 private fun ArticleEntryRow(entry: WikiEntry, open: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp)
         .padding(horizontal = 16.dp, vertical = 8.dp).testTag("wiki-article-entry:${entry.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(entry.displayTitle, Modifier.weight(1f), style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (entry.isEnded) TextDecoration.LineThrough else null,
                 color = if (entry.isEnded) WikiPalette.secondary else MaterialTheme.colorScheme.onSurface)
-            if (!entry.isEnded) wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it), WikiLogic.trustTone(it)) }
+            if (!entry.isEnded) wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it, l10n = l10n), WikiLogic.trustTone(it)) }
         }
         val summary = entry.summary
         if (!summary.isNullOrEmpty()) Text(summary, style = WikiType.subtext, color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -248,6 +255,7 @@ private fun ArticleEntryRow(entry: WikiEntry, open: () -> Unit) {
  * Open entry across the bottom. */
 @Composable
 internal fun WikiFootnoteCard(footnote: WikiArticleFootnote, detail: WikiEntryDetail?, openEntry: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val entry = footnote.entry
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -255,9 +263,9 @@ internal fun WikiFootnoteCard(footnote: WikiArticleFootnote, detail: WikiEntryDe
                 color = MaterialTheme.colorScheme.primary)
             if (entry != null) {
                 Text(wikiKindGlyph(entry.kind), style = WikiType.label, color = WikiPalette.secondary)
-                Text(WikiCopy.kindLabel(entry.kind), Modifier.weight(1f), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold),
+                Text(WikiCopy.kindLabel(entry.kind, l10n = l10n), Modifier.weight(1f), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold),
                     color = WikiPalette.secondary)
-                wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it), WikiLogic.trustTone(it)) }
+                wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it, l10n = l10n), WikiLogic.trustTone(it)) }
             }
         }
         if (entry != null) {
@@ -266,9 +274,9 @@ internal fun WikiFootnoteCard(footnote: WikiArticleFootnote, detail: WikiEntryDe
             if (!summary.isNullOrEmpty()) Text(summary, style = WikiType.subtext, color = WikiPalette.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
             FootLine(detail)
             Button(onClick = { openEntry(entry.id) }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().testTag("wiki-footnote-card-open")) {
-                Text(WikiArticleCopy.openEntry)
+                Text(WikiArticleCopy.openEntry(l10n))
             }
-        } else Text(WikiArticleCopy.footnoteGone, style = WikiType.subtext, color = WikiPalette.secondary)
+        } else Text(WikiArticleCopy.footnoteGone(l10n), style = WikiType.subtext, color = WikiPalette.secondary)
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -276,11 +284,12 @@ internal fun WikiFootnoteCard(footnote: WikiArticleFootnote, detail: WikiEntryDe
 /** `8 sources · 5 sessions · ✓ 1588c3b`, once the entry has been read. */
 @Composable
 private fun FootLine(detail: WikiEntryDetail?) {
+    val l10n = LocalOrbitL10n.current
     if (detail == null) return
     val counts = WikiArticleLogic.sourceCounts(detail.sources)
-    val mark = WikiLogic.anchorMark(detail.entry.anchorState, detail.entry.anchorCheckedRef)
+    val mark = WikiLogic.anchorMark(detail.entry.anchorState, detail.entry.anchorCheckedRef, l10n = l10n)
     Row(Modifier.testTag("wiki-footnote-card-backing"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(WikiArticleCopy.sourcesLine(counts.first, counts.second), style = WikiType.label, color = WikiPalette.secondary)
+        Text(WikiArticleCopy.sourcesLine(counts.first, counts.second, l10n = l10n), style = WikiType.label, color = WikiPalette.secondary)
         if (mark != null) {
             Text("·", style = WikiType.label, color = WikiPalette.secondary)
             if (mark.tone == WikiTone.GREEN) Text("✓", style = WikiType.label, color = WikiPalette.secondary)
@@ -294,10 +303,11 @@ private fun FootLine(detail: WikiEntryDetail?) {
 /** A topic with no article yet (iOS `WikiTopicEntriesPage`): its entries by kind, and why there is no text over them. */
 @Composable
 internal fun WikiTopicEntriesPage(title: String, entries: List<WikiEntry>, actions: WikiArticleActions = WikiArticleActions()) {
+    val l10n = LocalOrbitL10n.current
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-topic-entries"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "title") { WikiPageTitle(title, "wiki-topic-title") }
-        item(key = "note") { WikiReadingNote(WikiArticleCopy.noArticleYet) }
-        WikiArticleLogic.entryGroups(entries, emptyList()).forEachIndexed { g, group ->
+        item(key = "note") { WikiReadingNote(WikiArticleCopy.noArticleYet(l10n)) }
+        WikiArticleLogic.entryGroups(entries, emptyList(), l10n = l10n).forEachIndexed { g, group ->
             item(key = "group:$g") { WikiBandHeader(group.title) }
             group.entries.forEachIndexed { i, entry ->
                 item(key = "entry:$g:$i") {
@@ -305,7 +315,7 @@ internal fun WikiTopicEntriesPage(title: String, entries: List<WikiEntry>, actio
                         .padding(horizontal = 16.dp, vertical = 8.dp).testTag("wiki-topic-entry:${entry.id}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(entry.displayTitle, Modifier.weight(1f), style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it), WikiLogic.trustTone(it)) }
+                        wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it, l10n = l10n), WikiLogic.trustTone(it)) }
                     }
                 }
             }
@@ -337,17 +347,18 @@ internal fun WikiTagFlow(tags: List<WikiTag>, modifier: Modifier = Modifier) {
  * opens its own article; its chevron opens the subtopic articles under it. */
 @Composable
 internal fun WikiBrowsePage(categories: List<WikiArticleLogic.BrowseCategory>, actions: WikiArticleActions = WikiArticleActions()) {
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable(stateSaver = wikiStringSetSaver) { mutableStateOf(emptySet<String>()) }
     var all by rememberSaveable(stateSaver = wikiStringSetSaver) { mutableStateOf(emptySet<String>()) }
     val totals = WikiArticleLogic.browseTotals(categories)
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-browse-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "head") {
-            WikiReadingTitle(WikiArticleCopy.browse, WikiArticleCopy.browseSummary(totals.articles, totals.topics, totals.entries))
+            WikiReadingTitle(WikiArticleCopy.browse(l10n), WikiArticleCopy.browseSummary(totals.articles, totals.topics, totals.entries, l10n = l10n))
         }
-        if (totals.articles == 0) item(key = "none") { WikiReadingNote(WikiArticleCopy.noArticles) }
+        if (totals.articles == 0) item(key = "none") { WikiReadingNote(WikiArticleCopy.noArticles(l10n)) }
         categories.forEachIndexed { c, category ->
             item(key = "category:$c") {
-                WikiCategoryLine(category.title, WikiArticleCopy.categorySummary(category.topics, category.articles, category.entries))
+                WikiCategoryLine(category.title, WikiArticleCopy.categorySummary(category.topics, category.articles, category.entries, l10n = l10n))
             }
             category.rows.forEachIndexed { r, row ->
                 val expanded = row.slug in open
@@ -362,13 +373,13 @@ internal fun WikiBrowsePage(categories: List<WikiArticleLogic.BrowseCategory>, a
                                 .padding(start = 32.dp, end = 16.dp).testTag("wiki-browse-part:${row.slug}:${part.part}"),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(part.title ?: "", Modifier.weight(1f), style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(WikiArticleCopy.count(part.entryCount ?: 0), style = WikiType.label.copy(fontFeatureSettings = "tnum"),
+                                Text(WikiArticleCopy.count(part.entryCount ?: 0, l10n = l10n), style = WikiType.label.copy(fontFeatureSettings = "tnum"),
                                     color = WikiPalette.secondary)
                             }
                         }
                     }
                     if (row.parts.size > parts.size) item(key = "more:$c:$r") {
-                        WikiReadingMore(WikiArticleCopy.moreArticles(row.parts.size - parts.size), "wiki-browse-more:${row.slug}", indent = true) {
+                        WikiReadingMore(WikiArticleCopy.moreArticles(row.parts.size - parts.size, l10n = l10n), "wiki-browse-more:${row.slug}", indent = true) {
                             all = all + row.slug
                         }
                     }
@@ -381,6 +392,7 @@ internal fun WikiBrowsePage(categories: List<WikiArticleLogic.BrowseCategory>, a
 /** A topic's row: its name — a link once it has an article — its counts, its chevron, and its description. */
 @Composable
 private fun BrowseTopicRow(row: WikiArticleLogic.BrowseTopic, expanded: Boolean, openArticle: (String, Int) -> Unit, toggle: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -388,7 +400,7 @@ private fun BrowseTopicRow(row: WikiArticleLogic.BrowseTopic, expanded: Boolean,
                     color = if (row.hasArticle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f, fill = false).clickable(enabled = row.hasArticle, role = Role.Button) { openArticle(row.slug, 0) }
                         .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).testTag("wiki-browse-topic:${row.slug}"))
-                if (row.hasArticle) Text(WikiArticleCopy.browseTopicLine(row.entries, row.articles), style = WikiType.label,
+                if (row.hasArticle) Text(WikiArticleCopy.browseTopicLine(row.entries, row.articles, l10n = l10n), style = WikiType.label,
                     color = WikiPalette.secondary, maxLines = 1)
             }
             if (row.parts.isNotEmpty()) IconButton(onClick = toggle, modifier = Modifier.testTag("wiki-browse-topic-toggle:${row.slug}")) {
@@ -409,14 +421,15 @@ private fun BrowseTopicRow(row: WikiArticleLogic.BrowseTopic, expanded: Boolean,
 @Composable
 internal fun WikiIndexPage(groups: List<WikiArticleLogic.IndexGroup<WikiArticleIndex.Item>>, count: Int,
     actions: WikiArticleActions = WikiArticleActions()) {
+    val l10n = LocalOrbitL10n.current
     // The list's row of each letter: the head, the empty line when there is nothing, then each group's letter and rows.
     val rows = remember(groups, count) {
         var at = if (count == 0) 2 else 1
         groups.associate { group -> group.letter to at.also { at += 1 + group.items.size } }
     }
     WikiIndexedList(groups.map { it.letter }, { rows[it] }) {
-        item(key = "head") { WikiReadingTitle(WikiArticleCopy.azIndex, WikiArticleCopy.indexSummary(count)) }
-        if (count == 0) item(key = "none") { WikiReadingNote(WikiArticleCopy.noArticles) }
+        item(key = "head") { WikiReadingTitle(WikiArticleCopy.azIndex(l10n), WikiArticleCopy.indexSummary(count, l10n = l10n)) }
+        if (count == 0) item(key = "none") { WikiReadingNote(WikiArticleCopy.noArticles(l10n)) }
         groups.forEach { group ->
             item(key = "letter:${group.letter}") { WikiLetterRow(group.letter) }
             group.items.forEachIndexed { i, item ->
@@ -426,7 +439,7 @@ internal fun WikiIndexPage(groups: List<WikiArticleLogic.IndexGroup<WikiArticleI
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(item.title ?: "", style = WikiType.prose.copy(fontWeight = if (item.part == 0) FontWeight.SemiBold else FontWeight.Normal),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(WikiArticleLogic.indexMeta(item), style = WikiType.subtext, color = WikiPalette.secondary, maxLines = 1,
+                        Text(WikiArticleLogic.indexMeta(item, l10n = l10n), style = WikiType.subtext, color = WikiPalette.secondary, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
                 }

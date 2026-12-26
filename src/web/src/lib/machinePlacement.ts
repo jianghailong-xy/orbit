@@ -1,5 +1,6 @@
-import { PENDING_SLOT_TITLE } from './runnerSlots';
+import { t as englishT, type createTranslator } from '@orbit/shared';
 
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 /**
  * WHY A NEW SESSION WAITS ON A FULL MACHINE, OR WHY IT MOVED
  * =========================================================
@@ -36,20 +37,20 @@ export function machinePlacementStory(session: PlacedSession | null | undefined)
     : { kind: 'moved', full, passedOver: skipped };
 }
 
-export function waitedTitle(full: SkippedMachine) {
-  return `${PENDING_SLOT_TITLE} on ${full.name}`;
+export function waitedTitle(full: SkippedMachine, t: TranslateFn = englishT) {
+  return t('projects.runnerWaitingForSlotOn', { machine: full.name });
 }
 
-export function waitedDescription(full: SkippedMachine & { fullSlots: number }) {
-  return `All ${full.fullSlots} of ${full.name}'s slots were busy, and no other machine in this workspace could start it.`;
+export function waitedDescription(full: SkippedMachine & { fullSlots: number }, t: TranslateFn = englishT) {
+  return t('projects.machineAllSlotsBusy', { slots: String(full.fullSlots), machine: full.name });
 }
 
-export const OTHER_MACHINES = 'Other machines';
-export const MACHINE_SETTINGS = 'Machine settings';
-export const STARTED_ON = 'Started on';
+export const OTHER_MACHINES = englishT('projects.machineOthers');
+export const MACHINE_SETTINGS = englishT('projects.machineSettings');
+export const STARTED_ON = englishT('projects.machineStartedOn');
 
-export function movedReason(full: SkippedMachine) {
-  return `${full.name}'s slots were all busy`;
+export function movedReason(full: SkippedMachine, t: TranslateFn = englishT) {
+  return t('projects.machineSlotsBusy', { machine: full.name });
 }
 
 /** The moved line's hover: every machine passed over, with its reason. */

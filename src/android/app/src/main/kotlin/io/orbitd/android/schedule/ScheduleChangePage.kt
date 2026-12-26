@@ -18,8 +18,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.schedule.ScheduleCopy as SC
-import io.orbitd.android.core.schedule.ScheduleDisplay
 import kotlinx.coroutines.launch
 
 /**
@@ -59,8 +60,10 @@ fun ScheduleChangePage(store: ScheduledStore, scheduleId: String, openSession: (
             if (answer != null) openSession(answer.sessionId)
         }
     }
+    val l10n = LocalOrbitL10n.current
+    SideEffect { store.l10n = l10n }
     Column(Modifier.fillMaxSize().testTag("schedule-change-draft").padding(horizontal = 16.dp)) {
-        Text(ScheduleDisplay.fill(SC.ChangeConversation.title, mapOf("title" to opening.title)),
+        Text(l10n.t(SC.ChangeConversation.title, mapOf("title" to opening.title)),
             Modifier.padding(top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 38.sp),
             color = MaterialTheme.colorScheme.primary)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -71,12 +74,12 @@ fun ScheduleChangePage(store: ScheduledStore, scheduleId: String, openSession: (
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TextField(typed, { typed = it }, Modifier.weight(1f).focusRequester(focusRequester).testTag("schedule-change-input"),
-                enabled = !busy, singleLine = true, placeholder = { Text(SC.ChangeConversation.placeholder) },
+                enabled = !busy, singleLine = true, placeholder = { Text(l10n.t(SC.ChangeConversation.placeholder)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                     disabledContainerColor = Color.Transparent))
             IconButton(onClick = { send() }, Modifier.testTag("schedule-change-send"), enabled = typed.isNotBlank() && !busy) {
-                Icon(painterResource(R.drawable.ic_arrow_up), "Send", tint = MaterialTheme.colorScheme.primary)
+                Icon(painterResource(R.drawable.ic_arrow_up), l10n.t(Sessions.composerSend), tint = MaterialTheme.colorScheme.primary)
             }
         }
         LaunchedEffect(Unit) { focusRequester.requestFocus() }

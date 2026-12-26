@@ -19,11 +19,17 @@ import io.orbitd.android.core.cards.CoordinatorCleanStart
 import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.Segment
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.directoryError
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
 import java.time.Instant
@@ -33,70 +39,37 @@ import java.util.Locale
 import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
- * Board 02's and board 03's words (docs/mocks/coordinator-context-actions), verbatim. The handoff's are `COORDINATOR_HANDOFF_COPY` in
- * `src/shared/src/coordinator-handoff.ts`, which CoordinatorHandoffCopyParityTest reads them against.
+ * Board 02's and board 03's words (docs/mocks/coordinator-context-actions) that name a count or a code: the catalog's keys
+ * `coordinatorHandoffCopy` in `src/shared/src/coordinator-handoff.ts` draws, which CoordinatorHandoffCopyParityTest reads them against.
  */
 internal object CoordinatorHandoffCopy {
-    const val OPEN_PREVIOUS = CoordinatorCleanStart.openPrevious
-    fun historyBefore(decisions: Int, merges: Int) = CoordinatorCleanStart.historyBefore(decisions, merges)
-    // Board 03, the context dialog's action rows.
-    const val COMPACT = "Compact"
-    const val COMPACT_DETAIL = "Summarize earlier turns and keep going here."
-    const val COMPACT_WHILE_RUNNING = "Available when this turn ends."
-    const val START_NEW_COORDINATOR = "Start a new coordinator"
-    const val START_NEW_COORDINATOR_DETAIL = "This one writes a handoff note, then the project continues in a fresh conversation."
-    /** While a turn runs: still pressable, and the handoff waits for the turn to end (web and OrbitKit say the same). */
-    const val START_NEW_COORDINATOR_WHILE_RUNNING = "Begins after this turn ends: a handoff note, then a fresh conversation."
+    fun historyBefore(decisions: Int, merges: Int, l10n: OrbitL10n = ENGLISH): String? = if (decisions == 0 && merges == 0) null else
+        l10n.t(Sessions.consoleHandoffHistoryBefore, mapOf("decisions" to decisions, "merges" to merges))
     /** What Compact sends: the engine's own slash command. */
     const val COMPACT_COMMAND = "/compact"
 
-    // Board 02 (COORDINATOR_HANDOFF_COPY).
-    const val CONFIRM_TITLE = "Hand over to a new coordinator?"
     /** The phones' confirm body, board 03 iOS 2 (`coordinatorHandoffPhoneConfirmBody`, OrbitKit's `phoneConfirmBody`): the waits as
      * a count only, and no count when there are none. */
-    fun phoneConfirmBody(waits: Int, running: Boolean): String {
-        val lead = if (running) "After the current turn ends, this coordinator writes a handoff note" else "This coordinator writes a handoff note"
-        val moves = if (waits > 0) " ${waitsRowTitle(waits)}." else ""
-        return "$lead, then the project continues in a new conversation.$moves Nothing is deleted."
-    }
-    fun waitsRowTitle(count: Int) = if (count == 1) "1 pending wait moves over" else "$count pending waits move over"
-    const val CANCEL = "Cancel"
-    const val HAND_OVER = "Hand over"
-    const val BADGE_HANDING_OVER = "Handing over"
-    const val WRITING = "Writing the handoff note"
-    /** Board 02 ⑥: in WRITING's place while the engine compacts before it can write the note. */
-    const val COMPACTING = "Compacting…"
-    const val SKIP_NOTE = "Skip the note"
-    const val CANCEL_HANDOVER = "Cancel handover"
-    const val HANDING_OVER = "Handing over to a new coordinator…"
-    const val NOTE_CARD_TITLE = "Handoff from the previous coordinator"
-    fun waitsMovedHere(count: Int) = if (count == 1) "1 wait moved here" else "$count waits moved here"
-    /** After a paused wait's label in the moved-here list (web's `pendingWaitLabel`, OrbitKit's `pausedSuffix`). */
-    const val PAUSED_SUFFIX = " (paused)"
+    fun phoneConfirmBody(waits: Int, running: Boolean, l10n: OrbitL10n = ENGLISH) =
+        l10n.t(if (running) Sessions.consoleHandoffPhoneBodyRunning else Sessions.consoleHandoffPhoneBody, mapOf("count" to waits))
+    fun waitsMovedHere(count: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleHandoffWaitsMovedHere, mapOf("count" to count))
     /** The words after a wait's label naming its kind (`COORDINATOR_PENDING_WAIT_KIND_LABELS`); none for a watch, whose label
      *  already says what it waits for — nor for a missing or unknown kind, which reads as a watch. */
-    val WAIT_KINDS = mapOf("SUBAGENT" to "SubAgent", "JOB" to "Background job", "WAKEUP" to "Scheduled wakeup", "LOOP" to "Wakeup loop")
-    const val HANDED_OVER = "Handed over to a new coordinator."
-    const val OPEN_IT = "Open it"
-    const val TRY_AGAIN = "Try again"
-    const val HAND_OVER_WITHOUT_NOTE = "Hand over without a note"
-    const val KEEP_THIS_COORDINATOR = "Keep this coordinator"
-    const val SUCCESSOR_ROW_TITLE = "New coordinator runs on"
-    const val SUCCESSOR_KEEP = "Same as this one"
-    const val SUCCESSOR_ROW_DETAIL = "Pick another if this one's model or provider has stopped working."
-    /** A handoff press the server refused (`refused`): web's toast title, this line's lead. */
-    const val REFUSED = "Couldn't hand over"
-    fun refusal(reason: String) = "$REFUSED: $reason"
-    /** The sentence a FAILED handoff shows when the server sent none (`coordinatorHandoffFailureSentence`). */
+    val WAIT_KINDS = mapOf("SUBAGENT" to Sessions.consoleHandoffWaitSubAgent, "JOB" to Sessions.consoleHandoffWaitJob,
+        "WAKEUP" to Sessions.consoleHandoffWaitWakeup, "LOOP" to Sessions.consoleHandoffWaitLoop)
+    /** A handoff press the server refused (`refused`): web's toast title is this line's lead. */
+    fun refusal(reason: String, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleHandoffRefusedReason, mapOf("reason" to reason))
     val FAILURE_REASONS = mapOf(
-        "TURN_FAILED" to "the turn failed.",
-        "TURN_STOPPED" to "the turn was stopped.",
-        "TIMED_OUT" to "the turn timed out.",
-        "EMPTY_NOTE" to "the reply was empty.",
-        "REPLACE_FAILED" to "the new coordinator could not be opened.",
-        "COORDINATOR_CANT_RUN" to "the model of this coordinator could not start. Pick another model and hand over without a note.",
+        "TURN_FAILED" to Sessions.consoleHandoffWhyTurnFailed,
+        "TURN_STOPPED" to Sessions.consoleHandoffWhyTurnStopped,
+        "TIMED_OUT" to Sessions.consoleHandoffWhyTimedOut,
+        "EMPTY_NOTE" to Sessions.consoleHandoffWhyEmptyNote,
+        "REPLACE_FAILED" to Sessions.consoleHandoffWhyReplaceFailed,
+        "COORDINATOR_CANT_RUN" to Sessions.consoleHandoffWhyCantRun,
     )
-    fun failureSentence(code: String?) = "The handoff note wasn't written: ${FAILURE_REASONS[code] ?: FAILURE_REASONS.getValue("TURN_FAILED")}"
+    /** The sentence a FAILED handoff shows for its code (`coordinatorHandoffFailureSentence`). */
+    fun failureSentence(code: String?, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleHandoffNotWritten,
+        mapOf("reason" to l10n.t(FAILURE_REASONS[code] ?: Sessions.consoleHandoffWhyTurnFailed)))
     /** The first line of the platform turn that asks for the note (`COORDINATOR_HANDOFF_PROMPT_HEAD`): Orbit's, never drawn. */
     const val NOTE_PROMPT_HEAD = "From Orbit · handoff note"
 }
@@ -117,10 +90,11 @@ internal data class HandoffSuccessor(val engine: String?, val provider: String?,
 /** One wait as the handoff names it (`CoordinatorPendingWait`). [kind] is the server's, null from a server without it. */
 internal data class HandoffWait(val id: String, val label: String, val paused: Boolean, val kind: String? = null) {
     /** The kind's words, null for a watch (or a missing or unknown kind). */
-    val kindLabel get() = kind?.let { CoordinatorHandoffCopy.WAIT_KINDS[it] }
+    fun kindLabel(l10n: OrbitL10n = ENGLISH) = CoordinatorHandoffCopy.WAIT_KINDS[kind]?.let { l10n.t(it) }
     /** The wait as the confirm and the moved-here list show it (`coordinatorPendingWaitLine`): the label, " (paused)" when
      *  paused, then " · <kind>" unless it is a watch. */
-    val shownLabel get() = label + (if (paused) CoordinatorHandoffCopy.PAUSED_SUFFIX else "") + (kindLabel?.let { " · $it" } ?: "")
+    fun shownLabel(l10n: OrbitL10n = ENGLISH) =
+        label + (if (paused) l10n.t(Sessions.consoleHandoffPausedSuffix) else "") + (kindLabel(l10n)?.let { " · $it" } ?: "")
 }
 
 /** The handoff a successor opened with (`coordinatorHandoffReceived`). */
@@ -152,7 +126,8 @@ internal object CoordinatorHandoff {
     }
 
     /** The line a refused handoff press leaves: the server's own message where it sent one, else what kind of failure it was. */
-    fun refusal(e: Exception) = CoordinatorHandoffCopy.refusal((e as? ApiError)?.messages?.firstOrNull() ?: directoryError(e))
+    fun refusal(e: Exception, l10n: OrbitL10n = ENGLISH) =
+        CoordinatorHandoffCopy.refusal((e as? ApiError)?.messages?.firstOrNull() ?: directoryError(e, l10n), l10n)
 
     fun projectId(detail: JsonObject) = (detail["projectMembership"] as? JsonObject)?.text("projectId")
 
@@ -166,9 +141,9 @@ internal object CoordinatorHandoff {
     }
 
     /** The in-hand row's words: WRITING's, or "Compacting…" while the engine compacts first (board 02 ⑥); null for any other state. */
-    fun progressLabel(handoff: OutgoingHandoff?): String? = when (handoff?.state) {
-        "WRITING" -> if (handoff.compacting) CoordinatorHandoffCopy.COMPACTING else CoordinatorHandoffCopy.WRITING
-        "HANDING_OVER" -> CoordinatorHandoffCopy.HANDING_OVER
+    fun progressLabel(handoff: OutgoingHandoff?, l10n: OrbitL10n = ENGLISH): String? = when (handoff?.state) {
+        "WRITING" -> l10n.t(if (handoff.compacting) Sessions.consoleHandoffCompacting else Sessions.consoleHandoffWriting)
+        "HANDING_OVER" -> l10n.t(Sessions.consoleHandoffHandingOver)
         else -> null
     }
 
@@ -184,10 +159,22 @@ internal object CoordinatorHandoff {
         HandoffWait(w.text("id") ?: return@mapNotNull null, w.text("label").orEmpty(), w.flag("paused") == true, w.text("kind"))
     }
 
-    /** The FAILED row's exits: all three, but only Hand over without a note once the outgoing conversation is already completed
-     * (`REPLACE_FAILED`: Try again and Keep this coordinator cannot work then). */
-    fun failureActions(failureCode: String?): List<String> = if (failureCode == "REPLACE_FAILED") listOf(CoordinatorHandoffCopy.HAND_OVER_WITHOUT_NOTE)
-        else listOf(CoordinatorHandoffCopy.TRY_AGAIN, CoordinatorHandoffCopy.HAND_OVER_WITHOUT_NOTE, CoordinatorHandoffCopy.KEEP_THIS_COORDINATOR)
+    /** What a FAILED row says. The server keeps a code's own sentence in English, so that one is said again from the code; any
+     * other sentence it sent is shown as it is. */
+    fun failure(handoff: OutgoingHandoff, l10n: OrbitL10n = ENGLISH): String =
+        handoff.failureReason?.takeIf { it != CoordinatorHandoffCopy.failureSentence(handoff.failureCode) }
+            ?: CoordinatorHandoffCopy.failureSentence(handoff.failureCode, l10n)
+
+    /** The FAILED row's exits, by the action each posts ([CoordinatorHandoffApi.post]): all three, but only Hand over without a note
+     * once the outgoing conversation is already completed (`REPLACE_FAILED`: Try again and Keep this coordinator cannot work then). */
+    fun failureActions(failureCode: String?): List<String> = if (failureCode == "REPLACE_FAILED") listOf("skip") else listOf("retry", "skip", "cancel")
+
+    /** The words on one of [failureActions]. */
+    fun failureActionLabel(action: String, l10n: OrbitL10n = ENGLISH) = l10n.t(when (action) {
+        "retry" -> Sessions.transcriptTryAgain
+        "cancel" -> Sessions.consoleHandoffKeep
+        else -> Sessions.consoleHandoffWithoutNote
+    })
 
     /** How often a handoff in hand is read again. */
     const val FOLLOW_MS = 4_000L
@@ -212,9 +199,10 @@ internal object CoordinatorHandoff {
         return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
     }
 
-    /** "3:42 PM", in the device's zone. */
-    fun clock(at: String?, zone: ZoneId = ZoneId.systemDefault()): String? = at?.let { runCatching { Instant.parse(it) }.getOrNull() }
-        ?.let { DateTimeFormatter.ofPattern("h:mm a", Locale.US).withZone(zone).format(it) }
+    /** "3:42 PM" ("15:42" in Chinese), in the device's zone. */
+    fun clock(at: String?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH): String? =
+        at?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?.let { DateTimeFormatter.ofPattern(if (l10n.language == UiLanguage.EN) "h:mm a" else "HH:mm", Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(it) }
 
     /** The note's four sections as the card titles them, with any lines before the first heading kept above them (as OrbitKit
      * does); a note with none of them is shown as it was written. */
@@ -266,6 +254,8 @@ internal class CoordinatorHandoffApi(private val auth: AuthSession, private val 
 @Composable
 private fun HandoffSuccessorPicker(model: ComposerModel, state: ComposerState, detail: JsonObject, busy: Boolean,
     successor: HandoffSuccessor?, onPick: (HandoffSuccessor?) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = composerWords()
     LaunchedEffect(model) {
         if (model.state.value.let { it.catalog == null && !it.catalogLoading }) model.loadCatalog()
     }
@@ -276,20 +266,20 @@ private fun HandoffSuccessorPicker(model: ComposerModel, state: ComposerState, d
         val engine = it.engine
         val provider = it.provider
         val providerLabel = provider?.let { id ->
-            engine?.let { catalog?.current(it, id, antigravityKey)?.label } ?: id
+            engine?.let { catalog?.current(it, id, antigravityKey)?.let(words::name) } ?: id
         }
         listOfNotNull(engine?.let(ProviderEngines::cliName), providerLabel, it.model).joinToString(" · ")
     }
     var expanded by remember { mutableStateOf(false) }
     Column {
-        Text(CoordinatorHandoffCopy.SUCCESSOR_ROW_TITLE, style = MaterialTheme.typography.labelLarge)
-        Text(CoordinatorHandoffCopy.SUCCESSOR_ROW_DETAIL, style = MaterialTheme.typography.bodySmall)
+        Text(l10n.t(Sessions.consoleHandoffRunsOn), style = MaterialTheme.typography.labelLarge)
+        Text(l10n.t(Sessions.consoleHandoffRunsOnDetail), style = MaterialTheme.typography.bodySmall)
         Box {
             OutlinedButton(enabled = !busy, onClick = { expanded = true }, modifier = Modifier.testTag("handoff-successor")) {
-                Text(selectedLabel ?: CoordinatorHandoffCopy.SUCCESSOR_KEEP)
+                Text(selectedLabel ?: l10n.t(Sessions.consoleHandoffSame))
             }
             OrbitDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(text = { Text(CoordinatorHandoffCopy.SUCCESSOR_KEEP) }, onClick = {
+                DropdownMenuItem(text = { Text(l10n.t(Sessions.consoleHandoffSame)) }, onClick = {
                     onPick(null)
                     expanded = false
                 })
@@ -299,7 +289,7 @@ private fun HandoffSuccessorPicker(model: ComposerModel, state: ComposerState, d
                     DropdownMenuItem(text = {
                         Column {
                             Text(ProviderEngines.cliName(option.engine))
-                            Text(landing.label, style = MaterialTheme.typography.bodySmall)
+                            Text(words.name(landing), style = MaterialTheme.typography.bodySmall)
                         }
                     }, onClick = {
                         onPick(HandoffSuccessor(option.engine, landing.id))
@@ -308,7 +298,7 @@ private fun HandoffSuccessorPicker(model: ComposerModel, state: ComposerState, d
                 }
                 if (state.catalogLoading) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
                 state.catalogError?.let { error ->
-                    DropdownMenuItem(text = { Text("Retry model catalog") }, onClick = model::loadCatalog)
+                    DropdownMenuItem(text = { Text(l10n.t(Sessions.pickerRetryCatalog)) }, onClick = model::loadCatalog)
                     Text(error, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -334,25 +324,26 @@ internal fun ContextActionRow(icon: Int, title: String, detail: String, enabled:
 @Composable
 internal fun HandoverConfirm(running: Boolean, waits: List<HandoffWait>?, busy: Boolean, error: String?,
     model: ComposerModel, state: ComposerState, detail: JsonObject, onHandOver: (HandoffSuccessor?) -> Unit, onCancel: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var successor by remember { mutableStateOf<HandoffSuccessor?>(null) }
     AlertDialog(onDismissRequest = onCancel, modifier = Modifier.testTag("handoff-confirm"),
-        title = { Text(CoordinatorHandoffCopy.CONFIRM_TITLE) },
+        title = { Text(l10n.t(Sessions.consoleHandoffConfirmTitle)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // No count while the waits are still being read, as when there are none.
-                Text(CoordinatorHandoffCopy.phoneConfirmBody(waits?.size ?: 0, running))
+                Text(CoordinatorHandoffCopy.phoneConfirmBody(waits?.size ?: 0, running, l10n))
                 // Once any wait is more than a watch, each one on its own line with its kind (handoff v2 §1), as iOS's Alert;
                 // waits that are all watches, or from a server without `kind`, stay a count only.
-                if (waits.orEmpty().any { it.kindLabel != null }) Column(Modifier.testTag("handoff-confirm-waits")) {
-                    waits.orEmpty().forEach { Text("•  ${it.shownLabel}", style = MaterialTheme.typography.bodySmall) }
+                if (waits.orEmpty().any { it.kindLabel() != null }) Column(Modifier.testTag("handoff-confirm-waits")) {
+                    waits.orEmpty().forEach { Text("•  ${it.shownLabel(l10n)}", style = MaterialTheme.typography.bodySmall) }
                 }
                 HandoffSuccessorPicker(model, state, detail, busy, successor) { successor = it }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = { TextButton(enabled = !busy, onClick = { onHandOver(successor) }, modifier = Modifier.testTag("handoff-confirm-hand-over")) {
-            Text(CoordinatorHandoffCopy.HAND_OVER, fontWeight = FontWeight.SemiBold) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text(CoordinatorHandoffCopy.CANCEL) } })
+            Text(l10n.t(Sessions.consoleHandoffHandOver), fontWeight = FontWeight.SemiBold) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(l10n.t(Common.cancel)) } })
 }
 
 /**
@@ -363,6 +354,7 @@ internal fun HandoverConfirm(running: Boolean, waits: List<HandoffWait>?, busy: 
 @Composable
 internal fun HandoffStatus(handoff: OutgoingHandoff?, model: ComposerModel, state: ComposerState, detail: JsonObject,
     act: (String, HandoffSuccessor?) -> Unit, busy: Boolean) {
+    val l10n = LocalOrbitL10n.current
     when (handoff?.state) {
         "WRITING", "HANDING_OVER" -> {
             val writing = CoordinatorHandoff.showsTimer(handoff)
@@ -374,14 +366,14 @@ internal fun HandoffStatus(handoff: OutgoingHandoff?, model: ComposerModel, stat
                 CircularProgressIndicator(Modifier.size(16.dp).padding(top = 2.dp), strokeWidth = 2.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(CoordinatorHandoff.progressLabel(handoff).orEmpty(),
+                        Text(CoordinatorHandoff.progressLabel(handoff, l10n).orEmpty(),
                             color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
                         if (writing) Text(CoordinatorHandoff.elapsed(handoff.startedAt, now), Modifier.testTag("handoff-timer"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     if (writing) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = !busy, onClick = { act("skip", null) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(CoordinatorHandoffCopy.SKIP_NOTE) }
-                        OutlinedButton(enabled = !busy, onClick = { act("cancel", null) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(CoordinatorHandoffCopy.CANCEL_HANDOVER) }
+                        OutlinedButton(enabled = !busy, onClick = { act("skip", null) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(l10n.t(Sessions.consoleHandoffSkipNote)) }
+                        OutlinedButton(enabled = !busy, onClick = { act("cancel", null) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(l10n.t(Sessions.consoleHandoffCancel)) }
                     }
                 }
             }
@@ -392,15 +384,14 @@ internal fun HandoffStatus(handoff: OutgoingHandoff?, model: ComposerModel, stat
             Icon(painterResource(R.drawable.ic_info), null, Modifier.size(18.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.error)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 var successor by remember(model, handoff.startedAt, handoff.successor) { mutableStateOf(handoff.successor) }
-                Text(handoff.failureReason ?: CoordinatorHandoffCopy.failureSentence(handoff.failureCode), color = MaterialTheme.colorScheme.error,
+                Text(CoordinatorHandoff.failure(handoff, l10n), color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium)
                 HandoffSuccessorPicker(model, state, detail, busy, successor) { successor = it }
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CoordinatorHandoff.failureActions(handoff.failureCode).forEach { label ->
-                        val action = when (label) { CoordinatorHandoffCopy.TRY_AGAIN -> "retry"; CoordinatorHandoffCopy.KEEP_THIS_COORDINATOR -> "cancel"; else -> "skip" }
+                    CoordinatorHandoff.failureActions(handoff.failureCode).forEach { action ->
                         OutlinedButton(enabled = !busy, onClick = { act(action, if (action == "cancel") null else successor ?: HandoffSuccessor.SAME) },
-                            contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label) }
+                            contentPadding = PaddingValues(horizontal = 12.dp)) { Text(CoordinatorHandoff.failureActionLabel(action, l10n)) }
                     }
                 }
             }
@@ -411,12 +402,13 @@ internal fun HandoffStatus(handoff: OutgoingHandoff?, model: ComposerModel, stat
 /** Board 02 ④: a handed-over coordinator's composer is this line, with the way to its successor. */
 @Composable
 internal fun HandedOverBanner(successor: String?, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Surface(tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("handoff-handed-over"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(CoordinatorHandoffCopy.HANDED_OVER, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            Text(l10n.t(Sessions.consoleHandoffHandedOver), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (successor != null) Button(onClick = { open(successor) }, modifier = Modifier.testTag("handoff-open-successor")) { Text(CoordinatorHandoffCopy.OPEN_IT) }
+            if (successor != null) Button(onClick = { open(successor) }, modifier = Modifier.testTag("handoff-open-successor")) { Text(l10n.t(Sessions.consoleHandoffOpenIt)) }
         }
     }
 }
@@ -424,6 +416,7 @@ internal fun HandedOverBanner(successor: String?, open: (String) -> Unit) {
 /** Board 02 ③: the note the successor opened with, its link to the previous coordinator, and the waits that moved here. */
 @Composable
 internal fun HandoffNoteCard(received: ReceivedHandoff, history: CoordinatorCleanStart.Counts = CoordinatorCleanStart.Counts(0, 0), open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var waitsOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("handoff-note-card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))) {
@@ -431,17 +424,20 @@ internal fun HandoffNoteCard(received: ReceivedHandoff, history: CoordinatorClea
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_handoff), null, Modifier.size(16.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 // "Handoff from the previous coordinator · 3:42 PM": the previous coordinator is the link.
-                val title = CoordinatorHandoffCopy.NOTE_CARD_TITLE
-                val time = CoordinatorHandoff.clock(received.handedOverAt)
+                val time = CoordinatorHandoff.clock(received.handedOverAt, l10n = l10n)
                 Text(androidx.compose.ui.text.buildAnnotatedString {
-                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold)); append("Handoff"); pop()
-                    append(" from ")
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary)); append(title.removePrefix("Handoff from ")); pop()
+                    l10n.segments(Sessions.consoleHandoffNoteCard).forEach { part ->
+                        pushStyle(when ((part as? Segment.Tag)?.index) {
+                            0 -> androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold)
+                            1 -> androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary)
+                            else -> androidx.compose.ui.text.SpanStyle()
+                        }); append(part.plainText()); pop()
+                    }
                     time?.let { append(" · $it") }
                 }, style = MaterialTheme.typography.bodyMedium)
             }
-            CoordinatorHandoffCopy.historyBefore(history.decisions, history.merges)?.let { line ->
-                Text("$line · ${CoordinatorHandoffCopy.OPEN_PREVIOUS}",
+            CoordinatorHandoffCopy.historyBefore(history.decisions, history.merges, l10n)?.let { line ->
+                Text("$line · ${l10n.t(Sessions.consoleHandoffOpenPrevious)}",
                     Modifier.clickable { open(received.from) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("handoff-history"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
@@ -468,10 +464,10 @@ internal fun HandoffNoteCard(received: ReceivedHandoff, history: CoordinatorClea
                 .padding(horizontal = 10.dp, vertical = 4.dp).testTag("handoff-waits-moved"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(painterResource(R.drawable.ic_wait), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(CoordinatorHandoffCopy.waitsMovedHere(received.movedWaits.size), style = MaterialTheme.typography.bodySmall,
+                Text(CoordinatorHandoffCopy.waitsMovedHere(received.movedWaits.size, l10n), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (waitsOpen) received.movedWaits.forEach { Text("•  ${it.shownLabel}", style = MaterialTheme.typography.bodySmall,
+            if (waitsOpen) received.movedWaits.forEach { Text("•  ${it.shownLabel(l10n)}", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }

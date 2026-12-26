@@ -136,7 +136,9 @@ class ComposerToolbarTest : ComposerShellTest() {
         await { has(hasTestTag("composer-context-sheet")) }
         assertTrue(has(hasText("THIRD-PARTY (3P)")))
         assertTrue(has(hasText("91%")))
-        assertFalse("past reset time is dropped by currentUsageRows", has(hasText("Jan 1", substring = true)))
+        // Counted, not looked for by its date: five days from late December is "Jan 1" too.
+        assertEquals("past reset time is dropped by currentUsageRows", 3,
+            compose.onAllNodes(hasText("Resets ", substring = true) and hasAnyAncestor(hasTestTag("composer-context-sheet"))).fetchSemanticsNodes().size)
     }
 
     /** The `+` menu follows iOS's on-screen order and sizing (docs/mocks/composer-attach-menu-phone.html):

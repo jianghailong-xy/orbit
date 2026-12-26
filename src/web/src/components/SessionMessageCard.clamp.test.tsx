@@ -3,13 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SessionMessageCard as Card } from '@orbit/shared';
-import {
-  SESSION_MESSAGE_CLAMP_FROM,
-  SESSION_MESSAGE_SHOW_LESS,
-  SESSION_MESSAGE_SHOW_MORE,
-  SessionMessageCard,
-} from './SessionMessageCard';
+import { t, type SessionMessageCard as Card } from '@orbit/shared';
+import { SESSION_MESSAGE_CLAMP_FROM, SessionMessageCard } from './SessionMessageCard';
 import { ExportCtx, REVEAL_EVENT } from './Transcript';
 
 /**
@@ -75,11 +70,11 @@ describe('a long message from another session', () => {
     expect(body().classList.contains('is-clamped')).toBe(true);
     expect(container.querySelector('.smc.is-clamped')).not.toBeNull();
     expect(body().textContent).toContain('step two');
-    expect(more()!.textContent).toBe(SESSION_MESSAGE_SHOW_MORE);
+    expect(more()!.textContent).toBe(t('sessions.messageShowMore'));
 
     act(() => more()!.click());
     expect(body().classList.contains('is-clamped')).toBe(false);
-    expect(more()!.textContent).toBe(SESSION_MESSAGE_SHOW_LESS);
+    expect(more()!.textContent).toBe(t('common.showLess'));
     expect(more()!.getAttribute('aria-expanded')).toBe('true');
 
     act(() => more()!.click());

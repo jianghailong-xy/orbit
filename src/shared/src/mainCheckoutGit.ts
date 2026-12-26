@@ -1,4 +1,9 @@
 import type { BranchCommit, RunnerRepoHealth } from './dto';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+/** A client passes the translator it loaded; left out, the words are English (what the server stores). */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Main checkout Git: the contract every layer shares (docs/main-checkout-git-contract.md, design board
@@ -329,16 +334,8 @@ export interface MainCheckoutResultNotice {
 // ---------------------------------------------------------------------------------------------
 // Copy. Board 01 (card, bar), 02 (drawer), 03 (result lines), 04 (isolation dialogs).
 
-export function filesCount(n: number): string {
-  return `${n} ${n === 1 ? 'file' : 'files'}`;
-}
-
-function uncommittedFiles(n: number, other = false): string {
-  return `${n} ${other ? 'other ' : ''}uncommitted ${n === 1 ? 'file' : 'files'}`;
-}
-
-function commitsCount(n: number): string {
-  return `${n} ${n === 1 ? 'commit' : 'commits'}`;
+export function filesCount(n: number, t: TranslateFn = englishT): string {
+  return t('projects.checkoutFiles', { count: n });
 }
 
 export function shortSha(sha: string | undefined): string {
@@ -346,71 +343,74 @@ export function shortSha(sha: string | undefined): string {
 }
 
 /** "a", "a and b", "a, b and c", "a, b, c and 4 more". */
-export function namePaths(paths: readonly string[]): string {
+export function namePaths(paths: readonly string[], t: TranslateFn = englishT): string {
   if (paths.length <= 1) return paths[0] ?? '';
-  if (paths.length <= 3) return `${paths.slice(0, -1).join(', ')} and ${paths[paths.length - 1]}`;
-  return `${paths.slice(0, 3).join(', ')} and ${paths.length - 3} more`;
+  const join = (some: readonly string[]) => some.join(t('projects.checkoutPathsSeparator'));
+  if (paths.length <= 3) return t('projects.checkoutPathsAnd', { paths: join(paths.slice(0, -1)), last: paths[paths.length - 1] });
+  return t('projects.checkoutPathsMore', { paths: join(paths.slice(0, 3)), count: String(paths.length - 3) });
 }
 
-export const MAIN_CHECKOUT_COPY = {
-  label: 'Main checkout',
-  moveToThisWorktree: 'Move to this worktree',
-  moveToAWorktree: 'Move to a worktree',
-  saveAndClean: 'Save to a rescue branch and clean',
-  saveAndCleanHint:
-    'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.',
-  askAgent: 'Ask the agent about it',
-  askAgentHint: 'Puts a prompt in the composer; nothing changes until you send it.',
-  leaveAsIs: 'Leave as is',
-  review: 'Review',
-  reviewAndCommitShort: 'Review and commit…',
-  reviewMainCheckout: 'Review main checkout',
-  notShown: 'Not shown: files your .gitignore ignores. Untracked files are included.',
-  targetOpenedFrom: 'The session you opened this from',
-  targetBusy: 'Working now — available when this turn ends',
-  cleanUpCheckout: 'Clean up checkout',
-  discard: 'Discard',
-  chooseFilesFirst: 'Choose files first',
-  moreActions: 'More actions',
-} as const;
+export function mainCheckoutCopy(t: TranslateFn = englishT) {
+  return {
+    label: t('projects.checkoutLabel'),
+    moveToThisWorktree: t('projects.checkoutMoveToThisWorktree'),
+    moveToAWorktree: t('projects.checkoutMoveToAWorktree'),
+    saveAndClean: t('projects.checkoutSaveAndClean'),
+    saveAndCleanHint: t('projects.checkoutSaveAndCleanHint'),
+    askAgent: t('projects.checkoutAskAgent'),
+    askAgentHint: t('projects.checkoutAskAgentHint'),
+    leaveAsIs: t('projects.checkoutLeaveAsIs'),
+    review: t('projects.checkoutReview'),
+    reviewAndCommitShort: t('projects.checkoutReviewAndCommitShort'),
+    reviewMainCheckout: t('projects.checkoutReviewMainCheckout'),
+    notShown: t('projects.checkoutNotShown'),
+    targetOpenedFrom: t('projects.checkoutTargetOpenedFrom'),
+    targetBusy: t('projects.checkoutTargetBusy'),
+    cleanUpCheckout: t('projects.checkoutCleanUp'),
+    discard: t('projects.checkoutDiscard'),
+    chooseFilesFirst: t('projects.checkoutChooseFilesFirst'),
+    moreActions: t('projects.checkoutMoreActions'),
+  };
+}
+export const MAIN_CHECKOUT_COPY = mainCheckoutCopy();
 
-export function mainCheckoutCardTitle(fileCount: number, truncated: boolean): string {
-  return truncated
-    ? `At least ${filesCount(fileCount)} changed in the main checkout during this turn`
-    : `${filesCount(fileCount)} changed in the main checkout during this turn`;
+export function mainCheckoutCardTitle(fileCount: number, truncated: boolean, t: TranslateFn = englishT): string {
+  return t(truncated ? 'projects.checkoutCardTitleAtLeast' : 'projects.checkoutCardTitle', { count: fileCount });
 }
 
-export function mainCheckoutCardSubtitle(root: string, branch?: string): string {
-  const where = branch ? `${root} on ${branch}` : root;
-  return `${where}, outside this session's worktree. Orbit saw them appear; it can't tell who wrote them.`;
+/** The card draws the same message through `segments`, its root (0) and branch (1) as code. */
+export function mainCheckoutCardSubtitle(root: string, branch?: string, t: TranslateFn = englishT): string {
+  return branch ? t('projects.checkoutCardWhere', { root, branch }) : t('projects.checkoutCardWhereNoBranch', { root });
 }
 
-export function mainCheckoutMoreFiles(hidden: number): string {
-  return `and ${hidden} more`;
+export function mainCheckoutMoreFiles(hidden: number, t: TranslateFn = englishT): string {
+  return t('projects.checkoutMoreFiles', { count: String(hidden) });
 }
 
-export function mainCheckoutTruncatedNote(limit = MAIN_CHECKOUT_FILE_LIMIT): string {
-  return `Orbit stopped counting at ${limit} files.`;
+export function mainCheckoutTruncatedNote(limit = MAIN_CHECKOUT_FILE_LIMIT, t: TranslateFn = englishT): string {
+  return t('projects.checkoutTruncated', { limit: String(limit) });
 }
 
-export function mainCheckoutReviewAndCommit(branch: string): string {
-  return `Review and commit to ${branch}…`;
+export function mainCheckoutReviewAndCommit(branch: string, t: TranslateFn = englishT): string {
+  return t('projects.checkoutReviewAndCommit', { branch });
 }
 
-export function mainCheckoutMoveHint(sessionBranch: string): string {
-  return `Copies them onto ${sessionBranch}, then clears them from the main checkout. A recovery branch is saved first.`;
+/** The card draws the same message through `segments`, its branch (0) as code. */
+export function mainCheckoutMoveHint(sessionBranch: string, t: TranslateFn = englishT): string {
+  return t('projects.checkoutMoveHint', { branch: sessionBranch });
 }
 
-export function mainCheckoutChooseFiles(chosen: number, total: number): string {
-  return `Choose files to commit · ${chosen} of ${total}`;
+export function mainCheckoutChooseFiles(chosen: number, total: number, t: TranslateFn = englishT): string {
+  return t('projects.checkoutChooseFiles', { chosen: String(chosen), total: String(total) });
 }
 
-export function mainCheckoutCommitButton(chosen: number, branch: string): string {
-  return `Commit ${filesCount(chosen)} to ${branch}`;
+export function mainCheckoutCommitButton(chosen: number, branch: string, t: TranslateFn = englishT): string {
+  return t('projects.checkoutCommitFiles', { count: chosen, branch });
 }
 
 /** A commit's message: the drawer has no box to type one in, so it is named after the chosen files. "Update a.ts", "Add a.ts and b.ts", "Update a.ts, b.ts, c.ts and
- *  2 more files". Base names only; the verb is Add or Remove when every file was added or deleted. */
+ *  2 more files". Base names only; the verb is Add or Remove when every file was added or deleted. English in every UI
+ *  language: it is written into the repository. */
 export function mainCheckoutDefaultCommitMessage(files: ReadonlyArray<Pick<MainCheckoutFile, 'path' | 'status'>>): string {
   const all = (status: MainCheckoutFileStatus) => files.length > 0 && files.every((f) => f.status === status);
   const verb = all('A') ? 'Add' : all('D') ? 'Remove' : 'Update';
@@ -420,51 +420,50 @@ export function mainCheckoutDefaultCommitMessage(files: ReadonlyArray<Pick<MainC
   return `${verb} ${names.slice(0, 3).join(', ')} and ${more} more ${more === 1 ? 'file' : 'files'}`;
 }
 
-export function mainCheckoutDiscardButton(chosen: number): string {
-  return `Discard ${filesCount(chosen)}`;
+export function mainCheckoutDiscardButton(chosen: number, t: TranslateFn = englishT): string {
+  return t('projects.checkoutDiscardFiles', { count: chosen });
 }
 
 /** The drawer's ⋯ menu: Move acts on the chosen files, so it says how many. */
-export function mainCheckoutMoveFiles(chosen: number): string {
-  return chosen > 0 ? `Move ${filesCount(chosen)} to a worktree` : MAIN_CHECKOUT_COPY.moveToAWorktree;
+export function mainCheckoutMoveFiles(chosen: number, t: TranslateFn = englishT): string {
+  return chosen > 0 ? t('projects.checkoutMoveFiles', { count: chosen }) : t('projects.checkoutMoveToAWorktree');
 }
 
 /** The drawer's ⋯ menu: Save acts on every uncommitted file, chosen or not, so it says "all" and the total. A count the
  *  runner stopped at is a lower bound, so it is left out. */
-export function mainCheckoutSaveAllAndClean(total: number, truncated: boolean): string {
-  if (truncated || total < 1) return MAIN_CHECKOUT_COPY.saveAndClean;
-  return total === 1 ? 'Save 1 file to a rescue branch and clean' : `Save all ${total} files to a rescue branch and clean`;
+export function mainCheckoutSaveAllAndClean(total: number, truncated: boolean, t: TranslateFn = englishT): string {
+  if (truncated || total < 1) return t('projects.checkoutSaveAndClean');
+  return t('projects.checkoutSaveAllAndClean', { count: total });
 }
 
-export function mainCheckoutDiscardTitle(chosen: number): string {
-  return `Discard ${filesCount(chosen)}?`;
+export function mainCheckoutDiscardTitle(chosen: number, t: TranslateFn = englishT): string {
+  return t('projects.checkoutDiscardTitle', { count: chosen });
 }
 
 /** The discard confirmation's body: what happens, and where the copy goes. */
-export function mainCheckoutDiscardBody(chosen: number, branch: string): string {
-  const them = chosen === 1 ? 'It goes' : 'They go';
-  return `${them} back to the last commit on ${branch}; new files are deleted. A copy of the main checkout is saved on orbit/rescue-… first.`;
+export function mainCheckoutDiscardBody(chosen: number, branch: string, t: TranslateFn = englishT): string {
+  return t('projects.checkoutDiscardBody', { count: chosen, branch });
 }
 
-export function mainCheckoutUncommitted(n: number): string {
-  return `${n} uncommitted`;
+export function mainCheckoutUncommitted(n: number, t: TranslateFn = englishT): string {
+  return t('projects.checkoutUncommitted', { count: String(n) });
 }
 
 /** The bar's status text: "3 uncommitted files", "Clean · 1 commit not pushed", or both. */
-export function mainCheckoutBarStatus(fileCount: number, ahead: number): string {
+export function mainCheckoutBarStatus(fileCount: number, ahead: number, t: TranslateFn = englishT): string {
   const parts: string[] = [];
-  parts.push(fileCount > 0 ? uncommittedFiles(fileCount) : 'Clean');
-  if (ahead > 0) parts.push(`${commitsCount(ahead)} not pushed`);
+  parts.push(fileCount > 0 ? t('projects.checkoutUncommittedFiles', { count: fileCount }) : t('projects.checkoutClean'));
+  if (ahead > 0) parts.push(t('projects.checkoutNotPushed', { count: ahead }));
   return parts.join(' · ');
 }
 
-export function mainCheckoutPushLabel(upstream: string): string {
-  return `Push to ${upstream}`;
+export function mainCheckoutPushLabel(upstream: string, t: TranslateFn = englishT): string {
+  return t('projects.checkoutPushTo', { upstream });
 }
 
 /** Before Commit and Push when the branch is a project's integration line or landing target. */
-export function mainCheckoutManagedBranchWarning(projectTitle: string): string {
-  return `This skips project ${projectTitle}'s landing check.`;
+export function mainCheckoutManagedBranchWarning(projectTitle: string, t: TranslateFn = englishT): string {
+  return t('projects.checkoutManagedBranchWarning', { project: projectTitle });
 }
 
 export const MAIN_CHECKOUT_LINK_ACTIONS = [
@@ -498,43 +497,43 @@ export interface MainCheckoutLineView {
   isolated?: boolean;
 }
 
-const NOTHING: Record<MainCheckoutActionKind, string> = {
-  move: 'Nothing moved',
-  commit: 'Nothing committed',
-  push: 'Nothing pushed',
-  rescue: 'Nothing saved',
-  discard: 'Nothing discarded',
-  set_identity: 'Nothing set',
-};
+const NOTHING = {
+  move: 'projects.checkoutNothingMoved',
+  commit: 'projects.checkoutNothingCommitted',
+  push: 'projects.checkoutNothingPushed',
+  rescue: 'projects.checkoutNothingSaved',
+  discard: 'projects.checkoutNothingDiscarded',
+  set_identity: 'projects.checkoutNothingSet',
+} as const satisfies Record<MainCheckoutActionKind, string>;
 
 /** ACTION_FAILED: what git could not do. */
-const GIT_VERB: Record<MainCheckoutActionKind, string> = {
-  move: 'move',
-  commit: 'commit',
-  push: 'push',
-  rescue: 'save',
-  discard: 'discard',
-  set_identity: 'set the name and email',
-};
+const GIT_VERB = {
+  move: 'projects.checkoutGitMove',
+  commit: 'projects.checkoutGitCommit',
+  push: 'projects.checkoutGitPush',
+  rescue: 'projects.checkoutGitSave',
+  discard: 'projects.checkoutGitDiscard',
+  set_identity: 'projects.checkoutGitSet',
+} as const satisfies Record<MainCheckoutActionKind, string>;
 
-const CANT: Record<MainCheckoutActionKind, string> = {
-  move: "Can't move right now",
-  commit: "Can't commit right now",
-  push: "Can't push right now",
-  rescue: "Can't save right now",
-  discard: "Can't discard right now",
-  set_identity: "Can't set the name and email right now",
-};
+const CANT = {
+  move: 'projects.checkoutCantMove',
+  commit: 'projects.checkoutCantCommit',
+  push: 'projects.checkoutCantPush',
+  rescue: 'projects.checkoutCantSave',
+  discard: 'projects.checkoutCantDiscard',
+  set_identity: 'projects.checkoutCantSet',
+} as const satisfies Record<MainCheckoutActionKind, string>;
 
 /** GIT_IDENTITY_MISSING: the git write the action needed first. */
-const IDENTITY_NEEDED_FOR: Record<MainCheckoutActionKind, string> = {
-  move: 'save a rescue branch',
-  commit: 'commit',
-  push: 'commit',
-  rescue: 'save a rescue branch',
-  discard: 'save a rescue branch',
-  set_identity: 'commit',
-};
+const IDENTITY_NEEDED_FOR = {
+  move: 'projects.checkoutGitSaveRescue',
+  commit: 'projects.checkoutGitCommit',
+  push: 'projects.checkoutGitCommit',
+  rescue: 'projects.checkoutGitSaveRescue',
+  discard: 'projects.checkoutGitSaveRescue',
+  set_identity: 'projects.checkoutGitCommit',
+} as const satisfies Record<MainCheckoutActionKind, string>;
 
 function line(
   tone: MainCheckoutResultLine['tone'],
@@ -545,238 +544,218 @@ function line(
   return link ? { tone, lead, text: lead + rest, link } : { tone, lead, text: lead + rest };
 }
 
-function blockedState(state: string | undefined): string {
+/** CHECKOUT_BLOCKED: the state in the way, as its sentence's catalog key. */
+function blockedState(state: string | undefined) {
   switch (state) {
     case 'unmerged':
-      return 'has unresolved conflicts';
+      return 'projects.checkoutBlockedUnmerged';
     case 'merge':
+      return 'projects.checkoutBlockedMerge';
     case 'rebase':
+      return 'projects.checkoutBlockedRebase';
     case 'revert':
-      return `is in the middle of a ${state}`;
+      return 'projects.checkoutBlockedRevert';
     case 'cherry-pick':
-      return 'is in the middle of a cherry-pick';
+      return 'projects.checkoutBlockedCherryPick';
     default:
-      return 'is in the middle of an unfinished operation';
+      return 'projects.checkoutBlockedUnfinished';
   }
-}
-
-function quoted(gitMessage: string | undefined): string {
-  return gitMessage ? ` (“${gitMessage}”)` : '';
 }
 
 function remoteOf(upstream: string | undefined): string {
   return upstream?.split('/')[0] || 'origin';
 }
 
-/** The one line an action's outcome writes into the initiating session (board 03). */
+/** The one line an action's outcome writes into the initiating session (board 03). Its lead and its rest are messages of
+ *  their own; a rest carries the space (or none) its language puts after the lead. */
 export function mainCheckoutResultLine(
   r: MainCheckoutActionResult,
   view: MainCheckoutLineView = {},
+  t: TranslateFn = englishT,
 ): MainCheckoutResultLine {
   const branch = r.branch ?? 'HEAD';
   const upstream = r.upstream ?? `origin/${branch}`;
-  const nothing = NOTHING[r.kind];
-  const n = filesCount(r.fileCount ?? 0);
+  const nothing = t('projects.checkoutLead', { outcome: t(NOTHING[r.kind]) });
+  const cant = t('projects.checkoutLead', { outcome: t(CANT[r.kind]) });
+  const count = r.fileCount ?? 0;
   const paths = r.paths ?? [];
+  const named = namePaths(paths, t);
+  const rescueBranch = String(r.rescueBranch);
+  const runner = r.runnerName ?? t('projects.checkoutTheRunner');
+  const reason = r.gitMessage ? t('projects.checkoutGitReason', { message: r.gitMessage }) : '';
+  const after = () =>
+    r.remaining
+      ? t('projects.checkoutAfterRemaining', { count: r.remaining, branch: rescueBranch })
+      : t('projects.checkoutAfterClean', { branch: rescueBranch });
 
   if (r.status === 'done') {
     switch (r.kind) {
-      case 'move': {
-        const into =
-          view.targetTitle && r.targetSessionId && r.targetSessionId !== view.sessionId
-            ? `into the worktree of “${view.targetTitle}”`
-            : 'into this worktree';
-        const after = r.remaining
-          ? ` The main checkout still has ${uncommittedFiles(r.remaining, true)}.`
-          : ' The main checkout is clean again.';
-        return line('ok', `Moved ${n} ${into}.`, `${after} A copy of what it held is on ${r.rescueBranch}.`, {
-          action: 'view-changes',
-          label: 'View changes',
-        });
-      }
-      case 'commit': {
-        const tail = view.isolated === false ? '' : " This session's branch is unchanged.";
+      case 'move':
         return line(
           'ok',
-          `Committed ${n} to ${branch}`,
-          ` in the main checkout as ${shortSha(r.head)} “${r.subject ?? ''}”. Not pushed yet.${tail}`,
-          { action: 'push', label: mainCheckoutPushLabel(upstream) },
+          view.targetTitle && r.targetSessionId && r.targetSessionId !== view.sessionId
+            ? t('projects.checkoutMovedInto', { count, session: view.targetTitle })
+            : t('projects.checkoutMovedHere', { count }),
+          after(),
+          { action: 'view-changes', label: t('projects.checkoutViewChanges') },
         );
-      }
-      case 'push': {
-        const remote = remoteOf(upstream);
-        return r.remoteBefore
-          ? line('ok', `Pushed ${branch} to ${remote}`, ` (${shortSha(r.remoteBefore)}..${shortSha(r.remoteAfter)}).`)
-          : line('ok', `Pushed ${branch} to ${remote}`, ` as a new branch (${shortSha(r.remoteAfter)}).`);
-      }
+      case 'commit':
+        return line(
+          'ok',
+          t('projects.checkoutCommitted', { count, branch }),
+          t(view.isolated === false ? 'projects.checkoutCommittedRestShared' : 'projects.checkoutCommittedRest', {
+            sha: shortSha(r.head),
+            subject: r.subject ?? '',
+          }),
+          { action: 'push', label: mainCheckoutPushLabel(upstream, t) },
+        );
+      case 'push':
+        return line(
+          'ok',
+          t('projects.checkoutPushed', { branch, remote: remoteOf(upstream) }),
+          r.remoteBefore
+            ? t('projects.checkoutPushedRange', { range: `${shortSha(r.remoteBefore)}..${shortSha(r.remoteAfter)}` })
+            : t('projects.checkoutPushedNewBranch', { sha: shortSha(r.remoteAfter) }),
+        );
       case 'rescue':
         return line(
           'ok',
-          `Saved ${n} to ${r.rescueBranch}`,
-          ` and returned the main checkout to ${shortSha(r.head)}. Ignored files were left alone.`,
-          { action: 'open-in-new-session', label: 'Open in a new session' },
+          t('projects.checkoutSaved', { count, branch: rescueBranch }),
+          t('projects.checkoutSavedRest', { sha: shortSha(r.head) }),
+          { action: 'open-in-new-session', label: t('projects.checkoutOpenInNewSession') },
         );
-      case 'discard': {
-        const after = r.remaining
-          ? ` The main checkout still has ${uncommittedFiles(r.remaining, true)}.`
-          : ' The main checkout is clean again.';
-        return line('ok', `Discarded ${n} from the main checkout.`, `${after} A copy of what it held is on ${r.rescueBranch}.`);
-      }
+      case 'discard':
+        return line('ok', t('projects.checkoutDiscarded', { count }), after());
       case 'set_identity':
         return line(
           'ok',
-          `Saved the git name and email for ${r.root}`,
-          ` on ${r.runnerName ?? 'the runner'} to that repository's .git/config only.`,
+          t('projects.checkoutIdentitySaved', { root: r.root }),
+          t('projects.checkoutIdentitySavedRest', { runner }),
         );
     }
   }
 
-  const reviewAgain = { action: 'review-again', label: 'Review again' } as const;
+  const reviewAgain = { action: 'review-again', label: t('projects.checkoutReviewAgain') } as const;
   switch (r.code) {
     case 'FINGERPRINT_STALE':
       return line(
         'refused',
-        `${nothing}:`,
-        ` the main checkout changed since you looked${paths.length ? ` (${namePaths(paths)})` : ''}.`,
+        nothing,
+        paths.length ? t('projects.checkoutStalePaths', { paths: named }) : t('projects.checkoutStale'),
         reviewAgain,
       );
     case 'HEAD_MOVED':
-      return line('refused', `${nothing}:`, ` ${branch} moved to ${shortSha(r.head)} since you looked.`, reviewAgain);
-    case 'MOVE_CONFLICT': {
-      const one = paths.length === 1;
-      return line(
-        'refused',
-        `${nothing}:`,
-        ` ${namePaths(paths)} ${one ? 'is' : 'are'} also changed in this worktree, in the same lines. ` +
-          `Commit ${one ? 'it' : 'them'} to ${branch} or save ${one ? 'it' : 'them'} to a rescue branch instead, ` +
-          'or ask the agent to combine them.',
-        { action: 'ask-agent-combine', label: 'ask the agent to combine them' },
-      );
-    }
+      return line('refused', nothing, t('projects.checkoutHeadMoved', { branch, sha: shortSha(r.head) }), reviewAgain);
+    case 'MOVE_CONFLICT':
+      return line('refused', nothing, t('projects.checkoutMoveConflict', { paths: named, count: paths.length, branch }), {
+        action: 'ask-agent-combine',
+        label: t('projects.checkoutAskCombine'),
+      });
     case 'MOVE_SOURCE_CHANGED':
       return line(
         'refused',
-        `Copied ${n} into this worktree but left them in the main checkout:`,
-        ` ${namePaths(paths)} changed while they were moving. A copy of what it held is on ${r.rescueBranch}.`,
-        { action: 'review-again', label: MAIN_CHECKOUT_COPY.reviewMainCheckout },
+        t('projects.checkoutCopiedNotCleared', { count }),
+        t('projects.checkoutChangedWhileMoving', { paths: named, branch: rescueBranch }),
+        { action: 'review-again', label: t('projects.checkoutReviewMainCheckout') },
       );
     case 'TARGET_BUSY':
-      return line('refused', `${nothing}:`, ' that session is working on a turn. Move the files when it ends.');
+      return line('refused', nothing, t('projects.checkoutTargetWorking'));
     case 'CHECKOUT_BLOCKED':
-      return line('refused', `${CANT[r.kind]}:`, ` the main checkout ${blockedState(r.state)}.`, {
+      return line('refused', cant, t(blockedState(r.state)), {
         action: 'clean-up-checkout',
-        label: MAIN_CHECKOUT_COPY.cleanUpCheckout,
+        label: t('projects.checkoutCleanUp'),
       });
     case 'DETACHED':
-      return line('refused', `${CANT[r.kind]}:`, " the main checkout isn't on a branch (detached HEAD).");
+      return line('refused', cant, t('projects.checkoutDetached'));
     case 'NO_HEAD':
-      return line('refused', `${CANT[r.kind]}:`, ' the main checkout has no commits yet.');
+      return line('refused', cant, t('projects.checkoutNoHead'));
     case 'NOTHING_TO_PUSH':
-      return line('refused', 'Nothing to push:', ` ${branch} is already on ${upstream}.`);
+      return line('refused', t('projects.checkoutNothingToPush'), t('projects.checkoutAlreadyOn', { branch, upstream }));
     case 'NO_REMOTE':
-      return line('refused', `${nothing}:`, ` ${branch} has no upstream and the main checkout has no remote named origin.`);
-    case 'PUSH_REJECTED': {
-      const has = r.behind ? `has ${commitsCount(r.behind)}` : 'has commits';
+      return line('refused', nothing, t('projects.checkoutNoRemote', { branch }));
+    case 'PUSH_REJECTED':
       return line(
         'refused',
-        'Push rejected:',
-        ` ${upstream} ${has} the main checkout doesn't. Nothing was changed, and Orbit never force-pushes.`,
-        { action: 'ask-agent-rebase-push', label: 'Ask the agent to rebase and push' },
+        t('projects.checkoutPushRejected'),
+        r.behind
+          ? t('projects.checkoutPushRejectedBehind', { upstream, count: r.behind })
+          : t('projects.checkoutPushRejectedCommits', { upstream }),
+        { action: 'ask-agent-rebase-push', label: t('projects.checkoutAskRebasePush') },
       );
-    }
     case 'PUSH_AUTH_FAILED':
       return line(
         'refused',
-        'Push failed:',
-        ` the runner's git couldn't authenticate to ${remoteOf(upstream)}${quoted(r.gitMessage)}. Your commit is still in the main checkout.`,
+        t('projects.checkoutPushFailed'),
+        t('projects.checkoutPushAuthFailed', { remote: remoteOf(upstream), reason }),
       );
     case 'PUSH_FAILED':
       return line(
         'refused',
-        'Push failed:',
-        ` git couldn't push to ${remoteOf(upstream)}${quoted(r.gitMessage)}. Your commit is still in the main checkout.`,
+        t('projects.checkoutPushFailed'),
+        t('projects.checkoutPushCouldnt', { remote: remoteOf(upstream), reason }),
       );
     case 'RESCUE_FAILED':
-      return line(
-        'refused',
-        `${nothing}:`,
-        ` Orbit couldn't save the main checkout to a rescue branch first${quoted(r.gitMessage)}. The main checkout was left as it was.`,
-      );
-    case 'ACTION_FAILED':
+      return line('refused', nothing, t('projects.checkoutRescueFailed', { reason }));
+    case 'ACTION_FAILED': {
+      const action = t(GIT_VERB[r.kind]);
       // A Discard that failed part way: some files may be back at HEAD, every one is on its rescue branch.
       if (r.rescueBranch) {
-        return line(
-          'refused',
-          `${nothing}:`,
-          ` git couldn't ${GIT_VERB[r.kind]}${quoted(r.gitMessage)}. A copy of what the main checkout held is on ${r.rescueBranch}.`,
-          reviewAgain,
-        );
+        return line('refused', nothing, t('projects.checkoutGitCouldntCopy', { action, reason, branch: r.rescueBranch }), reviewAgain);
       }
-      return line(
-        'refused',
-        `${nothing}:`,
-        ` git couldn't ${GIT_VERB[r.kind]}${quoted(r.gitMessage)}. The main checkout was left as it was.`,
-      );
+      return line('refused', nothing, t('projects.checkoutGitCouldnt', { action, reason }));
+    }
     case 'GIT_IDENTITY_MISSING':
       return line(
         'refused',
-        `${nothing}:`,
-        ` git on ${r.runnerName ?? 'the runner'} has no name or email for ${r.root}, so Orbit couldn't ` +
-          `${IDENTITY_NEEDED_FOR[r.kind]}. Nothing was changed. Add a name and email to continue.`,
+        nothing,
+        t('projects.checkoutIdentityMissing', { runner, root: r.root, action: t(IDENTITY_NEEDED_FOR[r.kind]) }),
       );
     case 'ACTION_IN_FLIGHT':
-      return line(
-        'refused',
-        `${nothing}:`,
-        ' another action on this main checkout is still running. Try again when it finishes.',
-      );
+      return line('refused', nothing, t('projects.checkoutInFlight'));
     case 'CHECKOUT_NOT_REPORTED':
-      return line(
-        'refused',
-        `${nothing}:`,
-        ` ${r.runnerName ?? 'the runner'} hasn't reported this main checkout yet. Try again in a minute.`,
-      );
+      return line('refused', nothing, t('projects.checkoutNotReported', { runner }));
     case 'RUNNER_OFFLINE':
       return line(
         'waiting',
-        'Waiting for the runner',
-        ` — ${r.runnerName ?? 'the runner'} hasn't checked in for ${r.minutes ?? 0} min. ` +
-          "Nothing has been changed; this runs when it's back, or you can cancel.",
-        { action: 'cancel', label: 'Cancel' },
+        t('projects.checkoutWaitingRunner'),
+        t('projects.checkoutWaitingRunnerRest', { runner, minutes: String(r.minutes ?? 0) }),
+        { action: 'cancel', label: t('common.cancel') },
       );
     case 'TIMEOUT':
       return line(
         'refused',
-        'Timed out:',
-        ` ${r.runnerName ?? 'the runner'} didn't answer within ${r.minutes ?? 0} min, so Orbit stopped waiting. ` +
-          'If it ran the action anyway, its result will appear here.',
+        t('projects.checkoutTimedOut'),
+        t('projects.checkoutTimedOutRest', { runner, minutes: String(r.minutes ?? 0) }),
       );
     case 'CANCELLED':
-      return line('refused', 'Cancelled:', ' nothing was changed.');
+      return line('refused', t('projects.checkoutCancelled'), t('projects.checkoutCancelledRest'));
     default:
-      return line('refused', `${nothing}.`, '');
+      return line('refused', t('projects.checkoutLeadAlone', { outcome: t(NOTHING[r.kind]) }), '');
   }
 }
 
 // The form under a GIT_IDENTITY_MISSING line: git's name and email for that repository, asked for, never guessed.
 
-export const MAIN_CHECKOUT_IDENTITY_COPY = {
-  name: 'Name',
-  email: 'Email',
-  submit: 'Save and try again',
-  saving: 'Saving…',
-} as const;
+export function mainCheckoutIdentityCopy(t: TranslateFn = englishT) {
+  return {
+    name: t('projects.checkoutIdentityName'),
+    email: t('projects.checkoutIdentityEmail'),
+    submit: t('projects.checkoutIdentitySubmit'),
+    saving: t('projects.checkoutIdentitySaving'),
+  };
+}
+export const MAIN_CHECKOUT_IDENTITY_COPY = mainCheckoutIdentityCopy();
 
 /** Under the fields: what is written, and where. */
-export function mainCheckoutIdentityNote(root: string): string {
-  return `Saved as user.name and user.email in ${root}/.git/config only, not your global git config.`;
+export function mainCheckoutIdentityNote(root: string, t: TranslateFn = englishT): string {
+  return t('projects.checkoutIdentityNote', { root });
 }
 
 /** Why a value can't be git's user.name / user.email, or null when it can: non-blank, one line. The runner checks the
  *  same and refuses with ACTION_FAILED. */
-export function mainCheckoutIdentityFieldError(field: 'name' | 'email', value: string): string | null {
-  if (!value.trim()) return field === 'name' ? 'Enter a name.' : 'Enter an email.';
-  if (/[\r\n\0]/.test(value)) return field === 'name' ? 'The name must be one line.' : 'The email must be one line.';
+export function mainCheckoutIdentityFieldError(field: 'name' | 'email', value: string, t: TranslateFn = englishT): string | null {
+  if (!value.trim()) return t(field === 'name' ? 'projects.checkoutIdentityEnterName' : 'projects.checkoutIdentityEnterEmail');
+  if (/[\r\n\0]/.test(value)) return t(field === 'name' ? 'projects.checkoutIdentityNameOneLine' : 'projects.checkoutIdentityEmailOneLine');
   return null;
 }
 
@@ -792,10 +771,13 @@ export function mainCheckoutIdentityAnswered(
 // Board 01 B, after the fact: a card whose changes were moved, saved or are gone keeps its text and loses its actions.
 
 /** The muted line a handled card shows in place of its actions. */
-export const MAIN_CHECKOUT_CARD_HANDLED_COPY = {
-  result: 'Handled — see the result below',
-  gone: 'These changes are no longer in the main checkout',
-} as const;
+export function mainCheckoutCardHandledCopy(t: TranslateFn = englishT) {
+  return {
+    result: t('projects.checkoutHandledResult'),
+    gone: t('projects.checkoutHandledGone'),
+  };
+}
+export const MAIN_CHECKOUT_CARD_HANDLED_COPY = mainCheckoutCardHandledCopy();
 export type MainCheckoutCardHandled = keyof typeof MAIN_CHECKOUT_CARD_HANDLED_COPY;
 
 /** The main checkout as a client knows it now: a snapshot (`files`) or the heartbeat's repo (`paths`). */
@@ -845,34 +827,37 @@ export function mainCheckoutCardHandled(
 
 // Board 04: switching worktree isolation.
 
-export const WORKTREE_ISOLATION_DIALOG_COPY = {
-  turnOnTitle: 'Turn on worktree isolation?',
-  turnOffTitle: 'Turn off worktree isolation?',
-  unchanged: 'Nothing in the checkout is changed. Sessions already running keep working in the main checkout until they end.',
-  unseen: "Orbit can't see this checkout right now.",
-  reviewFiles: 'Review files',
-  cancel: 'Cancel',
-  turnOn: 'Turn on',
-  turnOff: 'Turn off',
-  cleanUpCheckout: 'Clean up checkout',
-} as const;
+export function worktreeIsolationDialogCopy(t: TranslateFn = englishT) {
+  return {
+    turnOnTitle: t('projects.worktreeIsolationOnTitle'),
+    turnOffTitle: t('projects.worktreeIsolationOffTitle'),
+    unchanged: t('projects.worktreeIsolationUnchanged'),
+    unseen: t('projects.worktreeIsolationUnseen'),
+    reviewFiles: t('projects.worktreeIsolationReviewFiles'),
+    cancel: t('common.cancel'),
+    turnOn: t('projects.worktreeIsolationTurnOn'),
+    turnOff: t('projects.worktreeIsolationTurnOff'),
+    cleanUpCheckout: t('projects.checkoutCleanUp'),
+  };
+}
+export const WORKTREE_ISOLATION_DIALOG_COPY = worktreeIsolationDialogCopy();
 
-export function worktreeIsolationDirtyBody(root: string, fileCount: number, branch: string, head: string): string {
-  return (
-    `The main checkout ${root} has ${uncommittedFiles(fileCount)}. ` +
-    `New sessions start from the last commit on ${branch} (${shortSha(head)}), so they won't see those files.`
-  );
+export function worktreeIsolationDirtyBody(
+  root: string,
+  fileCount: number,
+  branch: string,
+  head: string,
+  t: TranslateFn = englishT,
+): string {
+  return t('projects.worktreeIsolationDirty', { root, count: fileCount, branch, sha: shortSha(head) });
 }
 
-export function worktreeIsolationStuckBody(root: string, state: string): string {
-  const what = state === 'unmerged' ? 'has unresolved conflicts' : `is stuck in a ${state}`;
-  return `The main checkout ${root} ${what} — new sessions can be created, but merges stay blocked until it's cleaned up.`;
+export function worktreeIsolationStuckBody(root: string, state: string, t: TranslateFn = englishT): string {
+  return state === 'unmerged'
+    ? t('projects.worktreeIsolationConflicts', { root })
+    : t('projects.worktreeIsolationStuck', { root, operation: state });
 }
 
-export function worktreeIsolationOffBody(root: string, unmergedSessions: number): string {
-  const keep =
-    unmergedSessions === 1
-      ? 'The 1 session with an unmerged worktree keeps it — merge or discard it from the session as before.'
-      : `The ${unmergedSessions} sessions with unmerged worktrees keep them — merge or discard them from each session as before.`;
-  return `New sessions will work directly in ${root}. ${keep}`;
+export function worktreeIsolationOffBody(root: string, unmergedSessions: number, t: TranslateFn = englishT): string {
+  return t('projects.worktreeIsolationOffBody', { root, count: unmergedSessions });
 }

@@ -11,6 +11,7 @@ import OrbitKit
 struct CoordinatorChangeSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let projectTitle: String
     /// The conversation that can come along; nil when it is in Trash or was never opened.
     let sessionID: String?
@@ -25,7 +26,7 @@ struct CoordinatorChangeSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(CoordinatorChangeLogic.listRows(rows, failure: targetsFailure)) { item in
+                    ForEach(CoordinatorChangeLogic.listRows(rows, failure: targetsFailure, l10n: l10n)) { item in
                         switch item {
                         case .pick(let row):
                             Button { onPick(row, targets) } label: { label(row) }
@@ -36,18 +37,18 @@ struct CoordinatorChangeSheet: View {
                         }
                     }
                 } header: {
-                    Text(CoordinatorChangeCopy.sub(projectTitle, from: currentWorkspaceName))
+                    Text(words.sub(projectTitle, from: currentWorkspaceName))
                 } footer: {
-                    Text(CoordinatorChangeCopy.foot)
+                    Text(words.foot)
                 }
             }
-            .navigationTitle(CoordinatorChangeCopy.title)
+            .navigationTitle(words.title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(CoordinatorChangeCopy.cancel) { dismiss() }
+                    Button(words.cancel) { dismiss() }
                 }
             }
         }
@@ -59,6 +60,8 @@ struct CoordinatorChangeSheet: View {
         #endif
     }
 
+    private var words: CoordinatorChangeCopy.Words { CoordinatorChangeCopy.Words(l10n) }
+
     /// Nil while the server's targets are being read (or couldn't be).
     private var rows: [CoordinatorChangeRow]? {
         let agents = app.agents
@@ -67,7 +70,7 @@ struct CoordinatorChangeSheet: View {
                 agents?.orderedItems ?? [], currentWorkspaceID: currentWorkspaceID,
                 runnerName: { agents?.runnerNames[$0] },
                 runnerOnline: { agents?.runnerOnline[$0] },
-                providerName: providerName)
+                providerName: providerName, l10n: l10n)
         }
         guard let targets, let currentWorkspaceID else { return nil }
         return CoordinatorChangeLogic.rows(
@@ -86,7 +89,7 @@ struct CoordinatorChangeSheet: View {
         do {
             targets = try await app.sessionMoveTargets(sessionID)
         } catch {
-            targetsFailure = SessionMoveCopy.targetsFailed(error)
+            targetsFailure = SessionMoveCopy.targetsFailed(error, l10n: l10n)
         }
     }
 
@@ -100,8 +103,8 @@ struct CoordinatorChangeSheet: View {
                 Text(row.name)
                     .foregroundStyle(row.way == nil ? .secondary : .primary)
                     .lineLimit(1)
-                if !row.subtitle.isEmpty {
-                    Text(row.subtitle)
+                if !row.subtitle(l10n).isEmpty {
+                    Text(row.subtitle(l10n))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -109,14 +112,14 @@ struct CoordinatorChangeSheet: View {
             }
             Spacer(minLength: 8)
             if row.isCurrent {
-                Text(CoordinatorChangeCopy.current).foregroundStyle(.secondary)
+                Text(words.current).foregroundStyle(.secondary)
             }
             if let managed, row.runnerOffline {
                 // The managed runner's shared state, never "Runner offline": asleep is Asleep, and
                 // a message wakes it (D4).
                 Text(managed.label).font(.orbitLabel).foregroundStyle(managed.ink)
             } else if row.runnerOffline {
-                Text(CoordinatorChangeCopy.runnerOffline).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(words.runnerOffline).font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
         .contentShape(Rectangle())
@@ -127,6 +130,6 @@ struct CoordinatorChangeSheet: View {
     private func managedRunner(_ row: CoordinatorChangeRow) -> ManagedRunnerRow? {
         guard let workspace = app.agents?.items.first(where: { $0.id == row.workspaceId }),
               let runnerID = workspace.runnerId else { return nil }
-        return ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status)
+        return ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status, l10n: l10n)
     }
 }

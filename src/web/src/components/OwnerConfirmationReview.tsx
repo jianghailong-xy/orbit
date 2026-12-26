@@ -9,11 +9,14 @@ import type {
   OwnerConfirmationNotReviewedReason,
   OwnerConfirmationReviewView,
 } from '@orbit/shared';
-import type { OwnerCardTranslation } from '@orbit/shared';
-import { OTHER_OPTION, RECOMMENDED } from './CoordinatorQuestionCard';
+import { t as englishT, type createTranslator, type OwnerCardTranslation } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Textarea } from './ui/Textarea';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The review bar of the owner-confirmation card (docs/owner-confirmation-review-contract.md §6–§9).
@@ -42,120 +45,99 @@ import { Tooltip } from './ui/Tooltip';
 
 /** What a run's session row, its header and its task's pointer say while its report is still with
  *  its reviewer (§5 N3): the card is there and can be pressed, but nobody is asking the owner yet. */
-export const UNDER_REVIEW = 'Under review';
+export const UNDER_REVIEW = englishT('projects.confirmReviewUnder');
 /** The review bar's label, ahead of who wrote it: a box key like WHAT THE AGENT SAID. */
-export const REVIEW_HEADING = 'REVIEW';
-/** The reviewer's name when its conversation's title cannot be read (§1 S5). */
-export const REVIEWER_FALLBACK = 'Reviewer';
-export const REVIEWING_SINCE = 'Reviewing since';
-export const REVIEW_WILL_ASK = 'Orbit will ask you once the review is in. You can still confirm now.';
-/** Under a receipt the decision is made, so "Orbit will ask you" no longer holds (§9 L3). */
-export const REVIEW_WILL_SHOW_HERE = 'It will show here when it comes in.';
-export const REVIEW_NEEDS_YOU = 'Needs you: ';
-export const REVIEW_NOTHING_NEEDS_YOU = 'nothing needs you';
-export const REVIEW_CHECKED = 'Checked';
-export const REVIEW_NOT_CHECKED = 'Not checked';
-export const REVIEW_LEFT_OPEN = 'Left open';
-export const REVIEW_PROBLEM = 'Problem';
-export const NOT_REVIEWED = 'Not reviewed';
-export const NOT_REVIEWED_TAIL = ' Only the agent that did the work has checked this.';
+export const REVIEW_HEADING = englishT('projects.confirmReviewHeading');
+export const REVIEW_WILL_ASK = englishT('projects.confirmReviewWillAsk');
 /** Why nobody reviewed it, one sentence per reason (§6 H3); a window that ran out says its length. */
-export const NOT_REVIEWED_REVIEWER_ENDED = 'The reviewer’s session ended before it answered.';
-export const NOT_REVIEWED_REVIEWER_STOPPED = 'The reviewer stopped without answering.';
-export const NOT_REVIEWED_COORDINATOR_PAUSED = 'This project’s coordinator is paused.';
-export const NOT_REVIEWED_AUTOMATIC_OFF = 'Automatic was switched off for this project.';
-export const NOT_REVIEWED_NO_COORDINATOR = 'This project has no coordinator conversation.';
-export const NOT_REVIEWED_UNREACHABLE = 'The reviewer could not be reached.';
-export const REVIEW_OUTDATED = 'Outdated';
-export const REVIEW_EARLIER_REPORT = 'Written for an earlier report.';
-export const SHOW_OLD_REVIEW = 'Show the old review';
-/** A reviewer sent the report back to the run: the card is a record now (§8 B6). */
-export const RETURNED_TO_AGENT = 'Returned to the agent';
-export const RETURNED_FOOTER = 'The agent got this as its next message. You were not asked.';
+export const SHOW_OLD_REVIEW = englishT('projects.confirmReviewShowOld');
 /** The card the return draws in the run's own conversation (§8 B6). */
-export const SENT_BACK_BY_REVIEWER = 'Sent back by the reviewer';
+export const SENT_BACK_BY_REVIEWER = englishT('projects.confirmReviewSentBack');
 /** The fold over a question's evidence (§7 Q2). */
-export const REVIEW_EVIDENCE = 'Evidence';
-export const ANSWERS_SENT_WITH_CONFIRM = 'Your answers are sent with Confirm done.';
+export const REVIEW_EVIDENCE = englishT('projects.taskEvidenceTitle');
+export const ANSWERS_SENT_WITH_CONFIRM = englishT('projects.confirmReviewAnswersSent');
 /** What a receipt lists the owner's answers under (§7 Q5). */
-export const YOUR_ANSWERS = 'Your answers';
-export const ANSWER_NOT_SHOWN = 'Not shown to you — the recommended answer was recorded.';
-export const BEFORE_REVIEW = 'Before the review came in';
+export const YOUR_ANSWERS = englishT('projects.confirmReviewYourAnswers');
+export const ANSWER_NOT_SHOWN = englishT('projects.confirmReviewAnswerNotShown');
+export const BEFORE_REVIEW = englishT('projects.confirmReviewBefore');
 /** The card the reviewer's own conversation draws for the turn that asks it to review (§2 D7). */
-export const REVIEW_REQUESTED = 'Review requested';
+export const REVIEW_REQUESTED = englishT('projects.confirmReviewRequested');
 /** The card the reviewer's conversation draws for the owner's answers handed to it (§7 Q5). */
-export const YOU_CONFIRMED = 'You confirmed';
-export const ANSWERS_SENT_TO_REVIEWER = 'Your answers, sent to this reviewer';
-export const REVIEWER_WAS_TOLD = 'What the reviewer was told';
+export const YOU_CONFIRMED = englishT('projects.confirmReviewYouConfirmed');
+export const ANSWERS_SENT_TO_REVIEWER = englishT('projects.confirmReviewAnswersToReviewer');
+export const REVIEWER_WAS_TOLD = englishT('projects.confirmReviewerWasTold');
 
-export function reviewingSince(time: string): string {
-  return `${REVIEWING_SINCE} ${time}`;
+export function reviewingSince(time: string, t: TranslateFn = englishT): string {
+  return t('projects.confirmReviewSince', { time });
 }
 
-export function reviewNeedsYouLine(text: string, more: number): string {
-  return more > 0 ? `${REVIEW_NEEDS_YOU}${text} (+${more} more)` : `${REVIEW_NEEDS_YOU}${text}`;
+export function reviewNeedsYouLine(text: string, more: number, t: TranslateFn = englishT): string {
+  return more > 0
+    ? t('projects.confirmReviewNeedsYouMore', { text, count: String(more) })
+    : t('projects.confirmReviewNeedsYou', { text });
 }
 
-export function reviewNothingNeedsYouLine(notChecked: number): string {
-  return `${notChecked} not checked · ${REVIEW_NOTHING_NEEDS_YOU}`;
+export function reviewNothingNeedsYouLine(notChecked: number, t: TranslateFn = englishT): string {
+  return t('projects.confirmReviewNothingNeedsYou', { count: String(notChecked) });
 }
 
 /** The first line under a receipt once the reviewer found problems after the confirmation (§9). */
-export function problemsFoundLine(problems: number): string {
-  return problems === 1
-    ? '1 problem found after you confirmed'
-    : `${problems} problems found after you confirmed`;
+export function problemsFoundLine(problems: number, t: TranslateFn = englishT): string {
+  return t('projects.confirmReviewProblemsFound', { count: problems });
 }
 
-export function noAnswerWithin(window: string): string {
-  return `No answer within ${window}.`;
+export function noAnswerWithin(window: string, t: TranslateFn = englishT): string {
+  return t('projects.confirmReviewNoAnswer', { window });
 }
 
-export function writtenFor(reviewed: string, now: string): string {
-  return `Written for ${reviewed}. The branch is at ${now} now, so this says nothing about the last commit.`;
+export function writtenFor(reviewed: string, now: string, t: TranslateFn = englishT): string {
+  return t('projects.confirmReviewWrittenFor', { reviewed, now });
 }
 
-export function reviewDue(time: string): string {
-  return `Due ${time}`;
+export function reviewDue(time: string, t: TranslateFn = englishT): string {
+  return t('projects.confirmReviewDue', { time });
 }
 
 /** The session row's line while its report is with its reviewer (§5 N3). */
-export function underReviewLine(reviewerTitle: string | null | undefined): string {
-  return `${UNDER_REVIEW} · ${reviewerName(reviewerTitle)}`;
+export function underReviewLine(reviewerTitle: string | null | undefined, t: TranslateFn = englishT): string {
+  return `${t('projects.confirmReviewUnder')} · ${reviewerName(reviewerTitle, t)}`;
 }
 
 /** A review window, as `No answer within <window>.` says it: `30 min`, `2 h`, `1 h 30 min`. */
-export function reviewWindowWords(seconds: number): string {
+export function reviewWindowWords(seconds: number, t: TranslateFn = englishT): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return `${rest} min`;
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+  if (hours === 0) return t('projects.confirmReviewMinutes', { count: String(rest) });
+  return rest === 0
+    ? t('projects.confirmReviewHours', { count: String(hours) })
+    : t('projects.confirmReviewHoursMinutes', { hours: String(hours), minutes: String(rest) });
 }
 
-const NOT_REVIEWED_SENTENCE: Record<Exclude<OwnerConfirmationNotReviewedReason, 'TIMED_OUT'>, string> = {
-  REVIEWER_ENDED: NOT_REVIEWED_REVIEWER_ENDED,
-  REVIEWER_STOPPED: NOT_REVIEWED_REVIEWER_STOPPED,
-  COORDINATOR_PAUSED: NOT_REVIEWED_COORDINATOR_PAUSED,
-  AUTOMATIC_OFF: NOT_REVIEWED_AUTOMATIC_OFF,
-  NO_COORDINATOR: NOT_REVIEWED_NO_COORDINATOR,
-  UNREACHABLE: NOT_REVIEWED_UNREACHABLE,
-};
+const NOT_REVIEWED_SENTENCE = {
+  REVIEWER_ENDED: 'projects.confirmNotReviewedEnded',
+  REVIEWER_STOPPED: 'projects.confirmNotReviewedStopped',
+  COORDINATOR_PAUSED: 'projects.confirmNotReviewedPaused',
+  AUTOMATIC_OFF: 'projects.confirmNotReviewedAutomaticOff',
+  NO_COORDINATOR: 'projects.confirmNotReviewedNoCoordinator',
+  UNREACHABLE: 'projects.confirmNotReviewedUnreachable',
+} as const satisfies Record<Exclude<OwnerConfirmationNotReviewedReason, 'TIMED_OUT'>, string>;
 
 /** Why nobody reviewed it, then who has checked it. A reason this build does not know says the
  *  second half alone rather than a guess at the first. */
 export function notReviewedNote(
   reason: OwnerConfirmationNotReviewedReason | null,
   windowSeconds: number,
+  t: TranslateFn = englishT,
 ): string {
   const why = reason === 'TIMED_OUT'
-    ? noAnswerWithin(reviewWindowWords(windowSeconds))
-    : (reason && NOT_REVIEWED_SENTENCE[reason]) || '';
-  return `${why}${NOT_REVIEWED_TAIL}`.trim();
+    ? noAnswerWithin(reviewWindowWords(windowSeconds, t), t)
+    : reason && NOT_REVIEWED_SENTENCE[reason] ? t(NOT_REVIEWED_SENTENCE[reason]) : '';
+  return `${why}${t('projects.confirmNotReviewedTail')}`.trim();
 }
 
-function reviewerName(title: string | null | undefined): string {
-  return title?.trim() || REVIEWER_FALLBACK;
+function reviewerName(title: string | null | undefined, t: TranslateFn): string {
+  return title?.trim() || t('projects.confirmReviewer');
 }
 
 function shortSha(sha: string | null | undefined): string | null {
@@ -199,22 +181,22 @@ export interface ReviewBar {
   reopen: boolean;
 }
 
-const ROW_LABEL: Record<ReviewRowKind, string> = {
-  CHECKED: REVIEW_CHECKED,
-  NOT_CHECKED: REVIEW_NOT_CHECKED,
-  LEFT_OPEN: REVIEW_LEFT_OPEN,
-  PROBLEM: REVIEW_PROBLEM,
-};
+const ROW_LABEL = {
+  CHECKED: 'projects.confirmReviewChecked',
+  NOT_CHECKED: 'projects.confirmReviewNotChecked',
+  LEFT_OPEN: 'projects.confirmReviewLeftOpen',
+  PROBLEM: 'projects.confirmReviewProblem',
+} as const satisfies Record<ReviewRowKind, string>;
 
 /** Orbit's first line, from the headline the server worked out of the reviewer's lists (§6 H2). */
-export function reviewHeadlineLine(headline: ConfirmationReviewHeadline): { text: string; warn: boolean } {
+export function reviewHeadlineLine(headline: ConfirmationReviewHeadline, t: TranslateFn = englishT): { text: string; warn: boolean } {
   switch (headline.kind) {
     case 'NEEDS_YOU':
-      return { text: reviewNeedsYouLine(headline.text, headline.more), warn: true };
+      return { text: reviewNeedsYouLine(headline.text, headline.more, t), warn: true };
     case 'NOTHING_NEEDS_YOU':
-      return { text: reviewNothingNeedsYouLine(headline.notChecked), warn: false };
+      return { text: reviewNothingNeedsYouLine(headline.notChecked, t), warn: false };
     case 'PROBLEMS_AFTER_CONFIRM':
-      return { text: problemsFoundLine(headline.problems), warn: true };
+      return { text: problemsFoundLine(headline.problems, t), warn: true };
   }
 }
 
@@ -230,7 +212,7 @@ function recordHeadline(review: OwnerConfirmationReviewView): ConfirmationReview
 }
 
 /** Checked / Not checked / Left open, each one row of its lines joined; a list with none, no row. */
-function listRows(lists: ConfirmationReviewLists): ReviewBarLine[] {
+function listRows(lists: ConfirmationReviewLists, t: TranslateFn): ReviewBarLine[] {
   const rows: Array<[ReviewRowKind, ConfirmationReviewItem[]]> = [
     ['CHECKED', lists.checked],
     ['NOT_CHECKED', lists.notChecked],
@@ -241,32 +223,32 @@ function listRows(lists: ConfirmationReviewLists): ReviewBarLine[] {
     : [{
         kind: 'ROW' as const,
         row,
-        label: ROW_LABEL[row],
+        label: t(ROW_LABEL[row]),
         text: items.map((item) => item.text).join(' · '),
         keys: items.map((item) => item.key),
       }]));
 }
 
 /** One row per problem: each is a thing to fix, not one of a list. */
-function problemRows(problems: ConfirmationReviewItem[]): ReviewBarLine[] {
+function problemRows(problems: ConfirmationReviewItem[], t: TranslateFn): ReviewBarLine[] {
   return problems.map((item) => ({
     kind: 'ROW' as const,
     row: 'PROBLEM' as const,
-    label: REVIEW_PROBLEM,
+    label: t('projects.confirmReviewProblem'),
     text: item.text,
     keys: [item.key],
   }));
 }
 
 /** The record's lines in their order: Orbit's first line, the card's answers, the lists, the quote. */
-function recordLines(review: OwnerConfirmationReviewView, answers: boolean): ReviewBarLine[] {
+function recordLines(review: OwnerConfirmationReviewView, answers: boolean, t: TranslateFn): ReviewBarLine[] {
   const record = review.review;
   if (!record) return [];
   const headline = recordHeadline(review);
   return [
-    ...(headline ? [{ kind: 'HEADLINE' as const, ...reviewHeadlineLine(headline) }] : []),
+    ...(headline ? [{ kind: 'HEADLINE' as const, ...reviewHeadlineLine(headline, t) }] : []),
     ...(answers && record.needsYou.length > 0 ? [{ kind: 'ANSWERS' as const, text: '' as const }] : []),
-    ...listRows(record),
+    ...listRows(record, t),
     ...(record.judgment.trim() !== '' ? [{ kind: 'QUOTE' as const, text: record.judgment }] : []),
   ];
 }
@@ -279,9 +261,10 @@ export function reviewBar(
   review: OwnerConfirmationReviewView,
   place: ReviewPlace,
   clock: (iso: string) => string | null,
+  t: TranslateFn = englishT,
 ): ReviewBar {
   const bar = (time: string | null, sha: string | null, lines: ReviewBarLine[], more: Partial<ReviewBar> = {}): ReviewBar => ({
-    reviewer: reviewerName(review.reviewer.title),
+    reviewer: reviewerName(review.reviewer.title, t),
     time,
     sha: shortSha(sha),
     shaStruck: false,
@@ -295,49 +278,49 @@ export function reviewBar(
   if (place === 'RECEIPT' && review.problems) {
     const found = review.problems;
     return bar(clock(found.recordedAt), found.reviewedSha, [
-      { kind: 'HEADLINE', text: problemsFoundLine(found.problems.length), warn: true },
-      ...problemRows(found.problems),
+      { kind: 'HEADLINE', text: problemsFoundLine(found.problems.length, t), warn: true },
+      ...problemRows(found.problems, t),
     ], { reopen: true });
   }
   switch (review.state) {
     case 'UNDER_REVIEW': {
       const since = clock(review.since);
       return bar(null, null, [
-        { kind: 'STATUS', icon: 'CLOCK', text: since ? reviewingSince(since) : UNDER_REVIEW, warn: false },
-        { kind: 'NOTE', text: place === 'CARD' ? REVIEW_WILL_ASK : REVIEW_WILL_SHOW_HERE },
+        { kind: 'STATUS', icon: 'CLOCK', text: since ? reviewingSince(since, t) : t('projects.confirmReviewUnder'), warn: false },
+        { kind: 'NOTE', text: place === 'CARD' ? t('projects.confirmReviewWillAsk') : t('projects.confirmReviewWillShow') },
       ]);
     }
     case 'NOT_REVIEWED':
       return bar(null, null, [
-        { kind: 'STATUS', icon: 'DASH', text: NOT_REVIEWED, warn: false },
-        { kind: 'NOTE', text: notReviewedNote(review.notReviewedReason, review.windowSeconds) },
+        { kind: 'STATUS', icon: 'DASH', text: t('projects.confirmNotReviewed'), warn: false },
+        { kind: 'NOTE', text: notReviewedNote(review.notReviewedReason, review.windowSeconds, t) },
       ]);
     case 'RETURNED': {
       const returned = review.returned;
       return bar(returned ? clock(returned.recordedAt) : null, returned?.reviewedSha ?? null, [
-        { kind: 'STATUS', text: RETURNED_TO_AGENT, warn: false },
+        { kind: 'STATUS', text: t('projects.confirmReviewReturned'), warn: false },
         ...(returned && returned.reason.trim() !== '' ? [{ kind: 'QUOTE' as const, text: returned.reason }] : []),
-        ...problemRows(returned?.problems ?? []),
-        { kind: 'FOOTER', text: RETURNED_FOOTER },
+        ...problemRows(returned?.problems ?? [], t),
+        { kind: 'FOOTER', text: t('projects.confirmReviewReturnedFooter') },
       ]);
     }
     case 'OUTDATED': {
       const record = review.review;
       const outdated = review.outdated;
       const note = outdated?.cause === 'NEWER_REPORT'
-        ? REVIEW_EARLIER_REPORT
+        ? t('projects.confirmReviewEarlierReport')
         : record?.reviewedSha && outdated?.branchSha
-          ? writtenFor(shortSha(record.reviewedSha)!, shortSha(outdated.branchSha)!)
+          ? writtenFor(shortSha(record.reviewedSha)!, shortSha(outdated.branchSha)!, t)
           : null;
       return bar(record ? clock(record.recordedAt) : null, record?.reviewedSha ?? null, [
-        { kind: 'STATUS', text: REVIEW_OUTDATED, warn: true },
+        { kind: 'STATUS', text: t('projects.confirmReviewOutdated'), warn: true },
         ...(note ? [{ kind: 'NOTE' as const, text: note }] : []),
-      ], { shaStruck: true, folded: recordLines(review, false) });
+      ], { shaStruck: true, folded: recordLines(review, false, t) });
     }
     case 'REVIEWED': {
       const record = review.review;
       return bar(record ? clock(record.recordedAt) : null, record?.reviewedSha ?? null,
-        recordLines(review, place === 'CARD'));
+        recordLines(review, place === 'CARD', t));
     }
   }
 }
@@ -507,7 +490,8 @@ export function OwnerConfirmationReviewBar({
   /** Drawn when the bar offers Reopen task; the host decides whether the task can be reopened. */
   reopen?: ReactNode;
 }): JSX.Element {
-  const bar = reviewBar(review, place, (iso) => decisionReceiptTime(iso));
+  const { t, resolved } = useLocale();
+  const bar = reviewBar(review, place, (iso) => decisionReceiptTime(iso, undefined, dateLocales(resolved)), t);
   const items = itemsByKey(review);
   const [oldOpen, setOldOpen] = useState(false);
   const draw = (line: ReviewBarLine, index: number): ReactNode => (
@@ -525,7 +509,7 @@ export function OwnerConfirmationReviewBar({
     <div className="owner-confirmation-review" data-review-state={review.state}>
       <div className="owner-confirmation-review-head">
         <span className="owner-confirmation-review-who">
-          <span className="owner-confirmation-key">{`${REVIEW_HEADING} · `}</span>
+          <span className="owner-confirmation-key">{`${t('projects.confirmReviewHeading')} · `}</span>
           <Tooltip content={bar.reviewer} truncatedOnly>
             <span className="owner-confirmation-review-name">{bar.reviewer}</span>
           </Tooltip>
@@ -544,7 +528,7 @@ export function OwnerConfirmationReviewBar({
             aria-expanded={oldOpen}
             onClick={() => setOldOpen(!oldOpen)}
           >
-            {SHOW_OLD_REVIEW}
+            {t('projects.confirmReviewShowOld')}
             {oldOpen ? <DownOutlined /> : <RightOutlined />}
           </button>
           {oldOpen ? <div className="owner-confirmation-review-old-body">{bar.folded.map(draw)}</div> : null}
@@ -665,6 +649,7 @@ function ReviewAnswerBlocks({
   choices: ReviewChoices;
   onChoose: (key: string, choice: ReviewChoice) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className="owner-confirmation-review-answers">
       {questions.map((item, index) => {
@@ -688,7 +673,7 @@ function ReviewAnswerBlocks({
                 <span className="coordinator-question-option-text">
                   {option.label}
                   {optionIndex === item.recommendedOption ? (
-                    <span className="coordinator-question-recommended">{RECOMMENDED}</span>
+                    <span className="coordinator-question-recommended">{t('sessions.ownerRequestRecommended')}</span>
                   ) : null}
                   {option.description ? (
                     <span className="coordinator-question-option-why">{option.description}</span>
@@ -703,7 +688,7 @@ function ReviewAnswerBlocks({
                 checked={typeof choice !== 'number'}
                 onChange={() => onChoose(item.key, { other: typeof choice === 'number' ? '' : choice.other })}
               />
-              <span className="coordinator-question-option-text">{OTHER_OPTION}</span>
+              <span className="coordinator-question-option-text">{t('sessions.approvalCoordinatorOther')}</span>
             </label>
             {typeof choice === 'number' ? null : (
               <Textarea
@@ -718,19 +703,20 @@ function ReviewAnswerBlocks({
           </div>
         );
       })}
-      <div className="owner-confirmation-review-note">{ANSWERS_SENT_WITH_CONFIRM}</div>
+      <div className="owner-confirmation-review-note">{t('projects.confirmReviewAnswersSent')}</div>
     </div>
   );
 }
 
 /** A question's evidence, folded under it. */
 function ReviewEvidence({ refs }: { refs: string[] }): JSX.Element | null {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   if (refs.length === 0) return null;
   return (
     <div className="owner-confirmation-review-evidence">
       <button type="button" className="decision-ask-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {REVIEW_EVIDENCE}
+        {t('projects.taskEvidenceTitle')}
         {open ? <DownOutlined /> : <RightOutlined />}
       </button>
       {open ? refs.map((ref) => <div key={ref} className="owner-confirmation-review-ref">{ref}</div>) : null}
@@ -740,15 +726,16 @@ function ReviewEvidence({ refs }: { refs: string[] }): JSX.Element | null {
 
 /** The receipt's `Your answers`, when the decision recorded any (§7 Q5, §9 L3). */
 export function OwnerAnswers({ decided }: { decided: ReviewedDecision }): JSX.Element | null {
+  const { t } = useLocale();
   const lines = ownerAnswerLines(decided);
   if (lines.length === 0) return null;
   return (
     <div className="owner-confirmation-answers">
-      <div className="owner-confirmation-answers-head">{YOUR_ANSWERS}</div>
+      <div className="owner-confirmation-answers-head">{t('projects.confirmReviewYourAnswers')}</div>
       {lines.map((line, index) => (
         <div key={index} className="owner-confirmation-answer">
           <div>{line.text}</div>
-          {line.notShown ? <div className="owner-confirmation-review-note">{ANSWER_NOT_SHOWN}</div> : null}
+          {line.notShown ? <div className="owner-confirmation-review-note">{t('projects.confirmReviewAnswerNotShown')}</div> : null}
         </div>
       ))}
     </div>

@@ -21,6 +21,12 @@
  * for both sessions it touches, so an open client re-reads them.
  */
 
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+/** A client passes the translator it loaded; left out, the words are English (what the server stores). */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /** Every note turn's `clientTurnId` starts here: a platform turn, not the owner's message. */
 export const COORDINATOR_HANDOFF_TURN_PREFIX = 'coordinator-handoff:v1:';
 
@@ -55,7 +61,7 @@ export const COORDINATOR_HANDOFF_SECTIONS = [
  */
 export type CoordinatorHandoffState = 'WRITING' | 'HANDING_OVER' | 'FAILED' | 'COMPLETED';
 
-/** Why a note was not written. `COORDINATOR_HANDOFF_FAILURE_REASONS` is the sentence for each. */
+/** Why a note was not written. `COORDINATOR_HANDOFF_FAILURE_REASONS` names the sentence for each. */
 export type CoordinatorHandoffFailureCode =
   | 'TURN_FAILED'
   | 'TURN_STOPPED'
@@ -66,15 +72,15 @@ export type CoordinatorHandoffFailureCode =
    *  successor was picked; with one, the handover goes on without a note. */
   | 'COORDINATOR_CANT_RUN';
 
-/** The end of "The handoff note wasn't written: …", per code. */
-export const COORDINATOR_HANDOFF_FAILURE_REASONS: Readonly<Record<CoordinatorHandoffFailureCode, string>> = {
-  TURN_FAILED: 'the turn failed.',
-  TURN_STOPPED: 'the turn was stopped.',
-  TIMED_OUT: 'the turn timed out.',
-  EMPTY_NOTE: 'the reply was empty.',
-  REPLACE_FAILED: 'the new coordinator could not be opened.',
-  COORDINATOR_CANT_RUN: 'the model of this coordinator could not start. Pick another model and hand over without a note.',
-};
+/** The end of "The handoff note wasn't written: …", per code, as its catalog key. */
+export const COORDINATOR_HANDOFF_FAILURE_REASONS = {
+  TURN_FAILED: 'sessions.consoleHandoffWhyTurnFailed',
+  TURN_STOPPED: 'sessions.consoleHandoffWhyTurnStopped',
+  TIMED_OUT: 'sessions.consoleHandoffWhyTimedOut',
+  EMPTY_NOTE: 'sessions.consoleHandoffWhyEmptyNote',
+  REPLACE_FAILED: 'sessions.consoleHandoffWhyReplaceFailed',
+  COORDINATOR_CANT_RUN: 'sessions.consoleHandoffWhyCantRun',
+} as const satisfies Readonly<Record<CoordinatorHandoffFailureCode, string>>;
 
 /**
  * What kind of pending work a `CoordinatorPendingWait` is (docs/coordinator-handoff-v2-design.md §1):
@@ -106,21 +112,24 @@ export interface CoordinatorPendingWait {
 /**
  * The words after a wait's label naming its kind ("Deploy 55a189aa3 to production · SubAgent"); null for a
  * watch, whose label already says what it waits for, so a watch — and a wait from a server without `kind` —
- * reads as it did before kinds.
+ * reads as it did before kinds. As catalog keys.
  */
-export const COORDINATOR_PENDING_WAIT_KIND_LABELS: Readonly<Record<CoordinatorPendingWaitKind, string | null>> = {
+export const COORDINATOR_PENDING_WAIT_KIND_LABELS = {
   WATCH: null,
-  SUBAGENT: 'SubAgent',
-  JOB: 'Background job',
-  WAKEUP: 'Scheduled wakeup',
-  LOOP: 'Wakeup loop',
-};
+  SUBAGENT: 'sessions.consoleHandoffWaitSubAgent',
+  JOB: 'sessions.consoleHandoffWaitJob',
+  WAKEUP: 'sessions.consoleHandoffWaitWakeup',
+  LOOP: 'sessions.consoleHandoffWaitLoop',
+} as const satisfies Readonly<Record<CoordinatorPendingWaitKind, string | null>>;
 
 /** One wait as the confirm dialog and the moved-here list name it: its label, " (paused)" when paused, then
  *  " · <kind>" unless it is a watch. A missing or unknown kind reads as a watch. */
-export function coordinatorPendingWaitLine(wait: Pick<CoordinatorPendingWait, 'label' | 'paused'> & { kind?: string | null }): string {
+export function coordinatorPendingWaitLine(
+  wait: Pick<CoordinatorPendingWait, 'label' | 'paused'> & { kind?: string | null },
+  t: TranslateFn = englishT,
+): string {
   const kind = wait.kind ? COORDINATOR_PENDING_WAIT_KIND_LABELS[wait.kind as CoordinatorPendingWaitKind] ?? null : null;
-  return `${wait.label}${wait.paused ? ' (paused)' : ''}${kind ? ` · ${kind}` : ''}`;
+  return `${wait.label}${wait.paused ? t('sessions.consoleHandoffPausedSuffix') : ''}${kind ? ` · ${t(kind)}` : ''}`;
 }
 
 /**
@@ -190,64 +199,65 @@ export interface CoordinatorHandoffView {
 }
 
 /** The sentence a FAILED handoff shows for a code. */
-export function coordinatorHandoffFailureSentence(code: CoordinatorHandoffFailureCode): string {
-  return `The handoff note wasn't written: ${COORDINATOR_HANDOFF_FAILURE_REASONS[code]}`;
+export function coordinatorHandoffFailureSentence(code: CoordinatorHandoffFailureCode, t: TranslateFn = englishT): string {
+  return t('sessions.consoleHandoffNotWritten', { reason: t(COORDINATOR_HANDOFF_FAILURE_REASONS[code]) });
 }
 
-/** Board 02's copy, verbatim, for the clients that draw it. */
-export const COORDINATOR_HANDOFF_COPY = {
-  confirmTitle: 'Hand over to a new coordinator?',
-  confirmBody: (projectTitle: string) =>
-    `This coordinator writes a handoff note, then ${projectTitle} continues in a new conversation that starts from that note. This one is completed — nothing is deleted.`,
-  /** The confirm body while a turn is running. */
-  confirmBodyWhileRunning: (projectTitle: string) =>
-    `After the current turn ends, this coordinator writes a handoff note, then ${projectTitle} continues in a new conversation that starts from that note. This one is completed — nothing is deleted.`,
-  noteRowTitle: 'Handoff note',
-  noteRowDetail: 'Written by this coordinator before it hands over. Usually under a minute.',
-  /** Hidden when there are no waits. */
-  waitsRowTitle: (count: number) => (count === 1 ? '1 pending wait moves over' : `${count} pending waits move over`),
-  cancel: 'Cancel',
-  handOver: 'Hand over',
-  badgeHandingOver: 'Handing over',
-  writing: 'Writing the handoff note',
-  compacting: 'Compacting…',
-  skipNote: 'Skip the note',
-  cancelHandover: 'Cancel handover',
-  handingOver: 'Handing over to a new coordinator…',
-  noteCardTitle: 'Handoff from the previous coordinator',
-  waitsMovedHere: (count: number) => (count === 1 ? '1 wait moved here' : `${count} waits moved here`),
-  /**
-   * The note card's line counting what this conversation does not draw (handoff v2 §4, board 3):
-   * the records stamped before it was created. Null when there are none, and the line is omitted.
-   */
-  historyBefore: (decisions: number, merges: number): string | null =>
-    decisions === 0 && merges === 0 ? null : `${decisions} ${decisions === 1 ? 'decision' : 'decisions'} and ${merges} ${merges === 1 ? 'merge' : 'merges'} before this conversation`,
-  openPrevious: 'Open previous coordinator',
-  handedOver: 'Handed over to a new coordinator.',
-  openIt: 'Open it',
-  tryAgain: 'Try again',
-  handOverWithoutNote: 'Hand over without a note',
-  keepThisCoordinator: 'Keep this coordinator',
-  /** The successor's model row in the confirm dialog and under a failed handoff. */
-  successorRowTitle: 'New coordinator runs on',
-  successorKeep: 'Same as this one',
-  successorRowDetail: "Pick another if this one's model or provider has stopped working.",
-  /** When this coordinator failed on its model, nothing is preselected: the field asks for a pick, and its
-   *  own model is listed but greyed, with the reason it can't run (board coordinator-replace-model, A). */
-  successorPick: 'Pick a model…',
-  successorFailed: (label: string, reason: string): string => `${label} (this one) · ${reason}`,
-  successorQuotaUsedUp: 'Quota used up',
-  successorSignedOut: 'Signed out',
-  /** A handoff press the server refused: the toast's title on web, the lead of the line on the phones and the Mac. */
-  refused: "Couldn't hand over",
-} as const;
+/** Board 02's copy, for the clients that draw it, in the reader's language. */
+export function coordinatorHandoffCopy(t: TranslateFn = englishT) {
+  return {
+    confirmTitle: t('sessions.consoleHandoffConfirmTitle'),
+    confirmBody: (projectTitle: string) => t('sessions.consoleHandoffConfirmBody', { project: projectTitle }),
+    /** The confirm body while a turn is running. */
+    confirmBodyWhileRunning: (projectTitle: string) => t('sessions.consoleHandoffConfirmBodyRunning', { project: projectTitle }),
+    noteRowTitle: t('sessions.consoleHandoffNoteRow'),
+    noteRowDetail: t('sessions.consoleHandoffNoteRowDetail'),
+    /** Hidden when there are no waits. */
+    waitsRowTitle: (count: number) => t('sessions.consoleHandoffWaitsMoveOver', { count }),
+    cancel: t('common.cancel'),
+    handOver: t('sessions.consoleHandoffHandOver'),
+    badgeHandingOver: t('sessions.consoleHandoffBadge'),
+    writing: t('sessions.consoleHandoffWriting'),
+    compacting: t('sessions.consoleHandoffCompacting'),
+    skipNote: t('sessions.consoleHandoffSkipNote'),
+    cancelHandover: t('sessions.consoleHandoffCancel'),
+    handingOver: t('sessions.consoleHandoffHandingOver'),
+    noteCardTitle: t('sessions.consoleHandoffNoteCard'),
+    waitsMovedHere: (count: number) => t('sessions.consoleHandoffWaitsMovedHere', { count }),
+    /**
+     * The note card's line counting what this conversation does not draw (handoff v2 §4, board 3):
+     * the records stamped before it was created. Null when there are none, and the line is omitted.
+     */
+    historyBefore: (decisions: number, merges: number): string | null =>
+      decisions === 0 && merges === 0 ? null : t('sessions.consoleHandoffHistoryBefore', { decisions, merges }),
+    openPrevious: t('sessions.consoleHandoffOpenPrevious'),
+    handedOver: t('sessions.consoleHandoffHandedOver'),
+    openIt: t('sessions.consoleHandoffOpenIt'),
+    tryAgain: t('sessions.transcriptTryAgain'),
+    handOverWithoutNote: t('sessions.consoleHandoffWithoutNote'),
+    keepThisCoordinator: t('sessions.consoleHandoffKeep'),
+    /** The successor's model row in the confirm dialog and under a failed handoff. */
+    successorRowTitle: t('sessions.consoleHandoffRunsOn'),
+    successorKeep: t('sessions.consoleHandoffSame'),
+    successorRowDetail: t('sessions.consoleHandoffRunsOnDetail'),
+    /** When this coordinator failed on its model, nothing is preselected: the field asks for a pick, and its
+     *  own model is listed but greyed, with the reason it can't run (board coordinator-replace-model, A). */
+    successorPick: t('sessions.consoleHandoffPickModel'),
+    successorFailed: (label: string, reason: string): string => t('sessions.consoleHandoffFailedChoice', { label, reason }),
+    successorQuotaUsedUp: t('sessions.consoleHandoffQuotaUsedUp'),
+    successorSignedOut: t('sessions.composerSignedOut'),
+    /** A handoff press the server refused: the toast's title on web, the lead of the line on the phones and the Mac. */
+    refused: t('sessions.consoleHandoffRefused'),
+  };
+}
+
+/** The same copy in English. */
+export const COORDINATOR_HANDOFF_COPY = coordinatorHandoffCopy();
 
 /**
  * The phones' confirm body (board 03 iOS 2), on iOS and Android alike: board 02's confirm without the note row and the
  * wait names, the waits as a count only, and no count when there are none.
  */
-export function coordinatorHandoffPhoneConfirmBody(waits: number, running: boolean): string {
-  const lead = running ? 'After the current turn ends, this coordinator writes a handoff note' : 'This coordinator writes a handoff note';
-  const moves = waits > 0 ? ` ${COORDINATOR_HANDOFF_COPY.waitsRowTitle(waits)}.` : '';
-  return `${lead}, then the project continues in a new conversation.${moves} Nothing is deleted.`;
+export function coordinatorHandoffPhoneConfirmBody(waits: number, running: boolean, t: TranslateFn = englishT): string {
+  return t(running ? 'sessions.consoleHandoffPhoneBodyRunning' : 'sessions.consoleHandoffPhoneBody', { count: waits });
 }

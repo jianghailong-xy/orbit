@@ -83,12 +83,12 @@ final class SessionMoveWiringTests: XCTestCase {
                        file: StaticString = #filePath, line: UInt = #line) throws -> String {
         let body = try slice(actions, from: "private var \(property): RowSwipeAction", to: "\n    }",
                              file: file, line: line)
-        let marker = "RowSwipeAction(title: \""
+        let marker = "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions."
         let made = try XCTUnwrap(body.range(of: marker, options: .backwards), "`\(property)` builds no action",
                                  file: file, line: line)
         let rest = body[made.upperBound...]
-        let end = try XCTUnwrap(rest.firstIndex(of: "\""), file: file, line: line)
-        return String(rest[..<end])
+        let end = try XCTUnwrap(rest.firstIndex(of: ")"), file: file, line: line)
+        return OrbitL10n(.en).t("sessions." + rest[..<end])
     }
 
     // MARK: the left swipe
@@ -107,7 +107,7 @@ final class SessionMoveWiringTests: XCTestCase {
             .map { String(expression[Range($0.range(at: 1), in: expression)!]) }
         XCTAssertEqual(inward, ["deleteAction", "moveAction", "shareAction"])
         // Move's title comes from the one builder both row kinds draw, so it is read there.
-        XCTAssertTrue(actions.contains("return SessionRowAction.move(onMove)"),
+        XCTAssertTrue(actions.contains("return SessionRowAction.move(l10n: l10n, onMove)"),
                       "the swipe and a project row draw the same Move")
         let leftToRight = [try title(of: "shareAction", in: actions), "Move",
                            try title(of: "deleteAction", in: actions)]
@@ -125,11 +125,11 @@ final class SessionMoveWiringTests: XCTestCase {
 
         // Move is indigo with a folder; Share stays blue, Delete red and destructive.
         let move = try slice(actions, from: "private var moveAction: RowSwipeAction? {", to: "\n    }")
-        XCTAssertTrue(move.contains("SessionRowAction.move(onMove)"))
+        XCTAssertTrue(move.contains("SessionRowAction.move(l10n: l10n, onMove)"))
         let builder = try slice(actions, from: "enum SessionRowAction {", to: "\n}")
-        XCTAssertTrue(builder.contains("RowSwipeAction(title: \"Move\", systemImage: \"folder\", tint: .indigo, perform: perform)"))
+        XCTAssertTrue(builder.contains("RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.folderMove), systemImage: \"folder\", tint: .indigo, perform: perform)"))
         let delete = try slice(actions, from: "private var deleteAction: RowSwipeAction {", to: "\n    }")
-        XCTAssertTrue(delete.contains("RowSwipeAction(title: \"Delete\", systemImage: \"trash\", tint: .red,"))
+        XCTAssertTrue(delete.contains("RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listDelete), systemImage: \"trash\", tint: .red,"))
         XCTAssertTrue(delete.contains("role: .destructive) { model.deleteSession(session.id) }"))
     }
 
@@ -178,8 +178,8 @@ final class SessionMoveWiringTests: XCTestCase {
     func testTheMenuHasMoveAfterShare() throws {
         let actions = code(try appSource("Views/SessionRowActions.swift"))
         let menu = try slice(actions, from: "@ViewBuilder private var menu: some View {", to: "\n    }")
-        let order = try positions(["Label(SharePanelCopy.share, systemImage: shareAction.systemImage)",
-                                   "if let moveAction {", "Label(\"Move…\", systemImage: moveAction.systemImage)",
+        let order = try positions(["Label(l10n.t(OrbitL10n.Sessions.listShareEllipsis), systemImage: shareAction.systemImage)",
+                                   "if let moveAction {", "Label(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: moveAction.systemImage)",
                                    "Divider()", "deleteAction.menuItem"], in: menu)
         XCTAssertEqual(order, order.sorted(), "Share… · Move… · — · Delete")
         let item = try slice(menu, from: "if let moveAction {", to: "Divider()")
@@ -192,15 +192,15 @@ final class SessionMoveWiringTests: XCTestCase {
     /// the Mac alike (the Mac's right-click menu has Move…), and Trash has none of them.
     func testTheNewEntriesAreCompiledForEveryPlatform() throws {
         let actions = code(try appSource("Views/SessionRowActions.swift"))
-        let made = "RowSwipeAction(title: \"Move\", systemImage: \"folder\", tint: .indigo, perform: perform)"
+        let made = "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.folderMove), systemImage: \"folder\", tint: .indigo, perform: perform)"
         XCTAssertEqual(try branches(of: made, in: actions), [], "the Mac's rows have Move too")
-        XCTAssertEqual(actions.components(separatedBy: "RowSwipeAction(title: \"Move\"").count - 1, 1,
+        XCTAssertEqual(actions.components(separatedBy: "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.folderMove)").count - 1, 1,
                        "the swipe and the menu draw the same one")
         let move = try slice(actions, from: "private var moveAction: RowSwipeAction? {", to: "\n    }")
         XCTAssertTrue(move.contains("guard !isTrash, let onMove else { return nil }"), "nothing to file in Trash")
         XCTAssertFalse(move.contains("#if"))
         // The Mac's share entry is unchanged: still iOS only, and also out of Trash.
-        XCTAssertEqual(try branches(of: "RowSwipeAction(title: \"Share\"", in: actions), ["os(iOS)"])
+        XCTAssertEqual(try branches(of: "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listShare)", in: actions), ["os(iOS)"])
 
         let agents = code(try appSource("Views/AgentsView.swift"))
         XCTAssertEqual(try branches(of: ".sheet(item: $movingSession)", in: agents), [])
@@ -212,13 +212,13 @@ final class SessionMoveWiringTests: XCTestCase {
         // coordinator, and both row kinds draw the one Move builder.
         let project = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(project, from: "struct SessionProjectListRow: View {", to: "\n}\n")
-        XCTAssertTrue(projectRow.contains("case .move: return SessionRowAction.move { onMove(coordinator) }"),
+        XCTAssertTrue(projectRow.contains("case .move: return SessionRowAction.move(l10n: l10n) { onMove(coordinator) }"),
                       "the project row has one Move callback, acting on its coordinator")
         XCTAssertEqual(projectRow.components(separatedBy: "onMove(").count - 1, 2,
                        "the swipe and the menu both reach the coordinator through the callback")
         XCTAssertEqual(agents.components(separatedBy: "onMove:").count - 1, 3,
                        "the list hands a session over from its entries, the Mac's open folders and its tag groups")
-        XCTAssertEqual(try branches(of: "Label(SessionProjectCopy.move, systemImage: \"folder\")", in: project), [],
+        XCTAssertEqual(try branches(of: "Label(SessionProjectCopy.Words(l10n).move, systemImage: \"folder\")", in: project), [],
                        "the project's menu Move is every platform's")
 
         let sheet = code(try appSource("Views/SessionMoveSheet.swift"))
@@ -246,7 +246,7 @@ final class SessionMoveWiringTests: XCTestCase {
         }
         XCTAssertFalse(try slice(console, from: "private var moveFromCard: (() -> Void)? {", to: "\n    }").contains("#if"))
         let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
-        XCTAssertTrue(menu.contains("OrbitMenuAction(\"Move…\", systemImage: \"folder\""),
+        XCTAssertTrue(menu.contains("OrbitMenuAction(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: \"folder\""),
                       "the session's ⋯ menu has Move…")
         XCTAssertTrue(menu.contains("openMove(session)"), "Move… opens the move sheet")
         XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [], "the menu is every platform's")
@@ -269,10 +269,10 @@ final class SessionMoveWiringTests: XCTestCase {
         // Done at the top right on iOS, and the default button of the Mac's sheet.
         XCTAssertTrue(sheet.contains("ToolbarItem(placement: .confirmationAction) {"))
         XCTAssertEqual(try branches(of: ".presentationDetents([.medium, .large])", in: sheet), ["os(iOS)"])
-        XCTAssertTrue(sheet.contains("Button(SessionMoveCopy.done) { dismiss() }"))
-        XCTAssertTrue(sheet.contains(".navigationTitle(SessionMoveCopy.title)"))
+        XCTAssertTrue(sheet.contains("Button(words.done) { dismiss() }"))
+        XCTAssertTrue(sheet.contains(".navigationTitle(words.title)"))
         let title = try slice(sheet, from: "private var title: some View {", to: "\n    }")
-        let order = try positions(["Text(SessionMoveCopy.title)",
+        let order = try positions(["Text(words.title)",
                                    "Text(SessionMoveCopy.sessionLine(SessionHeader.title(for: session, fallbackAgent: workspace.name),",
                                    ".foregroundStyle(.secondary)"], in: title)
         XCTAssertEqual(order, order.sorted(), "Move, and the session's title under it in grey")
@@ -280,7 +280,7 @@ final class SessionMoveWiringTests: XCTestCase {
 
         // The group: the workspace's folders as OrbitKit lists them, under "Folder in <workspace>",
         // then New Folder…. A tap closes the panel and files the session; the ticked row only closes.
-        XCTAssertTrue(sheet.contains("Text(SessionMoveCopy.folderGroup(workspace: workspace.name))"))
+        XCTAssertTrue(sheet.contains("Text(SessionMoveCopy.folderGroup(workspace: workspace.name, l10n: l10n))"))
         XCTAssertTrue(sheet.contains("SessionMoveLogic.folderOptions(for: session, workspaceID: workspace.id,"))
         XCTAssertTrue(sheet.contains("folders: app.sessionFolders, listed: listed,"))
         XCTAssertTrue(sheet.contains("folderCounts: folderCounts)"))
@@ -291,15 +291,15 @@ final class SessionMoveWiringTests: XCTestCase {
 
         // New Folder…: the system's prompt names it; the folder is made and the session moved into it,
         // and a refusal stays on the panel as an alert with the reason.
-        let prompt = try slice(sheet, from: ".alert(SessionMoveCopy.newFolderTitle, isPresented: $naming) {",
-                               to: "Text(SessionMoveCopy.newFolderMessage)")
-        XCTAssertTrue(prompt.contains("TextField(SessionMoveCopy.folderNamePlaceholder, text: $draft)"))
-        XCTAssertTrue(prompt.contains("Button(SessionMoveCopy.create) { create() }"))
+        let prompt = try slice(sheet, from: ".alert(words.newFolderTitle, isPresented: $naming) {",
+                               to: "Text(words.newFolderMessage)")
+        XCTAssertTrue(prompt.contains("TextField(words.folderNamePlaceholder, text: $draft)"))
+        XCTAssertTrue(prompt.contains("Button(words.create) { create() }"))
         let create = try slice(sheet, from: "private func create() {", to: "\n    }")
         XCTAssertTrue(create.contains("guard let name = SessionMoveLogic.folderName(draft) else { return }"))
         XCTAssertTrue(create.contains("await app.createSessionFolder(named: name, in: workspace, moving: session.id)"))
         XCTAssertTrue(create.contains("if let refused { failure = refused } else { dismiss() }"))
-        XCTAssertTrue(sheet.contains(".alert(SessionMoveCopy.couldNotCreate, isPresented: failed) {"))
+        XCTAssertTrue(sheet.contains(".alert(words.couldNotCreate, isPresented: failed) {"))
 
         // The list holds one sheet. A project's coordinator may be in another workspace, so the
         // panel resolves the handed session's workspace and counts its folders over the full list.
@@ -327,9 +327,9 @@ final class SessionMoveWiringTests: XCTestCase {
         let order = try positions(["let origin = row.folderId", "patchSessionFolder(id, to: folderID)",
                                    "try await api.moveSession(id, folderID: folderID)", "showToast(moved,",
                                    "} catch {", "patchSessionFolder(id, to: origin)",
-                                   "showToast(SessionMoveCopy.moveFailed,", "await reloadSessionLists()"], in: move)
+                                   "showToast(SessionMoveCopy.Words(l10n).moveFailed,", "await reloadSessionLists()"], in: move)
         XCTAssertEqual(order, order.sorted())
-        XCTAssertTrue(move.contains("SessionMoveCopy.moved(to: sessionFolder(folderID), from: sessionFolder(origin))"))
+        XCTAssertTrue(move.contains("SessionMoveCopy.moved(to: sessionFolder(folderID), from: sessionFolder(origin), l10n: l10n)"))
 
         // Every loaded copy: the Open snapshot (and through it the pane's Open list), the pane's own
         // Completed rows, and the detail cache.
@@ -345,7 +345,7 @@ final class SessionMoveWiringTests: XCTestCase {
         let create = try slice(app, from: "func createSessionFolder(named name: String,", to: "\n    }\n")
         let steps = try positions(["api.createSessionFolder(workspaceID: workspace.id, name: name)",
                                    "sessionFolders.append(folder)", "moveSession(sessionID, toFolder: folder.id)",
-                                   "SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name)"],
+                                   "SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name, l10n: l10n)"],
                                   in: create)
         XCTAssertEqual(steps, steps.sorted())
     }

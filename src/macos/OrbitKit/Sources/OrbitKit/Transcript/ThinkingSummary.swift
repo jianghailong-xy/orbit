@@ -45,40 +45,45 @@ public enum ThinkingSummary {
 
     /// Size in characters rather than words: the reasoning is as often CJK as English, and a word
     /// count reads as 1 for a whole Chinese paragraph.
-    public static func size(_ chars: Int) -> String {
-        if chars < 1000 { return "\(chars) chars" }
+    public static func size(_ chars: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        func said(_ size: String) -> String { l10n.t(OrbitL10n.Sessions.transcriptThinkingSize, ["size": .text(size)]) }
+        if chars < 1000 { return said("\(chars)") }
         let thousands = String(format: "%.1f", Double(chars) / 1000)
         let trimmed = thousands.hasSuffix(".0") ? String(thousands.dropLast(2)) : thousands
-        return "\(trimmed)k chars"
+        return said("\(trimmed)k")
+    }
+
+    /// `Thought for 1m 47s`, or `Thought` where no clock measured it.
+    static func thought(for seconds: TimeInterval?, l10n: OrbitL10n) -> String {
+        guard let seconds else { return l10n.t(OrbitL10n.Sessions.transcriptThought) }
+        return l10n.t(OrbitL10n.Sessions.transcriptThoughtFor, ["duration": .text(l10n.spanWords(duration(seconds)))])
     }
 
     /// The row for a stretch still being written: `Thinking… 12s · 1.4k chars`, its clock read
     /// against `now` so a caller ticking once a second keeps it running. The stretch is folded by
     /// default (docs/mocks/thinking-fold-live), so this row is what says it is still working. No
     /// clock when its start was never seen, or when this device's clock is behind the runner's.
-    public static func liveLabel(chars: Int, startedTs: String?, now: Date) -> String {
-        var label = "Thinking…"
+    public static func liveLabel(chars: Int, startedTs: String?, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var label = l10n.t(OrbitL10n.Sessions.transcriptThinking)
         if let start = date(startedTs), now > start {
-            label += " \(duration(now.timeIntervalSince(start))) ·"
+            label += " \(l10n.spanWords(duration(now.timeIntervalSince(start)))) ·"
         }
-        return "\(label) \(size(chars))"
+        return "\(label) \(size(chars, l10n: l10n))"
     }
 
     /// The whole row for a settled stretch: `Thought for 1m 47s · 3 blocks · 21k chars`. The block
     /// count appears only when blocks were folded together, and the duration only when the clock
     /// that measured it survived — the runner's stored `thinkingMs` first, the watched span after.
     public static func settledLabel(chars: Int, blocks: Int, startedTs: String?, finishedTs: String?,
-                                    thinkingMs: Int? = nil) -> String {
+                                    thinkingMs: Int? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var parts: [String] = []
         if let ms = thinkingMs, ms > 0 {
-            parts.append("Thought for \(duration(Double(ms) / 1000))")
-        } else if let seconds = elapsed(from: startedTs, to: finishedTs) {
-            parts.append("Thought for \(duration(seconds))")
+            parts.append(thought(for: Double(ms) / 1000, l10n: l10n))
         } else {
-            parts.append("Thought")
+            parts.append(thought(for: elapsed(from: startedTs, to: finishedTs), l10n: l10n))
         }
-        if blocks > 1 { parts.append("\(blocks) blocks") }
-        parts.append(size(chars))
+        if blocks > 1 { parts.append(l10n.t(OrbitL10n.Sessions.transcriptThinkingBlocks, ["count": .text("\(blocks)")])) }
+        parts.append(size(chars, l10n: l10n))
         return parts.joined(separator: " · ")
     }
 }

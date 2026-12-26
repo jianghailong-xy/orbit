@@ -4,7 +4,10 @@ import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.projects.CrossingBatch
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.projects.CrossingCards
+import io.orbitd.android.projects.CrossingCardsWords
 import io.orbitd.android.projects.CrossingReceipt
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.ProjectCrossings
@@ -50,7 +53,7 @@ class CrossingCardStore internal constructor(private val auth: AuthSession, val 
             CrossingCards.merged(projectId?.let(::batches).orEmpty(), sessionId?.let { sessionMoves[it] }.orEmpty())
         /** The rows still waiting that the door refused an answer for. */
         fun refused(batch: CrossingBatch) = batch.pending.filter { ProjectCrossings.doorId(it) in refusals }
-        fun receipt(batch: CrossingBatch): CrossingReceipt? = CrossingCards.receipt(batch,
+        fun receipt(batch: CrossingBatch, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): CrossingReceipt? = CrossingCardsWords(l10n).receipt(batch,
             CrossingCards.answerer(batch.id in seenLive, batch.id in pressed), pressed[batch.id])
     }
 
