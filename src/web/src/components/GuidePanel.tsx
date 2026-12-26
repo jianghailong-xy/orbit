@@ -7,6 +7,7 @@ import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useHelpPanelWidth } from '../lib/helpPanelWidth';
 import { useRightSlot } from '../lib/rightSlot';
+import { useLocale } from '../lib/locale';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
@@ -30,6 +31,7 @@ export function GuidePanel() {
 }
 
 function OpenGuidePanel() {
+  const { t } = useLocale();
   const [row, setRow] = useState<HTMLElement | null>(null);
   const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
@@ -41,37 +43,37 @@ function OpenGuidePanel() {
   const failure = guide.failure;
   const openArticle = (slug: string) => help.openHelp({ slug });
   const panel = (
-    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label="Assistant" onClose={guide.closeGuide}>
+    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label={t('common.guideTitle')} onClose={guide.closeGuide}>
       <header className="help-drawer-head">
         {below?.backLabel && (
-          <Tooltip content={`Back to ${below.backLabel}`}>
-            <button type="button" className="help-drawer-icon" aria-label={`Back to ${below.backLabel}`} onClick={back}>
+          <Tooltip content={t('common.helpDrawerBackTo', { label: below.backLabel })}>
+            <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerBackTo', { label: below.backLabel })} onClick={back}>
               <LeftOutlined />
             </button>
           </Tooltip>
         )}
         <h2 className="help-drawer-title guide-panel-title">
           <span className="guide-mark" aria-hidden>✦</span>
-          Assistant
+          {t('common.guideTitle')}
         </h2>
-        <Tooltip content="New conversation">
-          <button type="button" className="help-drawer-icon" aria-label="New conversation" onClick={guide.newConversation}>
+        <Tooltip content={t('common.guideNewConversation')}>
+          <button type="button" className="help-drawer-icon" aria-label={t('common.guideNewConversation')} onClick={guide.newConversation}>
             <PlusOutlined />
           </button>
         </Tooltip>
-        <Tooltip content="Past conversations">
+        <Tooltip content={t('common.guideHistory')}>
           <button
             type="button"
             className="help-drawer-icon"
-            aria-label="Past conversations"
+            aria-label={t('common.guideHistory')}
             aria-pressed={guide.history}
             onClick={() => guide.showHistory(!guide.history)}
           >
             <HistoryOutlined />
           </button>
         </Tooltip>
-        <Tooltip content="Close">
-          <button type="button" className="help-drawer-icon" aria-label="Close assistant" onClick={guide.closeGuide}>
+        <Tooltip content={t('common.close')}>
+          <button type="button" className="help-drawer-icon" aria-label={t('common.guideClose')} onClick={guide.closeGuide}>
             <CloseOutlined />
           </button>
         </Tooltip>
@@ -84,22 +86,22 @@ function OpenGuidePanel() {
           <AskConversation key={guide.askSession} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
         ) : failure ? (
           <div className="help-pane" role="status">
-            <p>{guideObjectLabel(failure)}</p>
+            <p>{guideObjectLabel(failure, t)}</p>
             {guide.failureError ? (
               <>
                 <p>{guide.failureError}</p>
-                <button type="button" onClick={() => guide.explainFailure({ ...failure })}>Try again</button>
+                <button type="button" onClick={() => guide.explainFailure({ ...failure })}>{t('drive.tryAgain')}</button>
               </>
-            ) : 'Reading the help article…'}
+            ) : t('common.guideReadingArticle')}
           </div>
         ) : (
           <NewAsk key={guide.draft} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
         )}
       </div>
       <footer className="help-drawer-foot guide-panel-foot">
-        <span>Looking for an article?</span>
+        <span>{t('common.guideLookingForArticle')}</span>
         <button type="button" className="help-drawer-link" onClick={() => help.openHelp()}>
-          Help center ›
+          {t('common.guideHelpCenterLink')}
         </button>
       </footer>
     </SidePanel>
@@ -109,14 +111,15 @@ function OpenGuidePanel() {
 
 /** ◷ past conversations (board 04 ④ ①): the account's earlier ones, newest first; one picked continues in the panel. */
 function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
+  const { t } = useLocale();
   const list = useQuery(helpAskListQuery());
   const rows = list.data?.questions ?? [];
   return (
-    <section className="help-pane" aria-label="Past conversations" data-guide-history>
+    <section className="help-pane" aria-label={t('common.guideHistory')} data-guide-history>
       {list.isPending ? (
         <Spinner className="help-pane-loading" aria-busy="true" />
       ) : rows.length === 0 ? (
-        <p className="help-pane-empty">No conversations yet.</p>
+        <p className="help-pane-empty">{t('common.guideNoConversations')}</p>
       ) : (
         <div className="help-questions-list guide-history-list">
           {rows.map((row) => (
@@ -133,14 +136,15 @@ function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
  * holding the article as its context.
  */
 export function AskTheGuideAbout({ slug }: { slug: string }) {
+  const { t } = useLocale();
   const guide = useGuide();
   const available = useGuideAvailable();
   if (!available) return null;
   return (
     <div className="guide-handoff">
-      <span>Still not sure what to do?</span>
+      <span>{t('common.guideStillNotSure')}</span>
       <button type="button" className="guide-pill" onClick={() => guide.openGuide({ article: slug })}>
-        ✦ Ask the assistant about this
+        {t('common.guideAskAbout')}
       </button>
     </div>
   );

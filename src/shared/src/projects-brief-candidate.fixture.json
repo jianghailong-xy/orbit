@@ -1,0 +1,60 @@
+{
+  "rules": [
+    "`openItems` is a `GET /projects/:id/open-items` response, cut to what the Brief's merge-approval row reads.",
+    "A PROMOTION_APPROVAL's task count is `awaitingLandingCandidate.sourceTaskIds.length` when that candidate's id is the row's `landingCandidateId`; otherwise it is unknown and the context omits the segment (§13.4).",
+    "`expect.context` is the row's context line at `now`, for every client: web, macOS, iOS and Android."
+  ],
+  "now": "2026-12-16T11:00:00.000Z",
+  "cases": [
+    {
+      "case": "matching candidate with one task",
+      "openItems": {
+        "needsYou": [
+          { "itemId": "c1", "kind": "PROMOTION_APPROVAL", "title": "Merge", "assignee": "OWNER", "assigneeReason": "DEFAULT", "waitingSince": "2026-12-16T10:00:00.000Z", "promotionId": null, "landingCandidateId": "c1" }
+        ],
+        "awaitingLandingCandidate": { "id": "c1", "sourceTaskIds": ["t1"] }
+      },
+      "expect": { "taskCount": 1, "context": "Landing policy Ask me · candidate includes 1 task · 1h" }
+    },
+    {
+      "case": "matching candidate with three tasks",
+      "openItems": {
+        "needsYou": [
+          { "itemId": "c1", "kind": "PROMOTION_APPROVAL", "title": "Merge", "assignee": "OWNER", "assigneeReason": "DEFAULT", "waitingSince": "2026-12-16T10:00:00.000Z", "promotionId": null, "landingCandidateId": "c1" }
+        ],
+        "awaitingLandingCandidate": { "id": "c1", "sourceTaskIds": ["t1", "t2", "t3"] }
+      },
+      "expect": { "taskCount": 3, "context": "Landing policy Ask me · candidate includes 3 tasks · 1h" }
+    },
+    {
+      "case": "candidate whose id is not the row's",
+      "openItems": {
+        "needsYou": [
+          { "itemId": "c1", "kind": "PROMOTION_APPROVAL", "title": "Merge", "assignee": "OWNER", "assigneeReason": "DEFAULT", "waitingSince": "2026-12-16T10:00:00.000Z", "promotionId": null, "landingCandidateId": "c1" }
+        ],
+        "awaitingLandingCandidate": { "id": "c2", "sourceTaskIds": ["t1", "t2"] }
+      },
+      "expect": { "taskCount": null, "context": "Landing policy Ask me · 1h" }
+    },
+    {
+      "case": "no candidate served",
+      "openItems": {
+        "needsYou": [
+          { "itemId": "c1", "kind": "PROMOTION_APPROVAL", "title": "Merge", "assignee": "OWNER", "assigneeReason": "DEFAULT", "waitingSince": "2026-12-16T10:00:00.000Z", "promotionId": null, "landingCandidateId": "c1" }
+        ],
+        "awaitingLandingCandidate": null
+      },
+      "expect": { "taskCount": null, "context": "Landing policy Ask me · 1h" }
+    },
+    {
+      "case": "legacy promotion row with no candidate id",
+      "openItems": {
+        "needsYou": [
+          { "itemId": "m1", "kind": "PROMOTION_APPROVAL", "title": "Merge", "assignee": "OWNER", "assigneeReason": "DEFAULT", "waitingSince": "2026-12-16T10:00:00.000Z", "promotionId": "pr1", "landingCandidateId": null }
+        ],
+        "awaitingLandingCandidate": { "id": "c1", "sourceTaskIds": ["t1"] }
+      },
+      "expect": { "taskCount": null, "context": "Landing policy Ask me · 1h" }
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.AssetManager
@@ -307,6 +309,7 @@ private class DiagramWebView(context: Context) : WebView(context) {
  * its figure. */
 @Composable
 internal fun WikiDiagram(source: String, tag: String) {
+    val l10n = LocalOrbitL10n.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var report by rememberSaveable(source, stateSaver = WikiDiagramPage.reportSaver) { mutableStateOf<WikiDiagramPage.Report?>(null) }
     val inset = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
@@ -318,7 +321,7 @@ internal fun WikiDiagram(source: String, tag: String) {
             Text(source, Modifier.padding(10.dp), style = WikiType.mono, softWrap = false)
         }
     } else {
-        Box(inset.semantics { contentDescription = WikiDocCopy.diagram; role = Role.Image }.testTag(tag).padding(12.dp)) {
+        Box(inset.semantics { contentDescription = WikiDocCopy.diagram(l10n); role = Role.Image }.testTag(tag).padding(12.dp)) {
             key(source, dark) {
                 AndroidView(factory = { context -> WikiDiagramPage.view(context, source, dark) { w, h -> report = WikiDiagramPage.Report(w, h) } },
                     modifier = Modifier.testTag(WikiDiagramPage.VIEW_TAG).fillMaxWidth().height(shown?.height?.dp ?: 96.dp),

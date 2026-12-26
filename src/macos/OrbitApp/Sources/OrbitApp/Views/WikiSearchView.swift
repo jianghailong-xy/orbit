@@ -49,6 +49,7 @@ final class WikiSearchRun {
 
 /// The results as a list's sections, for the home of a phone and an iPad.
 struct WikiSearchResults: View {
+    @Environment(\.l10n) private var l10n
     let run: WikiSearchRun
     let openEntry: (String) -> Void
     let openSection: (String, String) -> Void
@@ -62,7 +63,7 @@ struct WikiSearchResults: View {
             Section {
                 ContentUnavailableView.search(text: run.query).listRowSeparator(.hidden)
             } footer: {
-                note(WikiSearchLogic.entriesOnly(run.answer, query: run.searched))
+                note(WikiSearchLogic.entriesOnly(run.answer, query: run.searched, l10n: l10n))
             }
         } else {
             let docs = WikiSearchLogic.docRows(run.answer, all: run.allDocs)
@@ -71,18 +72,18 @@ struct WikiSearchResults: View {
                 Section {
                     ForEach(docs) { row in button(row) }
                 } header: {
-                    WikiSearchHeading(title: WikiSearchCopy.documents, count: run.answer?.docs?.total)
+                    WikiSearchHeading(title: WikiSearchCopy.documents(l10n), count: run.answer?.docs?.total)
                 } footer: {
-                    note(WikiSearchLogic.capped(run.answer, all: run.allDocs))
+                    note(WikiSearchLogic.capped(run.answer, all: run.allDocs, l10n: l10n))
                 }
             }
             if !entries.isEmpty {
                 Section {
                     ForEach(entries) { row in button(row) }
                 } header: {
-                    WikiSearchHeading(title: WikiSearchCopy.entries, count: entries.count)
+                    WikiSearchHeading(title: WikiSearchCopy.entries(l10n), count: entries.count)
                 } footer: {
-                    note(WikiSearchLogic.entriesOnly(run.answer, query: run.searched))
+                    note(WikiSearchLogic.entriesOnly(run.answer, query: run.searched, l10n: l10n))
                 }
             }
         }
@@ -125,19 +126,21 @@ private struct WikiSearchHeading: View {
 }
 
 private struct WikiSearchFailed: View {
+    @Environment(\.l10n) private var l10n
     let retry: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label(WikiSearchCopy.failed, systemImage: "exclamationmark.magnifyingglass")
+            Label(WikiSearchCopy.failed(l10n), systemImage: "exclamationmark.magnifyingglass")
         } actions: {
-            Button(WikiSearchCopy.retry, action: retry)
+            Button(WikiSearchCopy.retry(l10n), action: retry)
         }
     }
 }
 
 /// A result: a section with the sentence that matched, the row that opens the rest, or an entry.
 private struct WikiSearchRowLabel: View {
+    @Environment(\.l10n) private var l10n
     let row: WikiSearchLogic.Row
     let words: [String]?
 
@@ -164,7 +167,7 @@ private struct WikiSearchRowLabel: View {
             .padding(.vertical, 2)
             .contentShape(Rectangle())
         case .more(let sent, let total):
-            Label(WikiSearchCopy.showAll(sent: sent, total: total), systemImage: "chevron.down")
+            Label(WikiSearchCopy.showAll(sent: sent, total: total, l10n: l10n), systemImage: "chevron.down")
                 .font(.orbitSubtext)
                 .foregroundStyle(Color.accentColor)
                 .padding(.vertical, 2)
@@ -172,7 +175,7 @@ private struct WikiSearchRowLabel: View {
                 .contentShape(Rectangle())
         case .entry(let hit):
             WikiRowLabel(title: hit.title ?? hit.id,
-                         detail: [hit.kind.map(WikiCopy.kindLabel) ?? "", hit.summary ?? ""]
+                         detail: [hit.kind.map { WikiCopy.kindLabel($0, l10n: l10n) } ?? "", hit.summary ?? ""]
                             .filter { !$0.isEmpty }.joined(separator: " · "))
         }
     }
@@ -181,6 +184,7 @@ private struct WikiSearchRowLabel: View {
 #if os(macOS)
 /// The directory column's search line (`.wk-rail-top > .wk-search`): it opens the panel, where the typing happens.
 struct MacWikiSearchButton: View {
+    @Environment(\.l10n) private var l10n
     let open: () -> Void
     @State private var hovering = false
 
@@ -188,7 +192,7 @@ struct MacWikiSearchButton: View {
         Button(action: open) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                Text(WikiCopy.searchPlaceholder)
+                Text(WikiCopy.searchPlaceholder(l10n))
                 Spacer(minLength: 0)
             }
             .font(.orbitSubtext)
@@ -211,6 +215,7 @@ struct MacWikiSearchView: View {
     let openSection: (String, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     @State private var run = WikiSearchRun()
     @State private var lit = 0
     @FocusState private var focused: Bool
@@ -229,8 +234,8 @@ struct MacWikiSearchView: View {
             } else {
                 results
             }
-            if let note = WikiSearchLogic.entriesOnly(run.answer, query: run.searched)
-                ?? WikiSearchLogic.capped(run.answer, all: run.allDocs) {
+            if let note = WikiSearchLogic.entriesOnly(run.answer, query: run.searched, l10n: l10n)
+                ?? WikiSearchLogic.capped(run.answer, all: run.allDocs, l10n: l10n) {
                 Divider()
                 Text(note).font(.orbitLabel).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.vertical, 8)
             }
@@ -251,7 +256,7 @@ struct MacWikiSearchView: View {
     private var field: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(WikiCopy.searchPlaceholder, text: $run.query)
+            TextField(WikiCopy.searchPlaceholder(l10n), text: $run.query)
                 .textFieldStyle(.plain)
                 .font(.orbitComposer)
                 .focused($focused)
@@ -262,7 +267,7 @@ struct MacWikiSearchView: View {
             Button { dismiss() } label: { Image(systemName: "xmark").contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -273,11 +278,11 @@ struct MacWikiSearchView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !docs.isEmpty {
-                        heading(WikiSearchCopy.documents, run.answer?.docs?.total)
+                        heading(WikiSearchCopy.documents(l10n), run.answer?.docs?.total)
                         rows(docs, from: 0)
                     }
                     if !entries.isEmpty {
-                        heading(WikiSearchCopy.entries, entries.count)
+                        heading(WikiSearchCopy.entries(l10n), entries.count)
                         rows(entries, from: docs.count)
                     }
                 }

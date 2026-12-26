@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import java.time.Instant
 import java.time.ZoneId
@@ -16,9 +19,9 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object OwnerAnswerLine {
     /** The heading over the words the coordinator was handed, once the line is opened. */
-    const val told = "What the coordinator was told"
+    val told: String get() = OrbitL10n(UiLanguage.EN).t(Sessions.ownerAnswerTold)
     /** What the line says when the session has not confirmed it received the answer. */
-    const val undelivered = "The session has not confirmed it received this."
+    val undelivered: String get() = OrbitL10n(UiLanguage.EN).t(Sessions.ownerAnswerUndelivered)
     private val kinds = setOf("COORDINATOR_QUESTION", "DONE_REQUEST")
 
     /** The item, what it was, the conversation and when it was told, each a string — and the moment has to read as one. */
@@ -29,8 +32,10 @@ object OwnerAnswerLine {
     }
 
     /** "Sent to the coordinator · 08:29": the line a revision handed to its coordinator leaves, on the receipts' clock. */
-    fun line(card: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
-        CoordinatorQueue.sentLine(card.text("deliveredAt")?.let { OwnerReview.receiptTime(it, now, zone) })
+    fun line(card: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        card.text("deliveredAt")?.let { OwnerReview.receiptTime(it, now, zone) }
+            ?.let { l10n.t(Sessions.ownerAnswerSent, mapOf("time" to it)) } ?: l10n.t(Sessions.ownerAnswerSentNoTime)
 
     /** The question [card] hands over the answer to, by its item. A Not yet… to a request to record the project done has no question
      * card to be, and names none (web `answersHandedOver`). */

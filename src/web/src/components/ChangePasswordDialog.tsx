@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import { api } from '../api';
+import { englishTranslator, useLocale } from '../lib/locale';
 import { accessTokensQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { Alert } from './ui/Alert';
@@ -11,8 +12,8 @@ import { Field } from './ui/Field';
 import { PasswordInput } from './ui/PasswordInput';
 import { useFormFields } from './ui/useFormFields';
 
-export const CHANGE_PASSWORD = 'Change password';
-export const NEW_PASSWORD_RULE = 'At least 6 characters';
+export const CHANGE_PASSWORD = englishTranslator.t('settings.changePassword');
+export const NEW_PASSWORD_RULE = englishTranslator.t('settings.passwordRule');
 
 interface PwdValues {
   currentPassword: string;
@@ -41,6 +42,7 @@ export function ChangePasswordDialog({
   onClose: () => void;
   returnFocus?: RefObject<HTMLElement | null>;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const current = useRef<HTMLInputElement>(null);
@@ -58,9 +60,9 @@ export function ChangePasswordDialog({
       const revoked = result?.revokedAccessTokens ?? 0;
       if (revoked > 0) {
         void qc.invalidateQueries({ queryKey: accessTokensQuery().queryKey });
-        message.success('Password changed', revoked === 1 ? '1 access token revoked' : `${revoked} access tokens revoked`);
+        message.success(t('settings.passwordChanged'), t('settings.tokensRevokedCount', { count: revoked }));
       } else {
-        message.success('Password changed');
+        message.success(t('settings.passwordChanged'));
       }
       close();
     },
@@ -75,7 +77,7 @@ export function ChangePasswordDialog({
     <Dialog
       open={open}
       onClose={close}
-      title={CHANGE_PASSWORD}
+      title={t('settings.changePassword')}
       width={400}
       initialFocus={current}
       returnFocus={returnFocus}
@@ -106,17 +108,18 @@ function ChangePasswordForm({
   onCancel: () => void;
   onSubmit: (values: PwdValues) => void;
 }) {
+  const { t } = useLocale();
   const form = useFormFields(
     NO_PASSWORDS,
     {
-      currentPassword: [(value) => (value ? null : 'Enter your current password')],
+      currentPassword: [(value) => (value ? null : t('settings.enterCurrentPassword'))],
       newPassword: [
-        (value) => (value ? null : 'Enter a new password'),
-        (value) => (!value || [...value].length >= 6 ? null : NEW_PASSWORD_RULE),
+        (value) => (value ? null : t('settings.enterNewPassword')),
+        (value) => (!value || [...value].length >= 6 ? null : t('settings.passwordRule')),
       ],
       confirmPassword: [
-        (value) => (value ? null : 'Confirm your new password'),
-        (value, values) => (!value || values.newPassword === value ? null : 'Passwords do not match'),
+        (value) => (value ? null : t('settings.confirmNewPasswordRequired')),
+        (value, values) => (!value || values.newPassword === value ? null : t('settings.passwordsDoNotMatch')),
       ],
     },
     { confirmPassword: ['newPassword'] },
@@ -132,9 +135,9 @@ function ChangePasswordForm({
   return (
     <form onSubmit={submit}>
       {error && (
-        <Alert type="error" title="Couldn't change the password" description={error.message} style={{ marginBottom: 16 }} />
+        <Alert type="error" title={t('settings.passwordChangeFailed')} description={error.message} style={{ marginBottom: 16 }} />
       )}
-      <Field id="currentPassword" label="Current password" required errors={form.errors.currentPassword}>
+      <Field id="currentPassword" label={t('settings.currentPassword')} required errors={form.errors.currentPassword}>
         {(control) => (
           <PasswordInput
             {...control}
@@ -148,10 +151,10 @@ function ChangePasswordForm({
       </Field>
       <Field
         id="newPassword"
-        label="New password"
+        label={t('settings.newPassword')}
         required
         errors={form.errors.newPassword}
-        extra={form.errors.newPassword?.length ? undefined : NEW_PASSWORD_RULE}
+        extra={form.errors.newPassword?.length ? undefined : t('settings.passwordRule')}
       >
         {(control) => (
           <PasswordInput
@@ -163,7 +166,7 @@ function ChangePasswordForm({
           />
         )}
       </Field>
-      <Field id="confirmPassword" label="Confirm new password" required errors={form.errors.confirmPassword}>
+      <Field id="confirmPassword" label={t('settings.confirmNewPassword')} required errors={form.errors.confirmPassword}>
         {(control) => (
           <PasswordInput
             {...control}
@@ -176,20 +179,20 @@ function ChangePasswordForm({
       </Field>
       <Field
         id="revokeAccessTokens"
-        extra="Scripts and the orbit CLI using them stop working at once. Unticked, they keep working."
+        extra={t('settings.revokeAllTokensHint')}
       >
         {(control) => (
           <Checkbox {...control} checked={revokeTokens} onCheckedChange={setRevokeTokens}>
-            Also revoke all my access tokens
+            {t('settings.revokeAllTokens')}
           </Checkbox>
         )}
       </Field>
       <div className="orbit-overlay-footer">
         <Button disabled={pending} onClick={onCancel}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button variant="primary" type="submit" loading={pending}>
-          {CHANGE_PASSWORD}
+          {t('settings.changePassword')}
         </Button>
       </div>
     </form>

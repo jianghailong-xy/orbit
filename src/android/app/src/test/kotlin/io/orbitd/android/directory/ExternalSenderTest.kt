@@ -1,5 +1,7 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.SessionLine.Tone
 import java.time.Instant
@@ -9,7 +11,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Somebody outside Orbit — a connected Feishu group's member (docs/feishu-bot-design.md §8.2) — as the session row names them:
@@ -120,5 +124,13 @@ class ExternalSenderTest {
         assertEquals("You: Done", line(row("")).text)
         assertEquals("You: Done", line(row(""","lastUserFromExternal":{"source":"TEAMS","name":"x"}""")).text)
         assertEquals("You: Done", line(row(""","lastUserFromExternal":"FEISHU"""")).text)
+    }
+
+    @Test fun theRowNamesTheSenderInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val from = ExternalMessageFrom("Li Lei")
+        val said = SessionLine.externalLine("hello", from, zh)!!.text
+        assertTrue(said, said.startsWith(ExternalSender.label(from, zh)))
+        assertNotEquals(SessionLine.externalLine("hello", from)!!.text, said)
     }
 }

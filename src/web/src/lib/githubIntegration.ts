@@ -1,6 +1,16 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { GithubBranches, GithubInstallation, GithubIntegration, GithubRepositoryPage } from '@orbit/shared';
+import {
+  type GithubBranches,
+  type GithubInstallation,
+  type GithubIntegration,
+  type GithubRepositoryPage,
+} from '@orbit/shared';
 import { api } from '../api';
+import { englishTranslator, type Translator } from './locale';
+
+const enTranslator = englishTranslator;
+type TranslateFn = Translator['t'];
+const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : englishTranslator.t);
 
 /** `GET /integrations/github` (docs/github-workspace-design.md §5.2). */
 export const githubIntegrationQuery = () =>
@@ -31,8 +41,8 @@ export function repositoryCount(view: Pick<GithubIntegration, 'installations'>):
   return view.installations === null ? null : view.installations.reduce((sum, i) => sum + i.repositoryCount, 0);
 }
 
-export const GITHUB_ROW_HINT = 'Clone your repositories into workspaces, and land work back to them.';
-export const GITHUB_NOT_SET_UP = 'Not set up on this Orbit — ask an administrator.';
+export const GITHUB_ROW_HINT = enTranslator.t('settings.githubRowHint');
+export const GITHUB_NOT_SET_UP = enTranslator.t('settings.githubNotSetUp');
 
 /**
  * Open a connection and send the browser to GitHub. `returnTo` is the Orbit path the callback comes back to,
@@ -44,30 +54,30 @@ export async function connectGithub(returnTo: string): Promise<void> {
 }
 
 /** What the callback's `github_error` means, said to the person who came back with it. */
-export function githubErrorText(code: string): string {
+export function githubErrorText(code: string, t?: TranslateFn): string {
+  const tr = pickT(t);
   switch (code) {
     case 'GITHUB_ACCOUNT_IN_USE':
-      return 'That GitHub account is already connected to another Orbit account. Disconnect it there first, or sign in to GitHub as someone else.';
+      return tr('settings.githubErrorAccountInUse');
     case 'GITHUB_DENIED':
-      return 'GitHub sign-in was cancelled.';
+      return tr('settings.githubErrorDenied');
     case 'GITHUB_FLOW_EXPIRED':
-      return 'The GitHub sign-in expired or was finished in another browser. Try again.';
+      return tr('settings.githubErrorFlowExpired');
     case 'GITHUB_NOT_CONFIGURED':
-      return GITHUB_NOT_SET_UP;
+      return tr('settings.githubNotSetUp');
     default:
-      return "GitHub didn't confirm the sign-in. Try again.";
+      return tr('settings.githubErrorFallback');
   }
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /** "Personal account · 3 selected repositories" or "Organization · All repositories (11)". */
-export function installationText(installation: GithubInstallation): string {
-  const kind = installation.type === 'Organization' ? 'Organization' : 'Personal account';
+export function installationText(installation: GithubInstallation, t?: TranslateFn): string {
+  const tr = pickT(t);
+  const kind = installation.type === 'Organization' ? tr('settings.githubKindOrganization') : tr('settings.githubKindPersonal');
   const repositories = installation.repositorySelection === 'all'
-    ? `All repositories (${installation.repositoryCount})`
-    : plural(installation.repositoryCount, 'selected repository', 'selected repositories');
-  return `${kind} · ${repositories}`;
+    ? tr('settings.githubReposAll', { count: String(installation.repositoryCount) })
+    : tr('settings.githubReposSelected', { count: installation.repositoryCount });
+  return tr('settings.githubInstallationSummary', { kind, repositories });
 }
 
 /** Where an installation's repositories are chosen, on GitHub. */

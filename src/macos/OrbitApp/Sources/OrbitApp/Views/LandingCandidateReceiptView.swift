@@ -115,6 +115,12 @@ struct LandingCandidateReceiptView: View {
     var onClearInjection: (() -> Void)? = nil
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
+    /// The card's words in the reader's language.
+    private var inline: InlineLandingCopy.Words { InlineLandingCopy.Words(l10n) }
+    private var review: OwnerReviewLandingCopy.Words { OwnerReviewLandingCopy.Words(l10n) }
+    private var compactCopy: CompactLandingCopy.Words { CompactLandingCopy.Words(l10n) }
+    private var audit: InlineLandingCompact.Words { InlineLandingCompact.Words(l10n) }
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -156,7 +162,7 @@ struct LandingCandidateReceiptView: View {
         candidate.plan?.riskLevel == .high
     }
     private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
-        InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator)
+        InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
             .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
@@ -218,7 +224,7 @@ struct LandingCandidateReceiptView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if showStageStrip {
-                LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate))
+                LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate, l10n: l10n))
             }
             if candidate.fastCarried {
                 fastCarriedBanner
@@ -274,8 +280,8 @@ struct LandingCandidateReceiptView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if candidate.state != .landed && !isDeclined {
-                LandingStageStripView(stages: reviewMode.map { OwnerReviewLanding.stages(for: candidate, mode: $0) }
-                                      ?? InlineLandingCopy.stages(for: candidate))
+                LandingStageStripView(stages: reviewMode.map { OwnerReviewLanding.stages(for: candidate, mode: $0, l10n: l10n) }
+                                      ?? InlineLandingCopy.stages(for: candidate, l10n: l10n))
             }
             if let actionError, !actionError.isEmpty {
                 Text(actionError)
@@ -285,7 +291,7 @@ struct LandingCandidateReceiptView: View {
             }
             HStack(spacing: 10) {
                 if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
-                    Text("⚡ \(InlineLandingCopy.smartCatchUpTitle) · cycle \(max(1, candidate.catchUpAttempt))")
+                    Text("⚡ \(inline.smartCatchUpAttempt(max(1, candidate.catchUpAttempt)))")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(.orange)
                         .lineLimit(1)
@@ -295,12 +301,12 @@ struct LandingCandidateReceiptView: View {
                 Spacer(minLength: 8)
                 chatActions
                 if reviewMode == .question {
-                    Button("\(CompactLandingCopy.answer) ›") { detailsOpen = true }
+                    Button("\(compactCopy.answer) ›") { detailsOpen = true }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         .accessibilityIdentifier("landing-candidate-answer")
                 } else {
-                    Button("\(InlineLandingCopy.details) ›") { detailsOpen = true }
+                    Button("\(inline.details) ›") { detailsOpen = true }
                         .buttonStyle(.borderless)
                         .font(.orbitLabel.weight(.semibold))
                         .accessibilityIdentifier("landing-candidate-details")
@@ -317,9 +323,9 @@ struct LandingCandidateReceiptView: View {
     private var chatLineModel: InlineLandingCopy.ChatLine? {
         if folded {
             return OwnerReviewLanding.chatLine(for: candidate, mode: reviewMode,
-                                               question: boundQuestion?.question?.question)
+                                               question: boundQuestion?.question?.question, l10n: l10n)
         }
-        return InlineLandingCopy.chatLine(for: candidate, now: now)
+        return InlineLandingCopy.chatLine(for: candidate, now: now, l10n: l10n)
     }
 
     @ViewBuilder private var chatLine: some View {
@@ -334,7 +340,7 @@ struct LandingCandidateReceiptView: View {
                 .accessibilityIdentifier("landing-candidate-line")
         case let .running(name, duration, more):
             (Text([name, duration].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Color.accentColor)
-             + Text(more > 0 ? "  \(InlineLandingCopy.moreRunning(more))" : "").foregroundStyle(.secondary))
+             + Text(more > 0 ? "  \(inline.moreRunning(more))" : "").foregroundStyle(.secondary))
                 .font(.orbitMeta)
                 .lineLimit(1)
                 .accessibilityIdentifier("landing-candidate-running-step")
@@ -368,7 +374,7 @@ struct LandingCandidateReceiptView: View {
     @ViewBuilder private var chatActions: some View {
         if reviewMode == .coordinator {
             if let coordinatorSessionId {
-                Button("\(OwnerReviewLandingCopy.openConversation) ›") { openSession(coordinatorSessionId) }
+                Button("\(review.openConversation) ›") { openSession(coordinatorSessionId) }
                     .buttonStyle(.borderless)
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
@@ -379,7 +385,7 @@ struct LandingCandidateReceiptView: View {
         } else if candidate.state == .awaitingOwner {
             ownerButtons()
         } else if candidate.state.isCancellable, let onCancel {
-            Button(InlineLandingCopy.cancel, role: .destructive, action: onCancel)
+            Button(inline.cancel, role: .destructive, action: onCancel)
                 .buttonStyle(.borderless)
                 .font(.orbitLabel.weight(.semibold))
                 .disabled(acting)
@@ -391,10 +397,10 @@ struct LandingCandidateReceiptView: View {
     private var detailsSheet: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text(InlineLandingCopy.landingDetails)
+                Text(inline.landingDetails)
                     .font(.orbitSubtext.weight(.bold))
                 Spacer(minLength: 8)
-                Button(InlineLandingCompact.doneButton) { detailsOpen = false }
+                Button(audit.doneButton) { detailsOpen = false }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .keyboardShortcut(.cancelAction)
@@ -463,7 +469,7 @@ struct LandingCandidateReceiptView: View {
         VStack(alignment: .leading, spacing: 9) {
             compactHeader
             if showStageStrip {
-                LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate), compact: true)
+                LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate, l10n: l10n), compact: true)
             }
             if candidate.fastCarried {
                 fastCarriedBanner
@@ -510,7 +516,7 @@ struct LandingCandidateReceiptView: View {
         // Q4: a review state's title may wrap to two lines on iPhone, beside a pill that never shrinks.
         let title = reviewMode != nil || isAgentsFixing ? headerTitle : InlineLandingCompact.compactTitle(
             branch: branch, taskCount: count, state: candidate.state, agentCheckFailed: agentCheckFailed,
-            failureCode: candidate.failureCode)
+            failureCode: candidate.failureCode, l10n: l10n)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: reviewMode != nil ? .top : .center, spacing: 7) {
                 headerGlyph
@@ -539,7 +545,7 @@ struct LandingCandidateReceiptView: View {
                 }
                 Spacer(minLength: 6)
                 if hasAuditSheetContent {
-                    Button("\(InlineLandingCompact.fullReceiptLink) ›") {
+                    Button("\(audit.fullReceiptLink) ›") {
                         auditSheetTab = defaultAuditTab
                     }
                     .buttonStyle(.borderless)
@@ -553,22 +559,22 @@ struct LandingCandidateReceiptView: View {
     private var compactSubtitleMeta: String {
         var parts: [String] = []
         if candidate.state == .landed, let landed = candidate.landedSha {
-            parts.append("commit \(InlineLandingCopy.shortSha(landed))")
-            if let elapsed = InlineLandingCopy.candidateElapsed(candidate, now: now) {
+            parts.append(l10n.t(OrbitL10n.Projects.landingCardCommit, ["sha": .text(InlineLandingCopy.shortSha(landed))]))
+            if let elapsed = InlineLandingCopy.candidateElapsed(candidate, now: now, l10n: l10n) {
                 parts.append(elapsed)
             }
         } else {
             if let tree = candidate.candidateTreeSha {
-                parts.append("tree \(InlineLandingCopy.shortSha(tree))")
+                parts.append(l10n.t(OrbitL10n.Projects.landingCardTree, ["sha": .text(InlineLandingCopy.shortSha(tree))]))
             }
             if isBlocked {
-                parts.append("\(InlineLandingCopy.nothingPushedPrefix) \(branch)")
+                parts.append(inline.nothingPushed(branch))
             } else if let base = candidate.baseSha {
-                parts.append("base \(InlineLandingCopy.shortSha(base))")
+                parts.append(l10n.t(OrbitL10n.Projects.landingCardBase, ["sha": .text(InlineLandingCopy.shortSha(base))]))
             }
             let count = candidate.sourceTaskIds.count
             if reviewMode != nil && count > 0 {
-                parts.append(InlineLandingCopy.taskCountLabel(count))
+                parts.append(inline.taskCountLabel(count))
             }
         }
         return parts.joined(separator: " · ")
@@ -620,7 +626,7 @@ struct LandingCandidateReceiptView: View {
 
     @ViewBuilder
     private func compactPassedFoldSection(_ passed: [ProjectLandingPlanStep]) -> some View {
-        let label = InlineLandingCompact.passedFoldLabel(passed)
+        let label = InlineLandingCompact.passedFoldLabel(passed, l10n: l10n)
         Button {
             withAnimation(.easeInOut(duration: 0.15)) { passedStepsExpanded.toggle() }
         } label: {
@@ -659,7 +665,7 @@ struct LandingCandidateReceiptView: View {
 
     @ViewBuilder
     private func compactQueuedFoldSection(_ queued: [ProjectLandingPlanStep]) -> some View {
-        let label = InlineLandingCompact.queuedFoldLabel(queued)
+        let label = InlineLandingCompact.queuedFoldLabel(queued, l10n: l10n)
         Button {
             withAnimation(.easeInOut(duration: 0.15)) { queuedStepsExpanded.toggle() }
         } label: {
@@ -698,15 +704,15 @@ struct LandingCandidateReceiptView: View {
     }
 
     private func compactStepRow(_ step: ProjectLandingPlanStep, isActiveHighlight: Bool) -> some View {
-        let waitLine = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: folded)
+        let waitLine = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: folded, l10n: l10n)
         let waits = waitLine != nil
-        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator)
+        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
         let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
-        let baseline = OwnerReviewLanding.baselineLine(for: step)
+        let baseline = OwnerReviewLanding.baselineLine(for: step, l10n: l10n)
         let ownLine = step.status.isRed || step.fromHardGuardrail || step.quiet || baseline != nil
-        let subtitle = waitLine ?? baseline ?? InlineLandingCompact.compactStepSubtitle(step)
+        let subtitle = waitLine ?? baseline ?? InlineLandingCompact.compactStepSubtitle(step, l10n: l10n)
         return HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step, noResult: noResult)
+            stepStatusGlyph(step, noResult: noResult, l10n: l10n)
                 .frame(width: 16, alignment: .center)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -717,10 +723,10 @@ struct LandingCandidateReceiptView: View {
                     Spacer(minLength: 4)
                     HStack(spacing: 6) {
                         if step.status == .reused {
-                            Text(InlineLandingCompact.reusedTag)
+                            Text(audit.reusedTag)
                                 .font(.orbitMeta)
                                 .foregroundStyle(.secondary)
-                        } else if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now) {
+                        } else if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
                             Text(dur)
                                 .font(.orbitMeta)
                                 .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
@@ -730,26 +736,26 @@ struct LandingCandidateReceiptView: View {
                     }
                 }
                 HStack(spacing: 5) {
-                    Text(step.kind == .agentCheck ? InlineLandingCopy.badgeAgent : InlineLandingCopy.badgeShell)
+                    Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
                         .font(.orbitMicroLabel.weight(.bold))
                         .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
-                    if needsDecision { needsDecisionCapsule }
-                    if step.status == .fastCarried { fastCarriedStepCapsule }
-                    if step.status == .preexisting { onMainCapsule }
+                    if needsDecision { needsDecisionCapsule(l10n) }
+                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
+                    if step.status == .preexisting { onMainCapsule(l10n) }
                     LandingSandboxBadge(step: step, detailed: false)
                     if step.fromHardGuardrail {
-                        Text(InlineLandingCopy.hardGuardrailBadge)
+                        Text(inline.hardGuardrailBadge)
                             .font(.orbitMicro.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                     if step.quiet {
-                        Text(InlineLandingCopy.quietLabel(seconds: step.quietSeconds))
+                        Text(inline.quietLabel(seconds: step.quietSeconds))
                             .font(.orbitMicroLabel.weight(.semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
@@ -764,7 +770,7 @@ struct LandingCandidateReceiptView: View {
                     }
                 }
                 if InlineLandingCopy.stepLeftWithoutResult(step) {
-                    noResultStepDetail(line: noResult, note: step.summary)
+                    noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -790,16 +796,16 @@ struct LandingCandidateReceiptView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
-                    Text(InlineLandingCopy.policyAgentTurn2SignOff)
+                    Text(inline.policyAgentTurn2SignOff)
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.purple)
                         .lineLimit(1)
                     Spacer(minLength: 6)
-                    Text("\(InlineLandingCompact.reviewLink) ›")
+                    Text("\(audit.reviewLink) ›")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(.purple)
                 }
-                Text(summary + (verdict.map { " Verdict: \($0.rawValue)." } ?? ""))
+                Text(summary + (verdict.map { " " + l10n.t(OrbitL10n.Projects.landingCardVerdict, ["verdict": .text($0.rawValue)]) } ?? ""))
                     .font(.orbitLabel)
                     .foregroundStyle(.primary)
                     .lineLimit(2)
@@ -824,13 +830,13 @@ struct LandingCandidateReceiptView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
-                    Text(isHighRisk ? InlineLandingCopy.policyAgentEscalatedDepth : InlineLandingCopy.policyAgentIndependentGate)
+                    Text(isHighRisk ? inline.policyAgentEscalatedDepth : inline.policyAgentIndependentGate)
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.purple)
                         .lineLimit(1)
                     Spacer(minLength: 6)
                     if isHighRisk && !verifiedWiki.isEmpty {
-                        Text(InlineLandingCompact.wikiTrapShort)
+                        Text(audit.wikiTrapShort)
                             .font(.orbitMicroLabel.weight(.semibold))
                             .foregroundStyle(.purple)
                             .padding(.horizontal, 6)
@@ -840,7 +846,7 @@ struct LandingCandidateReceiptView: View {
                 }
                 HStack(spacing: 6) {
                     if findingsCount > 0 {
-                        Text(InlineLandingCompact.findingsCountLabel(findingsCount))
+                        Text(InlineLandingCompact.findingsCountLabel(findingsCount, l10n: l10n))
                             .font(.orbitLabel.weight(.semibold))
                             .foregroundStyle(.purple)
                             .lineLimit(1)
@@ -850,13 +856,13 @@ struct LandingCandidateReceiptView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else {
-                        Text(InlineLandingCompact.policyReviewSummary)
+                        Text(audit.policyReviewSummary)
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 6)
-                    Text("\(InlineLandingCompact.reviewLink) ›")
+                    Text("\(audit.reviewLink) ›")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(.purple)
                 }
@@ -876,7 +882,7 @@ struct LandingCandidateReceiptView: View {
             auditSheetTab = .skipped
         } label: {
             HStack(spacing: 6) {
-                Text(InlineLandingCompact.skippedRowLabel(skipped.count))
+                Text(InlineLandingCompact.skippedRowLabel(skipped.count, l10n: l10n))
                     .font(.orbitLabel.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -986,33 +992,33 @@ struct LandingCandidateReceiptView: View {
     }
 
     private var headerTitle: String {
-        if isDeclined { return OwnerReviewLanding.declinedTitle(candidate, now: now) }
-        if isAgentsFixing { return OwnerReviewLandingCopy.agentsFixingTitle }
+        if isDeclined { return OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n) }
+        if isAgentsFixing { return review.agentsFixingTitle }
         let count = max(candidate.sourceTaskIds.count, candidate.sourceCommits.count)
-        if let reviewMode { return OwnerReviewLanding.title(reviewMode, branch: branch, taskCount: count) }
+        if let reviewMode { return OwnerReviewLanding.title(reviewMode, branch: branch, taskCount: count, l10n: l10n) }
         switch candidate.state {
         case .landed:
-            return InlineLandingCopy.landedIntoTitle(branch, taskCount: count)
+            return inline.landedIntoTitle(branch, taskCount: count)
         case .awaitingOwner:
-            return InlineLandingCopy.readyForApprovalTitle(branch)
+            return inline.readyForApprovalTitle(branch)
         case .conflict, .failed:
-            return InlineLandingCopy.blockedTitle(agentCheckFailed: agentCheckFailed, failureCode: candidate.failureCode)
+            return inline.blockedTitle(agentCheckFailed: agentCheckFailed, failureCode: candidate.failureCode)
         default:
-            return InlineLandingCopy.landingIntoTitle(branch, taskCount: count)
+            return inline.landingIntoTitle(branch, taskCount: count)
         }
     }
 
     private var headerPillText: String {
-        if isDeclined { return OwnerReviewLandingCopy.declined }
-        if isApprovalQueued { return OwnerReviewLandingCopy.approved }
-        if isAgentsFixing { return OwnerReviewLandingCopy.agentsFixing }
-        if let reviewMode { return OwnerReviewLanding.pill(reviewMode) }
-        if candidate.state == .landed { return InlineLandingCopy.gatePassed }
-        if candidate.state == .awaitingOwner && isHighRisk { return InlineLandingCopy.highRiskDiff }
-        if isBlocked && routedTaskSessionId != nil { return InlineLandingCopy.fixingInAuthorSession }
+        if isDeclined { return review.declined }
+        if isApprovalQueued { return review.approved }
+        if isAgentsFixing { return review.agentsFixing }
+        if let reviewMode { return OwnerReviewLanding.pill(reviewMode, l10n: l10n) }
+        if candidate.state == .landed { return inline.gatePassed }
+        if candidate.state == .awaitingOwner && isHighRisk { return inline.highRiskDiff }
+        if isBlocked && routedTaskSessionId != nil { return inline.fixingInAuthorSession }
         // The chat card's line already says how long it has been quiet; its pill keeps the state, as on web and Android.
-        if candidate.quiet && !chatCard { return InlineLandingCopy.quietLabel(seconds: candidate.quietSeconds) }
-        return InlineLandingCopy.stateBadge(candidate, now: now)
+        if candidate.quiet && !chatCard { return inline.quietLabel(seconds: candidate.quietSeconds) }
+        return InlineLandingCopy.stateBadge(candidate, now: now, l10n: l10n)
     }
 
     private var headerPillColor: Color {
@@ -1031,22 +1037,22 @@ struct LandingCandidateReceiptView: View {
     private var subtitleMeta: String {
         var parts: [String] = []
         if candidate.state == .landed, let landed = candidate.landedSha {
-            parts.append("commit \(InlineLandingCopy.shortSha(landed))")
-            if let elapsed = InlineLandingCopy.candidateElapsed(candidate, now: now) {
-                parts.append("\(elapsed) total")
+            parts.append(l10n.t(OrbitL10n.Projects.landingCardCommit, ["sha": .text(InlineLandingCopy.shortSha(landed))]))
+            if let elapsed = InlineLandingCopy.candidateElapsed(candidate, now: now, l10n: l10n) {
+                parts.append(l10n.t(OrbitL10n.Projects.landingCardTotal, ["duration": .text(elapsed)]))
             }
         } else {
             if let tree = candidate.candidateTreeSha {
-                parts.append("candidate tree \(InlineLandingCopy.shortSha(tree))")
+                parts.append(l10n.t(OrbitL10n.Projects.landingCardCandidateTree, ["sha": .text(InlineLandingCopy.shortSha(tree))]))
             }
             if isBlocked {
-                parts.append("\(InlineLandingCopy.nothingPushedPrefix) \(branch)")
+                parts.append(inline.nothingPushed(branch))
             } else if let base = candidate.baseSha {
-                parts.append("base \(InlineLandingCopy.shortSha(base))")
+                parts.append(l10n.t(OrbitL10n.Projects.landingCardBase, ["sha": .text(InlineLandingCopy.shortSha(base))]))
             }
             let count = candidate.sourceTaskIds.count
             if candidate.state == .awaitingOwner && count > 0 {
-                parts.append(InlineLandingCopy.taskCountLabel(count))
+                parts.append(inline.taskCountLabel(count))
             }
         }
         return parts.joined(separator: " · ")
@@ -1056,10 +1062,10 @@ struct LandingCandidateReceiptView: View {
         let from7 = candidate.fastCarryFromBaseSha.map(InlineLandingCopy.shortSha)
         let to7 = candidate.baseSha.map(InlineLandingCopy.shortSha)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(InlineLandingCopy.fastCarriedOnto(branch, fromBase7: from7, toBase7: to7))
+            Text(inline.fastCarriedOnto(branch, fromBase7: from7, toBase7: to7))
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(.green)
-            Text(InlineLandingCopy.fastCarriedRationale)
+            Text(inline.fastCarriedRationale)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1074,8 +1080,8 @@ struct LandingCandidateReceiptView: View {
     private var queuedToLandBanner: some View {
         let priority = candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil
         let subtitle = candidate.queuedBy == "OWNER"
-            ? InlineLandingCopy.approvedQueuedSubtitle(branch)
-            : (priority ? InlineLandingCopy.queuedPrioritySubtitle(branch) : InlineLandingCopy.queuedWaitingSubtitle(branch))
+            ? inline.approvedQueuedSubtitle(branch)
+            : (priority ? inline.queuedPrioritySubtitle(branch) : inline.queuedWaitingSubtitle(branch))
         return Text(subtitle)
             .font(.orbitLabel)
             .foregroundStyle(.secondary)
@@ -1088,7 +1094,7 @@ struct LandingCandidateReceiptView: View {
 
     private var approvalCarriedChip: some View {
         let digest8 = candidate.candidatePatchDigest.map { String($0.prefix(8)) }
-        return Text(InlineLandingCopy.approvalCarried(digest8))
+        return Text(inline.approvalCarried(digest8))
             .font(.orbitMicroLabel.weight(.semibold))
             .foregroundStyle(.green)
             .padding(.horizontal, 8)
@@ -1103,10 +1109,10 @@ struct LandingCandidateReceiptView: View {
                 .font(.orbitSubtext)
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(InlineLandingCopy.smartCatchUpTitle)
+                Text(inline.smartCatchUpTitle)
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(.primary)
-                Text(InlineLandingCopy.smartCatchUpSummary(attempt: max(1, candidate.catchUpAttempt)))
+                Text(inline.smartCatchUpSummary(attempt: max(1, candidate.catchUpAttempt)))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1124,17 +1130,17 @@ struct LandingCandidateReceiptView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
-                Text(isHighRisk ? InlineLandingCopy.policyAgentEscalatedDepth : InlineLandingCopy.policyAgentIndependentGate)
+                Text(isHighRisk ? inline.policyAgentEscalatedDepth : inline.policyAgentIndependentGate)
                     .font(.orbitMeta.weight(.bold))
                     .foregroundStyle(.purple)
                 Spacer(minLength: 6)
                 if isHighRisk && !verifiedWiki.isEmpty {
-                    Text(InlineLandingCopy.wikiTrapMatched)
+                    Text(inline.wikiTrapMatched)
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(.purple)
                 }
                 if let sessionId = candidate.policySessionId, !sessionId.isEmpty {
-                    Button("\(InlineLandingCopy.transcriptLink) ›") {
+                    Button("\(inline.transcriptLink) ›") {
                         openSession(sessionId)
                     }
                     .buttonStyle(.borderless)
@@ -1164,7 +1170,7 @@ struct LandingCandidateReceiptView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("•").foregroundStyle(.purple)
                     (Text(amended.step.name).strikethrough()
-                     + Text(" — \(amended.replacedBy.map(OwnerReviewLandingCopy.replacedByStep) ?? OwnerReviewLandingCopy.replacedByReviewer)"))
+                     + Text(" — \(amended.replacedBy.map(review.replacedByStep) ?? review.replacedByReviewer)"))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1182,12 +1188,12 @@ struct LandingCandidateReceiptView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
-                Text(InlineLandingCopy.policyAgentTurn2SignOff)
+                Text(inline.policyAgentTurn2SignOff)
                     .font(.orbitMeta.weight(.bold))
                     .foregroundStyle(.purple)
                 Spacer(minLength: 6)
                 if let sessionId = candidate.policySessionId, !sessionId.isEmpty {
-                    Button("\(InlineLandingCopy.transcriptLink) ›") {
+                    Button("\(inline.transcriptLink) ›") {
                         openSession(sessionId)
                     }
                     .buttonStyle(.borderless)
@@ -1195,7 +1201,7 @@ struct LandingCandidateReceiptView: View {
                     .foregroundStyle(.purple)
                 }
             }
-            Text(summary + (verdict.map { " Verdict: \($0.rawValue)." } ?? ""))
+            Text(summary + (verdict.map { " " + l10n.t(OrbitL10n.Projects.landingCardVerdict, ["verdict": .text($0.rawValue)]) } ?? ""))
                 .font(.orbitSubtext)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1222,15 +1228,15 @@ struct LandingCandidateReceiptView: View {
     }
 
     private func stepRow(_ step: ProjectLandingPlanStep) -> some View {
-        let waitLine = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: folded)
+        let waitLine = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: folded, l10n: l10n)
         let waits = waitLine != nil
-        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator)
+        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
         let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
         return HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step, noResult: noResult)
+            stepStatusGlyph(step, noResult: noResult, l10n: l10n)
                 .frame(width: 16, alignment: .center)
                 .padding(.top, 2)
-            Text(step.kind == .agentCheck ? InlineLandingCopy.badgeAgent : InlineLandingCopy.badgeShell)
+            Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
                 .font(.orbitMicroLabel.weight(.bold))
                 .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
                 .padding(.horizontal, 6)
@@ -1242,19 +1248,19 @@ struct LandingCandidateReceiptView: View {
                     Text(step.name)
                         .font(.orbitSubtext.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    if needsDecision { needsDecisionCapsule }
-                    if step.status == .fastCarried { fastCarriedStepCapsule }
-                    if step.status == .preexisting { onMainCapsule }
+                    if needsDecision { needsDecisionCapsule(l10n) }
+                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
+                    if step.status == .preexisting { onMainCapsule(l10n) }
                     LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
-                        Text(InlineLandingCopy.hardGuardrailBadge)
+                        Text(inline.hardGuardrailBadge)
                             .font(.orbitMicro.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                     if step.quiet {
-                        Text(InlineLandingCopy.quietLabel(seconds: step.quietSeconds))
+                        Text(inline.quietLabel(seconds: step.quietSeconds))
                             .font(.orbitMicroLabel.weight(.semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 6).padding(.vertical, 1)
@@ -1262,11 +1268,11 @@ struct LandingCandidateReceiptView: View {
                     }
                 }
                 if InlineLandingCopy.stepLeftWithoutResult(step) {
-                    noResultStepDetail(line: noResult, note: step.summary)
+                    noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                } else if let detail = waitLine ?? OwnerReviewLanding.baselineLine(for: step) ?? stepSubtitle(step), !detail.isEmpty {
+                } else if let detail = waitLine ?? OwnerReviewLanding.baselineLine(for: step, l10n: l10n) ?? stepSubtitle(step), !detail.isEmpty {
                     Text(detail)
                         .font(step.kind == .shell && step.summary == nil && !waits ? .orbitMono : .orbitLabel)
                         .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
@@ -1276,7 +1282,7 @@ struct LandingCandidateReceiptView: View {
             }
             Spacer(minLength: 6)
             HStack(spacing: 6) {
-                if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now) {
+                if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
                     Text(dur)
                         .font(.orbitMeta)
                         .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
@@ -1292,12 +1298,12 @@ struct LandingCandidateReceiptView: View {
 
     private func stepSubtitle(_ step: ProjectLandingPlanStep) -> String? {
         if step.status == .fastCarried, let base = step.originalReceiptBaseSha, !base.isEmpty {
-            return InlineLandingCopy.fastCarriedStepDetail(InlineLandingCopy.shortSha(base))
+            return inline.fastCarriedStepDetail(InlineLandingCopy.shortSha(base))
         }
         if let summary = step.summary, !summary.isEmpty { return summary }
-        if step.status == .reused { return InlineLandingCopy.reusedFromPrior }
+        if step.status == .reused { return inline.reusedFromPrior }
         if step.kind == .agentCheck && step.status == .running {
-            return InlineLandingCopy.readOnlyVerifierLive
+            return inline.readOnlyVerifierLive
         }
         return step.spec?.command ?? step.why
     }
@@ -1305,8 +1311,8 @@ struct LandingCandidateReceiptView: View {
     @ViewBuilder private func stepTrailingLink(_ step: ProjectLandingPlanStep) -> some View {
         if step.kind == .agentCheck, let verifierId = step.verifierSessionId, !verifierId.isEmpty {
             let label = step.status == .running
-                ? InlineLandingCopy.watchLink
-                : (step.status == .failed && !step.evidenceFileIds.isEmpty ? InlineLandingCopy.screenshotLink : InlineLandingCopy.reportLink)
+                ? inline.watchLink
+                : (step.status == .failed && !step.evidenceFileIds.isEmpty ? inline.screenshotLink : inline.reportLink)
             Button("\(label) ›") { openSession(verifierId) }
                 .buttonStyle(.borderless)
                 .font(.orbitMeta.weight(.semibold))
@@ -1319,7 +1325,7 @@ struct LandingCandidateReceiptView: View {
                 .font(.orbitMeta.weight(.bold))
                 .foregroundStyle(pr.state == "MERGED" ? .green : .accentColor)
                 .frame(width: 16)
-            Text(InlineLandingCopy.badgeGithub)
+            Text(inline.badgeGithub)
                 .font(.orbitMicroLabel.weight(.bold))
                 .foregroundStyle(.blue)
                 .padding(.horizontal, 6).padding(.vertical, 2)
@@ -1328,7 +1334,7 @@ struct LandingCandidateReceiptView: View {
                 .font(.orbitSubtext.weight(.semibold))
             Spacer(minLength: 6)
             if let urlStr = pr.url, let url = URL(string: urlStr) {
-                Button("\(InlineLandingCopy.prLink) ›") { openURL(url) }
+                Button("\(inline.prLink) ›") { openURL(url) }
                     .buttonStyle(.borderless)
                     .font(.orbitMeta.weight(.semibold))
             }
@@ -1339,7 +1345,7 @@ struct LandingCandidateReceiptView: View {
 
     private func skippedBox(_ skipped: [LandingSkippedCheck]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(InlineLandingCopy.intentionallySkippedHeader)
+            Text(inline.intentionallySkippedHeader)
                 .font(.orbitMicroLabel.weight(.bold))
                 .foregroundStyle(.secondary)
             ForEach(skipped) { item in
@@ -1361,12 +1367,12 @@ struct LandingCandidateReceiptView: View {
 
     private func routedToAuthorBanner(taskTitle: String, sessionId: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            (Text("\(InlineLandingCopy.autoRoutedPrefix) “\(taskTitle)”: ").fontWeight(.semibold)
-             + Text(InlineLandingCopy.autoRoutedSuffix))
+            (Text("\(inline.autoRouted(taskTitle)) ").fontWeight(.semibold)
+             + Text(inline.autoRoutedSuffix))
                 .font(.orbitLabel)
                 .fixedSize(horizontal: false, vertical: true)
             if let sessionId, !sessionId.isEmpty {
-                Button("\(InlineLandingCopy.openTaskSession) ›") { openSession(sessionId) }
+                Button("\(inline.openTaskSession) ›") { openSession(sessionId) }
                     .buttonStyle(.borderless)
                     .font(.orbitLabel.weight(.semibold))
             }
@@ -1380,7 +1386,7 @@ struct LandingCandidateReceiptView: View {
     private var footer: some View {
         HStack(spacing: 10) {
             if candidate.state == .landed, let tree = candidate.candidateTreeSha {
-                Label(InlineLandingCopy.verifiedEqualsLanded(tree), systemImage: "checkmark")
+                Label(inline.verifiedEqualsLanded(tree), systemImage: "checkmark")
                     .font(.orbitMono)
                     .foregroundStyle(.green)
                     .lineLimit(1)
@@ -1391,8 +1397,8 @@ struct LandingCandidateReceiptView: View {
                     .lineLimit(1)
             } else {
                 Text(candidate.quiet
-                     ? InlineLandingCopy.quietLabel(seconds: candidate.quietSeconds)
-                     : InlineLandingCopy.livenessHealthyReceipt)
+                     ? inline.quietLabel(seconds: candidate.quietSeconds)
+                     : inline.livenessHealthyReceipt)
                     .font(.orbitMeta)
                     .foregroundStyle(candidate.quiet ? .orange : .secondary)
                     .lineLimit(1)
@@ -1401,7 +1407,7 @@ struct LandingCandidateReceiptView: View {
             if candidate.state == .awaitingOwner {
                 ownerButtons()
             } else if candidate.state.isCancellable, let onCancel {
-                Button(InlineLandingCopy.cancelLanding, role: .destructive, action: onCancel)
+                Button(inline.cancelLanding, role: .destructive, action: onCancel)
                     .buttonStyle(.borderless)
                     .font(.orbitLabel.weight(.semibold))
                     .disabled(acting)
@@ -1414,8 +1420,8 @@ struct LandingCandidateReceiptView: View {
     /// done, and nothing while checks are unfinished.
     private var awaitingSeal: String? {
         guard let tree = candidate.candidateTreeSha else { return nil }
-        if candidate.verification == nil { return InlineLandingCopy.allChecksVerified(count: steps.count, treeSha: tree) }
-        return OwnerReviewLanding.treeSeal(candidate)
+        if candidate.verification == nil { return inline.allChecksVerified(count: steps.count, treeSha: tree) }
+        return OwnerReviewLanding.treeSeal(candidate, l10n: l10n)
     }
 
     private func openSession(_ id: String) {
@@ -1445,6 +1451,12 @@ struct LandingCandidateAuditSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
+    /// The card's words in the reader's language.
+    private var inline: InlineLandingCopy.Words { InlineLandingCopy.Words(l10n) }
+    private var review: OwnerReviewLandingCopy.Words { OwnerReviewLandingCopy.Words(l10n) }
+    private var compactCopy: CompactLandingCopy.Words { CompactLandingCopy.Words(l10n) }
+    private var audit: InlineLandingCompact.Words { InlineLandingCompact.Words(l10n) }
     @State private var selectedTab: InlineLandingCompact.AuditTab
     @State private var declineOpen = false
 
@@ -1487,24 +1499,24 @@ struct LandingCandidateAuditSheet: View {
     private var isBlocked: Bool { candidate.state == .failed || candidate.state == .conflict }
 
     private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
-        InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator)
+        InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
             .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
     /// "All 7 checks verified" from an older server, the design's seal once every check is done, else nothing.
     private var awaitingSeal: String? {
         guard let tree = candidate.candidateTreeSha else { return nil }
-        if candidate.verification == nil { return InlineLandingCopy.allChecksVerified(count: steps.count, treeSha: tree) }
-        return OwnerReviewLanding.treeSeal(candidate)
+        if candidate.verification == nil { return inline.allChecksVerified(count: steps.count, treeSha: tree) }
+        return OwnerReviewLanding.treeSeal(candidate, l10n: l10n)
     }
 
     private var sheetSubtitle: String {
         var parts: [String] = []
         let count = max(candidate.sourceTaskIds.count, candidate.sourceCommits.count)
         if count > 0 {
-            parts.append(InlineLandingCopy.taskCountLabel(count))
+            parts.append(inline.taskCountLabel(count))
         }
-        parts.append(InlineLandingCopy.stateBadge(candidate, now: now))
+        parts.append(InlineLandingCopy.stateBadge(candidate, now: now, l10n: l10n))
         return parts.joined(separator: " · ")
     }
 
@@ -1515,7 +1527,7 @@ struct LandingCandidateAuditSheet: View {
             if tabs.count > 1 {
                 Picker("", selection: $selectedTab) {
                     ForEach(tabs) { tab in
-                        Text(InlineLandingCompact.tabTitle(tab, candidate: candidate))
+                        Text(InlineLandingCompact.tabTitle(tab, candidate: candidate, l10n: l10n))
                             .tag(tab)
                     }
                 }
@@ -1558,7 +1570,7 @@ struct LandingCandidateAuditSheet: View {
     private var sheetHeader: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(InlineLandingCompact.auditSheetTitle(candidate: candidate, branch: branch))
+                Text(InlineLandingCompact.auditSheetTitle(candidate: candidate, branch: branch, l10n: l10n))
                     .font(.orbitSubtext.weight(.bold))
                     .lineLimit(1)
                 Text(sheetSubtitle)
@@ -1567,7 +1579,7 @@ struct LandingCandidateAuditSheet: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            Button(InlineLandingCompact.doneButton) {
+            Button(audit.doneButton) {
                 dismiss()
             }
             .buttonStyle(.bordered)
@@ -1584,13 +1596,13 @@ struct LandingCandidateAuditSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
-                    Text(InlineLandingCopy.policyAgentTurn2SignOff)
+                    Text(inline.policyAgentTurn2SignOff)
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.purple)
                     Spacer(minLength: 6)
                     transcriptButton
                 }
-                Text(gateSummary + (candidate.gateVerdict.map { " Verdict: \($0.rawValue)." } ?? ""))
+                Text(gateSummary + (candidate.gateVerdict.map { " " + l10n.t(OrbitL10n.Projects.landingCardVerdict, ["verdict": .text($0.rawValue)]) } ?? ""))
                     .font(.orbitSubtext)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1605,7 +1617,7 @@ struct LandingCandidateAuditSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
-                    Text(isHighRisk ? InlineLandingCopy.policyAgentEscalatedDepth : InlineLandingCopy.policyAgentIndependentGate)
+                    Text(isHighRisk ? inline.policyAgentEscalatedDepth : inline.policyAgentIndependentGate)
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.purple)
                         .lineLimit(1)
@@ -1613,7 +1625,7 @@ struct LandingCandidateAuditSheet: View {
                     transcriptButton
                 }
                 if isHighRisk && !verifiedWiki.isEmpty {
-                    Text(InlineLandingCopy.wikiTrapMatched)
+                    Text(inline.wikiTrapMatched)
                         .font(.orbitMicroLabel.weight(.semibold))
                         .foregroundStyle(.purple)
                         .padding(.horizontal, 7)
@@ -1633,7 +1645,7 @@ struct LandingCandidateAuditSheet: View {
 
             if !plan.staticDiffFindings.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(InlineLandingCompact.staticDiffFindingsHeader(plan.staticDiffFindings.count))
+                    Text(InlineLandingCompact.staticDiffFindingsHeader(plan.staticDiffFindings.count, l10n: l10n))
                         .font(.orbitMicroLabel.weight(.bold))
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 8) {
@@ -1658,17 +1670,17 @@ struct LandingCandidateAuditSheet: View {
 
     @ViewBuilder
     private var stepsTabContent: some View {
-        LandingStageStripView(stages: reviewMode.map { OwnerReviewLanding.stages(for: candidate, mode: $0) }
-                              ?? InlineLandingCopy.stages(for: candidate), compact: true)
+        LandingStageStripView(stages: reviewMode.map { OwnerReviewLanding.stages(for: candidate, mode: $0, l10n: l10n) }
+                              ?? InlineLandingCopy.stages(for: candidate, l10n: l10n), compact: true)
         if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "bolt.fill")
                     .font(.orbitSubtext)
                     .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(InlineLandingCopy.smartCatchUpTitle)
+                    Text(inline.smartCatchUpTitle)
                         .font(.orbitLabel.weight(.semibold))
-                    Text(InlineLandingCopy.smartCatchUpSummary(attempt: max(1, candidate.catchUpAttempt)))
+                    Text(inline.smartCatchUpSummary(attempt: max(1, candidate.catchUpAttempt)))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1692,7 +1704,7 @@ struct LandingCandidateAuditSheet: View {
                             .font(.orbitMeta.weight(.bold))
                             .foregroundStyle(pr.state == "MERGED" ? .green : .accentColor)
                             .frame(width: 16)
-                        Text(InlineLandingCopy.badgeGithub)
+                        Text(inline.badgeGithub)
                             .font(.orbitMicroLabel.weight(.bold))
                             .foregroundStyle(.blue)
                             .padding(.horizontal, 6).padding(.vertical, 2)
@@ -1701,7 +1713,7 @@ struct LandingCandidateAuditSheet: View {
                             .font(.orbitSubtext.weight(.semibold))
                         Spacer(minLength: 6)
                         if let urlStr = pr.url, let url = URL(string: urlStr) {
-                            Button("\(InlineLandingCopy.prLink) ›") { openURL(url) }
+                            Button("\(inline.prLink) ›") { openURL(url) }
                                 .buttonStyle(.borderless)
                                 .font(.orbitMeta.weight(.semibold))
                         }
@@ -1719,12 +1731,12 @@ struct LandingCandidateAuditSheet: View {
         }
         if isBlocked, let routedTaskTitle {
             VStack(alignment: .leading, spacing: 6) {
-                (Text("\(InlineLandingCopy.autoRoutedPrefix) “\(routedTaskTitle)”: ").fontWeight(.semibold)
-                 + Text(InlineLandingCopy.autoRoutedSuffix))
+                (Text("\(inline.autoRouted(routedTaskTitle)) ").fontWeight(.semibold)
+                 + Text(inline.autoRoutedSuffix))
                     .font(.orbitLabel)
                     .fixedSize(horizontal: false, vertical: true)
                 if let sessionId = routedTaskSessionId, !sessionId.isEmpty {
-                    Button("\(InlineLandingCopy.openTaskSession) ›") {
+                    Button("\(inline.openTaskSession) ›") {
                         dismiss()
                         onOpenSession(sessionId)
                     }
@@ -1742,7 +1754,7 @@ struct LandingCandidateAuditSheet: View {
     @ViewBuilder
     private var skippedTabContent: some View {
         if let skipped = candidate.plan?.explicitlySkipped, !skipped.isEmpty {
-            Text(InlineLandingCopy.intentionallySkippedHeader)
+            Text(inline.intentionallySkippedHeader)
                 .font(.orbitMicroLabel.weight(.bold))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 10) {
@@ -1767,10 +1779,10 @@ struct LandingCandidateAuditSheet: View {
     }
 
     private func sheetStepRow(_ step: ProjectLandingPlanStep) -> some View {
-        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator)
+        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
         let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
         return HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step, noResult: noResult)
+            stepStatusGlyph(step, noResult: noResult, l10n: l10n)
                 .frame(width: 16, alignment: .center)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -1781,10 +1793,10 @@ struct LandingCandidateAuditSheet: View {
                     Spacer(minLength: 4)
                     HStack(spacing: 6) {
                         if step.status == .reused {
-                            Text(InlineLandingCompact.reusedTag)
+                            Text(audit.reusedTag)
                                 .font(.orbitMeta)
                                 .foregroundStyle(.secondary)
-                        } else if let dur = InlineLandingCopy.stepDuration(step, now: now) {
+                        } else if let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
                             Text(dur)
                                 .font(.orbitMeta)
                                 .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
@@ -1792,10 +1804,10 @@ struct LandingCandidateAuditSheet: View {
                         }
                         if step.kind == .agentCheck, let verifierId = step.verifierSessionId, !verifierId.isEmpty {
                             let label = step.status == .running
-                                ? InlineLandingCopy.watchLink
+                                ? inline.watchLink
                                 : (step.status == .failed && !step.evidenceFileIds.isEmpty
-                                   ? InlineLandingCopy.screenshotLink
-                                   : InlineLandingCopy.reportLink)
+                                   ? inline.screenshotLink
+                                   : inline.reportLink)
                             Button("\(label) ›") {
                                 dismiss()
                                 onOpenSession(verifierId)
@@ -1806,25 +1818,25 @@ struct LandingCandidateAuditSheet: View {
                     }
                 }
                 HStack(spacing: 5) {
-                    Text(step.kind == .agentCheck ? InlineLandingCopy.badgeAgent : InlineLandingCopy.badgeShell)
+                    Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
                         .font(.orbitMicroLabel.weight(.bold))
                         .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
                         .padding(.horizontal, 5).padding(.vertical, 1.5)
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
-                    if needsDecision { needsDecisionCapsule }
-                    if step.status == .fastCarried { fastCarriedStepCapsule }
-                    if step.status == .preexisting { onMainCapsule }
+                    if needsDecision { needsDecisionCapsule(l10n) }
+                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
+                    if step.status == .preexisting { onMainCapsule(l10n) }
                     LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
-                        Text(InlineLandingCopy.hardGuardrailBadge)
+                        Text(inline.hardGuardrailBadge)
                             .font(.orbitMicro.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                     if step.quiet {
-                        Text(InlineLandingCopy.quietLabel(seconds: step.quietSeconds))
+                        Text(inline.quietLabel(seconds: step.quietSeconds))
                             .font(.orbitMicroLabel.weight(.semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
@@ -1840,12 +1852,12 @@ struct LandingCandidateAuditSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if InlineLandingCopy.stepLeftWithoutResult(step) {
-                    noResultStepDetail(line: noResult, note: step.summary)
+                    noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                } else if let detail = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: reviewMode != nil)
-                            ?? OwnerReviewLanding.baselineLine(for: step) ?? InlineLandingCompact.compactStepSubtitle(step),
+                } else if let detail = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: reviewMode != nil, l10n: l10n)
+                            ?? OwnerReviewLanding.baselineLine(for: step, l10n: l10n) ?? InlineLandingCompact.compactStepSubtitle(step, l10n: l10n),
                           !detail.isEmpty {
                     Text(detail)
                         .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
@@ -1862,7 +1874,7 @@ struct LandingCandidateAuditSheet: View {
     @ViewBuilder
     private var transcriptButton: some View {
         if let sessionId = candidate.policySessionId, !sessionId.isEmpty {
-            Button("\(InlineLandingCopy.transcriptLink) ›") {
+            Button("\(inline.transcriptLink) ›") {
                 dismiss()
                 onOpenSession(sessionId)
             }
@@ -1883,7 +1895,7 @@ struct LandingCandidateAuditSheet: View {
             }
             HStack(spacing: 10) {
                 if candidate.state == .landed, let tree = candidate.candidateTreeSha {
-                    Label(InlineLandingCopy.verifiedEqualsLanded(tree), systemImage: "checkmark")
+                    Label(inline.verifiedEqualsLanded(tree), systemImage: "checkmark")
                         .font(.orbitMono)
                         .foregroundStyle(.green)
                         .lineLimit(1)
@@ -1894,8 +1906,8 @@ struct LandingCandidateAuditSheet: View {
                         .lineLimit(1)
                 } else {
                     Text(candidate.quiet
-                         ? InlineLandingCopy.quietLabel(seconds: candidate.quietSeconds)
-                         : InlineLandingCopy.livenessHealthyReceipt)
+                         ? inline.quietLabel(seconds: candidate.quietSeconds)
+                         : inline.livenessHealthyReceipt)
                         .font(.orbitMeta)
                         .foregroundStyle(candidate.quiet ? .orange : .secondary)
                         .lineLimit(1)
@@ -1906,27 +1918,27 @@ struct LandingCandidateAuditSheet: View {
                     // Only the buttons the server's ownerActions allows (design §2.4): no Merge when merge is false.
                     let buttons = OwnerReviewLanding.ownerButtons(for: candidate)
                     if buttons.contains(.decline), onDecline != nil {
-                        Button(OwnerReviewLandingCopy.declineEllipsis) { declineOpen = true }
+                        Button(review.declineEllipsis) { declineOpen = true }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                             .disabled(acting)
                     }
                     if buttons.contains(.clearInjection), let onClearInjection {
-                        Button(OwnerReviewLandingCopy.letAgentsContinue, action: onClearInjection)
+                        Button(review.letAgentsContinue, action: onClearInjection)
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
                             .disabled(acting)
                             .accessibilityIdentifier("landing-sheet-clear-injection")
                     }
                     if buttons.contains(.merge), let onApprove {
-                        Button(InlineLandingCopy.mergeInto(branch), action: onApprove)
+                        Button(inline.mergeInto(branch), action: onApprove)
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
                             .disabled(acting)
                             .accessibilityIdentifier("landing-sheet-approve")
                     }
                 } else if candidate.state.isCancellable, let onCancel {
-                    Button(InlineLandingCopy.cancelLanding, role: .destructive, action: onCancel)
+                    Button(inline.cancelLanding, role: .destructive, action: onCancel)
                         .buttonStyle(.borderless)
                         .font(.orbitLabel.weight(.semibold))
                         .disabled(acting)
@@ -1941,13 +1953,15 @@ struct LandingCandidateAuditSheet: View {
 /// The teal Sandbox badge on a SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1).
 /// `detailed` adds a custom image's last segment and a set cpu; the hover text carries the full reference.
 @ViewBuilder
-private func stepStatusGlyph(_ step: ProjectLandingPlanStep, noResult: String?) -> some View {
+private func stepStatusGlyph(_ step: ProjectLandingPlanStep, noResult: String?, l10n: OrbitL10n) -> some View {
+    let inline = InlineLandingCopy.Words(l10n)
+    let review = OwnerReviewLandingCopy.Words(l10n)
     if noResult != nil {
         Image(systemName: "diamond").font(.orbitMicro).foregroundStyle(.secondary)
-            .accessibilityLabel(InlineLandingCopy.noResult)
+            .accessibilityLabel(inline.noResult)
     } else if InlineLandingCopy.stepLeftWithoutResult(step) {
         Image(systemName: "diamond.fill").font(.orbitMicro).foregroundStyle(.orange)
-            .accessibilityLabel(InlineLandingCopy.needsADecision)
+            .accessibilityLabel(inline.needsADecision)
     } else {
         switch step.status {
         case .passed, .reused, .fastCarried:
@@ -1955,7 +1969,7 @@ private func stepStatusGlyph(_ step: ProjectLandingPlanStep, noResult: String?) 
         case .preexisting:
             // Fails the same way on main: slate, not red; it does not count against the change (board frame V).
             Text(verbatim: "=").font(.orbitMeta.weight(.bold)).foregroundStyle(.secondary)
-                .accessibilityLabel(OwnerReviewLandingCopy.alreadyFailingOnMain)
+                .accessibilityLabel(review.alreadyFailingOnMain)
         case .running:
             ProgressView().controlSize(.mini)
         case .failed, .inconclusive:
@@ -1968,8 +1982,8 @@ private func stepStatusGlyph(_ step: ProjectLandingPlanStep, noResult: String?) 
     }
 }
 
-private var fastCarriedStepCapsule: some View {
-    Text(InlineLandingCopy.fastCarriedBadge)
+private func fastCarriedStepCapsule(_ l10n: OrbitL10n) -> some View {
+    Text(InlineLandingCopy.Words(l10n).fastCarriedBadge)
         .font(.orbitMicroLabel.weight(.semibold))
         .foregroundStyle(.green)
         .padding(.horizontal, 5).padding(.vertical, 1.5)
@@ -1979,8 +1993,8 @@ private var fastCarriedStepCapsule: some View {
 }
 
 /// The "On main" badge on a step that fails the same way on main.
-private var onMainCapsule: some View {
-    Text(OwnerReviewLandingCopy.onMainBadge)
+private func onMainCapsule(_ l10n: OrbitL10n) -> some View {
+    Text(OwnerReviewLandingCopy.Words(l10n).onMainBadge)
         .font(.orbitMicroLabel.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 5).padding(.vertical, 1.5)
@@ -1989,8 +2003,8 @@ private var onMainCapsule: some View {
         .accessibilityIdentifier("landing-step-on-main")
 }
 
-private var needsDecisionCapsule: some View {
-    Text(InlineLandingCopy.needsADecision)
+private func needsDecisionCapsule(_ l10n: OrbitL10n) -> some View {
+    Text(InlineLandingCopy.Words(l10n).needsADecision)
         .font(.orbitMicroLabel.weight(.semibold))
         .foregroundStyle(.orange)
         .padding(.horizontal, 5).padding(.vertical, 1.5)
@@ -1999,11 +2013,11 @@ private var needsDecisionCapsule: some View {
 }
 
 @ViewBuilder
-private func noResultStepDetail(line: String?, note: String?) -> some View {
+private func noResultStepDetail(line: String?, note: String?, l10n: OrbitL10n) -> some View {
     if let line {
         Text(line)
         if let note, !note.isEmpty {
-            DisclosureGroup(InlineLandingCopy.verifierNote) {
+            DisclosureGroup(InlineLandingCopy.Words(l10n).verifierNote) {
                 Text(note).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -2015,6 +2029,8 @@ private func noResultStepDetail(line: String?, note: String?) -> some View {
 private struct LandingSandboxBadge: View {
     let step: ProjectLandingPlanStep
     let detailed: Bool
+    @Environment(\.l10n) private var l10n
+    private var inline: InlineLandingCopy.Words { InlineLandingCopy.Words(l10n) }
 
     // The web badge's teal (`.candidate-sandbox-badge`). Kept here rather than in OrbitTokens, which is macOS-only,
     // because this view is also compiled into the iPhone app.
@@ -2028,8 +2044,8 @@ private struct LandingSandboxBadge: View {
             HStack(spacing: 3) {
                 Image(systemName: "shippingbox")
                     .font(.orbitMicro.weight(.semibold))
-                Text(InlineLandingCopy.badgeSandbox)
-                if detailed, let detail = InlineLandingCopy.sandboxDetail(sandbox) {
+                Text(inline.badgeSandbox)
+                if detailed, let detail = inline.sandboxDetail(sandbox) {
                     Text("· \(detail)")
                         .font(.orbitMicroLabel.monospaced())
                         .truncationMode(.tail)
@@ -2041,7 +2057,7 @@ private struct LandingSandboxBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 1.5)
             .background(Self.fill, in: Capsule())
-            .help(InlineLandingCopy.sandboxHelp(sandbox))
+            .help(inline.sandboxHelp(sandbox))
             .accessibilityElement(children: .combine)
         }
     }
@@ -2058,7 +2074,7 @@ extension LandingCandidateReceiptView {
         let fixed = !stacked
         if buttons.contains(.decline), onDecline != nil {
             Button { declineOpen = true } label: {
-                ownerButtonTitle(OwnerReviewLandingCopy.declineEllipsis, stacked: stacked)
+                ownerButtonTitle(review.declineEllipsis, stacked: stacked)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -2068,7 +2084,7 @@ extension LandingCandidateReceiptView {
         }
         if buttons.contains(.clearInjection), let onClearInjection {
             Button(action: onClearInjection) {
-                ownerButtonTitle(OwnerReviewLandingCopy.letAgentsContinue, stacked: stacked)
+                ownerButtonTitle(review.letAgentsContinue, stacked: stacked)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -2077,7 +2093,7 @@ extension LandingCandidateReceiptView {
             .fixedSize(horizontal: fixed, vertical: fixed)
         }
         if candidate.approvalQueued {
-            Label(OwnerReviewLandingCopy.approvedWaitsForLine, systemImage: "checkmark")
+            Label(review.approvedWaitsForLine, systemImage: "checkmark")
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(.green)
                 .lineLimit(1)
@@ -2085,7 +2101,7 @@ extension LandingCandidateReceiptView {
         }
         if buttons.contains(.merge), let onApprove {
             Button(action: onApprove) {
-                ownerButtonTitle(InlineLandingCopy.mergeInto(branch), stacked: stacked)
+                ownerButtonTitle(inline.mergeInto(branch), stacked: stacked)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -2112,7 +2128,7 @@ extension LandingCandidateReceiptView {
     fileprivate func reviewBody(_ mode: OwnerReviewMode, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 9 : 10) {
             if compact { compactHeader } else { header }
-            LandingStageStripView(stages: OwnerReviewLanding.stages(for: candidate, mode: mode), compact: compact)
+            LandingStageStripView(stages: OwnerReviewLanding.stages(for: candidate, mode: mode, l10n: l10n), compact: compact)
             reviewProblemBox(mode)
             if mode == .ownerReview || mode == .untrusted, let brief = candidate.ownerBriefText {
                 ownerBriefBlock(brief)
@@ -2145,10 +2161,10 @@ extension LandingCandidateReceiptView {
     @ViewBuilder private func reviewProblemBox(_ mode: OwnerReviewMode) -> some View {
         if mode == .untrusted {
             let summary = candidate.gateSummary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let unrun = OwnerReviewLanding.unfinishedInjectionLine(candidate, mode: mode)
-            (Text(OwnerReviewLandingCopy.untrustedLead).fontWeight(.semibold)
+            let unrun = OwnerReviewLanding.unfinishedInjectionLine(candidate, mode: mode, l10n: l10n)
+            (Text(review.untrustedLead).fontWeight(.semibold)
              + Text(summary.isEmpty ? "" : " \(summary)")
-             + Text(" \(OwnerReviewLandingCopy.untrustedTail)")
+             + Text(" \(review.untrustedTail)")
              + Text(unrun.map { " \($0)" } ?? ""))
                 .font(.orbitLabel)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2158,7 +2174,7 @@ extension LandingCandidateReceiptView {
             // N1 has no banner: what it needs is "What changes for you"; the reviewer's reasoning is in its fold.
             EmptyView()
         } else if mode != .question, let why = OwnerReviewLanding.why(candidate, hasCoordinator: hasCoordinator) {
-            (Text(OwnerReviewLandingCopy.whyItStopped).fontWeight(.semibold) + Text(" \(why)"))
+            (Text(review.whyItStopped).fontWeight(.semibold) + Text(" \(why)"))
                 .font(.orbitLabel)
                 .fixedSize(horizontal: false, vertical: true)
                 .reviewBox(tint: .orange)
@@ -2169,7 +2185,7 @@ extension LandingCandidateReceiptView {
     /// N1 · "What changes for you": the reviewer's brief for the owner, in owner terms.
     private func ownerBriefBlock(_ brief: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(OwnerReviewLandingCopy.whatChangesForYou)
+            Text(review.whatChangesForYou)
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
             Text(brief)
@@ -2197,10 +2213,10 @@ extension LandingCandidateReceiptView {
         HStack(alignment: .center, spacing: 8) {
             coordinatorMark
             VStack(alignment: .leading, spacing: 2) {
-                (Text(OwnerReviewLandingCopy.coordinator).fontWeight(.semibold)
+                (Text(review.coordinator).fontWeight(.semibold)
                  + Text(projectName.map { " · \($0)" } ?? ""))
                     .font(.orbitLabel)
-                Text(OwnerReviewLandingCopy.coordinatorWorking)
+                Text(review.coordinatorWorking)
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2218,7 +2234,7 @@ extension LandingCandidateReceiptView {
 
     @ViewBuilder private var openConversationLink: some View {
         if let coordinatorSessionId {
-            Button("\(OwnerReviewLandingCopy.openConversation) ›") { openSession(coordinatorSessionId) }
+            Button("\(review.openConversation) ›") { openSession(coordinatorSessionId) }
                 .buttonStyle(.borderless)
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
@@ -2239,7 +2255,7 @@ extension LandingCandidateReceiptView {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 coordinatorMark
-                Text(OwnerReviewLandingCopy.coordinatorAsks)
+                Text(review.coordinatorAsks)
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
             }
@@ -2258,13 +2274,13 @@ extension LandingCandidateReceiptView {
             }
             HStack(spacing: 8) {
                 if let tree {
-                    Text(OwnerReviewLandingCopy.appliesToTree(tree))
+                    Text(review.appliesToTree(tree))
                         .font(.orbitMono)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                Button(OwnerReviewLandingCopy.answer) {
+                Button(review.answer) {
                     if let chosen { onAnswer?(chosen) }
                 }
                 .buttonStyle(.borderedProminent)
@@ -2331,7 +2347,7 @@ extension LandingCandidateReceiptView {
                             HStack(spacing: 7) {
                                 shellFoldCheckmark
                                 shellFoldBadge
-                                Text(OwnerReviewLandingCopy.shellChecksPassed(shell.count))
+                                Text(review.shellChecksPassed(shell.count))
                                     .font(.orbitSubtext.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(2)
@@ -2361,7 +2377,7 @@ extension LandingCandidateReceiptView {
         HStack(spacing: 7) {
             shellFoldCheckmark
             shellFoldBadge
-            Text(OwnerReviewLandingCopy.shellChecksPassed(shell.count))
+            Text(review.shellChecksPassed(shell.count))
                 .font(.orbitSubtext.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
@@ -2386,7 +2402,7 @@ extension LandingCandidateReceiptView {
     }
 
     private var shellFoldBadge: some View {
-        Text(InlineLandingCopy.badgeShell)
+        Text(inline.badgeShell)
             .font(.orbitMicroLabel.weight(.bold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 5)
@@ -2396,7 +2412,7 @@ extension LandingCandidateReceiptView {
     }
 
     @ViewBuilder private func shellFoldDuration(_ shell: [ProjectLandingPlanStep]) -> some View {
-        if let total = OwnerReviewLanding.totalDuration(shell) {
+        if let total = OwnerReviewLanding.totalDuration(shell, l10n: l10n) {
             Text(total)
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
@@ -2406,7 +2422,7 @@ extension LandingCandidateReceiptView {
     }
 
     private var shellFoldAction: some View {
-        Text(shellFoldOpen ? "\(OwnerReviewLandingCopy.hide) ⌃" : "\(OwnerReviewLandingCopy.show) ⌄")
+        Text(shellFoldOpen ? "\(review.hide) ⌃" : "\(review.show) ⌄")
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(Color.accentColor)
             .fixedSize()
@@ -2473,21 +2489,21 @@ extension LandingCandidateReceiptView {
     }
 
     private var reviewerFoldTitle: some View {
-        Text("✦ \(OwnerReviewLandingCopy.reviewerPlanAndSignOff)")
+        Text("✦ \(review.reviewerPlanAndSignOff)")
             .font(.orbitMeta.weight(.bold))
             .foregroundStyle(.purple)
     }
 
     private var reviewerFoldSummary: some View {
-        Text(OwnerReviewLanding.reviewerSummary(candidate))
+        Text(OwnerReviewLanding.reviewerSummary(candidate, l10n: l10n))
             .font(.orbitLabel)
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
 
     private func reviewerFoldAction(compact: Bool) -> some View {
-        Text(compact ? "\(OwnerReviewLandingCopy.show) ›"
-             : reviewerFoldOpen ? "\(OwnerReviewLandingCopy.hide) ⌃" : "\(OwnerReviewLandingCopy.show) ⌄")
+        Text(compact ? "\(review.show) ›"
+             : reviewerFoldOpen ? "\(review.hide) ⌃" : "\(review.show) ⌄")
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(Color.accentColor)
             .fixedSize()
@@ -2497,13 +2513,13 @@ extension LandingCandidateReceiptView {
     @ViewBuilder private func verifiedSeal(compact: Bool = false) -> some View {
         let unrun = OwnerReviewLanding.unfinishedInjectionCount(candidate, mode: reviewMode)
         if unrun > 0 {
-            Text(OwnerReviewLandingCopy.checksDidntRun(unrun))
+            Text(review.checksDidntRun(unrun))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .lineLimit(compact ? nil : 1)
                 .fixedSize(horizontal: false, vertical: compact)
                 .accessibilityIdentifier("landing-unrun-checks")
-        } else if let seal = OwnerReviewLanding.treeSeal(candidate) {
+        } else if let seal = OwnerReviewLanding.treeSeal(candidate, l10n: l10n) {
             if compact {
                 // A wrapped Label puts its continuation line under the icon; this style keeps the Label's own icon
                 // and hangs the text, so the one-line look is unchanged.
@@ -2527,12 +2543,12 @@ extension LandingCandidateReceiptView {
     private func reviewFooter(_ mode: OwnerReviewMode, compact: Bool) -> some View {
         HStack(spacing: 10) {
             if mode == .coordinator && !decideMyself {
-                Text(OwnerReviewLandingCopy.nothingToDoYet)
+                Text(review.nothingToDoYet)
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Button("\(OwnerReviewLandingCopy.decideMyself) ›") {
+                Button("\(review.decideMyself) ›") {
                     withAnimation(.easeInOut(duration: 0.15)) { decideMyself = true }
                 }
                 .buttonStyle(.borderless)
@@ -2569,17 +2585,17 @@ extension LandingCandidateReceiptView {
                 Image(systemName: "arrow.uturn.right")
                     .font(.orbitSubtext)
                     .foregroundStyle(.secondary)
-                Text(OwnerReviewLandingCopy.movedOn)
+                Text(review.movedOn)
                     .font(.orbitSubtext.weight(.semibold))
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(OwnerReviewLandingCopy.movedOnLine) \(OwnerReviewLanding.nothingPushedLine(candidate))")
+                Text("\(review.movedOnLine) \(OwnerReviewLanding.nothingPushedLine(candidate, l10n: l10n))")
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 if let newLandingSessionId {
-                    Button("\(OwnerReviewLandingCopy.newerLanding) ›") { openSession(newLandingSessionId) }
+                    Button("\(review.newerLanding) ›") { openSession(newLandingSessionId) }
                         .buttonStyle(.borderless)
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
@@ -2601,10 +2617,10 @@ extension LandingCandidateReceiptView {
             HStack(alignment: .center, spacing: 8) {
                 coordinatorMark
                 VStack(alignment: .leading, spacing: 2) {
-                    Text([coordinatorSessionId != nil ? OwnerReviewLandingCopy.coordinator : OwnerReviewLandingCopy.agents,
+                    Text([coordinatorSessionId != nil ? review.coordinator : review.agents,
                           projectName].compactMap { $0 }.joined(separator: " · "))
                         .font(.orbitLabel.weight(.semibold))
-                    Text(OwnerReviewLanding.agentsFixingDetail(candidate))
+                    Text(OwnerReviewLanding.agentsFixingDetail(candidate, l10n: l10n))
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2621,7 +2637,7 @@ extension LandingCandidateReceiptView {
                 reviewStepList(compact: compact)
             }
             reviewerFold(compact: compact)
-            Text(OwnerReviewLandingCopy.nothingForYouNotInNeedsYou)
+            Text(review.nothingForYouNotInNeedsYou)
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("landing-agents-fixing-foot")
@@ -2637,11 +2653,11 @@ extension LandingCandidateReceiptView {
                 Image(systemName: "minus.circle")
                     .font(.orbitSubtext)
                     .foregroundStyle(.secondary)
-                Text(OwnerReviewLanding.declinedTitle(candidate, now: now))
+                Text(OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n))
                     .font(.orbitSubtext.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Text(OwnerReviewLandingCopy.declined)
+                Text(review.declined)
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
@@ -2651,7 +2667,7 @@ extension LandingCandidateReceiptView {
                     .fixedSize()
             }
             if let reason = candidate.declineReason, !reason.isEmpty {
-                Text("“\(reason)”")
+                Text("“\(OwnerReviewLanding.declineReasonWords(candidate, l10n: l10n))”")
                     .font(.orbitLabel)
                     .italic()
                     .foregroundStyle(.secondary)
@@ -2667,13 +2683,13 @@ extension LandingCandidateReceiptView {
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(candidate.candidateTreeSha.map {
-                    OwnerReviewLandingCopy.treeNothingPushed(InlineLandingCopy.shortSha($0), branch)
-                } ?? "\(InlineLandingCopy.nothingPushedPrefix) \(branch)")
+                    review.treeNothingPushed(InlineLandingCopy.shortSha($0), branch)
+                } ?? inline.nothingPushed(branch))
                     .font(.orbitMono)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button(declinedChecksOpen ? "\(OwnerReviewLandingCopy.hideChecks) ⌃" : "\(OwnerReviewLandingCopy.showChecks) ⌄") {
+                Button(declinedChecksOpen ? "\(review.hideChecks) ⌃" : "\(review.showChecks) ⌄") {
                     withAnimation(.easeInOut(duration: 0.15)) { declinedChecksOpen.toggle() }
                 }
                 .buttonStyle(.borderless)
@@ -2692,14 +2708,14 @@ extension LandingCandidateReceiptView {
         let line: Text
         switch next {
         case .stopped:
-            line = Text(OwnerReviewLandingCopy.coordinatorStopped).fontWeight(.semibold)
-                + Text(" \(OwnerReviewLandingCopy.coordinatorStoppedTail)")
+            line = Text(review.coordinatorStopped).fontWeight(.semibold)
+                + Text(" \(review.coordinatorStoppedTail)")
         case .revising:
-            line = Text(OwnerReviewLandingCopy.coordinatorRevising).fontWeight(.semibold)
-                + Text(" \(OwnerReviewLandingCopy.coordinatorRevisingTail)")
+            line = Text(review.coordinatorRevising).fontWeight(.semibold)
+                + Text(" \(review.coordinatorRevisingTail)")
         case .notified:
-            line = Text(OwnerReviewLandingCopy.coordinatorNotified).fontWeight(.semibold)
-                + Text(" \(OwnerReviewLandingCopy.coordinatorNotifiedTail)")
+            line = Text(review.coordinatorNotified).fontWeight(.semibold)
+                + Text(" \(review.coordinatorNotifiedTail)")
         }
         return HStack(alignment: .center, spacing: 8) {
             coordinatorMark
@@ -2708,7 +2724,7 @@ extension LandingCandidateReceiptView {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
             if next == .revising, let newLandingSessionId {
-                Button("\(OwnerReviewLandingCopy.newLanding) ›") { openSession(newLandingSessionId) }
+                Button("\(review.newLanding) ›") { openSession(newLandingSessionId) }
                     .buttonStyle(.borderless)
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
@@ -2744,6 +2760,9 @@ struct LandingDeclineSheet: View {
     let onDecline: (LandingDeclineReasonKind, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
+    private var review: OwnerReviewLandingCopy.Words { OwnerReviewLandingCopy.Words(l10n) }
+    private var inline: InlineLandingCopy.Words { InlineLandingCopy.Words(l10n) }
     @State private var kind: LandingDeclineReasonKind = .needsChanges
     @State private var note = ""
 
@@ -2754,11 +2773,11 @@ struct LandingDeclineSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(InlineLandingCopy.cancel) { dismiss() }
+                        Button(inline.cancel) { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button { submit() } label: {
-                            Text(OwnerReviewLandingCopy.decline).fontWeight(.semibold).foregroundStyle(.red)
+                            Text(review.decline).fontWeight(.semibold).foregroundStyle(.red)
                         }
                         .disabled(busy)
                         .accessibilityIdentifier("landing-decline-submit")
@@ -2772,9 +2791,9 @@ struct LandingDeclineSheet: View {
             form
             HStack(spacing: 8) {
                 Spacer()
-                Button(InlineLandingCopy.cancel) { dismiss() }
+                Button(inline.cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(OwnerReviewLandingCopy.decline) { submit() }
+                Button(review.decline) { submit() }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
                     .keyboardShortcut(.defaultAction)
@@ -2790,25 +2809,25 @@ struct LandingDeclineSheet: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(OwnerReviewLandingCopy.declineTitle)
+            Text(review.declineTitle)
                 #if os(iOS)
                 .font(.orbitHeading(2).weight(.bold))
                 #else
                 .font(.orbitCardTitle)
                 #endif
-            Text(OwnerReviewLandingCopy.declineLead(branch))
+            Text(review.declineLead(branch))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
-                option(.needsChanges, OwnerReviewLandingCopy.declineNeedsChanges, OwnerReviewLandingCopy.declineNeedsChangesHint)
+                option(.needsChanges, review.declineNeedsChanges, review.declineNeedsChangesHint)
                 Divider()
-                option(.doNotLand, OwnerReviewLandingCopy.declineDoNotLand, OwnerReviewLandingCopy.declineDoNotLandHint)
+                option(.doNotLand, review.declineDoNotLand, review.declineDoNotLandHint)
             }
             .padding(.horizontal, 10)
             .background(Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.18), lineWidth: 1))
-            TextField(OwnerReviewLandingCopy.declineNote, text: $note, axis: .vertical)
+            TextField(review.declineNote, text: $note, axis: .vertical)
                 .lineLimit(2...6)
                 .textFieldStyle(.plain)
                 .font(.orbitLabel)

@@ -1,5 +1,6 @@
-import type { SessionMessageCard } from '@orbit/shared';
-import { MODE_OPTIONS } from './workspaceDefaults';
+import { t as englishT, type createTranslator, type SessionMessageCard } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Another Orbit session's message, as the control plane recorded who sent it beside the turn's echo
@@ -27,18 +28,12 @@ export function parseSessionMessage(payload: unknown): SessionMessageCard | null
   };
 }
 
-/** The word in front of the sending session's title, on the card's head. */
-export const SESSION_MESSAGE_FROM = 'From';
 /** What a session with no title is called where its title would be. */
-export const SESSION_MESSAGE_UNTITLED = 'Untitled session';
-/** The foot line: who this is not. */
-export const SESSION_MESSAGE_NOT_YOU = 'Sent by another Orbit session, not by you';
-export const SESSION_MESSAGE_OPEN_TASK = 'Its task ↗';
-export const SESSION_MESSAGE_UNDELIVERED = 'The session has not confirmed it received this.';
+export const SESSION_MESSAGE_UNTITLED = englishT('sessions.listUntitled');
 
 /** The sending session as the card names it: its title, or what an untitled one is called. */
-export function sessionMessageTitle(card: SessionMessageCard): string {
-  return card.fromTitle.trim() || SESSION_MESSAGE_UNTITLED;
+export function sessionMessageTitle(card: Pick<SessionMessageCard, 'fromTitle'>, t: TranslateFn = englishT): string {
+  return card.fromTitle.trim() || t('sessions.listUntitled');
 }
 
 /** The block delivery appends after another session's message (apiserver `sessionMessageBlock`). */
@@ -46,20 +41,30 @@ const SESSION_MESSAGE_BLOCK = /<orbit-session-message\b[^>]*>[\s\S]*?<\/orbit-se
 /** The block's sentence for a sender that may do less than this session (apiserver `narrowerSenderNote`). */
 const NARROWER_SENDER = /The sender runs in (\S+), which is narrower than this session's (\S+)\./;
 
+const MODE_KEYS = {
+  default: 'sessions.pickerModeDefault',
+  plan: 'sessions.pickerModePlan',
+  acceptEdits: 'sessions.pickerModeAcceptEdits',
+  auto: 'sessions.pickerModeAuto',
+  dontAsk: 'sessions.pickerModeDontAsk',
+  bypassPermissions: 'sessions.pickerModeBypass',
+} as const;
+
 /** A permission mode as the mode picker names it; a mode this client does not know, as sent. */
-function modeLabel(mode: string): string {
-  return MODE_OPTIONS.find((option) => option.value === mode)?.label ?? mode;
+function modeLabel(mode: string, t: TranslateFn): string {
+  const key: (typeof MODE_KEYS)[keyof typeof MODE_KEYS] | undefined = MODE_KEYS[mode as keyof typeof MODE_KEYS];
+  return key ? t(key) : mode;
 }
 
 /** The card's line for a sender that runs narrower than this session (board session-message-attached-line ③). */
-export function sessionMessageNarrower(from: string, to: string): string {
-  return `Sender runs in ${modeLabel(from)}, narrower than this session's ${modeLabel(to)}: not taken as your approval`;
+export function sessionMessageNarrower(from: string, to: string, t: TranslateFn = englishT): string {
+  return t('sessions.messageNarrower', { from: modeLabel(from, t), to: modeLabel(to, t) });
 }
 
 /** The sender's narrower permission mode, read only from the recorded session-message block. */
-export function parseSessionMessageNarrower(note: string | null | undefined): string | null {
+export function parseSessionMessageNarrower(note: string | null | undefined, t: TranslateFn = englishT): string | null {
   if (!note) return null;
   const blocks = note.match(SESSION_MESSAGE_BLOCK) ?? [];
   const narrower = blocks.map((block) => NARROWER_SENDER.exec(block)).find((m) => m != null);
-  return narrower ? sessionMessageNarrower(narrower[1], narrower[2]) : null;
+  return narrower ? sessionMessageNarrower(narrower[1], narrower[2], t) : null;
 }

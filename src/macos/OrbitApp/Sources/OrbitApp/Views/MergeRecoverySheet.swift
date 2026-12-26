@@ -9,6 +9,7 @@ import UIKit
 /// nudge: the merge is on hold until the owner acts. A spinner stands in for the mark while the
 /// runner works on it.
 struct MergeRecoveryRow: View {
+    @Environment(\.l10n) private var l10n
     let recovery: MergeRecovery
     let working: Bool
     let open: () -> Void
@@ -25,7 +26,7 @@ struct MergeRecoveryRow: View {
                 }
                 .font(.orbitMeta)
                 .frame(width: 16)
-                Text(recovery.title)
+                Text(recovery.title(l10n))
                     .font(.orbitLabel.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -40,7 +41,7 @@ struct MergeRecoveryRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens the merge review")
+        .accessibilityHint(l10n.t(OrbitL10n.Projects.mergeRecoveryOpensReview))
     }
 }
 
@@ -57,6 +58,7 @@ struct MergeRecoveryRow: View {
 struct MergeRecoverySheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     /// The step pressed here, so its button — and only its — says Working… while the runner runs it.
     @State private var pressed: MergeRecoveryButton?
@@ -96,7 +98,7 @@ struct MergeRecoverySheet: View {
         let working = console.worktree.busy || d.mergeStatus == "pending"
         let repair = MergeRepairRow(detail: d)
         let blocked = working || turnActive || repair?.state == .running
-        let buttons = r.buttons(supported: supported, repair: repair)
+        let buttons = r.buttons(supported: supported, repair: repair, l10n: l10n)
         // The server is checking what the repair did: the last check's findings are about to be replaced.
         let checking = repair?.checking == true
         let landed = r.code == "ALREADY_LANDED"
@@ -146,16 +148,18 @@ struct MergeRecoverySheet: View {
         Group {
             if let message = d.mergeError, !r.ready {
                 Section {
-                    NavigationLink("Details") { RecoveryTextPage(title: "Details", text: message, close: close) }
+                    NavigationLink(l10n.t(OrbitL10n.Projects.mergeRecoveryDetails)) {
+                        RecoveryTextPage(title: l10n.t(OrbitL10n.Projects.mergeRecoveryDetails), text: message, close: close)
+                    }
                 }
             }
             if let conflicts = r.conflicts, !conflicts.isEmpty {
                 Section {
                     ForEach(conflicts, id: \.self) { Text($0).font(.orbitMono).textSelection(.enabled) }
                 } header: {
-                    Text(r.conflictsTitle).textCase(nil)
+                    Text(r.conflictsTitle(l10n)).textCase(nil)
                 } footer: {
-                    if let note = r.targetMovedNote { footnote(note) }
+                    if let note = r.targetMovedNote(l10n) { footnote(note) }
                 }
             }
             // The branches in one row: what the review is about, before what it lists.
@@ -163,7 +167,7 @@ struct MergeRecoverySheet: View {
                 NavigationLink {
                     RecoveryBranchesPage(recovery: r, branch: d.branch, close: close)
                 } label: {
-                    RecoveryRouteRow(branch: d.branch, target: target, relation: r.targetRelation)
+                    RecoveryRouteRow(branch: d.branch, target: target, relation: r.targetRelation(l10n))
                 }
             }
             let candidate = r.candidateSha != nil ? r.patch : nil
@@ -175,23 +179,25 @@ struct MergeRecoverySheet: View {
                     ForEach(inline.shown, id: \.sha) { MergeRecoveryCommitRow(commit: $0, origin: r.origin(of: $0)) }
                     if inline.hidden > 0 {
                         NavigationLink {
-                            RecoveryCommitsPage(title: "Pushes to origin/\(target)", commits: push,
-                                                origin: r.origin(of:), close: close)
+                            RecoveryCommitsPage(title: l10n.t(OrbitL10n.Projects.mergeRecoveryPushesToTitle, ["branch": .text(target)]),
+                                                commits: push, origin: r.origin(of:), close: close)
                         } label: {
-                            RecoveryLinkRow(title: "All \(push.count) commits",
-                                            subtitle: Text("\(inline.hidden) more from this session"), value: "")
+                            RecoveryLinkRow(title: l10n.t(OrbitL10n.Projects.mergeRecoveryAllCommits, ["count": .text(String(push.count))]),
+                                            subtitle: Text(l10n.t(OrbitL10n.Projects.mergeRecoveryMoreFromSession,
+                                                                  ["count": .text(String(inline.hidden))])),
+                                            value: "")
                         }
                     }
                     if let candidate { candidateDiffLink(target: target, patch: candidate, close: close) }
                 } header: {
                     HStack {
-                        Text("Pushes to origin/\(target)")
+                        Text(l10n.t(OrbitL10n.Projects.mergeRecoveryPushesToTitle, ["branch": .text(target)]))
                         Spacer(minLength: 8)
-                        Text("\(push.count) \(push.count == 1 ? "commit" : "commits")")
+                        Text(l10n.t(OrbitL10n.Projects.branchCommits, ["count": .number(push.count)]))
                     }
                     .textCase(nil)
                 } footer: {
-                    Text(r.landingNote)
+                    Text(r.landingNote(l10n))
                 }
             } else {
                 // A runner that predates the push list: the local-only commits on their own.
@@ -200,7 +206,7 @@ struct MergeRecoverySheet: View {
                         ForEach(commits, id: \.sha) { MergeRecoveryCommitRow(commit: $0) }
                     } header: {
                         HStack {
-                            Text("Local-only commits — included in the push")
+                            Text(l10n.t(OrbitL10n.Projects.mergeRecoveryLocalOnlyTitle))
                             Spacer(minLength: 8)
                             Text("\(commits.count)")
                         }
@@ -215,7 +221,7 @@ struct MergeRecoverySheet: View {
                 Section {
                     checkRow(check, close: close)
                 } footer: {
-                    if let note = r.reviewNote { Text(note) }
+                    if let note = r.reviewNote(l10n) { Text(note) }
                 }
             }
         }
@@ -227,25 +233,26 @@ struct MergeRecoverySheet: View {
     private func header(_ r: MergeRecovery, check: MergeRecoveryButton?, working: Bool, checking: Bool,
                         blocked: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(r.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(r.title(l10n)).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if checking {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Checking the repair…")
+                    Text(l10n.t(OrbitL10n.Projects.mergeRecoveryCheckingRepair))
                 }
                 .font(.orbitSubtext)
                 .foregroundStyle(.secondary)
             } else if working {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Working…")
+                    Text(l10n.t(OrbitL10n.Projects.mergeRecoveryWorking))
                 }
                 .font(.orbitSubtext)
                 .foregroundStyle(.secondary)
             } else if r.checkedAt != nil || check != nil {
                 HStack(spacing: 4) {
                     if let checkedAt = r.checkedAt {
-                        Text("Checked \(RelativeTime.format(checkedAt) ?? checkedAt)")
+                        Text(l10n.t(OrbitL10n.Projects.mergeRecoveryChecked,
+                                    ["ago": .text(RelativeTime.format(checkedAt).map(l10n.agoWords) ?? checkedAt)]))
                         if check != nil { Text("·") }
                     }
                     // Borderless, so only the words are the target — not the whole list row.
@@ -262,20 +269,19 @@ struct MergeRecoverySheet: View {
     }
 
     private func lede(_ r: MergeRecovery) -> String? {
-        let t = r.targetBranch
+        let branch: [String: OrbitL10n.Argument] = ["branch": .text(r.targetBranch)]
         if r.ready {
             // With the push listed, its note says how it lands.
             guard (r.pushCommits ?? []).isEmpty else { return nil }
-            return "Preserves both target histories.\(r.addsMergeCommit == true ? " Adds one merge commit." : "")"
+            return l10n.t(OrbitL10n.Projects.mergeRecoveryPreserves)
+                + (r.addsMergeCommit == true ? l10n.t(OrbitL10n.Projects.mergeRecoveryAddsMergeCommit) : "")
         }
         switch r.code {
-        case "TARGET_DIVERGED": return "Local \(t) and origin/\(t) each have unique commits."
-        case "TARGET_AHEAD":
-            return "Local \(t) has extra commits that are not on origin/\(t). Review them before continuing this merge."
-        case "LOCAL_SYNC_PENDING":
-            return "The remote contains the reviewed candidate. Save blocking local edits before syncing; this action only updates this machine."
-        case "REPAIR_IN_PROGRESS": return "Some files in the repair worktree are still unresolved."
-        case "ALREADY_LANDED": return r.landedSummary()
+        case "TARGET_DIVERGED": return l10n.t(OrbitL10n.Projects.mergeRecoveryDiverged, branch)
+        case "TARGET_AHEAD": return l10n.t(OrbitL10n.Projects.mergeRecoveryTargetAhead, branch)
+        case "LOCAL_SYNC_PENDING": return l10n.t(OrbitL10n.Projects.mergeRecoverySyncPendingNote)
+        case "REPAIR_IN_PROGRESS": return l10n.t(OrbitL10n.Projects.mergeRecoveryUnresolvedFiles)
+        case "ALREADY_LANDED": return r.landedSummary(l10n: l10n)
         default: return nil
         }
     }
@@ -288,13 +294,13 @@ struct MergeRecoverySheet: View {
             HStack(spacing: 10) {
                 repairMark(repair.state).frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(repair.headline)
+                    Text(repair.headline(l10n))
                         .font(.orbitLabel.weight(.semibold))
-                    Text(repair.title ?? "Resolve merge recovery for \(target)")
+                    Text(repair.title ?? l10n.t(OrbitL10n.Projects.mergeRecoveryResolveFor, ["branch": .text(target)]))
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    if let status = repair.status() {
+                    if let status = repair.status(l10n: l10n) {
                         Text(status)
                             .font(.orbitMeta)
                             .foregroundStyle(statusTone(repair.state))
@@ -309,7 +315,7 @@ struct MergeRecoverySheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens the repair session")
+        .accessibilityHint(l10n.t(OrbitL10n.Projects.mergeRecoveryOpensRepair))
     }
 
     @ViewBuilder
@@ -353,23 +359,23 @@ struct MergeRecoverySheet: View {
                 ForEach(landed, id: \.sha) { MergeRecoveryCommitRow(commit: $0, landed: true) }
             } header: {
                 HStack {
-                    Text("On origin/\(target)")
+                    Text(l10n.t(OrbitL10n.Projects.mergeRecoveryOnOriginTitle, ["branch": .text(target)]))
                     Spacer(minLength: 8)
-                    Text("\(landed.count) \(landed.count == 1 ? "commit" : "commits")")
+                    Text(l10n.t(OrbitL10n.Projects.branchCommits, ["count": .number(landed.count)]))
                 }
                 .textCase(nil)
             } footer: {
-                if let note = r.landedByContentNote { footnote(note) }
+                if let note = r.landedByContentNote(l10n) { footnote(note) }
             }
         }
         Section {
             NavigationLink {
                 RecoveryBranchesPage(recovery: r, branch: d.branch, close: close)
             } label: {
-                RecoveryRouteRow(branch: d.branch, target: target, relation: r.targetRelation)
+                RecoveryRouteRow(branch: d.branch, target: target, relation: r.targetRelation(l10n))
             }
         } footer: {
-            if let note = r.landedLocalNote { footnote(note) }
+            if let note = r.landedLocalNote(l10n) { footnote(note) }
         }
     }
 
@@ -383,12 +389,14 @@ struct MergeRecoverySheet: View {
 
     @ViewBuilder
     private func checkRow(_ check: MergeRecovery.Check, close: @escaping () -> Void) -> some View {
-        let row = LabeledContent("Merge check") {
-            Text(check.status == "unconfigured" ? "Not configured" : check.status == "passed" ? "Passed" : "Failed")
+        let row = LabeledContent(l10n.t(OrbitL10n.Projects.mergeRecoveryMergeCheck)) {
+            Text(l10n.t(check.status == "unconfigured" ? OrbitL10n.Projects.mergeRecoveryCheckStateUnconfigured
+                        : check.status == "passed" ? OrbitL10n.Projects.mergeRecoveryCheckStatePassed
+                        : OrbitL10n.Projects.mergeRecoveryCheckStateFailed))
                 .foregroundStyle(check.status == "failed" ? Color.red : Color.secondary)
         }
         if let output = check.output, !output.isEmpty {
-            NavigationLink { RecoveryTextPage(title: "Check output", text: output, close: close) } label: { row }
+            NavigationLink { RecoveryTextPage(title: l10n.t(OrbitL10n.Projects.mergeRecoveryCheckOutput), text: output, close: close) } label: { row }
         } else {
             row
         }
@@ -400,9 +408,10 @@ struct MergeRecoverySheet: View {
         return NavigationLink {
             CandidateDiffPage(target: target, patch: patch, files: files, close: close)
         } label: {
-            RecoveryLinkRow(title: "Complete candidate diff",
-                            subtitle: Text("Against origin/\(target) · ") + diffStat(files),
-                            value: "\(files.count) \(files.count == 1 ? "file" : "files")")
+            RecoveryLinkRow(title: l10n.t(OrbitL10n.Projects.mergeRecoveryCandidateDiffRow),
+                            subtitle: Text(l10n.t(OrbitL10n.Projects.mergeRecoveryAgainstOrigin, ["branch": .text(target)]) + " · ")
+                                + diffStat(files),
+                            value: l10n.t(OrbitL10n.Projects.checkoutFiles, ["count": .number(files.count)]))
         }
     }
 
@@ -445,7 +454,7 @@ struct MergeRecoverySheet: View {
                         .multilineTextAlignment(.center)
                 }
                 if !supported {
-                    Text("Update the runner to use target synchronization recovery.")
+                    Text(l10n.t(OrbitL10n.Projects.mergeRecoveryUpdateRunner))
                         .font(.orbitSubtext)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -461,7 +470,7 @@ struct MergeRecoverySheet: View {
     }
 
     private func title(_ step: MergeRecoveryButton, working: Bool) -> String {
-        working && pressed == step ? "Working…" : step.title
+        working && pressed == step ? l10n.t(OrbitL10n.Projects.mergeRecoveryWorking) : step.title
     }
 
     private func run(_ step: MergeRecoveryButton, _ r: MergeRecovery) {
@@ -504,11 +513,12 @@ struct MergeRecoverySheet: View {
 
 /// The sheet's ✕, on every page of it: back steps out of a page, this closes the review.
 private struct RecoveryCloseButton: ToolbarContent {
+    @Environment(\.l10n) private var l10n
     let close: () -> Void
     var body: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
             Button(action: close) { Image(systemName: "xmark") }
-                .accessibilityLabel("Close")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
         }
     }
 }
@@ -516,13 +526,14 @@ private struct RecoveryCloseButton: ToolbarContent {
 /// One commit: its subject, then where it comes from (in the push's list), who, when and which. One
 /// already on origin leads with the day it got there.
 private struct MergeRecoveryCommitRow: View {
+    @Environment(\.l10n) private var l10n
     let commit: MergeRecoveryCommit
     var origin: MergeRecoveryCommitOrigin? = nil
     var landed = false
 
     var body: some View {
-        let byWhen = landed ? "\(MergeRecovery.mergedDay(commit)) · \(commit.author)"
-            : "\(commit.author) · \(RelativeTime.format(commit.date) ?? commit.date)"
+        let byWhen = landed ? "\(MergeRecovery.mergedDay(commit, l10n: l10n)) · \(commit.author)"
+            : "\(commit.author) · \(RelativeTime.format(commit.date).map(l10n.agoWords) ?? commit.date)"
         VStack(alignment: .leading, spacing: 2) {
             Text(commit.subject).font(.orbitSubtext).lineLimit(2)
             (originLabel
@@ -538,9 +549,9 @@ private struct MergeRecoveryCommitRow: View {
     private var originLabel: Text {
         switch origin {
         case nil: return Text("")
-        case .localOnly?: return Text(MergeRecoveryCommitOrigin.localOnly.label).fontWeight(.semibold).foregroundStyle(.orange)
+        case .localOnly?: return Text(MergeRecoveryCommitOrigin.localOnly.label(l10n)).fontWeight(.semibold).foregroundStyle(.orange)
             + Text(" · ")
-        case let origin?: return Text("\(origin.label) · ")
+        case let origin?: return Text("\(origin.label(l10n)) · ")
         }
     }
 }
@@ -548,6 +559,7 @@ private struct MergeRecoveryCommitRow: View {
 /// The review's branch information in one row: this session's branch into the target, and how the
 /// local target stands against origin once a check has read both.
 private struct RecoveryRouteRow: View {
+    @Environment(\.l10n) private var l10n
     let branch: String?
     let target: String
     let relation: String?
@@ -557,7 +569,7 @@ private struct RecoveryRouteRow: View {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.branch").font(.orbitMeta).foregroundStyle(.secondary)
                 Group {
-                    if let branch { BranchLabelView(branch: branch) } else { Text("This session").font(.orbitMono) }
+                    if let branch { BranchLabelView(branch: branch) } else { Text(l10n.t(OrbitL10n.Projects.mergeRecoveryOriginSession)).font(.orbitMono) }
                 }
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -610,6 +622,7 @@ private struct RecoveryCommitsPage: View {
 /// The candidate's complete diff against the remote target, by file — the bar's own diff list rows —
 /// each opening that file's coloured patch.
 private struct CandidateDiffPage: View {
+    @Environment(\.l10n) private var l10n
     let target: String
     let patch: String
     let files: [UnifiedDiffFile]
@@ -620,7 +633,7 @@ private struct CandidateDiffPage: View {
             ForEach(CandidateDiffListLogic.rows(hasFiles: !files.isEmpty)) { row in
                 switch row {
                 case .text:
-                    Text(patch.isEmpty ? "No content changes." : patch)
+                    Text(patch.isEmpty ? l10n.t(OrbitL10n.Projects.mergeRecoveryNoContentChanges) : patch)
                         .font(.orbitDiffLine)
                         .textSelection(.enabled)
                 case .files:
@@ -628,7 +641,7 @@ private struct CandidateDiffPage: View {
                 }
             }
         }
-        .navigationTitle("Candidate diff")
+        .navigationTitle(l10n.t(OrbitL10n.Projects.mergeRecoveryCandidateDiffTitle))
         .toolbar { RecoveryCloseButton(close: close) }
     }
 
@@ -646,7 +659,8 @@ private struct CandidateDiffPage: View {
         } header: {
             let add = files.reduce(0) { $0 + max(0, $1.additions) }
             let del = files.reduce(0) { $0 + max(0, $1.deletions) }
-            (Text("Against origin/\(target) · \(files.count) \(files.count == 1 ? "file" : "files") · ")
+            (Text(l10n.t(OrbitL10n.Projects.mergeRecoveryAgainstOrigin, ["branch": .text(target)]) + " · "
+                  + l10n.t(OrbitL10n.Projects.checkoutFiles, ["count": .number(files.count)]) + " · ")
                 + Text("+\(add)").foregroundStyle(.green) + Text(" −\(del)").foregroundStyle(.red))
                 .textCase(nil)
         }
@@ -654,13 +668,14 @@ private struct CandidateDiffPage: View {
 }
 
 private struct CandidateFilePage: View {
+    @Environment(\.l10n) private var l10n
     let file: UnifiedDiffFile
     let close: () -> Void
 
     var body: some View {
         ScrollView {
             if file.additions < 0 || file.deletions < 0 {
-                Text("Binary file — no preview")
+                Text(l10n.t(OrbitL10n.Projects.mergeRecoveryBinaryNoPreview))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -671,7 +686,7 @@ private struct CandidateFilePage: View {
                     Text(attr).font(.orbitDiffLine).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if trimmed {
-                        Text("(preview trimmed)").font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Projects.mergeRecoveryPreviewTrimmed)).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                 }
                 .padding(12)
@@ -686,6 +701,7 @@ private struct CandidateFilePage: View {
 /// origin has that local doesn't, and the candidate with the private branch and checkout it was built
 /// in. Full SHAs and paths, selectable to copy.
 private struct RecoveryBranchesPage: View {
+    @Environment(\.l10n) private var l10n
     let recovery: MergeRecovery
     let branch: String?
     let close: () -> Void
@@ -700,9 +716,9 @@ private struct RecoveryBranchesPage: View {
                 switch item {
                 case .source:
                     Section {
-                        row(branch ?? "This session", r.sourceSha)
+                        row(branch ?? l10n.t(OrbitL10n.Projects.mergeRecoveryOriginSession), r.sourceSha)
                     } header: {
-                        Text("Source").textCase(nil)
+                        Text(l10n.t(OrbitL10n.Projects.mergeRecoverySource)).textCase(nil)
                     }
                 case .target:
                     targetSection(t)
@@ -710,28 +726,28 @@ private struct RecoveryBranchesPage: View {
                     remoteCommitsSection(t)
                 case .candidate:
                     Section {
-                        row("Candidate", r.candidateSha)
-                        row("Repair branch", r.repairBranch)
-                        row("Repair worktree", r.repairWorktree)
+                        row(l10n.t(OrbitL10n.Projects.mergeRecoveryCandidate), r.candidateSha)
+                        row(l10n.t(OrbitL10n.Projects.mergeRecoveryRepairBranch), r.repairBranch)
+                        row(l10n.t(OrbitL10n.Projects.mergeRecoveryRepairWorktree), r.repairWorktree)
                     } header: {
-                        Text("Candidate").textCase(nil)
+                        Text(l10n.t(OrbitL10n.Projects.mergeRecoveryCandidate)).textCase(nil)
                     }
                 }
             }
         }
-        .navigationTitle("Branches")
+        .navigationTitle(l10n.t(OrbitL10n.Projects.mergeRecoveryBranches))
         .toolbar { RecoveryCloseButton(close: close) }
     }
 
     /// The target's two refs, and what the local one is to the remote.
     private func targetSection(_ target: String) -> some View {
         Section {
-            row("Local \(target)", recovery.localSha)
+            row(l10n.t(OrbitL10n.Projects.mergeRecoveryLocalTarget, ["branch": .text(target)]), recovery.localSha)
             row("origin/\(target)", recovery.remoteSha)
         } header: {
-            Text("Target").textCase(nil)
+            Text(l10n.t(OrbitL10n.Projects.mergeRecoveryTarget)).textCase(nil)
         } footer: {
-            if let relation = recovery.targetRelation { Text(relation) }
+            if let relation = recovery.targetRelation(l10n) { Text(relation) }
         }
     }
 
@@ -740,9 +756,9 @@ private struct RecoveryBranchesPage: View {
         Section {
             ForEach(recovery.remoteCommits ?? [], id: \.sha) { MergeRecoveryCommitRow(commit: $0) }
         } header: {
-            Text("Already on origin/\(target)").textCase(nil)
+            Text(l10n.t(OrbitL10n.Projects.mergeRecoveryAlreadyOn, ["branch": .text(target)])).textCase(nil)
         } footer: {
-            Text("Brought to this machine by the sync; not pushed.")
+            Text(l10n.t(OrbitL10n.Projects.mergeRecoveryBroughtBySync))
         }
     }
 

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { matchPath, useLocation } from 'react-router-dom';
 import { deleteTask } from '../lib/taskDeletion';
 import { encodeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { rememberTaskRunSidebar } from '../lib/taskRunSidebar';
 import { useCloseTaskOverPage, useOpenTaskOverPage } from '../lib/taskInPlace';
 import { useRightSlot, useSlotOccupant } from '../lib/rightSlot';
@@ -26,6 +27,7 @@ import { TaskDetailPanel } from './TaskDetailPanel';
  * column, at the column's width, so nothing beside the conversation moves.
  */
 export function TaskOverPagePanel({ taskId }: { taskId: string }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const openTask = useOpenTaskOverPage();
@@ -50,7 +52,7 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
     onSuccess: async () => {
       close();
       qc.removeQueries({ queryKey: ['task', taskId], exact: true });
-      message.success('Task deleted');
+      message.success(t('projects.taskDeleted'));
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['tasks'] }),
         qc.invalidateQueries({ queryKey: ['task'] }),
@@ -59,7 +61,7 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
     onError: (e: Error) => message.error(e.message),
   });
   const [helpHost, setHelpHost] = useState<HTMLDivElement | null>(null);
-  useSlotOccupant('task', hereSessionId !== null, closePanel, 'Task', helpHost ?? undefined);
+  useSlotOccupant('task', hereSessionId !== null, closePanel, t('sessions.ownerRequestTask'), helpHost ?? undefined);
   if (hereSessionId && slot.top?.id !== 'task') {
     if (docked && slot.below?.id === 'task' && (!slot.top?.host || slot.top.host === helpHost)) {
       return <div ref={setHelpHost} style={{ width: 420, flex: 'none' }} />;

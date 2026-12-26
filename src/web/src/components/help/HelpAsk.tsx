@@ -36,6 +36,7 @@ import {
   reportTitle,
 } from '../../lib/help/stillStuck';
 import { useVisibleHelpErrors } from '../../lib/help/useVisibleHelpErrors';
+import { useLocale } from '../../lib/locale';
 import { meQuery, runnersQuery } from '../../lib/queries';
 import { runnerIsOffline, type AttentionRunner } from '../../lib/runnerAttention';
 import { useToast } from '../../lib/toast';
@@ -44,7 +45,6 @@ import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
 import './HelpAsk.css';
 
 /** The line beside send in every Ask composer: the guide reads, and changes nothing without the owner's approval. */
-const READS_ONLY = 'Reads only · asks before changing';
 
 /**
  * A new conversation in the guide's panel (docs/mocks/guide-in-ask 04 ④; help-center board 02 ①): the guide says
@@ -63,6 +63,7 @@ export function NewAsk({
   setupQuestions?: string[];
   onAsked: (askId: string) => void;
 }) {
+  const { t } = useLocale();
   const { pathname } = useLocation();
   const me = useQuery(meQuery());
   const firstName = me.data?.name?.trim().split(/\s+/u)[0];
@@ -76,7 +77,7 @@ export function NewAsk({
   const page: HelpAskPage | null = chipOff
     ? null
     : handed
-      ? askPage(helpArticlePath(handed), `Article: ${handed.title}`, [])
+      ? askPage(helpArticlePath(handed), t('common.helpAskArticleChip', { title: handed.title }), [])
       : askPage(pathname, routeLabel(pathname), errors);
   const qc = useQueryClient();
   const toast = useToast();
@@ -88,12 +89,15 @@ export function NewAsk({
   const offlineRunner = ((runners.data ?? []) as Array<AttentionRunner & { name: string; displayName?: string | null }>)
     .find((r) => runnerIsOffline(r, now));
   const offline = offlineRunner ? offlineRunner.displayName?.trim() || offlineRunner.name : null;
-  const questions = setupQuestions ?? suggestedQuestions({
-    errors,
-    articles,
-    pageArticles: forThisPage(articles, pathname, errors).map((row) => row.article),
-    offlineMachine: offline,
-  });
+  const questions = setupQuestions ?? suggestedQuestions(
+    {
+      errors,
+      articles,
+      pageArticles: forThisPage(articles, pathname, errors).map((row) => row.article),
+      offlineMachine: offline,
+    },
+    t,
+  );
   const ask = async (content: string) => {
     if (sending) return;
     setSending(true);
@@ -103,7 +107,7 @@ export function NewAsk({
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
       onAsked(made.id);
     } catch (error) {
-      toast.error((error as Error).message || 'The question could not be sent.');
+      toast.error((error as Error).message || t('common.helpAskSendError'));
     } finally {
       setSending(false);
     }
@@ -112,13 +116,12 @@ export function NewAsk({
     <div className="help-ask-pane" data-help-pane="ask" {...handedOver}>
       <div className="help-ask-scroll">
         {!setupQuestions && <div className="help-ask-hero">
-          <h3>{firstName ? `Hi ${firstName}. What can I help with?` : 'What can I help with?'}</h3>
+          <h3>{firstName ? t('common.helpAskGreeting', { name: firstName }) : t('common.helpAskHeroTitle')}</h3>
           <p>
-            I can set things up with you, or work out what went wrong. I read your account&apos;s status and the help
-            center; I change nothing unless you approve.
+            {t('common.helpAskHeroDesc')}
           </p>
         </div>}
-        <div className="help-ask-suggestions" role="group" aria-label="Suggested questions">
+        <div className="help-ask-suggestions" role="group" aria-label={t('common.helpAskSuggestionsAria')}>
           {questions.map((q) => (
             <button key={q} type="button" className="help-ask-suggestion" disabled={sending} onClick={() => void ask(q)}>
               {q}
@@ -127,7 +130,7 @@ export function NewAsk({
         </div>
       </div>
       <AskComposer
-        placeholder="Ask the assistant"
+        placeholder={t('common.helpAskPlaceholder')}
         initial={query ?? ''}
         disabled={false}
         sending={sending}
@@ -157,6 +160,7 @@ function AskComposer({
   /** The question box, for Still stuck → Tell it what's still wrong to put the cursor in. */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
+  const { t } = useLocale();
   const [text, setText] = useState(initial);
   useEffect(() => setText(initial), [initial]);
   const send = () => {
@@ -176,7 +180,7 @@ function AskComposer({
         <span className="help-ask-chip" data-help-ask-chip>
           {chip.icon ?? <span className="help-ask-chip-page" aria-hidden />}
           <span>{chip.label}</span>
-          <button type="button" aria-label={`Remove ${chip.label}`} onClick={chip.onRemove}>
+          <button type="button" aria-label={t('common.helpAskRemoveChipAria', { label: chip.label })} onClick={chip.onRemove}>
             <CloseOutlined />
           </button>
         </span>
@@ -191,8 +195,8 @@ function AskComposer({
         onKeyDown={onKey}
       />
       <div className="help-ask-composer-foot">
-        <span className="help-ask-readonly">{READS_ONLY}</span>
-        <button type="button" className="help-ask-send" aria-label="Send" disabled={!text.trim() || disabled || sending} onClick={send}>
+        <span className="help-ask-readonly">{t('common.helpAskReadOnly')}</span>
+        <button type="button" className="help-ask-send" aria-label={t('common.helpAskSendAria')} disabled={!text.trim() || disabled || sending} onClick={send}>
           <ArrowUpOutlined />
         </button>
       </div>
@@ -214,6 +218,7 @@ export function AskConversation({
   onDetach?: () => void;
   onOpenArticle: (slug: string, path: string) => void;
 }) {
+  const { t } = useLocale();
   const conversation = useQuery(helpAskQuery(askId));
   const qc = useQueryClient();
   const data = conversation.data;
@@ -235,7 +240,7 @@ export function AskConversation({
       qc.setQueryData(helpAskQuery(askId).queryKey, next);
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
     } catch (error) {
-      toast.error((error as Error).message || 'The follow-up could not be sent.');
+      toast.error((error as Error).message || t('common.helpAskFollowUpError'));
     } finally {
       setSending(false);
     }
@@ -244,10 +249,10 @@ export function AskConversation({
     <div className="help-ask-pane" data-help-pane="ask" data-help-ask-session={askId}>
       <div className="help-ask-head">
         <div className="help-ask-head-text">
-          <div className="help-ask-title">{data?.title ?? exchanges[0]?.question ?? 'Ask'}</div>
+          <div className="help-ask-title">{data?.title ?? exchanges[0]?.question ?? t('common.helpDrawerTabAsk')}</div>
           {data?.failure && (
             <div data-help-failure-kind={data.failure.failureKind ?? 'unknown'}>
-              {data.failure.failureKind ? `Classified cause · ${data.failure.failureKind.toLowerCase().replace(/[._-]/g, ' ')}` : 'Cause not classified'}
+              {data.failure.failureKind ? t('common.helpAskClassifiedCause', { cause: data.failure.failureKind.toLowerCase().replace(/[._-]/g, ' ') }) : t('common.helpAskUnclassifiedCause')}
             </div>
           )}
         </div>
@@ -273,10 +278,10 @@ export function AskConversation({
             }
           />
         ))}
-        {conversation.isError && <div className="help-ask-error">{(conversation.error as Error).message || 'This question could not be read.'}</div>}
+        {conversation.isError && <div className="help-ask-error">{(conversation.error as Error).message || t('common.helpAskReadError')}</div>}
         <div ref={bottom} />
       </div>
-      <AskComposer placeholder="Ask a follow-up" disabled={working || !data} sending={sending} chip={data?.failure && onDetach ? { label: guideObjectLabel(data.failure), onRemove: onDetach } : null} onSend={followUp} inputRef={composer} />
+      <AskComposer placeholder={t('common.helpAskFollowUpPlaceholder')} disabled={working || !data} sending={sending} chip={data?.failure && onDetach ? { label: guideObjectLabel(data.failure, t), onRemove: onDetach } : null} onSend={followUp} inputRef={composer} />
     </div>
   );
 }
@@ -305,6 +310,7 @@ function Exchange({
   /** The Still stuck card, shown under the last answer once it is answered No. */
   stillStuck: ReactNode;
 }) {
+  const { t } = useLocale();
   const { vote: verdict, choose: setVerdict } = useHelpVote('answer', askAnswerId(askId, exchange.index));
   const text = exchange.answer;
   const parsed = useMemo(() => parseAnswer(text), [text]);
@@ -314,7 +320,7 @@ function Exchange({
       {text ? (
         <AskAnswer parsed={parsed} onOpenArticle={onOpenArticle} />
       ) : working ? (
-        <div className="help-ask-working">Looking…</div>
+        <div className="help-ask-working">{t('common.helpAskLooking')}</div>
       ) : exchange.error ? (
         <div className="help-ask-error">{exchange.error}</div>
       ) : null}
@@ -329,9 +335,9 @@ function Exchange({
       {action && <GuideActionView askId={askId} action={action} />}
       {last && !working && text && (
         <div className="help-ask-verdict">
-          <span>Did this answer it?</span>
-          <button type="button" aria-pressed={verdict === 'yes'} onClick={() => setVerdict('yes')}>Yes</button>
-          <button type="button" aria-pressed={verdict === 'no'} onClick={() => setVerdict('no')}>No</button>
+          <span>{t('common.helpAskDidThisAnswer')}</span>
+          <button type="button" aria-pressed={verdict === 'yes'} onClick={() => setVerdict('yes')}>{t('common.helpYes')}</button>
+          <button type="button" aria-pressed={verdict === 'no'} onClick={() => setVerdict('no')}>{t('common.helpNo')}</button>
         </div>
       )}
       {last && !working && (unknownCause || verdict === 'no') && stillStuck}
@@ -360,6 +366,7 @@ function StillStuck({
   exchanges: readonly AskExchange[];
   onTellIt: () => void;
 }) {
+  const { t } = useLocale();
   const stuck = useQuery(helpAskStuckQuery(askId));
   const qc = useQueryClient();
   const toast = useToast();
@@ -386,7 +393,7 @@ function StillStuck({
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'stuck', askId] });
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
     } catch (error) {
-      toast.error((error as Error).message || 'The question could not be sent to your admin.');
+      toast.error((error as Error).message || t('common.helpStuckAdminError'));
     } finally {
       setSending(false);
     }
@@ -400,15 +407,15 @@ function StillStuck({
     <div className="help-ask-still-stuck" data-help-still-stuck>
       <div className="help-ask-stuck-card">
         <div className="help-ask-stuck-head">
-          <div className="help-ask-stuck-title">Still stuck?</div>
-          <div className="help-ask-stuck-sub">Say what's still wrong and the assistant tries again, or hand it to a person.</div>
+          <div className="help-ask-stuck-title">{t('common.helpStuckTitle')}</div>
+          <div className="help-ask-stuck-sub">{t('common.helpStuckSub')}</div>
         </div>
         <button type="button" className="help-ask-stuck-row" data-row-focus="" data-help-stuck="retry" onClick={() => {
           recordStuck(askId, 'retry');
           onTellIt();
         }}>
           <span className="help-ask-stuck-icon" aria-hidden><EditOutlined /></span>
-          <span className="help-ask-stuck-text"><span>Tell it what's still wrong</span></span>
+          <span className="help-ask-stuck-text"><span>{t('common.helpStuckRetry')}</span></span>
           <RightOutlined className="help-ask-stuck-chevron" />
         </button>
         {data?.admin && (
@@ -422,13 +429,13 @@ function StillStuck({
           >
             <span className="help-ask-stuck-icon is-person" aria-hidden>{initialsOf(withAdmin?.adminName ?? data.admin.name)}</span>
             <span className="help-ask-stuck-text">
-              <span>Ask your admin</span>
+              <span>{t('common.helpStuckAskAdmin')}</span>
               <span className="help-ask-stuck-note">
                 {withAdmin
-                  ? `Sent to ${withAdmin.adminName}. It is in their tasks.`
+                  ? t('common.helpStuckSentToAdmin', { name: withAdmin.adminName })
                   : sending
-                    ? `Sending to ${data.admin.name}…`
-                    : `${data.admin.name} · sends this chat as a task`}
+                    ? t('common.helpStuckSendingToAdmin', { name: data.admin.name })
+                    : t('common.helpStuckAdminHint', { name: data.admin.name })}
               </span>
             </span>
             {withAdmin ? <CheckOutlined className="help-ask-stuck-chevron" /> : <RightOutlined className="help-ask-stuck-chevron" />}
@@ -448,20 +455,20 @@ function StillStuck({
         >
           <span className="help-ask-stuck-icon is-github" aria-hidden><GithubOutlined /></span>
           <span className="help-ask-stuck-text">
-            <span>Report on GitHub</span>
-            <span className="help-ask-stuck-note">Opens a prefilled issue. You review it first.</span>
+            <span>{t('common.helpStuckReportGithub')}</span>
+            <span className="help-ask-stuck-note">{t('common.helpStuckReportGithubHint')}</span>
           </span>
           <ExportOutlined className="help-ask-stuck-chevron" />
         </button>
       </div>
       {reviewing && data && (
         <div className="help-ask-report" data-help-report>
-          <div className="help-ask-report-heading">What a report includes</div>
+          <div className="help-ask-report-heading">{t('common.helpStuckReportHeading')}</div>
           <pre className="help-ask-report-body" data-help-report-body>{body}</pre>
           <div className="help-ask-report-foot">
-            <span>{REPORT_NOT_INCLUDED}.</span>
+            <span>{t('common.helpStuckReportNotIncluded')}.</span>
             <button type="button" className="help-ask-primary" onClick={openIssue}>
-              Open on GitHub <ExportOutlined />
+              {t('common.helpStuckOpenGithub')} <ExportOutlined />
             </button>
           </div>
         </div>
@@ -474,6 +481,7 @@ function StillStuck({
 const keepAskLinks = (url: string) => (url.startsWith('cite:') || url.startsWith('orbit:/') ? url : defaultUrlTransform(url));
 
 function AskAnswer({ parsed, onOpenArticle }: { parsed: ReturnType<typeof parseAnswer>; onOpenArticle: (slug: string, path: string) => void }) {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const account = useHelpAccount();
   const bySource = new Map<number, AskSource>(parsed.sources.map((s) => [s.n, s]));
@@ -486,7 +494,7 @@ function AskAnswer({ parsed, onOpenArticle }: { parsed: ReturnType<typeof parseA
           <button
             type="button"
             className="help-ask-cite"
-            aria-label={source ? `Source ${n}: ${source.title}` : `Source ${n}`}
+            aria-label={source ? t('common.helpAskSourceTitled', { n: String(n), title: source.title }) : t('common.helpAskSourceNumber', { n: String(n) })}
             onClick={() => source && onOpenArticle(source.slug, source.path)}
           >
             {n}
@@ -510,7 +518,7 @@ function AskAnswer({ parsed, onOpenArticle }: { parsed: ReturnType<typeof parseA
         </Markdown>
       </div>
       {parsed.sources.length > 0 && (
-        <ol className="help-ask-sources" aria-label="Sources">
+        <ol className="help-ask-sources" aria-label={t('common.helpAskSourcesAria')}>
           {parsed.sources.map((s) => (
             <li key={s.n}>
               <span className="help-ask-cite is-static" aria-hidden>{s.n}</span>

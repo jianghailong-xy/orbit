@@ -73,6 +73,7 @@ private extension EnvironmentValues {
 /// which says compact for any sheet on an iPad whatever its size.
 struct SettingsSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var width: CGFloat = 0
 
@@ -166,7 +167,7 @@ struct SettingsSheet: View {
         ToolbarItem(placement: .topBarTrailing) {
             // Use the sheet's dismiss action at every depth, rather than popping a page.
             Button { dismiss() } label: { Image(systemName: "xmark") }
-                .accessibilityLabel("Close")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
         }
     }
 }
@@ -179,6 +180,7 @@ private struct SettingsPageView: View {
         switch page {
         case .general:        SessionSettingsPage()
         case .notifications:  NotificationSettingsPage()
+        case .appearance:     AppearanceSettingsPage()
         // Drive's Storage: one card, which opens the Drive's page with Trash on it.
         case .storage:        DriveStoragePage()
         case .sandboxes:      SandboxesSettingsPage()
@@ -200,12 +202,11 @@ private struct SettingsPageView: View {
 /// Settings' root: the account, then `SettingsHome`'s groups, then Sign out.
 struct SettingsHomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.scenePhase) private var scenePhase
     /// Set in the two-column sheet, where the list stands beside the page it has selected.
     @Environment(\.settingsSelection) private var selection
 
-    @State private var theme = "system"
-    @State private var seeded = false
     /// This device's own answer to "may Orbit alert you" — nil until asked.
     @State private var alertsAllowed: Bool?
     @State private var confirmingSignOut = false
@@ -241,7 +242,7 @@ struct SettingsHomeView: View {
                                 self.row(row)
                             }
                         } header: {
-                            if let header = SettingsHome.header(group) { SettingsHeader(header) }
+                            if let header = SettingsHome.header(group, l10n: l10n) { SettingsHeader(header) }
                         }
                     }
                 }
@@ -250,44 +251,38 @@ struct SettingsHomeView: View {
             deleteAccountSection
         }
         .settingsAnchorScroll()
-        .navigationTitle("Settings")
+        .navigationTitle(l10n.t(OrbitL10n.Settings.title))
         // Beside the page the list has no header to stand in for its title, so it says it large.
         .navigationBarTitleDisplayMode(selection == nil ? .inline : .large)
         .toolbar {
             if selection == nil {
                 ToolbarItem(placement: .principal) {
-                    Text("Settings").font(.headline).opacity(headerScrolledAway ? 1 : 0)
+                    Text(l10n.t(OrbitL10n.Settings.title)).font(.headline).opacity(headerScrolledAway ? 1 : 0)
                 }
             }
         }
         // Signing out asks first, in the shape the width calls for (see `ConfirmationStyle`): an alert
         // on a phone, the anchored panel on a tablet.
-        .orbitConfirmation(SettingsCopy.signOutTitle, isPresented: $confirmingSignOut) {
-            Button(SettingsCopy.signOut, role: .destructive) { model.logout() }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+        .orbitConfirmation(l10n.t(OrbitL10n.Settings.signOutTitle), isPresented: $confirmingSignOut) {
+            Button(l10n.t(OrbitL10n.Auth.signOut), role: .destructive) { model.logout() }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
         // Deleting the account (App Store Review Guideline 5.1.1(v)) says what it does before it is done.
-        .orbitConfirmation(SettingsCopy.deleteAccountTitle, isPresented: $confirmingDelete) {
-            Button(SettingsCopy.deleteAccountConfirm, role: .destructive) { deleteAccount() }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+        .orbitConfirmation(l10n.t(OrbitL10n.Settings.deleteAccountTitle), isPresented: $confirmingDelete) {
+            Button(l10n.t(OrbitL10n.Settings.deleteAccount), role: .destructive) { deleteAccount() }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text(SettingsCopy.deleteAccountMessage)
+            Text(l10n.t(OrbitL10n.Settings.deleteAccountMessage))
         }
-        .alert(SettingsCopy.deleteAccountFailed, isPresented: Binding(
+        .alert(l10n.t(OrbitL10n.Settings.deleteAccountFailed), isPresented: Binding(
             get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
         } message: {
             Text(deleteFailure ?? "")
         }
         .sheet(isPresented: $editingProfile) {
             ProfileEditSheet(name: model.user?.name ?? "")
         }
-        // Changes apply the moment they are made, as settings do on iOS. The write is guarded
-        // against the value the account already has, so seeding the picker never writes.
-        .onChange(of: theme) { _, value in
-            model.saveTheme(value)
-        }
-        .onAppear(perform: seed)
         // Each row's value is its own read, so they are asked for side by side. The Machines group's count
         // and Providers' value are what Needs you holds: the machines, and the pools — a Codex one of the
         // account's own with its people and keys, which say whether it can run.
@@ -335,7 +330,7 @@ struct SettingsHomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(SettingsCopy.editProfile)
+            .accessibilityLabel(l10n.t(OrbitL10n.Settings.pageEditProfile))
             .accessibilityValue(displayName)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: Bool.self) { proxy in
@@ -359,7 +354,7 @@ struct SettingsHomeView: View {
                             .font(.headline)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
-                        Text(SettingsCopy.editProfile)
+                        Text(l10n.t(OrbitL10n.Settings.pageEditProfile))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -368,7 +363,7 @@ struct SettingsHomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(SettingsCopy.editProfile)
+            .accessibilityLabel(l10n.t(OrbitL10n.Settings.pageEditProfile))
             .accessibilityValue(displayName)
         }
     }
@@ -378,13 +373,13 @@ struct SettingsHomeView: View {
         Section {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(SettingsCopy.notificationsOffTitle).font(.headline)
-                    Text(SettingsCopy.notificationsOffDetail)
+                    Text(l10n.t(OrbitL10n.Settings.notificationsOffTitle)).font(.headline)
+                    Text(l10n.t(OrbitL10n.Settings.notificationsOffDetail))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Button(SettingsCopy.turnOn) {
+                Button(l10n.t(OrbitL10n.Settings.turnOn)) {
                     Task { alertsAllowed = await turnOnAlerts(model, now: alertsAllowed) }
                 }
                 .buttonStyle(.borderedProminent)
@@ -397,13 +392,6 @@ struct SettingsHomeView: View {
     @ViewBuilder private func row(_ row: SettingsHome.Row) -> some View {
         let label = SettingsRowLabel(row)
         switch row {
-        case .appearance:
-            Picker(selection: $theme) {
-                Text("System").tag("system")
-                Text("Light").tag("light")
-                Text("Dark").tag("dark")
-            } label: { label }
-            .settingRow("theme")
         case .providers:
             SettingsLink(NavNode.settingsPage(.providers)) {
                 LabeledContent {
@@ -423,7 +411,7 @@ struct SettingsHomeView: View {
                     }
                 } label: { label }
             }
-        case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:
+        case .general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens, .github:
             if let page = SettingsHome.page(row) {
                 SettingsLink(NavNode.settingsPage(page)) {
                     LabeledContent { if let value = value(of: row) { Text(value) } } label: { label }
@@ -436,7 +424,7 @@ struct SettingsHomeView: View {
     private var providersValue: (text: String, needsYou: Bool)? {
         let lists = MachinesAndModelsLists(model)
         guard lists.settled,
-              let text = SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count) else { return nil }
+              let text = SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count, l10n: l10n) else { return nil }
         return (text, true)
     }
 
@@ -449,11 +437,11 @@ struct SettingsHomeView: View {
     private func value(of row: SettingsHome.Row) -> String? {
         switch row {
         case .notifications:
-            return SettingsHome.notificationsValue(allowed: alertsAllowed)
+            return SettingsHome.notificationsValue(allowed: alertsAllowed, l10n: l10n)
         case .sharedLinks:
-            return model.sharedLinks?.activeCount.map(SettingsHome.sharedLinksValue)
+            return model.sharedLinks?.activeCount.map { SettingsHome.sharedLinksValue(active: $0, l10n: l10n) }
         case .accessTokens:
-            return model.accessTokens?.activeCount.map(SettingsHome.accessTokensValue)
+            return model.accessTokens?.activeCount.map { SettingsHome.accessTokensValue(active: $0, l10n: l10n) }
         case .github:
             return SettingsHome.githubValue(model.github)
         case .storage:
@@ -468,7 +456,7 @@ struct SettingsHomeView: View {
         Section {
             Button(role: .destructive) { confirmingDelete = true } label: {
                 Label {
-                    Text(deletingAccount ? SettingsCopy.deletingAccount : SettingsCopy.deleteAccount)
+                    Text(deletingAccount ? l10n.t(OrbitL10n.Settings.deletingAccount) : l10n.t(OrbitL10n.Settings.deleteAccount))
                 } icon: {
                     if deletingAccount {
                         ProgressView()
@@ -496,18 +484,12 @@ struct SettingsHomeView: View {
             // form row's icon would otherwise take the accent.
             Button(role: .destructive) { confirmingSignOut = true } label: {
                 Label {
-                    Text(SettingsCopy.signOut)
+                    Text(l10n.t(OrbitL10n.Auth.signOut))
                 } icon: {
                     Image(systemName: "rectangle.portrait.and.arrow.right").foregroundStyle(Color.red)
                 }
             }
         }
-    }
-
-    private func seed() {
-        guard !seeded else { return }
-        seeded = true
-        theme = model.theme
     }
 }
 
@@ -531,6 +513,7 @@ private struct EditBadge: View {
 /// managed runner's setup card leads the group while the server offers it, as it leads the page.
 private struct SettingsMachinesSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var addingRunner = false
 
     var body: some View {
@@ -551,7 +534,7 @@ private struct SettingsMachinesSection: View {
                 }
             }
             ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID)) { r in
-                let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status)
+                let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status, l10n: l10n)
                 SettingsLink(NavNode.runnerDetail(runnerID: r.id)) {
                     RunnerRow(runner: r, workspaces: runners?.agents(forRunner: r.id) ?? [],
                               latestVersion: runners?.latestVersion, managed: managed,
@@ -560,12 +543,12 @@ private struct SettingsMachinesSection: View {
                 }
             }
             Button { addingRunner = true } label: {
-                Label(MachinesAndModels.addMachine, systemImage: "plus")
+                Label(MachinesAndModels.addMachine(l10n), systemImage: "plus")
             }
             .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         } header: {
             HStack(alignment: .firstTextBaseline) {
-                SettingsHeader(MachinesAndModels.machines)
+                SettingsHeader(MachinesAndModels.machines(l10n))
                 Spacer(minLength: 8)
                 if let value = machinesValue {
                     // What needs a person is said in amber, as the old row said it.
@@ -584,8 +567,8 @@ private struct SettingsMachinesSection: View {
         guard let runners = model.runners, runners.loadState.hasLoaded else { return nil }
         // A machine's own lines; a pool's lines are Providers'.
         let lists = MachinesAndModelsLists(model)
-        let needsYou = lists.attention.filter(\.isMachine).count
-        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
+        let needsYou = lists.attention(l10n: l10n).filter(\.isMachine).count
+        return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners, l10n: l10n), needsYou > 0)
     }
 }
 
@@ -594,6 +577,7 @@ private struct SettingsMachinesSection: View {
 /// the iPad two-column sheet), followed by New workspace when at least one machine exists.
 private struct SettingsWorkspacesSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let runners = model.runners?.runners ?? []
@@ -603,7 +587,7 @@ private struct SettingsWorkspacesSection: View {
         if !workspaces.isEmpty || !newWorkspaceMachines.isEmpty {
             Section {
                 ForEach(workspaces) { workspace in
-                    let machine = SettingsHome.workspaceMachineLabel(workspace, runners: runners, managedRunnerID: managedID)
+                    let machine = SettingsHome.workspaceMachineLabel(workspace, runners: runners, managedRunnerID: managedID, l10n: l10n)
                     SettingsLink(NavNode.workspaceSettings(workspaceID: workspace.id)) {
                         LabeledContent {
                             if let machine { Text(machine) }
@@ -621,11 +605,11 @@ private struct SettingsWorkspacesSection: View {
                 }
                 if let initial = newWorkspaceMachines.first {
                     Button { model.openNewWorkspace(initial.id) } label: {
-                        Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: "plus")
+                        Label(l10n.t(OrbitL10n.Settings.newWorkspace), systemImage: "plus")
                     }
                 }
             } header: {
-                if let header = SettingsHome.header(.workspaces) { SettingsHeader(header) }
+                if let header = SettingsHome.header(.workspaces, l10n: l10n) { SettingsHeader(header) }
             }
         }
     }
@@ -712,13 +696,14 @@ private struct SettingsLink<Content: View>: View {
 /// A row's glyph and name, both in the label colour: a form row's icon would otherwise take the
 /// accent, and inside a button's label even `.primary` resolves to it.
 private struct SettingsRowLabel: View {
+    @Environment(\.l10n) private var l10n
     let row: SettingsHome.Row
 
     init(_ row: SettingsHome.Row) { self.row = row }
 
     var body: some View {
         Label {
-            Text(SettingsHome.title(row)).foregroundStyle(Color.primary)
+            Text(SettingsHome.title(row, l10n: l10n)).foregroundStyle(Color.primary)
         } icon: {
             Image(systemName: SettingsHome.systemImage(row)).foregroundStyle(Color.primary)
         }
@@ -765,6 +750,7 @@ private func turnOnAlerts(_ model: AppModel, now: Bool?) async -> Bool? {
 /// why where the caption was — and what had already landed stays landed.
 private struct ProfileEditSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft: String
@@ -790,29 +776,29 @@ private struct ProfileEditSheet: View {
             VStack(spacing: 0) {
                 Menu {
                     Button { showingLibrary = true } label: {
-                        Label(SettingsCopy.photoLibrary, systemImage: "photo.on.rectangle")
+                        Label(l10n.t(OrbitL10n.Settings.photoLibrary), systemImage: "photo.on.rectangle")
                     }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button { photoFlow = .camera } label: {
-                            Label(SettingsCopy.takePhoto, systemImage: "camera")
+                            Label(l10n.t(OrbitL10n.Settings.takePhoto), systemImage: "camera")
                         }
                     }
                     Button { choosingFile = true } label: {
-                        Label(SettingsCopy.chooseFile, systemImage: "folder")
+                        Label(l10n.t(OrbitL10n.Settings.chooseFile), systemImage: "folder")
                     }
                     if showsPhoto {
                         Button(role: .destructive) {
                             photo = .removed
                             chosenImage = nil
                         } label: {
-                            Label(SettingsCopy.removePhoto, systemImage: "trash")
+                            Label(l10n.t(OrbitL10n.Settings.removePhoto), systemImage: "trash")
                         }
                     }
                 } label: {
                     avatar.overlay(alignment: .bottomTrailing) { CameraBadge() }
                 }
                 .disabled(saving)
-                .accessibilityLabel(SettingsCopy.choosePhoto)
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.choosePhoto))
                 .padding(.top, 28)
                 .photosPicker(isPresented: $showingLibrary, selection: $libraryPick, matching: .images)
                 .onChange(of: libraryPick) { _, item in
@@ -829,29 +815,29 @@ private struct ProfileEditSheet: View {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
-                        failure = SettingsCopy.photoNotSaved("that file isn't an image Orbit can read")
+                        failure = SettingsCopy.photoNotSaved(l10n.t(OrbitL10n.Settings.photoUnreadable), l10n: l10n)
                         return
                     }
                     photoFlow = .crop(image)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(SettingsCopy.nameLabel)
+                    Text(l10n.t(OrbitL10n.Settings.name))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 16)
-                    TextField(SettingsCopy.namePlaceholder, text: $draft)
+                    TextField(l10n.t(OrbitL10n.Settings.namePlaceholder), text: $draft)
                         .font(.orbitControl)
                         .textContentType(.name)
                         .textInputAutocapitalization(.words)
                         .submitLabel(.done)
                         .onSubmit(save)
                         .disabled(saving)
-                        .accessibilityLabel(SettingsCopy.nameLabel)
+                        .accessibilityLabel(l10n.t(OrbitL10n.Settings.name))
                         .padding(.horizontal, 16)
                         .frame(minHeight: 50)
                         .overlay(Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 1))
-                    Text(failure ?? SettingsCopy.nameCaption)
+                    Text(failure ?? l10n.t(OrbitL10n.Settings.nameCaption))
                         .font(.orbitLabel)
                         .foregroundStyle(failure == nil ? Color.secondary : Color.red)
                         .padding(.horizontal, 16)
@@ -861,7 +847,7 @@ private struct ProfileEditSheet: View {
                 .padding(.top, 24)
 
                 Button(action: save) {
-                    Text(SettingsCopy.saveProfile)
+                    Text(l10n.t(OrbitL10n.Settings.saveProfile))
                         .fontWeight(.semibold)
                         .opacity(saving ? 0 : 1)
                         .overlay { if saving { ProgressView().tint(.white) } }
@@ -873,7 +859,7 @@ private struct ProfileEditSheet: View {
                 .disabled(!ProfileEdit.canSave(draft, saved: model.user?.name, photo: photo))
                 .padding(.top, 28)
 
-                Button(SharePanelCopy.cancel) { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                     .padding(.vertical, 12)
                     .padding(.top, 4)
             }
@@ -1111,6 +1097,7 @@ private struct AvatarCropView: View {
 /// already has, so seeding them never writes.
 private struct SessionSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
@@ -1144,7 +1131,7 @@ private struct SessionSettingsPage: View {
             }
         }
         .settingsAnchorScroll()
-        .navigationTitle(SettingsPage.general.title)
+        .navigationTitle(SettingsPage.general.title(l10n: l10n))
         .onAppear(perform: seed)
     }
 
@@ -1155,7 +1142,7 @@ private struct SessionSettingsPage: View {
                 control(row).settingRow(Self.key(row))
                 SettingChangedLineView(key: Self.key(row))
             } footer: {
-                Text(SessionSettings.footer(row))
+                Text(SessionSettings.footer(row, l10n: l10n))
             }
             if row == .orchestration {
                 cardFreeTaskCreatesSection
@@ -1260,7 +1247,7 @@ private struct SessionSettingsPage: View {
     /// A row's own control: the mode is a menu on the row, as the list's Appearance is; the other three
     /// are the account's switches.
     @ViewBuilder private func control(_ row: SessionSettings.Row) -> some View {
-        let title = SessionSettings.title(row)
+        let title = SessionSettings.title(row, l10n: l10n)
         switch row {
         case .defaultPermission:
             Picker(title, selection: $permMode) {
@@ -1281,41 +1268,42 @@ private struct SessionSettingsPage: View {
         let unavailable = SessionTranslation.unavailable(model.user)
         let prefs = model.user?.preferences
         Section {
-            Toggle(TranslationCopy.translateConversations, isOn: $translation)
+            Toggle(l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)
                 .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
                 .settingRow("translationEnabled")
             SettingChangedLineView(key: "translationEnabled")
             if unavailable {
-                Text(TranslationCopy.unavailable)
+                Text(l10n.t(OrbitL10n.Settings.translationUnavailable))
                     .font(.orbitLabel)
                     .foregroundStyle(.orange)
             }
             NavigationLink {
                 TranslationLanguagePicker(side: .owner)
             } label: {
-                LabeledContent(TranslationCopy.yourLanguage, value: SessionTranslation.language(prefs).name)
+                LabeledContent(l10n.t(OrbitL10n.Settings.yourLanguage), value: SessionTranslation.language(prefs).name)
             }
             .settingRow("translationLanguage")
             SettingChangedLineView(key: "translationLanguage")
             NavigationLink {
                 TranslationLanguagePicker(side: .agent)
             } label: {
-                LabeledContent(TranslationCopy.agentsWorkIn, value: SessionTranslation.agentLanguage(prefs).name)
+                LabeledContent(l10n.t(OrbitL10n.Settings.agentsWorkIn), value: SessionTranslation.agentLanguage(prefs).name)
             }
             .settingRow("translationAgentLanguage")
             SettingChangedLineView(key: "translationAgentLanguage")
             // Only while translation is on (mark A).
             if translation {
-                Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)
+                Toggle(l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)
                     .accessibilityIdentifier(TranslationCopy.bilingualIdentifier)
                     .settingRow("translationBilingual")
                 SettingChangedLineView(key: "translationBilingual")
             }
         } header: {
-            SettingsHeader(TranslationCopy.title)
+            SettingsHeader(l10n.t(OrbitL10n.Settings.sectionTranslation))
         } footer: {
-            Text(TranslationCopy.translateConversationsHint(SessionTranslation.agentLanguage(prefs)) + " " + TranslationCopy.bilingualFootnote
-                 + " " + TranslationCopy.footnote)
+            Text(l10n.t(OrbitL10n.Settings.translateConversationsDescription, ["language": .text(SessionTranslation.agentLanguage(prefs).name)])
+                 + " " + l10n.t(OrbitL10n.Settings.translationBilingualFootnote)
+                 + " " + l10n.t(OrbitL10n.Settings.translationFootnote))
         }
         .disabled(unavailable)
     }
@@ -1325,17 +1313,17 @@ private struct SessionSettingsPage: View {
     @ViewBuilder private var promptOptimizerSection: some View {
         let unavailable = PromptOptimizer.unavailable(model.user)
         Section {
-            Toggle(PromptOptimizerCopy.title, isOn: $promptOptimizer)
+            Toggle(l10n.t(OrbitL10n.Settings.promptOptimizer), isOn: $promptOptimizer)
             .accessibilityIdentifier(PromptOptimizerCopy.toggleIdentifier)
             .settingRow("promptOptimizer")
             SettingChangedLineView(key: "promptOptimizer")
             if unavailable {
-                Text(PromptOptimizerCopy.unavailable)
+                Text(l10n.t(OrbitL10n.Settings.promptOptimizerUnavailable))
                     .font(.orbitLabel)
                     .foregroundStyle(.orange)
             }
         } footer: {
-            Text(PromptOptimizerCopy.hint)
+            Text(l10n.t(OrbitL10n.Settings.promptOptimizerDescription))
         }
         .disabled(unavailable)
     }
@@ -1344,14 +1332,14 @@ private struct SessionSettingsPage: View {
     /// shared row's description as its footer. It covers the account's runners, Orbit Cloud included, and the Mac app.
     @ViewBuilder private var updatesSection: some View {
         Section {
-            Toggle(SettingsCopy.betaUpdates, isOn: $betaUpdates)
+            Toggle(l10n.t(OrbitL10n.Settings.betaUpdates), isOn: $betaUpdates)
                 .accessibilityIdentifier("settings-beta-updates")
                 .settingRow("acceptBetaUpdates")
             SettingChangedLineView(key: "acceptBetaUpdates")
         } header: {
-            SettingsHeader(SettingsCopy.updates)
+            SettingsHeader(l10n.t(OrbitL10n.Settings.updates))
         } footer: {
-            Text(SettingsCopy.betaUpdatesHint)
+            Text(l10n.t(OrbitL10n.Settings.betaUpdatesDescription))
         }
     }
 
@@ -1379,6 +1367,7 @@ private struct TranslationLanguagePicker: View {
     enum Side { case owner, agent }
     let side: Side
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let prefs = model.user?.preferences
@@ -1404,10 +1393,10 @@ private struct TranslationLanguagePicker: View {
                     }
                 }
             } footer: {
-                Text(side == .owner ? TranslationCopy.yourLanguageHint : TranslationCopy.agentsWorkInHint)
+                Text(side == .owner ? l10n.t(OrbitL10n.Settings.yourLanguageDescription) : l10n.t(OrbitL10n.Settings.agentsWorkInDescription))
             }
         }
-        .navigationTitle(side == .owner ? TranslationCopy.yourLanguage : TranslationCopy.agentsWorkIn)
+        .navigationTitle(side == .owner ? l10n.t(OrbitL10n.Settings.yourLanguage) : l10n.t(OrbitL10n.Settings.agentsWorkIn))
     }
 }
 
@@ -1417,6 +1406,7 @@ private struct TranslationLanguagePicker: View {
 /// alerts neither of them governs.
 private struct NotificationSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var alertsAllowed: Bool?
@@ -1431,9 +1421,9 @@ private struct NotificationSettingsPage: View {
                     Task { alertsAllowed = await turnOnAlerts(model, now: alertsAllowed) }
                 } label: {
                     HStack {
-                        Text(SettingsCopy.allowNotifications).foregroundStyle(Color.primary)
+                        Text(l10n.t(OrbitL10n.Settings.notificationsAllow)).foregroundStyle(Color.primary)
                         Spacer()
-                        if let value = SettingsHome.notificationsValue(allowed: alertsAllowed) {
+                        if let value = SettingsHome.notificationsValue(allowed: alertsAllowed, l10n: l10n) {
                             Text(value).foregroundStyle(Color.secondary)
                         }
                         Image(systemName: "arrow.up.forward")
@@ -1442,39 +1432,39 @@ private struct NotificationSettingsPage: View {
                     }
                 }
             } header: {
-                SettingsHeader(SettingsCopy.deviceHeader(UIDevice.current.localizedModel))
+                SettingsHeader(SettingsCopy.deviceHeader(UIDevice.current.localizedModel, l10n: l10n))
             } footer: {
-                Text(SettingsCopy.deviceFooter)
+                Text(l10n.t(OrbitL10n.Settings.notificationsIosFooter))
             }
 
             Section {
-                Toggle(SettingsCopy.sessionFinished, isOn: $sessionFinished).settingRow("notifySessionFinished")
+                Toggle(l10n.t(OrbitL10n.Settings.notifySessionFinished), isOn: $sessionFinished).settingRow("notifySessionFinished")
                 SettingChangedLineView(key: "notifySessionFinished")
             } header: {
-                SettingsHeader(SettingsCopy.accountHeader)
+                SettingsHeader(l10n.t(OrbitL10n.Settings.notificationsSentAllDevices))
             } footer: {
-                Text(SettingsCopy.sessionFinishedHint)
+                Text(l10n.t(OrbitL10n.Settings.notifySessionFinishedDescription))
             }
 
             Section {
-                Toggle(SettingsCopy.agentMessage, isOn: $agentMessage).settingRow("notifyAgentMessage")
+                Toggle(l10n.t(OrbitL10n.Settings.notifyAgentMessage), isOn: $agentMessage).settingRow("notifyAgentMessage")
                 SettingChangedLineView(key: "notifyAgentMessage")
             } footer: {
-                Text(SettingsCopy.agentMessageHint)
+                Text(l10n.t(OrbitL10n.Settings.notifyAgentMessageDescription))
             }
 
             Section {
-                ForEach(SettingsCopy.alwaysSent, id: \.self) { kind in
-                    LabeledContent(kind, value: SettingsCopy.always)
+                ForEach(SettingsCopy.alwaysSent(l10n: l10n), id: \.self) { kind in
+                    LabeledContent(kind, value: l10n.t(OrbitL10n.Settings.notificationsAlways))
                 }
             } header: {
-                SettingsHeader(SettingsCopy.alwaysHeader)
+                SettingsHeader(l10n.t(OrbitL10n.Settings.notificationsAlwaysHeader))
             } footer: {
-                Text(SettingsCopy.alwaysFooter)
+                Text(l10n.t(OrbitL10n.Settings.notificationsAlwaysFooter))
             }
         }
         .settingsAnchorScroll()
-        .navigationTitle(SettingsPage.notifications.title)
+        .navigationTitle(SettingsPage.notifications.title(l10n: l10n))
         .onAppear {
             guard !seeded else { return }
             seeded = true
@@ -1504,29 +1494,91 @@ private struct NotificationSettingsPage: View {
     }
 }
 
+// MARK: - Appearance
+
+/// Settings → Appearance (web `AppearancePage.tsx`): theme and UI language, account-synced and
+/// independent of Session Translation.
+private struct AppearanceSettingsPage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
+    @State private var theme = "system"
+    @State private var uiLanguage = "system"
+    @State private var seeded = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker(l10n.t(OrbitL10n.Settings.theme), selection: $theme) {
+                    Text(l10n.t(OrbitL10n.Settings.system)).tag("system")
+                    Text(l10n.t(OrbitL10n.Settings.light)).tag("light")
+                    Text(l10n.t(OrbitL10n.Settings.dark)).tag("dark")
+                }
+                .settingRow("theme")
+                SettingChangedLineView(key: "theme")
+            } footer: {
+                Text(l10n.t(OrbitL10n.Settings.themeDescription))
+            }
+
+            Section {
+                Picker(l10n.t(OrbitL10n.Settings.language), selection: $uiLanguage) {
+                    ForEach(UiLanguagePreference.allCases) { option in
+                        Text(option == .system ? l10n.t(OrbitL10n.Settings.system) : option.displayName).tag(option.rawValue)
+                    }
+                }
+                .settingRow("uiLanguage")
+                SettingChangedLineView(key: "uiLanguage")
+            } footer: {
+                Text(l10n.t(OrbitL10n.Settings.languageDescription))
+            }
+        }
+        .settingsAnchorScroll()
+        .navigationTitle(SettingsPage.appearance.title(l10n: l10n))
+        .onAppear {
+            guard !seeded else { return }
+            seeded = true
+            theme = model.theme
+            uiLanguage = model.uiLanguage
+        }
+        .onChange(of: theme) { _, value in
+            model.saveTheme(value)
+        }
+        .onChange(of: uiLanguage) { _, value in
+            model.saveUiLanguage(value)
+        }
+        .onChange(of: model.theme) { _, value in
+            if theme != value { theme = value }
+        }
+        .onChange(of: model.uiLanguage) { _, value in
+            if uiLanguage != value { uiLanguage = value }
+        }
+    }
+}
+
 // MARK: - Change password
 
 /// The web Profile page, as far as the header's card leaves it: the email the account signs in with,
 /// and Change password, which the web opens as a dialog and a phone as a page.
 private struct ProfileSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Email", value: model.user?.email ?? "")
+                LabeledContent(l10n.t(OrbitL10n.Settings.email), value: model.user?.email ?? "")
             }
             Section {
-                NavigationLink(SettingsPage.changePassword.title, value: NavNode.settingsPage(.changePassword))
+                NavigationLink(SettingsPage.changePassword.title(l10n: l10n), value: NavNode.settingsPage(.changePassword))
             }
         }
-        .navigationTitle(SettingsPage.profile.title)
+        .navigationTitle(SettingsPage.profile.title(l10n: l10n))
     }
 }
 
 /// The web Profile page's Change password dialog: the current password, and the new one twice.
 private struct ChangePasswordPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var current = ""
     @State private var fresh = ""
@@ -1537,22 +1589,22 @@ private struct ChangePasswordPage: View {
     var body: some View {
         Form {
             Section {
-                SecureField(SettingsCopy.currentPassword, text: $current)
+                SecureField(l10n.t(OrbitL10n.Settings.currentPassword), text: $current)
                     .textContentType(.password)
-                SecureField(SettingsCopy.newPassword, text: $fresh)
+                SecureField(l10n.t(OrbitL10n.Settings.newPassword), text: $fresh)
                     .textContentType(.newPassword)
-                SecureField(SettingsCopy.confirmPassword, text: $confirm)
+                SecureField(l10n.t(OrbitL10n.Settings.confirmNewPassword), text: $confirm)
                     .textContentType(.newPassword)
             } footer: {
                 Text(footer)
             }
 
             Section {
-                Button(SettingsCopy.changePassword) { Task { await submit() } }
+                Button(l10n.t(OrbitL10n.Settings.changePassword)) { Task { await submit() } }
                     .disabled(!canSubmit || busy)
             }
         }
-        .navigationTitle(SettingsPage.changePassword.title)
+        .navigationTitle(SettingsPage.changePassword.title(l10n: l10n))
         .onChange(of: fresh) { _, _ in outcome = nil }
     }
 
@@ -1560,8 +1612,8 @@ private struct ChangePasswordPage: View {
 
     private var footer: String {
         if let outcome { return outcome }
-        if !confirm.isEmpty && confirm != fresh { return SettingsCopy.passwordsDoNotMatch }
-        return SettingsCopy.passwordRule
+        if !confirm.isEmpty && confirm != fresh { return l10n.t(OrbitL10n.Settings.passwordsDoNotMatch) }
+        return l10n.t(OrbitL10n.Settings.passwordRule)
     }
 
     private func submit() async {
@@ -1574,7 +1626,7 @@ private struct ChangePasswordPage: View {
         current = ""
         fresh = ""
         confirm = ""
-        outcome = SettingsCopy.passwordChanged
+        outcome = l10n.t(OrbitL10n.Settings.passwordChanged)
     }
 }
 
@@ -1588,6 +1640,7 @@ private struct ChangePasswordPage: View {
 struct AccountPoolSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let poolID: String
 
     var body: some View {
@@ -1630,7 +1683,7 @@ struct AccountPoolSettingsPage: View {
                 }
             }
         } else {
-            ContentUnavailableView(ProvidersOverview.poolGone, systemImage: "person.3")
+            ContentUnavailableView(ProvidersOverview.poolGone(l10n), systemImage: "person.3")
         }
     }
 
@@ -1658,6 +1711,7 @@ struct AccountPoolSettingsPage: View {
 struct ProviderDetailSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let providerID: String
 
     var body: some View {
@@ -1680,7 +1734,7 @@ struct ProviderDetailSettingsPage: View {
                                     })
             }
         } else {
-            ContentUnavailableView(ProvidersOverview.keyGone, systemImage: "key")
+            ContentUnavailableView(ProvidersOverview.keyGone(l10n), systemImage: "key")
         }
     }
 }
@@ -1691,6 +1745,7 @@ struct ProviderDetailSettingsPage: View {
 struct SharedPoolSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let poolID: String
 
     var body: some View {
@@ -1708,7 +1763,7 @@ struct SharedPoolSettingsPage: View {
                     await refreshAfterPauses(page.pool) { await pools.load() }
                 }
         } else {
-            ContentUnavailableView(ProvidersOverview.poolGone, systemImage: "person.3")
+            ContentUnavailableView(ProvidersOverview.poolGone(l10n), systemImage: "person.3")
         }
     }
 
@@ -1766,6 +1821,7 @@ private func poolAccessActions(_ pools: SharedPoolsModel, _ pool: SharedPool) ->
 /// first: whoever has the link loses it at once.
 private struct SharedLinksSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var tab: SharedLinksList.Tab = .active
     @State private var pendingTurnOff: OrbitKit.ShareLink?
@@ -1777,16 +1833,16 @@ private struct SharedLinksSettingsPage: View {
         let shown = SharedLinksList.links(links, in: tab)
         List {
             Section {
-                Picker(SharedLinksList.title, selection: $tab) {
+                Picker(l10n.t(OrbitL10n.Settings.pageSharedLinks), selection: $tab) {
                     ForEach(SharedLinksList.Tab.allCases) { tab in
-                        Text("\(tab.label) \(SharedLinksList.links(links, in: tab).count)").tag(tab)
+                        Text("\(tab.label(l10n: l10n)) \(SharedLinksList.links(links, in: tab).count)").tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } footer: {
-                Text(SharedLinksList.subtitle)
+                Text(l10n.t(OrbitL10n.Settings.sharedLinksSubtitle))
             }
 
             Section {
@@ -1796,13 +1852,14 @@ private struct SharedLinksSettingsPage: View {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 case .failed:
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(model.sharedLinks?.errorText ?? SharedLinksList.couldNotLoad)
+                        Text(model.sharedLinks?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad))
                             .foregroundStyle(.secondary)
-                        Button(SharePanelCopy.retry) { Task { await model.sharedLinks?.load() } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.sharedLinks?.load() } }
                     }
                 case .empty, .content:
                     if shown.isEmpty {
-                        Text(tab.empty).foregroundStyle(.secondary)
+                        Text(tab.empty(l10n: l10n)).foregroundStyle(.secondary)
                     }
                     ForEach(shown) { link in
                         row(link)
@@ -1810,14 +1867,14 @@ private struct SharedLinksSettingsPage: View {
                 }
             }
         }
-        .navigationTitle(SharedLinksList.title)
+        .navigationTitle(l10n.t(OrbitL10n.Settings.pageSharedLinks))
         .task { await model.sharedLinks?.load() }
         .refreshable { await model.sharedLinks?.load() }
         // A row's press and its ⋯ → Settings… open the link's own Share panel; what changed there is
         // read back when it closes.
         .sheet(item: $sharing, onDismiss: { Task { await model.sharedLinks?.load() } }) { link in
-            if let base = model.baseURL {
-                ShareSheet(kind: link.kind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
+            if let base = model.baseURL, let rootKind = link.kind.rootKind {
+                ShareSheet(kind: rootKind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
             }
         }
         .overlay(alignment: .bottom) {
@@ -1858,7 +1915,7 @@ private struct SharedLinksSettingsPage: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(SharePanelCopy.copyLink)
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle))
             }
             if SharedLinksList.canTurnOff(link) {
                 Menu { menuItems(link, url: url) } label: {
@@ -1868,35 +1925,35 @@ private struct SharedLinksSettingsPage: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(SharedLinksList.moreLabel(link))
+                .accessibilityLabel(SharedLinksList.moreLabel(link, l10n: l10n))
             }
         }
         .padding(.vertical, 2)
         .swipeActions(edge: .trailing) {
             if SharedLinksList.canTurnOff(link) {
-                Button(SharePanelCopy.turnOff, role: .destructive) { pendingTurnOff = link }
+                Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { pendingTurnOff = link }
             }
         }
         .contextMenu { menuItems(link, url: url) }
         // On the link's own row — the swipe, the ⋯ and the long-press menu all raise it — so the panel opens
         // against that row rather than at the top of the page.
-        .orbitConfirmation({ _ in SharePanelCopy.turnOffTitle },
+        .orbitConfirmation({ _ in l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle) },
                            isPresented: turnOffAsked, presenting: pendingTurnOff) { link in
-            Button(SharePanelCopy.turnOff, role: .destructive) { Task { await turnOff(link) } }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { Task { await turnOff(link) } }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SharePanelCopy.turnOffDetail)
+            Text(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffDetail))
         }
     }
 
     private func words(_ link: OrbitKit.ShareLink) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(link.root.title ?? SharedLinksList.kindWord(link.kind))
+            Text(link.root.title ?? SharedLinksList.kindWord(link.kind, l10n: l10n))
                 .lineLimit(2)
-            Text(SharedLinksList.whereLine(link))
+            Text(SharedLinksList.whereLine(link, l10n: l10n))
                 .font(.orbitListSubtitle)
                 .foregroundStyle(.secondary)
-            Text(SharePanelCopy.viewsLine(viewCount: link.viewCount, lastViewedAt: link.lastViewedAt, now: Date()))
+            Text(SharePanelCopy.viewsLine(viewCount: link.viewCount, lastViewedAt: link.lastViewedAt, now: Date(), l10n: l10n))
                 .font(.orbitListSubtitle)
                 .foregroundStyle(.secondary)
         }
@@ -1910,34 +1967,37 @@ private struct SharedLinksSettingsPage: View {
     private func menuItems(_ link: OrbitKit.ShareLink, url: URL?) -> some View {
         if let url {
             Button { copy(url) } label: {
-                Label(SharePanelCopy.copyLink, systemImage: "doc.on.doc")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle), systemImage: "doc.on.doc")
             }
             SwiftUI.ShareLink(item: url) {
-                Label(SharePanelCopy.shareLink, systemImage: "square.and.arrow.up")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksShareLinkTitle), systemImage: "square.and.arrow.up")
             }
-            Button { sharing = link } label: {
-                Label(SharedLinksList.settings, systemImage: "slider.horizontal.3")
+            if SharedLinksList.opens(link) {
+                Button { sharing = link } label: {
+                    Label(l10n.t(OrbitL10n.Settings.sharedLinksSettingsMenu), systemImage: "slider.horizontal.3")
+                }
             }
         }
         if SharedLinksList.canTurnOff(link) {
             if url != nil { Divider() }
             Button(role: .destructive) { pendingTurnOff = link } label: {
-                Label(SharedLinksList.turnOffMenu, systemImage: "xmark.circle")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffMenu), systemImage: "xmark.circle")
             }
         }
     }
 
     private func copy(_ url: URL) {
         UIPasteboard.general.url = url
-        show(SharePanelCopy.linkCopied)
+        show(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
     }
 
     private func turnOff(_ link: OrbitKit.ShareLink) async {
         guard let count = await model.sharedLinks?.turnOff([link.id]) else {
-            show(model.sharedLinks?.errorText ?? SharePanelCopy.turnOff)
+            show(model.sharedLinks?.errorReason.map { l10n.t(OrbitL10n.Settings.sharedLinksCouldNotTurnOff, ["reason": .text($0)]) }
+                 ?? l10n.t(OrbitL10n.Settings.sharedLinksTurnOff))
             return
         }
-        show(SharedLinksList.turnedOff(count))
+        show(SharedLinksList.turnedOff(count, l10n: l10n))
     }
 
     /// A line over the list's foot for a moment — the app's toast lives under this sheet.
@@ -1958,6 +2018,7 @@ private struct SharedLinksSettingsPage: View {
 /// (docs/personal-access-token-design.md §9), which the page's footer says.
 private struct AccessTokensSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var tab: AccessTokensList.Tab = .active
     @State private var pendingRevoke: AccessToken?
@@ -1968,16 +2029,16 @@ private struct AccessTokensSettingsPage: View {
         let shown = AccessTokensList.tokens(tokens, in: tab)
         List {
             Section {
-                Picker(AccessTokensList.title, selection: $tab) {
+                Picker(l10n.t(OrbitL10n.Settings.pageAccessTokens), selection: $tab) {
                     ForEach(AccessTokensList.Tab.allCases) { tab in
-                        Text("\(tab.label) \(AccessTokensList.tokens(tokens, in: tab).count)").tag(tab)
+                        Text("\(tab.label(l10n: l10n)) \(AccessTokensList.tokens(tokens, in: tab).count)").tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } footer: {
-                Text(AccessTokensList.subtitle + " " + AccessTokensList.issuedOnTheWeb)
+                Text(l10n.t(OrbitL10n.Settings.subtitleAccessTokens) + " " + l10n.t(OrbitL10n.Settings.accessTokensIssuedOnWeb))
             }
 
             Section {
@@ -1987,13 +2048,14 @@ private struct AccessTokensSettingsPage: View {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 case .failed:
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(model.accessTokens?.errorText ?? AccessTokensList.couldNotLoad)
+                        Text(model.accessTokens?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad))
                             .foregroundStyle(.secondary)
-                        Button(SharePanelCopy.retry) { Task { await model.accessTokens?.load() } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.accessTokens?.load() } }
                     }
                 case .empty, .content:
                     if shown.isEmpty {
-                        Text(tab.empty).foregroundStyle(.secondary)
+                        Text(tab.empty(l10n: l10n)).foregroundStyle(.secondary)
                     }
                     ForEach(shown) { token in
                         row(token)
@@ -2001,15 +2063,15 @@ private struct AccessTokensSettingsPage: View {
                 }
             }
         }
-        .navigationTitle(AccessTokensList.title)
+        .navigationTitle(l10n.t(OrbitL10n.Settings.pageAccessTokens))
         .task { await model.accessTokens?.load() }
         .refreshable { await model.accessTokens?.load() }
-        .orbitConfirmation(AccessTokensList.revokeTitle, isPresented: revokeAsked,
+        .orbitConfirmation({ AccessTokensList.revokeTitle($0, l10n: l10n) }, isPresented: revokeAsked,
                            presenting: pendingRevoke) { token in
-            Button(AccessTokensList.revoke, role: .destructive) { Task { await revoke(token) } }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { Task { await revoke(token) } }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { _ in
-            Text(AccessTokensList.revokeDetail)
+            Text(l10n.t(OrbitL10n.Settings.accessTokensRevokeDetail))
         }
         .overlay(alignment: .bottom) {
             if let notice {
@@ -2034,13 +2096,13 @@ private struct AccessTokensSettingsPage: View {
             .opacity(model.accessTokens?.revokingID == token.id ? 0.5 : 1)
             .swipeActions(edge: .trailing) {
                 if AccessTokensList.canRevoke(token) {
-                    Button(AccessTokensList.revoke, role: .destructive) { pendingRevoke = token }
+                    Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { pendingRevoke = token }
                 }
             }
             .contextMenu {
                 if AccessTokensList.canRevoke(token) {
                     Button(role: .destructive) { pendingRevoke = token } label: {
-                        Label(AccessTokensList.revoke, systemImage: "xmark.circle")
+                        Label(l10n.t(OrbitL10n.Settings.accessTokensRevoke), systemImage: "xmark.circle")
                     }
                 }
             }
@@ -2049,9 +2111,9 @@ private struct AccessTokensSettingsPage: View {
     private func revoke(_ token: AccessToken) async {
         guard let accessTokens = model.accessTokens else { return }
         if let reason = await accessTokens.revoke(token) {
-            show(AccessTokensList.notRevoked(reason))
+            show(AccessTokensList.notRevoked(reason, l10n: l10n))
         } else {
-            show(AccessTokensList.revoked)
+            show(l10n.t(OrbitL10n.Settings.accessTokensRevoked))
         }
     }
 

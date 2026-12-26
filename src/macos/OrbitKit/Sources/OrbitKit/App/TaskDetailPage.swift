@@ -6,218 +6,398 @@ import Foundation
 // the browser's own (`TaskDetailCopyParityTests` reads the web sources and holds every one of them
 // here to its declaration there); what differs is only the container a phone gives them.
 
-/// Every word the page says that the browser also says.
+/// Every word the page says that the browser also says, read from the shared catalog in the reader's
+/// language (`Words`); the static members are the English ones.
 public enum TaskDetailCopy {
+    /// The catalog key of each absence the Attribution block explains (`ABSENT_REASON_KEY`).
+    public static let absentReasonKey: [String: String] = [
+        "FILED_UNDER_NO_PROJECT": OrbitL10n.Projects.taskAttrNoProject,
+        "NO_DISCOVERY_RECORDED": OrbitL10n.Projects.taskAttrNoDiscovery,
+        "NO_CROSSING_DECLARED": OrbitL10n.Projects.taskAttrNoCrossing,
+        "NOTHING_BLOCKING_ATTRIBUTION": OrbitL10n.Projects.taskAttrNothingBlocking,
+    ]
+    /// `CROSSING_STATE_LABEL_KEY`.
+    public static let crossingStateLabelKey: [String: String] = [
+        "PENDING": OrbitL10n.Projects.taskAttrWaitingAnswer,
+        "APPROVED": OrbitL10n.Projects.taskAttrApproved,
+        "DENIED": OrbitL10n.Projects.taskAttrRefused,
+        "APPLIED": OrbitL10n.Projects.taskAttrApplied,
+    ]
+    /// `CROSSING_STATE_MEANING_KEY`.
+    public static let crossingStateMeaningKey: [String: String] = [
+        "PENDING": OrbitL10n.Projects.taskAttrPendingMeaning,
+        "APPROVED": OrbitL10n.Projects.taskAttrApprovedMeaning,
+        "DENIED": OrbitL10n.Projects.taskAttrRefusedMeaning,
+        "APPLIED": OrbitL10n.Projects.taskAttrAppliedMeaning,
+    ]
+    /// What each state means for a request to move this task (`MOVE_TASK_STATE_MEANING_KEY`), where
+    /// `crossingStateMeaningKey` speaks for a filing: the task is already filed, so "not filed
+    /// anywhere until you answer" would be false of it.
+    public static let moveTaskStateMeaningKey: [String: String] = [
+        "PENDING": OrbitL10n.Projects.taskAttrMovePending,
+        "APPROVED": OrbitL10n.Projects.taskAttrMoveApproved,
+        "DENIED": OrbitL10n.Projects.taskAttrMoveRefused,
+        "APPLIED": OrbitL10n.Projects.taskAttrMoveApplied,
+    ]
+    /// The work each tier is for, under its name in the picker (`MODEL_HINT_DETAIL`).
+    public static let modelHintDetailKey: [String: String] = [
+        "S": OrbitL10n.Projects.taskHintS,
+        "M": OrbitL10n.Projects.taskHintM,
+        "L": OrbitL10n.Projects.taskHintL,
+        "XL": OrbitL10n.Projects.taskHintXL,
+    ]
+
+    /// The words in one UI language.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func t(_ key: String, _ params: [String: OrbitL10n.Argument] = [:]) -> String { l10n.t(key, params) }
+        private func table(_ keys: [String: String]) -> [String: String] { keys.mapValues { t($0) } }
+
+        // MARK: section headings (`tdp-section-title`)
+
+        public var dependenciesHeading: String { t(OrbitL10n.Sessions.approvalDagDependencies) }
+        public var acceptanceHeading: String { t(OrbitL10n.Projects.taskAcceptanceTitle) }
+        public var inputsHeading: String { t(OrbitL10n.Projects.taskSharedInputs) }
+        public func inputsHeading(count: Int) -> String { t(OrbitL10n.Projects.taskInputsTitle, ["count": .text(String(count))]) }
+        public var attributionHeading: String { t(OrbitL10n.Projects.taskAttrCard) }
+        public var followedByHeading: String { t(OrbitL10n.Projects.watchFollowedBy) }
+        public func followedByHeading(count: Int) -> String {
+            t(OrbitL10n.Projects.watchFollowedByCount, ["count": .text(String(count))])
+        }
+
+        // MARK: actions
+
+        /// The detail's own name for a first run (the list rows say `Run`).
+        public var runNow: String { t(OrbitL10n.Sessions.transcriptCapacityRunNow) }
+        /// Under a Run that is the task's only start (`TaskDetailLogic.runNowHint`): the web's `runNowHint`.
+        public var nothingStartsThisTask: String { t(OrbitL10n.Projects.taskHintNothingStarts) }
+
+        // MARK: details
+
+        public var assigneeLabel: String { t(OrbitL10n.Projects.taskAssignee) }
+        /// The engine pin, above the Provider pin (board 6 ①): the CLI the task's runs use.
+        public var engineLabel: String { t(OrbitL10n.Sessions.listEngine) }
+        public var providerLabel: String { t(OrbitL10n.Sessions.pickerProvider) }
+        public var modelLabel: String { t(OrbitL10n.Sessions.pickerModel) }
+        /// The Engine field's unpinned choice: the assignee workspace's engine.
+        public var assigneesEngine: String { t(OrbitL10n.Projects.taskAssigneeOwn) }
+        public func assigneesEngine(_ engine: String) -> String {
+            t(OrbitL10n.Projects.taskAssigneeEngine, ["engine": .text(engine)])
+        }
+        /// The Provider field's unpinned choice: the engine's own default credential (board 6 ②).
+        public var engineDefault: String { t(OrbitL10n.Sessions.approvalSettingsEngineDefault) }
+        public func engineDefault(_ provider: String) -> String {
+            t(OrbitL10n.Projects.taskEngineDefaultOf, ["provider": .text(provider)])
+        }
+        public var listLabel: String { t(OrbitL10n.Projects.taskListLabel) }
+        public var startAtLabel: String { t(OrbitL10n.Projects.scheduleStartAt) }
+
+        /// Under the project line when that project was cancelled: no door starts its tasks. The web
+        /// panel's `PROJECT_CANCELLED_NOTE`.
+        public var projectCancelledNote: String { t(OrbitL10n.Projects.taskProjectCancelledNote) }
+
+        // MARK: start at (`TaskScheduleEditor.tsx`)
+
+        /// What the row reads while nothing is scheduled — the web's datetime box is simply empty.
+        public var scheduleNotSet: String { t(OrbitL10n.Settings.statusNotSet) }
+        public var saveSchedule: String { t(OrbitL10n.Projects.scheduleStartSave) }
+        public var cancelSchedule: String { t(OrbitL10n.Projects.scheduleStartCancel) }
+        public var scheduleSaved: String { t(OrbitL10n.Projects.scheduleStartSaved) }
+        public var scheduleCancelled: String { t(OrbitL10n.Projects.scheduleStartCancelled) }
+        public var scheduleHintUnscheduled: String { t(OrbitL10n.Projects.scheduleStartOptional) }
+        public var scheduleHintUnreadable: String { t(OrbitL10n.Projects.scheduleStartUnreadable) }
+        public func scheduleHint(startingOn local: String) -> String {
+            t(OrbitL10n.Projects.scheduleStartHint, ["when": .text(local)])
+        }
+
+        // MARK: dependencies
+
+        public var noDependencies: String { t(OrbitL10n.Projects.taskNoDependencies) }
+        public var addPrerequisite: String { t(OrbitL10n.Projects.depAddPrerequisite) }
+        public var autoRunWhenReady: String { t(OrbitL10n.Projects.taskAutoRunLabel) }
+        public var graphView: String { t(OrbitL10n.Projects.taskViewGraph) }
+        public var listView: String { t(OrbitL10n.Projects.taskListLabel) }
+        public var currentTask: String { t(OrbitL10n.Projects.depListCurrent) }
+        public var noAdjacentRelationships: String { t(OrbitL10n.Projects.depListNoRelations) }
+        public var removePrerequisiteTitle: String { t(OrbitL10n.Projects.depRemoveTitle) }
+        public var removePrerequisiteDetail: String { t(OrbitL10n.Projects.depRemoveDetail) }
+        public func removePrerequisiteLabel(_ title: String) -> String {
+            t(OrbitL10n.Projects.depRemoveLabel, ["title": .text(title)])
+        }
+        public var remove: String { t(OrbitL10n.Projects.taskRemove) }
+        public var graphLimitReached: String { t(OrbitL10n.Projects.taskGraphLimitReached) }
+
+        public func dependencySummary(connected: Int, loaded: Bool, upstream: Int, downstream: Int) -> String {
+            t(loaded ? OrbitL10n.Projects.taskConnectedLoaded : OrbitL10n.Projects.taskSharedConnected,
+              ["connected": .text(String(connected)), "upstream": .text(String(upstream)),
+               "downstream": .text(String(downstream))])
+        }
+
+        public func failedPrerequisites(_ n: Int) -> String {
+            t(OrbitL10n.Projects.taskPrerequisiteFailed, ["count": .number(n)])
+        }
+
+        public func completedPrerequisites(_ done: Int, of total: Int) -> String {
+            t(OrbitL10n.Projects.taskPrerequisitesComplete, ["done": .text(String(done)), "total": .text(String(total))])
+        }
+
+        /// The first sentence of the web's `expandable` notice. The second tells the reader to expand a
+        /// collapsed branch, which only the browser's canvas can do.
+        public func graphSnapshotLimit(maxDepth: Int?, maxNodes: Int?, maxEdges: Int?) -> String {
+            var params: [String: OrbitL10n.Argument] = ["depth": .text(String(maxDepth ?? 8)),
+                                                        "nodes": .text(String(maxNodes ?? 100))]
+            guard let maxEdges else { return t(OrbitL10n.Projects.depSnapshotLimit, params) }
+            params["edges"] = .text(String(maxEdges))
+            return t(OrbitL10n.Projects.depSnapshotLimitEdges, params)
+        }
+
+        // MARK: description and long text
+
+        public var showMore: String { t(OrbitL10n.Sessions.messageShowMore) }
+        public var showLess: String { t(OrbitL10n.Common.showLess) }
+
+        // MARK: acceptance (`pages/TaskDetailPage.tsx`)
+
+        public var acceptanceCriteriaLabel: String { t(OrbitL10n.Projects.taskStartCriteria) }
+        public var automaticJudgementLabel: String { t(OrbitL10n.Projects.taskAcceptanceAutomatic) }
+        public var edit: String { t(OrbitL10n.Common.edit) }
+        public var acceptanceEmpty: String { t(OrbitL10n.Projects.taskAcceptanceEmpty) }
+        public var acceptanceAutomaticHint: String { t(OrbitL10n.Projects.taskAcceptanceHint) }
+        public var acceptancePairIncomplete: String { t(OrbitL10n.Projects.taskAcceptanceIncomplete) }
+        public var acceptanceExitCodeNotAnInteger: String { t(OrbitL10n.Projects.taskAcceptanceNotInteger) }
+        public var acceptanceCriteriaPlaceholder: String { t(OrbitL10n.Projects.taskAcceptancePlaceholder) }
+        public var acceptanceCommandLabel: String { t(OrbitL10n.Sessions.composerMenuCommand) }
+        public var acceptanceCommandPlaceholder: String {
+            t(OrbitL10n.Projects.taskAcceptanceCommandExample, ["command": .text("npm test -w @orbit/web")])
+        }
+        public var doneWhenItExits: String { t(OrbitL10n.Projects.taskAcceptanceExits) }
+        public var saveAcceptance: String { t(OrbitL10n.Projects.taskAcceptanceSave) }
+        public var cancel: String { t(OrbitL10n.Common.cancel) }
+        public var acceptanceSaved: String { t(OrbitL10n.Projects.taskAcceptanceSaved) }
+
+        // MARK: inputs (`TaskInputs.tsx`)
+
+        public var inputsHint: String { t(OrbitL10n.Projects.taskInputsHint) }
+        public var addFile: String { t(OrbitL10n.Projects.taskInputAdd) }
+        public var removeInputTitle: String { t(OrbitL10n.Projects.taskInputRemoveTitle) }
+        public var removeInputDetail: String { t(OrbitL10n.Projects.taskInputRemoveDetail) }
+        public var removeInput: String { t(OrbitL10n.Projects.taskInputRemove) }
+
+        // MARK: attribution (`TaskAttributionCard.tsx`, `lib/attribution.ts`)
+
+        public var countsTowardsLabel: String { t(OrbitL10n.Projects.taskAttrCountsTowards) }
+        public var noticedInLabel: String { t(OrbitL10n.Projects.taskAttrNoticedIn) }
+        public var crossingLabel: String { t(OrbitL10n.Projects.taskAttrCrossing) }
+        public var blockedByLabel: String { t(OrbitL10n.Projects.taskAttrBlockedBy) }
+        public var evidenceOnly: String { t(OrbitL10n.Projects.taskAttrEvidenceOnly) }
+        /// `Trigger <event>`: the discovery's trigger line (`taskAttrTriggerEvent`, the label part greyed on the web).
+        public func trigger(_ event: String) -> String { t(OrbitL10n.Projects.taskAttrTriggerEvent, ["event": .text(event)]) }
+        public func discoveryTask(_ title: String) -> String { t(OrbitL10n.Projects.taskAttrTask, ["title": .text(title)]) }
+        public func discoverySession(_ title: String?) -> String {
+            t(OrbitL10n.Projects.taskAttrSession, ["title": .text(title ?? t(OrbitL10n.Projects.taskAttrUntitled))])
+        }
+        public func blockerOwner(_ owner: String) -> String { t(OrbitL10n.Projects.taskAttrOwner, ["owner": .text(owner)]) }
+        public func nextChecked(_ time: String) -> String { t(OrbitL10n.Projects.taskAttrNextChecked, ["time": .text(time)]) }
+        public var notReported: String { t(OrbitL10n.Projects.taskAttrNotReported) }
+        public var attributionUnavailable: String { t(OrbitL10n.Projects.taskAttrLoadFailed) }
+        public var absentReason: [String: String] { table(TaskDetailCopy.absentReasonKey) }
+        public var crossingStateLabel: [String: String] { table(TaskDetailCopy.crossingStateLabelKey) }
+        public var crossingStateMeaning: [String: String] { table(TaskDetailCopy.crossingStateMeaningKey) }
+        public var moveTaskStateMeaning: [String: String] { table(TaskDetailCopy.moveTaskStateMeaningKey) }
+
+        // MARK: followed by (`WatchRelations.tsx`, `WatchEditor.tsx`)
+
+        public var followTask: String { t(OrbitL10n.Projects.watchFollowTask) }
+        public var loadingWatches: String { t(OrbitL10n.Projects.watchLoading) }
+        public var watchesUnavailable: String { t(OrbitL10n.Projects.watchLoadFailed) }
+        public var nothingWatching: String { t(OrbitL10n.Projects.watchNoneOnTask) }
+        public var follow: String { t(OrbitL10n.Projects.watchFollow) }
+        public var watchingLabel: String { t(OrbitL10n.Sessions.transcriptTasksWatching) }
+        public var waitUntilTheTask: String {
+            t(OrbitL10n.Projects.watchEditorWaitUntil, ["noun": .text(t(OrbitL10n.Projects.watchNounTask, ["count": .number(1)]))])
+        }
+        public var thenLabel: String { t(OrbitL10n.Projects.watchEditorThen) }
+        public var notifyMe: String { t(OrbitL10n.Projects.watchEditorNotify) }
+        public var stopWatchingAfter: String { t(OrbitL10n.Projects.watchEditorStopAfter) }
+        public var followDeadlineHint: String { t(OrbitL10n.Projects.watchEditorExpires) }
+        public var following: String { t(OrbitL10n.Projects.watchEditorFollowing) }
+        public var followMatchedAtOnce: String { t(OrbitL10n.Projects.watchEditorAlreadyTrue) }
+
+        // MARK: smart model selection (docs/model-routing-design.md §9)
+
+        // Details: the tier suggested for the task, as `TaskDetailPanel.tsx` words it.
+        public var suggestedLabel: String { t(OrbitL10n.Projects.taskSuggested) }
+        public var noSuggestion: String { t(OrbitL10n.Projects.taskHintNone) }
+        public var noSuggestionDetail: String { t(OrbitL10n.Projects.taskHintNoneDetail) }
+        public var modelHintDetail: [String: String] { table(TaskDetailCopy.modelHintDetailKey) }
+        /// The coordinator's sentence for the tier, in grey under the picker.
+        public func coordinatorReason(_ reason: String) -> String {
+            t(OrbitL10n.Projects.taskCoordinatorReason, ["reason": .text(reason)])
+        }
+        /// The Model field's empty value while the assignee picks a model per task run.
+        public var smartSelectionPlaceholder: String { t(OrbitL10n.Projects.taskSmartSelection) }
+
+        // Runs: what each run ran on, the tier it was routed at, and why.
+        /// A run's model with no effort of its own: the model's default.
+        public var defaultEffort: String { t(OrbitL10n.Projects.taskDefaultEffort) }
+        /// The line under a run whose Agent kept its own model: what smart selection would have done.
+        public func wouldHavePicked(_ pick: String, level: String) -> String {
+            t(OrbitL10n.Projects.taskRouteWould, ["pick": .text(pick), "level": .text(level)])
+        }
+        public func why(_ pick: String) -> String { t(OrbitL10n.Projects.taskRouteWhy, ["pick": .text(pick)]) }
+        /// How the Why of a run that a failure moved up a tier ends (`USAGE_LIMIT_NOTE`).
+        public var usageLimitNote: String { t(OrbitL10n.Projects.taskRouteUsageLimit) }
+
+        // The task run's composer (`WorkspaceView.tsx`): the model menu of a run still on the pick.
+        public func pickedBySmartSelection(tier: String) -> String {
+            t(OrbitL10n.Sessions.pickerSmartTier, ["level": .text(tier)])
+        }
+        /// What the chip's accessibility label ends on while it carries the ✦.
+        public var chipPickedBySmartSelection: String { t(OrbitL10n.Sessions.pickerPickedBySmart) }
+        public var modelChangeAppliesToThisRun: String { t(OrbitL10n.Sessions.pickerSmartNote) }
+        public var openTask: String { t(OrbitL10n.Sessions.pickerOpenTask) }
+    }
+    static let en = Words(OrbitL10n(.en))
+
     // MARK: section headings (`tdp-section-title`)
 
-    public static let dependenciesHeading = "Dependencies"
-    public static let acceptanceHeading = "Acceptance"
-    public static let inputsHeading = "Inputs"
-    public static let attributionHeading = "Attribution"
-    public static let followedByHeading = "Followed by"
+    public static var dependenciesHeading: String { en.dependenciesHeading }
+    public static var acceptanceHeading: String { en.acceptanceHeading }
+    public static var inputsHeading: String { en.inputsHeading }
+    public static var attributionHeading: String { en.attributionHeading }
+    public static var followedByHeading: String { en.followedByHeading }
 
     // MARK: actions
 
-    /// The detail's own name for a first run (the list rows say `Run`).
-    public static let runNow = "Run now"
-    /// Under a Run that is the task's only start (`TaskDetailLogic.runNowHint`): the web's `runNowHint`.
-    public static let nothingStartsThisTask =
-        "Nothing starts this task by itself: auto-run needs a prerequisite or a project, and it has neither."
+    public static var runNow: String { en.runNow }
+    public static var nothingStartsThisTask: String { en.nothingStartsThisTask }
 
     // MARK: details
 
-    public static let assigneeLabel = "Assignee"
-    /// The engine pin, above the Provider pin (board 6 ①): the CLI the task's runs use.
-    public static let engineLabel = "Engine"
-    public static let providerLabel = "Provider"
-    public static let modelLabel = "Model"
-    /// The Engine field's unpinned choice: the assignee workspace's engine.
-    public static let assigneesEngine = "Assignee's"
-    /// The Provider field's unpinned choice: the engine's own default credential (board 6 ②).
-    public static let engineDefault = "Engine default"
-    public static let listLabel = "List"
-    public static let startAtLabel = "Start at"
+    public static var assigneeLabel: String { en.assigneeLabel }
+    public static var engineLabel: String { en.engineLabel }
+    public static var providerLabel: String { en.providerLabel }
+    public static var modelLabel: String { en.modelLabel }
+    public static var assigneesEngine: String { en.assigneesEngine }
+    public static var engineDefault: String { en.engineDefault }
+    public static var listLabel: String { en.listLabel }
+    public static var startAtLabel: String { en.startAtLabel }
+    public static var projectCancelledNote: String { en.projectCancelledNote }
 
-    /// Under the project line when that project was cancelled: no door starts its tasks. The web
-    /// panel's `PROJECT_CANCELLED_NOTE`.
-    public static let projectCancelledNote =
-        "The project was cancelled, so this task won’t start. Reopen the project to run it."
+    // MARK: start at
 
-    // MARK: start at (`TaskScheduleEditor.tsx`)
-
-    /// What the row reads while nothing is scheduled — the web's datetime box is simply empty.
-    public static let scheduleNotSet = "Not set"
-    public static let saveSchedule = "Save schedule"
-    public static let cancelSchedule = "Cancel schedule"
-    public static let scheduleSaved = "Start time saved"
-    public static let scheduleCancelled = "Scheduled start cancelled"
-    public static let scheduleHintUnscheduled = "Optional, in your own time zone. The task starts once, at that time."
-    public static let scheduleHintUnreadable =
-        "A start is scheduled that this control cannot read. Cancel schedule clears it, or pick a time to replace it."
-    public static func scheduleHint(startingOn local: String) -> String {
-        "Starts once, on \(local), in your own time zone. Run now starts immediately and clears this scheduled start."
-    }
+    public static var scheduleNotSet: String { en.scheduleNotSet }
+    public static var saveSchedule: String { en.saveSchedule }
+    public static var cancelSchedule: String { en.cancelSchedule }
+    public static var scheduleSaved: String { en.scheduleSaved }
+    public static var scheduleCancelled: String { en.scheduleCancelled }
+    public static var scheduleHintUnscheduled: String { en.scheduleHintUnscheduled }
+    public static var scheduleHintUnreadable: String { en.scheduleHintUnreadable }
+    public static func scheduleHint(startingOn local: String) -> String { en.scheduleHint(startingOn: local) }
 
     // MARK: dependencies
 
-    public static let noDependencies = "No dependencies"
-    public static let addPrerequisite = "Add prerequisite"
-    public static let autoRunWhenReady = "Auto-run when all prerequisites finish"
-    public static let graphView = "Graph"
-    public static let listView = "List"
-    public static let currentTask = "Current"
-    public static let noAdjacentRelationships = "No adjacent relationships"
-    public static let removePrerequisiteTitle = "Remove prerequisite?"
-    public static let removePrerequisiteDetail = "This task will no longer wait for this prerequisite."
-    public static let remove = "Remove"
-    public static let graphLimitReached = "Graph expansion limit reached. Some branch connections remain collapsed."
-
+    public static var noDependencies: String { en.noDependencies }
+    public static var addPrerequisite: String { en.addPrerequisite }
+    public static var autoRunWhenReady: String { en.autoRunWhenReady }
+    public static var graphView: String { en.graphView }
+    public static var listView: String { en.listView }
+    public static var currentTask: String { en.currentTask }
+    public static var noAdjacentRelationships: String { en.noAdjacentRelationships }
+    public static var removePrerequisiteTitle: String { en.removePrerequisiteTitle }
+    public static var removePrerequisiteDetail: String { en.removePrerequisiteDetail }
+    public static var remove: String { en.remove }
+    public static var graphLimitReached: String { en.graphLimitReached }
     public static func dependencySummary(connected: Int, loaded: Bool, upstream: Int, downstream: Int) -> String {
-        "\(connected) connected\(loaded ? " loaded" : "") · \(upstream) upstream · \(downstream) downstream"
+        en.dependencySummary(connected: connected, loaded: loaded, upstream: upstream, downstream: downstream)
     }
-
-    public static func failedPrerequisites(_ n: Int) -> String {
-        n == 1
-            ? "A direct prerequisite failed or was cancelled — resolve it before running."
-            : "\(n) direct prerequisites failed or were cancelled — resolve them before running."
-    }
-
-    public static func completedPrerequisites(_ done: Int, of total: Int) -> String {
-        "\(done) of \(total) direct prerequisites complete. All are required."
-    }
-
-    /// The first sentence of the web's `expandable` notice. The second tells the reader to expand a
-    /// collapsed branch, which only the browser's canvas can do.
+    public static func failedPrerequisites(_ n: Int) -> String { en.failedPrerequisites(n) }
+    public static func completedPrerequisites(_ done: Int, of total: Int) -> String { en.completedPrerequisites(done, of: total) }
     public static func graphSnapshotLimit(maxDepth: Int?, maxNodes: Int?, maxEdges: Int?) -> String {
-        let edges = maxEdges.map { " or \($0) relationships" } ?? ""
-        return "The initial snapshot is limited to \(maxDepth ?? 8) hops or \(maxNodes ?? 100) tasks\(edges)."
+        en.graphSnapshotLimit(maxDepth: maxDepth, maxNodes: maxNodes, maxEdges: maxEdges)
     }
 
     // MARK: description and long text
 
-    public static let showMore = "Show more"
-    public static let showLess = "Show less"
+    public static var showMore: String { en.showMore }
+    public static var showLess: String { en.showLess }
 
-    // MARK: acceptance (`pages/TaskDetailPage.tsx`)
+    // MARK: acceptance
 
-    public static let acceptanceCriteriaLabel = "Acceptance criteria"
-    public static let automaticJudgementLabel = "Automatic judgement"
-    public static let edit = "Edit"
-    public static let acceptanceEmpty = "No acceptance criteria set."
-    public static let acceptanceAutomaticHint =
-        "Filled in as a pair, the task is judged by running this command and reading its exit code — nobody has to decide by hand."
-    public static let acceptancePairIncomplete =
-        "The command and the exit code that counts as done go together — fill in both."
-    public static let acceptanceExitCodeNotAnInteger = "The exit code has to be a whole number."
-    public static let acceptanceCriteriaPlaceholder = "What has to be true when this task is done"
-    public static let acceptanceCommandLabel = "Command"
-    public static let acceptanceCommandPlaceholder = "e.g. npm test -w @orbit/web"
-    public static let doneWhenItExits = "done when it exits"
-    public static let saveAcceptance = "Save acceptance"
-    public static let cancel = "Cancel"
-    public static let acceptanceSaved = "Acceptance saved"
+    public static var acceptanceCriteriaLabel: String { en.acceptanceCriteriaLabel }
+    public static var automaticJudgementLabel: String { en.automaticJudgementLabel }
+    public static var edit: String { en.edit }
+    public static var acceptanceEmpty: String { en.acceptanceEmpty }
+    public static var acceptanceAutomaticHint: String { en.acceptanceAutomaticHint }
+    public static var acceptancePairIncomplete: String { en.acceptancePairIncomplete }
+    public static var acceptanceExitCodeNotAnInteger: String { en.acceptanceExitCodeNotAnInteger }
+    public static var acceptanceCriteriaPlaceholder: String { en.acceptanceCriteriaPlaceholder }
+    public static var acceptanceCommandLabel: String { en.acceptanceCommandLabel }
+    public static var acceptanceCommandPlaceholder: String { en.acceptanceCommandPlaceholder }
+    public static var doneWhenItExits: String { en.doneWhenItExits }
+    public static var saveAcceptance: String { en.saveAcceptance }
+    public static var cancel: String { en.cancel }
+    public static var acceptanceSaved: String { en.acceptanceSaved }
 
-    // MARK: inputs (`TaskInputs.tsx`)
+    // MARK: inputs
 
-    public static let inputsHint = "Files every run of this task is given — design mocks, specs. Each run gets its own copy."
-    public static let addFile = "Add file"
-    public static let removeInputTitle = "Remove this input?"
-    public static let removeInputDetail = "Runs already started keep their copy."
+    public static var inputsHint: String { en.inputsHint }
+    public static var addFile: String { en.addFile }
+    public static var removeInputTitle: String { en.removeInputTitle }
+    public static var removeInputDetail: String { en.removeInputDetail }
 
-    // MARK: attribution (`TaskAttributionCard.tsx`, `lib/attribution.ts`)
+    // MARK: attribution
 
-    public static let countsTowardsLabel = "Counts towards"
-    public static let noticedInLabel = "Noticed in"
-    public static let crossingLabel = "Crossing"
-    public static let blockedByLabel = "Blocked by"
-    public static let evidenceOnly = "EVIDENCE ONLY"
-    public static let trigger = "Trigger"
-    public static let notReported = "Not reported by this server build."
-    public static let attributionUnavailable = "Attribution boundary could not be loaded"
-    public static let absentReason: [String: String] = [
-        "FILED_UNDER_NO_PROJECT": "This task is filed under no project.",
-        "NO_DISCOVERY_RECORDED": "Nothing was recorded about where this work was noticed.",
-        "NO_CROSSING_DECLARED": "No declared crossing touches this task.",
-        "NOTHING_BLOCKING_ATTRIBUTION": "Nothing is blocking where this work counts.",
-    ]
-    public static let crossingStateLabel: [String: String] = [
-        "PENDING": "Waiting for your answer",
-        "APPROVED": "Approved, not yet applied",
-        "DENIED": "Refused",
-        "APPLIED": "Applied",
-    ]
-    public static let crossingStateMeaning: [String: String] = [
-        "PENDING": "the work is not filed anywhere until you answer",
-        "APPROVED": "the writer may now file it; it has not been filed yet",
-        "DENIED": "refusing is final for this crossing — file the work yourself if you change your mind",
-        "APPLIED": "this answer has been spent; it authorises nothing further",
-    ]
-    /// What each state means for a request to move this task (`MOVE_TASK_STATE_MEANING` in
-    /// `ProjectCrossingsCard.tsx`), where `crossingStateMeaning` speaks for a filing: the task is
-    /// already filed, so "not filed anywhere until you answer" would be false of it.
-    public static let moveTaskStateMeaning: [String: String] = [
-        "PENDING": "the task stays in its project until you answer, and confirming moves it",
-        "APPROVED": "the task has not moved: this yes was recorded without moving it",
-        "DENIED": "refusing is final for this request, and the task stays where it is",
-        "APPLIED": "the task was moved when this request was confirmed",
-    ]
+    public static var countsTowardsLabel: String { en.countsTowardsLabel }
+    public static var noticedInLabel: String { en.noticedInLabel }
+    public static var crossingLabel: String { en.crossingLabel }
+    public static var blockedByLabel: String { en.blockedByLabel }
+    public static var evidenceOnly: String { en.evidenceOnly }
+    public static var notReported: String { en.notReported }
+    public static var attributionUnavailable: String { en.attributionUnavailable }
+    public static var absentReason: [String: String] { en.absentReason }
+    public static var crossingStateLabel: [String: String] { en.crossingStateLabel }
+    public static var crossingStateMeaning: [String: String] { en.crossingStateMeaning }
+    public static var moveTaskStateMeaning: [String: String] { en.moveTaskStateMeaning }
 
-    // MARK: followed by (`WatchRelations.tsx`, `WatchEditor.tsx`)
+    // MARK: followed by
 
-    public static let followTask = "Follow task"
-    public static let loadingWatches = "Loading watches…"
-    public static let watchesUnavailable = "Couldn’t load watches."
-    public static let nothingWatching = "Nothing is watching this task."
-    public static let follow = "Follow"
-    public static let watchingLabel = "Watching"
-    public static let waitUntilTheTask = "Wait until the task…"
-    public static let thenLabel = "Then"
-    public static let notifyMe = "Notify me"
-    public static let stopWatchingAfter = "Stop watching after"
-    public static let followDeadlineHint =
-        "If the condition has not held by then, the watch expires. Pausing does not stop this clock."
-    public static let following = "Following"
-    public static let followMatchedAtOnce = "Already true, so the watch triggered at once"
+    public static var followTask: String { en.followTask }
+    public static var loadingWatches: String { en.loadingWatches }
+    public static var watchesUnavailable: String { en.watchesUnavailable }
+    public static var nothingWatching: String { en.nothingWatching }
+    public static var follow: String { en.follow }
+    public static var watchingLabel: String { en.watchingLabel }
+    public static var waitUntilTheTask: String { en.waitUntilTheTask }
+    public static var thenLabel: String { en.thenLabel }
+    public static var notifyMe: String { en.notifyMe }
+    public static var stopWatchingAfter: String { en.stopWatchingAfter }
+    public static var followDeadlineHint: String { en.followDeadlineHint }
+    public static var following: String { en.following }
+    public static var followMatchedAtOnce: String { en.followMatchedAtOnce }
 
-    // MARK: runs and comments
+    // MARK: smart model selection
 
+    public static var suggestedLabel: String { en.suggestedLabel }
+    public static var noSuggestion: String { en.noSuggestion }
+    public static var noSuggestionDetail: String { en.noSuggestionDetail }
+    public static var modelHintDetail: [String: String] { en.modelHintDetail }
+    public static func coordinatorReason(_ reason: String) -> String { en.coordinatorReason(reason) }
+    public static var smartSelectionPlaceholder: String { en.smartSelectionPlaceholder }
+    public static var defaultEffort: String { en.defaultEffort }
+    public static func wouldHavePicked(_ pick: String, level: String) -> String { en.wouldHavePicked(pick, level: level) }
+    public static func why(_ pick: String) -> String { en.why(pick) }
+    public static var usageLimitNote: String { en.usageLimitNote }
+    public static func pickedBySmartSelection(tier: String) -> String { en.pickedBySmartSelection(tier: tier) }
+    public static var chipPickedBySmartSelection: String { en.chipPickedBySmartSelection }
+    public static var modelChangeAppliesToThisRun: String { en.modelChangeAppliesToThisRun }
+    public static var openTask: String { en.openTask }
+}
 
-    // MARK: smart model selection (docs/model-routing-design.md §9)
-
-    // Details: the tier suggested for the task, as `TaskDetailPanel.tsx` words it.
-    public static let suggestedLabel = "Suggested"
-    public static let noSuggestion = "No suggestion"
-    public static let noSuggestionDetail = "Keeps the agent's model, as today"
-    /// The work each tier is for, under its name in the picker (`MODEL_HINT_DETAIL`).
-    public static let modelHintDetail: [String: String] = [
-        "S": "Rename, copy change, version bump, mechanical edits",
-        "M": "A clear feature or fix with a known shape",
-        "L": "Unknown root cause, concurrency, cross-module, migrations, the dispatch path",
-        "XL": "Architecture, design, long unattended work",
-    ]
-    /// The coordinator's sentence for the tier, in grey under the picker.
-    public static func coordinatorReason(_ reason: String) -> String { "Coordinator: \(reason)" }
-    /// The Model field's empty value while the assignee picks a model per task run.
-    public static let smartSelectionPlaceholder = "✦ Smart selection"
-
-    // Runs: what each run ran on, the tier it was routed at, and why.
-    /// A run's model with no effort of its own: the model's default.
-    public static let defaultEffort = "default effort"
-    /// The line under a run whose Agent kept its own model: what smart selection would have done.
-    public static func wouldHavePicked(_ pick: String, level: String) -> String {
-        "✦ Smart selection would have picked \(pick) (\(level))"
-    }
-    public static func why(_ pick: String) -> String { "Why \(pick)" }
-    /// How the Why of a run that a failure moved up a tier ends (`USAGE_LIMIT_NOTE`).
-    public static let usageLimitNote = "a failure from a usage limit would not have moved the tier"
-
-    // The task run's composer (`WorkspaceView.tsx`): the model menu of a run still on the pick.
-    public static func pickedBySmartSelection(tier: String) -> String { "Picked by smart selection · tier \(tier)" }
-    /// What the chip's accessibility label ends on while it carries the ✦.
-    public static let chipPickedBySmartSelection = ", picked by smart selection"
-    public static let modelChangeAppliesToThisRun =
-        "Changing the model here applies to this run only. To fix the model for every run, set it on the task."
-    public static let openTask = "Open task ›"
+extension OrbitL10n {
+    /// The task detail page's words in this language.
+    public var taskDetail: TaskDetailCopy.Words { TaskDetailCopy.Words(self) }
 }
 
 /// The two presses under a task's title: the one that concludes it on the left, the one that moves
@@ -321,12 +501,14 @@ public struct TaskAcceptanceDraft: Equatable, Sendable {
     }
 
     /// `acceptanceProblem`: nil when the draft can be saved as it stands.
-    public var problem: String? {
+    public var problem: String? { problem(l10n: OrbitL10n(.en)) }
+
+    public func problem(l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
         let exit = exitCode.trimmingCharacters(in: .whitespacesAndNewlines)
         if command.isEmpty && exit.isEmpty { return nil }
-        if command.isEmpty || exit.isEmpty { return TaskDetailCopy.acceptancePairIncomplete }
-        return Self.isWholeNumber(exit) ? nil : TaskDetailCopy.acceptanceExitCodeNotAnInteger
+        if command.isEmpty || exit.isEmpty { return l10n.taskDetail.acceptancePairIncomplete }
+        return Self.isWholeNumber(exit) ? nil : l10n.taskDetail.acceptanceExitCodeNotAnInteger
     }
 
     /// `acceptanceChanged`.
@@ -412,11 +594,11 @@ public enum TaskDetailLogic {
     /// case. Nil for every other task, and for a payload that does not carry the task's prerequisites.
     /// The reasons a Run cannot be taken come first, as on the web: the page asks this only of a Run
     /// it can take.
-    public static func runNowHint(_ task: TaskItem) -> String? {
+    public static func runNowHint(_ task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         // A startWhen starts it, as a runAt does (docs/condition-triggers-design.md §6.2).
         guard task.status == .open, task.projectId == nil, task.dependsOn?.isEmpty == true,
               (task.runAt ?? "").isEmpty, task.startWhen?.waitingLine == nil else { return nil }
-        return TaskDetailCopy.nothingStartsThisTask
+        return l10n.taskDetail.nothingStartsThisTask
     }
 
     // MARK: details
@@ -440,19 +622,19 @@ public enum TaskDetailLogic {
 
     /// The Start at row's value: the start, or `Not set`.
     public static func scheduleValue(_ runAt: String?, timeZone: TimeZone = .current,
-                                     locale: Locale = .current) -> String {
-        guard let runAt, !runAt.isEmpty else { return TaskDetailCopy.scheduleNotSet }
+                                     locale: Locale = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let runAt, !runAt.isEmpty else { return l10n.taskDetail.scheduleNotSet }
         return scheduledLocal(runAt, timeZone: timeZone, locale: locale) ?? runAt
     }
 
     /// The three things a start control cannot say for itself (`TaskScheduleFields`' hint).
     public static func scheduleHint(_ runAt: String?, timeZone: TimeZone = .current,
-                                    locale: Locale = .current) -> String {
-        guard let runAt, !runAt.isEmpty else { return TaskDetailCopy.scheduleHintUnscheduled }
+                                    locale: Locale = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let runAt, !runAt.isEmpty else { return l10n.taskDetail.scheduleHintUnscheduled }
         guard let local = scheduledLocal(runAt, timeZone: timeZone, locale: locale) else {
-            return TaskDetailCopy.scheduleHintUnreadable
+            return l10n.taskDetail.scheduleHintUnreadable
         }
-        return TaskDetailCopy.scheduleHint(startingOn: local)
+        return l10n.taskDetail.scheduleHint(startingOn: local)
     }
 
     /// The instant a picked date is sent as.
@@ -507,39 +689,40 @@ public enum TaskDetailLogic {
     }
 
     /// The section head's count line, or nil when there is nothing to count.
-    public static func dependencySummary(for task: TaskItem, graph: TaskDependencyGraph) -> String? {
+    public static func dependencySummary(for task: TaskItem, graph: TaskDependencyGraph,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard hasDependencies(task) else { return nil }
         let prerequisites = (task.dependsOn ?? []).count
         let dependents = (task.dependedOnBy ?? []).count
-        return TaskDetailCopy.dependencySummary(connected: max(graph.nodes.count - 1, 0), loaded: graph.truncated,
-                                                upstream: graph.counts?.upstream ?? prerequisites,
-                                                downstream: graph.counts?.downstream ?? dependents)
+        return l10n.taskDetail.dependencySummary(connected: max(graph.nodes.count - 1, 0), loaded: graph.truncated,
+                                                 upstream: graph.counts?.upstream ?? prerequisites,
+                                                 downstream: graph.counts?.downstream ?? dependents)
     }
 
     /// The notice a blocked task carries above its dependencies; `failed` draws it red.
-    public static func blockedNotice(for task: TaskItem) -> (text: String, failed: Bool)? {
+    public static func blockedNotice(for task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> (text: String, failed: Bool)? {
         let state = task.dependencyState ?? "NONE"
         guard state == "BLOCKED" || state == "BLOCKED_FAILED" else { return nil }
         let prerequisites = (task.dependsOn ?? []).compactMap(\.dependsOnTask)
         if state == "BLOCKED_FAILED" {
             let failed = prerequisites.filter { $0.status == .failed || $0.status == .cancelled }.count
-            return (TaskDetailCopy.failedPrerequisites(failed), true)
+            return (l10n.taskDetail.failedPrerequisites(failed), true)
         }
         let done = prerequisites.filter { $0.status == .done }.count
-        return (TaskDetailCopy.completedPrerequisites(done, of: prerequisites.count), false)
+        return (l10n.taskDetail.completedPrerequisites(done, of: prerequisites.count), false)
     }
 
     /// A component task's pill, by the list's own rule (`TaskListLogic.pill`): a live run wins over
     /// the status.
-    public static func pill(_ node: TaskDependencyGraph.Node) -> TaskPill {
-        if node.running { return TaskPill(kind: .running, label: "Running") }
-        if node.queued { return TaskPill(kind: .queued, label: "Queued") }
+    public static func pill(_ node: TaskDependencyGraph.Node, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill {
+        if node.running { return TaskPill(kind: .running, label: l10n.t(OrbitL10n.Common.running)) }
+        if node.queued { return TaskPill(kind: .queued, label: l10n.t(OrbitL10n.Sessions.displayQueued)) }
         switch TaskStatus(rawValue: node.status) {
-        case .done:       return TaskPill(kind: .done, label: "Done")
-        case .inProgress: return TaskPill(kind: .inProgress, label: "In progress")
-        case .failed:     return TaskPill(kind: .failed, label: "Failed")
-        case .cancelled:  return TaskPill(kind: .cancelled, label: "Cancelled")
-        case .open, nil:  return TaskPill(kind: .open, label: "Open")
+        case .done:       return TaskPill(kind: .done, label: l10n.t(OrbitL10n.Common.statusDone))
+        case .inProgress: return TaskPill(kind: .inProgress, label: l10n.t(OrbitL10n.Common.statusInProgress))
+        case .failed:     return TaskPill(kind: .failed, label: l10n.t(OrbitL10n.Common.statusFailed))
+        case .cancelled:  return TaskPill(kind: .cancelled, label: l10n.t(OrbitL10n.Common.statusCancelled))
+        case .open, nil:  return TaskPill(kind: .open, label: l10n.t(OrbitL10n.Common.statusOpen))
         }
     }
 
@@ -547,7 +730,7 @@ public enum TaskDetailLogic {
     public static func prefersGraph(_ graph: TaskDependencyGraph) -> Bool { !graph.edges.isEmpty }
 
     /// The component as list rows, in the order the server gave them (`TaskDependencyList`).
-    public static func dependencyRows(_ graph: TaskDependencyGraph) -> [TaskDependencyListRow] {
+    public static func dependencyRows(_ graph: TaskDependencyGraph, l10n: OrbitL10n = OrbitL10n(.en)) -> [TaskDependencyListRow] {
         let titles = Dictionary(graph.nodes.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         var incoming: [String: [String]] = [:]
         var outgoing: [String: [String]] = [:]
@@ -560,13 +743,13 @@ public enum TaskDetailLogic {
             let prerequisites = (incoming[node.id] ?? []).compactMap { titles[$0] }.joined(separator: ", ")
             let targets = (outgoing[node.id] ?? []).compactMap { titles[$0] }.joined(separator: ", ")
             let relationships = [
-                prerequisites.isEmpty ? "" : "Depends on \(prerequisites)",
-                targets.isEmpty ? "" : "Required by \(targets)",
+                prerequisites.isEmpty ? "" : l10n.t(OrbitL10n.Projects.depListDependsOn, ["titles": .text(prerequisites)]),
+                targets.isEmpty ? "" : l10n.t(OrbitL10n.Projects.depListRequiredBy, ["titles": .text(targets)]),
             ].filter { !$0.isEmpty }.joined(separator: " · ")
             let isFocus = node.id == graph.focusTaskId
             return TaskDependencyListRow(node: node, isFocus: isFocus,
                                          relationships: relationships.isEmpty
-                                            ? TaskDetailCopy.noAdjacentRelationships : relationships,
+                                            ? l10n.taskDetail.noAdjacentRelationships : relationships,
                                          removable: !isFocus && direct.contains(node.id))
         }
     }
@@ -586,14 +769,14 @@ public enum TaskDetailLogic {
     }
 
     /// Why the drawing may not be the whole component (`taskDependencyGraphTruncationState`).
-    public static func truncationNotice(_ graph: TaskDependencyGraph) -> String? {
+    public static func truncationNotice(_ graph: TaskDependencyGraph, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let remaining = graph.collapsedGroups.filter { $0.hiddenCount > 0 }
         if remaining.contains(where: { ($0.cursor ?? "").isEmpty == false }) {
-            return TaskDetailCopy.graphSnapshotLimit(maxDepth: graph.limits?.maxDepth,
-                                                     maxNodes: graph.limits?.maxNodes,
-                                                     maxEdges: graph.limits?.maxEdges)
+            return l10n.taskDetail.graphSnapshotLimit(maxDepth: graph.limits?.maxDepth,
+                                                      maxNodes: graph.limits?.maxNodes,
+                                                      maxEdges: graph.limits?.maxEdges)
         }
-        if !remaining.isEmpty || graph.truncatedEdges { return TaskDetailCopy.graphLimitReached }
+        if !remaining.isEmpty || graph.truncatedEdges { return l10n.taskDetail.graphLimitReached }
         return nil
     }
 
@@ -618,58 +801,64 @@ public enum TaskDetailLogic {
     // MARK: attribution
 
     /// The four facts, in the browser's order, each the way `TaskAttributionBody` reads it.
-    public static func attributionRows(_ view: TaskAttribution) -> [TaskAttributionRow] {
-        [countsTowards(view), noticedIn(view), crossing(view), blockedBy(view)]
+    public static func attributionRows(_ view: TaskAttribution, l10n: OrbitL10n = OrbitL10n(.en)) -> [TaskAttributionRow] {
+        [countsTowards(view, l10n: l10n), noticedIn(view, l10n: l10n), crossing(view, l10n: l10n),
+         blockedBy(view, l10n: l10n)]
     }
 
-    static func absent(_ label: String, _ reason: String?) -> TaskAttributionRow {
-        let text = reason.map { TaskDetailCopy.absentReason[$0] ?? $0 } ?? TaskDetailCopy.notReported
+    static func absent(_ label: String, _ reason: String?, l10n: OrbitL10n) -> TaskAttributionRow {
+        let copy = l10n.taskDetail
+        let text = reason.map { copy.absentReason[$0] ?? $0 } ?? copy.notReported
         return TaskAttributionRow(label: label, text: text, absent: true)
     }
 
-    static func countsTowards(_ view: TaskAttribution) -> TaskAttributionRow {
-        guard let owning = view.owning else { return absent(TaskDetailCopy.countsTowardsLabel, view.owningAbsentReason) }
-        return TaskAttributionRow(label: TaskDetailCopy.countsTowardsLabel, text: owning.title, tags: [owning.status],
+    static func countsTowards(_ view: TaskAttribution, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskAttributionRow {
+        let copy = l10n.taskDetail
+        guard let owning = view.owning else { return absent(copy.countsTowardsLabel, view.owningAbsentReason, l10n: l10n) }
+        return TaskAttributionRow(label: copy.countsTowardsLabel, text: owning.title, tags: [owning.status],
                                   link: .project(owning.projectId))
     }
 
-    static func noticedIn(_ view: TaskAttribution) -> TaskAttributionRow {
+    static func noticedIn(_ view: TaskAttribution, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskAttributionRow {
+        let copy = l10n.taskDetail
         let discovery = view.discovery
-        guard discovery.recorded else { return absent(TaskDetailCopy.noticedInLabel, discovery.absentReason) }
+        guard discovery.recorded else { return absent(copy.noticedInLabel, discovery.absentReason, l10n: l10n) }
         var lines: [String] = []
         if let project = discovery.project { lines.append(project.title) }
-        if let trigger = discovery.triggerEvent { lines.append("\(TaskDetailCopy.trigger) \(trigger)") }
-        if let task = discovery.task { lines.append("Task: \(task.title)") }
-        if let session = discovery.session { lines.append("Session: \(session.title ?? "untitled")") }
-        let tag = discovery.authority == "EVIDENCE_ONLY" ? TaskDetailCopy.evidenceOnly : discovery.authority
+        if let trigger = discovery.triggerEvent { lines.append(copy.trigger(trigger)) }
+        if let task = discovery.task { lines.append(copy.discoveryTask(task.title)) }
+        if let session = discovery.session { lines.append(copy.discoverySession(session.title)) }
+        let tag = discovery.authority == "EVIDENCE_ONLY" ? copy.evidenceOnly : discovery.authority
         let link: TaskAttributionRow.Link? = discovery.session.map { .session($0.sessionId) }
             ?? discovery.task.map { .task($0.taskId) }
             ?? discovery.project.map { .project($0.projectId) }
-        return TaskAttributionRow(label: TaskDetailCopy.noticedInLabel, text: lines.first ?? tag,
+        return TaskAttributionRow(label: copy.noticedInLabel, text: lines.first ?? tag,
                                   tags: [tag], notes: Array(lines.dropFirst()), link: link)
     }
 
-    static func crossing(_ view: TaskAttribution) -> TaskAttributionRow {
-        guard let crossing = view.crossing else { return absent(TaskDetailCopy.crossingLabel, view.crossingAbsentReason) }
+    static func crossing(_ view: TaskAttribution, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskAttributionRow {
+        let copy = l10n.taskDetail
+        guard let crossing = view.crossing else { return absent(copy.crossingLabel, view.crossingAbsentReason, l10n: l10n) }
         var notes: [String] = []
         // A request to move the task reads as a move, as the browser's card reads it.
-        let meanings = crossing.kind == "MOVE_TASK" ? TaskDetailCopy.moveTaskStateMeaning : TaskDetailCopy.crossingStateMeaning
+        let meanings = crossing.kind == "MOVE_TASK" ? copy.moveTaskStateMeaning : copy.crossingStateMeaning
         if let meaning = meanings[crossing.state] { notes.append(meaning) }
         if let from = crossing.from, let to = crossing.to { notes.append("\(from.title) → \(to.title)") }
         if let code = crossing.code { notes.append([code, crossing.requiredAction].compactMap { $0 }.joined(separator: " ")) }
-        return TaskAttributionRow(label: TaskDetailCopy.crossingLabel,
-                                  text: TaskDetailCopy.crossingStateLabel[crossing.state] ?? crossing.state,
+        return TaskAttributionRow(label: copy.crossingLabel,
+                                  text: copy.crossingStateLabel[crossing.state] ?? crossing.state,
                                   tags: [crossing.state], notes: notes)
     }
 
     static func blockedBy(_ view: TaskAttribution, timeZone: TimeZone = .current,
-                          locale: Locale = .current) -> TaskAttributionRow {
-        guard let blocker = view.blocker else { return absent(TaskDetailCopy.blockedByLabel, view.blockerAbsentReason) }
-        var notes = ["\(blocker.code ?? "UNKNOWN") · owner \(blocker.owner)"]
+                          locale: Locale = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskAttributionRow {
+        let copy = l10n.taskDetail
+        guard let blocker = view.blocker else { return absent(copy.blockedByLabel, view.blockerAbsentReason, l10n: l10n) }
+        var notes = ["\(blocker.code ?? "UNKNOWN") · \(copy.blockerOwner(blocker.owner))"]
         if let when = formatted(blocker.nextCheckAt, timeZone: timeZone, locale: locale) {
-            notes.append("Next checked \(when)")
+            notes.append(copy.nextChecked(when))
         }
-        return TaskAttributionRow(label: TaskDetailCopy.blockedByLabel, text: blocker.requiredAction,
+        return TaskAttributionRow(label: copy.blockedByLabel, text: blocker.requiredAction,
                                   tags: [blocker.kind], notes: notes)
     }
 
@@ -693,8 +882,8 @@ public enum TaskDetailLogic {
     public static var defaultFollowDeadline: Int { WatchLimits.defaultTtlSeconds }
 
     /// What the toast says once a Follow went through.
-    public static func followedToast(_ watch: Watch) -> String {
-        watch.state == .matched ? TaskDetailCopy.followMatchedAtOnce : TaskDetailCopy.following
+    public static func followedToast(_ watch: Watch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        watch.state == .matched ? l10n.taskDetail.followMatchedAtOnce : l10n.taskDetail.following
     }
 
     // MARK: smart model selection (docs/model-routing-design.md §9)
@@ -722,11 +911,12 @@ public enum TaskDetailLogic {
 
     /// No suggestion, then each tier with the model and effort it runs as for this task and the work
     /// it is for. Which model a tier is comes from the server alone (`modelHintOptions`).
-    public static func modelHintPicks(_ options: [ModelHintOption]?) -> [ModelHintPick] {
-        [ModelHintPick(value: nil, label: TaskDetailCopy.noSuggestion, detail: TaskDetailCopy.noSuggestionDetail)]
+    public static func modelHintPicks(_ options: [ModelHintOption]?, l10n: OrbitL10n = OrbitL10n(.en)) -> [ModelHintPick] {
+        let copy = l10n.taskDetail
+        return [ModelHintPick(value: nil, label: copy.noSuggestion, detail: copy.noSuggestionDetail)]
             + modelHintLevels.map { level in
                 ModelHintPick(value: level, label: modelHintLabel(level, options: options),
-                              detail: TaskDetailCopy.modelHintDetail[level] ?? "")
+                              detail: copy.modelHintDetail[level] ?? "")
             }
     }
 
@@ -739,10 +929,10 @@ public enum TaskDetailLogic {
     }
 
     /// The grey line under the picker: the coordinator's reason, while there is a tier it argues for.
-    public static func modelHintNote(_ task: TaskItem) -> String? {
+    public static func modelHintNote(_ task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let hint = task.modelHint, !hint.isEmpty,
               let reason = task.modelHintReason, !reason.isEmpty else { return nil }
-        return TaskDetailCopy.coordinatorReason(reason)
+        return l10n.taskDetail.coordinatorReason(reason)
     }
 
     /// A tier picked here is the person's own, so the coordinator's reason goes with the tier it was
@@ -783,12 +973,12 @@ public enum TaskDetailLogic {
     /// What the run ran on — `Sonnet 5.5 · medium` — from its own row, or from the pick for a run on
     /// it that has not been claimed yet; nil while neither says.
     public static func runModelLine(_ session: SessionRef, smartSelection: Bool,
-                                    modelLabel: (String) -> String) -> String? {
+                                    modelLabel: (String) -> String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let applied = runRoute(session, smartSelection: smartSelection)?.applied == true
         let ranOn = nonEmpty(session.model) ?? (applied ? nonEmpty(session.route?.model) : nil)
         guard let ranOn else { return nil }
         let ranAt = nonEmpty(session.effort) ?? (applied ? nonEmpty(session.route?.effort) : nil)
-        return "\(modelLabel(ranOn)) · \(ranAt ?? TaskDetailCopy.defaultEffort)"
+        return "\(modelLabel(ranOn)) · \(ranAt ?? l10n.taskDetail.defaultEffort)"
     }
 
     /// A routed run's tier tag: `✦ M`, and `✦ L ↑` when the run before it failed and moved it up.
@@ -798,10 +988,11 @@ public enum TaskDetailLogic {
 
     /// The Why's last line: the policy that decided, and when — from the decision itself.
     public static func routeWhyFooter(_ route: TaskRunRoute, timeZone: TimeZone = .current,
-                                      locale: Locale = .current) -> String {
+                                      locale: Locale = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let decided = formatted(route.decidedAt, timeZone: timeZone, locale: locale) ?? route.decidedAt
-        return (["Policy v\(route.policyVersion)", "decided \(decided)"]
-                + (route.escalated ? [TaskDetailCopy.usageLimitNote] : []))
+        return ([l10n.t(OrbitL10n.Projects.taskRoutePolicy, ["version": .text(String(route.policyVersion))]),
+                 l10n.t(OrbitL10n.Projects.taskRouteDecided, ["time": .text(decided)])]
+                + (route.escalated ? [l10n.taskDetail.usageLimitNote] : []))
             .joined(separator: " · ")
     }
 

@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import type { WorkspaceLandingView } from '@orbit/shared';
+import { createTranslator, type WorkspaceLandingView } from '@orbit/shared';
+import { messages } from '@orbit/shared/i18n/zh-Hans';
 import views from '../../lib/landingBoardServerViews.json';
+import { LocaleProvider, UI_LANGUAGE_STORAGE_KEY } from '../../lib/locale';
 import { WorkspaceLandingSetting } from './WorkspaceLandingSetting';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,5 +66,33 @@ describe('WorkspaceLandingSetting, on the server\'s own landing blocks', () => {
     expect(notice.textContent).toContain("Landing through pull requests starts once owner accepts Orbit's updated GitHub permissions.");
     expect(notice.querySelector('a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/settings\/installations\/\d+$/);
     expect(draw(server('pullRequest')).querySelector('[data-landing-state="permissions-pending"]')).toBeNull();
+  });
+  it('draws every state in Chinese', async () => {
+    const zh = createTranslator('zh-Hans', messages).t;
+    localStorage.setItem(UI_LANGUAGE_STORAGE_KEY, 'zh-Hans');
+    const mount = async (landing: WorkspaceLandingView) => {
+      const host = document.createElement('div');
+      document.body.append(host);
+      act(() => createRoot(host).render(<QueryClientProvider client={new QueryClient()}><LocaleProvider><WorkspaceLandingSetting landing={landing} repo="acme/api" onChoose={vi.fn()} /></LocaleProvider></QueryClientProvider>));
+      await vi.waitFor(async () => {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+        expect(host.textContent).toContain(zh('projects.landingWorkspaceSection'));
+      });
+      return host;
+    };
+    try {
+      const chosen = await mount(server('pullRequest'));
+      expect(radios(chosen).map(label)).toEqual([
+        `${zh('projects.landingSettingsTransportPushAsMe')} ${zh('projects.landingWorkspaceDefault')}`, zh('projects.landingWorkspacePullRequest')]);
+      expect(chosen.textContent).toContain(zh('projects.landingWorkspacePullRequestBody'));
+      expect((await mount(server('notConnected'))).textContent).toContain(zh('projects.landingWorkspaceNotConnected'));
+      expect((await mount(server('notFromGithub'))).textContent).toContain(zh('projects.landingWorkspaceNotGithub'));
+      expect((await mount(server('permissionsPending'))).textContent).toContain(zh('projects.landingWorkspacePermissions', { account: 'owner' }));
+      const refused = server('refused');
+      expect((await mount(refused)).textContent).toContain(zh('projects.landingWorkspaceRefusalOnRepo', {
+        branch: 'main', repo: 'acme/api', message: refused.lastRefusal!.message }));
+    } finally {
+      localStorage.clear();
+    }
   });
 });

@@ -539,7 +539,8 @@ final class ConsoleRegistry {
     }
 
     private func report(_ operation: PendingSessionOperations.Operation, _ detail: SessionDetail) {
-        guard let card = WorktreeModel.resultCard(of: operation.kind, in: detail) else { return }
+        guard let card = WorktreeModel.resultCard(of: operation.kind, in: detail,
+                                                  l10n: OrbitL10n(UiLanguageCache.resolved(for: baseURL))) else { return }
         onToast(card, operation.sessionID)
     }
 

@@ -121,8 +121,9 @@ and 0 of the private targets connect.
 
 ## 7. Guest image
 
-- Base: [cirruslabs/macos-image-templates](https://github.com/cirruslabs/macos-image-templates) (MIT Packer templates)
-  for macOS 26 "Tahoe", rebuilt by us, not pulled from ghcr.io, so the inputs are pinned in `image.lock` like W§2.
+- The recipe is [`deploy/managed-runner/macos-sandbox-image`](../deploy/managed-runner/macos-sandbox-image/README.md): `image.lock`, a Packer template and `bake.sh`.
+- Base: `macos-tahoe-base` of [cirruslabs/macos-image-templates](https://github.com/cirruslabs/macos-image-templates) (MIT Packer templates),
+  macOS 26 "Tahoe", pinned by digest in `image.lock`. It is pulled from ghcr.io; rebuilding it from Apple's restore image waits for a Mac with the disk for it.
 - Added: `orbit-mac-agent` as a LaunchAgent of the autologin user `orbit`, so commands that open windows appear in screenshots
   (W§7 "Where the agent runs"); the Command Line Tools; Homebrew, Go, Node and Python as the profile's toolchain.
 - Removed: the `admin`/`admin` account and its SSH (the image ships with Remote Login on), Spotlight indexing on `/Users/orbit/work`,

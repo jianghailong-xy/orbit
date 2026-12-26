@@ -7,8 +7,9 @@
  * The item is written by the condition's own code, not asked by a session: owner-requests.service.ts delivers its
  * ending to nobody, as it does for the SCHEDULE_* kinds.
  */
-import { CONDITION_STILL_WAITING_KIND, CONDITION_WAITING_KIND, type ConditionUnknownReason } from '@orbit/shared';
+import { CONDITION_STILL_WAITING_KIND, CONDITION_WAITING_KIND, type ConditionUnknownReason, type UiLanguage } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
+import { serverTranslator } from '../common/server-locale';
 
 import { CONDITION_FAILURES_TO_UNKNOWN } from './condition-evaluation';
 
@@ -20,6 +21,8 @@ export interface ConditionAlert {
   ownerRequestId: string | null;
   title: string;
   body: string;
+  /** Locale-aware push copy builder for per-device fan-out; falls back to `title`/`body` when absent. */
+  render?: (locale: UiLanguage) => { title: string; body: string };
   collapseId: string;
 }
 
@@ -45,13 +48,14 @@ function line(text: string, max: number): string {
 }
 
 /** "4 minutes", "2 hours", "3 days": how long ago, rounded down, at least a minute. */
-export function ageText(ms: number): string {
+export function ageText(ms: number, locale: UiLanguage = 'en'): string {
+  const { t } = serverTranslator(locale);
   const minutes = Math.max(1, Math.floor(ms / 60_000));
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  if (minutes < 60) return t('server.pushConditionAgeMinutes', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'}`;
+  if (hours < 48) return t('server.pushConditionAgeHours', { count: hours });
   const days = Math.floor(hours / 24);
-  return `${days} days`;
+  return t('server.pushConditionAgeDays', { count: days });
 }
 
 /** A reading as the card shows it: "87%", "2 in", "412 GiB". */
@@ -61,12 +65,13 @@ export function readingText(value: number, unit: string | null): string {
   return unit === '%' ? `${shown}%` : `${shown} ${unit}`;
 }
 
-function reasonText(reason: ConditionUnknownReason, silentMs: number): string {
+function reasonText(reason: ConditionUnknownReason, silentMs: number, locale: UiLanguage = 'en'): string {
+  const { t } = serverTranslator(locale);
   switch (reason) {
-    case 'TIMEOUT': return `The check timed out ${CONDITION_FAILURES_TO_UNKNOWN} times in a row.`;
-    case 'ERROR': return `The check failed ${CONDITION_FAILURES_TO_UNKNOWN} times in a row.`;
-    case 'RUNNER_OFFLINE': return `No reading has arrived for ${ageText(silentMs)}: its runner may be offline.`;
-    case 'RUNNER_ASLEEP': return 'Its runner is asleep, so nothing is checking it.';
+    case 'TIMEOUT': return t('server.pushConditionReasonTimeout', { count: String(CONDITION_FAILURES_TO_UNKNOWN) });
+    case 'ERROR': return t('server.pushConditionReasonError', { count: String(CONDITION_FAILURES_TO_UNKNOWN) });
+    case 'RUNNER_OFFLINE': return t('server.pushConditionReasonRunnerOffline', { age: ageText(silentMs, locale) });
+    case 'RUNNER_ASLEEP': return t('server.pushConditionReasonRunnerAsleep');
   }
 }
 
@@ -81,17 +86,29 @@ export function unknownCopy(input: {
   lastSampleAt: Date | null;
   approvedAt: Date;
   now: Date;
-}): { title: string; body: string; why: string } {
+}, locale: UiLanguage = 'en'): { title: string; body: string; why: string } {
+  const { t } = serverTranslator(locale);
   const silentMs = input.now.getTime() - (input.lastSampleAt ?? input.approvedAt).getTime();
   const last = input.lastValue !== null && input.lastReadAt
-    ? `The last reading was ${readingText(input.lastValue, input.unit)}, ${ageText(input.now.getTime() - input.lastReadAt.getTime())} ago.`
-    : 'It has not been read yet.';
-  const reason = reasonText(input.reason, silentMs);
+    ? t('server.pushConditionLastReading', {
+        reading: readingText(input.lastValue, input.unit),
+        age: ageText(input.now.getTime() - input.lastReadAt.getTime(), locale),
+      })
+    : t('server.pushConditionNeverRead');
+  const reason = reasonText(input.reason, silentMs, locale);
+  // Stored DB `owner_request.why` stays strictly English.
+  const enLast = input.lastValue !== null && input.lastReadAt
+    ? serverTranslator('en').t('server.pushConditionLastReading', {
+        reading: readingText(input.lastValue, input.unit),
+        age: ageText(input.now.getTime() - input.lastReadAt.getTime(), 'en'),
+      })
+    : serverTranslator('en').t('server.pushConditionNeverRead');
+  const enReason = reasonText(input.reason, silentMs, 'en');
   return {
-    title: line(`Can't read: ${input.text}`, 120),
-    body: line(`${reason} ${last}`, 180),
+    title: line(t('server.pushConditionUnknownTitle', { text: input.text }), 120),
+    body: line(t('server.pushConditionUnknownBody', { reason, last }), 180),
     why: line(
-      `${reason} ${last} It does not fire while it cannot be read, and its hold starts over. `
+      `${enReason} ${enLast} It does not fire while it cannot be read, and its hold starts over. `
       + 'This closes by itself when a check reads again.',
       1_000,
     ),

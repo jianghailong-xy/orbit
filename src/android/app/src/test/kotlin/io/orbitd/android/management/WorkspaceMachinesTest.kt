@@ -14,6 +14,10 @@ import io.orbitd.android.cards.LocalSettingsAnchor
 import io.orbitd.android.composer.ADD_MACHINE_ANCHOR
 import io.orbitd.android.composer.ghShot
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.directory.WorkspaceMachinesCopy as Copy
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.coroutines.runBlocking
@@ -265,9 +269,29 @@ class WorkspaceMachinesTest {
         val root = generateSequence(java.io.File(System.getProperty("user.dir"))) { it.parentFile }
             .first { java.io.File(it, "src/web/src/components/settings").isDirectory }
         val web = java.io.File(root, "src/web/src/components/settings/WorkspaceMachinesPanel.tsx").readText()
-        listOf(Copy.LAST_MACHINE, Copy.AUTO_TIP, Copy.MANUAL_TIP, Copy.MANUAL_RANK, Copy.REMOVE, Copy.RETRY, Copy.ADD_MACHINE_BUTTON,
-            Copy.READY, Copy.WAITING_TO_CLONE, Copy.CLONING_NOW, Copy.CLONE_FAILED, Copy.CLONE_FAILURE, "DeepSeek Harness",
-        ).forEach { assertTrue("the web panel says \"$it\"", web.contains(it)) }
+        // The panel draws each word from the catalog: the same key, and this copy is that key's English.
+        val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        listOf(
+            Projects.machinePanelLastMachine to Copy.LAST_MACHINE,
+            Projects.machinePanelAutoHint to Copy.AUTO_TIP,
+            Projects.machinePanelManualHint to Copy.MANUAL_TIP,
+            Projects.machinePanelManualNever to Copy.MANUAL_RANK,
+            Projects.machinePanelRemove to Copy.REMOVE,
+            Common.retry to Copy.RETRY,
+            Projects.machinePanelAdd to Copy.ADD_MACHINE_BUTTON,
+            Projects.landingPageReady to Copy.READY,
+            Settings.machineSetupCloneWaiting to Copy.WAITING_TO_CLONE,
+            Projects.machinePanelCloning to Copy.CLONING_NOW,
+            Sessions.pickerMachineCloneFailed to Copy.CLONE_FAILED,
+            Projects.machinePanelCloneFailed to Copy.CLONE_FAILURE,
+        ).forEach { (key, words) ->
+            assertTrue("the web panel draws $key", web.contains("'$key'"))
+            assertEquals(en.t(key), words)
+            assertNotEquals("$key has no Chinese of its own", words, zh.t(key))
+        }
+        assertEquals("无法移除最后一台机器。请改为删除工作区。", zh.t(Projects.machinePanelLastMachine))
+        assertTrue("the web panel names DeepSeek Harness", web.contains("dsh: 'DeepSeek Harness'"))
     }
 
     private companion object {

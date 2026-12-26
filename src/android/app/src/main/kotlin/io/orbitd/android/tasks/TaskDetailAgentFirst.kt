@@ -1,6 +1,8 @@
 package io.orbitd.android.tasks
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Projects
 import kotlinx.serialization.json.*
 import java.time.Duration
 import java.time.Instant
@@ -34,15 +36,15 @@ private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNu
 // MARK: the status line
 
 /** How long something has been going: `<1m`, `7m`, `1h 12m`, `2h`. */
-fun TaskDetailLogic.elapsedLabel(iso: String?, now: Instant = Instant.now()): String? {
+fun TaskDetailLogic.elapsedLabel(iso: String?, now: Instant = Instant.now(), l10n: OrbitL10n = ENGLISH_TASK_WORDS): String? {
     val start = TaskTime.parse(iso) ?: return null
     val seconds = Duration.between(start, now).seconds
     if (seconds < 0) return null
     val minutes = seconds / 60
-    if (minutes < 1) return "<1m"
-    if (minutes < 60) return "${minutes}m"
+    if (minutes < 1) return l10n.t(Projects.taskElapsedUnderMinute, mapOf("sign" to "<"))
+    if (minutes < 60) return SpanWords.span("${minutes}m", l10n)
     val hours = minutes / 60
-    return if (minutes % 60 == 0L) "${hours}h" else "${hours}h ${minutes % 60}m"
+    return SpanWords.span(if (minutes % 60 == 0L) "${hours}h" else "${hours}h ${minutes % 60}m", l10n)
 }
 
 /** The run going now: running first, else queued. Null when nothing is moving. */
@@ -52,11 +54,11 @@ fun TaskDetailLogic.liveRun(task: JsonObject): JsonObject? {
 }
 
 /** The status pill, with how long the run has been going while one is. */
-fun TaskDetailLogic.headPill(task: JsonObject, now: Instant = Instant.now()): TaskPill {
-    val pill = TaskListLogic.pill(task)
+fun TaskDetailLogic.headPill(task: JsonObject, now: Instant = Instant.now(), l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskPill {
+    val pill = TaskListLogic.pill(task, l10n)
     if (pill.kind != PillKind.RUNNING) return pill
     val started = task.objects("sessions").firstOrNull { resolvedRunState(it) == "RUNNING" }?.text("createdAt")
-    val elapsed = elapsedLabel(started, now) ?: return pill
+    val elapsed = elapsedLabel(started, now, l10n) ?: return pill
     return TaskPill(PillKind.RUNNING, "${pill.label} · $elapsed")
 }
 
@@ -71,9 +73,10 @@ fun TaskDetailLogic.progress(task: JsonObject): JsonObject? {
 }
 
 /** `Step 3 of 5`, `Step 3`, or null without a count. */
-fun TaskDetailLogic.progressStep(progress: JsonObject): String? {
+fun TaskDetailLogic.progressStep(progress: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String? {
     val current = progress.int("current") ?: return null
-    return progress.int("total")?.let { "Step $current of $it" } ?: "Step $current"
+    return progress.int("total")?.let { l10n.t(Projects.taskStepOf, mapOf("current" to "$current", "total" to "$it")) }
+        ?: l10n.t(Projects.taskStep, mapOf("current" to "$current"))
 }
 
 /** How far along, 0…1, where a total bounds the count. */
@@ -86,28 +89,34 @@ fun TaskDetailLogic.progressFraction(progress: JsonObject): Float? {
 // MARK: Delivered
 
 /** The evidence card's chip: its decision, or that none has been made yet. `accepted` null is undecided. */
-fun TaskDetailLogic.evidenceOutcome(row: JsonObject): Pair<String, Boolean?> = when (row.obj("decision")?.text("decision")) {
-    "CONFIRM" -> TaskDetailCopy.evidenceAccepted to true
-    "SEND_BACK" -> TaskDetailCopy.evidenceSentBack to false
-    else -> TaskDetailCopy.evidenceAwaiting to null
+fun TaskDetailLogic.evidenceOutcome(row: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): Pair<String, Boolean?> {
+    val words = TaskDetailWords(l10n)
+    return when (row.obj("decision")?.text("decision")) {
+        "CONFIRM" -> words.evidenceAccepted to true
+        "SEND_BACK" -> words.evidenceSentBack to false
+        else -> words.evidenceAwaiting to null
+    }
 }
 
 /** The line beside the chip: which version, and who decided it when, or when it was submitted. */
-fun TaskDetailLogic.evidenceMeta(row: JsonObject, `when`: (String?) -> String): String {
-    val decision = row.obj("decision") ?: return "Evidence r${evidenceRevision(row)} · submitted ${`when`(row.text("submittedAt"))}"
-    val by = if (decision.text("decidedByType") == "USER") "you" else "a reviewing agent"
-    val verb = if (decision.text("decision") == "CONFIRM") "accepted" else "sent back"
-    return "Evidence r${evidenceRevision(row)} · $verb by $by · ${`when`(decision.text("decidedAt"))}"
+fun TaskDetailLogic.evidenceMeta(row: JsonObject, `when`: (String?) -> String, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+    val revision = evidenceRevision(row)
+    val decision = row.obj("decision")
+        ?: return l10n.t(Projects.taskEvidenceMetaSubmitted, mapOf("revision" to revision, "time" to `when`(row.text("submittedAt"))))
+    val you = decision.text("decidedByType") == "USER"
+    val key = if (decision.text("decision") == "CONFIRM") { if (you) Projects.taskEvidenceMetaAcceptedYou else Projects.taskEvidenceMetaAcceptedAgent }
+        else { if (you) Projects.taskEvidenceMetaSentBackYou else Projects.taskEvidenceMetaSentBackAgent }
+    return l10n.t(key, mapOf("revision" to revision, "time" to `when`(decision.text("decidedAt"))))
 }
 
 /** One cited check, in words: the command a tool call ran, or the kind and its reference. */
-fun TaskDetailLogic.evidenceCheckText(check: JsonObject): String {
+fun TaskDetailLogic.evidenceCheckText(check: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
     val ref = check.text("ref").orEmpty()
     return when (val kind = check.text("kind").orEmpty()) {
-        "TOOL_CALL" -> check.text("command")?.trim()?.takeIf { it.isNotEmpty() } ?: "Tool call $ref"
-        "COMMIT" -> "Commit ${ref.take(9)}"
-        "ARTIFACT" -> "Artifact $ref"
-        "FILE" -> "File $ref"
+        "TOOL_CALL" -> check.text("command")?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Projects.taskEvidenceToolCall, mapOf("ref" to ref))
+        "COMMIT" -> l10n.t(Projects.taskEvidenceCommit, mapOf("ref" to ref.take(9)))
+        "ARTIFACT" -> l10n.t(Projects.taskEvidenceArtifact, mapOf("ref" to ref))
+        "FILE" -> l10n.t(Projects.taskEvidenceFile, mapOf("ref" to ref))
         else -> "$kind $ref"
     }
 }
@@ -116,18 +125,19 @@ fun TaskDetailLogic.evidenceCheckText(check: JsonObject): String {
 
 /** The plan in one sentence: whether anything still blocks the task (only when the blocked notice is not already saying so),
  * and which open task waits on it. */
-fun TaskDetailLogic.planSentence(task: JsonObject): String {
+fun TaskDetailLogic.planSentence(task: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
     val prerequisites = task.objects("dependsOn")
     val parts = mutableListOf<String>()
     if (!TaskListLogic.isBlocked(task)) parts += when (prerequisites.size) {
-        0 -> "Nothing blocks this task."
-        1 -> "Its prerequisite is done."
-        else -> "All ${prerequisites.size} prerequisites are done."
+        0 -> l10n.t(Projects.taskPlanNothingBlocks)
+        1 -> l10n.t(Projects.taskPlanPrerequisiteDone)
+        else -> l10n.t(Projects.taskPlanPrerequisitesDone, mapOf("count" to prerequisites.size))
     }
     val waiting = task.objects("dependedOnBy").mapNotNull { it.obj("task") }.filter { it.text("status") != "DONE" && it.text("status") != "CANCELLED" }
     waiting.firstOrNull()?.let { first ->
-        val title = first.text("title") ?: "Untitled task"
-        parts += if (waiting.size == 1) "“$title” waits on it." else "“$title” and ${waiting.size - 1} more wait on it."
+        val title = first.text("title") ?: l10n.t(Projects.taskUntitled)
+        parts += if (waiting.size == 1) l10n.t(Projects.taskPlanWaits, mapOf("title" to title))
+            else l10n.t(Projects.taskPlanWaitMore, mapOf("title" to title, "count" to "${waiting.size - 1}"))
     }
     return parts.joinToString(" ")
 }
@@ -162,9 +172,14 @@ fun TaskDetailLogic.activity(task: JsonObject, evidence: List<JsonObject>): List
 }
 
 /** An evidence entry's words on the timeline. */
-fun TaskDetailLogic.activityText(item: TaskActivityItem): String? = when (item) {
-    is TaskActivityItem.EvidenceSubmitted -> "Evidence r${item.revision} submitted"
-    is TaskActivityItem.EvidenceDecided -> "Evidence r${item.revision} ${if (item.accepted) "accepted" else "sent back"} by ${if (item.byOwner) "you" else "a reviewing agent"}"
+fun TaskDetailLogic.activityText(item: TaskActivityItem, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String? = when (item) {
+    is TaskActivityItem.EvidenceSubmitted -> l10n.t(Projects.taskActivitySubmitted, mapOf("revision" to item.revision))
+    is TaskActivityItem.EvidenceDecided -> l10n.t(when {
+        item.accepted && item.byOwner -> Projects.taskActivityAcceptedYou
+        item.accepted -> Projects.taskActivityAcceptedAgent
+        item.byOwner -> Projects.taskActivitySentBackYou
+        else -> Projects.taskActivitySentBackAgent
+    }, mapOf("revision" to item.revision))
     else -> null
 }
 

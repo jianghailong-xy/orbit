@@ -22,8 +22,12 @@ import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.cards.transcriptCards
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.text.MarkdownText
@@ -234,19 +238,20 @@ private fun echoPayload(row: JsonObject) = buildJsonObject {
 }
 
 /** Said when that Cancel's DELETE fails (web `cancelTurn`). */
-internal const val COULDNT_CANCEL_MESSAGE = "Couldn't cancel the message"
+internal val COULDNT_CANCEL_MESSAGE: String get() = OrbitL10n(UiLanguage.EN).t(Sessions.transcriptCancelFailed)
 
 /**
  * Cancel on a message held because its translation failed (web `cancelTurn`): withdrawn as the tray's Withdraw does, and what the
  * owner wrote — the translation's original, a `!cmd` as the command, with its files — back in the composer. Null without a composer
  * or a turn to name, and for the session's opening prompt, which the server keeps.
  */
-internal fun cancelHeldMessage(composer: ComposerModel?, event: RunEvent, shell: Boolean = false): (() -> Unit)? {
+internal fun cancelHeldMessage(composer: ComposerModel?, event: RunEvent, shell: Boolean = false,
+    l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): (() -> Unit)? {
     val turnId = event.turnId
     if (composer == null || turnId == null || event.fields["opening"] == JsonPrimitive(true)) return null
     val body = Translation.turn(event.fields["translation"])?.original?.takeIf { it.isNotBlank() } ?: event.fields.text("text").orEmpty()
     val files = event.fields.objects("attachments").mapNotNull { file ->
-        file.text("id")?.let { StagedAttachment(it, file.text("name") ?: "Attachment", file.text("mime") ?: "application/octet-stream") }
+        file.text("id")?.let { StagedAttachment(it, file.text("name") ?: l10n.t(Sessions.composerAttachmentName), file.text("mime") ?: "application/octet-stream") }
     }
     return { composer.cancelHeld(turnId, if (shell && body.isNotBlank()) "!$body" else body, files) }
 }
@@ -260,20 +265,22 @@ internal fun cancelHeldMessage(composer: ComposerModel?, event: RunEvent, shell:
 internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabled: Boolean, putBack: (() -> Unit)? = null,
     cancel: (String) -> Unit) {
     val answered = LocalAnsweredQuestions.current
+    val l10n = LocalOrbitL10n.current
+    val sending = if (turn.steer) l10n.t(Sessions.trayStateSending) else null
     val handover = turn.cards.firstOrNull { it.key.endsWith(":ownerAnswer") && answered?.record(it.source) != null }
     val withdraw: (() -> Unit)? = if (turn.cancelable && cancelEnabled && handover == null) ({ cancel(turn.turnId!!) }) else null
     val foot = @Composable {
         if (turn.delivery != null) SteerStateLine(SteerOutcome(turn.delivery, turn.deliveryReason),
-            why = SteerDelivery.failureExplanation(turn.deliveryCode, turn.deliveryReason), putBack = putBack)
+            why = SteerDelivery.failureExplanation(turn.deliveryCode, turn.deliveryReason, l10n), putBack = putBack)
         else if (withdraw != null) QueuedFoot(cancel = withdraw) else if (turn.steer) SteerLine()
     }
     Column(Modifier.fillMaxWidth().testTag(turn.key), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
             // A SubAgent's end and a job's news wait on their cards instead ([subagentQueuedWakes], [jobQueuedWakes]): the tail draws
             // only a wakeup written beside them.
-            turn.subagent != null || turn.jobIds.isNotEmpty() -> turn.wake?.let { BackgroundWakeLine(it, null, steerState = if (turn.steer) "Sending…" else null,
+            turn.subagent != null || turn.jobIds.isNotEmpty() -> turn.wake?.let { BackgroundWakeLine(it, null, steerState = sending,
                 queued = turn.cancelable, onCancelQueued = withdraw) }
-            turn.wake != null -> BackgroundWakeLine(turn.wake, null, steerState = if (turn.steer) "Sending…" else null, queued = turn.cancelable,
+            turn.wake != null -> BackgroundWakeLine(turn.wake, null, steerState = sending, queued = turn.cancelable,
                 onCancelQueued = withdraw)
             // A watch's wake waiting for a runner (A08-14): its line, dashed, and the queue's own line, which asks before it withdraws.
             turn.watch != null -> WatchWakeLine(turn.watch, null, open, queued = turn.cancelable, onWithdraw = withdraw)
@@ -306,7 +313,7 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
                     UserTranslationFoot(turn.translation, flipped = false, onFlip = {},
                         retry = doors?.let { { it.translationAction("turns/${turn.turnId}/translation/retry") } },
                         sendAsWritten = doors?.let { { it.translationAction("turns/${turn.turnId}/translation/send-as-written") } },
-                        cancel = cancelHeldMessage(doors, turn.event, turn.shell))
+                        cancel = cancelHeldMessage(doors, turn.event, turn.shell, l10n))
                 }
             }
             // The reader's own message, drawn as its sent turn will be (iOS `UserBubbleView`), the queue's line under it.
@@ -322,7 +329,7 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
 }
 
 @Composable
-private fun SteerLine() = Text("Sending…", Modifier.testTag("queued-steer"), style = MaterialTheme.typography.labelSmall,
+private fun SteerLine() = Text(LocalOrbitL10n.current.t(Sessions.trayStateSending), Modifier.testTag("queued-steer"), style = MaterialTheme.typography.labelSmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable

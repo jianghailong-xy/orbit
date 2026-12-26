@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import org.commonmark.node.*
 import org.commonmark.node.Text as MarkdownLiteral
@@ -196,7 +199,7 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
                 if (image != null) TranscriptImage(image.destination, plain(image))
                 else if (link != null) {
                     MarkdownNode(link, open, bodyStyle = bodyStyle)
-                    TextButton(onClick = { open(link.destination) }) { Text("Open link") }
+                    TextButton(onClick = { open(link.destination) }) { Text(LocalOrbitL10n.current.t(Sessions.readerLinkOpen)) }
                 }
                 else if (attachment != null) AttachmentLinkRow(attachment, open)
                 else if (file != null) ImageFileRow(file, open)
@@ -727,22 +730,24 @@ fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle =
 
 @Composable
 fun CodeText(source: String, language: String = "", preview: Boolean = true) {
+    val l10n = LocalOrbitL10n.current
     var full by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val lines = remember(source) { source.lines() }
     val clipped = preview && (lines.size > 24 || source.length > 4_000)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(language.ifBlank { "Text" }, style = MaterialTheme.typography.labelMedium)
+            Text(language.ifBlank { l10n.t(Common.shareTextItem) }, style = MaterialTheme.typography.labelMedium)
             TextButton(onClick = { if (source.length > COPY_TEXT_LIMIT) full = true else clipboard.setText(AnnotatedString(source)) }) {
-                Text(if (source.length > COPY_TEXT_LIMIT) "Save text" else "Copy")
+                Text(l10n.t(if (source.length > COPY_TEXT_LIMIT) Sessions.markdownOutputSave else Sessions.ownerRequestStepCopy))
             }
         }
         SelectionContainer {
             Text(codeSpans(if (clipped) lines.take(24).joinToString("\n").take(4_000) else source, language),
                 Modifier.horizontalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, softWrap = false)
         }
-        if (clipped) TextButton(onClick = { full = true }) { Text(if (lines.size == 1) "View full output" else "View all ${lines.size} lines") }
+        if (clipped) TextButton(onClick = { full = true }) { Text(if (lines.size == 1) l10n.t(Sessions.transcriptOutputViewFull)
+            else l10n.t(Sessions.transcriptOutputViewAll, mapOf("count" to "${lines.size}"))) }
     }
     if (full) LongTextDialog(source, language) { full = false }
 }
@@ -768,6 +773,7 @@ private fun codeSpans(source: String, language: String): AnnotatedString {
 
 @Composable
 fun LongTextDialog(source: String, language: String = "", close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -785,12 +791,12 @@ fun LongTextDialog(source: String, language: String = "", close: () -> Unit) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.padding(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = close) { Text("Close output") }
-                    if (source.length <= COPY_TEXT_LIMIT) TextButton(onClick = { clipboard.setText(AnnotatedString(source)) }) { Text("Copy all") }
-                    TextButton(onClick = { save.launch("orbit-output.txt") }) { Text("Save text") }
+                    TextButton(onClick = close) { Text(l10n.t(Sessions.markdownOutputClose)) }
+                    if (source.length <= COPY_TEXT_LIMIT) TextButton(onClick = { clipboard.setText(AnnotatedString(source)) }) { Text(l10n.t(Sessions.transcriptCopyAll)) }
+                    TextButton(onClick = { save.launch("orbit-output.txt") }) { Text(l10n.t(Sessions.markdownOutputSave)) }
                 }
-                if (source.length > COPY_TEXT_LIMIT) Text("Select a portion to copy, or save the complete text.", style = MaterialTheme.typography.bodySmall)
-                if (saveError) Text("Couldn't save text. Try another destination.")
+                if (source.length > COPY_TEXT_LIMIT) Text(l10n.t(Sessions.markdownOutputSelect), style = MaterialTheme.typography.bodySmall)
+                if (saveError) Text(l10n.t(Sessions.markdownOutputSaveFailed))
                 SelectionContainer { LazyColumn(Modifier.fillMaxSize().testTag("long-output")) {
                     itemsIndexed(chunks, key = { index, _ -> index }) { _, chunk ->
                         Text(codeSpans(chunk, language), Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),

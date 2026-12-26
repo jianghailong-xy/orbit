@@ -14,21 +14,23 @@ public enum AppSection: String, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
-    public var title: String {
+    public func title(l10n: OrbitL10n) -> String {
         switch self {
-        case .projects: return "Projects"
-        case .tasks:    return "Tasks"
-        case .agents:   return "Workspaces"
-        case .skills:   return "Skills"
+        case .projects:  return l10n.t(OrbitL10n.Common.navProjects)
+        case .tasks:     return l10n.t(OrbitL10n.Common.navTasks)
+        case .agents:    return l10n.t(OrbitL10n.Common.navWorkspaces)
+        case .skills:    return l10n.t(OrbitL10n.Common.navSkills)
         // Where the agents run and whose quota they spend — the machines, the account pools and the API
         // keys on one page, as the web's /infrastructure has them since its Runners and Providers merged.
-        case .runners:  return "Machines & models"
-        case .settings: return "Settings"
-        case .wiki:     return "Wiki"
-        case .scheduled: return ScheduleCopy.Nav.scheduled
-        case .drive: return DriveLogic.title
+        case .runners:   return l10n.t(OrbitL10n.Settings.pageMachinesAndModels)
+        case .settings:  return l10n.t(OrbitL10n.Settings.title)
+        case .wiki:      return l10n.t(OrbitL10n.Common.navWiki)
+        case .scheduled: return l10n.t(OrbitL10n.Common.navScheduled)
+        case .drive:     return l10n.t(OrbitL10n.Common.navDrive)
         }
     }
+
+    public var title: String { title(l10n: OrbitL10n(.en)) }
 
     /// SF Symbol for the sidebar row.
     public var systemImage: String {

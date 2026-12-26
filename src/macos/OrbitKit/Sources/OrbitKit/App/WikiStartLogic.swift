@@ -17,66 +17,114 @@ import Foundation
 
 /// Every sentence the setup card and its two forms say. The web's constant each one mirrors is named beside it.
 public enum WikiStartCopy {
-    public static let title = "Set up this wiki"                              // WIKI_START_TITLE
-    public static let firstTitle = "Set up your first wiki"                   // WIKI_START_FIRST_TITLE
-    public static let lead = "Documents for this codebase, written from its repository and sessions, for you and your agents."   // WIKI_START_LEAD
-    public static let firstLead = "A wiki is documents for one codebase, written from its repository and sessions, for you and your agents."   // WIKI_START_FIRST_LEAD
-    public static let connect = "Connect the repository"                      // WIKI_START_CONNECT
-    public static let connectFirst = "Connect a repository"                   // WIKI_START_CONNECT_FIRST
-    public static let confirm = "Confirm the plan"                            // WIKI_START_CONFIRM
-    public static let write = "Write the documents"                           // WIKI_START_WRITE
-    public static let connectText = "Pick the workspace Orbit reads this repository from."   // WIKI_START_CONNECT_TEXT
-    public static let connectFirstText = "Pick a workspace. Its repository is what this wiki will describe."   // WIKI_START_CONNECT_FIRST_TEXT
-    public static let noRepository = "None of your workspaces has a repository yet. Add one, then come back."   // WIKI_START_NO_REPOSITORY
-    public static let confirmTodo = "The \(WikiPlanCopy.drafterServer) drafts the documents this wiki should have. Nothing is written until you confirm it."   // WIKI_START_CONFIRM_TODO
-    public static let writeTodo = "They appear here one by one."              // WIKI_START_WRITE_TODO
-    public static let connected = "Connected"                                 // WIKI_START_CONNECTED
-    public static let draftingNote = "Usually 1–2 hours. You can leave this page."   // WIKI_START_DRAFTING_NOTE
-    public static let noPlan = "No plan yet. A plan lays out this wiki’s documents; nothing is written until you confirm it."   // WIKI_START_NO_PLAN
-    public static let notWritten = "No document is written yet."              // WIKI_START_NOT_WRITTEN
-    public static let create = "Create wiki"                                  // WIKI_CREATE
-    public static let createOpen = "Create wiki…"                             // WIKI_CREATE_OPEN
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startTitle) }
+    public static var title: String { title(OrbitL10n(.en)) }                                          // WIKI_START_TITLE
+    public static func firstTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startFirstTitle) }
+    public static var firstTitle: String { firstTitle(OrbitL10n(.en)) }                                // WIKI_START_FIRST_TITLE
+    public static func lead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startLead) }
+    public static var lead: String { lead(OrbitL10n(.en)) }                                            // WIKI_START_LEAD
+    public static func firstLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startFirstLead) }
+    public static var firstLead: String { firstLead(OrbitL10n(.en)) }                                  // WIKI_START_FIRST_LEAD
+    public static func connect(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startConnect) }
+    public static var connect: String { connect(OrbitL10n(.en)) }                                      // WIKI_START_CONNECT
+    public static func connectFirst(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startConnectFirst) }
+    public static var connectFirst: String { connectFirst(OrbitL10n(.en)) }                            // WIKI_START_CONNECT_FIRST
+    public static func confirm(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startConfirm) }
+    public static var confirm: String { confirm(OrbitL10n(.en)) }                                      // WIKI_START_CONFIRM
+    public static func write(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startWrite) }
+    public static var write: String { write(OrbitL10n(.en)) }                                          // WIKI_START_WRITE
+    public static func connectText(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startConnectText) }
+    public static var connectText: String { connectText(OrbitL10n(.en)) }                              // WIKI_START_CONNECT_TEXT
+    public static func connectFirstText(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startConnectFirstText) }
+    public static var connectFirstText: String { connectFirstText(OrbitL10n(.en)) }                    // WIKI_START_CONNECT_FIRST_TEXT
+    public static func noRepository(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startNoRepository) }
+    public static var noRepository: String { noRepository(OrbitL10n(.en)) }                            // WIKI_START_NO_REPOSITORY
+    public static func confirmTodo(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startConfirmTodo) }
+    public static var confirmTodo: String { confirmTodo(OrbitL10n(.en)) }                              // WIKI_START_CONFIRM_TODO
+    public static func writeTodo(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startWriteTodo) }
+    public static var writeTodo: String { writeTodo(OrbitL10n(.en)) }                                  // WIKI_START_WRITE_TODO
+    public static func connected(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startConnected) }
+    public static var connected: String { connected(OrbitL10n(.en)) }                                  // WIKI_START_CONNECTED
+    public static func draftingNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startDraftingNote) }
+    public static var draftingNote: String { draftingNote(OrbitL10n(.en)) }                            // WIKI_START_DRAFTING_NOTE
+    public static func noPlan(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startNoPlan) }
+    public static var noPlan: String { noPlan(OrbitL10n(.en)) }                                        // WIKI_START_NO_PLAN
+    public static func notWritten(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.startNotWritten) }
+    public static var notWritten: String { notWritten(OrbitL10n(.en)) }                                // WIKI_START_NOT_WRITTEN
+    public static func create(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createWiki) }
+    public static var create: String { create(OrbitL10n(.en)) }                                        // WIKI_CREATE
+    public static func createOpen(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createWikiOpen) }
+    public static var createOpen: String { createOpen(OrbitL10n(.en)) }                                // WIKI_CREATE_OPEN
     /// The answer on the sheet's bar (mock 41's iOS sheet): `Create`, under the sheet's title `Create wiki`.
-    public static let createAnswer = "Create"
-    public static let createNote = "A wiki describes one repository and stays up to date from its sessions, tasks and receipts. Runs on the server with this deployment’s \(WikiPlanCopy.drafterServer)."   // WIKI_CREATE_NOTE
-    public static let workspaceOffline = "offline"                            // WIKI_WORKSPACE_OFFLINE
+    public static func createAnswer(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createAnswer) }
+    public static var createAnswer: String { createAnswer(OrbitL10n(.en)) }
+    public static func createNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createNote) }
+    public static var createNote: String { createNote(OrbitL10n(.en)) }                                // WIKI_CREATE_NOTE
+    public static func workspaceOffline(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.workspaceOffline) }
+    public static var workspaceOffline: String { workspaceOffline(OrbitL10n(.en)) }                    // WIKI_WORKSPACE_OFFLINE
     /// The way to another wiki (docs/wiki-explicit-creation-design.md §3.4): the Wiki group's last row and the head
     /// picker's last item.
-    public static let newWiki = "New wiki…"                                   // WIKI_NEW
+    public static func newWiki(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.newWiki) }
+    public static var newWiki: String { newWiki(OrbitL10n(.en)) }                                      // WIKI_NEW
     /// On a repository in the Create wiki form that already has a wiki in use: one repository, one wiki.
-    public static let hasAWiki = "Has a wiki"                                 // WIKI_HAS_A_WIKI
+    public static func hasAWiki(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.hasAWiki) }
+    public static var hasAWiki: String { hasAWiki(OrbitL10n(.en)) }                                    // WIKI_HAS_A_WIKI
 
     // The card an agent files for a wiki (WIKI_CREATE, design §3.6).
-    public static let cardRepository = "Repository"                           // WIKI_CREATE_REPOSITORY
-    public static let cardReadsFrom = "Reads from"                            // WIKI_CREATE_READS_FROM
-    public static let cardMaintenance = "Maintenance"                         // WIKI_CREATE_MAINTENANCE
-    public static let changeSettings = "Change settings…"                     // WIKI_CREATE_CHANGE_SETTINGS
-    public static let notHere = "Not for this repository"                     // WIKI_CREATE_NOT_HERE
+    public static func cardRepository(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createRepository) }
+    public static var cardRepository: String { cardRepository(OrbitL10n(.en)) }                        // WIKI_CREATE_REPOSITORY
+    public static func cardReadsFrom(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createReadsFrom) }
+    public static var cardReadsFrom: String { cardReadsFrom(OrbitL10n(.en)) }                          // WIKI_CREATE_READS_FROM
+    public static func cardMaintenance(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createMaintenance) }
+    public static var cardMaintenance: String { cardMaintenance(OrbitL10n(.en)) }                      // WIKI_CREATE_MAINTENANCE
+    public static func changeSettings(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createChangeSettings) }
+    public static var changeSettings: String { changeSettings(OrbitL10n(.en)) }                        // WIKI_CREATE_CHANGE_SETTINGS
+    public static func notHere(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.createNotHere) }
+    public static var notHere: String { notHere(OrbitL10n(.en)) }                                      // WIKI_CREATE_NOT_HERE
     /// The maintenance a wiki made from the card starts with: the Create wiki form's defaults, on
     /// (`WIKI_CREATE_MAINTENANCE_TEXT`).
-    public static let cardMaintenanceText =
-        "On · \(WikiModeCopy.runsADay(WikiMaintenanceSettings.default.dailyRunLimit)) · last \(WikiMaintenanceSettings.default.lookbackDays ?? 0) days"
+    public static func cardMaintenanceText(_ l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Wiki.createMaintenanceText, [
+            "runs": .text(WikiModeCopy.runsADay(WikiMaintenanceSettings.default.dailyRunLimit, l10n: l10n)),
+            "days": .number(WikiMaintenanceSettings.default.lookbackDays ?? 0),
+        ])
+    }
+    public static var cardMaintenanceText: String { cardMaintenanceText(OrbitL10n(.en)) }
     /// A WIKI_CREATE card once it is DONE: the wiki it made, by name when the answer carries it.
-    public static func created(_ name: String?) -> String { name.map { "Created the wiki \($0)" } ?? "Wiki created" }
+    public static func created(_ name: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        name.map { l10n.t(OrbitL10n.Wiki.createdWiki, ["name": .text($0)]) } ?? l10n.t(OrbitL10n.Wiki.createdWikiUnnamed)
+    }
 
     /// A done first step: where maintenance reads the repository from (`wikiStartReadsFrom`).
-    public static func readsFrom(_ workspace: String?) -> String { workspace.map { "Reads from \($0)" } ?? connected }
+    public static func readsFrom(_ workspace: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        workspace.map { l10n.t(OrbitL10n.Wiki.startReadsFrom, ["workspace": .text($0)]) } ?? connected(l10n)
+    }
 
     /// A done second step: `v1 confirmed Nov 2 · 34 documents` (`wikiStartConfirmed`).
-    public static func confirmed(version: Int, day: String?, documents: Int) -> String {
-        "v\(version) confirmed\(day.map { " \($0)" } ?? "") · \(WikiArticleCopy.count(documents)) \(documents == 1 ? "document" : "documents")"
+    public static func confirmed(version: Int, day: String?, documents: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let docs = WikiCopy.documentCount(documents, l10n: l10n)
+        if let day, !day.isEmpty {
+            return l10n.t(OrbitL10n.Wiki.startConfirmedOn, ["version": .number(version), "day": .text(day), "docs": .text(docs)])
+        }
+        return l10n.t(OrbitL10n.Wiki.startConfirmed, ["version": .number(version), "docs": .text(docs)])
     }
 
     /// Under the workspace in the form that makes a wiki: what the wiki will be about, and how it gets there
     /// (`wikiCreateRepositoryNote`).
-    public static func createRepositoryNote(_ repository: String) -> String {
-        "This wiki will describe \(repository). The server reads the repository through this workspace’s runner."
+    public static func createRepositoryNote(_ repository: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.createRepositoryNote, ["repository": .text(repository)])
     }
 
-    public static let draftQueued = "Draft queued · \(WikiPlanCopy.queuedText)."
-    public static let draftingSoon = "Drafting the plan · \(WikiPlanCopy.writingSoon)"
-    public static func drafting(attempt: Int, of attempts: Int, started: String) -> String {
-        "Drafting the plan · attempt \(attempt) of \(attempts) · started \(started)"
+    public static func draftQueued(_ l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Wiki.startDraftQueued, ["text": .text(WikiPlanCopy.queuedText(l10n))])
+    }
+    public static var draftQueued: String { draftQueued(OrbitL10n(.en)) }
+    public static func draftingSoon(_ l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Wiki.startDraftingSoon, ["text": .text(WikiPlanCopy.writingSoon(l10n))])
+    }
+    public static var draftingSoon: String { draftingSoon(OrbitL10n(.en)) }
+    public static func drafting(attempt: Int, of attempts: Int, started: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.startDraftingAttempt, ["attempt": .number(attempt), "max": .number(attempts), "ago": .text(started)])
     }
 }
 
@@ -154,84 +202,84 @@ public enum WikiStartLogic {
         }
     }
 
-    private static func openPlan(primary: Bool) -> Action { Action(label: WikiPlanCopy.open, to: .plan, primary: primary) }
-    private static let viewRunners = Action(label: WikiPlanCopy.viewRunners, to: .runners, primary: true)
-    private static let confirmTodo = Step(state: .todo, title: WikiStartCopy.confirm, text: WikiStartCopy.confirmTodo)
-    private static let writeTodo = Step(state: .todo, title: WikiStartCopy.write, text: WikiStartCopy.writeTodo)
+    private static func openPlan(primary: Bool, l10n: OrbitL10n) -> Action { Action(label: WikiPlanCopy.open(l10n), to: .plan, primary: primary) }
+    private static func viewRunners(_ l10n: OrbitL10n) -> Action { Action(label: WikiPlanCopy.viewRunners(l10n), to: .runners, primary: true) }
+    private static func confirmTodo(_ l10n: OrbitL10n) -> Step { Step(state: .todo, title: WikiStartCopy.confirm(l10n), text: WikiStartCopy.confirmTodo(l10n)) }
+    private static func writeTodo(_ l10n: OrbitL10n) -> Step { Step(state: .todo, title: WikiStartCopy.write(l10n), text: WikiStartCopy.writeTodo(l10n)) }
 
     /// The second step before a version is confirmed: the draft, wherever it has got to.
-    private static func confirmStep(_ state: WikiPlanState, _ context: Context) -> Step {
-        let title = WikiStartCopy.confirm
+    private static func confirmStep(_ state: WikiPlanState, _ context: Context, l10n: OrbitL10n) -> Step {
+        let title = WikiStartCopy.confirm(l10n)
         let open = WikiPlanLogic.openJob(state)
         let look = WikiPlanLogic.look(state, runnerOnline: context.runnerOnline)
         func wait(_ text: String, _ action: Action, note: String? = nil) -> Step {
             Step(state: .wait, title: title, text: text, note: note, action: action)
         }
-        if look == .held, let open { return wait(WikiPlanLogic.heldText(open, .runnerOffline), viewRunners) }
+        if look == .held, let open { return wait(WikiPlanLogic.heldText(open, .runnerOffline, l10n: l10n), viewRunners(l10n)) }
         if look == .draftFailed, let failed = WikiPlanLogic.failedJob(state) {
-            return wait(WikiPlanLogic.draftFailedText(failed, state: state), openPlan(primary: true))
+            return wait(WikiPlanLogic.draftFailedText(failed, state: state, l10n: l10n), openPlan(primary: true, l10n: l10n))
         }
         if look == .draftReady, let draft = state.draft {
-            return wait(WikiPlanLogic.draftReadyText(draft), openPlan(primary: true), note: WikiPlanLogic.draftCounts(draft))
+            return wait(WikiPlanLogic.draftReadyText(draft, l10n: l10n), openPlan(primary: true, l10n: l10n), note: WikiPlanLogic.draftCounts(draft, l10n: l10n))
         }
-        if look == .queued { return Step(state: .run, title: title, text: WikiStartCopy.draftQueued, action: openPlan(primary: false)) }
+        if look == .queued { return Step(state: .run, title: title, text: WikiStartCopy.draftQueued(l10n), action: openPlan(primary: false, l10n: l10n)) }
         if look == .drafting, let open {
             let text = open.startedAt.map {
-                WikiStartCopy.drafting(attempt: open.attempt ?? 1, of: open.attemptsMax ?? 3, started: WikiHealthLogic.ago($0, now: context.now))
-            } ?? WikiStartCopy.draftingSoon
-            return Step(state: .run, title: title, text: text, note: WikiStartCopy.draftingNote, action: openPlan(primary: false))
+                WikiStartCopy.drafting(attempt: open.attempt ?? 1, of: open.attemptsMax ?? 3, started: WikiHealthLogic.ago($0, now: context.now, l10n: l10n), l10n: l10n)
+            } ?? WikiStartCopy.draftingSoon(l10n)
+            return Step(state: .run, title: title, text: text, note: WikiStartCopy.draftingNote(l10n), action: openPlan(primary: false, l10n: l10n))
         }
-        return wait(WikiStartCopy.noPlan, Action(label: WikiPlanCopy.draft, to: .draft, primary: true), note: WikiPlanCopy.noteServer)
+        return wait(WikiStartCopy.noPlan(l10n), Action(label: WikiPlanCopy.draft(l10n), to: .draft, primary: true), note: WikiPlanCopy.noteServer(l10n))
     }
 
     /// The third step, once a version is confirmed: its documents' writing, or that it stopped.
-    private static func writeStep(_ state: WikiPlanState, _ context: Context) -> Step {
-        let title = WikiStartCopy.write
+    private static func writeStep(_ state: WikiPlanState, _ context: Context, l10n: OrbitL10n) -> Step {
+        let title = WikiStartCopy.write(l10n)
         let build = WikiPlanLogic.buildJob(state)
         if let build, WikiPlanLogic.held(build, runnerOnline: context.runnerOnline) != nil {
-            return Step(state: .wait, title: title, text: WikiPlanLogic.heldText(build, .runnerOffline), action: viewRunners)
+            return Step(state: .wait, title: title, text: WikiPlanLogic.heldText(build, .runnerOffline, l10n: l10n), action: viewRunners(l10n))
         }
         guard let card = WikiPlanLogic.jobCard(build ?? WikiPlanLogic.failedBuild(state), now: context.now, runnerOnline: context.runnerOnline,
-                                               failed: nil, inForce: true, directory: context.directory) else {
-            return Step(state: .wait, title: title, text: WikiStartCopy.notWritten, action: openPlan(primary: true))
+                                               failed: nil, inForce: true, directory: context.directory, l10n: l10n) else {
+            return Step(state: .wait, title: title, text: WikiStartCopy.notWritten(l10n), action: openPlan(primary: true, l10n: l10n))
         }
         let text = "\(card.title) · \(card.text)"
-        if card.look == .failed { return Step(state: .wait, title: title, text: text, action: openPlan(primary: true)) }
-        return Step(state: .run, title: title, text: text, progress: card.progress, action: openPlan(primary: false))
+        if card.look == .failed { return Step(state: .wait, title: title, text: text, action: openPlan(primary: true, l10n: l10n)) }
+        return Step(state: .run, title: title, text: text, progress: card.progress, action: openPlan(primary: false, l10n: l10n))
     }
 
     /// The card of a wiki with nothing to read (`wikiStartCard`). The first step waits while there is no workspace to
     /// read the repository through: a job held for one, or no job and maintenance not on. With a version confirmed the
     /// second step is done whatever the first says, so a workspace lost later reads as what it is.
-    public static func card(_ state: WikiPlanState, context: Context, timeZone: TimeZone = .current) -> Card {
+    public static func card(_ state: WikiPlanState, context: Context, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> Card {
         let held = WikiPlanLogic.held(WikiPlanLogic.openJob(state) ?? WikiPlanLogic.buildJob(state), runnerOnline: context.runnerOnline)
         let noPlan = WikiPlanLogic.look(state, runnerOnline: context.runnerOnline) == .noPlan
         let connect = (held != nil && held != .runnerOffline) || (noPlan && !context.maintenance)
         let first = connect
-            ? Step(state: .wait, title: WikiStartCopy.connect, text: WikiStartCopy.connectText,
-                   action: Action(label: WikiModeCopy.setUp, to: .setUp, primary: true))
-            : Step(state: .done, title: WikiStartCopy.connect, text: WikiStartCopy.readsFrom(context.readsFrom))
+            ? Step(state: .wait, title: WikiStartCopy.connect(l10n), text: WikiStartCopy.connectText(l10n),
+                   action: Action(label: WikiModeCopy.setUp(l10n), to: .setUp, primary: true))
+            : Step(state: .done, title: WikiStartCopy.connect(l10n), text: WikiStartCopy.readsFrom(context.readsFrom, l10n: l10n))
         let second: Step
         if let confirmed = state.confirmed {
-            second = Step(state: .done, title: WikiStartCopy.confirm,
+            second = Step(state: .done, title: WikiStartCopy.confirm(l10n),
                           text: WikiStartCopy.confirmed(version: confirmed.version,
-                                                        day: WikiModeLogic.monthDay(confirmed.confirmedAt ?? "", timeZone: timeZone),
-                                                        documents: confirmed.docs?.count ?? 0))
+                                                        day: WikiModeLogic.monthDay(confirmed.confirmedAt ?? "", timeZone: timeZone, l10n: l10n),
+                                                        documents: confirmed.docs?.count ?? 0, l10n: l10n))
         } else {
-            second = connect ? confirmTodo : confirmStep(state, context)
+            second = connect ? confirmTodo(l10n) : confirmStep(state, context, l10n: l10n)
         }
-        let third = state.confirmed != nil && !connect ? writeStep(state, context) : writeTodo
-        return Card(title: WikiStartCopy.title, lead: WikiStartCopy.lead, steps: [first, second, third])
+        let third = state.confirmed != nil && !connect ? writeStep(state, context, l10n: l10n) : writeTodo(l10n)
+        return Card(title: WikiStartCopy.title(l10n), lead: WikiStartCopy.lead(l10n), steps: [first, second, third])
     }
 
     /// The card of an account with no wiki: the same three steps, the first of which makes one — or, with no workspace
     /// on a repository to make one from, says so and offers nothing to press (`wikiStartFirstCard`).
-    public static func firstCard(workspaces: Bool) -> Card {
+    public static func firstCard(workspaces: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> Card {
         let first = workspaces
-            ? Step(state: .wait, title: WikiStartCopy.connectFirst, text: WikiStartCopy.connectFirstText,
-                   action: Action(label: WikiStartCopy.createOpen, to: .create, primary: true))
-            : Step(state: .wait, title: WikiStartCopy.connectFirst, text: WikiStartCopy.noRepository)
-        return Card(title: WikiStartCopy.firstTitle, lead: WikiStartCopy.firstLead, steps: [first, confirmTodo, writeTodo])
+            ? Step(state: .wait, title: WikiStartCopy.connectFirst(l10n), text: WikiStartCopy.connectFirstText(l10n),
+                   action: Action(label: WikiStartCopy.createOpen(l10n), to: .create, primary: true))
+            : Step(state: .wait, title: WikiStartCopy.connectFirst(l10n), text: WikiStartCopy.noRepository(l10n))
+        return Card(title: WikiStartCopy.firstTitle(l10n), lead: WikiStartCopy.firstLead(l10n), steps: [first, confirmTodo(l10n), writeTodo(l10n)])
     }
 
     // MARK: the workspaces the two forms offer
@@ -325,8 +373,8 @@ public enum WikiStartLogic {
     }
 
     /// A row of a form's menu, which holds one line: the workspace, and `offline` when its runner is.
-    public static func optionLabel(_ choice: WorkspaceChoice) -> String {
-        choice.online ? choice.label : "\(choice.label) · \(WikiStartCopy.workspaceOffline)"
+    public static func optionLabel(_ choice: WorkspaceChoice, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        choice.online ? choice.label : "\(choice.label) · \(WikiStartCopy.workspaceOffline(l10n))"
     }
 
     /// The workspaces a form's menu lists under one head: a repository in the form that makes a wiki, none in Set up.
@@ -392,8 +440,8 @@ public enum WikiStartLogic {
     }
 
     /// The line under the workspace in the form that makes a wiki: what it will describe, for the workspace picked.
-    public static func createWorkspaceNote(_ choice: WorkspaceChoice?) -> String {
-        choice?.repository.map(WikiStartCopy.createRepositoryNote) ?? WikiModeCopy.repoFromNote
+    public static func createWorkspaceNote(_ choice: WorkspaceChoice?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        choice?.repository.map { WikiStartCopy.createRepositoryNote($0, l10n: l10n) } ?? WikiModeCopy.repoFromNote(l10n)
     }
 
     /// What Create wiki sends for the workspace picked: the wiki, named for its repository, with maintenance on from the
@@ -424,10 +472,10 @@ public enum WikiStartLogic {
 
     /// The card's facts, read against the workspaces the forms offer (`wikiCreateCardFacts`). Ids are compared in both
     /// spellings, since the request and the workspace list may answer in different ones.
-    public static func cardFacts(repoUrlNorm: String?, workspaceId: String?, choices: [WorkspaceChoice]) -> CardFacts {
+    public static func cardFacts(repoUrlNorm: String?, workspaceId: String?, choices: [WorkspaceChoice], l10n: OrbitL10n = OrbitL10n(.en)) -> CardFacts {
         let workspace = workspaceId.flatMap { id in choices.first { $0.id == id } ?? choices.first { sameID($0.id, id) } }
         return CardFacts(repository: repoUrlNorm, readsFrom: workspace?.label, offline: workspace.map { !$0.online } ?? false,
-                         maintenance: WikiStartCopy.cardMaintenanceText)
+                         maintenance: WikiStartCopy.cardMaintenanceText(l10n))
     }
 
     /// The workspace a WIKI_CREATE card's Change settings… opens the form on: the filing workspace when the form offers

@@ -73,12 +73,31 @@ final class PreferencesCodableTests: XCTestCase {
     func testUpdatePreferencesIsPartial() throws {
         let obj = try jsonObject(UpdatePreferencesRequest(theme: "dark"))
         XCTAssertEqual(obj["theme"] as? String, "dark")
+        XCTAssertFalse(obj.keys.contains("uiLanguage"))
         XCTAssertFalse(obj.keys.contains("defaultModel"))          // omitted key → server keeps it
         XCTAssertFalse(obj.keys.contains("defaultPermissionMode"))
         XCTAssertFalse(obj.keys.contains("defaultEffort"))
         XCTAssertFalse(obj.keys.contains("enableOrchestration"))
         XCTAssertFalse(obj.keys.contains("notifySessionFinished"))
         XCTAssertFalse(obj.keys.contains("notifyAgentMessage"))
+    }
+
+    func testUiLanguageDecodesLenientlyAndEncodesPartially() throws {
+        let zh = try JSONDecoder().decode(User.self, from: Data(#"{"id":"u1","email":"a@b.com","preferences":{"uiLanguage":"zh-Hans"}}"#.utf8))
+        XCTAssertEqual(zh.preferences?.uiLanguage, "zh-Hans")
+        XCTAssertEqual(zh.preferences?.uiLanguagePreference, .zhHans)
+
+        let bare = try JSONDecoder().decode(User.self, from: Data(#"{"id":"u1","email":"a@b.com","preferences":{"theme":"light"}}"#.utf8))
+        XCTAssertNil(bare.preferences?.uiLanguage)
+        XCTAssertEqual(bare.preferences?.uiLanguagePreference, .system)
+
+        let bad = try JSONDecoder().decode(User.self, from: Data(#"{"id":"u1","email":"a@b.com","preferences":{"uiLanguage":42}}"#.utf8))
+        XCTAssertNil(bad.preferences?.uiLanguage)
+        XCTAssertEqual(bad.preferences?.uiLanguagePreference, .system)
+
+        let patch = try jsonObject(UpdatePreferencesRequest(uiLanguage: "zh-Hans"))
+        XCTAssertEqual(patch["uiLanguage"] as? String, "zh-Hans")
+        XCTAssertEqual(patch.count, 1)
     }
 
     /// Turning the switch off has to send `false`, not drop the key: an omitted key means "keep what

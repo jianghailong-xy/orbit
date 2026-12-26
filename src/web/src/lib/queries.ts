@@ -12,6 +12,7 @@ import type {
   SessionSearchResponse,
   TaskRunReason,
   TranslationLanguage,
+  UiLanguagePreference,
   WatchView,
 } from '@orbit/shared';
 import {
@@ -45,6 +46,7 @@ import type { PendingDecisionQueue } from '../components/DecisionRail';
 import type { OwnerConfirmationView } from '../components/OwnerConfirmationCard';
 import type { PendingCriteriaDecisionQueue } from '../components/CriteriaDecisionCard';
 import type { ProjectOpenItemsView } from '../components/CoordinatorQuestionCard';
+import type { ProjectBlocker } from '../components/ProjectBlockers';
 import type { ProjectCrossingRow, TaskAttribution } from './attribution';
 import type { TaskMoveBatch } from './crossingBatches';
 import type { EvidenceFileCitation, EvidenceFilePage } from './evidenceFiles';
@@ -191,6 +193,9 @@ export const presetModelsQuery = () =>
  *  UpdatePreferencesDto; every key is optional and falls back to an app default. */
 export interface UserPreferences {
   theme?: 'system' | 'light' | 'dark';
+  /** Settings › Appearance (`uiLanguage`, docs/design/language-switching.md): UI and human-facing
+   *  server copy language, completely independent of Session Translation. Absent = 'system'. */
+  uiLanguage?: UiLanguagePreference;
   defaultModel?: string;
   defaultPermissionMode?: string;
   /** Account-wide default reasoning effort for a new session (last-picked-wins). '' = model
@@ -1301,6 +1306,20 @@ export const projectOpenItemsQuery = (projectId: string) =>
     queryFn: () =>
       api<ProjectOpenItemsView>(`/projects/${encodeURIComponent(projectId)}/open-items`),
     gcTime: STRIPS_KEEP_MS,
+  });
+
+/**
+ * The project detail read (`GET /projects/:id`), typed only as far as the Projects Brief reads it:
+ * its open blockers. The same key and entities as the project page's own read of that document, so
+ * the two share one cache entry; typed narrowly because the endpoint's payload is not the list row's
+ * (`ProjectsService.get` writes `blockers`, from `readProjectBlockers`).
+ */
+export const projectBlockersReadQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ['project', projectId] as const,
+    meta: { entities: ['project', 'task'] },
+    queryFn: () =>
+      api<{ blockers?: { open: ProjectBlocker[] } }>(`/projects/${encodeURIComponent(projectId)}`),
   });
 
 /**

@@ -138,7 +138,7 @@ final class SessionFindTests: XCTestCase {
         let toolCards = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/ToolCards.swift"))
         let selectable = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift"))
 
-        XCTAssertTrue(consoleView.contains("OrbitMenuAction(SessionFindCopy.menuItem, systemImage: \"magnifyingglass\")"),
+        XCTAssertTrue(consoleView.contains("OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consoleFindInSession), systemImage: \"magnifyingglass\")"),
                       "⋯ menu offers Find in session on both iOS and macOS")
         XCTAssertTrue(consoleView.contains(".keyboardShortcut(\"f\", modifiers: .command)"),
                       "⌘F opens in-session find")

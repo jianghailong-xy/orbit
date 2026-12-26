@@ -104,8 +104,8 @@ final class SettingsHomeTests: XCTestCase {
                         "GitHub", "Providers"])
     }
 
-    /// The rows that open a page open their own, titled as the row is; Appearance's menu opens nothing,
-    /// Change password is Profile's page, not the list's, and Model routing is Providers', as on the web.
+    /// The rows that open a page open their own, titled as the row is; Change password is Profile's
+    /// page, not the list's, and Model routing is Providers', as on the web.
     func testTheRowsThatOpenAPageOpenTheirOwn() {
         let opening = SettingsHome.Row.allCases.compactMap(SettingsHome.page)
         XCTAssertEqual(Set(opening), Set(SettingsPage.allCases).subtracting([.changePassword, .modelRouting]),
@@ -116,7 +116,8 @@ final class SettingsHomeTests: XCTestCase {
                 XCTAssertEqual(page.title, SettingsHome.title(row), "the page is called what its row is")
             }
         }
-        XCTAssertNil(SettingsHome.page(.appearance))
+        XCTAssertEqual(SettingsHome.page(.appearance), .appearance)
+        XCTAssertEqual(SettingsPage.appearance.title, "Appearance")
         XCTAssertEqual(SettingsPage.changePassword.title, "Change password")
         XCTAssertEqual(SettingsPage.modelRouting.title, "Model routing")
     }
@@ -325,7 +326,7 @@ final class SettingsHomeTests: XCTestCase {
 
     // MARK: - Shared links
 
-    private func link(_ state: ShareLinkState, kind: ShareRootKind = .session, reason: String? = nil,
+    private func link(_ state: ShareLinkState, kind: ShareLinkKind = .session, reason: String? = nil,
                       revokedAt: String? = nil, expiresAt: String? = nil,
                       root: ShareRootSummary = ShareRootSummary(id: "r1", title: "Root")) -> ShareLink {
         ShareLink(id: "L-\(state.rawValue)-\(kind.rawValue)", kind: kind, token: "tok", expiresAt: expiresAt,
@@ -370,6 +371,7 @@ final class SettingsHomeTests: XCTestCase {
     /// Board 13: only an active link's row opens its Share panel, and its ⋯ is named after it.
     func testOnlyAnActiveLinksRowOpensAndItsMoreNamesIt() {
         XCTAssertTrue(SharedLinksList.opens(link(.active)))
+        XCTAssertFalse(SharedLinksList.opens(link(.active, kind: .preview)), "a preview has no Share panel")
         XCTAssertFalse(SharedLinksList.opens(link(.paused)), "a session in the Trash has no panel to change")
         XCTAssertFalse(SharedLinksList.opens(link(.ended)))
         XCTAssertEqual(SharedLinksList.moreLabel(link(.active)), "More for Root")
@@ -385,6 +387,11 @@ final class SettingsHomeTests: XCTestCase {
     func testThePublicAddressIsTheTokenUnderS() {
         let url = SharedLinksList.publicURL(link(.active), base: URL(string: "https://orbitd.io")!)
         XCTAssertEqual(url.absoluteString, "https://orbitd.io/s/tok")
+        let preview = SharedLinksList.publicURL(
+            link(.active, kind: .preview, root: ShareRootSummary(id: "sb", title: "Dev", port: 3000, url: "https://p.preview.orbitd.io")),
+            base: URL(string: "https://orbitd.io")!
+        )
+        XCTAssertEqual(preview.absoluteString, "https://p.preview.orbitd.io")
     }
 
     // MARK: - Machines & models' pools

@@ -20,6 +20,8 @@ import OrbitKit
 /// (the row hands `ApprovalReviewLayout` its review target); over the project page nobody does, and
 /// it is drawn whole.
 struct ProjectDoneCard: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ProjectDoneSubject
     /// The coordinator's request, or nil for a card nobody asked for — the server's done check then
     /// stands in for gaps.
@@ -87,7 +89,7 @@ struct ProjectDoneCard: View {
                 ScrollView {
                     ProjectDoneReceiptCard(subject: subject, record: record, onReopen: onReopen).padding()
                 }
-                .navigationTitle(ProjectDone.thisProjectIsDone)
+                .navigationTitle(done.thisProjectIsDone)
             } else {
                 ProjectDoneReceiptCard(subject: subject, record: record, onReopen: onReopen)
             }
@@ -103,11 +105,11 @@ struct ProjectDoneCard: View {
     /// for, or a request whose instant this build cannot read.
     private var waiting: String? {
         guard request != nil else { return nil }
-        return ProjectDone.requestWaiting(askedAt)
+        return ProjectDone.requestWaiting(askedAt, l10n: l10n)
     }
 
     private var isOverride: Bool {
-        ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck) == ProjectDone.recordAsDoneAnyway
+        ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck) == ProjectDone.en.recordAsDoneAnyway
     }
 
     private var canNotYet: Bool {
@@ -119,11 +121,11 @@ struct ProjectDoneCard: View {
     private var manualMode: Bool { request == nil && !escalated && ownerInitiated }
 
     private var question: some View {
-        ApprovalReviewLayout(title: manualMode ? ProjectDone.recordHeading : ProjectDone.heading,
+        ApprovalReviewLayout(title: manualMode ? done.recordHeading : done.heading,
                              subtitle: subject.title,
                              symbol: "checkmark.circle", tone: .blue,
-                             summary: "\(subject.title) · \(ProjectDone.cardTally(subject))",
-                             badge: doneQuestionBadge) {
+                             summary: "\(subject.title) · \(ProjectDone.cardTally(subject, l10n: l10n))",
+                             badge: doneQuestionBadge(l10n)) {
             content
         } actions: {
             ApprovalActions {
@@ -157,7 +159,7 @@ struct ProjectDoneCard: View {
     @ViewBuilder
     private var content: some View {
         Text(ProjectDone.meta(projectTitle: subject.title, asked: request != nil, waiting: waiting,
-                              escalated: escalated, ownerInitiated: ownerInitiated))
+                              escalated: escalated, ownerInitiated: ownerInitiated, l10n: l10n))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +167,7 @@ struct ProjectDoneCard: View {
             TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
         }
         if let request {
-            DoneSectionHead(title: ProjectDone.coordinatorCall)
+            DoneSectionHead(title: done.coordinatorCall)
             DonePanel {
                 Text(request.judgment)
                     .font(.orbitProse)
@@ -175,11 +177,11 @@ struct ProjectDoneCard: View {
             TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
         }
         doneWhen
-        if request != nil { ProjectDoneGapList(subject: subject, gaps: gaps) }
+        if request != nil { ProjectDoneGapList(subject: subject, gaps: gaps, showNoMergeNotice: true) }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
             Text(ProjectDone.orbitCheckedLine(counts: counts, confirmedAt: confirmedAt,
-                                              openItems: openItems, running: running))
+                                              openItems: openItems, running: running, l10n: l10n))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,11 +200,11 @@ struct ProjectDoneCard: View {
             // Wraps rather than truncates: in the transcript's list a Text that may shrink is cut
             // to one line, and the row comes out short enough to leave the card's buttons below
             // the list's end, out of the scroll's reach.
-            Text(ProjectDone.recordingExplanation).font(.orbitProse)
+            Text(done.recordingExplanation).font(.orbitProse)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if let error {
-            Text("\(ProjectDone.notRecorded) — \(error)")
+            Text("\(done.notRecorded) — \(error)")
                 .font(.orbitLabel).foregroundStyle(Color.red)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,18 +212,18 @@ struct ProjectDoneCard: View {
         if notYetOpen {
             VStack(alignment: .leading, spacing: 6) {
                 if !noteRequired {
-                    Text(ProjectDone.notYetOptionalLabel)
+                    Text(done.notYetOptionalLabel)
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                TextField(noteRequired ? ProjectDone.missingBeforeDone : ProjectDone.notYetOptionalPlaceholder,
+                TextField(noteRequired ? done.missingBeforeDone : done.notYetOptionalPlaceholder,
                           text: $note, axis: .vertical)
                     .lineLimit(2...5)
                     .font(.orbitProse)
                     .textFieldStyle(.roundedBorder)
                     .disabled(sending)
-                Text(noteRequired ? ProjectDone.notYetHint : ProjectDone.notYetEscalatedHint)
+                Text(noteRequired ? done.notYetHint : done.notYetEscalatedHint)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let refusedFoot = notYetRefused, let onNotYet {
@@ -243,10 +245,10 @@ struct ProjectDoneCard: View {
         let criteria = subject.derivedDone?.criteria ?? []
         let count = counts?.criteria ?? criteria.count
         let open = criteriaOpen ?? (count <= Self.openUpTo)
-        DoneSectionHead(title: ProjectDone.doneWhenHead(count),
-                        aside: count > Self.openUpTo ? (open ? ProjectDone.showLess : ProjectDone.showAll(count)) : nil,
+        DoneSectionHead(title: ProjectDone.doneWhenHead(count, l10n: l10n),
+                        aside: count > Self.openUpTo ? (open ? done.showLess : ProjectDone.showAll(count, l10n: l10n)) : nil,
                         onAside: { criteriaOpen = !open })
-        Text(ProjectDone.cardTally(subject))
+        Text(ProjectDone.cardTally(subject, l10n: l10n))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -268,9 +270,9 @@ struct ProjectDoneCard: View {
     /// by confirmation.
     private func criterionRow(_ criterion: ProjectDoneCriterion, index: Int) -> some View {
         let item = subject.criterion(criterion.definitionId)
-        let state = ProjectDone.criterionRowState(criterion, main: subject.main)
+        let state = ProjectDone.criterionRowState(criterion, main: subject.main, l10n: l10n)
         let confirmed = criterion.satisfiedBy == .confirmation && criterion.satisfied
-            ? ProjectDone.confirmationLine(criterion.confirmation?.current) : nil
+            ? ProjectDone.confirmationLine(criterion.confirmation?.current, l10n: l10n) : nil
         let canConfirm = criterion.satisfiedBy == .confirmation && !criterion.satisfied
             && followUps.confirm != nil && item != nil
         let tint = state.warn ? ProjectPalette.warningInk : criterion.satisfied ? Color.green : Color.red
@@ -307,7 +309,7 @@ struct ProjectDoneCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if canConfirm, let item {
-                    Button(ProjectDone.confirmLabel(criterion.confirmation)) {
+                    Button(ProjectDone.confirmLabel(criterion.confirmation, l10n: l10n)) {
                         confirming = ConfirmCriterionSubject(criterionID: item.id, ordinal: item.ordinal,
                                                              text: item.text,
                                                              verificationMethod: item.verificationMethod,
@@ -337,7 +339,7 @@ struct ProjectDoneCard: View {
                 recording = false
             }
         } label: {
-            Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck)).approvalActionLabel()
+            Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck, l10n: l10n)).approvalActionLabel()
         }
         .buttonStyle(.borderedProminent)
         .disabled(recording || !sealRead)
@@ -353,7 +355,7 @@ struct ProjectDoneCard: View {
                 recording = false
             }
         } label: {
-            Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck)).approvalActionLabel()
+            Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck, l10n: l10n)).approvalActionLabel()
         }
         .buttonStyle(.bordered)
         .tint(ProjectPalette.warningInk)
@@ -365,7 +367,7 @@ struct ProjectDoneCard: View {
             PlatformHaptics.tap()
             notYetOpen = true
         } label: {
-            Text(ProjectDone.notYet).approvalActionLabel()
+            Text(done.notYet).approvalActionLabel()
         }
         .buttonStyle(.bordered)
         .disabled(recording || sending)
@@ -376,7 +378,7 @@ struct ProjectDoneCard: View {
             PlatformHaptics.tap()
             notYetOpen = true
         } label: {
-            Text(ProjectDone.notYet).approvalActionLabel()
+            Text(done.notYet).approvalActionLabel()
         }
         .buttonStyle(.borderedProminent)
         .disabled(recording || sending)
@@ -387,7 +389,7 @@ struct ProjectDoneCard: View {
             PlatformHaptics.tap()
             onCancel()
         } label: {
-            Text(ProjectDone.cancel).approvalActionLabel()
+            Text(done.cancel).approvalActionLabel()
         }
         .buttonStyle(.bordered)
         .disabled(recording || sending)
@@ -423,7 +425,7 @@ struct ProjectDoneCard: View {
         Button {
             decline(send)
         } label: {
-            Text(!noteRequired && coordinatorEnded ? ProjectDone.keepProjectOpen : ProjectDone.sendToCoordinator)
+            Text(!noteRequired && coordinatorEnded ? done.keepProjectOpen : done.sendToCoordinator)
                 .approvalActionLabel()
         }
         .buttonStyle(.borderedProminent)
@@ -434,7 +436,7 @@ struct ProjectDoneCard: View {
         Button {
             notYetOpen = false
         } label: {
-            Text(ProjectDone.back).approvalActionLabel()
+            Text(done.back).approvalActionLabel()
         }
         .buttonStyle(.bordered)
         .disabled(sending)
@@ -444,14 +446,17 @@ struct ProjectDoneCard: View {
 /// What Orbit can't prove: each gap under the criterion it names, why Orbit cannot prove it, and
 /// what the coordinator checked instead — three at a time, the rest one press away.
 struct ProjectDoneGapList: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ProjectDoneSubject
     let gaps: [AcceptedGap]
+    var showNoMergeNotice: Bool = false
     @State private var expanded = false
 
     var body: some View {
-        DoneSectionHead(title: ProjectDone.gapsHead(gaps.count))
+        DoneSectionHead(title: ProjectDone.gapsHead(gaps.count, l10n: l10n))
         if gaps.isEmpty {
-            Text(ProjectDone.noGaps)
+            Text(done.noGaps)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -467,10 +472,16 @@ struct ProjectDoneGapList: View {
                 Button {
                     expanded = true
                 } label: {
-                    Text(ProjectDone.showAll(gaps.count)).font(.orbitLabel).foregroundStyle(Color.blue)
+                    Text(ProjectDone.showAll(gaps.count, l10n: l10n)).font(.orbitLabel).foregroundStyle(Color.blue)
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if showNoMergeNotice, ProjectDone.hasOnProjectBranchGap(gaps) {
+                Text(done.checkOnProjectBranchNoMerge)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -487,8 +498,8 @@ struct ProjectDoneGapList: View {
                     Text(why).font(.orbitLabel).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let checked = ProjectDone.checkedLine(gap) {
-                    (Text("✓ \(ProjectDone.coordinatorChecked): ").bold().foregroundStyle(Color.green)
+                if let checked = ProjectDone.checkedLine(gap, l10n: l10n) {
+                    (Text(l10n.t(OrbitL10n.Projects.doneGapChecked) + " ").bold().foregroundStyle(Color.green)
                         + Text(checked))
                         .font(.orbitLabel)
                         .fixedSize(horizontal: false, vertical: true)
@@ -503,6 +514,8 @@ struct ProjectDoneGapList: View {
 /// The record a press leaves — "This project is done", who recorded it and when, what was accepted,
 /// and the way back: Reopen project.
 struct ProjectDoneReceiptCard: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ProjectDoneSubject
     let record: ProjectDoneRecord?
     var onReopen: (() async -> Void)? = nil
@@ -512,17 +525,17 @@ struct ProjectDoneReceiptCard: View {
     var body: some View {
         let accepted = ProjectDone.accepted(subject, record: record)
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
-            ApprovalHeader(symbol: "checkmark.circle.fill", title: ProjectDone.thisProjectIsDone,
-                           tone: .green, badge: ProjectDone.provenance)
-            Text(ProjectDone.receiptMeta(subject, record: record))
+            ApprovalHeader(symbol: "checkmark.circle.fill", title: done.thisProjectIsDone,
+                           tone: .green, badge: done.provenance)
+            Text(ProjectDone.receiptMeta(subject, record: record, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(ProjectDone.receiptLine(subject, record: record))
+            Text(ProjectDone.receiptLine(subject, record: record, l10n: l10n))
                 .font(.orbitProse.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(ProjectDone.receiptTally(subject, record: record))
+            Text(ProjectDone.receiptTally(subject, record: record, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -530,7 +543,7 @@ struct ProjectDoneReceiptCard: View {
                 Button {
                     acceptedOpen.toggle()
                 } label: {
-                    Text(acceptedOpen ? ProjectDone.showLess : ProjectDone.seeWhatAccepted)
+                    Text(acceptedOpen ? done.showLess : done.seeWhatAccepted)
                         .font(.orbitLabel).foregroundStyle(Color.blue)
                 }
                 .buttonStyle(.plain)
@@ -549,15 +562,15 @@ struct ProjectDoneReceiptCard: View {
                             reopening = false
                         }
                     } label: {
-                        Text(ProjectDone.reopenProject).approvalActionLabel()
+                        Text(done.reopenProject).approvalActionLabel()
                     }
                     .cardAction(.secondary)
                     .disabled(reopening)
                 }
             }
         }
-        .approvalChrome(.green, mac: MacCardFace(title: ProjectDone.thisProjectIsDone,
-                                                 chip: .init(text: ProjectDone.provenance), hasActions: false))
+        .approvalChrome(.green, mac: MacCardFace(title: done.thisProjectIsDone,
+                                                 chip: .init(text: done.provenance), hasActions: false))
     }
 }
 
@@ -565,6 +578,8 @@ struct ProjectDoneReceiptCard: View {
 /// work (and who has it), and the calls only the owner can make. Read off each criterion's own
 /// answer (`ProjectDone.WhyNotDone`); nothing here decides what landed.
 struct ProjectNotDoneCard: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ProjectDoneSubject
     /// Settings › Translation: the language the criteria are drawn in (`OwnerCardTranslations
     /// .ownerLanguage`), nil for as written.
@@ -586,11 +601,11 @@ struct ProjectNotDoneCard: View {
                                          requested: askedAt != nil && onReview != nil)
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             if why.settled(subject) {
-                ApprovalHeader(symbol: "checkmark.circle.fill", title: ProjectDone.thisProjectIsDone,
-                               tone: .green, badge: ProjectDone.settledBadge(subject.doneBy))
+                ApprovalHeader(symbol: "checkmark.circle.fill", title: done.thisProjectIsDone,
+                               tone: .green, badge: ProjectDone.settledBadge(subject.doneBy, l10n: l10n))
                 tally
                 if subject.doneBy == .derived {
-                    if let line = ProjectDone.derivedLine(confirmedAt) {
+                    if let line = ProjectDone.derivedLine(confirmedAt, l10n: l10n) {
                         Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                     }
                     if let onReopen {
@@ -601,22 +616,22 @@ struct ProjectNotDoneCard: View {
                                 reopenError = await onReopen()
                                 reopening = false
                             }
-                        } label: { Text(ProjectDone.reopenProject).approvalActionLabel() }
+                        } label: { Text(done.reopenProject).approvalActionLabel() }
                         .buttonStyle(.borderless)
                         .disabled(reopening)
                     }
                     if let reopenError { Text(reopenError).font(.orbitLabel).foregroundStyle(.red) }
                 }
             } else {
-                ApprovalHeader(symbol: "questionmark.circle", title: ProjectDone.whyHeading, tone: .blue,
-                               badge: doneQuestionBadge)
+                ApprovalHeader(symbol: "questionmark.circle", title: done.whyHeading, tone: .blue,
+                               badge: doneQuestionBadge(l10n))
                 if !why.waiting.isEmpty {
-                    group(ProjectDone.waitingOnWork, why.waiting, waiting: true,
-                          aside: why.coordinatorOnIt ? "● \(ProjectDone.coordinatorIsOnIt)" : nil)
+                    group(done.waitingOnWork, why.waiting, waiting: true,
+                          aside: why.coordinatorOnIt ? "● \(done.coordinatorIsOnIt)" : nil)
                 }
                 if !why.needsCall.isEmpty {
-                    group(ProjectDone.needsYourCall, why.needsCall, waiting: false,
-                          aside: askedAt.map { ProjectDone.askedAside(waiting: ProjectDone.requestWaiting($0)) })
+                    group(done.needsYourCall, why.needsCall, waiting: false,
+                          aside: askedAt.map { ProjectDone.askedAside(waiting: ProjectDone.requestWaiting($0, l10n: l10n), l10n: l10n) })
                 }
                 tally
                 TranslationFootView(parts: subject.whyNotDoneFoot(why, owner: owner, showOriginal: showOriginal)) { _ in
@@ -629,7 +644,7 @@ struct ProjectNotDoneCard: View {
     }
 
     private var tally: some View {
-        Text(ProjectDone.whyNotDoneTally(subject.derivedDone, main: subject.main))
+        Text(ProjectDone.whyNotDoneTally(subject.derivedDone, main: subject.main, l10n: l10n))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -660,9 +675,9 @@ struct ProjectNotDoneCard: View {
                             Text(item?.text ?? criterion.definitionId)
                                 .font(.orbitSubtext.weight(.semibold))
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text(ProjectDone.rowState(criterion, main: subject.main))
+                            Text(ProjectDone.rowState(criterion, main: subject.main, l10n: l10n))
                                 .font(.orbitLabel).foregroundStyle(.secondary)
-                            Text(ProjectDone.rowDetail(criterion, waitingOnWork: waiting, main: subject.main))
+                            Text(ProjectDone.rowDetail(criterion, waitingOnWork: waiting, main: subject.main, l10n: l10n))
                                 .font(.orbitLabel).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -684,7 +699,7 @@ struct ProjectNotDoneCard: View {
                         PlatformHaptics.tap()
                         onReview()
                     } label: {
-                        Text(ProjectDone.reviewDoneRequest).approvalActionLabel()
+                        Text(done.reviewDoneRequest).approvalActionLabel()
                     }
                     .buttonStyle(.borderedProminent)
                 } else if action == .askCoordinator, let onAskCoordinator {
@@ -692,12 +707,12 @@ struct ProjectNotDoneCard: View {
                         PlatformHaptics.tap()
                         onAskCoordinator()
                     } label: {
-                        Text(ProjectDone.askCoordinator).approvalActionLabel()
+                        Text(done.askCoordinator).approvalActionLabel()
                     }
                     .buttonStyle(.bordered)
                 }
                 if why.saysCoordinatorIsOnIt {
-                    Text(ProjectDone.coordinatorIsOnIt)
+                    Text(done.coordinatorIsOnIt)
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
@@ -710,6 +725,8 @@ struct ProjectNotDoneCard: View {
 /// The coordinator's request in the project page's Open items: Ready to close, the card's question,
 /// who asked and how many gaps it could not prove, and Review — which opens the same card.
 struct ProjectDoneRequestRow: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let row: ProjectOpenItemRow
     let now: Date
     var busy = false
@@ -719,13 +736,13 @@ struct ProjectDoneRequestRow: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Circle().fill(Color.orange).frame(width: 8, height: 8)
-                Text(ProjectDone.readyToClose)
+                Text(done.readyToClose)
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(Color.orange)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(ProjectDone.heading).font(.orbitSubtext.weight(.semibold))
-                Text(ProjectDone.requestRowDetail(row))
+                Text(done.heading).font(.orbitSubtext.weight(.semibold))
+                Text(ProjectDone.requestRowDetail(row, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 Text("\(ProjectPage.who(row)) · \(ProjectPage.waitingLabel(row, now: now))")
                     .font(.orbitMeta)
@@ -753,11 +770,11 @@ struct ProjectDoneRequestRow: View {
 /// The provenance badge beside either card's question (`FROM ORBIT`, as the browser's cards carry
 /// it). On a phone the question takes the whole row and the badge would be cut to "FRO…BIT", so it
 /// is left off there, as the phone mock leaves it off.
-private var doneQuestionBadge: String? {
+private func doneQuestionBadge(_ l10n: OrbitL10n) -> String? {
     #if os(iOS)
     return nil
     #else
-    return ProjectDone.provenance
+    return ProjectDone.Words(l10n).provenance
     #endif
 }
 
@@ -842,13 +859,15 @@ private extension View {
 }
 
 struct ProjectDoneDeclineRow: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let decline: ProjectDoneRequestDecline
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(ProjectDone.declineHeading) · \(ProjectDone.dateTime(decline.declinedAt) ?? "")")
+            Text("\(done.declineHeading) · \(ProjectDone.dateTime(decline.declinedAt, l10n: l10n) ?? "")")
                 .font(.orbitLabel.weight(.bold))
-            Text("“\(decline.note)” \(ProjectDone.declineHint)")
+            Text("“\(decline.note)” \(done.declineHint)")
                 .font(.orbitLabel).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -858,10 +877,12 @@ struct ProjectDoneDeclineRow: View {
 }
 
 struct ProjectStaleDoneRow: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let detail: String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(ProjectDone.staleHeading).font(.orbitLabel.weight(.bold))
+            Text(done.staleHeading).font(.orbitLabel.weight(.bold))
             Text(detail).font(.orbitLabel).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -57,6 +57,9 @@ internal object ScheduledChatFake {
     private val events get() = """[{"type":"user","seq":1,"turnId":"t-1","ts":"${ago(10)}","payload":{"text":"Move the nightly check to 02:00 and show me the laptop one"}},
         {"type":"assistant","seq":2,"turnId":"t-1","ts":"${ago(9)}","payload":{"text":${JsonPrimitive(assistant)}}}]"""
 
+    /** The marker the server projects for [record]: after the agent's reply. */
+    private val markers get() = """[{"id":"schedule_record:s-dev:2","kind":"schedule_record","refId":"s-dev:2","at":"${ago(8)}","afterSeq":2}]"""
+
     private val opening = """{"counts":{"total":2,"active":1,"paused":1,"held":0,"failing":0},"next":null,
         "summary":"You have 2 scheduled tasks: 1 active, 1 paused, none failing.","nextText":"Next: Dev-box nightly check, today at 02:00 on Alpha.",
         "examplesLead":"Ask about them, or tell me what to change. For example:",
@@ -83,8 +86,8 @@ internal object ScheduledChatFake {
             p.size == 3 && p[0] == "schedules" && p[2] == "undo" -> ok("""{"outcome":"APPLIED"}""")
             p.size == 3 && p[0] == "sessions" && p[2] == "schedule-cards" && ObjectId.same(p[1], NavShell.SESSION) ->
                 ok("""{"run":null,"cards":[],"records":[$record]}""")
-            p.size == 3 && p[0] == "sessions" && p[2] == "page" && ObjectId.same(p[1], NavShell.SESSION) -> ok("""{"events":$events,"hasMore":false,"lastSeq":2,"latestSeq":2}""")
-            p.size == 4 && p[0] == "sessions" && p[2] == "events" && ObjectId.same(p[1], NavShell.SESSION) -> ok("""{"events":$events,"hasMore":false}""")
+            p.size == 3 && p[0] == "sessions" && p[2] == "page" && ObjectId.same(p[1], NavShell.SESSION) -> ok("""{"events":$events,"hasMore":false,"lastSeq":2,"latestSeq":2,"markers":$markers}""")
+            p.size == 4 && p[0] == "sessions" && p[2] == "events" && ObjectId.same(p[1], NavShell.SESSION) -> ok("""{"events":$events,"hasMore":false,"markers":$markers}""")
             p == listOf("sessions") && api.query.toMap()["view"] == "open" && "scheduled" !in api.query.toMap() ->
                 ok("[" + (if (hasChat) listOf(NavShell.row(NavShell.SESSION, "Move the nightly check", at = ago(9), pending = needsYou,
                     fields = ""","chatOrigin":"SCHEDULE_CHAT"""")) else emptyList()).joinToString(",") + "]")

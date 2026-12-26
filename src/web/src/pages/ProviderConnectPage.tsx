@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { api } from '../api';
+import { renderSegments, useLocale } from '../lib/locale';
 import { presetModelsQuery, providersQuery, workspacesQuery, type PresetCatalogEntry } from '../lib/queries';
 import { keyFixPrompt, keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
 import { settingsReturnPath } from '../lib/settingsReturn';
@@ -91,15 +92,14 @@ function WorksWith({ engines, models, defaultModel, usage }: {
   /** A saved key's use, per engine; absent while connecting one. */
   usage?: { data?: ProviderKeyUsage };
 }) {
+  const { t } = useLocale();
   const connecting = !usage;
   return (
     <div className={`provider-works${connecting ? '' : ' with-use'}`}>
       <div className="provider-works-head">
-        Works with
+        {t('settings.providersWorksWith')}
         <small>
-          {connecting
-            ? '— pick the engine when you start a session; this key is one of its providers'
-            : '— pick it in the Provider menu of a session on any of these'}
+          {t(connecting ? 'settings.providersWorksWithConnectingNote' : 'settings.providersWorksWithSavedNote')}
         </small>
       </div>
       {engines.map((engine) => {
@@ -107,13 +107,13 @@ function WorksWith({ engines, models, defaultModel, usage }: {
         const how = !connecting
           ? null
           : engine === AgentProvider.DSH
-            ? "DeepSeek's own agent"
+            ? t('settings.providersWorksWithDshHow')
             : engine === AgentProvider.OPENCODE
-              ? 'as an OpenCode provider'
+              ? t('settings.providersWorksWithOpenCodeHow')
               : engine === AgentProvider.PI
-                ? 'as a Pi provider'
-                : "DeepSeek's Anthropic-compatible API";
-        const offers = engine === AgentProvider.DSH ? 'models from its catalogue on each machine' : modelLine(models, defaultModel, connecting);
+                ? t('settings.providersWorksWithPiHow')
+                : t('settings.providersWorksWithAnthropicHow');
+        const offers = engine === AgentProvider.DSH ? t('settings.providersWorksWithDshModels') : modelLine(models, defaultModel, connecting);
         return (
           <div className="provider-works-row" key={engine}>
             <span className="provider-works-engine">
@@ -128,7 +128,7 @@ function WorksWith({ engines, models, defaultModel, usage }: {
             {!connecting && (
               <span className="provider-works-use">
                 {usage.data && (
-                  <KeyUse use={usage.data.engines.find((e) => e.engine === engine)} separator=" · " idle="Not in use" />
+                  <KeyUse use={usage.data.engines.find((e) => e.engine === engine)} separator=" · " idle={t('settings.providersImpactNotInUseTitle')} />
                 )}
               </span>
             )}
@@ -144,17 +144,18 @@ function WorksWith({ engines, models, defaultModel, usage }: {
  * step, so picking a vendor is a normal navigation — back button included.
  */
 export function ProviderPickPage() {
+  const { t } = useLocale();
   return (
     <div>
       <h1 className="page-title" style={{ marginTop: 8 }}>
-        Add a provider
+        {t('settings.providersAddProviderTitle')}
       </h1>
       <p style={{ color: 'var(--text-3)', fontSize: 13, marginTop: -8, marginBottom: 20 }}>
-        Pick a model provider to get started. Each uses your own key, visible only to you.
+        {t('settings.providersAddProviderSubtitle')}
       </p>
       <ProviderGallery />
       <div style={{ color: 'var(--text-3)', fontSize: 12, marginTop: 14 }}>
-        Can't find your provider? Choose Custom to enter an endpoint.
+        {t('settings.providersCantFindProvider')}
       </div>
     </div>
   );
@@ -169,6 +170,7 @@ export function ProviderPickPage() {
  * list Infrastructure fills and picks its id out of it.
  */
 export function ProviderConnectPage() {
+  const { t } = useLocale();
   const { slug, id } = useParams();
 
   // Read on both paths: editing needs the row itself, and connecting needs to know which vendors
@@ -207,9 +209,9 @@ export function ProviderConnectPage() {
       return (
         <div className="provider-form">
           <Link className="provider-back" to="/settings/providers">
-            ‹ Providers
+            {t('settings.providersBackProviders')}
           </Link>
-          <div style={{ marginTop: 16, color: 'var(--text-3)' }}>That provider no longer exists.</div>
+          <div style={{ marginTop: 16, color: 'var(--text-3)' }}>{t('settings.providersKeyGone')}</div>
         </div>
       );
     }
@@ -260,6 +262,7 @@ function ProviderForm({
   /** The user's other providers from this same vendor — what makes the name worth asking about. */
   siblings?: ProviderRow[];
 }) {
+  const { t, segments } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -479,7 +482,7 @@ function ProviderForm({
         navigate(keyFixTarget(settingsReturnPath(), workspaces));
         return;
       }
-      message.success(editing ? 'Provider updated' : 'Provider created');
+      message.success(t(editing ? 'settings.providersUpdated' : 'settings.providersCreated'));
       navigate(vendorPage);
     },
     onError: (e: Error) => setSaveError(e.message),
@@ -510,7 +513,7 @@ function ProviderForm({
       setApiKey(r.apiKey);
       setKeyVisible(true);
     } catch (e) {
-      message.error("Couldn't load the key", (e as Error).message);
+      message.error(t('settings.providersCouldNotLoadKey'), (e as Error).message);
     } finally {
       setRevealing(false);
     }
@@ -544,7 +547,7 @@ function ProviderForm({
           return;
         }
       } catch (e) {
-        setProbeError((e as Error).message || 'Could not check the key');
+        setProbeError((e as Error).message || t('settings.providersCouldNotCheckKey'));
         return;
       } finally {
         setProbing(false);
@@ -570,7 +573,7 @@ function ProviderForm({
           return;
         }
       } catch (e) {
-        setProbeError((e as Error).message || 'Could not reach the endpoint');
+        setProbeError((e as Error).message || t('settings.providersCouldNotReachEndpoint'));
         return;
       } finally {
         setProbing(false);
@@ -588,9 +591,9 @@ function ProviderForm({
       const used = await qc.fetchQuery(keyUsageQuery(editing.id)).catch(() => null);
       if (!used || keyInUse(used)) {
         void confirm({
-          title: `Turn off ${editing.label}?`,
+          title: t('settings.providersTurnOffTitle', { label: editing.label }),
           description: <KeyImpact row={editing} action="turnOff" />,
-          confirmText: 'Turn off',
+          confirmText: t('settings.providersTurnOff'),
           width: 440,
           onConfirm: connect,
         });
@@ -622,9 +625,9 @@ function ProviderForm({
       void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY });
       void qc.invalidateQueries({ queryKey: providersQuery().queryKey });
       setEnabled(true);
-      message.success(`${editing.label} is on`);
+      message.success(t('settings.providersIsOn', { label: editing.label }));
     } catch (e) {
-      setProbeError((e as Error).message || 'Could not test the key');
+      setProbeError((e as Error).message || t('settings.providersCouldNotTestKey'));
     } finally {
       setProbing(false);
     }
@@ -635,25 +638,25 @@ function ProviderForm({
   const deleteKey = () =>
     editing &&
     void confirm({
-      title: `Delete ${editing.label}?`,
+      title: t('settings.providersDeleteTitle', { label: editing.label }),
       description: <KeyImpact row={editing} action="delete" />,
-      confirmText: 'Delete key',
+      confirmText: t('settings.providersDeleteKey'),
       danger: true,
       width: 440,
       onConfirm: async () => {
         await api(`${PROVIDERS_BASE}/${editing.id}`, { method: 'DELETE' });
         void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY });
         void qc.invalidateQueries({ queryKey: providersQuery().queryKey });
-        message.success('Provider deleted');
+        message.success(t('settings.providersDeleted'));
         navigate('/settings/providers');
       },
     });
 
   const title = editing
-    ? `Edit ${editing.label}`
+    ? t('settings.providersEditProviderTitle', { label: editing.label })
     : preset
-      ? `Connect ${vendor}`
-      : 'Add a custom provider';
+      ? t('settings.providersConnectVendorTitle', { vendor: vendor! })
+      : t('settings.providersAddCustomTitle');
   // The hero above the form: the row being edited, or the vendor being connected. A blank custom
   // provider has no identity yet, so it gets none.
   const identity = editing
@@ -670,7 +673,7 @@ function ProviderForm({
   return (
     <div className="provider-form">
       <Link className="provider-back" to={editing ? vendorPage : '/settings/providers/new'}>
-        {editing ? `‹ ${vendorName(vendorOf(editing.presetSlug))}` : '‹ All providers'}
+        {editing ? `‹ ${vendorName(vendorOf(editing.presetSlug))}` : t('settings.providersBackAll')}
       </Link>
       <h1 className="page-title" style={{ marginTop: 8 }}>
         {title}
@@ -685,7 +688,7 @@ function ProviderForm({
                 (the owner's choice, docs/mocks/gemini-antigravity board 2, 2026-12-03). */}
             {engines.length > 0 && (
               <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
-                Runs on {engines.map((engine) => ENGINE_CLI_NAMES[engine]).join(' · ')}
+                {t('settings.providersRunsOn')} {engines.map((engine) => ENGINE_CLI_NAMES[engine]).join(' · ')}
               </div>
             )}
           </div>
@@ -698,30 +701,27 @@ function ProviderForm({
       {named && (
         <Step
           num={1}
-          title={editing ? 'Name' : 'Name this provider'}
+          title={t(editing ? 'settings.name' : 'settings.providersNameThis')}
           hideNum={!isCustom || !!editing}
         >
           <Input
-            placeholder="e.g. My provider"
+            placeholder={t('settings.providersNamePlaceholder')}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
           {preset && siblings.length > 0 && (
             <div className="ps-hint">
-              {siblings.length === 1
-                ? `You already have one ${vendor} key`
-                : `You already have ${siblings.length} ${vendor} keys`}{' '}
-              — the name is what tells them apart when picking a model.
+              {t('settings.providersAlreadyHaveKeys', { count: siblings.length, vendor: vendor! })}
             </div>
           )}
         </Step>
       )}
 
       {isCustom && (
-        <Step num={2} title="Endpoint" hideNum={!!editing}>
+        <Step num={2} title={t('settings.providersEndpoint')} hideNum={!!editing}>
           <div className="provider-stack" style={{ gap: 8 }}>
             <Select<Runtime>
-              aria-label="API dialect"
+              aria-label={t('settings.providersApiDialect')}
               value={runtime}
               onValueChange={(v) => {
                 if (!v) return;
@@ -730,8 +730,8 @@ function ProviderForm({
               }}
               style={{ width: '100%' }}
               options={[
-                { value: 'claude', label: 'Anthropic-compatible (Claude)' },
-                { value: 'codex', label: 'OpenAI-compatible (Codex)' },
+                { value: 'claude', label: t('settings.providersDialectClaude') },
+                { value: 'codex', label: t('settings.providersDialectCodex') },
               ]}
             />
             <Input
@@ -744,21 +744,25 @@ function ProviderForm({
             />
           </div>
           <div className="ps-hint">
-            {runtime === 'codex'
-              ? 'The API dialect this endpoint speaks, and its base URL (e.g. up to /v1).'
-              : 'The API dialect this endpoint speaks, and its base URL (the one the vendor documents for Claude Code).'}
+            {t(runtime === 'codex' ? 'settings.providersDialectHintCodex' : 'settings.providersDialectHintClaude')}
           </div>
         </Step>
       )}
 
       <Step
         num={isCustom ? 3 : 1}
-        title={signInPlan ? `Use your ${plan?.label} plan` : preset ? `Paste your ${vendor} API key` : 'API key'}
+        title={
+          signInPlan
+            ? t('settings.providersUsePlanTitle', { plan: plan?.label ?? '' })
+            : preset
+              ? t('settings.providersPasteKeyTitle', { vendor: vendor! })
+              : t('settings.providersApiKey')
+        }
         link={
           !signInPlan &&
           (region?.keyUrl ?? preset?.keyUrl) && (
             <a href={region?.keyUrl ?? preset?.keyUrl} target="_blank" rel="noreferrer">
-              Get your API key ↗
+              {t('settings.providersGetApiKey')}
             </a>
           )
         }
@@ -769,13 +773,13 @@ function ProviderForm({
             typed by hand is neither, and is left to Advanced. */}
         {plan && !editing && (
           <div className="provider-region">
-            <span className="provider-region-label">Key type</span>
+            <span className="provider-region-label">{t('settings.providersKeyType')}</span>
             <Segmented
-              aria-label="Key type"
+              aria-label={t('settings.providersKeyType')}
               value={onPlan ? 'plan' : 'payg'}
               onValueChange={(v) => chooseKeyType(v === 'plan')}
               options={[
-                { value: 'payg', label: 'Pay as you go' },
+                { value: 'payg', label: t('settings.providersPayAsYouGo') },
                 { value: 'plan', label: plan.label },
               ]}
             />
@@ -783,17 +787,16 @@ function ProviderForm({
         )}
         {signInPlan ? (
           <div className="provider-plan-signin">
-            <b>{plan?.label} signs in on a machine, not with a key.</b> Sign in to Kimi Code with Kimi CLI on one of
-            your machines, on kimi.com or kimi.ai, and its sessions use your plan.{' '}
-            <Link to="/settings/machines">Open Machines</Link>
+            {renderSegments(segments('settings.providersSignInPlanLead', { plan: plan?.label ?? '' }), { 0: (c) => <b>{c}</b> })}{' '}
+            <Link to="/settings/machines">{t('settings.providersOpenMachines')}</Link>
           </div>
         ) : (
           <>
         {region && preset?.regions && (
           <div className="provider-region">
-            <span className="provider-region-label">Your account is on</span>
+            <span className="provider-region-label">{t('settings.providersYourAccountIsOn')}</span>
             <Segmented
-              aria-label={`${vendor} platform`}
+              aria-label={t('settings.providersPlatformAria', { vendor: vendor! })}
               value={region.id}
               onValueChange={(id) => {
                 const next = preset.regions!.find((r) => r.id === id);
@@ -809,7 +812,7 @@ function ProviderForm({
         {/* The field starts blank even when a key is stored — reading one back is a request of its
             own — so whether one exists is said by the placeholder, and Show fills it in. */}
         <PasswordInput
-          placeholder={editing?.hasApiKey ? 'Leave blank to keep the current key' : 'Provider API key'}
+          placeholder={t(editing?.hasApiKey ? 'settings.providersKeepCurrentKeyPlaceholder' : 'settings.providersProviderApiKeyPlaceholder')}
           value={apiKey}
           visible={keyVisible}
           // On an empty field the eye means "show me the key this provider has", not "show me
@@ -822,21 +825,21 @@ function ProviderForm({
           autoComplete="new-password"
         />
         <div className="ps-hint">
-          Stored encrypted — only you can see it.
+          {t('settings.providersStoredEncrypted')}
           {editing?.hasApiKey && !apiKey ? (
             <>
               {' '}
               <a onClick={() => !revealing && void reveal()}>
-                {revealing ? 'Loading…' : 'Show the current key'}
+                {t(revealing ? 'common.loading' : 'settings.providersShowCurrentKey')}
               </a>
             </>
           ) : (
             ''
           )}
           {newKey
-            ? cursor
-              ? ` ${editing ? 'Saving' : 'Connecting'} checks it with Cursor first.`
-              : ` ${editing ? 'Saving' : 'Connecting'} sends one tiny test request first.`
+            ? ` ${t(cursor ? 'settings.providersCheckWithCursorFirst' : 'settings.providersTestRequestFirst', {
+                action: t(editing ? 'settings.providersActionSaving' : 'settings.providersActionConnecting'),
+              })}`
             : ''}
         </div>
         {preset?.terms && <div className="ps-hint">{preset.terms}</div>}
@@ -846,9 +849,7 @@ function ProviderForm({
             (docs/antigravity-runtime-contract.md §3.2 and §7; docs/provider-engine-contract.md §4.6). */}
         {runtime === 'antigravity' && (
           <div className="ps-hint">
-            Sessions on the Antigravity CLI, OpenCode and Pi hand this key to the CLI in its environment, where
-            commands the agent runs can read it. agy also sends usage statistics (not your conversations)
-            to Google; it has no setting that turns them off.
+            {t('settings.providersAgyPrivacyHint')}
           </div>
         )}
       </Step>
@@ -863,19 +864,17 @@ function ProviderForm({
       {runtime === 'codex' && (
         <section className="provider-step">
           <div className="provider-who">
-            <b>Who gets this key</b>
+            <b>{t('settings.providersWhoGetsKey')}</b>
             <ul>
               <li>
-                Sessions on {engineList(engines.filter((engine) => engine !== AgentProvider.CLAUDE))} hand this key
-                to the CLI in its environment, where commands the agent runs can read it.
+                {t('settings.providersWhoCliEnv', { engines: engineList(engines.filter((engine) => engine !== AgentProvider.CLAUDE)) })}
               </li>
               {engines.includes(AgentProvider.CLAUDE) && (
                 <li>
-                  Sessions on {ENGINE_CLI_NAMES[AgentProvider.CLAUDE]} never get it: the key stays on the Orbit
-                  server, which sends their requests on. Their runner gets a token that works only for that session.
+                  {t('settings.providersWhoClaudeGateway', { engine: ENGINE_CLI_NAMES[AgentProvider.CLAUDE] })}
                 </li>
               )}
-              <li>Orbit's server uses it to test it when you connect.</li>
+              <li>{t('settings.providersWhoOrbitTest')}</li>
             </ul>
           </div>
         </section>
@@ -885,29 +884,26 @@ function ProviderForm({
         <section className="provider-step">
           <div className="provider-works">
             <div className="provider-works-head">
-              Works with
-              <small>— {ENGINE_CLI_NAMES[AgentProvider.CURSOR]} only; sessions on this key are billed to its Cursor plan</small>
+              {t('settings.providersWorksWith')}
+              <small>{t('settings.providersWorksWithCursorNote', { engine: ENGINE_CLI_NAMES[AgentProvider.CURSOR] })}</small>
             </div>
             <div className="provider-works-row">
               <span className="provider-works-engine">
                 <EngineTile engine={AgentProvider.CURSOR} size={18} />
                 {ENGINE_CLI_NAMES[AgentProvider.CURSOR]}
               </span>
-              <span className="provider-works-how">Cursor’s own agent · models from Cursor on each machine</span>
+              <span className="provider-works-how">{t('settings.providersWorksWithCursorHow')}</span>
             </div>
           </div>
           {/* Where the key goes, as measured on Linux runners (docs/cursor-runtime-contract.md §8.4, the
               P0c run of D4's approach A): Cursor CLI gets it, the commands its agent runs don't. */}
           {!editing && (
             <div className="provider-who">
-              <b>Who gets this key</b>
+              <b>{t('settings.providersWhoGetsKey')}</b>
               <ul>
-                <li>
-                  Sessions on {ENGINE_CLI_NAMES[AgentProvider.CURSOR]} hand it to the CLI on the runner, and commands the
-                  agent runs there can’t read it.
-                </li>
-                <li>A runner with {ENGINE_CLI_NAMES[AgentProvider.CURSOR]} checks it when you connect. The check spends none of your requests.</li>
-                <li>It never runs another engine, and no other key runs {ENGINE_CLI_NAMES[AgentProvider.CURSOR]}.</li>
+                <li>{t('settings.providersWhoCursorCli', { engine: ENGINE_CLI_NAMES[AgentProvider.CURSOR] })}</li>
+                <li>{t('settings.providersWhoCursorCheck', { engine: ENGINE_CLI_NAMES[AgentProvider.CURSOR] })}</li>
+                <li>{t('settings.providersWhoCursorExclusive', { engine: ENGINE_CLI_NAMES[AgentProvider.CURSOR] })}</li>
               </ul>
             </div>
           )}
@@ -926,19 +922,13 @@ function ProviderForm({
               §4.6): every CLI but Harness lets the commands its agent runs read it. */}
           {!editing && (
             <div className="provider-who">
-              <b>Who gets this key</b>
+              <b>{t('settings.providersWhoGetsKey')}</b>
               <ul>
                 <li>
-                  Sessions on {engineList(engines.filter((engine) => engine !== AgentProvider.DSH))} hand this key
-                  to the CLI in its environment, where commands the agent runs can read it.
+                  {t('settings.providersWhoCliEnv', { engines: engineList(engines.filter((engine) => engine !== AgentProvider.DSH)) })}
                 </li>
-                <li>
-                  DeepSeek Harness keeps it out of the commands it runs, but any program running as the runner's
-                  user can still read it from the Harness process.
-                </li>
-                <li>
-                  Orbit's server uses it to test it when you connect and to read this DeepSeek account's balance.
-                </li>
+                <li>{t('settings.providersWhoDsh')}</li>
+                <li>{t('settings.providersWhoOrbitTestBalance')}</li>
               </ul>
             </div>
           )}
@@ -949,8 +939,8 @@ function ProviderForm({
       <div className="provider-adv" style={{ marginTop: 20 }}>
         <div className={`provider-adv-head${advOpen ? ' open' : ''}`} onClick={() => setAdvOpen((v) => !v)}>
           <span className="pa-chev">▸</span>
-          <span>Advanced</span>
-          {preset && <span className="provider-adv-badge">{editing ? 'From preset' : 'Auto-filled'}</span>}
+          <span>{t('settings.providersAdvanced')}</span>
+          {preset && <span className="provider-adv-badge">{t(editing ? 'settings.providersFromPreset' : 'settings.providersAutoFilled')}</span>}
         </div>
         {advOpen && (
           <div className="provider-adv-body">
@@ -959,11 +949,11 @@ function ProviderForm({
                 <>
                   {/* Only when it isn't already a step of its own above. */}
                   {!named && (
-                    <Field label="Name">
+                    <Field label={t('settings.name')}>
                       <Input value={label} onChange={(e) => setLabel(e.target.value)} />
                     </Field>
                   )}
-                  <Field label="Endpoint">
+                  <Field label={t('settings.providersEndpoint')}>
                     {/* Cursor CLI trades the key at Cursor's own API by itself: nothing here sends it
                         anywhere else, so the endpoint is only shown. */}
                     <Input
@@ -977,18 +967,18 @@ function ProviderForm({
                     <div style={{ color: 'var(--text-3)', fontSize: 12, marginTop: 4 }}>
                       {preset.note ??
                         (preset.runtime === 'codex'
-                          ? `${vendor}'s OpenAI-compatible endpoint.`
+                          ? t('settings.providersEndpointNoteCodex', { vendor: vendor! })
                           : preset.runtime === 'kimi'
-                            ? `${vendor}'s own API, which the Kimi CLI speaks natively.`
+                            ? t('settings.providersEndpointNoteKimi', { vendor: vendor! })
                             : preset.runtime === 'antigravity'
-                              ? `${vendor}'s own API, which the Antigravity CLI speaks natively.`
+                              ? t('settings.providersEndpointNoteAntigravity', { vendor: vendor! })
                               : preset.runtime === 'cursor'
-                                ? `${vendor}'s own API, which ${ENGINE_CLI_NAMES[AgentProvider.CURSOR]} trades the key with itself.`
+                                ? t('settings.providersEndpointNoteCursor', { vendor: vendor!, engine: ENGINE_CLI_NAMES[AgentProvider.CURSOR] })
                                 : preset.runtime === 'grok'
-                                  ? `${vendor}'s own API, which ${ENGINE_CLI_NAMES[AgentProvider.GROK]} speaks natively.`
+                                  ? t('settings.providersEndpointNoteGrok', { vendor: vendor!, engine: ENGINE_CLI_NAMES[AgentProvider.GROK] })
                                   : harness
-                                  ? `${vendor}'s Anthropic-compatible API — ${engineList(engines)} all call it.`
-                                  : `The endpoint ${vendor} documents for Claude Code.`)}
+                                  ? t('settings.providersEndpointNoteHarness', { vendor: vendor!, engines: engineList(engines) })
+                                  : t('settings.providersEndpointNoteClaude', { vendor: vendor! }))}
                     </div>
                   </Field>
                 </>
@@ -997,44 +987,37 @@ function ProviderForm({
                   server refreshes the vendor catalogue — so there is nothing to fill in here, only
                   something to read. Anything typed would be a copy that stops updating the moment
                   it's saved, which is the staleness this replaced. */}
-              <Field label="Models">
+              <Field label={t('settings.providersModels')}>
                 {maintained ? (
                   preset!.modelsFromRuntime ? (
                     <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
-                      Provided by the{' '}
-                      {runtime === 'codex' ? 'Codex' : runtime === 'antigravity' ? 'Antigravity' : runtime === 'cursor' ? 'Cursor' : runtime === 'grok' ? 'Grok Build' : 'Claude Code'}{' '}
-                      CLI on each runner, refreshed automatically — new models appear without any
-                      change here.
+                      {t('settings.providersModelsFromRuntime', {
+                        cli: runtime === 'codex' ? 'Codex' : runtime === 'antigravity' ? 'Antigravity' : runtime === 'cursor' ? 'Cursor' : runtime === 'grok' ? 'Grok Build' : 'Claude Code',
+                      })}
                     </div>
                   ) : (
                     <>
                       <div style={{ fontSize: 13, color: 'var(--text-2)' }}>
                         {presetModels
-                          .map((m) => (m.value === presetDefault ? `${m.label || m.value} (default)` : m.label || m.value))
+                          .map((m) => (m.value === presetDefault ? t('settings.providersDefaultTag', { model: m.label || m.value }) : m.label || m.value))
                           .join(' · ')}
                       </div>
                       <div style={{ color: 'var(--text-3)', fontSize: 12, marginTop: 6 }}>
-                        {harness ? (
-                          <>
-                            For {engineList(engines.filter((engine) => engine !== AgentProvider.DSH))} — maintained by
-                            Orbit from the official {vendor} catalogue. DeepSeek Harness lists its own models on each
-                            machine.
-                          </>
-                        ) : (
-                          <>
-                            Maintained by Orbit from the official {vendor} catalogue and refreshed automatically — new
-                            models appear on their own, and the newest becomes the default.
-                          </>
-                        )}
+                        {harness
+                          ? t('settings.providersModelsMaintainedDsh', {
+                              engines: engineList(engines.filter((engine) => engine !== AgentProvider.DSH)),
+                              vendor: vendor!,
+                            })
+                          : t('settings.providersModelsMaintained', { vendor: vendor! })}
                       </div>
                     </>
                   )
                 ) : modelsOpen ? (
                   <>
                     <div className="pf-models-head">
-                      <span>Model ID</span>
-                      <span>Display name</span>
-                      <span>Context</span>
+                      <span>{t('settings.providersModelId')}</span>
+                      <span>{t('settings.providersDisplayName')}</span>
+                      <span>{t('settings.providersContext')}</span>
                       <span />
                     </div>
                     {models.map((m, i) => (
@@ -1056,7 +1039,7 @@ function ProviderForm({
                           }
                         />
                         <NumberInput
-                          aria-label="Context window"
+                          aria-label={t('settings.providersContextWindowAria')}
                           placeholder="200000"
                           value={m.contextWindow}
                           min={0}
@@ -1068,7 +1051,7 @@ function ProviderForm({
                         <Button
                           variant="text"
                           icon={<DeleteOutlined />}
-                          aria-label="Delete"
+                          aria-label={t('common.delete')}
                           onClick={() => setModels(models.filter((_, j) => j !== i))}
                         />
                       </div>
@@ -1079,7 +1062,7 @@ function ProviderForm({
                       onClick={() => setModels([...models, { value: '', label: '', contextWindow: null }])}
                       style={{ width: '100%' }}
                     >
-                      Add model
+                      {t('settings.providersAddModel')}
                     </Button>
                   </>
                 ) : (
@@ -1087,17 +1070,17 @@ function ProviderForm({
                     <span className="pf-sum-list">
                       {models.length
                         ? models.map((m) => m.label || m.value).join(' · ')
-                        : 'No models configured'}
+                        : t('settings.providersNoModelsConfigured')}
                     </span>
-                    <a onClick={() => setModelsOpen(true)}>Edit</a>
+                    <a onClick={() => setModelsOpen(true)}>{t('common.edit')}</a>
                   </div>
                 )}
                 {noOwnModels && (
                   <div className="pf-no-models" role="status">
-                    ⚠ No models configured. You can save this key, but no session can start on it until you add one.
+                    ⚠ {t('settings.providersNoModelsWarning')}
                     {noModelsUsage.data && keyInUse(noModelsUsage.data) && (
                       <div className="pf-no-models-use">
-                        <KeyUse use={noModelsUsage.data} separator=" and " idle="" /> use this key. Their next turn won't start.
+                        <KeyUse use={noModelsUsage.data} separator=" and " idle="" /> {t('settings.providersNoModelsUseSuffix')}
                       </div>
                     )}
                   </div>
@@ -1107,9 +1090,9 @@ function ProviderForm({
                     because nothing here hands the list back out again. */}
                 {preset && !maintained && (
                   <div style={{ color: 'var(--text-3)', fontSize: 12, marginTop: 6 }}>
-                    This list is yours to maintain.{' '}
+                    {t('settings.providersListYoursToMaintain')}{' '}
                     <a onClick={() => setFollows(true)}>
-                      Follow the {vendor} catalogue again
+                      {t('settings.providersFollowCatalogueAgain', { vendor: vendor! })}
                     </a>
                   </div>
                 )}
@@ -1124,37 +1107,37 @@ function ProviderForm({
           key's, not an engine's: every engine it works with stops on it. */}
       {editing && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 20 }}>
-          <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Enabled" />
-          <span>Enabled</span>
+          <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t('settings.providersEnabled')} />
+          <span>{t('settings.providersEnabled')}</span>
           <span style={{ color: 'var(--text-3)', fontSize: 12 }}>
             {editing.engines.length > 0
-              ? `Off stops it on ${engineList(editing.engines)}, and hides it from their Provider menus.`
-              : 'Disabled providers are hidden from the pickers.'}
+              ? t('settings.providersEnabledOffStops', { engines: engineList(editing.engines) })
+              : t('settings.providersDisabledHidden')}
           </span>
         </div>
       )}
 
       {saveError && (
         <div className="provider-save-error" role="alert">
-          <b>{editing ? "Couldn't save the provider." : "Couldn't connect the provider."}</b> {saveError}
+          <b>{t(editing ? 'settings.providersSaveFailed' : 'settings.providersConnectFailed')}</b> {saveError}
         </div>
       )}
 
       {testFailed && (
         // One panel, one button (board ①): the agent is the way forward; saving without it is a link.
         <div className="provider-test-failed" role="alert">
-          <b>Connection test failed</b>
+          <b>{t('settings.providersTestFailed')}</b>
           <div className="provider-test-failed-error">{probeError}</div>
-          {plan && !onPlan && <div className="provider-test-failed-hint">A {plan.label} key needs Key type: {plan.label}.</div>}
+          {plan && !onPlan && <div className="provider-test-failed-hint">{t('settings.providersPlanKeyTypeHint', { plan: plan.label })}</div>}
           <div className="provider-test-failed-actions">
             <Button variant="primary" loading={saveMut.isPending && saveMut.variables?.fix} onClick={() => saveMut.mutate({ fix: true })}>
-              Fix with an agent
+              {t('settings.providersFixWithAgent')}
             </Button>
             <button type="button" className="provider-test-failed-save" disabled={saveMut.isPending} onClick={() => saveMut.mutate()}>
-              Save anyway
+              {t('settings.providersSaveAnyway')}
             </button>
           </div>
-          <div className="provider-test-failed-help">Saves this key as disabled and prepares a message for you to review and send.</div>
+          <div className="provider-test-failed-help">{t('settings.providersFixWithAgentHelp')}</div>
         </div>
       )}
 
@@ -1162,15 +1145,15 @@ function ProviderForm({
         <span className="provider-actions-start">
           {editing && (
             <Button danger onClick={deleteKey}>
-              Delete key
+              {t('settings.providersDeleteKey')}
             </Button>
           )}
           <span style={{ color: 'var(--error)', fontSize: 12, lineHeight: 1.4 }}>
             {probing ? (
-              <span style={{ color: 'var(--text-3)' }}>Testing the connection…</span>
+              <span style={{ color: 'var(--text-3)' }}>{t('settings.providersTestingConnection')}</span>
             ) : keyAccepted ? (
               <>
-                <b style={{ color: 'var(--success)' }}>✓ Key accepted.</b>{' '}
+                <b style={{ color: 'var(--success)' }}>✓ {t('settings.providersKeyAccepted')}</b>{' '}
                 <span style={{ color: 'var(--text-3)' }}>{probeError}</span>
               </>
             ) : (
@@ -1178,7 +1161,7 @@ function ProviderForm({
             )}
             {/* A plan's key is refused on the pay-as-you-go endpoint with the same 401 as a wrong one. */}
             {!probing && probeError && !probeRegion && !testFailed && plan && !onPlan && (
-              <span style={{ color: 'var(--text-3)' }}> · A {plan.label} key needs Key type: {plan.label}.</span>
+              <span style={{ color: 'var(--text-3)' }}> · {t('settings.providersPlanKeyTypeHint', { plan: plan.label })}</span>
             )}
           </span>
         </span>
@@ -1191,13 +1174,13 @@ function ProviderForm({
                 setProbeRegion(null);
               }}
             >
-              Switch to {probeRegion.label}
+              {t('settings.providersSwitchToRegion', { region: probeRegion.label })}
             </Button>
           ) : null}
-          <Button onClick={() => navigate(editing ? vendorPage : '/settings/providers')}>Cancel</Button>
+          <Button onClick={() => navigate(editing ? vendorPage : '/settings/providers')}>{t('common.cancel')}</Button>
           {offKey && !signInPlan && (
             <Button variant="primary" loading={probing} disabled={saveMut.isPending} onClick={() => void testAndEnable()}>
-              Test and enable
+              {t('settings.providersTestAndEnable')}
             </Button>
           )}
           {!signInPlan && (
@@ -1208,7 +1191,7 @@ function ProviderForm({
               // The key has been checked already: saving it needs no second probe.
               onClick={() => canSave && (keyAccepted ? saveMut.mutate() : void save())}
             >
-              {keyAccepted ? 'Save key' : editing ? 'Save' : 'Connect'}
+              {t(keyAccepted ? 'settings.providersSaveKey' : editing ? 'common.save' : 'settings.providersConnect')}
             </Button>
           )}
         </span>

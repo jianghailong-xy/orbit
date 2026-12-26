@@ -1,9 +1,10 @@
 package io.orbitd.android.composer
 
 import io.orbitd.android.core.auth.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
-import io.orbitd.android.directory.WorkspaceMachinesCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.CancellationException
@@ -38,13 +39,15 @@ internal suspend fun <T> threeTries(read: suspend () -> T): T {
     return read()
 }
 
-class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle, val sessionId: String, private val target: DraftTarget? = null) {
+/** [l10n]: the language the page draws in, for what this says when the server says nothing. */
+class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle, val sessionId: String, private val target: DraftTarget? = null,
+    private val l10n: () -> OrbitL10n = { ENGLISH }) {
     suspend fun read(path: List<String>, query: List<Pair<String, String>> = emptyList()): JsonElement =
         Wire.json.parseToJsonElement(auth.request(handle, ApiRequest(path, query = query)).body.decodeToString())
     suspend fun detail(): JsonObject = when {
         target == null -> read(listOf("sessions", sessionId)).jsonObject
         target.isMachineDraft -> {
-            val runner = runner(target.runnerId) ?: error("Runner is unavailable.")
+            val runner = runner(target.runnerId) ?: error(l10n().t(Sessions.composerRunnerUnavailable))
             MachineSetup.machineDraft(runner.text("id") ?: target.runnerId!!, RunnerPage.displayName(runner), MachineSetup.firstEngineOn(runner))
         }
         target.detail != null -> target.detail
@@ -96,14 +99,14 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
             ComposerMachine.Preview.of(Wire.json.parseToJsonElement(response.body.decodeToString()).jsonObject)
         } catch (e: ApiError) {
             if (e.status != 400 && e.status != 409) throw e
-            ComposerMachine.Preview.of(e.body as? JsonObject ?: JsonObject(emptyMap()), refusal = e.messages.firstOrNull() ?: "No machine can start this session.")
+            ComposerMachine.Preview.of(e.body as? JsonObject ?: JsonObject(emptyMap()), refusal = e.messages.firstOrNull() ?: l10n().t(Sessions.composerNoMachineCanStart))
         }
     }
     suspend fun catalog(detail: JsonObject): ComposerCatalog {
         // The workspace's recommended machine (its primary one when none is recommended), not its legacy single runner (§9.4); a GitHub
         // workspace whose machines were all deleted has none, which its page answers with Add a machine rather than this read.
         val runnerId = ComposerMachine.runnerId(detail)
-            ?: error(if (ComposerMachine.hasNoMachine(detail)) WorkspaceMachinesCopy.NO_MACHINES else "Runner is not assigned.")
+            ?: error(l10n().t(if (ComposerMachine.hasNoMachine(detail)) Sessions.consoleMachinesNone else Sessions.composerRunnerNotAssigned))
         // Fetch runner, provider, and pool lists in parallel instead of serially so cold catalog load finishes in one RTT.
         val (runners, providers, pools, shared) = coroutineScope {
             val runnersDeferred = async { read(listOf("runners")).jsonArray.filterIsInstance<JsonObject>() }
@@ -112,7 +115,7 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
             val sharedDeferred = async { read(listOf("providers", "shared-pools")).jsonArray.filterIsInstance<JsonObject>() }
             listOf(runnersDeferred.await(), providersDeferred.await(), poolsDeferred.await(), sharedDeferred.await())
         }
-        val runner = runners.firstOrNull { ObjectId.same(it.text("id"), runnerId) } ?: error("Runner is unavailable.")
+        val runner = runners.firstOrNull { ObjectId.same(it.text("id"), runnerId) } ?: error(l10n().t(Sessions.composerRunnerUnavailable))
         val rows = (providers + pools.map { ProviderEngines.poolRow(it, ProviderEngines.CLAUDE) } +
             shared.map { ProviderEngines.poolRow(it, ProviderEngines.CODEX, shared = true) }).distinctBy { it.text("slug") }
         // A session whose key the list no longer has: the account's own keys, turned-off ones included, say whether it was turned
@@ -150,6 +153,6 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
         val response = auth.request(handle, ApiRequest(listOf("attachments"), HttpMethod.POST,
             query = if (target == null) listOf("sessionId" to sessionId) else emptyList(), body = encoded, contentType = multipart.contentType().toString(),
             onUploadProgress = { sent, total -> progress(if (total == 0L) 0f else sent.toFloat() / total) }))
-        Wire.json.parseToJsonElement(response.body.decodeToString()).jsonObject.text("id") ?: error("Upload response has no attachment id.")
+        Wire.json.parseToJsonElement(response.body.decodeToString()).jsonObject.text("id") ?: error(l10n().t(Sessions.composerUploadNoId))
     }
 }

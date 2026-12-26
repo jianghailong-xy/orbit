@@ -208,7 +208,7 @@ public enum Approvals {
     /// of Orbit's own asks, and the confirmation card's (`OwnerConfirmations.sendBackAction`). One
     /// word, because it is one thing — the alternative was three buttons doing the same thing under
     /// three names.
-    public static let chatAction = "Chat about this"
+    public static let chatAction = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestChat)
 
     /// What the composer's bar says it is declining, ahead of the ask's own subject.
     public static func decliningPrefix(toolName: String) -> String {
@@ -221,7 +221,7 @@ public enum Approvals {
     }
 
     /// What the empty composer asks for while a decline is armed.
-    public static let declinePlaceholder = "Say what to do instead…"
+    public static let declinePlaceholder = OrbitL10n(.en).t(OrbitL10n.Sessions.approvalDeclinePlaceholder)
 
     private static func trimmed(_ s: String?) -> String {
         (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

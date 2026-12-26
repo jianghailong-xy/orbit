@@ -37,6 +37,7 @@ import {
   mechanicalAction,
 } from './mechanical-disposition';
 import { criterionKeyOf } from './project-acceptance';
+import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES } from './in-flight-job-states';
 import { openFuseEpisodeId, refusingWhileFusePaused } from './project-fuse';
 import {
   DELIVERY_REVIEW_KIND,
@@ -47,6 +48,7 @@ import {
   recordDeliveryReview,
 } from './project-open-item';
 import {
+  LANDED_RESULTS,
   LANDING_SERVING_WORK_SELECT,
   type CriterionWithLandingFacts,
   type LandingBranches,
@@ -56,6 +58,8 @@ import {
   readLandingBranches,
   readLandingJobsByTask,
   receiptIsLandingEvidence,
+  taskHasNothingToLand,
+  taskLanding,
 } from './project-criterion-landing';
 import { CriterionState, criterionCoverage, wakeDisposition } from './wake-disposition';
 
@@ -176,6 +180,7 @@ export class WakeDispositionService {
       // The blocker itself is raised only after this fact's own authorizer allowed it, which is
       // what keeps a switched-off coordinator from being handed a question it never asked.
       if (await this.blockerFor(fact)) return null;
+      if (await this.coveredBySealedStaging(fact)) return null;
       const delivered = await this.deliveries.deliver(fact, authorize);
       return delivered.outcome === 'REFUSED'
         ? { outcome: 'REFUSED', refusalCode: delivered.refusalCode }
@@ -196,6 +201,124 @@ export class WakeDispositionService {
     return judged.outcome === 'REFUSED'
       ? { outcome: 'REFUSED', refusalCode: judged.refusalCode }
       : { outcome: judged.outcome };
+  }
+
+  /**
+   * Whether a `CRITERION_UNLANDED` fact on a sealed `PLATFORM` project is already covered by
+   * staging, staged work, or a live landing candidate — in which case `LANDING_WORK_READY` (or the
+   * in-flight staging/candidate job) handles it, and this fact is recorded as `CONSUMED` rather
+   * than delivering a redundant steer to the coordinator conversation.
+   */
+  private async coveredBySealedStaging(fact: WakeFact): Promise<boolean> {
+    if (fact.event !== 'CRITERION_UNLANDED' || fact.subjectType !== 'CRITERION') return false;
+    const [policy, codebase] = await Promise.all([
+      this.prisma.projectLandingPolicy.findUnique({
+        where: { projectId: fact.projectId },
+        select: { confirmedAt: true },
+      }),
+      this.prisma.projectCodebase.findFirst({
+        where: { projectId: fact.projectId, slot: 'primary' },
+        select: { upstreamRef: true, integrationRef: true, deliveryMode: true },
+      }),
+    ]);
+    if (!policy?.confirmedAt || !codebase || codebase.deliveryMode !== 'PLATFORM') return false;
+
+    const stated = await this.prisma.projectAcceptanceCriterionDefinition.findMany({
+      where: { projectId: fact.projectId },
+      select: {
+        id: true,
+        servingTasks: {
+          select: {
+            id: true,
+            progress: { select: { epochStartedAt: true } },
+            ...LANDING_SERVING_WORK_SELECT,
+          },
+        },
+      },
+    });
+    const serving = stated
+      .filter((row) => criterionSubjectId(fact.projectId, criterionKeyOf(row.id)) === fact.subjectId)
+      .flatMap((row) => row.servingTasks);
+    if (serving.length === 0) return false;
+
+    const taskIds = serving.map((task) => task.id);
+    const branches = landingBranchesFor(codebase);
+    const [landingJobFacts, taskJobs, liveCandidates] = await Promise.all([
+      readLandingJobsByTask(this.prisma, taskIds),
+      this.prisma.projectIntegrationJob.findMany({
+        where: { taskId: { in: taskIds }, kind: { in: ['STAGE_TASK', 'LAND_TASK'] } },
+        select: {
+          taskId: true,
+          kind: true,
+          state: true,
+          sourceSha: true,
+          landedSha: true,
+          createdAt: true,
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+      this.prisma.projectLandingCandidate.findMany({
+        where: {
+          projectId: fact.projectId,
+          state: { in: [...LIVE_CANDIDATE_STATES] },
+        },
+        select: { sourceTaskIds: true, sourceCommits: true },
+      }),
+    ]);
+
+    const unlanded = serving.filter((task) =>
+      !taskHasNothingToLand({ ...task, integrationJobs: landingJobFacts.get(task.id) ?? [] })
+      && taskLanding(task.mergeReceipts, branches) !== 'ON_UPSTREAM');
+    if (unlanded.length === 0) return false;
+
+    const coveredTaskIds = new Set<string>();
+    const coveredShas = new Set<string>();
+    for (const candidate of liveCandidates) {
+      for (const id of candidate.sourceTaskIds) coveredTaskIds.add(id);
+      if (Array.isArray(candidate.sourceCommits)) {
+        for (const entry of candidate.sourceCommits) {
+          if (!entry || typeof entry !== 'object') continue;
+          const obj = entry as { taskId?: unknown; sha?: unknown };
+          if (typeof obj.taskId === 'string' && obj.taskId) coveredTaskIds.add(obj.taskId);
+          if (typeof obj.sha === 'string' && obj.sha) coveredShas.add(obj.sha.toLowerCase());
+        }
+      }
+    }
+
+    const jobsByTask = new Map<string, typeof taskJobs>();
+    for (const job of taskJobs) {
+      if (!job.taskId) continue;
+      const list = jobsByTask.get(job.taskId) ?? [];
+      list.push(job);
+      jobsByTask.set(job.taskId, list);
+    }
+
+    const inFlightStates = new Set<string>(IN_FLIGHT_JOB_STATES);
+    return unlanded.every((task) => {
+      const thisDelivery = thisDeliverySince(task.progress?.epochStartedAt ?? null);
+      const jobs = (jobsByTask.get(task.id) ?? []).filter((job) => thisDelivery(job.createdAt));
+      if (jobs.some((job) => inFlightStates.has(job.state))) return true;
+      const deliveredSha = task.deliveredSha?.toLowerCase() ?? null;
+      if (coveredTaskIds.has(task.id) || (deliveredSha !== null && coveredShas.has(deliveredSha))) {
+        return true;
+      }
+      if (jobs.some((job) =>
+        job.kind === 'STAGE_TASK'
+        && (job.state === 'LANDED' || job.state === 'ALREADY_LANDED')
+        && (
+          deliveredSha === null
+          || job.sourceSha?.toLowerCase() === deliveredSha
+          || job.landedSha?.toLowerCase() === deliveredSha
+          || job.sourceSha === null
+        ))) {
+        return true;
+      }
+      return taskLanding(task.mergeReceipts, branches) === 'ON_INTEGRATION_LINE'
+        && task.mergeReceipts.some((receipt) =>
+          (!receipt.createdAt || thisDelivery(receipt.createdAt))
+          && LANDED_RESULTS.includes(receipt.result)
+          && branches.integration.includes(receipt.targetBranch));
+    });
   }
 
   /**

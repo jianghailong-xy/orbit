@@ -22,7 +22,9 @@ import {
   type OwnerRequestChangeFiling,
   type OwnerRequestChangeOutcome,
   type OwnerRequestChangeSpec,
+  type UiLanguage,
 } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
 
 export const OWNER_REQUEST_KINDS = [
   'DECISION', 'SECRET', 'MANUAL_STEP', 'CONFIRM', 'WIKI_CREATE', 'BROWSER_SIGN_IN', 'CHANGE',
@@ -211,7 +213,12 @@ export interface OwnerRequestSecretKey {
  * as a single-key request has always stored it, and, when it asks for several, every key in order under `keys`. The
  * keys share the runner and the removal rule.
  */
-export type StoredOwnerRequestSecretSpec = OwnerRequestSecretSpec & { keys?: OwnerRequestSecretKey[] };
+export type StoredOwnerRequestSecretSpec = Omit<OwnerRequestSecretSpec, 'runnerId'> & {
+  runnerId?: string;
+  serviceId?: string;
+  serviceName?: string;
+  keys?: OwnerRequestSecretKey[];
+};
 
 /** At most this many keys on one SECRET request. */
 export const MAX_OWNER_REQUEST_SECRET_KEYS = 8;
@@ -485,31 +492,36 @@ function normalizeChange(change: OwnerRequestChangeFiling | undefined): OwnerReq
 }
 
 /** The banner's first line, per kind. Short enough to read at a glance on a lock screen. */
-const ALERT_TITLES: Readonly<Record<FiledOwnerRequestKind, string>> = {
-  DECISION: 'Decision needed',
-  SECRET: 'Secret needed',
-  MANUAL_STEP: 'Action needed',
-  CONFIRM: 'Please confirm',
-  WIKI_CREATE: 'Create a wiki?',
-  SETTINGS_CHANGE: 'Confirm settings',
-  BROWSER_SIGN_IN: 'Sign in needed',
-  CHANGE: 'Setting change',
-  PROJECT_REOPEN: 'Reopen project?',
-  GIT_IDENTITY: 'Git name and email needed',
-  LANDING_POLICY_CHANGE: 'Landing policy change',
-  PUBLIC_PREVIEW: 'Public preview approval',
-};
+const ALERT_TITLE_KEYS = {
+  DECISION: 'server.pushOwnerRequestDecision',
+  SECRET: 'server.pushOwnerRequestSecret',
+  MANUAL_STEP: 'server.pushOwnerRequestManualStep',
+  CONFIRM: 'server.pushOwnerRequestConfirm',
+  WIKI_CREATE: 'server.pushOwnerRequestWikiCreate',
+  SETTINGS_CHANGE: 'server.pushOwnerRequestSettingsChange',
+  BROWSER_SIGN_IN: 'server.pushOwnerRequestBrowserSignIn',
+  CHANGE: 'server.pushOwnerRequestChange',
+  PROJECT_REOPEN: 'server.pushOwnerRequestProjectReopen',
+  GIT_IDENTITY: 'server.pushOwnerRequestGitIdentity',
+  LANDING_POLICY_CHANGE: 'server.pushOwnerRequestLandingPolicyChange',
+  PUBLIC_PREVIEW: 'server.pushOwnerRequestPublicPreview',
+} as const satisfies Record<FiledOwnerRequestKind, string>;
 
 /** Longest body a lock screen shows without cutting it. */
 export const OWNER_REQUEST_ALERT_BODY_MAX = 110;
 
 /** The lock-screen alert for a newly filed request: the kind as the title, the request's own title as the body. */
-export function ownerRequestAlert(kind: FiledOwnerRequestKind, title: string): { title: string; body: string } {
+export function ownerRequestAlert(
+  kind: FiledOwnerRequestKind,
+  title: string,
+  locale: UiLanguage = 'en',
+): { title: string; body: string } {
   const line = title.replace(/\s+/g, ' ').trim();
   const body = line.length <= OWNER_REQUEST_ALERT_BODY_MAX
     ? line
     : `${line.slice(0, OWNER_REQUEST_ALERT_BODY_MAX - 1).trimEnd()}…`;
-  return { title: ALERT_TITLES[kind], body };
+  const key = ALERT_TITLE_KEYS[kind];
+  return { title: key ? serverTranslator(locale).t(key) : (undefined as unknown as string), body };
 }
 
 /**
@@ -642,7 +654,20 @@ export function ownerRequestResolutionPayload(request: EndedOwnerRequest): Recor
     return payload;
   }
   if (request.kind === 'SECRET') {
-    const spec = (request.secretSpec ?? {}) as Partial<OwnerRequestSecretSpec>;
+    const spec = (request.secretSpec ?? {}) as Partial<StoredOwnerRequestSecretSpec>;
+    if (spec.serviceId) {
+      payload.secret = {
+        state: request.state === 'DONE' ? 'STORED' : request.state,
+        serviceId: spec.serviceId,
+        serviceName: spec.serviceName ?? null,
+        name: spec.name,
+        ...(spec.envVar ? { envVar: spec.envVar } : {}),
+      };
+      if (request.state === 'DONE') {
+        payload.usage = 'Stored write-only in the hosted service secret store. If the service was awaiting secrets it will start automatically; if it is already running, restart or deploy it to load the updated secret.';
+      }
+      return payload;
+    }
     const grant = request.state === 'DONE' ? request.secretGrants?.[0] : null;
     if (grant) {
       // Delivered (design §7.2): where it is and until when, and how to use it. Never the value or anything of it.
@@ -705,8 +730,23 @@ export function ownerRequestResolutionPayload(request: EndedOwnerRequest): Recor
  * of them were delivered, how to use them together. Never a value or anything of one.
  */
 function secretKeysResolution(request: EndedOwnerRequest, payload: Record<string, unknown>): void {
-  const spec = (request.secretSpec ?? {}) as Partial<OwnerRequestSecretSpec>;
+  const spec = (request.secretSpec ?? {}) as Partial<StoredOwnerRequestSecretSpec>;
   const keys = secretKeysOf(request.secretSpec);
+  if (spec.serviceId) {
+    payload.secret = {
+      state: request.state === 'DONE' ? 'STORED' : request.state,
+      serviceId: spec.serviceId,
+      serviceName: spec.serviceName ?? null,
+      keys: keys.map((key) => ({
+        name: key.name,
+        ...(key.envVar ? { envVar: key.envVar } : {}),
+      })),
+    };
+    if (request.state === 'DONE') {
+      payload.usage = 'Stored write-only in the hosted service secret store. If the service was awaiting secrets it will start automatically; if it is already running, restart or deploy it to load the updated secrets.';
+    }
+    return;
+  }
   const grant = request.state === 'DONE' ? request.secretGrants?.[0] : undefined;
   if (!grant) {
     payload.secret = {

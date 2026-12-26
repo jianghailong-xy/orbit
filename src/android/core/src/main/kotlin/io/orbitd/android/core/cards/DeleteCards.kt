@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 
 /** One workspace deleted with a runner: what the owner may not have had in mind. */
@@ -17,15 +19,17 @@ data class DeleteCard(val isRunner: Boolean, val name: String, val online: Boole
 object DeleteCards {
     const val runnerTool = "orbit_runner_delete"
     const val workspaceTool = "orbit_agent_delete"
-    const val goesWith = "Deleted with it"
-    const val noWorkspaces = "No workspaces are bound to it."
-    const val runnerNote = "This removes the runner and its workspaces from your account. Re-register the machine to add it back."
-    const val workspaceNote = "The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it."
+    val goesWith: String get() = englishWords.t(Sessions.approvalDeleteGoesWith)
+    val noWorkspaces: String get() = englishWords.t(Sessions.approvalDeleteNoWorkspaces)
+    val runnerNote: String get() = englishWords.t(Sessions.approvalDeleteRunnerNote)
+    val workspaceNote: String get() = englishWords.t(Sessions.approvalDeleteWorkspaceNote)
 
-    fun title(tool: String) = if (tool == runnerTool) "Delete this runner?" else "Delete this workspace?"
+    fun title(tool: String, l10n: OrbitL10n = englishWords) =
+        l10n.t(if (tool == runnerTool) Sessions.approvalDeleteRunnerTitle else Sessions.approvalDeleteWorkspaceTitle)
 
     /** The runner a workspace is on. */
-    fun onRunner(host: String?) = host?.let { "On $it" } ?: "On no runner"
+    fun onRunner(host: String?, l10n: OrbitL10n = englishWords) =
+        host?.let { l10n.t(Sessions.approvalOnRunner, mapOf("runner" to it)) } ?: l10n.t(Sessions.approvalOnNoRunner)
 
     fun read(tool: String, input: JsonObject): DeleteCard {
         fun JsonObject.filled(key: String) = text(key)?.takeIf { it.isNotEmpty() }

@@ -2,17 +2,13 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The welcome card says what the web's says (docs/mocks/new-user-onboarding). `WelcomeCopy` is a
-/// hand-copy of `src/web/src/lib/welcomeCopy.ts`, read here as text: every fixed sentence by name, every
-/// sentence with a value in it rendered with the web's own interpolation, the three examples in order,
-/// and both ends declaring the same names. A missing web file is a failure, never an `XCTSkip`.
+/// The welcome card says what the web's says (docs/mocks/new-user-onboarding): each sentence of
+/// `src/web/src/lib/welcomeCopy.ts` and `WelcomeCopy`'s of the same name are one key of the shared catalog
+/// (`sessions.welcome*`), the examples in the web's order. A missing web file is a failure, never an `XCTSkip`.
 final class WelcomeCopyParityTests: XCTestCase {
 
     private static let webCopy = "src/web/src/lib/welcomeCopy.ts"
     private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/App/WelcomeCopy.swift"
-
-    /// Words of this client's own, not in welcomeCopy.ts.
-    private static let thisClientsOwn: Set<String> = []
 
     private enum ParityError: Error { case noRepo }
 
@@ -29,63 +25,80 @@ final class WelcomeCopyParityTests: XCTestCase {
         try String(contentsOf: try repoRoot().appendingPathComponent(relative), encoding: .utf8)
     }
 
-    private func captures(_ text: String, _ pattern: String) throws -> [[String]] {
+    private func captures(_ text: String, _ pattern: String) throws -> [String] {
         let re = try NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
-        return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
-            (1..<match.numberOfRanges).map { index in
-                Range(match.range(at: index), in: text).map { String(text[$0]) } ?? ""
-            }
+        return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            Range(match.range(at: 1), in: text).map { String(text[$0]) }
         }
     }
 
-    /// Every `export const NAME = '…'`, by name; a value may sit on the line under its `=`.
-    private func webConstants() throws -> [String: String] {
-        let flat = try source(Self.webCopy).replacingOccurrences(of: "=\\s*\\n\\s*(['\"])", with: "= $1",
-                                                                 options: .regularExpression)
-        let single = try captures(flat, "^export const ([A-Z0-9_]+) = '([^'\\n]*)';$")
-        let double = try captures(flat, "^export const ([A-Z0-9_]+) = \"([^\"\\n]*)\";$")
-        return Dictionary((single + double).map { ($0[0], $0[1]) }, uniquingKeysWith: { first, _ in first })
-    }
+    private let zh = WelcomeCopy.Words(OrbitL10n(.zhHans))
 
-    private static let constants: [(name: String, value: String)] = [
-        ("WELCOME_LEAD", WelcomeCopy.WELCOME_LEAD),
-        ("WELCOME_COMPUTER", WelcomeCopy.WELCOME_COMPUTER),
-        ("WELCOME_COMPUTER_OWN", WelcomeCopy.WELCOME_COMPUTER_OWN),
-        ("WELCOME_COPY_PROMPT", WelcomeCopy.WELCOME_COPY_PROMPT),
-        ("WELCOME_RUN_YOURSELF", WelcomeCopy.WELCOME_RUN_YOURSELF),
-        ("WELCOME_WAITING_CONNECT", WelcomeCopy.WELCOME_WAITING_CONNECT),
-        ("WELCOME_NO_BROWSER", WelcomeCopy.WELCOME_NO_BROWSER),
-        ("WELCOME_HAVING_TROUBLE", WelcomeCopy.WELCOME_HAVING_TROUBLE),
-        ("WELCOME_MODEL", WelcomeCopy.WELCOME_MODEL),
-        ("WELCOME_MODEL_HELP", WelcomeCopy.WELCOME_MODEL_HELP),
-        ("WELCOME_AFTER_STEP_ONE", WelcomeCopy.WELCOME_AFTER_STEP_ONE),
-        ("WELCOME_FIRST", WelcomeCopy.WELCOME_FIRST),
-        ("WELCOME_FIRST_HELP", WelcomeCopy.WELCOME_FIRST_HELP),
-        ("WELCOME_PLACEHOLDER", WelcomeCopy.WELCOME_PLACEHOLDER),
+    /// The web's constant, its catalog key, its English, and what this client says for it.
+    private static let shared: [(name: String, key: String, english: String, value: String)] = [
+        ("WELCOME_LEAD", OrbitL10n.Sessions.welcomeLead,
+         "Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone.",
+         WelcomeCopy.WELCOME_LEAD),
+        ("WELCOME_COMPUTER", OrbitL10n.Sessions.welcomeComputer, "A computer to work on", WelcomeCopy.WELCOME_COMPUTER),
+        ("WELCOME_COMPUTER_OWN", OrbitL10n.Sessions.welcomeComputerOwn,
+         "Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:",
+         WelcomeCopy.WELCOME_COMPUTER_OWN),
+        ("WELCOME_COPY_PROMPT", OrbitL10n.Sessions.welcomeCopyPrompt, "Copy prompt", WelcomeCopy.WELCOME_COPY_PROMPT),
+        ("WELCOME_RUN_YOURSELF", OrbitL10n.Sessions.welcomeRunYourself, "Or run this there yourself:",
+         WelcomeCopy.WELCOME_RUN_YOURSELF),
+        ("WELCOME_WAITING_CONNECT", OrbitL10n.Sessions.welcomeWaitingConnect,
+         "Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.",
+         WelcomeCopy.WELCOME_WAITING_CONNECT),
+        ("WELCOME_NO_BROWSER", OrbitL10n.Sessions.welcomeNoBrowser, "No browser on that machine? Enter its code",
+         WelcomeCopy.WELCOME_NO_BROWSER),
+        ("WELCOME_HAVING_TROUBLE", OrbitL10n.Sessions.welcomeHavingTrouble, "Having trouble?", WelcomeCopy.WELCOME_HAVING_TROUBLE),
+        ("WELCOME_MODEL", OrbitL10n.Sessions.welcomeModel, "A model to think with", WelcomeCopy.WELCOME_MODEL),
+        ("WELCOME_MODEL_HELP", OrbitL10n.Sessions.welcomeModelHelp,
+         "Sign in with your Claude or ChatGPT subscription, or use an API key. The sign-in stays on that computer.",
+         WelcomeCopy.WELCOME_MODEL_HELP),
+        ("WELCOME_AFTER_STEP_ONE", OrbitL10n.Sessions.welcomeAfterStepOne, "Opens after step 1", WelcomeCopy.WELCOME_AFTER_STEP_ONE),
+        ("WELCOME_FIRST", OrbitL10n.Sessions.welcomeFirst, "Your first message", WelcomeCopy.WELCOME_FIRST),
+        ("WELCOME_FIRST_HELP", OrbitL10n.Sessions.welcomeFirstHelp, "Pick one to try, or write your own below.",
+         WelcomeCopy.WELCOME_FIRST_HELP),
+        ("WELCOME_PLACEHOLDER", OrbitL10n.Sessions.welcomePlaceholder, "Describe a task for the agent…",
+         WelcomeCopy.WELCOME_PLACEHOLDER),
     ]
 
-    func testEveryConstantIsTheWebDeclarationOfTheSameName() throws {
-        let web = try webConstants()
-        for (name, value) in Self.constants {
-            let declared = try XCTUnwrap(web[name], "welcomeCopy.ts declares no \(name)")
-            XCTAssertEqual(value, declared, "\(name) drifted from welcomeCopy.ts")
+    private static let examples: [(key: String, english: String)] = [
+        (OrbitL10n.Sessions.welcomeExampleWeather, "Build a one-page site that shows today’s weather for a city"),
+        (OrbitL10n.Sessions.welcomeExampleRepo, "Read github.com/owner/repo and explain how it is put together"),
+        (OrbitL10n.Sessions.welcomeExamplePhotos, "Write a script that renames my photos by the date they were taken"),
+    ]
+
+    /// The catalog key as the generated Swift names it.
+    private func constant(_ key: String) -> String { "OrbitL10n.Sessions.\(key.dropFirst("sessions.".count))" }
+
+    func testEveryConstantIsTheWebsKeyOfTheSameName() throws {
+        let web = try source(Self.webCopy), swift = try source(Self.swiftCopy)
+        for (name, key, english, value) in Self.shared {
+            XCTAssertTrue(web.contains("export const \(name) = englishT('\(key)');"), "welcomeCopy.ts declares no \(name) from \(key)")
+            XCTAssertTrue(swift.contains(constant(key)), "WelcomeCopy.swift does not draw \(key)")
+            XCTAssertEqual(value, english, name)
         }
     }
-
 
     /// The title is a function on the web: its two outcomes, and the first word of the name.
     func testTheTitleGreetsByTheFirstWordAsTheWebDoes() throws {
         let raw = try source(Self.webCopy)
-        XCTAssertTrue(raw.contains("return first ? `Welcome to Orbit, ${first}` : 'Welcome to Orbit';"), "welcomeTitle changed shape")
+        XCTAssertTrue(raw.contains("return first ? t('sessions.welcomeTitleNamed', { name: first }) : t('sessions.welcomeTitle');"),
+                      "welcomeTitle changed shape")
         XCTAssertTrue(raw.contains("(name ?? '').trim().split(/\\s+/)[0]"), "welcomeTitle takes another word")
         XCTAssertEqual(WelcomeCopy.welcomeTitle(name: "Mia Chen"), "Welcome to Orbit, Mia")
         XCTAssertEqual(WelcomeCopy.welcomeTitle(name: "  Mia\tChen "), "Welcome to Orbit, Mia")
         XCTAssertEqual(WelcomeCopy.welcomeTitle(name: ""), "Welcome to Orbit")
         XCTAssertEqual(WelcomeCopy.welcomeTitle(name: "   "), "Welcome to Orbit")
         XCTAssertEqual(WelcomeCopy.welcomeTitle(name: nil), "Welcome to Orbit")
+        XCTAssertEqual(zh.title(name: "Mia Chen"), zh.l10n.t(OrbitL10n.Sessions.welcomeTitleNamed, ["name": .text("Mia")]))
+        XCTAssertEqual(zh.title(name: nil), zh.l10n.t(OrbitL10n.Sessions.welcomeTitle))
     }
 
-    /// The agent's prompt is a template on the web: the same sentence around the server's origin.
+    /// The agent's prompt is a template on the web: the same sentence around the server's origin, in English
+    /// whatever language the card is in.
     func testTheAgentPromptIsTheWebsTemplate() throws {
         let raw = try source(Self.webCopy)
         XCTAssertTrue(raw.contains("`Add this machine to my Orbit at ${origin}. Follow ${origin}/runner-setup.md and tell me when it needs my approval.`"),
@@ -99,21 +112,27 @@ final class WelcomeCopyParityTests: XCTestCase {
         let block = try XCTUnwrap(raw.range(of: "export const WELCOME_EXAMPLES = [").map { start in
             raw[start.upperBound...].prefix { $0 != "]" }
         })
-        let web = try captures(String(block), "^\\s*'([^'\\n]*)',$").map { $0[0] }
-        XCTAssertEqual(web, WelcomeCopy.WELCOME_EXAMPLES)
-        XCTAssertEqual(web.count, 3)
+        XCTAssertEqual(try captures(String(block), "^\\s*englishT\\('([^'\\n]*)'\\),$"), Self.examples.map(\.key))
+        XCTAssertEqual(WelcomeCopy.WELCOME_EXAMPLES, Self.examples.map(\.english))
+        XCTAssertEqual(zh.examples, Self.examples.map { zh.l10n.t($0.key) })
     }
 
+    /// The card reads in Simplified Chinese from the same keys.
+    func testTheCardReadsInSimplifiedChinese() {
+        let said = [zh.lead, zh.computer, zh.computerOwn, zh.copyPrompt, zh.runYourself, zh.waitingConnect, zh.noBrowser,
+                    zh.havingTrouble, zh.model, zh.modelHelp, zh.afterStepOne, zh.first, zh.firstHelp, zh.placeholder]
+        XCTAssertEqual(said, Self.shared.map { zh.l10n.t($0.key) })
+        XCTAssertTrue(Set(said + zh.examples).isDisjoint(with: Self.shared.map(\.english) + Self.examples.map(\.english)))
+    }
 
-    /// Every sentence at either end has its counterpart, or is named above as this client's own.
+    /// Every sentence at either end has its counterpart.
     func testBothEndsDeclareTheSameSentencesUnderTheSameNames() throws {
-        let web = Set(try captures(try source(Self.webCopy), "^export const (\\w+)").map { $0[0] })
+        let web = Set(try captures(try source(Self.webCopy), "^export const (\\w+)"))
         // `WelcomeCopy` alone: the rules (`Welcome`) follow it in the same file.
         let swift = try source(Self.swiftCopy)
         let copy = String(swift[..<(try XCTUnwrap(swift.range(of: "public enum Welcome {"))).lowerBound])
-        let here = Set(try captures(copy, "static (?:let|func) (\\w+)").map { $0[0] })
-        XCTAssertEqual(here.subtracting(Self.thisClientsOwn), web)
-        let listed = Set(Self.constants.map(\.name)).union(["welcomeTitle", "welcomeAgentPrompt", "WELCOME_EXAMPLES"])
+        XCTAssertEqual(Set(try captures(copy, "public static (?:var|func) (\\w+)")), web)
+        let listed = Set(Self.shared.map(\.name)).union(["welcomeTitle", "welcomeAgentPrompt", "WELCOME_EXAMPLES"])
         XCTAssertEqual(listed, web, "list every shared sentence above")
     }
 }

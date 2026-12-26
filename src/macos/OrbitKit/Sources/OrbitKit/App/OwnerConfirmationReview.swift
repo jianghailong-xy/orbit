@@ -496,73 +496,85 @@ public extension OwnerConfirmations {
 
     // MARK: the words, put together (each piece is declared beside the card's other copy)
 
-    static func reviewingSince(_ time: String) -> String { "\(reviewingSincePrefix) \(time)" }
-
-    static func reviewNeedsYouLine(_ text: String, more: Int) -> String {
-        more > 0 ? "\(reviewNeedsYou)\(text) (+\(more) more)" : "\(reviewNeedsYou)\(text)"
+    static func reviewingSince(_ time: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmReviewSince, ["time": .text(time)])
     }
 
-    static func reviewNothingNeedsYouLine(_ notChecked: Int) -> String {
-        "\(notChecked) not checked · \(reviewNothingNeedsYou)"
+    static func reviewNeedsYouLine(_ text: String, more: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        more > 0
+            ? l10n.t(OrbitL10n.Projects.confirmReviewNeedsYouMore, ["text": .text(text), "count": .text(String(more))])
+            : l10n.t(OrbitL10n.Projects.confirmReviewNeedsYou, ["text": .text(text)])
+    }
+
+    static func reviewNothingNeedsYouLine(_ notChecked: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmReviewNothingNeedsYou, ["count": .text(String(notChecked))])
     }
 
     /// The first line under a receipt once the reviewer found problems after the confirmation.
-    static func problemsFoundLine(_ problems: Int) -> String {
-        problems == 1 ? "1 problem found after you confirmed"
-                      : "\(problems) problems found after you confirmed"
+    static func problemsFoundLine(_ problems: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmReviewProblemsFound, ["count": .number(problems)])
     }
 
-    static func noAnswerWithin(_ window: String) -> String { "No answer within \(window)." }
-
-    static func writtenFor(_ reviewed: String, now: String) -> String {
-        "Written for \(reviewed). The branch is at \(now) now, so this says nothing about the last commit."
+    static func noAnswerWithin(_ window: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmReviewNoAnswer, ["window": .text(window)])
     }
 
-    static func reviewDue(_ time: String) -> String { "Due \(time)" }
+    static func writtenFor(_ reviewed: String, now: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmReviewWrittenFor, ["reviewed": .text(reviewed), "now": .text(now)])
+    }
+
+    static func reviewDue(_ time: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmReviewDue, ["time": .text(time)])
+    }
 
     /// The session row's line while its report is with its reviewer (§5 N3).
-    static func underReviewLine(_ reviewerTitle: String?) -> String {
-        "\(underReview) · \(reviewerName(reviewerTitle))"
+    static func underReviewLine(_ reviewerTitle: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(Words(l10n).underReview) · \(reviewerName(reviewerTitle, l10n: l10n))"
     }
 
     /// A review window as `No answer within <window>.` says it: `30 min`, `2 h`, `1 h 30 min`.
-    static func reviewWindowWords(_ seconds: Int) -> String {
+    static func reviewWindowWords(_ seconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let minutes = max(1, Int((Double(seconds) / 60).rounded()))
         let hours = minutes / 60
         let rest = minutes % 60
-        if hours == 0 { return "\(rest) min" }
-        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+        if hours == 0 { return l10n.t(OrbitL10n.Projects.confirmReviewMinutes, ["count": .text(String(rest))]) }
+        return rest == 0
+            ? l10n.t(OrbitL10n.Projects.confirmReviewHours, ["count": .text(String(hours))])
+            : l10n.t(OrbitL10n.Projects.confirmReviewHoursMinutes,
+                     ["hours": .text(String(hours)), "minutes": .text(String(rest))])
     }
 
     /// Why nobody reviewed it, then who has checked it. A reason this build does not know says the
     /// second half alone.
     static func notReviewedNote(_ reason: OwnerConfirmationNotReviewedReason?,
-                                windowSeconds: Int) -> String {
+                                windowSeconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
         let why: String
         switch reason {
-        case .timedOut?: why = noAnswerWithin(reviewWindowWords(windowSeconds))
-        case .reviewerEnded?: why = notReviewedReviewerEnded
-        case .reviewerStopped?: why = notReviewedReviewerStopped
-        case .pausedCoordinator?: why = notReviewedCoordinatorPaused
-        case .automaticOff?: why = notReviewedAutomaticOff
-        case .noCoordinator?: why = notReviewedNoCoordinator
-        case .unreachable?: why = notReviewedUnreachable
+        case .timedOut?: why = noAnswerWithin(reviewWindowWords(windowSeconds, l10n: l10n), l10n: l10n)
+        case .reviewerEnded?: why = words.notReviewedReviewerEnded
+        case .reviewerStopped?: why = words.notReviewedReviewerStopped
+        case .pausedCoordinator?: why = words.notReviewedCoordinatorPaused
+        case .automaticOff?: why = words.notReviewedAutomaticOff
+        case .noCoordinator?: why = words.notReviewedNoCoordinator
+        case .unreachable?: why = words.notReviewedUnreachable
         case .unknown?, nil: why = ""
         }
-        return "\(why)\(notReviewedTail)".trimmingCharacters(in: .whitespaces)
+        return "\(why)\(words.notReviewedTail)".trimmingCharacters(in: .whitespaces)
     }
 
-    static func reviewerName(_ title: String?) -> String {
+    static func reviewerName(_ title: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? reviewerFallback : trimmed
+        return trimmed.isEmpty ? Words(l10n).reviewerFallback : trimmed
     }
 
     /// Orbit's first line, from the headline the server worked out (§6 H2).
-    static func reviewHeadlineLine(_ headline: ConfirmationReviewHeadline) -> (text: String, warn: Bool) {
+    static func reviewHeadlineLine(_ headline: ConfirmationReviewHeadline,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> (text: String, warn: Bool) {
         switch headline {
-        case .needsYou(let text, let more): return (reviewNeedsYouLine(text, more: more), true)
-        case .nothingNeedsYou(let notChecked): return (reviewNothingNeedsYouLine(notChecked), false)
-        case .problemsAfterConfirm(let problems): return (problemsFoundLine(problems), true)
+        case .needsYou(let text, let more): return (reviewNeedsYouLine(text, more: more, l10n: l10n), true)
+        case .nothingNeedsYou(let notChecked): return (reviewNothingNeedsYouLine(notChecked, l10n: l10n), false)
+        case .problemsAfterConfirm(let problems): return (problemsFoundLine(problems, l10n: l10n), true)
         }
     }
 
@@ -572,62 +584,64 @@ public extension OwnerConfirmations {
     /// `reviewBar`. `clock` writes an instant as the card writes its times, and answers nil for one
     /// it cannot read.
     static func reviewBar(_ review: OwnerConfirmationReviewView, place: ReviewPlace,
-                          clock: (String) -> String?) -> ReviewBar {
+                          l10n: OrbitL10n = OrbitL10n(.en), clock: (String) -> String?) -> ReviewBar {
+        let words = Words(l10n)
         func bar(_ time: String?, _ sha: String?, _ lines: [ReviewBar.Line], shaStruck: Bool = false,
                  folded: [ReviewBar.Line] = [], reopen: Bool = false) -> ReviewBar {
-            ReviewBar(reviewer: reviewerName(review.reviewer.title), time: time, sha: shortSha(sha),
+            ReviewBar(reviewer: reviewerName(review.reviewer.title, l10n: l10n), time: time, sha: shortSha(sha),
                       shaStruck: shaStruck, lines: lines, folded: folded, reopen: reopen)
         }
         // Under a receipt, problems the reviewer found after the confirmation outrank whatever state
         // the review is in: they are what the owner has to act on, and Reopen task is how.
         if place == .receipt, let found = review.problems {
             return bar(clock(found.recordedAt), found.reviewedSha,
-                       [ReviewBar.Line(kind: .headline, text: problemsFoundLine(found.problems.count),
-                                       warn: true)] + problemRows(found.problems),
+                       [ReviewBar.Line(kind: .headline, text: problemsFoundLine(found.problems.count, l10n: l10n),
+                                       warn: true)] + problemRows(found.problems, l10n: l10n),
                        reopen: true)
         }
         switch review.state {
         case .underReview:
             let since = clock(review.since)
             return bar(nil, nil, [
-                ReviewBar.Line(kind: .status, text: since.map(reviewingSince) ?? underReview,
+                ReviewBar.Line(kind: .status, text: since.map { reviewingSince($0, l10n: l10n) } ?? words.underReview,
                                icon: .clock, warn: false),
-                ReviewBar.Line(kind: .note, text: place == .card ? reviewWillAsk : reviewWillShowHere),
+                ReviewBar.Line(kind: .note, text: place == .card ? words.reviewWillAsk : words.reviewWillShowHere),
             ])
         case .notReviewed:
             return bar(nil, nil, [
-                ReviewBar.Line(kind: .status, text: notReviewed, icon: .dash, warn: false),
+                ReviewBar.Line(kind: .status, text: words.notReviewed, icon: .dash, warn: false),
                 ReviewBar.Line(kind: .note, text: notReviewedNote(review.notReviewedReason,
-                                                                  windowSeconds: review.windowSeconds)),
+                                                                  windowSeconds: review.windowSeconds,
+                                                                  l10n: l10n)),
             ])
         case .returned:
             let returned = review.returned
-            var lines = [ReviewBar.Line(kind: .status, text: returnedToAgent, warn: false)]
+            var lines = [ReviewBar.Line(kind: .status, text: words.returnedToAgent, warn: false)]
             if let reason = returned?.reason, !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 lines.append(ReviewBar.Line(kind: .quote, text: reason))
             }
-            lines += problemRows(returned?.problems ?? [])
-            lines.append(ReviewBar.Line(kind: .footer, text: returnedFooter))
+            lines += problemRows(returned?.problems ?? [], l10n: l10n)
+            lines.append(ReviewBar.Line(kind: .footer, text: words.returnedFooter))
             return bar(returned.flatMap { clock($0.recordedAt) }, returned?.reviewedSha, lines)
         case .outdated:
             let record = review.review
             let note: String?
             if review.outdated?.cause == .newerReport {
-                note = reviewEarlierReport
+                note = words.reviewEarlierReport
             } else if let reviewed = shortSha(record?.reviewedSha),
                       let now = shortSha(review.outdated?.branchSha) {
-                note = writtenFor(reviewed, now: now)
+                note = writtenFor(reviewed, now: now, l10n: l10n)
             } else {
                 note = nil
             }
-            var lines = [ReviewBar.Line(kind: .status, text: reviewOutdated, warn: true)]
+            var lines = [ReviewBar.Line(kind: .status, text: words.reviewOutdated, warn: true)]
             if let note { lines.append(ReviewBar.Line(kind: .note, text: note)) }
             return bar(record.flatMap { clock($0.recordedAt) }, record?.reviewedSha, lines,
-                       shaStruck: true, folded: recordLines(review, answers: false))
+                       shaStruck: true, folded: recordLines(review, answers: false, l10n: l10n))
         case .reviewed:
             let record = review.review
             return bar(record.flatMap { clock($0.recordedAt) }, record?.reviewedSha,
-                       recordLines(review, answers: place == .card))
+                       recordLines(review, answers: place == .card, l10n: l10n))
         }
     }
 
@@ -645,20 +659,21 @@ public extension OwnerConfirmations {
 
     /// The record's lines in their order: Orbit's first line, the card's answers, the lists, the quote.
     private static func recordLines(_ review: OwnerConfirmationReviewView,
-                                    answers: Bool) -> [ReviewBar.Line] {
+                                    answers: Bool, l10n: OrbitL10n) -> [ReviewBar.Line] {
         guard let record = review.review else { return [] }
+        let words = Words(l10n)
         var lines: [ReviewBar.Line] = []
         if let headline = recordHeadline(review) {
-            let line = reviewHeadlineLine(headline)
+            let line = reviewHeadlineLine(headline, l10n: l10n)
             lines.append(ReviewBar.Line(kind: .headline, text: line.text, warn: line.warn))
         }
         if answers && !record.needsYou.isEmpty {
             lines.append(ReviewBar.Line(kind: .answers, text: ""))
         }
         let lists: [(ReviewBar.Line.Row, String, [ConfirmationReviewItem])] = [
-            (.checked, reviewChecked, record.checked),
-            (.notChecked, reviewNotChecked, record.notChecked),
-            (.leftOpen, reviewLeftOpen, record.leftOpen),
+            (.checked, words.reviewChecked, record.checked),
+            (.notChecked, words.reviewNotChecked, record.notChecked),
+            (.leftOpen, words.reviewLeftOpen, record.leftOpen),
         ]
         for (row, label, items) in lists where !items.isEmpty {
             lines.append(ReviewBar.Line(kind: .row, text: items.map(\.text).joined(separator: " · "),
@@ -671,9 +686,10 @@ public extension OwnerConfirmations {
     }
 
     /// One row per problem: each is a thing to fix, not one of a list.
-    private static func problemRows(_ problems: [ConfirmationReviewItem]) -> [ReviewBar.Line] {
-        problems.map {
-            ReviewBar.Line(kind: .row, text: $0.text, row: .problem, label: reviewProblem, keys: [$0.key])
+    private static func problemRows(_ problems: [ConfirmationReviewItem], l10n: OrbitL10n) -> [ReviewBar.Line] {
+        let label = Words(l10n).reviewProblem
+        return problems.map {
+            ReviewBar.Line(kind: .row, text: $0.text, row: .problem, label: label, keys: [$0.key])
         }
     }
 

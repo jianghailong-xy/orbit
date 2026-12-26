@@ -184,11 +184,11 @@ func TestBakeRefusals(t *testing.T) {
 	if err := os.Remove(filepath.Join(h.root, "encrypted")); err != nil {
 		t.Fatal(err)
 	}
-	// A task Windows turned back on after the provisioning disabled it.
+	// A task Windows turned back on after the provisioning disabled it, and that stays on.
 	if err := os.WriteFile(filepath.Join(h.root, "task-enabled"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "scheduled tasks are still disabled") {
+	if err := h.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "scheduled tasks the provisioning disabled") {
 		t.Fatalf("a capture with a task turned back on: %v", err)
 	}
 	if !strings.Contains(h.out.String(), `PcaPatchDbTask (Ready)`) {

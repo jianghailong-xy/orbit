@@ -1,5 +1,9 @@
 package io.orbitd.android.tasks
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.projects.ProjectPage
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.serialization.json.*
@@ -195,6 +199,43 @@ class TaskLandingTest {
         assertEquals("0s", status(integration("RUNNING", job(waitMs = null)))!!.facts[1].value)
         assertEquals("", status(integration("RUNNING", job(targetRef = null)))!!.facts[0].value)
         assertTrue(status(integration("ON_INTEGRATION_LINE", landTask = null))!!.facts.isEmpty())
+    }
+
+    // MARK: in Chinese
+
+    /** The section reads in the reader's language from the web's `landingTask…` keys; the server's own sentence stays as written. */
+    @Test fun theSectionReadsInChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        fun zhStatus(integration: JsonObject?) = TaskLandingLogic.status(TaskIntegrationView.of(task(integration)), now, zone, l10n = zh)
+        val keys = mapOf("QUEUED" to Projects.landingTaskQueued, "RUNNING" to Projects.landingTaskRunning, "LANDED" to Projects.landingTaskLanded,
+            "ALREADY_LANDED" to Projects.landingTaskAlreadyLanded, "NOTHING_TO_LAND" to Projects.landingTaskNothingToLand,
+            "READY" to Projects.landingTaskReady, "CONFLICT" to Projects.landingTaskConflict, "CHECK_FAILED" to Projects.landingTaskCheckFailed,
+            "ERROR" to Projects.landingTaskError, "CANCELLED" to Projects.landingTaskCancelled, "SUPERSEDED" to Projects.landingTaskSuperseded)
+        keys.forEach { (state, key) ->
+            val label = zhStatus(integration("RUNNING", job(state = state)))?.badge?.label
+            assertEquals("state $state", zh.t(key), label)
+            assertNotEquals("state $state", status(integration("RUNNING", job(state = state)))?.badge?.label, label)
+        }
+        assertEquals(zh.t(Projects.landingTaskOn, mapOf("main" to "main")), zhStatus(integration("ON_UPSTREAM", landTask = null))?.badge?.label)
+        assertEquals(zh.t(Projects.landingTaskReceipt, mapOf("branch" to "main")),
+            zhStatus(integration("ON_UPSTREAM", job(state = "ERROR", phase = "PUSH")))?.receipt)
+        assertEquals(zh.t(Projects.landingTaskReceiptProject), zhStatus(integration("ON_INTEGRATION_LINE", job(state = "ERROR", phase = "PUSH")))?.receipt)
+        assertEquals(zh.t(Projects.landingTaskNotQueued), zhStatus(integration("QUEUED", landTask = null))?.reason)
+        assertEquals(zh.t(Projects.landingTaskNoReportYet), zhStatus(integration("RUNNING", job(state = "RUNNING", heartbeatAt = null)))?.noReport)
+        val stopped = zhStatus(integration("CHECK_FAILED", job(state = "CHECK_FAILED", phase = "CHECK")))!!
+        assertEquals(zh.t(Projects.landingTaskStoppedWhile, mapOf("step" to ProjectPage.phaseWords("main", zh).getValue("CHECK"))), stopped.step)
+        assertNotEquals("stopped while checking", stopped.step)
+        assertEquals(listOf(Projects.landingTaskTarget, Projects.landingTaskQueueWait, Projects.landingTaskQueuedAt, Projects.landingTaskStartedAt,
+            Projects.landingTaskHeartbeat, Projects.landingTaskFinishedAt).map { zh.t(it) }, stopped.facts.map { it.label })
+        val words = TaskLandingWords(zh)
+        assertEquals(zh.t(Projects.landingTaskGeneration, mapOf("number" to "3")), words.generation("3"))
+        assertEquals("generation 3", TaskLandingCopy.generation("3"))
+        assertEquals("Landing", TaskLandingCopy.landingSection)
+        assertNotEquals(TaskLandingCopy.landingSection, words.landingSection)
+        // The baseline wait's heading and foot are the landing check's words in the same language; the summary is the server's.
+        val baseline = zhStatus(integration("RUNNING", job(state = "QUEUED",
+            blockingReason = buildJsonObject { put("code", "WAITING_BASELINE"); put("summary", "main is red") })))!!
+        assertEquals(listOf(zh.t(Projects.landingCheckWaiting), "main is red", zh.t(Projects.landingCheckResumes)).joinToString("\n"), baseline.reason)
     }
 
     @Test fun thePageFollowsALiveLandingAtTwoCadences() {

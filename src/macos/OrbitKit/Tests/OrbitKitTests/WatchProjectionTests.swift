@@ -338,15 +338,17 @@ final class WatchProjectionTests: XCTestCase {
     func testFailureMessagesSayWhatTheServerSaid() {
         let refusal = APIError.http(status: 400,
                                     body: #"{"code":"TTL_OUT_OF_RANGE","kind":"REFUSAL","message":"ttlSeconds is between 60 and 2592000"}"#)
-        XCTAssertEqual(WatchProjection.failureMessage(refusal, verb: "save"),
-                       "Couldn't save the watch — ttlSeconds is between 60 and 2592000.")
+        XCTAssertEqual(WatchProjection.followFailed(refusal),
+                       "Couldn't follow the watch — ttlSeconds is between 60 and 2592000.")
         let ended = APIError.http(status: 409, body: #"{"message":"a MATCHED watch cannot be paused","state":"MATCHED"}"#)
-        XCTAssertEqual(WatchProjection.failureMessage(ended, verb: "pause"),
-                       "Couldn't pause the watch — a MATCHED watch cannot be paused.")
-        XCTAssertEqual(WatchProjection.failureMessage(APIError.http(status: 404, body: nil), verb: "stop"),
-                       "Couldn't stop the watch — it no longer exists.")
-        XCTAssertEqual(WatchProjection.failureMessage(URLError(.notConnectedToInternet), verb: "resume"),
-                       "Couldn't resume the watch — the connection dropped.")
+        XCTAssertEqual(WatchProjection.followFailed(ended),
+                       "Couldn't follow the watch — a MATCHED watch cannot be paused.")
+        XCTAssertEqual(WatchProjection.followFailed(APIError.http(status: 404, body: nil)),
+                       "Couldn't follow the watch — it no longer exists.")
+        XCTAssertEqual(WatchProjection.followFailed(URLError(.notConnectedToInternet)),
+                       "Couldn't follow the watch — the connection dropped.")
+        XCTAssertEqual(WatchProjection.followFailed(APIError.http(status: 404, body: nil), l10n: OrbitL10n(.zhHans)),
+                       "无法关注该监控：它已不存在。")
     }
 
     // MARK: history

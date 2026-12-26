@@ -36,18 +36,18 @@ public enum FoldedBand {
     /// The Background row (`BackgroundRowRule`): what still runs, or, once nothing does, how many
     /// it still shows. Nil — no mark — when the rule shows no row.
     public static func processes(_ procs: [BackgroundProc], clearedAt: String?,
-                                 sessionLive: Bool) -> String? {
+                                 sessionLive: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let shown = BackgroundRowRule.shown(BackgroundRowRule.inputs(procs), clearedAt: clearedAt,
                                             sessionLive: sessionLive)
-        if !shown.running.isEmpty { return "\(shown.running.count) running" }
+        if !shown.running.isEmpty { return l10n.t(OrbitL10n.Sessions.displayCountRunning, ["count": .text("\(shown.running.count)")]) }
         return shown.ended.isEmpty ? nil : "\(shown.ended.count)"
     }
 
     /// The Tasks card's sentence cut to one part: what failed, the one part drawn red, or else how
     /// many of them are done.
-    public static func tasks(_ card: SessionTaskCard) -> SessionCreatedTasksCopy.CountPart {
+    public static func tasks(_ card: SessionTaskCard, l10n: OrbitL10n = OrbitL10n(.en)) -> SessionCreatedTasksCopy.CountPart {
         card.failed > 0
-            ? SessionCreatedTasksCopy.CountPart(text: "\(card.failed) failed", failed: true)
+            ? SessionCreatedTasksCopy.CountPart(text: l10n.t(OrbitL10n.Sessions.displayCountFailed, ["count": .text("\(card.failed)")]), failed: true)
             : SessionCreatedTasksCopy.CountPart(text: "\(card.done)/\(card.total)", failed: false)
     }
 
@@ -67,16 +67,18 @@ public enum FoldedBand {
     /// is nothing to count.
     public static func branch(mergeStatus: String?, branchMerged: Bool?, mergeTarget: String?,
                               targets: [String], diverged: Bool, recovering: Bool,
-                              added: Int, deleted: Int) -> Branch? {
+                              added: Int, deleted: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> Branch? {
         if !diverged && !recovering {
             if mergeStatus == "merged" {
                 let elsewhere = mergeTarget != nil && mergeTarget != "main" && mergeTarget != "master"
-                return .landed("✓ Merged" + (elsewhere ? " → \(mergeTarget!)" : ""))
+                return .landed(elsewhere
+                               ? l10n.t(OrbitL10n.Sessions.consoleMergedArrow, ["target": .text(mergeTarget!)])
+                               : l10n.t(OrbitL10n.Sessions.consoleMerged))
             }
             if branchMerged == true && mergeStatus == nil {
                 let landed = mergeTarget
                     ?? (targets.contains("main") ? "main" : targets.contains("master") ? "master" : "main")
-                return .landed("✓ In \(landed)")
+                return .landed(l10n.t(OrbitL10n.Sessions.consoleMergeIn, ["target": .text(landed)]))
             }
             if mergeStatus == "pending" { return .merging }
         }

@@ -99,6 +99,8 @@ final class WikiModel {
     var activeDocSection: (slug: String, key: String)?
 
     private let api: APIClient
+    @ObservationIgnored var l10nProvider: () -> OrbitL10n = { OrbitL10n(.en) }
+    var l10n: OrbitL10n { l10nProvider() }
     @ObservationIgnored private var nudgeTask: Task<Void, Never>?
     /// The entry pages on screen, by how many views show each — what a nudge re-reads. A page off
     /// screen is read again when it next appears.
@@ -691,7 +693,7 @@ final class WikiModel {
     /// Draft plan, or Redraft… with the owner's words: a wiki-worker job. Nil on success
     /// (with whether a job was made, or one already on its way answered), else the sentence to show.
     func redraftPlan(instructions: String?) async -> (created: Bool, refusal: String?) {
-        guard let space = currentSpace else { return (false, WikiCopy.noSpaces) }
+        guard let space = currentSpace else { return (false, WikiCopy.noSpaces(l10n)) }
         busy = true
         defer { busy = false }
         do {
@@ -733,7 +735,7 @@ final class WikiModel {
     /// the second only once the first came back with a draft the gate passed. A refusal of the first
     /// leaves the plan as it was, and its errors are the answer; nothing is confirmed.
     func acceptPlanProposal(_ id: String, confirm: Bool) async -> (accepted: PlanWrite, confirmed: Bool) {
-        guard let space = currentSpace else { return (.failed(WikiCopy.noSpaces), false) }
+        guard let space = currentSpace else { return (.failed(WikiCopy.noSpaces(l10n)), false) }
         busy = true
         defer { busy = false }
         let draft: WikiPlanVersion
@@ -767,7 +769,7 @@ final class WikiModel {
     }
 
     private func planWrite(_ write: (WikiSpace) async throws -> WikiPlanVersion) async -> PlanWrite {
-        guard let space = currentSpace else { return .failed(WikiCopy.noSpaces) }
+        guard let space = currentSpace else { return .failed(WikiCopy.noSpaces(l10n)) }
         busy = true
         defer { busy = false }
         do {
@@ -812,7 +814,7 @@ final class WikiModel {
             return Self.refusal(error)
         }
         if let refusal = WikiLogic.decisionRefusal(WikiLogic.recordedDecision(answer, opID: card.op.id),
-                                                   op: card.op.op, action: action) {
+                                                   op: card.op.op, action: action, l10n: l10n) {
             await reloadAfterWrite()
             return refusal
         }
@@ -1088,7 +1090,7 @@ final class WikiModel {
     /// One owner write, with the rationale it is recorded under and an idempotency key of its own, so
     /// a resend of the same press is one write. Nil on success, else the sentence to show.
     private func write(_ entry: WikiEntry, _ op: WikiOwnerOp, rationale: String, key: String) async -> String? {
-        guard let spaceID = entry.spaceId ?? currentSpace?.id else { return WikiCopy.noSpaces }
+        guard let spaceID = entry.spaceId ?? currentSpace?.id else { return WikiCopy.noSpaces(l10n) }
         busy = true
         defer { busy = false }
         do {

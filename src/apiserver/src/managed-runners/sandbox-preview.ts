@@ -147,7 +147,7 @@ export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = ne
   const isPublic = publicPreviewActive(route, now);
   return {
     id: route.id,
-    sandboxId: route.sandboxId,
+    sandboxId: route.sandboxId ?? '',
     url: `https://${route.host}`,
     port: route.port,
     visibility: isPublic ? 'public' : 'owner',
@@ -292,7 +292,10 @@ export class SandboxPreviews {
     const byId = new Map(rows.map((row) => [row.id, row]));
     const routes = byId.size === 0 ? [] : await this.prisma.managedSandboxRoute.findMany({ where: { sandboxId: { in: [...byId.keys()] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const views = new Map<string, SandboxPreviewView[]>();
-    for (const route of routes) views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), previewView(route, byId.get(route.sandboxId)!)]);
+    for (const route of routes) {
+      if (!route.sandboxId) continue;
+      views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), previewView(route, byId.get(route.sandboxId)!)]);
+    }
     return views;
   }
 

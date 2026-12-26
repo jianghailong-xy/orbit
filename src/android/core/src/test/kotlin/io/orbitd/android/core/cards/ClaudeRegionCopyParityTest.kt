@@ -1,18 +1,22 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Settings
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 
 /**
- * The Claude region check's words (docs/claude-region-check-contract.md, "Copy of record") are the web's `claudeRegionCopy.ts` and
- * OrbitKit's `ClaudeRegionCopy.swift`, and the sentences behind them the shared ones — the refusal and the stopped sentence
- * (`src/shared/src/claude-region-check.ts`), the code (`dto.ts`) and Anthropic's page (`claude-regions.ts`). Kotlin cannot import any of
- * them, so this reads the files as text and holds every ClaudeRegionCopy word to the web declaration of the same name and to the Swift
- * one, rendering each template with sentinels to compare the whole sentence (OrbitKit's ClaudeRegionCopyParityTests, ported). A missing
- * file or counterpart is a failure, never a skip.
+ * The Claude region check's words (docs/claude-region-check-contract.md, "Copy of record") share catalog keys across
+ * Web (`claudeRegionCopy.ts`), OrbitKit (`ClaudeRegionCopy.swift`), and Android (`ClaudeRegionCopy`), while keeping the
+ * shared refusal/stopped sentences (`src/shared/src/claude-region-check.ts`), code (`dto.ts`), and Anthropic's page
+ * (`claude-regions.ts`) pinned. A missing file or counterpart is a failure, never a skip.
  */
 class ClaudeRegionCopyParityTest {
+    private val en = OrbitL10n(UiLanguage.EN)
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
     private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
         .firstOrNull { File(it, WEB).isFile } ?: throw AssertionError("$WEB was not found above ${System.getProperty("user.dir")}")
     private fun source(relative: String) = File(root, relative).also { assertTrue("$relative is missing", it.isFile) }.readText()
@@ -21,23 +25,23 @@ class ClaudeRegionCopyParityTest {
     private fun flat(relative: String) = source(relative).replace(Regex("\\s+"), " ")
     private fun assertSays(said: String, literal: String, file: String) = assertTrue("$file no longer says $literal", said.contains(literal))
 
-    /** Every Kotlin constant, by its web name. */
-    private val constants = mapOf(
-        "CLAUDE_REGION_SUPPORTED_REGIONS" to ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS,
-        "CLAUDE_REGION_USE_ANOTHER_PROVIDER" to ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER,
-        "CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE" to ClaudeRegionCopy.CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE,
-        "CLAUDE_REGION_CHECK_AGAIN" to ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN,
-        "CLAUDE_REGION_ATTENTION" to ClaudeRegionCopy.CLAUDE_REGION_ATTENTION,
-        "CLAUDE_REGION_NOT_SUPPORTED" to ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED,
-        "CLAUDE_REGION_CHECK_FAILED" to ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED,
+    /** Every Kotlin constant, by its web name, shared catalog key, Swift key, and English value. */
+    private val constants = listOf(
+        Triple("CLAUDE_REGION_SUPPORTED_REGIONS", Settings.claudeRegionSupportedRegions, "OrbitL10n.Settings.claudeRegionSupportedRegions" to ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS),
+        Triple("CLAUDE_REGION_USE_ANOTHER_PROVIDER", Settings.claudeRegionUseAnotherProvider, "OrbitL10n.Settings.claudeRegionUseAnotherProvider" to ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER),
+        Triple("CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE", Settings.claudeRegionMoveToAnotherMachine, "OrbitL10n.Settings.claudeRegionMoveToAnotherMachine" to ClaudeRegionCopy.CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE),
+        Triple("CLAUDE_REGION_CHECK_AGAIN", Settings.claudeRegionCheckAgain, "OrbitL10n.Settings.claudeRegionCheckAgain" to ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN),
+        Triple("CLAUDE_REGION_ATTENTION", Settings.claudeRegionAttention, "OrbitL10n.Settings.claudeRegionAttention" to ClaudeRegionCopy.CLAUDE_REGION_ATTENTION),
+        Triple("CLAUDE_REGION_NOT_SUPPORTED", Settings.claudeRegionNotSupported, "OrbitL10n.Settings.claudeRegionNotSupported" to ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED),
+        Triple("CLAUDE_REGION_CHECK_FAILED", Settings.claudeRegionCheckFailed, "OrbitL10n.Settings.claudeRegionCheckFailed" to ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED),
     )
 
-    /** Every Kotlin template by its web name, rendered with the web's own `${…}` holes. */
-    private val templates = mapOf(
-        "claudeRegionCantUseAnthropicOn" to ("(machine: string)" to ClaudeRegionCopy.claudeRegionCantUseAnthropicOn("\${machine}")),
-        "anthropicUnavailableOn" to ("(machine: string)" to ClaudeRegionCopy.anthropicUnavailableOn("\${machine}")),
-        "claudeRegionMachineNote" to ("(region: string)" to ClaudeRegionCopy.claudeRegionMachineNote("\${region}")),
-        "claudeRegionAttentionDetail" to ("(region: string)" to ClaudeRegionCopy.claudeRegionAttentionDetail("\${region}")),
+    /** Every Kotlin template by its web name, shared catalog key, and Swift key. */
+    private val templates = listOf(
+        Triple("claudeRegionCantUseAnthropicOn", Settings.claudeRegionCantUseOn, "OrbitL10n.Settings.claudeRegionCantUseOn"),
+        Triple("anthropicUnavailableOn", Settings.claudeRegionAnthropicUnavailableOn, "OrbitL10n.Settings.claudeRegionAnthropicUnavailableOn"),
+        Triple("claudeRegionMachineNote", Settings.claudeRegionMachineNote, "OrbitL10n.Settings.claudeRegionMachineNote"),
+        Triple("claudeRegionAttentionDetail", Settings.claudeRegionAttentionDetail, "OrbitL10n.Settings.claudeRegionAttentionDetail"),
     )
 
     /** The web's declarations this app has no surface for: a grouped Claude Code head counting its accounts (the phone's row says Region
@@ -48,9 +52,12 @@ class ClaudeRegionCopyParityTest {
     @Test fun everyConstantIsTheWebsAndTheSwifts() {
         val web = flat(WEB)
         val swift = flat(SWIFT)
-        for ((name, value) in constants) {
-            assertSays(web, "export const $name = '$value';", WEB)
-            assertSays(swift, "public static let $name = \"$value\"", SWIFT)
+        for ((name, key, swiftAndValue) in constants) {
+            val (swiftKey, value) = swiftAndValue
+            assertSays(web, "export const $name = englishTranslator.t('$key');", WEB)
+            assertSays(swift, swiftKey, SWIFT)
+            assertEquals(en.t(key), value)
+            assertTrue("zh-Hans $key is blank", zh.t(key).isNotBlank())
         }
         // The code and Anthropic's page are Swift's too.
         assertSays(swift, "public static let CLAUDE_REGION_UNSUPPORTED = \"${ClaudeRegionCopy.CLAUDE_REGION_UNSUPPORTED}\"", SWIFT)
@@ -60,13 +67,18 @@ class ClaudeRegionCopyParityTest {
     @Test fun everyTemplateIsTheWebsWholeSentenceAndTheSwifts() {
         val web = flat(WEB)
         val swift = flat(SWIFT)
-        for ((name, template) in templates) {
-            val (parameters, rendered) = template
-            assertSays(web, "export const $name = $parameters: string => `$rendered`;", WEB)
-            // Swift interpolates the same names: \(machine), \(region).
-            assertSays(swift, "\"" + rendered.replace(Regex("\\$\\{(\\w+)\\}"), "\\\\($1)") + "\"", SWIFT)
+        for ((_, key, swiftKey) in templates) {
+            assertSays(web, "'$key'", WEB)
+            assertSays(swift, swiftKey, SWIFT)
         }
-        assertSays(swift, "\"" + ClaudeRegionCopy.claudeRegionCantUseAnthropicOn("\\(machine)") + "\"", SWIFT)
+        assertEquals(en.t(Settings.claudeRegionCantUseOn, mapOf("machine" to "Mac")), ClaudeRegionCopy.claudeRegionCantUseAnthropicOn("Mac"))
+        assertEquals(en.t(Settings.claudeRegionAnthropicUnavailableOn, mapOf("machine" to "Mac")), ClaudeRegionCopy.anthropicUnavailableOn("Mac"))
+        assertEquals(en.t(Settings.claudeRegionMachineNote, mapOf("region" to "CN")), ClaudeRegionCopy.claudeRegionMachineNote("CN"))
+        assertEquals(en.t(Settings.claudeRegionAttentionDetail, mapOf("region" to "CN")), ClaudeRegionCopy.claudeRegionAttentionDetail("CN"))
+        assertTrue(ClaudeRegionCopy.claudeRegionCantUseAnthropicOn("Mac", zh).isNotBlank())
+        assertTrue(ClaudeRegionCopy.anthropicUnavailableOn("Mac", zh).isNotBlank())
+        assertTrue(ClaudeRegionCopy.claudeRegionMachineNote("CN", zh).isNotBlank())
+        assertTrue(ClaudeRegionCopy.claudeRegionAttentionDetail("CN", zh).isNotBlank())
     }
 
     /** The subject and the check line hold more than holes, so each piece is asserted as the web writes it, and the Kotlin sentence rebuilt
@@ -77,23 +89,27 @@ class ClaudeRegionCopyParityTest {
             "code ? `\${CLAUDE_REGION_UNSUPPORTED} · \${code}` : CLAUDE_REGION_UNSUPPORTED;", WEB)
         assertEquals("CLAUDE_REGION_UNSUPPORTED · CN", ClaudeRegionCopy.claudeRegionSubject("CN"))
         assertEquals("CLAUDE_REGION_UNSUPPORTED", ClaudeRegionCopy.claudeRegionSubject(null))
-        assertSays(web, "export const claudeRegionChecked = (when: string, region: string, viaProxy: boolean): string => " +
-            "`Checked \${when} · Claude’s connection: \${region} (\${viaProxy ? 'through a proxy' : 'no proxy'})`;", WEB)
+        assertSays(web, "viaProxy ? 'settings.claudeRegionCheckedProxy' : 'settings.claudeRegionCheckedNoProxy'", WEB)
         for ((viaProxy, words) in listOf(true to "through a proxy", false to "no proxy")) {
             assertEquals("Checked \${when} · Claude’s connection: \${region} ($words)",
                 ClaudeRegionCopy.claudeRegionChecked("\${when}", "\${region}", viaProxy))
+            assertTrue(ClaudeRegionCopy.claudeRegionChecked("14:30", "CN", viaProxy, zh).isNotBlank())
         }
-        assertSays(flat(SWIFT), "\"Checked \\(when) · Claude’s connection: \\(region) (\\(viaProxy ? \"through a proxy\" : \"no proxy\"))\"", SWIFT)
+        val swift = flat(SWIFT)
+        assertSays(swift, "OrbitL10n.Settings.claudeRegionCheckedProxy", SWIFT)
+        assertSays(swift, "OrbitL10n.Settings.claudeRegionCheckedNoProxy", SWIFT)
     }
 
     /** The card's body is the refusal sentence behind its code: the web slices it off the shared writer, so the Kotlin sentence is held to
      * that writer's template. */
     @Test fun theBodyIsTheSharedRefusalWithoutItsCode() {
-        assertSays(flat(WEB), "export const claudeRegionConnectionIsIn = (machine: string, region: string): string => " +
-            "claudeRegionRefusedError(machine, region).slice(`\${CLAUDE_REGION_UNSUPPORTED}: `.length);", WEB)
+        val web = flat(WEB)
+        assertSays(web, "'settings.claudeRegionConnectionIsIn'", WEB)
+        assertSays(web, "claudeRegionRefusedError(machine, region).slice(`\${CLAUDE_REGION_UNSUPPORTED}: `.length);", WEB)
         assertSays(flat(SHARED_RULES), "return `\${CLAUDE_REGION_UNSUPPORTED}: " +
             ClaudeRegionCopy.claudeRegionConnectionIsIn("\${machine}", "\${region}") + "`;", SHARED_RULES)
-        assertSays(flat(SWIFT), "\"" + ClaudeRegionCopy.claudeRegionConnectionIsIn("\\(machine)", "\\(region)") + "\"", SWIFT)
+        assertSays(flat(SWIFT), "OrbitL10n.Settings.claudeRegionConnectionIsIn", SWIFT)
+        assertTrue(ClaudeRegionCopy.claudeRegionConnectionIsIn("Mac", "CN", zh).isNotBlank())
     }
 
     /** The transcript reads a stopped turn by the whole shape of the shared stopped sentence. */
@@ -114,32 +130,42 @@ class ClaudeRegionCopyParityTest {
     /** The card's feet are the web card's own, and OrbitKit's. */
     @Test fun theCardsFeetAreTheWebCardsAndTheSwifts() {
         val card = flat(WEB_CARD)
-        assertSays(card, "waitingFoot: '${SessionRunStart.waitingFoot}',", WEB_CARD)
-        assertSays(card, "endedFoot: '${SessionRunStart.endedFoot}',", WEB_CARD)
+        // Every client says them through the catalog: the same key, its English as it always read, and its own Chinese.
+        assertSays(card, "waitingFoot: t('${Projects.runnerNeverWaitingFoot}'),", WEB_CARD)
+        assertSays(card, "endedFoot: t('${Projects.runnerNeverEndedFoot}'),", WEB_CARD)
+        assertEquals(Projects.runnerNeverWaitingFoot, SessionRunStart.waitingFoot)
+        assertEquals(Projects.runnerNeverEndedFoot, SessionRunStart.endedFoot)
+        assertEquals("No engine ran · your message is still here", en.t(SessionRunStart.waitingFoot))
+        assertEquals("Ended · no engine ran · 0 turns", en.t(SessionRunStart.endedFoot))
+        assertNotEquals(en.t(SessionRunStart.waitingFoot), zh.t(SessionRunStart.waitingFoot))
+        assertNotEquals(en.t(SessionRunStart.endedFoot), zh.t(SessionRunStart.endedFoot))
         val swift = flat(SWIFT_CARD)
-        assertSays(swift, "static let waitingFoot = \"${SessionRunStart.waitingFoot}\"", SWIFT_CARD)
-        assertSays(swift, "static let endedFoot = \"${SessionRunStart.endedFoot}\"", SWIFT_CARD)
+        assertSays(swift, "static let waitingFoot = OrbitL10n.Projects.${SessionRunStart.waitingFoot.removePrefix("projects.")}", SWIFT_CARD)
+        assertSays(swift, "static let endedFoot = OrbitL10n.Projects.${SessionRunStart.endedFoot.removePrefix("projects.")}", SWIFT_CARD)
     }
 
     /** A runner page's buttons are title case: its Check Again is the web's words, capitalized — OrbitKit's own. */
     @Test fun theRunnerPagesCheckAgainIsTheWebsInTitleCase() {
         assertEquals(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN.split(" ").joinToString(" ") { it.replaceFirstChar(Char::uppercase) },
             ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE)
-        assertSays(flat(SWIFT), "public static let CLAUDE_REGION_CHECK_AGAIN_TITLE = \"${ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE}\"", SWIFT)
+        assertSays(flat(SWIFT), "OrbitL10n.Settings.claudeRegionCheckAgainTitle", SWIFT)
+        assertTrue(zh.t(Settings.claudeRegionCheckAgainTitle).isNotBlank())
     }
 
     /** Every word the web file exports is either here or named as the web's alone, and every word here is held above: a sentence added at
      * one end and not the other fails. */
     @Test fun everyWebDeclarationIsPortedOrNamedWebOnly() {
         val names = Regex("^export const (\\w+)", RegexOption.MULTILINE).findAll(source(WEB)).map { it.groupValues[1] }.toList()
-        val ported = constants.keys + templates.keys +
+        val constantNames = constants.map { it.first }.toSet()
+        val templateNames = templates.map { it.first }.toSet()
+        val ported = constantNames + templateNames +
             setOf("CLAUDE_REGION_SUPPORTED_REGIONS_URL", "claudeRegionConnectionIsIn", "claudeRegionSubject", "claudeRegionChecked")
         assertTrue("no declarations read from $WEB", names.isNotEmpty())
         for (name in names) assertTrue("$WEB declares $name, which ClaudeRegionCopy neither ports nor names web-only", name in ported || name in webOnly)
         assertTrue("a web-only name the web no longer declares: ${webOnly - names.toSet()}", names.containsAll(webOnly))
         // Kotlin's own: the constants above, the code (dto.ts), Anthropic's page and the runner page's title-case press (Swift's).
         val declared = ClaudeRegionCopy::class.java.declaredFields.filter { it.type == String::class.java }.map { it.name }.toSet()
-        assertEquals(constants.keys + setOf("CLAUDE_REGION_UNSUPPORTED", "CLAUDE_REGION_SUPPORTED_REGIONS_URL", "CLAUDE_REGION_CHECK_AGAIN_TITLE"), declared)
+        assertEquals(constantNames + setOf("CLAUDE_REGION_UNSUPPORTED", "CLAUDE_REGION_SUPPORTED_REGIONS_URL", "CLAUDE_REGION_CHECK_AGAIN_TITLE"), declared)
     }
 
     private companion object {

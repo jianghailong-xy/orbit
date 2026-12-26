@@ -2,7 +2,7 @@ import { CloseOutlined } from '@ant-design/icons';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
-import type { GuestQueuedMessage } from '@orbit/shared';
+import type { GuestQueuedMessage, TimelineMarker } from '@orbit/shared';
 import {
   ApiError,
   cancelGuestTurn,
@@ -28,6 +28,7 @@ import {
   type SessionTurnPlacement,
   type TranslationActionResponse,
 } from '@orbit/shared';
+import { sanitizedTimelineMarkerInserts } from '../components/SanitizedTimelineMarker';
 import {
   AttachmentFolderContext,
   AttachmentResolverContext,
@@ -57,6 +58,7 @@ import {
   useComposerImages,
 } from '../components/WorkspaceView';
 import { transcriptTaskActivity } from '../lib/backgroundShells';
+import { mergeTimelineMarkers } from '../lib/decisionReceipt';
 import { isCurrentWorkUnavailable } from '../lib/composerSendState';
 import { memoizeEventFull } from '../lib/eventFull';
 import { routeId } from '../lib/idCodec';
@@ -266,7 +268,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   const resolveAttachment = useMemo(() => (id: string) => fetchGuestAttachmentObjectUrl(sessionId, id), [sessionId]);
 
   const [older, setOlder] = useState<SharedEvent[]>([]);
+  const [olderMarkers, setOlderMarkers] = useState<TimelineMarker[]>([]);
   const [newer, setNewer] = useState<SharedEvent[]>([]);
+  const [newerMarkers, setNewerMarkers] = useState<TimelineMarker[]>([]);
   const [now, setNow] = useState<GuestSessionNow | null>(null);
   const [gone, setGone] = useState(false);
   const [draft, setDraft] = useState('');
@@ -325,6 +329,13 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       : read;
     return all;
   }, [older, data, newer, myName]);
+  const markerInserts = useMemo(() => {
+    const merged = mergeTimelineMarkers(
+      mergeTimelineMarkers(olderMarkers, data?.markers),
+      newerMarkers,
+    );
+    return sanitizedTimelineMarkerInserts(merged);
+  }, [olderMarkers, data?.markers, newerMarkers]);
   // ↑/↓ recalls only THIS guest's own earlier messages (from the shared transcript plus what they sent here),
   // never the owner's or another guest's messages, and never the owner's localStorage key.
   const recallHistory = useCallback((): readonly string[] => {
@@ -470,6 +481,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
         const el = scrollRef.current;
         if (el) anchorRef.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
         setOlder((prev) => [...page.events, ...prev]);
+        if (page.markers?.length) {
+          setOlderMarkers((prev) => mergeTimelineMarkers(prev, page.markers));
+        }
       })
       .catch((e) => {
         if (isGone(e)) setGone(true);
@@ -528,6 +542,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
             const el = scrollRef.current;
             followRef.current = !el || sampleTail(el).bottomGap <= NEAR_BOTTOM;
             setNewer((prev) => [...prev, ...added]);
+          }
+          if (answer.markers?.length) {
+            setNewerMarkers((prev) => mergeTimelineMarkers(prev, answer.markers));
           }
           state = answer;
           setNow(answer);
@@ -609,6 +626,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
           const answer = await getGuestEventsAfter(sessionId, { after: afterRef.current, limit: NEWER_PAGE });
           if (stopped) return;
           answer.events.forEach(take);
+          if (answer.markers?.length) {
+            setNewerMarkers((prev) => mergeTimelineMarkers(prev, answer.markers));
+          }
           setNow(answer);
           if (answer.after == null) break;
         }
@@ -993,7 +1013,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
                   <StreamingDraftsCtx.Provider value={drafts}>
                     <TaskActivityCtx.Provider value={taskActivity}>
                       <TranscriptReplyCtx.Provider value={onReplyMessage}>
-                        <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                        <Transcript events={events} inserts={markerInserts} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
                       </TranscriptReplyCtx.Provider>
                       {othersQueued.map((q) => (
                         <QueuedUserTurn key={q.turnId} event={queuedMessageEvent(q)} queued={QUEUED_LINE} />

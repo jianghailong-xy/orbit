@@ -246,8 +246,12 @@ class ConditionDisplayTest {
         assertEquals("2 in. Not yet.", lines.today)
         assertEquals("Asks you after 30 days of waiting", lines.ifNever)
         assertNull(StartWhenCardLines.ofCreateInput(JsonObject(emptyMap())))
+        val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
         assertEquals("Create task that starts on a condition?", ConditionCopy.createTaskTitle)
-        assertEquals(listOf("Starts when", "Today", "If never"), listOf(ConditionCopy.startsWhen, ConditionCopy.today, ConditionCopy.ifNever))
+        assertEquals("创建一个由条件启动的任务？", zh.t(ConditionCopy.createTaskTitleKey))
+        assertEquals(listOf("Starts when", "Today", "If never"), listOf(ConditionCopy.startsWhen, ConditionCopy.today, ConditionCopy.ifNever).map { en.t(it) })
+        assertEquals(listOf("启动条件", "今天", "若一直不满足"), listOf(ConditionCopy.startsWhen, ConditionCopy.today, ConditionCopy.ifNever).map { zh.t(it) })
     }
 
     @Test fun theWidenCardForANewCommand() {
@@ -266,7 +270,7 @@ class ConditionDisplayTest {
         assertEquals("ceph df -f json | jq .stats.total_used_raw_ratio", text.now?.text)
         assertEquals("ceph df -f json | jq .stats.total_used_ratio", text.asked.text)
         assertEquals("Keep the approved command", text.keep)
-        assertEquals(ScheduleConditionCopy.commandNote, text.note)
+        assertEquals("It runs on its own, without a model, every time the condition is checked. Read it before you allow it.", text.note)
         val before = ScheduleEnvelope("w", "CHECK_ONLY", 3, commandHash = "a")
         assertEquals(listOf("PROBE_COMMAND"), ScheduleDisplay.widenedParts(before, before.copy(commandHash = "b")))
     }
@@ -283,7 +287,8 @@ class ConditionDisplayTest {
         assertEquals("ceph -s; ceph osd df", sides.asked.text)
         assertEquals("Let Ceph capacity guard run new diagnostic commands?", ScheduleDisplay.envelopeTitle("Ceph capacity guard", widens))
         assertEquals("Keep the approved commands", ScheduleDisplay.keepLabel(widens, before))
-        assertEquals(ScheduleConditionCopy.diagnosticsNote, ScheduleDisplay.envelopeNote(widens))
+        assertEquals("Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them.",
+            ScheduleDisplay.envelopeNote(widens))
     }
 
     @Test fun theCreateCardAndTheRunRecordCarryTheCommands() {
@@ -368,7 +373,7 @@ class ConditionDisplayTest {
         assertTrue("the shared words were read", shared.size > 15)
         for ((key, sentence) in shared.toSortedMap()) assertEquals("SCHEDULE_CONDITION_COPY.$key", sentence, ScheduleConditionCopy.contract[key])
         for (key in ScheduleConditionCopy.contract.keys) if (key !in shared) fail("ScheduleConditionCopy holds $key, which SCHEDULE_CONDITION_COPY does not")
-        assertTrue(text.contains("keepsAwake: CONDITION_KEEPS_AWAKE_LINE"))
+        assertTrue(text.contains("keepsAwake: 'projects.scheduleConditionKeepsAwake'"))
     }
 
     /** The words the web composes from a condition's read (src/web/src/lib/conditions.ts CONDITION_COPY) are Android's, word for
@@ -382,7 +387,7 @@ class ConditionDisplayTest {
         val ours = listOf(c.group, c.cantRead, c.checkedAgo, c.notReadYet, c.justNow, c.minutesAgo, c.hoursAgo, c.daysAgo,
             c.conditionSection, c.howItChecks, c.holdFor, c.readyAgainWhenFalse, c.every, c.everyNoRunner, c.approved, c.runFired,
             c.runFiredAgain, c.waitingKind, c.pause, c.lookIntoIt, c.startsWhen, c.today, c.ifNever, c.chipRun, c.chipCondition,
-            c.historyCantRead, "${c.taskRow} · ${c.taskOnce}") + c.fires.values.sorted() + c.readyAgain.values.sorted()
+            c.historyCantRead, c.taskLine) + c.fires.values.sorted() + c.readyAgain.values.sorted()
         for (sentence in ours) assertTrue("the web's CONDITION_COPY does not say $sentence", says(sentence))
     }
 

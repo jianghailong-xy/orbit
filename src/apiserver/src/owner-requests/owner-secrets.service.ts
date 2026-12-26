@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -11,6 +12,12 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import {
+  isValidServiceSecretName,
+  sealServiceSecret,
+  serviceSecretAad,
+  serviceSecretStoreAvailable,
+} from '../managed-runners/service-secret-crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { runnerIsOnline, runnerPresenceSql } from '../runners/runner-presence';
@@ -22,7 +29,7 @@ import {
   secretKeysOf,
   secretKeyTarget,
   type OwnerRequestSecretKey,
-  type OwnerRequestSecretSpec,
+  type StoredOwnerRequestSecretSpec,
 } from './owner-request';
 import { enqueueResolutions } from './owner-request-endings';
 import { filedBySession } from './owner-request-origin';
@@ -300,6 +307,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
     }));
 
     let runnerId = '';
+    let serviceSessionId: string | null = null;
     await withTransactionRetry(this.prisma, async (tx) => {
       const [request] = await tx.$queryRaw<Array<{ kind: string; state: string; expires_at: Date | null; asked_by_session_id: string; secret_spec: unknown }>>`
         SELECT "kind", "state", "expires_at", "asked_by_session_id", "secret_spec"
@@ -313,11 +321,68 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           message: `this request is ${request.state === 'PENDING' ? 'past its deadline' : request.state}; nothing was stored`,
         });
       }
-      const spec = (request.secret_spec ?? {}) as Partial<OwnerRequestSecretSpec>;
-      if (!spec.runnerId) throw new ConflictException('this request names no runner; the agent has to file it again');
+      const spec = (request.secret_spec ?? {}) as Partial<StoredOwnerRequestSecretSpec>;
       const keys = secretKeysOf(request.secret_spec);
       // Which key each entry is: a single-key request's one entry is its one key, by name or not.
       const order = keysInOrder(keys, entries, multi);
+
+      if (spec.serviceId && !spec.runnerId) {
+        if (!serviceSecretStoreAvailable()) {
+          throw new ConflictException({ code: SECRET_STORE_UNAVAILABLE, message: 'this Orbit server cannot keep a service secret' });
+        }
+        const service = await tx.managedService.findFirst({
+          where: { id: spec.serviceId, accountId: ownerId, deletedAt: null, state: { not: 'DELETED' } },
+          select: { id: true },
+        });
+        if (!service) {
+          throw new NotFoundException('hosted service not found');
+        }
+        const now = new Date();
+        const storedNames: string[] = [];
+        for (const [keyIndex, key] of keys.entries()) {
+          const at = order[keyIndex];
+          const secretName = key.envVar ?? key.name;
+          if (!isValidServiceSecretName(secretName)) {
+            throw new BadRequestException('a requested service secret name is invalid');
+          }
+          const { value, savedSecretId } = resolved[at];
+          const saveAs = entries[at].saveAs?.trim();
+          if (savedSecretId) {
+            const used = await tx.accountSecret.updateMany({ where: { id: savedSecretId, ownerId }, data: { lastUsedAt: now } });
+            if (used.count === 0) throw new NotFoundException('saved secret not found');
+          }
+          const existingSecret = await tx.managedServiceSecret.findUnique({
+            where: { serviceId_name: { serviceId: service.id, name: secretName } },
+            select: { id: true },
+          });
+          const secretId = existingSecret?.id ?? randomUUID();
+          const valueEnc = sealServiceSecret(value, serviceSecretAad(secretId, service.id, ownerId));
+          if (existingSecret) {
+            await tx.managedServiceSecret.update({ where: { id: secretId }, data: { valueEnc, ownerId }, select: { id: true } });
+          } else {
+            await tx.managedServiceSecret.create({
+              data: { id: secretId, serviceId: service.id, ownerId, name: secretName, valueEnc },
+              select: { id: true },
+            });
+          }
+          if (saveAs) await this.saveInTx(tx, ownerId, saveAs, value);
+          storedNames.push(secretName);
+        }
+        await tx.ownerRequest.update({
+          where: { id: requestId },
+          data: {
+            state: 'DONE',
+            resolvedAt: now,
+            resolvedByUserId: ownerId,
+            answer: { serviceId: service.id, names: storedNames } as Prisma.InputJsonValue,
+          },
+        });
+        await enqueueResolutions(tx, [requestId]);
+        serviceSessionId = request.asked_by_session_id;
+        return;
+      }
+
+      if (!spec.runnerId) throw new ConflictException('this request names no runner; the agent has to file it again');
       const session = await tx.session.findFirst({
         where: { id: request.asked_by_session_id, ownerId, deletedAt: null },
         select: { assignedRunnerId: true, taskId: true },
@@ -390,7 +455,12 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
       }
       runnerId = spec.runnerId;
     }, loggedRetry(this.logger, 'ownerSecrets.submit'));
-    this.realtime?.markRunnerChanged(runnerId);
+    if (serviceSessionId) {
+      this.delivery?.kick();
+      this.realtime?.publishOwnerSignalChanged(ownerId, [serviceSessionId]);
+    } else if (runnerId) {
+      this.realtime?.markRunnerChanged(runnerId);
+    }
   }
 
   /** One entry's value: as typed (checked), or read from the saved secret it names. Never quoted in a refusal. */

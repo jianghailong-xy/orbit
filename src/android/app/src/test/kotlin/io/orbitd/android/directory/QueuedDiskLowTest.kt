@@ -1,8 +1,12 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,10 +38,23 @@ class QueuedDiskLowTest {
     @Test fun theWordsAreTheWebs() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/web/src/lib/runnerSlots.ts").isFile }
         val copy = File(root, "src/web/src/lib/runnerSlots.ts").readText()
-        assertTrue(copy.contains("export const DISK_LOW_TITLE = '${QueuedDiskLow.TITLE}';"))
-        assertTrue(copy.contains("export const DISK_LOW_WAIT = '${QueuedDiskLow.WAIT}';"))
         assertTrue(copy.contains("case '${QueuedDiskLow.REASON}':"))
-        assertTrue(copy.contains("export const DISK_LOW_START_ANYWAY = '${QueuedDiskLow.START_ANYWAY}';"))
-        assertTrue(copy.contains("export const DISK_LOW_START_ANYWAY_FAILED = \"${QueuedDiskLow.START_ANYWAY_FAILED}\";"))
+        // The web draws these from the catalog: each word here is that key's English, and the key has its own Chinese.
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        for ((name, key, value) in listOf(
+            Triple("DISK_LOW_TITLE", Projects.runnerDiskLow, QueuedDiskLow.title(en)),
+            Triple("DISK_LOW_WAIT", Projects.runnerDiskLowWait, QueuedDiskLow.wait(en)),
+            Triple("DISK_LOW_START_ANYWAY", Projects.runnerStartAnyway, QueuedDiskLow.startAnyway(en)),
+            Triple("DISK_LOW_START_ANYWAY_FAILED", Projects.runnerStartAnywayFailed, QueuedDiskLow.startAnywayFailed(en)),
+        )) {
+            assertTrue("runnerSlots.ts lost $name", copy.contains("export const $name = englishT('$key');"))
+            assertEquals(value, en.t(key))
+            assertNotEquals("$key has no Chinese of its own", value, zh.t(key))
+        }
+        assertEquals(zh.t(Projects.runnerDiskLow), QueuedDiskLow.title(zh))
+        assertEquals(zh.t(Projects.runnerDiskLow), SessionLine.make(row("disk_below_floor"), live = true, l10n = zh).text)
+        assertEquals(zh.t(Projects.runnerDiskLow), SessionHeader.statusWord(row("disk_below_floor"), l10n = zh))
+        assertEquals(zh.t(Projects.runnerStartAnyway), QueuedDiskLow.startAnyway(zh))
     }
 }

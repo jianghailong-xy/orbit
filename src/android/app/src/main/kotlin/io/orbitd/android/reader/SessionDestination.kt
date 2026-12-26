@@ -10,9 +10,11 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.guests.GuestSession
 import io.orbitd.android.core.guests.guestSession
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.directory.DirectoryData
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.CancellationException
@@ -39,7 +41,7 @@ fun SessionDestination(app: OrbitApplication, handle: SessionHandle, route: Orbi
     when (val shown = kind) {
         null -> Box(Modifier.fillMaxSize().testTag("session-opening"), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         SessionKind.Landing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("This landing record is no longer available.")
+            Text(LocalOrbitL10n.current.t(Sessions.transcriptLandingGone))
         }
         SessionKind.Conversation -> SessionReader(app, handle, route, api, data, open, leave, swap)
         is SessionKind.Guest -> GuestSessionPage(app, handle, route, id, shown.root)

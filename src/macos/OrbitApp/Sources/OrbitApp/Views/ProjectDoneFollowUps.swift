@@ -23,6 +23,8 @@ struct ProjectDoneFollowUpActions {
 /// — each unmet criterion naming its open tasks with Open, and Move to a follow-up…; then the other
 /// refusals — and apart from it what Orbit cannot prove about where work landed.
 struct DoneFindingsView: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     private static let followUpRowSurface = Color(light: .white, dark: Color.black.opacity(0.25))
     let subject: ProjectDoneSubject
     let findings: [ProjectDoneFinding]
@@ -41,7 +43,7 @@ struct DoneFindingsView: View {
                         unmetRow(finding)
                     }
                     ForEach(Array(grouped.otherRefusals.enumerated()), id: \.offset) { _, finding in
-                        Text(finding.line(main: subject.main))
+                        Text(finding.line(main: subject.main, l10n: l10n))
                     }
                 }
                 .font(.orbitLabel)
@@ -55,17 +57,21 @@ struct DoneFindingsView: View {
             if let heading = grouped.warningsHeading {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(heading).bold()
-                    ForEach(Array(grouped.summarizedWarningLines(main: subject.main).enumerated()), id: \.offset) { _, line in
+                    ForEach(Array(grouped.summarizedWarningLines(main: subject.main, l10n: l10n).enumerated()), id: \.offset) { _, line in
                         Text(line).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if grouped.hasOnProjectBranchWarnings {
+                        Text(ProjectDone.Words(l10n).checkOnProjectBranchNoMerge)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if grouped.hasOnProjectBranchWarnings, let onAskCoordinatorToLand {
                         Button(action: onAskCoordinatorToLand) {
                             HStack(spacing: 8) {
-                                Text(ProjectDone.landOnMain.replacingOccurrences(of: "{main}", with: subject.main))
+                                Text(done.landOnMain(subject.main))
                                     .foregroundStyle(.primary)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 4)
-                                Text("\(ProjectDone.askCoordinatorLand) ›")
+                                Text("\(done.askCoordinatorLand) ›")
                                     .font(.orbitLabel.weight(.semibold))
                                     .foregroundStyle(Color.accentColor)
                             }
@@ -88,7 +94,7 @@ struct DoneFindingsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("done-findings")
             }
-            Text(grouped.explanation)
+            Text(grouped.explanation(l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -99,7 +105,7 @@ struct DoneFindingsView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(finding.criterion?.ordinal ?? 0)").monospacedDigit().foregroundStyle(.secondary)
                 Text(finding.line(main: subject.main,
-                                  confirmation: ProjectDone.confirmationMode(finding, subject: subject)))
+                                  confirmation: ProjectDone.confirmationMode(finding, subject: subject), l10n: l10n))
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(finding.tasks, id: \.taskId) { task in
@@ -109,7 +115,7 @@ struct DoneFindingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     if let openTask {
-                        Button(ProjectDone.cardOpen) { openTask(task.taskId) }
+                        Button(done.cardOpen) { openTask(task.taskId) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                             .accessibilityIdentifier("done-open-\(task.taskId)")
@@ -120,11 +126,11 @@ struct DoneFindingsView: View {
             }
             if let onMove, let ordinal = finding.criterion?.ordinal {
                 HStack(alignment: .center, spacing: 8) {
-                    Button(ProjectDone.moveToFollowUp) { onMove(finding) }
+                    Button(done.moveToFollowUp) { onMove(finding) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .accessibilityIdentifier("done-move-\(ordinal)")
-                    Text(ProjectDone.moveHint(ordinal))
+                    Text(ProjectDone.moveHint(ordinal, l10n: l10n))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -135,15 +141,17 @@ struct DoneFindingsView: View {
 
 /// Board 02 G: the criteria this project moved out — "Criterion 4 moved to <project> by you · <when>".
 struct MovedOutLines: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let movedOut: [CriterionMovedOut]
     var openProject: ((String) -> Void)? = nil
 
     var body: some View {
         ForEach(movedOut) { moved in
             // One sentence that wraps as one, the destination's name in the link colour.
-            let line = Text("\(ProjectDone.movedOutLead(moved)) ").foregroundColor(.secondary)
+            let line = Text("\(ProjectDone.movedOutLead(moved, l10n: l10n)) ").foregroundColor(.secondary)
                 + Text(moved.toProjectTitle).foregroundColor(.accentColor)
-                + Text(" \(ProjectDone.movedByLine(moved.movedAt))").foregroundColor(.secondary)
+                + Text(" \(ProjectDone.movedByLine(moved.movedAt, l10n: l10n))").foregroundColor(.secondary)
             Group {
                 if let openProject {
                     Button { openProject(moved.toProjectId) } label: { line.multilineTextAlignment(.leading) }
@@ -193,6 +201,8 @@ struct MoveCriterionSubject: Identifiable {
 /// "Move to a follow-up…" (board 02 ②–④): one sheet, two steps. The first says what moves, what
 /// stays and where to; the second says what each project becomes, and its press is the move.
 struct MoveCriterionSheet: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: MoveCriterionSubject
     let move: (_ criterionKey: String, _ body: MoveCriterionBody) async -> String?
     var openProjects: (() async -> [ProjectSummary])? = nil
@@ -212,28 +222,28 @@ struct MoveCriterionSheet: View {
                 if confirming { confirmStep } else { pickStep }
             }
             .formStyle(.grouped)
-            .navigationTitle(ProjectDone.moveTitle)
+            .navigationTitle(done.moveTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if confirming {
-                        Button(ProjectDone.moveBack) { confirming = false }.disabled(moving)
+                        Button(done.moveBack) { confirming = false }.disabled(moving)
                     } else {
-                        Button(ProjectDone.moveCancel) { dismiss() }
+                        Button(done.moveCancel) { dismiss() }
                     }
                 }
                 if !confirming {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(ProjectDone.moveNext) { confirming = true }
+                        Button(done.moveNext) { confirming = true }
                             .disabled(!ready)
                             .accessibilityIdentifier("move-next")
                     }
                 }
             }
         }
-        .onAppear { if title.isEmpty { title = ProjectDone.moveFollowUpTitle(subject.projectTitle) } }
+        .onAppear { if title.isEmpty { title = ProjectDone.moveFollowUpTitle(subject.projectTitle, l10n: l10n) } }
         .task {
             let all = await openProjects?() ?? []
             projects = all.filter { $0.status == .open && $0.id != subject.currentProjectID }
@@ -253,14 +263,14 @@ struct MoveCriterionSheet: View {
 
     @ViewBuilder
     private var pickStep: some View {
-        Section(ProjectDone.moveMoves) {
+        Section(done.moveMoves) {
             HStack(alignment: .top, spacing: 8) {
                 Text("\(subject.ordinal)").monospacedDigit().bold()
                 Text(subject.text).fixedSize(horizontal: false, vertical: true)
             }
             if !subject.openTasks.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(ProjectDone.moveTasksPhrase(subject.openTasks.count)).foregroundStyle(.secondary)
+                    Text(ProjectDone.moveTasksPhrase(subject.openTasks.count, l10n: l10n)).foregroundStyle(.secondary)
                     ForEach(subject.openTasks, id: \.taskId) { task in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Circle().fill(Color.orange).frame(width: 6, height: 6)
@@ -272,24 +282,24 @@ struct MoveCriterionSheet: View {
             }
         }
         Section {
-            Text("\(ProjectDone.moveStays) \(ProjectDone.moveKeepsLine(subject.keeps, allMet: subject.keepsAllMet))")
+            Text("\(done.moveStays) \(ProjectDone.moveKeepsLine(subject.keeps, allMet: subject.keepsAllMet, l10n: l10n))")
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        Section(ProjectDone.moveTo) {
-            Picker(ProjectDone.moveTo, selection: $newProject) {
-                Text(ProjectDone.moveNewProject).tag(true)
-                Text(ProjectDone.moveExistingProject).tag(false)
+        Section(done.moveTo) {
+            Picker(done.moveTo, selection: $newProject) {
+                Text(done.moveNewProject).tag(true)
+                Text(done.moveExistingProject).tag(false)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             if newProject {
-                TextField(ProjectDone.moveNewProject, text: $title, axis: .vertical)
-                Text(ProjectDone.moveNewHint)
+                TextField(done.moveNewProject, text: $title, axis: .vertical)
+                Text(done.moveNewHint)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                TextField(ProjectDone.moveSearch, text: $search)
+                TextField(done.moveSearch, text: $search)
                 let shown = projects.filter {
                     search.isEmpty || $0.title.localizedCaseInsensitiveContains(search.trimmingCharacters(in: .whitespaces))
                 }
@@ -300,7 +310,7 @@ struct MoveCriterionSheet: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.title).foregroundStyle(.primary)
-                                Text(ProjectDone.moveProjectTasks.replacingOccurrences(of: "{n}", with: String(row.taskCount)))
+                                Text(ProjectDone.moveProjectTasks(row.taskCount, l10n: l10n))
                                     .font(.orbitLabel).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -310,7 +320,7 @@ struct MoveCriterionSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text(projects.isEmpty ? ProjectDone.moveNoOpenProjects : ProjectDone.moveOpenOnly)
+                Text(projects.isEmpty ? done.moveNoOpenProjects : done.moveOpenOnly)
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
@@ -319,15 +329,15 @@ struct MoveCriterionSheet: View {
     @ViewBuilder
     private var confirmStep: some View {
         Section {
-            Text(ProjectDone.moveConfirmTitle(subject.ordinal, project: destination))
+            Text(ProjectDone.moveConfirmTitle(subject.ordinal, project: destination, l10n: l10n))
                 .font(.orbitProse.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(ProjectDone.moveKeepsLine(subject.keeps, allMet: subject.keepsAllMet, confirming: true))
+            Text(ProjectDone.moveKeepsLine(subject.keeps, allMet: subject.keepsAllMet, confirming: true, l10n: l10n))
                 .fixedSize(horizontal: false, vertical: true)
             Text(ProjectDone.moveConfirmDestination(destination, ordinal: subject.ordinal,
-                                                    openTasks: subject.openTasks.count, newProject: newProject))
+                                                    openTasks: subject.openTasks.count, newProject: newProject, l10n: l10n))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(ProjectDone.moveConfirmRecord)
+            Text(done.moveConfirmRecord)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -335,13 +345,13 @@ struct MoveCriterionSheet: View {
             Button {
                 Task { await press() }
             } label: {
-                Text(ProjectDone.moveConfirmAction(subject.ordinal)).frame(maxWidth: .infinity)
+                Text(ProjectDone.moveConfirmAction(subject.ordinal, l10n: l10n)).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(moving)
             .accessibilityIdentifier("move-confirm")
             if let error {
-                Text("\(ProjectDone.moveNotMoved) — \(error)").font(.orbitLabel).foregroundStyle(.red)
+                Text("\(done.moveNotMoved) — \(error)").font(.orbitLabel).foregroundStyle(.red)
             }
         }
     }
@@ -351,7 +361,7 @@ struct MoveCriterionSheet: View {
         moving = true
         defer { moving = false }
         let body: MoveCriterionBody = newProject
-            ? .new(title: destination, goal: ProjectDone.moveFollowUpGoal(subject.projectTitle, ordinal: subject.ordinal))
+            ? .new(title: destination, goal: ProjectDone.moveFollowUpGoal(subject.projectTitle, ordinal: subject.ordinal, l10n: l10n))
             : .existing(picked?.id ?? "")
         if let refused = await move(subject.criterionKey, body) {
             error = refused
@@ -377,6 +387,8 @@ struct ConfirmCriterionSubject: Identifiable {
 /// The Confirm sheet (board 03 ④): the criterion and how it is checked on top, then the optional
 /// "What did you check?" and one optional screenshot. The server keeps who and when.
 struct ConfirmCriterionSheet: View {
+    @Environment(\.l10n) private var l10n
+    private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ConfirmCriterionSubject
     let confirm: (_ criterionID: String, _ body: ConfirmCriterionBody) async -> String?
     var upload: ((_ data: Data, _ filename: String, _ mimeType: String) async throws -> String)? = nil
@@ -396,62 +408,62 @@ struct ConfirmCriterionSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(subject.text).fixedSize(horizontal: false, vertical: true)
                         if let method = subject.verificationMethod, !method.isEmpty {
-                            Text("\(ProjectDone.confirmSheetHowChecked) \(method)")
+                            Text("\(done.confirmSheetHowChecked) \(method)")
                                 .font(.orbitLabel).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 Section {
-                    TextField(ProjectDone.confirmSheetPlaceholder, text: $note, axis: .vertical)
+                    TextField(done.confirmSheetPlaceholder, text: $note, axis: .vertical)
                         .lineLimit(3...6)
                         .accessibilityIdentifier("confirm-note")
                 } header: {
-                    Text("\(ProjectDone.confirmSheetWhatChecked) · \(ProjectDone.confirmSheetOptional)")
+                    Text("\(done.confirmSheetWhatChecked) · \(done.confirmSheetOptional)")
                 }
                 if upload != nil {
                     Section {
                         if shotID != nil {
                             HStack {
-                                Label(ProjectDone.confirmSheetScreenshot, systemImage: "photo")
+                                Label(done.confirmSheetScreenshot, systemImage: "photo")
                                 Spacer()
-                                Button(ProjectDone.confirmSheetRemove) { shotID = nil; photo = nil }
+                                Button(done.confirmSheetRemove) { shotID = nil; photo = nil }
                                     .linkButtonStyle()
                             }
                         } else {
                             PhotosPicker(selection: $photo, matching: .images) {
-                                Label(uploading ? ProjectDone.confirmSheetUploading : ProjectDone.confirmSheetAttach,
+                                Label(uploading ? done.confirmSheetUploading : done.confirmSheetAttach,
                                       systemImage: "plus")
                             }
                             .disabled(uploading || sending)
                         }
                         if let shotError {
-                            Text("\(ProjectDone.confirmSheetNotUploaded) — \(shotError)")
+                            Text("\(done.confirmSheetNotUploaded) — \(shotError)")
                                 .font(.orbitLabel).foregroundStyle(.red)
                         }
                     } header: {
-                        Text("\(ProjectDone.confirmSheetScreenshot) · \(ProjectDone.confirmSheetOptional)")
+                        Text("\(done.confirmSheetScreenshot) · \(done.confirmSheetOptional)")
                     } footer: {
-                        Text(ProjectDone.confirmSheetFootnote)
+                        Text(done.confirmSheetFootnote)
                     }
                 } else {
-                    Section { } footer: { Text(ProjectDone.confirmSheetFootnote) }
+                    Section { } footer: { Text(done.confirmSheetFootnote) }
                 }
                 if let error {
-                    Text("\(ProjectDone.confirmSheetNotRecorded) — \(error)").font(.orbitLabel).foregroundStyle(.red)
+                    Text("\(done.confirmSheetNotRecorded) — \(error)").font(.orbitLabel).foregroundStyle(.red)
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(ProjectDone.confirmSheetTitle(subject.ordinal))
+            .navigationTitle(ProjectDone.confirmSheetTitle(subject.ordinal, l10n: l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(ProjectDone.confirmSheetCancel) { dismiss() }.disabled(sending)
+                    Button(done.confirmSheetCancel) { dismiss() }.disabled(sending)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(ProjectDone.confirmSheetConfirm) { Task { await press() } }
+                    Button(done.confirmSheetConfirm) { Task { await press() } }
                         .disabled(sending || uploading)
                         .accessibilityIdentifier("confirm-press")
                 }

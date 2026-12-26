@@ -29,6 +29,7 @@ import AppKit
 // orbitListTitle   list row titles (macOS only)                      —                     14
 // orbitPageTitle   a page's header title (macOS only)                —                     20 semi
 // orbitHeader      a column's / session's header (macOS only)        —                     17 semi
+// orbitBriefHeadline a Brief row's headline (macOS only)             —                     19 semi
 // orbitComposer    the composer's field (macOS only)                 —                     15
 // orbitInlineCode  inline `code` on its chip (macOS only)            —                     12.3 mono
 // orbitBilingual*  bilingual English original strong / inline code   13 med / 11 mono      12.5 med / 11 mono
@@ -128,6 +129,8 @@ extension Font {
     static var orbitPageTitle: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.pageTitle), weight: .semibold) }
     /// A column's or a session's header (a workspace's name, a session's title): 17 semibold.
     static var orbitHeader: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.header), weight: .semibold) }
+    /// A Brief row's headline: 19 semibold.
+    static var orbitBriefHeadline: Font { .system(size: OrbitTextScale.points(19), weight: .semibold) }
     /// The composer's field: 15 (`.composer-input`).
     static var orbitComposer: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.composer)) }
     /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).

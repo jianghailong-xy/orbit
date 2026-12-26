@@ -55,6 +55,9 @@ class SessionCardsPlacementShellTest : ComposerShellTest() {
             ComposerShell.obj("""{"type":"assistant","seq":2,"turnId":"t-1","ts":"2026-10-08T17:10:00Z","payload":{"text":"Plan ready."}}"""),
             ComposerShell.obj("""{"type":"assistant","seq":3,"turnId":"t-2","ts":"2026-10-08T23:10:00Z","payload":{"text":"Standing by for the next Orbit notification."}}"""),
         )
+        ComposerShell.markers = listOf(
+            ComposerShell.obj("""{"id":"acceptance_confirmation_receipt:$projectId","kind":"acceptance_confirmation_receipt","afterSeq":2,"at":"$confirmedAt","refId":"$projectId"}"""),
+        )
         signIn()
         openSession()
         val receiptKey = "receipt:ACCEPTANCE:$projectId:$confirmedAt"
@@ -81,13 +84,14 @@ class SessionCardsPlacementShellTest : ComposerShellTest() {
         bitmap.recycle()
     }
 
-    @Test fun startReceiptOlderThanLoadedWindowLeadsAtHeadAboveOlderSpinner() {
+    @Test fun startReceiptOlderThanLoadedWindowLeadsAtHeadOnPageOne() {
         seedCoordinatorStanding()
         ComposerShell.answers["GET sessions/${ComposerShell.SESSION}/events/page"] = {
             ApiResponse(
                 200,
                 """{"events":[{"type":"assistant","seq":50,"turnId":"t-50","ts":"2026-10-08T23:10:00Z",
-                    "payload":{"text":"Standing by for the next Orbit notification."}}],"hasOlder":true,"oldestSeq":50,"newestSeq":50}""".encodeToByteArray(),
+                    "payload":{"text":"Standing by for the next Orbit notification."}}],"hasMore":false,"oldestSeq":50,"newestSeq":50,
+                    "markers":[{"id":"acceptance_confirmation_receipt:$projectId","kind":"acceptance_confirmation_receipt","afterSeq":"head","at":"$confirmedAt","refId":"$projectId"}]}""".encodeToByteArray(),
             )
         }
         signIn()

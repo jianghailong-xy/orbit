@@ -54,10 +54,22 @@ final class QueuedDiskLowTests: XCTestCase {
             dir = dir.deletingLastPathComponent()
         }
         let web = try XCTUnwrap(copy, "src/web/src/lib/runnerSlots.ts was not found above this test file")
-        XCTAssertTrue(web.contains("export const DISK_LOW_TITLE = '\(QueuedDiskLow.title)';"))
-        XCTAssertTrue(web.contains("export const DISK_LOW_WAIT = '\(QueuedDiskLow.wait)';"))
         XCTAssertTrue(web.contains("case '\(QueuedDiskLow.reason)':"))
-        XCTAssertTrue(web.contains("export const DISK_LOW_START_ANYWAY = '\(QueuedDiskLow.startAnyway)';"))
-        XCTAssertTrue(web.contains("export const DISK_LOW_START_ANYWAY_FAILED = \"\(QueuedDiskLow.startAnywayFailed)\";"))
+        // The web draws these from the catalog; each Swift word is that key's English, and the key has its own Chinese.
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let words: [(String, String, String)] = [
+            ("DISK_LOW_TITLE", OrbitL10n.Projects.runnerDiskLow, QueuedDiskLow.title),
+            ("DISK_LOW_WAIT", OrbitL10n.Projects.runnerDiskLowWait, QueuedDiskLow.wait),
+            ("DISK_LOW_START_ANYWAY", OrbitL10n.Projects.runnerStartAnyway, QueuedDiskLow.startAnyway),
+            ("DISK_LOW_START_ANYWAY_FAILED", OrbitL10n.Projects.runnerStartAnywayFailed, QueuedDiskLow.startAnywayFailed),
+        ]
+        for (name, key, value) in words {
+            XCTAssertTrue(web.contains("export const \(name) = englishT('\(key)');"), "runnerSlots.ts lost \(name)")
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertNotEqual(zh.t(key), value, "\(key) has no Chinese of its own")
+        }
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerDiskLow), "磁盘空间不足")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerStartAnyway), "仍然开始")
     }
 }

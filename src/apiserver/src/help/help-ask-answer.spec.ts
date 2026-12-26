@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { startDeepSeekStub } from '../test-support/deepseek-stub';
+import { askDeepSeek, HelpAskAnswerFailed, helpAskLibraryPrompt, helpAskRules } from './help-ask-answer';
+
+test('helpAskRules answers in the question / active language and localizes Sources header instead of forcing Plain English', () => {
+  const en = helpAskRules('en');
+  assert.doesNotMatch(en, /Plain English/i);
+  assert.match(en, /language of the person's question \(or in English if unclear\)/);
+  assert.match(en, /after a line that says "Sources:"/);
+
+  const zh = helpAskRules('zh-Hans');
+  assert.doesNotMatch(zh, /Plain English/i);
+  assert.match(zh, /language of the person's question \(or in Simplified Chinese if unclear\)/);
+  assert.match(zh, /after a line that says "参考来源："/);
+
+  const prompt = helpAskLibraryPrompt([
+    {
+      slug: 'machine-offline',
+      title: '机器显示为离线',
+      summary: '为什么会这样',
+      category: 'machines-and-engines',
+      routes: [],
+      errors: [],
+      platforms: ['web'],
+      common: true,
+      updated: '2026-11-14',
+      body: '内容',
+    },
+  ], 'zh-Hans');
+  assert.match(prompt, /参考来源：/);
+  assert.match(prompt, /机器显示为离线/);
+});
+
+test('askDeepSeek localizes HelpAskAnswerFailed errors in en and zh-Hans', async (t) => {
+  await assert.rejects(
+    () => askDeepSeek({ library: '', context: '', messages: [], language: 'en' }, {}),
+    (err: unknown) => err instanceof HelpAskAnswerFailed && err.message === 'This Orbit server has no DeepSeek key, so Ask cannot answer.',
+  );
+  await assert.rejects(
+    () => askDeepSeek({ library: '', context: '', messages: [], language: 'zh-Hans' }, {}),
+    (err: unknown) => err instanceof HelpAskAnswerFailed && err.message === '此 Orbit 服务器未配置 DeepSeek 密钥，因此提问功能无法回答。',
+  );
+
+  const stub = await startDeepSeekStub(async () => 503);
+  t.after(() => stub.stop());
+  await assert.rejects(
+    () => askDeepSeek(
+      { library: 'sys', context: 'ctx', messages: [{ role: 'user', text: 'hi', at: '2026-12-21T00:00:00Z' }], language: 'zh-Hans' },
+      { DEEPSEEK_API_KEY: 'k', DEEPSEEK_BASE_URL: stub.url },
+    ),
+    (err: unknown) => err instanceof HelpAskAnswerFailed && err.message === 'DeepSeek 返回状态码 503，请稍后重试。',
+  );
+  await assert.rejects(
+    () => askDeepSeek(
+      { library: 'sys', context: 'ctx', messages: [{ role: 'user', text: 'hi', at: '2026-12-21T00:00:00Z' }], language: 'en' },
+      { DEEPSEEK_API_KEY: 'k', DEEPSEEK_BASE_URL: stub.url },
+    ),
+    (err: unknown) => err instanceof HelpAskAnswerFailed && err.message === 'DeepSeek answered 503. Ask again in a moment.',
+  );
+});

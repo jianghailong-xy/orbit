@@ -139,6 +139,7 @@ js() {
   node --test test/already-coordinating-eval.test.mjs || return 1
   local step
   for step in "${javascript_steps[@]}"; do npm run "$step" || return 1; done
+  node scripts/gen-i18n.mjs --check || return 1
   npm test -w @orbit/shared || return 1
   if [ "$fast" = 0 ]; then
     npm test -w @orbit/apiserver || return 1
@@ -150,7 +151,8 @@ pg_specs() {
   if [ "$pg_all" = 1 ]; then
     list=$(git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort)
   else
-    list=$(git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort | awk 'NR % 35 == 1' | head -24)
+    local service_spec=src/apiserver/src/managed-runners/service-lifecycle.pg.spec.ts
+    list=$({ git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort | awk 'NR % 35 == 1' | head -24; echo "$service_spec"; } | sort -u)
   fi
   # shellcheck disable=SC2086 # the specs are paths with no spaces
   bash scripts/run-pg-spec.sh $list

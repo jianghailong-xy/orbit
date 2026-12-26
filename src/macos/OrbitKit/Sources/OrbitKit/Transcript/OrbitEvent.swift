@@ -62,26 +62,24 @@ public struct OrbitWrittenNotice: Sendable, Equatable {
 /// `OrbitEventCopyParityTests` holds these to.
 public enum OrbitEvent {
     /// The line's title.
-    public static let title = "From Orbit"
+    public static let title = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptFromOrbit)
     /// Its mark: neutral, Orbit's own, neither a success nor a failure.
     public static let mark = "⊕"
     /// What its fold opens on.
-    public static let details = "Details"
+    public static let details = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptDetails)
     /// The raw blocks, under this name in the fold.
-    public static let whatTheAgentRead = "What the agent read"
-    /// The name the line gives a note describeNote names nothing in.
-    public static let unnamed = "context"
+    public static let whatTheAgentRead = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptWhatAgentRead)
     /// A sandbox fact's copy button, and what it says once it has copied (web `OrbitEventLine.tsx`).
-    public static let copySandboxID = "Copy sandbox ID"
-    public static let copied = "Copied"
+    public static let copySandboxID = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptCopySandboxId)
+    public static let copied = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptCopied)
     /// A sandbox fact's way to the session's Sandboxes.
-    public static let openInSandboxes = "Open in Sandboxes ›"
+    public static let openInSandboxes = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptOpenInSandboxes)
 
     /// What the line names after its title: the blocks as `describeNote` names them, `context` when it
     /// names none.
-    public static func name(_ note: String) -> String {
+    public static func name(_ note: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let named = describeNote(note)
-        return named.isEmpty ? unnamed : named
+        return named.isEmpty ? l10n.t(OrbitL10n.Sessions.transcriptEventContext) : named
     }
 
     /// Whether a delivered turn is Orbit's alone: nothing typed, nothing attached, and a recorded note.
@@ -108,7 +106,7 @@ public enum OrbitEvent {
 
     /// What the line names for such a turn: its first line, less the frame Orbit's words open with —
     /// `[…]`, `From Orbit · `, `[Orbit] ` (web `orbitWrittenName`).
-    public static func writtenName(_ text: String) -> String {
+    public static func writtenName(_ text: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var name = String(trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
             .trimmingCharacters(in: .whitespaces)
@@ -120,7 +118,7 @@ public enum OrbitEvent {
             if name.hasSuffix("]") { name = String(name.dropLast()) }
         }
         name = name.trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? unnamed : name
+        return name.isEmpty ? l10n.t(OrbitL10n.Sessions.transcriptEventContext) : name
     }
 
     /// Tone for an unparsed Orbit-written line whose heading signals an attention item.

@@ -10,32 +10,13 @@ import { useConfirm } from './ui/ConfirmDialog';
 import { Menu } from './ui/Menu';
 import { wikiChangesetQuery } from '../lib/queries';
 import {
-  WIKI_REJECT_MENU,
-  WIKI_REVIEW_REJECT,
+  wikiRejectMenu,
   wikiEntryPath,
   wikiShowMore,
-  WIKI_SHOW_LESS,
   type WikiEntry,
 } from '../lib/wiki';
 import {
-  WIKI_CANCEL,
-  WIKI_OPEN_SESSION,
-  WIKI_ORIGIN_WORDS,
-  WIKI_REJECTED,
-  WIKI_REJECT_ON_RECORD,
-  WIKI_REVERTED,
-  WIKI_REVERT_KEEPS,
-  WIKI_REVERT_RUN,
-  WIKI_REVERT_RUN_CONFIRM,
-  WIKI_REVERT_TITLE,
-  WIKI_RUN_ADDED,
-  WIKI_RUN_AMENDED,
-  WIKI_RUN_REINFORCED,
-  WIKI_RUN_SETTLED,
-  WIKI_SETTLED_BEFORE,
-  WIKI_SETTLED_UNDO,
-  WIKI_SETTLED_UNDONE,
-  WIKI_VIEW_RUN,
+  wikiOriginWord,
   wikiAppliedChanges,
   wikiEntryAnswerable,
   wikiRevertBody,
@@ -50,6 +31,8 @@ import {
 } from '../lib/wikiReviewMode';
 import { useToast } from '../lib/toast';
 import { rejectWikiEntry, revertWikiChangeset, useWikiWrite } from '../lib/wikiWrites';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * One run (mock 17 ⑧, 18 ④): what a maintenance run, an import or a session's proposal applied at
@@ -69,6 +52,7 @@ export function WikiRunDrawer({
   changesetId: string;
   onClose: () => void;
 }) {
+  useLocale();
   const read = useQuery(wikiChangesetQuery(changesetId));
   const changeset = read.data ?? null;
   const byId = useMemo(() => new Map((changeset?.entries ?? []).map((entry) => [entry.id, entry])), [changeset]);
@@ -78,10 +62,10 @@ export function WikiRunDrawer({
 
   if (!changeset || !summary) {
     return (
-      <aside className="wk-drawer" aria-label={WIKI_VIEW_RUN} aria-busy={read.isPending}>
+      <aside className="wk-drawer" aria-label={currentTranslator().t('wiki.viewRun')} aria-busy={read.isPending}>
         <div className="tdp-head">
           <div className="tdp-head-main" />
-          <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label="Close" />
+          <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label={currentTranslator().t('wiki.close')} />
         </div>
       </aside>
     );
@@ -98,7 +82,7 @@ export function WikiRunDrawer({
           <div className="tdp-title">{wikiAppliedChanges(summary.applied)}</div>
           <div className="wk-run-meta">{wikiRunWhen(changeset.createdAt)}</div>
         </div>
-        <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label="Close" />
+        <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label={currentTranslator().t('wiki.close')} />
       </div>
       <div className="wk-run-actions">
         <Button
@@ -107,14 +91,14 @@ export function WikiRunDrawer({
           disabled={!summary.revertible}
           onClick={() => revert(changeset.id, summary)}
         >
-          {WIKI_REVERT_RUN}
+          {currentTranslator().t('wiki.revertRun')}
         </Button>
         {changeset.sessionId && (
           <Button
             icon={<MessageOutlined />}
             onClick={() => navigate(`/sessions/${encodeURIComponent(changeset.sessionId!)}`)}
           >
-            {WIKI_OPEN_SESSION}
+            {currentTranslator().t('wiki.openSession')}
           </Button>
         )}
       </div>
@@ -126,9 +110,9 @@ export function WikiRunDrawer({
           ))}
         </div>
       )}
-      <RunGroup title={WIKI_RUN_ADDED} rows={summary.added} spaceSlug={spaceSlug} entries={byId} />
-      <RunGroup title={WIKI_RUN_AMENDED} rows={summary.amended} spaceSlug={spaceSlug} entries={byId} />
-      <RunGroup title={WIKI_RUN_REINFORCED} rows={summary.reinforced} spaceSlug={spaceSlug} entries={byId} />
+      <RunGroup title={currentTranslator().t('wiki.runAdded')} rows={summary.added} spaceSlug={spaceSlug} entries={byId} />
+      <RunGroup title={currentTranslator().t('wiki.runAmended')} rows={summary.amended} spaceSlug={spaceSlug} entries={byId} />
+      <RunGroup title={currentTranslator().t('wiki.runReinforced')} rows={summary.reinforced} spaceSlug={spaceSlug} entries={byId} />
       <SettledGroup rows={summary.settled} changesetId={changeset.id} spaceSlug={spaceSlug} />
       {revertConfirmation}
     </aside>
@@ -150,6 +134,7 @@ function RunGroup({
   spaceSlug: string;
   entries: ReadonlyMap<string, WikiEntry>;
 }) {
+  useLocale();
   const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   const shown = all ? rows : rows.slice(0, RUN_GROUP_SHOWN);
@@ -166,7 +151,7 @@ function RunGroup({
       </div>
       {rows.length > RUN_GROUP_SHOWN && (
         <button type="button" className="wk-more" onClick={() => setAll(!all)}>
-          {all ? WIKI_SHOW_LESS : wikiShowMore(rows.length - RUN_GROUP_SHOWN)}
+          {all ? currentTranslator().t('wiki.showLess') : wikiShowMore(rows.length - RUN_GROUP_SHOWN)}
         </button>
       )}
     </section>
@@ -178,21 +163,22 @@ function RunGroup({
  * said or pointed at before, and Undo while the server says it can be undone alone — Undone once it was.
  */
 function SettledGroup({ rows, changesetId, spaceSlug }: { rows: WikiSettledRow[]; changesetId: string; spaceSlug: string }) {
+  useLocale();
   const toast = useToast();
   const write = useWikiWrite((opId: string) => revertWikiChangeset(changesetId, opId));
   if (rows.length === 0) return null;
   const undo = async (row: WikiSettledRow) => {
     try {
       await write.mutateAsync(row.op.id);
-      toast.success(WIKI_SETTLED_UNDONE, row.title);
+      toast.success(currentTranslator().t('wiki.settledUndone'), row.title);
     } catch (error) {
-      toast.error(WIKI_SETTLED_UNDO, error instanceof Error ? error.message : undefined);
+      toast.error(currentTranslator().t('wiki.settledUndo'), error instanceof Error ? error.message : undefined);
     }
   };
   return (
     <section className="tdp-section">
       <div className="tdp-section-title">
-        {WIKI_RUN_SETTLED}
+        {currentTranslator().t('wiki.runSettled')}
         <span className="c">{rows.length}</span>
       </div>
       <div className="wk-run-rows">
@@ -204,16 +190,16 @@ function SettledGroup({ rows, changesetId, spaceSlug }: { rows: WikiSettledRow[]
               </div>
               <div className="d"><b>{row.did}</b>{row.reason && <> · {row.reason}</>}</div>
               {row.before.map((line, i) => (
-                <div className="d wk-run-before" key={i}><b>{WIKI_SETTLED_BEFORE}</b> · {line}</div>
+                <div className="d wk-run-before" key={i}><b>{currentTranslator().t('wiki.settledBefore')}</b> · {line}</div>
               ))}
             </div>
             {row.trust && <WikiTrustBadge trust={row.trust} />}
             {row.undoable && (
               <button type="button" className="wk-run-undo" disabled={write.isPending} onClick={() => void undo(row)}>
-                {WIKI_SETTLED_UNDO}
+                {currentTranslator().t('wiki.settledUndo')}
               </button>
             )}
-            {row.undone && <span className="wk-run-undone">{WIKI_SETTLED_UNDONE}</span>}
+            {row.undone && <span className="wk-run-undone">{currentTranslator().t('wiki.settledUndone')}</span>}
           </div>
         ))}
       </div>
@@ -223,6 +209,7 @@ function SettledGroup({ rows, changesetId, spaceSlug }: { rows: WikiSettledRow[]
 
 /** One entry of the run: its title and one line, its mark — and, on a pointer, Reject on hover. */
 function RunRow({ row, spaceSlug, entry }: { row: WikiRunRow; spaceSlug: string; entry: WikiEntry | undefined }) {
+  useLocale();
   const reject = useRejectEntry();
   const answerable = entry ? wikiEntryAnswerable(entry) : false;
   return (
@@ -237,7 +224,7 @@ function RunRow({ row, spaceSlug, entry }: { row: WikiRunRow; spaceSlug: string;
       {answerable && row.entryId && (
         <WikiRejectMenu onReject={(reason) => reject(row.entryId!, reason)}>
           <button type="button" className="wk-run-reject">
-            {WIKI_REVIEW_REJECT}
+            {currentTranslator().t('wiki.reviewReject')}
           </button>
         </WikiRejectMenu>
       )}
@@ -256,12 +243,13 @@ export function WikiRejectMenu({
   onReject: (reason: WikiRejectReason) => void;
   children: React.ReactElement;
 }) {
+  useLocale();
   return (
     <Menu
       items={[
-        ...WIKI_REJECT_MENU.map(({ reason, label }) => ({ key: reason, label, onSelect: () => onReject(reason) })),
+        ...wikiRejectMenu().map(({ reason, label }) => ({ key: reason, label, onSelect: () => onReject(reason) })),
         { type: 'separator', key: 'divider' },
-        { key: 'foot', label: <span className="wk-menu-foot">{WIKI_REJECT_ON_RECORD}</span>, disabled: true },
+        { key: 'foot', label: <span className="wk-menu-foot">{currentTranslator().t('wiki.rejectOnRecord')}</span>, disabled: true },
       ]}
       trigger={children}
     />
@@ -277,9 +265,9 @@ export function useRejectEntry() {
   return async (entryId: string, reason: WikiRejectReason) => {
     try {
       await write.mutateAsync({ entryId, reason });
-      toast.success(WIKI_REJECTED);
+      toast.success(currentTranslator().t('wiki.rejected'));
     } catch (error) {
-      toast.error("Couldn't reject the entry", error instanceof Error ? error.message : undefined);
+      toast.error(currentTranslator().t('wiki.entryRejectFailed'), error instanceof Error ? error.message : undefined);
     }
   };
 }
@@ -299,23 +287,23 @@ export function useRevertRun(spaceSlug: string) {
     summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends' | 'revertRetires' | 'revertSupersedes'>,
   ) => {
     void confirm({
-      title: WIKI_REVERT_TITLE,
+      title: currentTranslator().t('wiki.revertTitle'),
       description: (
         <div className="wk-revert-body">
           <p>{wikiRevertBody(summary)}</p>
-          <p>{WIKI_REVERT_KEEPS}</p>
+          <p>{currentTranslator().t('wiki.revertKeeps')}</p>
         </div>
       ),
-      confirmText: WIKI_REVERT_RUN_CONFIRM,
+      confirmText: currentTranslator().t('wiki.revertRunConfirm'),
       danger: true,
-      cancelText: WIKI_CANCEL,
+      cancelText: currentTranslator().t('wiki.cancel'),
       onConfirm: async () => {
         try {
           await write.mutateAsync(changesetId);
-          toast.success(WIKI_REVERTED);
+          toast.success(currentTranslator().t('wiki.reverted'));
           navigate(`/wiki/${spaceSlug}`);
         } catch (error) {
-          toast.error("Couldn't revert the run", error instanceof Error ? error.message : undefined);
+          toast.error(currentTranslator().t('wiki.runRevertFailed'), error instanceof Error ? error.message : undefined);
         }
       },
     });
@@ -356,7 +344,7 @@ export function WikiRunTimelineRow({
       <WikiDot tone={fresh === undefined ? 'green' : fresh ? 'blue' : 'muted'} />
       <div>
         <div className="wk-tl-h">
-          <b>{WIKI_ORIGIN_WORDS[origin] ?? origin}</b>
+          <b>{wikiOriginWord(origin)}</b>
           <span className="when">{relTime(at)}</span>
         </div>
         <div className="wk-tl-t">
@@ -364,10 +352,10 @@ export function WikiRunTimelineRow({
         </div>
         {counts.length > 0 && <div className="wk-tl-n">{counts.join(' · ')}</div>}
         <div className="wk-tl-acts">
-          <Link to={wikiRunPath(spaceSlug, changesetId)}>{WIKI_VIEW_RUN}</Link>
+          <Link to={wikiRunPath(spaceSlug, changesetId)}>{currentTranslator().t('wiki.viewRun')}</Link>
           {summary?.revertible && (
             <button type="button" className="danger" onClick={() => revert(changesetId, summary)}>
-              {WIKI_REVERT_RUN}
+              {currentTranslator().t('wiki.revertRun')}
             </button>
           )}
         </div>
@@ -379,10 +367,11 @@ export function WikiRunTimelineRow({
 
 /** A reject button that opens the reason menu — the drawer's and the run rows' one control. */
 export function WikiRejectButton({ onReject, size }: { onReject: (reason: WikiRejectReason) => void; size?: 'small' }) {
+  useLocale();
   return (
     <WikiRejectMenu onReject={onReject}>
       <Button className="wk-reject-btn" danger size={size} icon={<DownOutlined />} iconPlacement="end">
-        {WIKI_REVIEW_REJECT}
+        {currentTranslator().t('wiki.reviewReject')}
       </Button>
     </WikiRejectMenu>
   );

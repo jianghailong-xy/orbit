@@ -172,7 +172,8 @@ async function connect(): Promise<Stack> {
   (push as unknown as { deliver: (...args: unknown[]) => Promise<number> }).deliver = async (
     _tokens: unknown, body: unknown, _type: unknown, _priority: unknown, collapseId?: unknown,
   ) => {
-    const payload = JSON.parse(String(body)) as {
+    const raw = typeof body === 'function' ? (body as (locale: 'en' | 'zh-Hans') => string)('en') : String(body);
+    const payload = JSON.parse(raw) as {
       kind: string; openItemID: string; aps: { alert: { title: string; body: string } };
     };
     pushes.sent.push({

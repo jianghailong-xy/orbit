@@ -33,14 +33,18 @@ public enum PromotionReviewRows {
         public var value: String { runs.map(\.text).joined() }
     }
 
+    private typealias P = OrbitL10n.Projects
+    private typealias S = OrbitL10n.Sessions
+
     public static func rows(_ view: ProjectPromotionView,
                             landings: [ProjectLandTask] = [], criteriaMet: (met: Int, total: Int)? = nil,
-                            blockers: [ProjectBlocker] = [], now: Date = Date()) -> [Row] {
+                            blockers: [ProjectBlocker] = [], now: Date = Date(),
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> [Row] {
         switch PromotionCards.stage(view) {
-        case .askingYou: return ready(view, criteriaMet: criteriaMet, blockers: blockers, now: now)
-        case .merging: return merging(view, now: now)
-        case .blocked: return blocked(view, landings: landings)
-        case .merged: return merged(view, now: now)
+        case .askingYou: return ready(view, criteriaMet: criteriaMet, blockers: blockers, now: now, l10n: l10n)
+        case .merging: return merging(view, now: now, l10n: l10n)
+        case .blocked: return blocked(view, landings: landings, l10n: l10n)
+        case .merged: return merged(view, now: now, l10n: l10n)
         case .none: return []
         }
     }
@@ -48,26 +52,30 @@ public enum PromotionReviewRows {
     // MARK: A — it asks
 
     private static func ready(_ view: ProjectPromotionView, criteriaMet: (met: Int, total: Int)?,
-                              blockers: [ProjectBlocker], now: Date) -> [Row] {
+                              blockers: [ProjectBlocker], now: Date, l10n: OrbitL10n) -> [Row] {
         let into = RunSettings.mainBranchName(view.upstreamRef)
         var rows = [
-            Row("Branch", [Run(PromotionCards.shortRef(view.sourceRef), .mono)]
-                + (view.commitsAhead.map { [Run(" · \(plural($0, "commit")) ahead of \(into)")] } ?? [])),
-            Row("Tasks", [Run(PromotionCards.tasksLine(view))], bullets: view.tasks.map(\.title)),
-            Row("Checks", view.checks.isEmpty
-                ? [Run("No check is configured — nothing ran on the combined tree")]
-                : [Run("✓ Passed on the combined tree", .ok)] + view.checks.flatMap(checkLine)),
+            Row(l10n.t(S.approvalMergeBranch), [Run(PromotionCards.shortRef(view.sourceRef), .mono)]
+                + (view.commitsAhead.map {
+                    [Run(" · " + l10n.t(P.mergeCommitsAhead, ["count": .number($0), "branch": .text(into)]))]
+                } ?? [])),
+            Row(l10n.t(P.projectTasks), [Run(PromotionCards.tasksLine(view, l10n: l10n))], bullets: view.tasks.map(\.title)),
+            Row(l10n.t(S.approvalMergeChecks), view.checks.isEmpty
+                ? [Run(l10n.t(P.promoteNoCheck))]
+                : [Run(l10n.t(P.promoteChecksPassed), .ok)] + view.checks.flatMap { checkLine($0, l10n: l10n) }),
         ]
         var upstream: [Run] = []
         if let synced = view.upstream?.syncedAt.flatMap({ RelativeTime.ago($0, now: now) }) {
-            upstream = [Run("synced \(synced) · ")]
+            upstream = [Run(l10n.t(P.promoteSynced, ["ago": .text(l10n.agoWords(synced))]) + " · ")]
         } else if let checked = view.upstreamShaChecked {
-            upstream = [Run("checked against "), Run(short(checked), .mono), Run(" · ")]
+            upstream = runs(l10n.segments(P.promoteCheckedAgainst, ["sha": .text(short(checked))]), tag0: .mono)
+                + [Run(" · ")]
         }
         rows.append(Row(into, upstream + [view.conflicts.isEmpty
-            ? Run("no conflicts", .ok) : Run("\(plural(view.conflicts.count, "file")) conflict", .bad)]))
-        if let met = criteriaMet, let line = PromotionCards.criteriaLine(met: met.met, of: met.total) {
-            rows.append(Row("Criteria", [Run(line)]))
+            ? Run(l10n.t(P.mergeNoConflicts), .ok)
+            : Run(l10n.t(P.mergeReasonConflict, ["count": .number(view.conflicts.count)]), .bad)]))
+        if let met = criteriaMet, let line = PromotionCards.criteriaLine(met: met.met, of: met.total, l10n: l10n) {
+            rows.append(Row(l10n.t(S.approvalMergeCriteria), [Run(line)]))
         }
         // The blockers a person still has to decide, on the tasks this merge would bring in.
         let brought = Set(view.taskIds)
@@ -76,85 +84,116 @@ public enum PromotionReviewRows {
                 && blocker.subjectId.map(brought.contains) == true
         }
         if !open.isEmpty {
-            rows.append(Row("Blockers", [Run("\(plural(open.count, "blocker")) open on the tasks this brings in", .warn),
-                                         Run(" — merging decides them too")],
+            rows.append(Row(l10n.t(P.projectBlockers),
+                            [Run(l10n.t(P.promoteBlockersOpen, ["count": .number(open.count)]), .warn),
+                             Run(" — " + l10n.t(P.promoteBlockersDecidedToo))],
                             bullets: open.map {
-                                [ProjectPage.blockerHeadline($0).title, $0.subjectTitle ?? ""]
+                                [ProjectPage.blockerHeadline($0, l10n: l10n).title, $0.subjectTitle ?? ""]
                                     .filter { !$0.isEmpty }.joined(separator: " · ")
                             }))
         }
-        var lands: [Run] = view.landsTreeSha.map { [Run("exactly the tested tree "), Run(short($0), .mono), Run(" · ")] } ?? []
-        lands.append(Run(view.landsAs == "MERGE_COMMIT" ? "as a merge commit" : "by fast-forward"))
-        if let files = view.filesChanged { lands.append(Run(" · \(plural(files, "file"))")) }
-        rows.append(Row("Lands", lands))
+        var lands: [Run] = view.landsTreeSha.map {
+            runs(l10n.segments(P.promoteTestedTree, ["sha": .text(short($0))]), tag0: .mono) + [Run(" · ")]
+        } ?? []
+        lands.append(Run(l10n.t(view.landsAs == "MERGE_COMMIT" ? P.promoteAsMergeCommit : P.promoteFastForward)))
+        if let files = view.filesChanged {
+            lands.append(Run(" · " + l10n.t(P.checkoutFiles, ["count": .number(files)])))
+        }
+        rows.append(Row(l10n.t(S.approvalMergeLands), lands))
         return rows
     }
 
     // MARK: B — it is landing
 
-    private static func merging(_ view: ProjectPromotionView, now: Date) -> [Row] {
+    private static func merging(_ view: ProjectPromotionView, now: Date, l10n: OrbitL10n) -> [Row] {
         let running = view.execution?.state == "RUNNING"
-        var status = PromotionCards.mergingStatusLine(view)
+        var status = PromotionCards.mergingStatusLine(view, l10n: l10n)
         if running, view.execution?.phase == "CHECK" {
             let into = RunSettings.mainBranchName(view.upstreamRef)
-            let moved = view.recheck?.upstreamMovedBy.map { " \(plural($0, "commit"))" } ?? ""
-            status = (view.state == .rechecking ? "\(into) moved\(moved) since the check — " : "") + "re-checking the combined tree"
+            if view.state != .rechecking {
+                status = l10n.t(P.mergeStatusRechecking)
+            } else if let moved = view.recheck?.upstreamMovedBy {
+                status = l10n.t(P.promoteStatusMovedBy, ["branch": .text(into), "count": .number(moved)])
+            } else {
+                status = l10n.t(P.mergeStatusMovedRechecking, ["branch": .text(into)])
+            }
             if let began = (view.recheck?.startedAt ?? view.recheckedAt).flatMap(RelativeTime.parse) {
-                let typical = view.recheck?.typicalMs.map { " of ~\(RelativeTime.span(Double($0) / 1_000))" }
-                status += " (\(RelativeTime.span(now.timeIntervalSince(began)))\(typical ?? " so far"))"
+                let elapsed = l10n.spanWords(RelativeTime.span(now.timeIntervalSince(began)))
+                if let typicalMs = view.recheck?.typicalMs {
+                    let typical = l10n.spanWords(RelativeTime.span(Double(typicalMs) / 1_000))
+                    status += l10n.t(P.promoteElapsedOf, ["span": .text(elapsed), "typical": .text(typical)])
+                } else {
+                    status += l10n.t(P.promoteElapsed, ["span": .text(elapsed)])
+                }
             }
         }
-        return [Row("Status", [Run(status)], spins: running), Row("You", [Run(PromotionCards.nothingToDo)])]
+        return [Row(l10n.t(S.approvalMergeStatus), [Run(status)], spins: running),
+                Row(l10n.t(P.projectWhoYou), [Run(PromotionCards.Words(l10n).nothingToDo)])]
     }
 
     // MARK: D — it cannot merge yet
 
-    private static func blocked(_ view: ProjectPromotionView, landings: [ProjectLandTask]) -> [Row] {
+    private static func blocked(_ view: ProjectPromotionView, landings: [ProjectLandTask], l10n: OrbitL10n) -> [Row] {
         let source = PromotionCards.shortRef(view.sourceRef)
         let into = RunSettings.mainBranchName(view.upstreamRef)
         let failed = view.checks.filter { !$0.passed }
         let why: [Run]
         if view.blockedReason == "ALREADY_LANDED" {
-            why = [Run("Nothing to merge — \(source) is already on \(into)", .bad)]
+            why = [Run(l10n.t(P.promoteNothingToMerge, ["source": .text(source), "branch": .text(into)]), .bad)]
         } else if view.blockedReason == "ERROR" {
-            why = [Run("The merge stopped on an error — no check failed", .bad)]
+            why = [Run(l10n.t(P.promoteStoppedOnError), .bad)]
         } else if !view.conflicts.isEmpty {
-            why = [Run("\(plural(view.conflicts.count, "file")) conflict", .bad), Run(" with \(into) after syncing: ")]
+            let sep = l10n.t(S.ownerRequestListSeparator)
+            why = runs(l10n.segments(P.promoteConflicts,
+                                     ["count": .number(view.conflicts.count), "branch": .text(into)]), tag0: .bad)
                 + view.conflicts.enumerated().flatMap { index, path in
-                    (index > 0 ? [Run(", ")] : []) + [Run(path, .mono)]
+                    (index > 0 ? [Run(sep)] : []) + [Run(path, .mono)]
                 }
         } else if !failed.isEmpty {
-            why = [Run("Checks failed on the combined tree", .bad)] + failed.flatMap(checkLine)
+            why = [Run(l10n.t(P.promoteChecksFailed), .bad)] + failed.flatMap { checkLine($0, l10n: l10n) }
         } else {
-            why = [Run("The combined tree could not be built on \(into)", .bad)]
+            why = [Run(l10n.t(P.promoteTreeNotBuilt, ["branch": .text(into)]), .bad)]
         }
-        var rows = [Row("Why", why)]
-        if let inFront = PromotionCards.blockedByLine(view, landings: landings) {
-            rows.append(Row(PromotionCards.blockedByLabel, [Run(inFront)]))
+        var rows = [Row(l10n.t(S.subagentWhy), why)]
+        if let inFront = PromotionCards.blockedByLine(view, landings: landings, l10n: l10n) {
+            rows.append(Row(PromotionCards.Words(l10n).blockedByLabel, [Run(inFront)]))
         }
-        rows.append(Row("Then", [Run("checks re-run and this card comes back as “Merge \(source) into \(into)?”")]))
+        let then = l10n.t(P.promoteThen, ["source": .text(source), "branch": .text(into)])
+        rows.append(Row(l10n.t(P.promoteThenLabel), [Run(then)]))
         return rows
     }
 
     // MARK: C — it merged
 
-    private static func merged(_ view: ProjectPromotionView, now: Date) -> [Row] {
+    private static func merged(_ view: ProjectPromotionView, now: Date, l10n: OrbitL10n) -> [Row] {
         guard let merged = view.merged else { return [] }
         let source = PromotionCards.shortRef(view.sourceRef)
-        let who = merged.automatic == true ? PromotionCards.byOrbit : "by you"
-        let when = RelativeTime.ago(merged.at, now: now).map { " · \($0)" } ?? ""
-        var rows = [Row("Commit", [Run(short(merged.sha), .mono), Run(" · merge of \(source) · \(who)\(when)")]),
-                    Row(PromotionCards.nowOnLabel(view), [Run(PromotionCards.nowOnMainLine(view))],
+        let w = PromotionCards.Words(l10n)
+        let who = merged.automatic == true ? w.byOrbit : w.byYou
+        let when = RelativeTime.ago(merged.at, now: now).map { " · \(l10n.agoWords($0))" } ?? ""
+        let ofSource = l10n.t(P.promoteMergeOf, ["source": .text(source)])
+        var rows = [Row(l10n.t(S.approvalMergeCommit), [Run(short(merged.sha), .mono), Run(" · \(ofSource) · \(who)\(when)")]),
+                    Row(PromotionCards.nowOnLabel(view, l10n: l10n), [Run(PromotionCards.nowOnMainLine(view, l10n: l10n))],
                         bullets: view.tasks.map(\.title))]
-        if let undo = PromotionCards.revertLine(view) { rows.append(Row("Undo", [Run(undo, .mono)])) }
-        rows.append(Row("Next", [Run("\(source) keeps going")]))
+        if let undo = PromotionCards.revertLine(view) { rows.append(Row(l10n.t(OrbitL10n.Common.undo), [Run(undo, .mono)])) }
+        rows.append(Row(l10n.t(P.promoteNextLabel), [Run(l10n.t(P.promoteKeepsGoing, ["source": .text(source)]))]))
         return rows
     }
 
-    private static func checkLine(_ check: IntegrationCheckResult) -> [Run] {
-        [Run(" · "), Run(check.command, .mono), Run(" · \(ExceptionCards.checkDuration(check.durationMs ?? 0))")]
+    private static func checkLine(_ check: IntegrationCheckResult, l10n: OrbitL10n) -> [Run] {
+        let elapsed = l10n.spanWords(ExceptionCards.checkDuration(check.durationMs ?? 0))
+        return [Run(" · "), Run(check.command, .mono), Run(" · \(elapsed)")]
+    }
+
+    private static func runs(_ segments: [OrbitL10n.Segment], tag0: Face) -> [Run] {
+        segments.flatMap { segment -> [Run] in
+            switch segment {
+            case .text(let value): return value.isEmpty ? [] : [Run(value)]
+            case .tag(0, let children): return [Run(children.map(\.plainText).joined(), tag0)]
+            case .tag(_, let children): return runs(children, tag0: tag0)
+            }
+        }
     }
 
     private static func short(_ sha: String) -> String { String(sha.prefix(7)) }
-    private static func plural(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 }

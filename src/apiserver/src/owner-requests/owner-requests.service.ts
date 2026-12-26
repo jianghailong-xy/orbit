@@ -65,6 +65,7 @@ import {
   newLandingPolicyChangePayload,
 } from './landing-policy-change';
 import { NO_DONE_RECORD, reopenRecordOfPress } from '../projects/project-done-derived';
+import { CompletionInputRouter } from '../projects/completion-input-router.service';
 import { tellCoordinatorProjectReopened } from '../projects/project-started';
 import { SessionsService } from '../sessions/sessions.service';
 import {
@@ -88,6 +89,12 @@ import {
   PREVIEW_PUBLIC_OFF,
   publicPreviewsEnabled,
 } from '../managed-runners/sandbox-preview';
+import {
+  isValidServiceSecretName,
+  SERVICE_SECRET_NAME_INVALID,
+  SERVICE_SECRET_STORE_UNAVAILABLE,
+  serviceSecretStoreAvailable,
+} from '../managed-runners/service-secret-crypto';
 import { clampedManagedConcurrency, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { regateWaitingCandidatesInTx, settleRegatedLandings } from '../projects/landing-owner-reach';
@@ -106,9 +113,11 @@ import {
   OWNER_REQUEST_EXPIRED,
   OWNER_REQUEST_NOT_ASKER,
   OWNER_REQUEST_NOT_PENDING,
+  OWNER_SECRET_MAX_DAYS,
   OwnerRequestNotFileable,
   PROJECT_REOPEN,
   PUBLIC_PREVIEW,
+  reservedSecretEnvVar,
   SETTINGS_ALREADY_SET,
   SETTINGS_CHANGE,
   SETTINGS_CHANGE_DECLINED,
@@ -220,8 +229,8 @@ export type OwnerRequestView = Prisma.OwnerRequestGetPayload<{ select: typeof VI
   askedBySessionId: string;
   /** SECRET: the latest grant of the owner's key (design §2), or null before one was entered. Never the value. */
   secretGrant?: OwnerSecretGrantView | null;
-  /** SECRET: what ends the key (§6.1) — its task (TASK_ENDED) or, for a session with no task, the session. */
-  secretScope?: 'TASK' | 'SESSION';
+  /** SECRET: what ends the key (§6.1) — its task (TASK_ENDED), its session, or a hosted service (SERVICE). */
+  secretScope?: 'TASK' | 'SESSION' | 'SERVICE';
   /** SECRET: every key the request asks for, in order — one for a single-key request. They share `secretSpec.runnerId`. */
   secretSpecs?: OwnerRequestSecretKey[];
   /** BROWSER_SIGN_IN and PROJECT_REOPEN: the asking session's title, which the card names ("From session …"); null
@@ -273,6 +282,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     /** The profile a managed runner's concurrency ceiling is read from (managed-runner-concurrency.ts): a CHANGE above
      *  it is refused when filed and clamped when applied. Absent or null (managed runners off): no ceiling. */
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
+    /** Re-wakes LANDING_WORK_READY after reopening a project with uncovered staged work (`reopenProject`). */
+    @Optional() private readonly completionInputs?: CompletionInputRouter,
   ) {}
 
   onModuleInit(): void {
@@ -732,6 +743,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
           why: text.why,
           payload: newProjectReopenPayload({
             projectId,
+            projectTitle: project.title,
             statusAtAsk: project.status as ProjectReopenSettledStatus,
             settledAt: projectSettledAt(project),
             plannedWork: text.plannedWork,
@@ -862,6 +874,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       }).catch((e) =>
         this.logger.warn(`coordinator not told project ${projectId} was reopened: ${(e as { message?: string })?.message ?? String(e)}`));
     }
+    if (!answered.alreadyOpen) {
+      await this.completionInputs?.routeLandingWorkReady([projectId]).catch((e) =>
+        this.logger.warn(`LANDING_WORK_READY delivery after reopening project ${projectId} failed: ${(e as { message?: string })?.message ?? String(e)}`));
+    }
     return this.get(ownerId, id);
   }
 
@@ -915,6 +931,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
       const payload = newLandingPolicyChangePayload({
         projectId,
+        projectTitle: project.title,
         basePolicyRevision: currentPolicy?.policyRevision ?? 0,
         previousPolicyText: currentPolicy?.policyText ?? '',
         proposedPolicyText: text.policyText,
@@ -1238,10 +1255,25 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<OwnerRequestView & { created: boolean }> {
     const minutes = checkedPublicPreviewMinutes(publicMinutes);
     const route = await this.prisma.managedSandboxRoute.findFirst({
-      where: { id: routeId, pendingPublicApproval: true, revokedAt: null, sandbox: { accountId: ownerId } },
-      select: { id: true, host: true, port: true, sandbox: { select: { account: { select: { disabledAt: true } } } } },
+      where: {
+        id: routeId,
+        pendingPublicApproval: true,
+        revokedAt: null,
+        OR: [
+          { sandbox: { accountId: ownerId } },
+          { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' } } },
+        ],
+      },
+      select: {
+        id: true,
+        host: true,
+        port: true,
+        sandbox: { select: { account: { select: { disabledAt: true } } } },
+        service: { select: { name: true, account: { select: { disabledAt: true } } } },
+      },
     });
-    if (!route || route.sandbox.account.disabledAt) throw new NotFoundException('preview not found');
+    const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
+    if (!route || !ownerAccount || ownerAccount.disabledAt) throw new NotFoundException('preview not found');
     if (!(await publicPreviewsEnabled(this.prisma))) {
       throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server.' });
     }
@@ -1253,12 +1285,13 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     if (existing) return { ...(await this.get(ownerId, existing.id)), created: false };
 
     const now = new Date();
+    const isService = Boolean(route.service);
     const data = {
       ownerId,
       askedBySessionId: askingSessionId,
       kind: PUBLIC_PREVIEW,
       state: 'PENDING',
-      title: `Make preview port ${route.port} public?`,
+      title: isService ? `Make service ${route.service!.name} public?` : `Make preview port ${route.port} public?`,
       why: `A session asked to let anyone with https://${route.host} open it for ${minutes} minutes. The content is user-hosted and can change after approval.`,
       payload: { routeId: route.id, host: route.host, publicMinutes: minutes } as Prisma.InputJsonValue,
       expiresAt: new Date(now.getTime() + 24 * 60 * 60_000),
@@ -1321,7 +1354,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const granted = await tx.managedSandboxRoute.updateMany({
         where: {
           id: payload.routeId, pendingPublicApproval: true, revokedAt: null, visibility: 'OWNER',
-          sandbox: { accountId: ownerId, account: { disabledAt: null } },
+          OR: [
+            { sandbox: { accountId: ownerId, account: { disabledAt: null } } },
+            { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' }, account: { disabledAt: null } } },
+          ],
         },
         data: { visibility: 'PUBLIC', publicUntil, pendingPublicApproval: false },
       });
@@ -1342,6 +1378,74 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     this.delivery?.kick();
     if (answered) this.realtime?.publishOwnerSignalChanged(ownerId, [answered]);
     return this.get(ownerId, id);
+  }
+
+  /**
+   * Files a write-only SECRET owner card targeting a hosted service's `ManagedServiceSecret` store
+   * (docs/cloud-services-design.md §3.4, §5.2). Values entered by the owner are stored encrypted in
+   * `ManagedServiceSecret` and never returned to any agent or read route.
+   */
+  async requestServiceSecrets(
+    ownerId: string,
+    askingSessionId: string,
+    service: { id: string; name: string },
+    rawNames: readonly string[],
+    rawWhy: string,
+  ): Promise<OwnerRequestView> {
+    if (!serviceSecretStoreAvailable()) {
+      throw new ConflictException({
+        code: SERVICE_SECRET_STORE_UNAVAILABLE,
+        message: 'Service secret storage is unavailable because PROVIDER_SECRET_KEY is not configured.',
+      });
+    }
+    const why = rawWhy.trim();
+    if (!why || why.length > 2000) {
+      throw new BadRequestException('why is required and must be at most 2000 characters.');
+    }
+    const names = [...new Set(rawNames.map((n) => (typeof n === 'string' ? n.trim() : '')))];
+    if (names.length === 0 || names.length > 8) {
+      throw new BadRequestException('names must list between 1 and 8 secret names.');
+    }
+    for (const name of names) {
+      if (!isValidServiceSecretName(name)) {
+        throw new BadRequestException({
+          code: SERVICE_SECRET_NAME_INVALID,
+          message: `Secret name ${JSON.stringify(name)} must match ^[A-Z][A-Z0-9_]{0,63}$.`,
+        });
+      }
+      if (reservedSecretEnvVar(name)) {
+        throw new BadRequestException(`Secret name ${name} is reserved and cannot be requested.`);
+      }
+    }
+    const now = new Date();
+    const keys = names.map((name) => ({ name, envVar: name }));
+    const secretSpec = {
+      name: names[0],
+      envVar: names[0],
+      serviceId: service.id,
+      serviceName: service.name,
+      ...(keys.length > 1 ? { keys } : {}),
+    };
+    const title = names.length === 1
+      ? `Provide ${names[0]} for service ${service.name}`
+      : `Provide ${names.length} secrets for service ${service.name}`;
+    const created = await this.prisma.ownerRequest.create({
+      data: {
+        ownerId,
+        askedBySessionId: askingSessionId,
+        kind: 'SECRET',
+        state: 'PENDING',
+        title,
+        why,
+        secretSpec: secretSpec as Prisma.InputJsonValue,
+        expiresAt: new Date(now.getTime() + OWNER_SECRET_MAX_DAYS * 24 * 60 * 60_000),
+      },
+      select: VIEW,
+    });
+    await this.prisma.session.updateMany({ where: { id: askingSessionId }, data: { listedAt: now } });
+    void this.push?.notifyOwnerRequest(created.id);
+    this.realtime?.publishOwnerSignalChanged(ownerId, [askingSessionId]);
+    return this.get(ownerId, created.id);
   }
 
   /** The owner's requests in one list (`open` unless named), newest first. */
@@ -1463,12 +1567,13 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const scoped = grant ? grant.taskScoped : Boolean(taskOf.get(r.askedBySessionId));
       // `secretSpec` reads as it always has (the first key); `secretSpecs` lists them all.
       const { keys: _keys, ...secretSpec } = (r.secretSpec ?? {}) as Record<string, unknown>;
+      const isServiceSecret = typeof secretSpec.serviceId === 'string' && secretSpec.serviceId.length > 0;
       return {
         ...r,
         secretSpec: r.secretSpec ? (secretSpec as Prisma.JsonValue) : r.secretSpec,
         secretSpecs: secretKeysOf(r.secretSpec),
         secretGrant: grant,
-        secretScope: scoped ? 'TASK' : 'SESSION',
+        secretScope: isServiceSecret ? 'SERVICE' : (scoped ? 'TASK' : 'SESSION'),
       };
     });
   }
@@ -1659,6 +1764,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       applySettingsChanges(tx, { ownerId, requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client));
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
+    this.realtime?.publishForUser(ownerId, RunEventType.PREFERENCES_CHANGED, ownerId);
     return settled;
   }
 

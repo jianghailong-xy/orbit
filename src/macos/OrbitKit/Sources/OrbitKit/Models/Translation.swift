@@ -58,21 +58,31 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Equatable, Senda
         }
     }
 
+    /// The language's name in the UI language (`common.language*`, web `translationLanguageName`).
+    public func localizedName(_ l10n: OrbitL10n) -> String {
+        l10n.t("common.language" + rawValue.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }.joined())
+    }
+
     /// The name without its parenthesis: "Chinese (Simplified)" reads "Chinese".
-    public var shortName: String {
-        name.range(of: " (").map { String(name[..<$0.lowerBound]) } ?? name
+    public var shortName: String { localizedShortName(OrbitL10n(.en)) }
+
+    /// The name without its parenthesis in the UI language: both Chinese scripts read
+    /// `common.languageZhShort` (web `translationLanguageShortName`).
+    public func localizedShortName(_ l10n: OrbitL10n) -> String {
+        self == .zhHans || self == .zhHant ? l10n.t(OrbitL10n.Common.languageZhShort) : localizedName(l10n)
     }
 
     /// The composer tag (6A): "<Language> → <Agent language>", both without their parenthesis —
     /// "Chinese → English".
-    public func tag(to agent: TranslationLanguage) -> String {
-        "\(shortName) → \(agent.shortName)"
+    public func tag(to agent: TranslationLanguage, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.translationTag, ["from": .text(localizedShortName(l10n)), "to": .text(agent.localizedShortName(l10n))])
     }
 
     /// The composer tag while the server is skipping a failing translator (policy board
     /// docs/ux/translation-failure-policy.html, frame 6): "Chinese → English · unavailable, messages will wait".
-    public func tag(to agent: TranslationLanguage, unavailable: Bool) -> String {
-        unavailable ? "\(tag(to: agent)) · \(TranslationCopy.unavailableTag)" : tag(to: agent)
+    public func tag(to agent: TranslationLanguage, unavailable: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let tag = tag(to: agent, l10n: l10n)
+        return unavailable ? l10n.t(OrbitL10n.Sessions.translationTagUnavailable, ["tag": .text(tag)]) : tag
     }
 }
 
@@ -105,67 +115,110 @@ public enum TranslationCopy {
     public static let bilingualIdentifier = "settings.translation.bilingual"
 
     // MARK: In a conversation (frames 4–6)
-    public static let translated = "Translated"
-    public static let showOriginal = "Show original"
-    /// "Show both languages": hides one message's original, and brings it back (not "Show original",
-    /// which swaps the translation for the original).
-    public static let hideOriginal = "Hide original"
-    public static let showBoth = "Show both"
-    /// Its mirror with both languages on: hides one reply's translation, leaving the original alone
-    /// (docs/mocks/translation-original-only); "Show both" brings it back.
-    public static let hideTranslation = "Hide translation"
-    public static let showTranslation = "Show translation"
-    public static let original = "Original"
-    public static let translating = "Translating…"
-    public static let sendFailed = "Couldn't translate, so it wasn't sent"
-    /// Frame 6 of docs/ux/translation-failure-policy.html: after the composer tag while translation is unavailable.
-    public static let unavailableTag = "unavailable, messages will wait"
-    public static let retry = "Retry"
-    public static let sendAsWritten = "Send as written"
-    public static let cancel = "Cancel"
-    public static let replyPending = "Translates when the reply is done"
-    public static let replyFailed = "Couldn't translate this reply"
-    /// Why a held message (or a card answer, `answer: true`) was not sent: the B column of frame 7 of
-    /// docs/ux/translation-failure-policy.html, drawn before "· Retry · Send as written". With no
-    /// reason, or one the board gives no sentence for (NO_KEY, HTTP without a status), it is the
-    /// generic `sendFailed`.
-    public static func sendFailed(_ reason: TranslationFailureReason?, httpStatus: Int? = nil,
-                                  answer: Bool = false) -> String {
-        guard let cause = failureCause(reason, httpStatus: httpStatus) else { return sendFailed }
-        return "\(cause), so \(answer ? "your answer" : "it") wasn't sent"
-    }
+    // The catalog's `sessions.translation*` keys, the same ones the web's `TRANSLATION_COPY` reads
+    // (`TranslationCopyParityTests`). The static words are English; a view draws `Words(l10n)`.
 
-    private static func failureCause(_ reason: TranslationFailureReason?, httpStatus: Int?) -> String? {
-        switch reason {
-        case .timeout: return "The translator didn't answer in time"
-        case .network: return "The translator was unreachable"
-        case .http:
-            guard let status = httpStatus else { return nil }
-            if status == 429 || status >= 500 { return "The translator was unreachable" }
-            if (400..<500).contains(status) { return "The translator refused the message" }
-            return nil
-        case .truncated: return "Too long to translate"
-        case .mangled, .empty: return "The translation came back damaged"
-        case .unavailable: return "Translation is unavailable right now"
-        case .noKey, nil: return nil
+    /// The conversation's translation words in one UI language.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func t(_ key: String) -> String { l10n.t(key) }
+
+        public var translated: String { t(OrbitL10n.Sessions.translationTranslated) }
+        public var showOriginal: String { t(OrbitL10n.Sessions.translationShowOriginal) }
+        /// "Show both languages": hides one message's original, and brings it back (not "Show original",
+        /// which swaps the translation for the original).
+        public var hideOriginal: String { t(OrbitL10n.Sessions.translationHideOriginal) }
+        public var showBoth: String { t(OrbitL10n.Sessions.translationShowBoth) }
+        /// Its mirror with both languages on: hides one reply's translation, leaving the original alone
+        /// (docs/mocks/translation-original-only); "Show both" brings it back.
+        public var hideTranslation: String { t(OrbitL10n.Sessions.translationHideTranslation) }
+        public var showTranslation: String { t(OrbitL10n.Sessions.translationShowTranslation) }
+        public var original: String { t(OrbitL10n.Sessions.translationOriginal) }
+        public var translating: String { t(OrbitL10n.Sessions.translationTranslating) }
+        public var sendFailed: String { t(OrbitL10n.Sessions.translationFailGenericMessage) }
+        /// Frame 6 of docs/ux/translation-failure-policy.html: after the composer tag while translation is unavailable.
+        public var unavailableTag: String { t(OrbitL10n.Sessions.translationUnavailableTag) }
+        public var retry: String { t(OrbitL10n.Sessions.translationRetry) }
+        public var sendAsWritten: String { t(OrbitL10n.Sessions.translationSendAsWritten) }
+        public var cancel: String { t(OrbitL10n.Sessions.translationCancel) }
+        public var replyPending: String { t(OrbitL10n.Sessions.translationReplyPending) }
+        public var replyFailed: String { t(OrbitL10n.Sessions.translationReplyFailed) }
+
+        /// Why a held message (or a card answer, `answer: true`) was not sent: the B column of frame 7 of
+        /// docs/ux/translation-failure-policy.html, drawn before "· Retry · Send as written". With no
+        /// reason, or one the board gives no sentence for (NO_KEY, HTTP without a status), it is the
+        /// generic line (web `translationFailureSentence`).
+        public func sendFailed(_ reason: TranslationFailureReason?, httpStatus: Int? = nil,
+                               answer: Bool = false) -> String {
+            t(TranslationCopy.failureKey(reason, httpStatus: httpStatus, answer: answer))
+        }
+
+        /// Under the owner's bilingual message: "Sent to the agent in English", naming the agent
+        /// language (web `sentToAgentLabel`).
+        public func sentToAgentLabel(_ agentLanguage: TranslationLanguage) -> String {
+            l10n.t(OrbitL10n.Sessions.translationSentToAgent, ["language": .text(agentLanguage.localizedName(l10n))])
+        }
+
+        /// The collapsed original's press (frame 3): "Show English · 9 lines", naming the agent language
+        /// (web `showEnglishLabel`).
+        public func showEnglishLabel(lines count: Int, _ agentLanguage: TranslationLanguage = .agentDefault) -> String {
+            l10n.t(OrbitL10n.Sessions.translationShowAgentOriginal,
+                   ["language": .text(agentLanguage.localizedName(l10n)), "count": .number(count)])
         }
     }
 
-    // "Show both languages" in a conversation (02-bilingual.png, frames 2–4).
-    public static let sentToAgent = "Sent to the agent in"
-    public static let show = "Show"
-    public static let lines = "lines"
+    private static let en = Words(OrbitL10n(.en))
+    public static var translated: String { en.translated }
+    public static var showOriginal: String { en.showOriginal }
+    public static var hideOriginal: String { en.hideOriginal }
+    public static var showBoth: String { en.showBoth }
+    public static var hideTranslation: String { en.hideTranslation }
+    public static var showTranslation: String { en.showTranslation }
+    public static var original: String { en.original }
+    public static var translating: String { en.translating }
+    public static var sendFailed: String { en.sendFailed }
+    public static var unavailableTag: String { en.unavailableTag }
+    public static var retry: String { en.retry }
+    public static var sendAsWritten: String { en.sendAsWritten }
+    public static var cancel: String { en.cancel }
+    public static var replyPending: String { en.replyPending }
+    public static var replyFailed: String { en.replyFailed }
 
-    /// Under the owner's bilingual message: "Sent to the agent in English", naming the agent
-    /// language (web `sentToAgentLabel`).
-    public static func sentToAgentLabel(_ agentLanguage: TranslationLanguage) -> String {
-        "\(sentToAgent) \(agentLanguage.name)"
+    public static func sendFailed(_ reason: TranslationFailureReason?, httpStatus: Int? = nil,
+                                  answer: Bool = false) -> String {
+        en.sendFailed(reason, httpStatus: httpStatus, answer: answer)
     }
 
-    /// The collapsed original's press (frame 3): "Show English · 9 lines", naming the agent language
-    /// (web `showEnglishLabel`).
+    /// The catalog key of the failure line (web `TRANSLATION_FAILURE_LINES` / `translationFailureLineOf`).
+    static func failureKey(_ reason: TranslationFailureReason?, httpStatus: Int?, answer: Bool) -> String {
+        typealias K = OrbitL10n.Sessions
+        let pair: (String, String)
+        switch reason {
+        case .timeout: pair = (K.translationFailTimeoutMessage, K.translationFailTimeoutAnswer)
+        case .network: pair = (K.translationFailUnreachableMessage, K.translationFailUnreachableAnswer)
+        case .http:
+            if let status = httpStatus, status == 429 || status >= 500 {
+                pair = (K.translationFailUnreachableMessage, K.translationFailUnreachableAnswer)
+            } else if let status = httpStatus, (400..<500).contains(status) {
+                pair = (K.translationFailRefusedMessage, K.translationFailRefusedAnswer)
+            } else {
+                pair = (K.translationFailGenericMessage, K.translationFailGenericAnswer)
+            }
+        case .truncated: pair = (K.translationFailTruncatedMessage, K.translationFailTruncatedAnswer)
+        case .mangled, .empty: pair = (K.translationFailDamagedMessage, K.translationFailDamagedAnswer)
+        case .unavailable: pair = (K.translationFailUnavailableMessage, K.translationFailUnavailableAnswer)
+        case .noKey, nil: pair = (K.translationFailGenericMessage, K.translationFailGenericAnswer)
+        }
+        return answer ? pair.1 : pair.0
+    }
+
+    public static func sentToAgentLabel(_ agentLanguage: TranslationLanguage) -> String {
+        en.sentToAgentLabel(agentLanguage)
+    }
+
     public static func showEnglishLabel(lines count: Int, _ agentLanguage: TranslationLanguage = .agentDefault) -> String {
-        "\(show) \(agentLanguage.name) · \(count) \(lines)"
+        en.showEnglishLabel(lines: count, agentLanguage)
     }
 }
 
@@ -995,17 +1048,54 @@ public enum SessionTranslation {
     /// The line under a card answer the server refused with 422 TRANSLATION_FAILED (frame 5): why,
     /// naming "your answer", then Retry and Send as written. `.retryTurn` sends the answer again and
     /// `.sendAsWritten` sends it with `sendAsWritten: true`.
-    public static func refusedAnswerFoot(_ reason: TranslationFailureReason?, httpStatus: Int? = nil) -> [FootPart] {
-        [.text(TranslationCopy.sendFailed(reason, httpStatus: httpStatus, answer: true)),
-         .action(TranslationCopy.retry, .retryTurn),
-         .action(TranslationCopy.sendAsWritten, .sendAsWritten)]
+    public static func refusedAnswerFoot(_ reason: TranslationFailureReason?, httpStatus: Int? = nil,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> [FootPart] {
+        let c = TranslationCopy.Words(l10n)
+        return [.text(c.sendFailed(reason, httpStatus: httpStatus, answer: true)),
+                .action(c.retry, .retryTurn),
+                .action(c.sendAsWritten, .sendAsWritten)]
     }
 
     /// The same line read straight off the refusal (`refusalReason`); the generic line when the
     /// server did not say why.
-    public static func refusedAnswerFoot(after error: Error) -> [FootPart] {
+    public static func refusedAnswerFoot(after error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> [FootPart] {
         let why = refusalReason(error)
-        return refusedAnswerFoot(why?.reason, httpStatus: why?.httpStatus)
+        return refusedAnswerFoot(why?.reason, httpStatus: why?.httpStatus, l10n: l10n)
+    }
+
+    /// The catalog keys a foot's words can come from without a parameter: what `localized` reads back.
+    static let footKeys: [String] = {
+        typealias K = OrbitL10n.Sessions
+        return [K.translationTranslated, K.translationShowOriginal, K.translationHideOriginal, K.translationShowBoth,
+                K.translationHideTranslation, K.translationShowTranslation, K.translationOriginal,
+                K.translationTranslating, K.translationRetry, K.translationSendAsWritten, K.translationCancel,
+                K.translationReplyPending, K.translationReplyFailed,
+                K.translationFailTimeoutMessage, K.translationFailTimeoutAnswer,
+                K.translationFailUnreachableMessage, K.translationFailUnreachableAnswer,
+                K.translationFailRefusedMessage, K.translationFailRefusedAnswer,
+                K.translationFailTruncatedMessage, K.translationFailTruncatedAnswer,
+                K.translationFailDamagedMessage, K.translationFailDamagedAnswer,
+                K.translationFailUnavailableMessage, K.translationFailUnavailableAnswer,
+                K.translationFailGenericMessage, K.translationFailGenericAnswer]
+    }()
+    private static let footKeyByEnglish: [String: String] = {
+        let en = OrbitL10n(.en)
+        return Dictionary(footKeys.map { (en.t($0), $0) }, uniquingKeysWith: { first, _ in first })
+    }()
+
+    /// A foot in the UI language. A model keeps some feet between draws (a refused answer's line stays
+    /// until the next send), built in English; `TranslationFootView` draws every foot through this, so
+    /// the words follow the language the app is in now. Words that are not the catalog's are left alone.
+    public static func localized(_ parts: [FootPart], _ l10n: OrbitL10n) -> [FootPart] {
+        guard l10n.language != .en else { return parts }
+        func word(_ s: String) -> String { footKeyByEnglish[s].map { l10n.t($0) } ?? s }
+        return parts.map { part in
+            switch part {
+            case .text(let s): return .text(word(s))
+            case .chip(let s): return .chip(word(s))
+            case .action(let s, let action): return .action(word(s), action)
+            }
+        }
     }
 
     /// One piece of the line under a translated message.
@@ -1036,22 +1126,24 @@ public enum SessionTranslation {
     /// but "Hide original" ↔ "Show both" for its English (`originalHidden`, docs/mocks/translation-hide-original).
     public static func userFoot(_ translation: TurnTranslation?, flipped: Bool, bilingual: Bool = false,
                                 agentLanguage: TranslationLanguage = .agentDefault,
-                                originalHidden: Bool = false, cancellable: Bool = false) -> [FootPart] {
+                                originalHidden: Bool = false, cancellable: Bool = false,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> [FootPart] {
         guard let translation else { return [] }
+        let c = TranslationCopy.Words(l10n)
         if bilingual, translation.state == .done {
-            return [.text(TranslationCopy.sentToAgentLabel(agentLanguage)), hideOriginalAction(originalHidden)]
+            return [.text(c.sentToAgentLabel(agentLanguage)), hideOriginalAction(originalHidden, c)]
         }
         switch translation.state {
         case .translating:
-            return [.chip(TranslationCopy.translating)]
+            return [.chip(c.translating)]
         case .failed:
-            return [.text(TranslationCopy.sendFailed(translation.failureReason, httpStatus: translation.httpStatus)),
-                    .action(TranslationCopy.retry, .retryTurn),
-                    .action(TranslationCopy.sendAsWritten, .sendAsWritten)]
-                + (cancellable ? [.action(TranslationCopy.cancel, .cancelTurn)] : [])
+            return [.text(c.sendFailed(translation.failureReason, httpStatus: translation.httpStatus)),
+                    .action(c.retry, .retryTurn),
+                    .action(c.sendAsWritten, .sendAsWritten)]
+                + (cancellable ? [.action(c.cancel, .cancelTurn)] : [])
         case .done:
-            return [flipped ? .action(TranslationCopy.showTranslation, .flip)
-                            : .action(TranslationCopy.showOriginal, .flip)]
+            return [flipped ? .action(c.showTranslation, .flip)
+                            : .action(c.showOriginal, .flip)]
         case .sentAsWritten:
             return []
         }
@@ -1071,27 +1163,29 @@ public enum SessionTranslation {
     /// docs/mocks/translation-hide-original), or "Original · Show both" once its translation is
     /// (`flipped`, docs/mocks/translation-original-only).
     public static func replyFoot(_ translation: ReplyTranslation?, pending: Bool, flipped: Bool,
-                                 bilingual: Bool = false, originalHidden: Bool = false) -> [FootPart] {
+                                 bilingual: Bool = false, originalHidden: Bool = false,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> [FootPart] {
+        let c = TranslationCopy.Words(l10n)
         if let translation, translation.failed {
-            return [.text(TranslationCopy.replyFailed), .action(TranslationCopy.retry, .retryReply)]
+            return [.text(c.replyFailed), .action(c.retry, .retryReply)]
         }
         if bilingual, translation?.text != nil {
-            if flipped { return [.text(TranslationCopy.original), .action(TranslationCopy.showBoth, .flip)] }
-            if originalHidden { return [.text(TranslationCopy.translated), hideOriginalAction(true)] }
-            return [.text(TranslationCopy.translated), hideOriginalAction(false),
-                    .action(TranslationCopy.hideTranslation, .flip)]
+            if flipped { return [.text(c.original), .action(c.showBoth, .flip)] }
+            if originalHidden { return [.text(c.translated), hideOriginalAction(true, c)] }
+            return [.text(c.translated), hideOriginalAction(false, c),
+                    .action(c.hideTranslation, .flip)]
         }
         if translation?.text != nil {
             return flipped
-                ? [.text(TranslationCopy.original), .action(TranslationCopy.showTranslation, .flip)]
-                : [.text(TranslationCopy.translated), .action(TranslationCopy.showOriginal, .flip)]
+                ? [.text(c.original), .action(c.showTranslation, .flip)]
+                : [.text(c.translated), .action(c.showOriginal, .flip)]
         }
-        return pending ? [.chip(TranslationCopy.replyPending)] : []
+        return pending ? [.chip(c.replyPending)] : []
     }
 
     /// "Hide original", or "Show both" once this message's original is hidden.
-    private static func hideOriginalAction(_ hidden: Bool) -> FootPart {
-        .action(hidden ? TranslationCopy.showBoth : TranslationCopy.hideOriginal, .hideOriginal)
+    private static func hideOriginalAction(_ hidden: Bool, _ c: TranslationCopy.Words) -> FootPart {
+        .action(hidden ? c.showBoth : c.hideOriginal, .hideOriginal)
     }
 
     /// The words the owner's bubble shows: what they wrote, unless a delivered message is flipped to

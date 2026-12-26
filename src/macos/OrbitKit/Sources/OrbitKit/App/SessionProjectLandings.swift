@@ -1,17 +1,39 @@
 import Foundation
 
-/// Copy and pure presentation helpers for a source session's landing slot on its worktree card.
-public enum SessionLandingsCopy {
-    public static let landing = "Landing"
-    public static let sourceNothingToLand = "Nothing to land"
-    public static let checksFailed = "checks failed"
-    public static let conflict = "conflict"
-    public static let error = "error"
-    public static let running = "running"
-    public static let queuedToLand = "Queued to land"
-    public static let landingStopped = "Landing stopped"
-    public static let into = "into"
-    public static let inTarget = "In"
+/// The words of a source session's landing slot on its worktree card, read from the shared catalog.
+public struct SessionLandingsCopy: Sendable {
+    public let l10n: OrbitL10n
+    public init(_ l10n: OrbitL10n = OrbitL10n(.en)) { self.l10n = l10n }
+    private typealias P = OrbitL10n.Projects
+
+    public var sourceNothingToLand: String { l10n.t(P.landingPageNothingToLand) }
+    public var queuedToLand: String { l10n.t(P.landingSourceQueued) }
+    public var running: String { l10n.t(P.landingPageRunning) }
+    /// "into Wiki chat".
+    public func into(_ target: String) -> String { l10n.t(P.landingSourceInto, ["target": .text(target)]) }
+    /// "✓ In Wiki chat".
+    public func inTarget(_ target: String) -> String { l10n.t(P.landingSourceIn, ["target": .text(target)]) }
+    /// "Landing · checking".
+    public func landing(_ step: String) -> String { l10n.t(P.landingSourceRunning, ["step": .text(step)]) }
+    /// "Landing · declined", for a landing settled without landing anything; nil for any other end.
+    public func settled(_ settledAs: String) -> String? {
+        switch settledAs {
+        case "HANDLED": return l10n.t(P.landingSourceHandled)
+        case "DECLINED": return l10n.t(P.landingSourceDeclined)
+        case "CANCELLED": return l10n.t(P.landingSourceCancelled)
+        case "DELETED": return l10n.t(P.landingSourceDeleted)
+        default: return nil
+        }
+    }
+    /// "Landing stopped · checks failed"; nil for a state that is not a stop.
+    public func stopped(_ state: String) -> String? {
+        switch state {
+        case "CHECK_FAILED": return l10n.t(P.landingSourceStoppedChecks)
+        case "CONFLICT": return l10n.t(P.landingSourceStoppedConflict)
+        case "ERROR": return l10n.t(P.landingSourceStoppedError)
+        default: return nil
+        }
+    }
 }
 
 public enum SessionProjectLandings {
@@ -22,45 +44,35 @@ public enum SessionProjectLandings {
     /// `project/<id>`.
     public static func sourceSlot(_ landing: SessionSourceLanding?,
                                   membership: SessionProjectMembership?,
-                                  main: String = "main") -> SourceLandingSlot? {
+                                  main: String = "main", l10n: OrbitL10n = OrbitL10n(.en)) -> SourceLandingSlot? {
         guard let landing else { return nil }
+        let words = SessionLandingsCopy(l10n)
         let target = targetName(landing.targetRef.isEmpty ? main : landing.targetRef, membership: membership)
-        let into = "\(SessionLandingsCopy.into) \(target)"
+        let into = words.into(target)
         switch landing.settledAs {
         case "LANDED", "ALREADY_LANDED":
-            return SourceLandingSlot(kind: .landed, text: "✓ \(SessionLandingsCopy.inTarget) \(target)")
+            return SourceLandingSlot(kind: .landed, text: words.inTarget(target))
         case "MERGED":
-            return SourceLandingSlot(
-                kind: .landed, text: "✓ \(SessionLandingsCopy.inTarget) \(RunSettings.mainBranchName(main))")
+            return SourceLandingSlot(kind: .landed, text: words.inTarget(RunSettings.mainBranchName(main)))
         case "NOTHING_TO_LAND":
-            return SourceLandingSlot(kind: .quiet, text: SessionLandingsCopy.sourceNothingToLand)
-        case "HANDLED", "DECLINED", "CANCELLED", "DELETED":
-            return SourceLandingSlot(
-                kind: .quiet,
-                text: "\(SessionLandingsCopy.landing) · \((landing.settledAs ?? "").lowercased())")
+            return SourceLandingSlot(kind: .quiet, text: words.sourceNothingToLand)
+        case let settled? where words.settled(settled) != nil:
+            return SourceLandingSlot(kind: .quiet, text: words.settled(settled)!)
         default:
             break
         }
+        if let stopped = words.stopped(landing.state) {
+            return SourceLandingSlot(kind: .stopped, text: stopped)
+        }
         switch landing.state {
-        case "CHECK_FAILED":
-            return SourceLandingSlot(kind: .stopped,
-                                     text: "\(SessionLandingsCopy.landingStopped) · \(SessionLandingsCopy.checksFailed)")
-        case "CONFLICT":
-            return SourceLandingSlot(kind: .stopped,
-                                     text: "\(SessionLandingsCopy.landingStopped) · \(SessionLandingsCopy.conflict)")
-        case "ERROR":
-            return SourceLandingSlot(kind: .stopped,
-                                     text: "\(SessionLandingsCopy.landingStopped) · \(SessionLandingsCopy.error)")
         case "QUEUED":
-            return SourceLandingSlot(kind: .queued, text: SessionLandingsCopy.queuedToLand, into: into)
+            return SourceLandingSlot(kind: .queued, text: words.queuedToLand, into: into)
         case "RUNNING":
-            let step = landing.phase.flatMap { ProjectPage.integrationPhaseWords(main)[$0] }
-                ?? SessionLandingsCopy.running
-            return SourceLandingSlot(kind: .running, text: "\(SessionLandingsCopy.landing) · \(step)", into: into)
+            let step = landing.phase.flatMap { ProjectPage.integrationPhaseWords(main, l10n: l10n)[$0] }
+                ?? words.running
+            return SourceLandingSlot(kind: .running, text: words.landing(step), into: into)
         default:
-            return SourceLandingSlot(kind: .running,
-                                     text: "\(SessionLandingsCopy.landing) · \(landing.state.lowercased())",
-                                     into: into)
+            return SourceLandingSlot(kind: .running, text: words.landing(landing.state.lowercased()), into: into)
         }
     }
 

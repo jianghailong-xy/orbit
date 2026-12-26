@@ -9,6 +9,9 @@ import io.orbitd.android.core.cards.OwnerRequest
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.cards.OwnerRequestsApi
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
@@ -130,7 +133,8 @@ class OwnerRequestStore internal constructor(private val auth: AuthSession, val 
     }
 
     /** One press through a door: null when it was recorded, else what to say. */
-    suspend fun act(door: suspend OwnerRequestsApi.() -> OwnerRequest): String? = attempt(door)?.let(::message)
+    suspend fun act(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN), door: suspend OwnerRequestsApi.() -> OwnerRequest): String? =
+        attempt(door)?.let { message(it, l10n) }
 
     /** One press through a door: null when it was recorded, else why not. */
     suspend fun attempt(door: suspend OwnerRequestsApi.() -> OwnerRequest): Exception? = try {
@@ -148,12 +152,12 @@ class OwnerRequestStore internal constructor(private val auth: AuthSession, val 
         }
 
         /** What a refused press says: the server's own sentence where it gave one. */
-        fun message(error: Throwable): String = when {
+        fun message(error: Throwable, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when {
             error is ApiError && error.messages.isNotEmpty() -> error.messages.first()
-            error is NetworkException -> "Can't reach Orbit. Check your connection and try again."
-            error is ApiError -> "Orbit couldn't do this (error ${error.status}). Try again."
+            error is NetworkException -> l10n.t(Sessions.ownerRequestErrorOffline)
+            error is ApiError -> l10n.t(Sessions.ownerRequestErrorStatus, mapOf("status" to error.status))
             error is ProtocolException || error is SerializationException -> ScheduleApi.UNREADABLE
-            else -> "Couldn't reach Orbit. Please try again."
+            else -> l10n.t(Sessions.ownerRequestErrorUnknown)
         }
     }
 }

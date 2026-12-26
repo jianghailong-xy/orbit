@@ -30,7 +30,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.reader.personWords
 import io.orbitd.android.ui.LocalOrbitColors
@@ -42,46 +47,49 @@ import kotlinx.serialization.json.JsonObject
 
 /** The settings a start left a project running with, in one line (OrbitKit `RunSettings.parts`, web `runSettingsParts`). */
 object RunSettingsSummary {
-    const val mergeCheckSet = "merge check set"
-    const val noMergeCheck = "no merge check"
-    const val settingDiffers = "Not what the coordinator suggested"
+    private val en = OrbitL10n(UiLanguage.EN)
+    val mergeCheckSet get() = en.t(Projects.startRunSummaryMergeCheckSet)
+    val noMergeCheck get() = en.t(Projects.startRunSummaryNoMergeCheck)
+    val settingDiffers get() = en.t(Projects.startRunSettingDiffers)
 
     data class Part(val key: String, val text: String, val differs: Boolean)
 
     /** "project/34yca… · 3 tasks at a time · merge check set", every part the owner changed marked. Every project is Automatic,
      *  so the line says nothing of `automatic`, as web's `runSettingsParts` does not. */
-    fun parts(settings: JsonObject, differs: List<String> = emptyList()): List<Part> {
+    fun parts(settings: JsonObject, differs: List<String> = emptyList(), l10n: OrbitL10n = en): List<Part> {
         val tasks = settings.number("maxConcurrentTasks")
         val line = when {
-            settings.text("line") == "MAIN" -> RunSettings.lineMain(RunSettings.mainBranchName(settings.text("upstreamRef")))
+            settings.text("line") == "MAIN" -> RunSettings.lineMain(RunSettings.mainBranchName(settings.text("upstreamRef")), l10n)
             !settings.text("projectBranchName").isNullOrEmpty() -> RunSettings.shortBranch(settings.text("projectBranchName")!!)
-            else -> RunSettings.lineProjectBranch
+            else -> l10n.t(Projects.startRunLineProjectBranch)
         }
         return listOf(
             Part("line", line, "line" in differs),
-            Part("maxConcurrentTasks", "$tasks ${RunSettings.tasksAtATime(tasks)}", "maxConcurrentTasks" in differs),
-            Part("mergeCheckCommand", if (settings.text("mergeCheckCommand").isNullOrEmpty()) noMergeCheck else mergeCheckSet,
-                "mergeCheckCommand" in differs),
+            Part("maxConcurrentTasks", l10n.t(Projects.startRunCountAtATime, mapOf("count" to (tasks ?: 0))), "maxConcurrentTasks" in differs),
+            Part("mergeCheckCommand", l10n.t(if (settings.text("mergeCheckCommand").isNullOrEmpty()) Projects.startRunSummaryNoMergeCheck
+                else Projects.startRunSummaryMergeCheckSet), "mergeCheckCommand" in differs),
         )
     }
 
-    fun line(settings: JsonObject, differs: List<String> = emptyList()) = parts(settings, differs).joinToString(" · ") { it.text }
+    fun line(settings: JsonObject, differs: List<String> = emptyList(), l10n: OrbitL10n = en) =
+        parts(settings, differs, l10n).joinToString(" · ") { it.text }
 
     /** The same line for a reader who cannot see the bold: every changed setting followed by what that means. */
-    fun spokenLine(settings: JsonObject, differs: List<String>) =
-        parts(settings, differs).joinToString(" · ") { if (it.differs) "${it.text} ($settingDiffers)" else it.text }
+    fun spokenLine(settings: JsonObject, differs: List<String>, l10n: OrbitL10n = en) =
+        parts(settings, differs, l10n).joinToString(" · ") { if (it.differs) "${it.text} (${l10n.t(Projects.startRunSettingDiffers)})" else it.text }
 }
 
 /** The run-settings line, every setting the owner changed from the coordinator's suggestion in bold. */
 @Composable
 internal fun RunSettingsSummaryText(settings: JsonObject, differs: List<String>, modifier: Modifier = Modifier) {
-    val parts = RunSettingsSummary.parts(settings, differs)
+    val l10n = LocalOrbitL10n.current
+    val parts = RunSettingsSummary.parts(settings, differs, l10n)
     Text(buildAnnotatedString {
         parts.forEachIndexed { index, part ->
             if (index > 0) append(" · ")
             if (part.differs) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part.text) } else append(part.text)
         }
-    }, modifier.semantics { contentDescription = RunSettingsSummary.spokenLine(settings, differs) },
+    }, modifier.semantics { contentDescription = RunSettingsSummary.spokenLine(settings, differs, l10n) },
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -105,14 +113,16 @@ private fun ReceiptHead(title: String, tone: Color) {
 }
 
 @Composable
-private fun Provenance() = Text(CriteriaReceipt.provenance, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+private fun Provenance() = Text(LocalOrbitL10n.current.t(Sessions.transcriptFromOrbit), style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** "▸ What this approved · …": a reading control, closed by default, never disabled. */
 @Composable
 private fun Disclosure(tag: String, label: String, open: Boolean, toggle: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.clickable(role = Role.Button, onClick = toggle).semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+    val l10n = LocalOrbitL10n.current
+    Row(Modifier.clickable(role = Role.Button, onClick = toggle).semantics {
+        stateDescription = l10n.t(if (open) Sessions.trayExpanded else Sessions.trayCollapsed) }
         .padding(vertical = 4.dp).testTag(tag), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
         Text("▸", Modifier.rotate(if (open) 90f else 0f).clearAndSetSemantics { }, color = secondary, style = MaterialTheme.typography.labelMedium)
         Text(label, color = secondary, style = MaterialTheme.typography.bodySmall)
@@ -140,12 +150,13 @@ internal fun CriteriaReceiptCard(card: InteractionCard) {
     val warning = LocalOrbitColors.current.needsYou
     val success = LocalOrbitColors.current.success
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val fold = remember(settled) { CriteriaReceipt.fold(settled) }
+    val words = CriteriaReceiptWords(LocalOrbitL10n.current)
+    val fold = remember(settled, words.l10n) { words.fold(settled) }
     var open by rememberSaveable(card.key) { mutableStateOf(false) }
     var unchangedOpen by rememberSaveable(card.key) { mutableStateOf(false) }
     ReceiptFrame(card.key, warning) {
-        ReceiptHead(CriteriaReceipt.heading, warning)
-        Text(CriteriaReceipt.line(settled), Modifier.testTag("${card.key}:line"),
+        ReceiptHead(words.heading, warning)
+        Text(words.line(settled), Modifier.testTag("${card.key}:line"),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = success)
         if (fold != null) {
             Disclosure("${card.key}:fold", fold.summary, open) { open = !open }
@@ -159,7 +170,7 @@ internal fun CriteriaReceiptCard(card: InteractionCard) {
                         }, style = MaterialTheme.typography.bodyMedium)
                         Text(row.badge, style = MaterialTheme.typography.labelSmall, color = warning)
                         row.method?.let { method ->
-                            Text(buildAnnotatedString { append("${CriteriaReceipt.methodLabel}: "); append(runs(method, secondary)) },
+                            Text(buildAnnotatedString { append("${words.methodLabel}: "); append(runs(method, secondary)) },
                                 style = MaterialTheme.typography.labelSmall, color = secondary)
                         }
                     }
@@ -185,17 +196,18 @@ internal fun CriteriaReceiptCard(card: InteractionCard) {
 @Composable
 internal fun StartReceiptCard(card: InteractionCard) {
     val confirmation = card.source
+    val words = StartReceiptWords(LocalOrbitL10n.current)
     val blue = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     ReceiptFrame(card.key, blue) {
-        ReceiptHead(StartReceipt.heading, blue)
-        Text(StartReceipt.line(confirmation), Modifier.testTag("${card.key}:line"), style = MaterialTheme.typography.bodyLarge)
+        ReceiptHead(words.heading, blue)
+        Text(words.line(confirmation), Modifier.testTag("${card.key}:line"), style = MaterialTheme.typography.bodyLarge)
         StartReceipt.startedSettings(confirmation)?.let {
             RunSettingsSummaryText(it, StartReceipt.startedDiffers(confirmation), Modifier.testTag("${card.key}:settings"))
         }
-        Text(StartReceipt.stamp(confirmation), Modifier.testTag("${card.key}:stamp"),
+        Text(words.stamp(confirmation), Modifier.testTag("${card.key}:stamp"),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = secondary)
-        StartReceipt.fold(confirmation)?.let { ReceiptFold(it, card.key, indent = 0.dp) }
+        words.fold(confirmation)?.let { ReceiptFold(it, card.key, indent = 0.dp) }
         Provenance()
     }
 }
@@ -208,6 +220,7 @@ internal fun StartReceiptCard(card: InteractionCard) {
 @Composable
 internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, open: (String) -> Unit, undelivered: Boolean) {
     val started = remember(card.source) { ProjectStarted.parse(card.source) } ?: return
+    val copy = ProjectStartedWords(LocalOrbitL10n.current)
     val tone = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     var allTasks by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -219,15 +232,15 @@ internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, ope
         .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_play), null, Modifier.size(16.dp), tint = tone)
-            Text(ProjectStartedCopy.label(started.by), Modifier.weight(1f),
+            Text(copy.label(started.by), Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = tone, maxLines = 1)
-            Text(ProjectStartedCopy.kind(started.by), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(50))
+            Text(copy.kind(started.by), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(50))
                 .border(1.dp, tone.copy(alpha = 0.30f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
         }
         Text(started.projectTitle, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
         started.settings?.let { RunSettingsSummaryText(it, started.differsFromRequest, Modifier.testTag("turn-project-started:settings")) }
-        Text(ProjectStartedCopy.lead(started), style = MaterialTheme.typography.bodyMedium)
+        Text(copy.lead(started), style = MaterialTheme.typography.bodyMedium)
         if (tasks.isNotEmpty()) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(6.dp))
             .padding(horizontal = 8.dp, vertical = 2.dp).testTag("turn-project-started:tasks")) {
             tasks.forEachIndexed { index, task ->
@@ -239,22 +252,22 @@ internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, ope
                 }
             }
         }
-        ProjectStartedCopy.tasksToggle(started, allTasks)?.let {
+        copy.tasksToggle(started, allTasks)?.let {
             Text(it, Modifier.clickable(role = Role.Button) { allTasks = !allTasks }.padding(vertical = 4.dp),
                 style = MaterialTheme.typography.labelMedium, color = tone)
         }
         if (unlisted > 0 && (allTasks || started.held.size <= ProjectStartedCopy.tasksShown)) {
-            Text(ProjectStartedCopy.moreInProject(unlisted), Modifier.clickable(role = Role.Button) { open("orbit-project:${started.projectId}") }
+            Text(copy.moreInProject(unlisted), Modifier.clickable(role = Role.Button) { open("orbit-project:${started.projectId}") }
                 .padding(vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = tone)
         }
-        LocalStartConfirmations.current?.confirmationFor(started)?.let(StartReceipt::fold)?.let {
+        LocalStartConfirmations.current?.confirmationFor(started)?.let(StartReceiptWords(copy.l10n)::fold)?.let {
             ReceiptFold(it, "turn-project-started", indent = 0.dp)
         }
-        Text(ProjectStartedCopy.meta(started, event?.ts?.let { BackgroundWakeCard.relative(it) }), Modifier.testTag("turn-project-started:meta"),
+        Text(copy.meta(started, event?.ts?.let { BackgroundWakeCard.relative(it) }), Modifier.testTag("turn-project-started:meta"),
             style = MaterialTheme.typography.labelSmall, color = secondary)
-        if (undelivered) Text(ProjectStartedCopy.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+        if (undelivered) Text(copy.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
         val words = event?.personWords()?.trim().orEmpty()
-        Disclosure("turn-project-started:told", ProjectStartedCopy.told, told) { told = !told }
+        Disclosure("turn-project-started:told", copy.told, told) { told = !told }
         if (told && words.isNotEmpty()) SelectionContainer {
             Text(words, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(6.dp))
                 .padding(8.dp).testTag("turn-project-started:words"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

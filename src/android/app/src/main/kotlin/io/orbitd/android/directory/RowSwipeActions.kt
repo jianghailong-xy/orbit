@@ -74,7 +74,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.SessionAction
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -96,14 +100,24 @@ internal data class RowSwipeAction(
 
 /** iOS `SessionRowActions` swipe button words, checked against the Swift sources by `RowSwipeCopyParityTest`. */
 internal object SessionSwipeCopy {
-    const val COMPLETE = "Complete"
-    const val MOVE_TO_OPEN = "Move to Open"
-    const val PIN = "Pin"
-    const val UNPIN = "Unpin"
-    const val SHARE = "Share"
-    const val MOVE = "Move"
-    const val DELETE = "Delete"
-    const val DELETE_PERMANENTLY = "Delete Permanently"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    val COMPLETE: String get() = COMPLETE(en)
+    fun COMPLETE(l10n: OrbitL10n) = l10n.t(Sessions.listComplete)
+    val MOVE_TO_OPEN: String get() = MOVE_TO_OPEN(en)
+    fun MOVE_TO_OPEN(l10n: OrbitL10n) = l10n.t(Sessions.listMoveToOpen)
+    val PIN: String get() = PIN(en)
+    fun PIN(l10n: OrbitL10n) = l10n.t(Sessions.listPin)
+    val UNPIN: String get() = UNPIN(en)
+    fun UNPIN(l10n: OrbitL10n) = l10n.t(Sessions.listUnpin)
+    val SHARE: String get() = SHARE(en)
+    fun SHARE(l10n: OrbitL10n) = l10n.t(Sessions.listShare)
+    val MOVE: String get() = MOVE(en)
+    fun MOVE(l10n: OrbitL10n) = l10n.t(Sessions.folderMove)
+    val DELETE: String get() = DELETE(en)
+    fun DELETE(l10n: OrbitL10n) = l10n.t(Sessions.listDelete)
+    val DELETE_PERMANENTLY: String get() = DELETE_PERMANENTLY(en)
+    fun DELETE_PERMANENTLY(l10n: OrbitL10n) = l10n.t(Sessions.listDeletePermanently)
 }
 
 /** iOS system tint palette for circle swipe buttons and the slid row card, tuned for light and dark themes. */
@@ -534,6 +548,7 @@ internal fun SwipeableSessionRow(
     val canComplete = session.capabilities?.allows(SessionAction.COMPLETE) ?: true
     val canRestore = session.capabilities?.allows(SessionAction.RESTORE) ?: true
     val canPerformPositive = if (isCompleted || isTrash) canRestore else canComplete
+    val l10n = LocalOrbitL10n.current
     val pinned = session.pinnedAt != null
 
     val green = SwipePalette.green()
@@ -544,7 +559,7 @@ internal fun SwipeableSessionRow(
     val positiveAction = if (isCompleted || isTrash) {
         RowSwipeAction(
             id = "restore",
-            title = SessionSwipeCopy.MOVE_TO_OPEN,
+            title = SessionSwipeCopy.MOVE_TO_OPEN(l10n),
             icon = R.drawable.ic_tray_arrow_up,
             tint = blue,
             enabled = canRestore,
@@ -554,7 +569,7 @@ internal fun SwipeableSessionRow(
     } else {
         RowSwipeAction(
             id = "complete",
-            title = SessionSwipeCopy.COMPLETE,
+            title = SessionSwipeCopy.COMPLETE(l10n),
             icon = R.drawable.ic_check_circle,
             tint = green,
             enabled = canComplete,
@@ -565,7 +580,7 @@ internal fun SwipeableSessionRow(
 
     val pinAction = RowSwipeAction(
         id = if (pinned) "unpin" else "pin",
-        title = if (pinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+        title = if (pinned) SessionSwipeCopy.UNPIN(l10n) else SessionSwipeCopy.PIN(l10n),
         icon = if (pinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
         tint = indigo,
         testTag = if (pinned) "session-swipe-action:unpin" else "session-swipe-action:pin",
@@ -575,7 +590,7 @@ internal fun SwipeableSessionRow(
     val deleteAction = if (isTrash) {
         RowSwipeAction(
             id = "purge",
-            title = SessionSwipeCopy.DELETE_PERMANENTLY,
+            title = SessionSwipeCopy.DELETE_PERMANENTLY(l10n),
             icon = R.drawable.ic_trash_slash,
             tint = red,
             destructive = true,
@@ -585,7 +600,7 @@ internal fun SwipeableSessionRow(
     } else {
         RowSwipeAction(
             id = "delete",
-            title = SessionSwipeCopy.DELETE,
+            title = SessionSwipeCopy.DELETE(l10n),
             icon = R.drawable.ic_trash,
             tint = red,
             destructive = true,
@@ -599,7 +614,7 @@ internal fun SwipeableSessionRow(
     val moveAction = if (canMove) {
         RowSwipeAction(
             id = "move",
-            title = SessionSwipeCopy.MOVE,
+            title = SessionSwipeCopy.MOVE(l10n),
             icon = R.drawable.ic_folder,
             tint = indigo,
             testTag = "session-swipe-action:move",
@@ -610,7 +625,7 @@ internal fun SwipeableSessionRow(
     val shareAction = if (!isTrash && onShare != null) {
         RowSwipeAction(
             id = "share",
-            title = SessionSwipeCopy.SHARE,
+            title = SessionSwipeCopy.SHARE(l10n),
             icon = R.drawable.ic_share,
             tint = blue,
             testTag = "session-swipe-action:share",
@@ -645,12 +660,13 @@ internal fun SwipeableFolderRow(
     val blue = SwipePalette.blue()
     val indigo = SwipePalette.indigo()
     val red = SwipePalette.red()
+    val l10n = LocalOrbitL10n.current
     val pinned = folder.isPinned
 
     val leading = listOf(
         RowSwipeAction(
             id = if (pinned) "unpin" else "pin",
-            title = if (pinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+            title = if (pinned) SessionSwipeCopy.UNPIN(l10n) else SessionSwipeCopy.PIN(l10n),
             icon = if (pinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
             tint = indigo,
             testTag = "folder-swipe-action:pin",
@@ -658,7 +674,7 @@ internal fun SwipeableFolderRow(
         ),
         RowSwipeAction(
             id = "new-session",
-            title = "New",
+            title = l10n.t(Sessions.listSwipeNew),
             icon = R.drawable.ic_compose,
             tint = blue,
             testTag = "folder-swipe-action:new-session",
@@ -668,7 +684,7 @@ internal fun SwipeableFolderRow(
     val trailing = listOf(
         RowSwipeAction(
             id = "delete",
-            title = SessionSwipeCopy.DELETE,
+            title = SessionSwipeCopy.DELETE(l10n),
             icon = R.drawable.ic_trash,
             tint = red,
             testTag = "folder-swipe-action:delete",
@@ -676,7 +692,7 @@ internal fun SwipeableFolderRow(
         ),
         RowSwipeAction(
             id = "rename",
-            title = "Rename",
+            title = l10n.t(Sessions.listSwipeRename),
             icon = R.drawable.ic_edit,
             tint = indigo,
             testTag = "folder-swipe-action:rename",

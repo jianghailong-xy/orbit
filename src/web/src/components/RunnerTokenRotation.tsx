@@ -9,6 +9,7 @@ import { Button } from './ui/Button';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
 import { useMachineName } from '../lib/managedRunner';
+import { renderSegments, useLocale } from '../lib/locale';
 
 /**
  * Rotating a runner's token: the confirmation that says what it breaks, then the new token, shown
@@ -17,6 +18,7 @@ import { useMachineName } from '../lib/managedRunner';
  * are drawn.
  */
 export function useRunnerTokenRotation() {
+  const { t, segments } = useLocale();
   const message = useToast();
   const machineNameOf = useMachineName();
   const [confirm, confirmation] = useConfirm();
@@ -36,18 +38,17 @@ export function useRunnerTokenRotation() {
       setCopied(false);
       setRevealed({ name: vars.name, token: data.token });
     },
-    onError: (e: Error) => message.error("Couldn't rotate the token", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerTokenRotateFailed'), e.message),
   });
 
   /** Asked from a menu: `from` is the button that opened it, where focus returns. */
   const confirmRotate = (r: Runner, from?: RefObject<HTMLElement | null>) => {
     setReturnFocus(from);
     void confirm({
-      title: `Rotate token for “${machineNameOf(r)}”?`,
-      description:
-        'This immediately invalidates the runner’s current credential. The runner will go offline until you set the new token as runnerToken in its ~/.orbit/config.json and restart it.',
-      confirmText: 'Rotate token',
-      cancelText: 'Cancel',
+      title: t('projects.runnerTokenRotateTitle', { machine: machineNameOf(r) }),
+      description: t('projects.runnerTokenRotateBody'),
+      confirmText: t('projects.runnerTokenRotate'),
+      cancelText: t('common.cancel'),
       onConfirm: () => rotateMut.mutateAsync({ id: r.id, name: machineNameOf(r) }),
       returnFocus: from,
     });
@@ -68,23 +69,26 @@ export function useRunnerTokenRotation() {
       {confirmation}
       <Dialog
         className="runner-dialog"
-        title="New runner token"
+        title={t('projects.runnerTokenNew')}
         open={revealed !== null}
         onClose={() => setRevealed(null)}
         returnFocus={returnFocus}
         footer={
           <Button variant="primary" onClick={() => setRevealed(null)}>
-            Done
+            {t('common.done')}
           </Button>
         }
       >
         <div style={{ color: 'var(--text-3)', fontSize: 13, marginBottom: 12 }}>
-          Copy this token now — it won’t be shown again. Set it as <code>runnerToken</code> in{' '}
-          <code>~/.orbit/config.json</code> on <b>{revealed?.name}</b>, then restart the runner.
+          {renderSegments(segments('projects.runnerTokenCopyNow', { machine: revealed?.name ?? '' }), {
+            0: (children) => <code>{children}</code>,
+            1: (children) => <code>{children}</code>,
+            2: (children) => <b>{children}</b>,
+          })}
         </div>
         <div className="runner-token-box">{revealed?.token}</div>
         <Button icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copyToken} style={{ marginTop: 12 }}>
-          {copied ? 'Copied' : 'Copy token'}
+          {copied ? t('settings.accountCopyCopied') : t('projects.runnerTokenCopy')}
         </Button>
       </Dialog>
     </>

@@ -235,7 +235,7 @@ final class OpenItemDeliveryTests: XCTestCase {
 
     func testNamesTheKindTheWayTheProductNamesIt() {
         XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.integrationConflict), "Merge conflict")
-        XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.integrationCheckFailed), "Checks failed")
+        XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.integrationCheckFailed), "Check failed")
         XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.integrationError), "Integration error")
         XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.taskFailed), "Task failed")
         XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.promotionApproval), "Merge approval")

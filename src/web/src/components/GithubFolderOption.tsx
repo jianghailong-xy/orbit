@@ -20,21 +20,6 @@ import {
 } from '../lib/machineSetup';
 import {
   pushedAgo,
-  SETUP_BRANCH,
-  SETUP_CHANGE,
-  SETUP_CHECK_AGAIN,
-  SETUP_CONNECT_GITHUB,
-  SETUP_CONNECT_GITHUB_META,
-  SETUP_GITHUB_ADD_REPOSITORIES,
-  SETUP_GITHUB_CLONED_META,
-  SETUP_GITHUB_LOADING,
-  SETUP_GITHUB_NONE,
-  SETUP_GITHUB_NOT_LISTED,
-  SETUP_GITHUB_PRIVATE,
-  SETUP_GITHUB_SEARCH,
-  SETUP_NEW_FOLDER_INVALID,
-  SETUP_NEW_FOLDER_NAME,
-  SETUP_RECONNECT_GITHUB,
   setupChecking,
   setupCloneNeedsUpdate,
   setupCloneUpdating,
@@ -49,6 +34,7 @@ import { useDirProbe } from '../lib/useDirProbe';
 import type { Runner } from './TasksSidePanel';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
+import { useLocale } from '../lib/locale';
 
 /** How many repositories the list shows before anything is typed (board 01, note 4). */
 const FIRST_REPOSITORIES = 8;
@@ -88,8 +74,10 @@ function RepositoryName({ fullName }: { fullName: string }) {
   );
 }
 
-const RepoMark = ({ repo }: { repo: Pick<GithubRepository, 'private'> }) =>
-  repo.private ? <LockOutlined aria-label={SETUP_GITHUB_PRIVATE} /> : <GithubOutlined aria-hidden="true" />;
+const RepoMark = ({ repo }: { repo: Pick<GithubRepository, 'private'> }) => {
+  const { t } = useLocale();
+  return repo.private ? <LockOutlined aria-label={t('settings.machineSetupGithubPrivate')} /> : <GithubOutlined aria-hidden="true" />;
+};
 
 /**
  * The From GitHub option's body (docs/github-workspace-design.md §8, board 01 P1–P3): Connect GitHub until the account
@@ -112,7 +100,8 @@ export function GithubFolderOption({
   onCandidate: (folder: PickedFolder | null) => void;
   onEnter: () => void;
 }) {
-  const machine = machineName(runner);
+  const { t, resolved } = useLocale();
+  const machine = machineName(runner, undefined, t);
   const [params, setParams] = useSearchParams();
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -199,21 +188,21 @@ export function GithubFolderOption({
   };
 
   const tooOld = !clones && (
-    <span className="msc-verdict warn">{updatesItself(runner) ? setupCloneUpdating(machine) : setupCloneNeedsUpdate(machine)}</span>
+    <span className="msc-verdict warn">{updatesItself(runner) ? setupCloneUpdating(machine, t) : setupCloneNeedsUpdate(machine, t)}</span>
   );
 
   if (!integration.connected || integration.needsReconnect) {
     return (
       <>
-        <strong>Connect GitHub to choose a repository</strong>
-        {integration.needsReconnect && <span className="msc-verdict warn">{setupGithubSignInAgain(integration.login ?? '')}</span>}
-        {returned && <span className="msc-verdict bad">{githubErrorText(returned)}</span>}
-        {connectError && <span className="msc-verdict bad">{setupGithubConnectFailed(connectError)}</span>}
+        <strong>{t('projects.machineGithubConnectFirst')}</strong>
+        {integration.needsReconnect && <span className="msc-verdict warn">{setupGithubSignInAgain(integration.login ?? '', t)}</span>}
+        {returned && <span className="msc-verdict bad">{githubErrorText(returned, t)}</span>}
+        {connectError && <span className="msc-verdict bad">{setupGithubConnectFailed(connectError, t)}</span>}
         <span className="ghp-row">
           <Button size="small" icon={<GithubOutlined />} loading={connecting} disabled={disabled} onClick={() => void connect()}>
-            {integration.needsReconnect ? SETUP_RECONNECT_GITHUB : SETUP_CONNECT_GITHUB}
+            {integration.needsReconnect ? t('settings.machineSetupReconnectGithub') : t('settings.machineSetupConnectGithub')}
           </Button>
-          <span className="msc-meta">{SETUP_CONNECT_GITHUB_META}</span>
+          <span className="msc-meta">{t('settings.machineSetupConnectGithubMeta')}</span>
         </span>
       </>
     );
@@ -225,21 +214,21 @@ export function GithubFolderOption({
   const picker = (
     <>
       <span className="ghp-acct">
-        {setupGithubAccount(integration.login ?? '', count)} ·{' '}
+        {setupGithubAccount(integration.login ?? '', count, t)} ·{' '}
         <Link className="msc-change" to="/settings/integrations/github">
-          {SETUP_CHANGE}
+          {t('settings.machineSetupChange')}
         </Link>
       </span>
       {tooOld}
       {clones && (
         <>
-          <div className="msc-step-title">Repository</div>
+          <div className="msc-step-title">{t('sessions.ownerRequestWikiRepository')}</div>
           <Input
             className="msc-input ghp-search"
             size="small"
             prefix={<SearchOutlined className="ghp-search-mark" />}
-            placeholder={SETUP_GITHUB_SEARCH}
-            aria-label={SETUP_GITHUB_SEARCH}
+            placeholder={t('settings.machineSetupGithubSearch')}
+            aria-label={t('settings.machineSetupGithubSearch')}
             value={search}
             disabled={disabled}
             autoFocus
@@ -251,13 +240,13 @@ export function GithubFolderOption({
               if (e.key === 'Enter' && shown[0]) pick(shown[0]);
             }}
           />
-          <div className="ghp-menu" role="listbox" aria-label={SETUP_GITHUB_SEARCH}>
+          <div className="ghp-menu" role="listbox" aria-label={t('settings.machineSetupGithubSearch')}>
             {repositories.isPending ? (
-              <div className="ghp-note">{SETUP_GITHUB_LOADING}</div>
+              <div className="ghp-note">{t('settings.machineSetupGithubLoading')}</div>
             ) : repositories.isError ? (
-              <div className="ghp-note msc-verdict bad">{setupGithubListFailed(repositories.error.message)}</div>
+              <div className="ghp-note msc-verdict bad">{setupGithubListFailed(repositories.error.message, t)}</div>
             ) : shown.length === 0 ? (
-              <div className="ghp-note">{SETUP_GITHUB_NONE}</div>
+              <div className="ghp-note">{t('settings.machineSetupGithubNone')}</div>
             ) : (
               shown.map((r) => (
                 <button
@@ -273,15 +262,15 @@ export function GithubFolderOption({
                     <RepoMark repo={r} />
                   </span>
                   <RepositoryName fullName={r.fullName} />
-                  <span className="ghp-when">{r.private && <span className="ghp-private">{SETUP_GITHUB_PRIVATE}</span>}{pushedAgo(r.pushedAt)}</span>
+                  <span className="ghp-when">{r.private && <span className="ghp-private">{t('settings.machineSetupGithubPrivate')}</span>}{pushedAgo(r.pushedAt, undefined, t, resolved)}</span>
                 </button>
               ))
             )}
             {integration.installUrl && (
               <div className="ghp-foot">
-                {SETUP_GITHUB_NOT_LISTED}{' '}
+                {t('settings.machineSetupGithubNotListed')}{' '}
                 <a href={integration.installUrl} target="_blank" rel="noreferrer">
-                  {SETUP_GITHUB_ADD_REPOSITORIES} <ExportOutlined />
+                  {t('settings.machineSetupGithubAddRepositories')} <ExportOutlined />
                 </a>
               </div>
             )}
@@ -296,13 +285,13 @@ export function GithubFolderOption({
   return (
     <>
       {picker}
-      <div className="msc-step-title">Branch (optional)</div>
+      <div className="msc-step-title">{t('projects.machineGithubBranch')}</div>
       <Input
         className="msc-input ghp-branch-input"
         size="small"
         prefix={<BranchesOutlined className="ghp-search-mark" />}
-        placeholder={`${repo.defaultBranch} (default)`}
-        aria-label={SETUP_BRANCH}
+        placeholder={t('settings.providersDefaultTag', { model: repo.defaultBranch })}
+        aria-label={t('settings.machineSetupBranch')}
         value={branch}
         disabled={disabled}
         autoComplete="off"
@@ -317,13 +306,13 @@ export function GithubFolderOption({
         ))}
       </datalist>
       <details className="msc-clone-folder">
-        <summary>Clone folder</summary>
+        <summary>{t('projects.machineGithubCloneFolder')}</summary>
         <Input
           className="msc-input"
           size="small"
           prefix={<span className="msc-prefix">{newFolderPath(cloneRoot, '')}</span>}
-          placeholder={SETUP_NEW_FOLDER_NAME}
-          aria-label={SETUP_NEW_FOLDER_NAME}
+          placeholder={t('settings.machineSetupNewFolderName')}
+          aria-label={t('settings.machineSetupNewFolderName')}
           value={folder}
           disabled={disabled}
           autoComplete="off"
@@ -334,25 +323,25 @@ export function GithubFolderOption({
         />
       </details>
       {!name ? null : !isValidNewFolder(name) ? (
-        <span className="msc-verdict bad">{SETUP_NEW_FOLDER_INVALID}</span>
+        <span className="msc-verdict bad">{t('settings.machineSetupNewFolderInvalid')}</span>
       ) : queued ? (
-        <span className="msc-meta">Orbit Cloud will clone this repository when it starts.</span>
+        <span className="msc-meta">{t('projects.machineGithubCloudClones')}</span>
       ) : found?.exists ? (
-        <span className="msc-verdict bad">{setupGithubFolderExists(machine)}</span>
+        <span className="msc-verdict bad">{setupGithubFolderExists(machine, t)}</span>
       ) : found?.error ? (
         <span className="msc-verdict bad">{found.error}</span>
       ) : settledName === name && (probe.state === 'unanswered' || probe.state === 'idle') ? (
         <span className="msc-verdict bad">
-          {setupNoAnswer(machine)}{' '}
+          {setupNoAnswer(machine, t)}{' '}
           <button className="msc-change" type="button" onClick={probe.again}>
-            {SETUP_CHECK_AGAIN}
+            {t('settings.machineSetupCheckAgain')}
           </button>
         </span>
       ) : !found ? (
-        <span className="msc-verdict wait">{setupChecking(machine)}</span>
+        <span className="msc-verdict wait">{setupChecking(machine, t)}</span>
       ) : null}
       <span className="msc-meta">
-        {SETUP_GITHUB_CLONED_META}
+        {t('settings.machineSetupGithubClonedMeta')}
       </span>
     </>
   );

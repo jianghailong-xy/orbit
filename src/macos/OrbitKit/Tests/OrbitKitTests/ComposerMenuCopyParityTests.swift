@@ -8,9 +8,10 @@ import XCTest
 /// The web composer (`WorkspaceView.tsx`'s `menu.items`) and the native one (`ComposerAddMenu.rows`
 /// rendered by `ComposerView.swift`'s `addMenu` on both macOS and iOS) draw the same items in the
 /// same top-to-bottom order: `File`, `Image`, optional `Drive`, divider, `Shell`, `Skill`,
-/// `Command`. Nothing in a build catches a label or order changed at one end only — the Swift
-/// client and the browser bundle share no compiler — so this check reads the web source and
-/// compares it against `ComposerAddMenu` and `ComposerView.swift`.
+/// `Command`. The words are the catalog's (`sessions.composerMenu*`), which both ends name. Nothing
+/// in a build catches a key or order changed at one end only — the Swift client and the browser
+/// bundle share no compiler — so this check reads the web source and compares it against
+/// `ComposerAddMenu` and `ComposerView.swift`.
 final class ComposerMenuCopyParityTests: XCTestCase {
 
     private static let webComposer = "src/web/src/components/WorkspaceView.tsx"
@@ -21,6 +22,16 @@ final class ComposerMenuCopyParityTests: XCTestCase {
 
     /// The two that hand the runner a file.
     private static let attachKeys = ["file", "image"]
+
+    /// The catalog's words for each item, as both ends name them.
+    private static let words: [String: [String]] = [
+        "file": [OrbitL10n.Sessions.composerMenuFile], "image": [OrbitL10n.Sessions.composerMenuImage],
+        "drive": [OrbitL10n.Sessions.composerMenuDrive],
+        "shell": [OrbitL10n.Sessions.composerMenuShellUnavailable, OrbitL10n.Sessions.composerMenuShell],
+        "skill": [OrbitL10n.Sessions.composerMenuSkill], "command": [OrbitL10n.Sessions.composerMenuCommand],
+    ]
+    private let en = OrbitL10n(.en)
+    private let zh = OrbitL10n(.zhHans)
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -98,15 +109,14 @@ final class ComposerMenuCopyParityTests: XCTestCase {
         return items
     }
 
-    /// Every single-quoted string in each item's `label:` expression, in order. The web writes its
-    /// labels inline (no constant to anchor on), so the quoted literals are the contract.
+    /// The catalog keys each item's `label:` is said from, in order.
     private func webLabels(_ keys: [String]) throws -> [String: [String]] {
         var labels: [String: [String]] = [:]
         for (key, item) in try webItems(keys) {
             guard let label = item.range(of: "label:") else {
                 throw ParityError.unparsed("the web item '\(key)' has no `label:`")
             }
-            labels[key] = quotedLiterals(in: item[label.upperBound...])
+            labels[key] = quotedLiterals(in: item[label.upperBound...]).filter { $0.hasPrefix("sessions.") }
         }
         return labels
     }
@@ -129,7 +139,7 @@ final class ComposerMenuCopyParityTests: XCTestCase {
     func testTheMenuMatchesWebOrderAndCopy() throws {
         let web = try source(Self.webComposer)
         guard let menuStart = web.range(of: "popupClassName=\"composer-attach-menu\""),
-              let menuEnd = web.range(of: "aria-label=\"Add attachment\"", range: menuStart.upperBound..<web.endIndex)
+              let menuEnd = web.range(of: "aria-label={t('sessions.composerAddAttachment')}", range: menuStart.upperBound..<web.endIndex)
         else {
             throw ParityError.unparsed("the web composer has no `composer-attach-menu` block")
         }
@@ -153,11 +163,11 @@ final class ComposerMenuCopyParityTests: XCTestCase {
         let labels = try webLabels(actionKeys)
         let actionRows = rows.filter { $0.kind != .separator }
         for (key, row) in zip(actionKeys, actionRows) {
-            let literals = labels[key] ?? []
-            XCTAssertTrue(
-                literals.contains(row.title),
-                "the web composer's '\(key)' item says \(literals) where ComposerAddMenu says "
-                    + "\(row.title.debugDescription)")
+            let words = Self.words[key] ?? []
+            XCTAssertEqual(labels[key], words, "the web composer's '\(key)' item is said from other keys")
+            XCTAssertEqual(words.last.map { en.t($0) }, row.title, "ComposerAddMenu's '\(key)' left the catalog's English")
+            XCTAssertEqual(ComposerWords(en).title(row), row.title)
+            XCTAssertEqual(words.last.map { zh.t($0) }, ComposerWords(zh).title(row))
             XCTAssertFalse(row.systemImage.isEmpty, "row '\(key)' must carry an SF Symbol icon")
         }
 
@@ -167,8 +177,9 @@ final class ComposerMenuCopyParityTests: XCTestCase {
                        ["File", "Image", "─", "Shell (session unavailable)", "Skill", "Command"])
         let blockedShell = try XCTUnwrap(blocked.first { $0.kind == .shell })
         XCTAssertTrue(blockedShell.disabled)
-        XCTAssertTrue((labels["shell"] ?? []).contains(blockedShell.title),
-                      "unavailable Shell copy drifted from the web composer's '\(labels["shell"] ?? [])'")
+        XCTAssertEqual(blockedShell.title, en.t(OrbitL10n.Sessions.composerMenuShellUnavailable))
+        XCTAssertEqual(ComposerWords(en).title(blockedShell), blockedShell.title)
+        XCTAssertEqual(ComposerWords(zh).title(blockedShell), zh.t(OrbitL10n.Sessions.composerMenuShellUnavailable))
     }
 
     /// The attach items read one word and nothing else, and are offered unconditionally — even
@@ -186,8 +197,9 @@ final class ComposerMenuCopyParityTests: XCTestCase {
 
         for key in Self.attachKeys {
             let row = try XCTUnwrap(gated.first { $0.kind.rawValue == key })
-            XCTAssertEqual(labels[key], [row.title],
-                           "the web composer's '\(key)' item labels itself \(labels[key] ?? []) rather than \(row.title.debugDescription)")
+            XCTAssertEqual(labels[key], Self.words[key],
+                           "the web composer's '\(key)' item labels itself \(labels[key] ?? [])")
+            XCTAssertEqual(labels[key]?.map { en.t($0) }, [row.title])
             XCTAssertFalse((items[key] ?? "").contains("disabled"),
                            "the web composer gates its '\(key)' item again")
             XCTAssertFalse(row.disabled, "ComposerAddMenu must never gate '\(key)'")
@@ -211,7 +223,7 @@ final class ComposerMenuCopyParityTests: XCTestCase {
         XCTAssertTrue(native.contains("driveShown: app.drive?.shown == true"))
         XCTAssertTrue(native.contains("shellUnavailable: console.availability == .blocked"))
         XCTAssertTrue(native.contains("OrbitMenu(side: .top, align: .leading, minWidth: 180)"))
-        XCTAssertTrue(native.contains("OrbitMenuAction(row.title, systemImage: row.systemImage, disabled: row.disabled)"))
+        XCTAssertTrue(native.contains("OrbitMenuAction(words.title(row), systemImage: row.systemImage, disabled: row.disabled)"))
         XCTAssertTrue(native.contains("DrivePickerPopover(project: sessionProjectForDrivePicker"))
         XCTAssertTrue(native.contains("DrivePickerSheet(project: sessionProjectForDrivePicker, pick: insertDrivePaths)"))
         XCTAssertTrue(native.contains(".menuOrder(.fixed)"))
@@ -219,48 +231,73 @@ final class ComposerMenuCopyParityTests: XCTestCase {
     // MARK: the model menu's Provider level (boards iOS 4 ④⑤, iOS 5)
 
     /// The Provider level groups a session's credentials by where they come from, under the web's
-    /// headings, and says what became of a key its engine no longer lists in the web's words. Read off
-    /// OrbitKit's own answers (`SessionProviderChoices.menuGroups`, `keyGone`, `subscriptionOnlyNote`), so
-    /// a heading re-worded at one end reddens here.
+    /// headings, and says what became of a key its engine no longer lists in the web's words. The web
+    /// says them from the catalog; OrbitKit's own answers (`SessionProviderChoices.menuGroups`, `keyGone`,
+    /// `subscriptionOnlyNote`) are its English, and `ComposerWords` draws them in the reader's language.
     func testTheProviderLevelSaysWhatTheWebsSays() throws {
         let web = try source(Self.webComposer)
         func says(_ piece: String) {
             XCTAssertTrue(web.contains(piece), "the web composer no longer says `\(piece)`")
         }
+        let drawn = ComposerWords(zh)
         let login = ProviderChoice(slug: "claude", label: "Default", kind: .login, brandKey: "anthropic", modelLabel: "Opus 5")
         let pool = ProviderChoice(slug: "pool", label: "Claude accounts", kind: .pool, brandKey: "anthropic", modelLabel: "Opus 5")
         let key = ProviderChoice(slug: "deepseek", label: "DeepSeek", kind: .key, brandKey: "deepseek", modelLabel: "DeepSeek V4 Pro")
         let groups = SessionProviderChoices.menuGroups([login, pool, key], listed: true, runnerName: "hpc")
         XCTAssertEqual(groups.map(\.title), ["Signed in on hpc", "Account pools", "API keys"])
-        says("? `Signed in on ${runnerLabel}` : `On ${runnerLabel}`")
-        says("...providerGroup('pools', 'Account pools', listedChoices.filter((c) => c.kind === 'pool')),")
-        says("...providerGroup('keys', 'API keys', listedChoices.filter((c) => c.kind === 'key')),")
+        XCTAssertEqual(groups.map(\.title), [en.t(OrbitL10n.Sessions.pickerSignedInOn, ["runner": "hpc"]),
+                                            en.t(OrbitL10n.Settings.providersAccountPools), en.t(OrbitL10n.Settings.providersApiKeys)])
+        XCTAssertEqual(groups.map { ComposerWords(en).title($0, runnerName: "hpc") }, groups.map(\.title))
+        XCTAssertEqual(groups.map { drawn.title($0, runnerName: "hpc") },
+                       [zh.t(OrbitL10n.Sessions.pickerSignedInOn, ["runner": "hpc"]),
+                        zh.t(OrbitL10n.Settings.providersAccountPools), zh.t(OrbitL10n.Settings.providersApiKeys)])
+        says("? 'sessions.pickerSignedInOn' : 'sessions.pickerOnRunner', { runner: runnerLabel }),")
+        says("...providerGroup('pools', t('settings.providersAccountPools'), listedChoices.filter((c) => c.kind === 'pool')),")
+        says("...providerGroup('keys', t('settings.providersApiKeys'), listedChoices.filter((c) => c.kind === 'key')),")
         // OpenCode's own configuration is "on" the machine rather than signed in there.
         let own = ProviderChoice(slug: "opencode", label: "OpenCode's own sign-in", kind: .opencode, brandKey: nil,
                                  modelLabel: "Managed by OpenCode")
-        XCTAssertEqual(SessionProviderChoices.menuGroups([own, key], listed: true, runnerName: "hpc").first?.title, "On hpc")
+        let onMachine = try XCTUnwrap(SessionProviderChoices.menuGroups([own, key], listed: true, runnerName: "hpc").first)
+        XCTAssertEqual(onMachine.title, "On hpc")
+        XCTAssertEqual(ComposerWords(en).title(onMachine, runnerName: "hpc"), onMachine.title)
+        XCTAssertEqual(drawn.title(onMachine, runnerName: "hpc"), zh.t(OrbitL10n.Sessions.pickerOnRunner, ["runner": "hpc"]))
         // The session's own key, when its engine no longer lists it, leads under its own heading.
         let gone = ProviderChoice(slug: "gone", label: "gone", kind: .key, brandKey: nil, modelLabel: "")
-        XCTAssertEqual(SessionProviderChoices.menuGroups([gone, key], listed: false, runnerName: "hpc").map(\.title),
-                       ["This session's key", "API keys"])
-        says("label: \"This session's key\", children: [sessionKeyRow(providerSwitchChoices[0])]")
+        let led = SessionProviderChoices.menuGroups([gone, key], listed: false, runnerName: "hpc")
+        XCTAssertEqual(led.map(\.title), ["This session's key", "API keys"])
+        XCTAssertEqual(led.map { ComposerWords(en).title($0, runnerName: "hpc") }, led.map(\.title))
+        XCTAssertEqual(led.first.map { drawn.title($0, runnerName: "hpc") }, zh.t(OrbitL10n.Sessions.pickerSessionKey))
+        says("label: t('sessions.pickerSessionKey'), children: [sessionKeyRow(providerSwitchChoices[0])]")
         // What became of it: turned off, or deleted.
         let deleted = SessionProviderChoices.KeyGone.deleted
         let off = SessionProviderChoices.KeyGone.turnedOff(providerID: "p1")
-        says("return row.enabled ? null : { status: '\(off.status)', href: `/settings/providers/keys/${encodeId(row.id)}` };")
-        says("return shownProvider === AgentProvider.DSH ? null : { status: '\(deleted.status)' };")
-        says("{shownKeyGone.status === 'Key deleted' ? '\(deleted.rowStatus)' : shownKeyGone.status}")
+        says("return row.enabled ? null : { status: t('settings.sharedLinksTurnedOffWord'), href: `/settings/providers/keys/${encodeId(row.id)}` };")
+        says("return shownProvider === AgentProvider.DSH ? null : { status: t('sessions.pickerKeyDeleted'), deleted: true };")
+        says("{shownKeyGone.deleted ? t('sessions.pickerDeleted') : shownKeyGone.status}")
         XCTAssertEqual(off.rowStatus, off.status)
+        for (word, name) in [(off.status, OrbitL10n.Settings.sharedLinksTurnedOffWord),
+                             (deleted.status, OrbitL10n.Sessions.pickerKeyDeleted),
+                             (deleted.rowStatus, OrbitL10n.Sessions.pickerDeleted)] {
+            XCTAssertEqual(word, en.t(name))
+            XCTAssertEqual(drawn.word(word), zh.t(name))
+        }
         // What the Provider row says it is on.
-        says("? 'Automatic'")
-        says("? '\(SessionProviderChoices.providerValue(own, provider: "opencode", automatic: false, accountLabel: nil))'")
+        says("? t('sessions.pickerAutomatic')")
+        says("? t('sessions.pickerOwnSignIn')")
+        XCTAssertEqual(SessionProviderChoices.providerValue(own, provider: "opencode", automatic: false, accountLabel: nil),
+                       en.t(OrbitL10n.Sessions.pickerOwnSignIn))
+        XCTAssertEqual(drawn.providerValue(own, provider: "opencode", automatic: false, accountLabel: nil),
+                       zh.t(OrbitL10n.Sessions.pickerOwnSignIn))
+        XCTAssertEqual(drawn.providerValue(login, provider: "claude", automatic: true, accountLabel: "Claude 2"),
+                       zh.t(OrbitL10n.Sessions.pickerAutomatic))
         // A subscription token's absence under OpenCode, said rather than left to be wondered about.
         let max = ConfiguredProvider(slug: "claude-max", label: "Claude Max", runtime: "claude", engines: ["claude"])
         XCTAssertEqual(SessionProviderChoices.subscriptionOnlyNote(engine: "opencode", configured: [max]),
                        "Claude Max isn’t here: a subscription token runs on Claude Code only.")
         XCTAssertNil(SessionProviderChoices.subscriptionOnlyNote(engine: "claude", configured: [max]))
-        says("{subscriptionOnly.map((p) => p.label).join(', ')} {subscriptionOnly.length === 1 ? 'isn’t' : 'aren’t'} here: a")
-        says("subscription token runs on Claude Code only.")
+        XCTAssertEqual(drawn.subscriptionOnlyNote(engine: "opencode", configured: [max]),
+                       zh.t(OrbitL10n.Sessions.pickerSubscriptionOnly, ["count": .number(1), "labels": "Claude Max"]))
+        says("{t('sessions.pickerSubscriptionOnly', { count: subscriptionOnly.length, labels: subscriptionOnly.map((p) => p.label).join(', ') })}")
         // The menu's title is the session's own engine, never "A → B".
         says("const engineTitle = useMemo(() => engineTitleFor(shownEngine), [shownEngine]);")
         let native = try source(Self.nativeComposer)

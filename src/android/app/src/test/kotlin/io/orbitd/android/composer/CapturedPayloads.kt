@@ -5,6 +5,7 @@ import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
@@ -27,13 +28,21 @@ internal open class CapturedPayloadsIn(relative: String) {
     fun session(name: String): Map<String, JsonElement> = fields("session-$name")
 
     /** The captured payload [file] (its path under the directory, without `.json`) as [ComposerShell.session]'s fields. */
-    fun fields(file: String): Map<String, JsonElement> = json(file).jsonObject.filterKeys { !ROUTING.matches(it) }
+    fun fields(file: String): Map<String, JsonElement> = numbered(json(file).jsonObject).filterKeys { !ROUTING.matches(it) }
+
+    /** [detail] with its mode changes numbered in the order they were recorded. The older captures were taken before migration 1810
+     * numbered them; a server that projects markers always does, and a change's marker is found by that number. */
+    private fun numbered(detail: JsonObject): JsonObject = (detail["permissionModeChanges"] as? JsonArray)?.let { changes ->
+        JsonObject(detail + ("permissionModeChanges" to JsonArray(changes.mapIndexed { i, change ->
+            JsonObject(mapOf("seq" to JsonPrimitive(i + 1)) + change.jsonObject)
+        })))
+    } ?: detail
 
     /** The captured payload [file] as the server sent it, byte for byte. */
     fun text(file: String): String = File(dir, "$file.json").readText()
 
-    /** A captured session detail whole, as the server sent it. */
-    fun detail(name: String): JsonObject = json("session-$name").jsonObject
+    /** A captured session detail whole, its mode changes [numbered]. */
+    fun detail(name: String): JsonObject = numbered(json("session-$name").jsonObject)
 
     /** The captured runner of [name] from GET /runners (the payload [file]), as [ComposerShell.runner]: the shell's id and name,
      * everything else the server's. */

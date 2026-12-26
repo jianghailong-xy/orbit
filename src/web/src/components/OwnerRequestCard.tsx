@@ -1,7 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { GIT_IDENTITY_COPY, gitIdentityValueError, type GitIdentityPayload, type OwnerCardTranslation } from '@orbit/shared';
+import {
+  gitIdentityValueError,
+  ownerRequestDisplayTitle,
+  WIKI_DEFAULT_MAINTENANCE_SETTINGS,
+  type GitIdentityPayload,
+  type OwnerCardTranslation,
+} from '@orbit/shared';
 import {
   CheckCircleFilled,
   CheckOutlined,
@@ -16,17 +22,20 @@ import { api } from '../api';
 import { answerRefusedUntranslated } from '../lib/translation';
 import { copyText } from '../lib/clipboard';
 import { rehypeCodeWords } from '../lib/codeWords';
+import { renderSegments, useLocale, type LocaleContextValue } from '../lib/locale';
 import { rehypeReferenceGaps } from '../lib/markdownLinks';
-import { decisionReceiptAnchor } from '../lib/decisionReceipt';
+import { placeTimelineMarker, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import {
   BROWSER_SIGN_IN_COPY,
-  CHANGE_COPY,
-  KIND_TAGS,
+  askedText,
+  browserSignInCopy,
+  changeCopy,
   changeNumber,
-  WAITING_ON_YOU,
   deviceLabel,
   expiryText,
+  gitIdentityCopy,
   isTaskHeld,
+  kindTags,
   multiSecretKeys,
   openableLink,
   pastDeadline,
@@ -40,24 +49,15 @@ import {
   type OwnerRequestSecretKey,
   type OwnerRequestSecretSpec,
   type OwnerRequestStep,
-  RESOLUTION_PROGRESS_COPY,
+  resolutionProgressCopy,
   type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 import { accountSecretsQuery, ownerRequestsQuery, runnersQuery } from '../lib/queries';
 import { openRunnerBrowserTab } from '../lib/runnerBrowser';
-import {
-  WIKI_CREATE_CHANGE_SETTINGS,
-  WIKI_CREATE_MAINTENANCE,
-  WIKI_CREATE_NOT_HERE,
-  WIKI_CREATE_READS_FROM,
-  WIKI_CREATE_REPOSITORY,
-  WIKI_WORKSPACE_OFFLINE,
-  wikiCreateCardFacts,
-} from '../lib/wikiStart';
-import { ago, linkId, sameResourceId } from '../lib/watches';
+import { WIKI_CREATE_NOT_HERE, wikiCreateCardFacts } from '../lib/wikiStart';
+import { linkId, sameResourceId } from '../lib/watches';
 import { CardActionButton, CardActions } from './CardAction';
-import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
-import { NOTE_PROMPT, OWN_ANSWER_PROMPT, YOUR_ANSWER, QuestionOptions, optionIndex, type Choice } from './CoordinatorQuestionCard';
+import { QuestionOptions, optionIndex, type Choice } from './CoordinatorQuestionCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import Markdown from './Markdown';
 import { MarkdownImage, MarkdownLink, transcriptUrlTransform, type TranscriptInsert } from './Transcript';
@@ -84,6 +84,8 @@ import { useMachineName } from '../lib/managedRunner';
  * different things. Pending it is the whole request; once it has ended it is one line saying how,
  * who and when, at the same place.
  */
+
+type TranslateFn = LocaleContextValue['t'];
 
 type Ending =
   | { to: 'done'; body: { option?: number; text?: string; sendAsWritten?: true } }
@@ -121,20 +123,22 @@ function shownRequest(request: OwnerRequest, t: OwnerCardTranslation | undefined
   };
 }
 
-const PRIMARY: Readonly<Record<AgentRequestKind, string>> = {
-  DECISION: 'Send answer',
-  SECRET: 'Provide key',
-  MANUAL_STEP: 'Mark done',
-  CONFIRM: 'Confirm',
-  WIKI_CREATE: 'Create wiki',
-  LANDING_POLICY_CHANGE: 'Confirm policy update',
-  SETTINGS_CHANGE: 'Save changes',
-  PROJECT_REOPEN: 'Reopen',
-  BROWSER_SIGN_IN: BROWSER_SIGN_IN_COPY.openBrowser,
-  CHANGE: CHANGE_COPY.primary,
-  GIT_IDENTITY: GIT_IDENTITY_COPY.primary,
-  PUBLIC_PREVIEW: 'Make public',
-};
+function primaryLabel(kind: AgentRequestKind, t: TranslateFn): string {
+  switch (kind) {
+    case 'DECISION': return t('sessions.ownerRequestSendAnswer');
+    case 'SECRET': return t('sessions.ownerRequestProvideKey');
+    case 'MANUAL_STEP': return t('sessions.ownerRequestMarkDone');
+    case 'CONFIRM': return t('sessions.ownerRequestConfirm');
+    case 'WIKI_CREATE': return t('sessions.ownerRequestCreateWiki');
+    case 'LANDING_POLICY_CHANGE': return t('sessions.ownerRequestConfirmPolicy');
+    case 'SETTINGS_CHANGE': return t('sessions.ownerRequestSaveChanges');
+    case 'PROJECT_REOPEN': return t('sessions.ownerRequestReopen');
+    case 'BROWSER_SIGN_IN': return t('sessions.ownerRequestOpenBrowser');
+    case 'CHANGE': return t('sessions.ownerRequestApply');
+    case 'GIT_IDENTITY': return t('sessions.ownerRequestSaveAndContinue');
+    case 'PUBLIC_PREVIEW': return t('sessions.ownerRequestMakePublic');
+  }
+}
 
 /**
  * GIT_IDENTITY's form: the name and email git commits with in this repository. Saved to the repository's .git/config
@@ -147,19 +151,21 @@ function GitIdentityForm({ payload, name, email, onName, onEmail }: {
   onName: (value: string) => void;
   onEmail: (value: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
+  const copy = gitIdentityCopy(t);
   const paused = payload.paused?.length ?? 0;
   return (
     <div className="owner-request-git-identity">
       <label className="owner-request-git-identity-field">
-        <span>{GIT_IDENTITY_COPY.nameLabel}</span>
-        <Input aria-label={GIT_IDENTITY_COPY.nameLabel} value={name} autoComplete="name" onChange={(event) => onName(event.target.value)} />
+        <span>{copy.nameLabel}</span>
+        <Input aria-label={copy.nameLabel} value={name} autoComplete="name" onChange={(event) => onName(event.target.value)} />
       </label>
       <label className="owner-request-git-identity-field">
-        <span>{GIT_IDENTITY_COPY.emailLabel}</span>
-        <Input aria-label={GIT_IDENTITY_COPY.emailLabel} type="email" value={email} autoComplete="email" onChange={(event) => onEmail(event.target.value)} />
+        <span>{copy.emailLabel}</span>
+        <Input aria-label={copy.emailLabel} type="email" value={email} autoComplete="email" onChange={(event) => onEmail(event.target.value)} />
       </label>
-      <p className="owner-request-notice">{GIT_IDENTITY_COPY.where(payload.runnerName, payload.root)}</p>
-      {paused > 0 ? <p className="owner-request-notice">{GIT_IDENTITY_COPY.pausedCount(paused)}</p> : null}
+      <p className="owner-request-notice">{copy.where(payload.runnerName, payload.root)}</p>
+      {paused > 0 ? <p className="owner-request-notice">{copy.pausedCount(paused)}</p> : null}
     </div>
   );
 }
@@ -169,7 +175,8 @@ function useRunnerName(runnerId: string | undefined): string {
   const runners = useQuery({ ...runnersQuery(), enabled: Boolean(runnerId) });
   const runner = runners.data?.find((row) => runnerId && sameResourceId(row.id, runnerId));
   const machineNameOf = useMachineName();
-  return (runner ? machineNameOf(runner) : '') || 'this runner';
+  const { t } = useLocale();
+  return (runner ? machineNameOf(runner) : '') || t('sessions.ownerRequestThisRunner');
 }
 
 /** The runner row a CHANGE names: its live Max Concurrent, how many sessions run now, and its name. */
@@ -177,8 +184,9 @@ function useChangeRunner(runnerId: string | undefined): { name: string; live: nu
   const runners = useQuery({ ...runnersQuery(), enabled: Boolean(runnerId) });
   const row = runners.data?.find((r) => runnerId && sameResourceId(r.id, runnerId));
   const machineNameOf = useMachineName();
+  const { t } = useLocale();
   return {
-    name: (row ? machineNameOf(row) : '') || 'this runner',
+    name: (row ? machineNameOf(row) : '') || t('sessions.ownerRequestThisRunner'),
     live: typeof row?.maxConcurrent === 'number' ? row.maxConcurrent : null,
     running: typeof row?.activeSessions === 'number' ? row.activeSessions : null,
   };
@@ -193,9 +201,11 @@ function ChangeSetting({ spec, value, onValue }: {
   const { name, live, running } = useChangeRunner(spec.runnerId);
   const current = live ?? spec.before;
   const n = changeNumber(value);
+  const { t } = useLocale();
+  const copy = changeCopy(t);
   return (
     <div className="owner-request-change">
-      <div className="owner-request-change-setting">{CHANGE_COPY.setting(name)}</div>
+      <div className="owner-request-change-setting">{copy.setting(name)}</div>
       <div className="owner-request-change-row">
         <span className="owner-request-change-live">{current}</span>
         <span aria-hidden="true">→</span>
@@ -204,22 +214,23 @@ function ChangeSetting({ spec, value, onValue }: {
           min={1}
           step={1}
           className="owner-request-change-input"
-          aria-label={CHANGE_COPY.numberLabel}
+          aria-label={copy.numberLabel}
           value={value}
           invalid={n === null}
           onChange={(event) => onValue(event.target.value)}
         />
-        {running !== null ? <span className="owner-request-change-running">{CHANGE_COPY.runningNow(running)}</span> : null}
+        {running !== null ? <span className="owner-request-change-running">{copy.runningNow(running)}</span> : null}
       </div>
-      {current !== spec.before ? <p className="owner-request-change-was">{CHANGE_COPY.wasWhenAsked(spec.before)}</p> : null}
-      {n !== null && n < current ? <p className="owner-request-change-effect">{CHANGE_COPY.lowering(n)}</p> : null}
-      {n !== null && n > current ? <p className="owner-request-change-effect">{CHANGE_COPY.raising(n)}</p> : null}
+      {current !== spec.before ? <p className="owner-request-change-was">{copy.wasWhenAsked(spec.before)}</p> : null}
+      {n !== null && n < current ? <p className="owner-request-change-effect">{copy.lowering(n)}</p> : null}
+      {n !== null && n > current ? <p className="owner-request-change-effect">{copy.raising(n)}</p> : null}
     </div>
   );
 }
 
 /** The tasks a request holds up, linked by title. A task that cannot be read keeps a link with no name. */
 function HoldingUp({ taskIds }: { taskIds: readonly string[] }): JSX.Element {
+  const { t } = useLocale();
   const tasks = useQueries({
     queries: taskIds.map((id) => ({
       queryKey: ['owner-request-task', id] as const,
@@ -233,7 +244,7 @@ function HoldingUp({ taskIds }: { taskIds: readonly string[] }): JSX.Element {
     <span className="owner-request-chips">
       {taskIds.map((id, index) => (
         <Link key={id} className="owner-request-chip" to={`/tasks/${encodeURIComponent(linkId(id))}`}>
-          {tasks[index]?.data?.title ?? 'Task'}
+          {tasks[index]?.data?.title ?? t('sessions.ownerRequestTask')}
         </Link>
       ))}
     </span>
@@ -254,17 +265,23 @@ function Fact({ label, children }: { label: string; children: ReactNode }): JSX.
  * workspace it reads it from — offline when its runner is — and the maintenance it starts with.
  */
 function WikiCreateFacts({ request }: { request: OwnerRequest }): JSX.Element {
+  const { t } = useLocale();
   const { choices } = useWikiWorkspaceChoices();
   const workspaceId = choices.find((choice) => sameId(choice.id, request.workspaceId ?? null))?.id ?? request.workspaceId ?? null;
   const facts = wikiCreateCardFacts({ repoUrlNorm: request.repoUrlNorm, workspaceId }, choices);
   return (
     <dl className="owner-request-facts">
-      {facts.repository ? <Fact label={WIKI_CREATE_REPOSITORY}>{facts.repository}</Fact> : null}
-      <Fact label={WIKI_CREATE_READS_FROM}>
+      {facts.repository ? <Fact label={t('sessions.ownerRequestWikiRepository')}>{facts.repository}</Fact> : null}
+      <Fact label={t('sessions.ownerRequestWikiReadsFrom')}>
         {facts.readsFrom ?? '—'}
-        {facts.offline ? <span className="owner-request-offline">{WIKI_WORKSPACE_OFFLINE}</span> : null}
+        {facts.offline ? <span className="owner-request-offline">{t('sessions.ownerRequestWikiOffline')}</span> : null}
       </Fact>
-      <Fact label={WIKI_CREATE_MAINTENANCE}>{facts.maintenance}</Fact>
+      <Fact label={t('sessions.ownerRequestWikiMaintenance')}>
+        {t('sessions.ownerRequestWikiMaintenanceOn', {
+          runs: WIKI_DEFAULT_MAINTENANCE_SETTINGS.dailyRunLimit,
+          days: String(WIKI_DEFAULT_MAINTENANCE_SETTINGS.lookbackDays),
+        })}
+      </Fact>
     </dl>
   );
 }
@@ -289,6 +306,7 @@ function StepValue({ value, action, onAction, href }: {
 }
 
 function CopyValue({ value }: { value: string }): JSX.Element {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when the card goes, so it never updates a card that is gone.
   const reset = useRef<number | undefined>(undefined);
@@ -301,10 +319,11 @@ function CopyValue({ value }: { value: string }): JSX.Element {
       reset.current = window.setTimeout(() => setCopied(false), 1500);
     });
   };
-  return <StepValue value={value} action={copied ? 'Copied' : 'Copy'} onAction={copy} />;
+  return <StepValue value={value} action={t(copied ? 'sessions.ownerRequestStepCopied' : 'sessions.ownerRequestStepCopy')} onAction={copy} />;
 }
 
 function Steps({ steps }: { steps: readonly OwnerRequestStep[] }): JSX.Element {
+  const { t } = useLocale();
   return (
     <ol className="owner-request-steps">
       {steps.map((step, index) => {
@@ -315,7 +334,7 @@ function Steps({ steps }: { steps: readonly OwnerRequestStep[] }): JSX.Element {
             <div>
               <div>{step.text}</div>
               {step.link ? (
-                href ? <StepValue value={step.link} action="Open" href={href} /> : <code>{step.link}</code>
+                href ? <StepValue value={step.link} action={t('sessions.ownerRequestStepOpen')} href={href} /> : <code>{step.link}</code>
               ) : null}
               {step.command ? <CopyValue value={step.command} /> : null}
             </div>
@@ -327,53 +346,51 @@ function Steps({ steps }: { steps: readonly OwnerRequestStep[] }): JSX.Element {
 }
 
 /** Where the key goes and what it can do there, in the wording of the secrets design (§7.3). */
-function secretNotice(spec: OwnerRequestSecretSpec, runner: string): string {
-  const where = spec.filePath
-    ? `Goes straight to ${runner} as a file. Orbit keeps it out of this conversation, but any program running as the runner’s user on ${runner} can read the file until it is removed.`
-    : `Goes straight to ${runner}. Orbit keeps it out of this conversation and away from the agent; only commands the agent runs with it can use it.`;
-  return `${where} Use a key you can revoke.`;
+function secretNotice(spec: OwnerRequestSecretSpec, runner: string, t: TranslateFn): string {
+  return t(spec.filePath ? 'sessions.ownerRequestSecretNoticeFile' : 'sessions.ownerRequestSecretNotice', { runner });
 }
 
 /** The notice under a multi-key card's keys: one for all of them. */
-function secretKeysNotice(keys: OwnerRequestSecretKey[], runner: string): string {
-  const where = keys.some((key) => key.filePath)
-    ? `Goes straight to ${runner}. Orbit keeps these keys out of this conversation, but any program running as the runner’s user on ${runner} can read a key written to a file until it is removed.`
-    : `Goes straight to ${runner}. Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them.`;
-  return `${where} Use keys you can revoke.`;
-}
-
-/** `A`, `A and B`, `A, B and C`. */
-function listed(items: string[]): string {
-  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+function secretKeysNotice(keys: OwnerRequestSecretKey[], runner: string, t: TranslateFn): string {
+  return t(keys.some((key) => key.filePath) ? 'sessions.ownerRequestKeysNoticeFile' : 'sessions.ownerRequestKeysNotice', { runner });
 }
 
 /** Where every key goes, as the outcome line says it: "as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY". */
-function keysTargets(keys: OwnerRequestSecretKey[]): string {
+function keysTargets(keys: readonly Pick<OwnerRequestSecretKey, 'envVar' | 'filePath'>[], t: TranslateFn): string {
   // "as" once for a run of env vars: "as A and B", "as A, at ~/k and as C".
-  return listed(keys.map((key, index) => (key.filePath
-    ? `at ${key.filePath}`
-    : index > 0 && !keys[index - 1].filePath ? `${key.envVar}` : `as ${key.envVar}`)));
+  return keys.map((key, index) => {
+    const lead = index === 0 ? '' : t(index === keys.length - 1 ? 'sessions.ownerRequestListLast' : 'sessions.ownerRequestListSeparator');
+    if (key.filePath) return lead + t('sessions.ownerRequestTargetFile', { path: key.filePath });
+    const name = `${key.envVar}`;
+    return lead + (index > 0 && !keys[index - 1].filePath ? name : t('sessions.ownerRequestTargetEnv', { name }));
+  }).join('');
 }
 
-function keysDestination(keys: OwnerRequestSecretKey[], runner: string): JSX.Element {
+/** The Delivered to fact: the runner, then every key's env var or path. */
+function Destination({ keys, runner }: {
+  keys: readonly Pick<OwnerRequestSecretKey, 'envVar' | 'filePath'>[];
+  runner: string;
+}): JSX.Element {
+  const { t, segments } = useLocale();
+  const code = { 0: (children: ReactNode) => <code>{children}</code> };
+  const target = (key: Pick<OwnerRequestSecretKey, 'envVar' | 'filePath'>, index: number): ReactNode => {
+    if (key.filePath) return renderSegments(segments('sessions.ownerRequestTargetFile', { path: key.filePath }), code);
+    const name = `${key.envVar}`;
+    return index > 0 && !keys[index - 1].filePath
+      ? <code>{name}</code>
+      : renderSegments(segments('sessions.ownerRequestTargetEnv', { name }), code);
+  };
   return (
     <>
-      Runner <strong>{runner}</strong>{' '}
-      {keys.map((key, index) => (
-        <span key={key.name}>
-          {index > 0 ? ', ' : ''}
-          {key.filePath ? 'at ' : index === 0 || keys[index - 1].filePath ? 'as ' : ''}
-          <code>{key.filePath ?? key.envVar}</code>
-        </span>
-      ))}
-    </>
-  );
-}
-
-function destination(spec: OwnerRequestSecretSpec, runner: string): JSX.Element {
-  return (
-    <>
-      Runner <strong>{runner}</strong> {spec.filePath ? 'at' : 'as'} <code>{spec.filePath ?? spec.envVar}</code>
+      {renderSegments(segments('sessions.ownerRequestDestination', { runner, targets: '' }), {
+        0: (children) => <strong>{children}</strong>,
+        1: () => keys.map((key, index) => (
+          <span key={key.filePath ?? key.envVar}>
+            {index > 0 ? t('sessions.ownerRequestListSeparator') : ''}
+            {target(key, index)}
+          </span>
+        )),
+      })}
     </>
   );
 }
@@ -392,8 +409,9 @@ const emptyDraft = (spec: { name: string } | null): SecretDraft =>
 /** The server's note on a key that was not delivered only because another key of its request failed. */
 const SIBLING_NOT_DELIVERED = 'Not delivered: another key of this request did not reach the runner.';
 /** A multi-key request whose delivery failed: which key did not reach the runner, and that none was delivered. */
-function keysDidNotReach(grant: OwnerRequestSecretGrant, runner: string, keys: OwnerRequestSecretKey[]): string {
-  return `${grant.failedKey ?? 'A key'} did not reach ${runner}, so ${keys.length === 2 ? 'neither key was' : 'none of the keys were'} delivered`;
+function keysDidNotReach(grant: OwnerRequestSecretGrant, runner: string, keys: OwnerRequestSecretKey[], t: TranslateFn): string {
+  return t(keys.length === 2 ? 'sessions.ownerRequestTwoKeysDidNotReach' : 'sessions.ownerRequestManyKeysDidNotReach',
+    { key: grant.failedKey ?? t('sessions.ownerRequestAKey'), runner });
 }
 /** The runner's reason, when it gave one (a sibling's own note says only that another key failed). */
 function keysFailureNote(grant: OwnerRequestSecretGrant): string {
@@ -451,12 +469,13 @@ function SecretEntry({ spec, runner, draft, onDraft, inList = false }: {
   /** One key of a multi-key card: its env var or path beside its label, a tick once filled, and no notice of its own. */
   inList?: boolean;
 }): JSX.Element {
+  const { t } = useLocale();
   const saved = useQuery(accountSecretsQuery()).data?.secrets ?? [];
   const using = draft.savedId ? saved.find((secret) => secret.id === draft.savedId) : undefined;
   const label = inList ? (
     <span className="owner-request-key-label">
       {spec.name} <code>{spec.envVar ?? spec.filePath}</code>
-      {draftReady(draft) ? <CheckOutlined className="owner-request-key-ready" aria-label="Filled" /> : null}
+      {draftReady(draft) ? <CheckOutlined className="owner-request-key-ready" aria-label={t('sessions.ownerRequestKeyFilled')} /> : null}
     </span>
   ) : <span>{spec.name}</span>;
   return (
@@ -465,9 +484,9 @@ function SecretEntry({ spec, runner, draft, onDraft, inList = false }: {
         <div className="owner-request-field">
           {label}
           <span className="owner-request-saved">
-            {`Using saved “${using?.label ?? 'secret'}”`}
+            {t('sessions.ownerRequestUsingSaved', { label: using?.label ?? t('sessions.ownerRequestSavedFallback') })}
             <button type="button" className="owner-request-link" onClick={() => onDraft({ ...draft, savedId: null })}>
-              Enter a key instead
+              {t('sessions.ownerRequestEnterKeyInstead')}
             </button>
           </span>
         </div>
@@ -479,13 +498,13 @@ function SecretEntry({ spec, runner, draft, onDraft, inList = false }: {
               value={draft.value}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Paste the key"
+              placeholder={t('sessions.ownerRequestKeyPlaceholder')}
               onChange={(event) => onDraft({ ...draft, value: event.target.value })}
             />
           </label>
           {saved.length > 0 ? (
             <span className="owner-request-saved">
-              Use saved:
+              {t('sessions.ownerRequestUseSavedPrefix')}
               {saved.map((secret) => (
                 <button
                   key={secret.id}
@@ -500,14 +519,14 @@ function SecretEntry({ spec, runner, draft, onDraft, inList = false }: {
           ) : null}
           <label className="owner-request-save">
             <Checkbox checked={draft.save} onCheckedChange={(save) => onDraft({ ...draft, save })} />
-            <span>Save to my account secrets for later runs</span>
+            <span>{t('sessions.ownerRequestSaveToAccount')}</span>
           </label>
           {draft.save ? (
             <Input
               value={draft.saveAs}
               maxLength={100}
-              aria-label="Name to save it under"
-              placeholder="Name to save it under"
+              aria-label={t('sessions.ownerRequestSaveAs')}
+              placeholder={t('sessions.ownerRequestSaveAs')}
               onChange={(event) => onDraft({ ...draft, saveAs: event.target.value })}
             />
           ) : null}
@@ -515,7 +534,7 @@ function SecretEntry({ spec, runner, draft, onDraft, inList = false }: {
       )}
       {inList ? null : (
         <p className="owner-request-notice">
-          <LockOutlined aria-hidden="true" /> {secretNotice(spec as OwnerRequestSecretSpec, runner)}
+          <LockOutlined aria-hidden="true" /> {secretNotice(spec as OwnerRequestSecretSpec, runner, t)}
         </p>
       )}
     </div>
@@ -529,6 +548,7 @@ function SecretKeysEntry({ keys, runner, drafts, onDrafts }: {
   drafts: SecretDraft[];
   onDrafts: (drafts: SecretDraft[]) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className="owner-request-secret">
       <div className="owner-request-keys">
@@ -544,7 +564,7 @@ function SecretKeysEntry({ keys, runner, drafts, onDrafts }: {
         ))}
       </div>
       <p className="owner-request-notice">
-        <LockOutlined aria-hidden="true" /> {secretKeysNotice(keys, runner)}
+        <LockOutlined aria-hidden="true" /> {secretKeysNotice(keys, runner, t)}
       </p>
     </div>
   );
@@ -557,17 +577,22 @@ function SecretOnItsWay({ grant, runner, expiresAt, now }: {
   expiresAt: string | null;
   now: number;
 }): JSX.Element {
-  const until = expiresAt ? `, until ${decisionReceiptTime(expiresAt, new Date(now))}` : '';
+  const { t } = useLocale();
+  const until = expiresAt ? decisionReceiptTime(expiresAt, new Date(now)) : null;
   const several = (grant.keyCount ?? 1) > 1;
   return (
     <div className="owner-request-secret">
       <p className="owner-request-delivery">
         <ClockCircleOutlined aria-hidden="true" />{' '}
-        {several ? `${grant.keyCount} keys are on their way to ${runner}.` : `Key is on its way to ${runner}.`}
+        {several
+          ? t('sessions.ownerRequestKeysOnTheirWay', { count: String(grant.keyCount), runner })
+          : t('sessions.ownerRequestKeyOnItsWay', { runner })}
       </p>
       {grant.runnerOnline ? null : (
         <p className="owner-request-notice">
-          {`${runner} is offline. Orbit will deliver ${several ? 'these' : 'this'} when it comes back${until}.`}
+          {until === null
+            ? t(several ? 'sessions.ownerRequestOfflineKeys' : 'sessions.ownerRequestOfflineKey', { runner })
+            : t(several ? 'sessions.ownerRequestOfflineKeysUntil' : 'sessions.ownerRequestOfflineKeyUntil', { runner, time: until })}
         </p>
       )}
     </div>
@@ -575,13 +600,14 @@ function SecretOnItsWay({ grant, runner, expiresAt, now }: {
 }
 
 function RemindLater({ request, now }: { request: OwnerRequest; now: number }): JSX.Element {
-  const choices = snoozeChoices(request, now);
+  const { t } = useLocale();
+  const choices = snoozeChoices(request, now, t);
   return (
     <Menu
       disabled={choices.length === 0}
       trigger={
         <button type="button" className="owner-request-later" disabled={choices.length === 0}>
-          Remind me later <DownOutlined aria-hidden="true" />
+          {t('sessions.ownerRequestRemindLater')} <DownOutlined aria-hidden="true" />
         </button>
       }
       items={choices.map((choice) => ({
@@ -604,13 +630,21 @@ export function OwnerRequestCard(props: {
   /** The conversation drawing the card, so a PROJECT_REOPEN names its askers only outside the asking session. */
   viewedFromSessionId?: string | null;
 }): JSX.Element {
+  const { t } = useLocale();
   // A scheduled task's items (failed, held, a run's approval, a run's wider envelope) are answered through the door of
   // what they point at, so they draw their own body in the same frame.
   // A proposed change to the owner's Settings is drawn as a confirmation card (docs/settings-from-conversation-design.md
   // §8.1); answered, as its own one-line fold. Expired or withdrawn, it reads as any request does.
   if (props.request.kind === 'LANDING_POLICY_CHANGE') {
     if (props.request.state === 'PENDING') {
-      return <LandingPolicyChangeCard request={props.request} onChat={props.onChat} />;
+      const { request, onChat } = props;
+      // The title as this reader's language says it; Chat about this hands on the request as it was filed.
+      return (
+        <LandingPolicyChangeCard
+          request={{ ...request, title: ownerRequestDisplayTitle(request, t) }}
+          onChat={onChat && (() => onChat(request))}
+        />
+      );
     }
     if (props.request.state === 'DONE' || props.request.state === 'DECLINED') {
       return <LandingPolicyChangeFolded request={props.request} />;
@@ -638,6 +672,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
   onChat?: ChatAbout;
 }): JSX.Element {
   const qc = useQueryClient();
+  const { t } = useLocale();
   const door = useSecretDoor(given);
   const translated = useOwnerCardTranslation(door.current.translation);
   const request = shownRequest(door.current, translated.shown);
@@ -684,7 +719,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         : request.kind === 'GIT_IDENTITY'
           ? gitIdentityValueError('name', gitName) === null && gitIdentityValueError('email', gitEmail) === null
           : true;
-  const expiry = expiryText(request, now);
+  const expiry = expiryText(request, now, t);
+  const signIn = browserSignInCopy(t);
   const pressPrimary = () => {
     if (keys) {
       // Each key by the name the agent filed it under, not the translated label the card shows.
@@ -724,25 +760,25 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{WAITING_ON_YOU}</span>
+        <span className="owner-request-waiting">{t('sessions.ownerRequestWaitingOnYou')}</span>
         <span className="owner-request-age">
-          {`Asked ${ago(request.createdAt, now)}`}{expiry ? ` · ${expiry}` : ''}
+          {askedText(request, now, t)}{expiry ? ` · ${expiry}` : ''}
         </span>
       </header>
       <div className="owner-request-body">
-        {request.kind === 'BROWSER_SIGN_IN' ? <p className="owner-request-eyebrow">{BROWSER_SIGN_IN_COPY.eyebrow}</p> : null}
+        {request.kind === 'BROWSER_SIGN_IN' ? <p className="owner-request-eyebrow">{signIn.eyebrow}</p> : null}
         <div className="owner-request-title-row">
-          <h3 className="owner-request-title">{request.title}</h3>
-          <span className="owner-request-kind">{KIND_TAGS[request.kind]}</span>
+          <h3 className="owner-request-title">{ownerRequestDisplayTitle(request, t)}</h3>
+          <span className="owner-request-kind">{kindTags(t)[request.kind]}</span>
         </div>
         {request.kind === 'BROWSER_SIGN_IN' ? (
           // The agent's reason, quoted as its own words; the session that asked; what signing in here means.
           <>
-            <div className="owner-request-why">{`“${request.why}”`}</div>
+            <div className="owner-request-why">{t('sessions.ownerRequestQuoted', { text: request.why })}</div>
             {request.askedBySessionTitle?.trim() ? (
-              <p className="owner-request-notice">{BROWSER_SIGN_IN_COPY.fromSession(request.askedBySessionTitle.trim())}</p>
+              <p className="owner-request-notice">{signIn.fromSession(request.askedBySessionTitle.trim())}</p>
             ) : null}
-            <p className="owner-request-notice">{BROWSER_SIGN_IN_COPY.note}</p>
+            <p className="owner-request-notice">{signIn.note}</p>
           </>
         ) : (
           <div className="owner-request-why md">
@@ -771,13 +807,15 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {request.blocksTaskIds.length > 0 || request.secretSpec ? (
           <dl className="owner-request-facts">
             {request.blocksTaskIds.length > 0 ? (
-              <Fact label="Holding up"><HoldingUp taskIds={request.blocksTaskIds} /></Fact>
+              <Fact label={t('sessions.ownerRequestHoldingUp')}><HoldingUp taskIds={request.blocksTaskIds} /></Fact>
             ) : null}
             {request.secretSpec ? (
               <>
-                <Fact label="Delivered to">{keys ? keysDestination(keys, runner) : destination(request.secretSpec, runner)}</Fact>
-                <Fact label="Removed">
-                  {request.secretScope === 'SESSION' ? 'When the session ends, or after 7 days' : 'When the task ends, or after 7 days'}
+                <Fact label={t('sessions.ownerRequestDeliveredTo')}>
+                  <Destination keys={keys ?? [request.secretSpec]} runner={runner} />
+                </Fact>
+                <Fact label={t('sessions.ownerRequestRemoved')}>
+                  {t(request.secretScope === 'SESSION' ? 'sessions.ownerRequestRemovedWithSession' : 'sessions.ownerRequestRemovedWithTask')}
                 </Fact>
               </>
             ) : null}
@@ -793,18 +831,19 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             // A key that did not reach the runner ends them all; the one it fetched is removed first (board frame 6).
             <Alert
               type="error"
-              title={keysDidNotReach(grant!, runner, keys)}
-              description={`${keysFailureNote(grant!)}You can enter ${keys.length === 2 ? 'both' : 'them all'} again once ${runner} confirms the one it received is gone.`}
+              title={keysDidNotReach(grant!, runner, keys, t)}
+              description={keysFailureNote(grant!) + t(
+                keys.length === 2 ? 'sessions.ownerRequestEnterBothAgainOnce' : 'sessions.ownerRequestEnterAllAgainOnce',
+                { runner },
+              )}
             />
           ) : removing ? (
             <div className="owner-request-secret">
               <p className="owner-request-delivery">
-                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now)}
+                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now, t)}
               </p>
               <p className="owner-request-notice">
-                {keys
-                  ? `You can enter the keys again once ${runner} confirms the earlier ones are gone.`
-                  : `You can enter a key again once ${runner} confirms the earlier one is gone.`}
+                {t(keys ? 'sessions.ownerRequestReenterKeys' : 'sessions.ownerRequestReenterKey', { runner })}
               </p>
             </div>
           ) : (
@@ -813,11 +852,12 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
                 // Above the keys it asks for again, as the board draws frame 6.
                 <Alert
                   type="error"
-                  title={keysDidNotReach(grant, runner, keys)}
-                  description={`${keysFailureNote(grant)}Enter ${keys.length === 2 ? 'both' : 'them all'} again.`}
+                  title={keysDidNotReach(grant, runner, keys, t)}
+                  description={keysFailureNote(grant)
+                    + t(keys.length === 2 ? 'sessions.ownerRequestEnterBothAgain' : 'sessions.ownerRequestEnterAllAgain')}
                 />
               ) : removalToTell(grant) ? (
-                <p className="owner-request-notice">{grantLine(grant!, runner, now)}</p>
+                <p className="owner-request-notice">{grantLine(grant!, runner, now, t)}</p>
               ) : null}
               {keys ? (
                 <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
@@ -841,16 +881,22 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               value={text}
               maxLength={4000}
               autoSize={{ minRows: 2, maxRows: 8 }}
-              placeholder={options.length === 0 ? YOUR_ANSWER : chosenOption !== null ? NOTE_PROMPT : OWN_ANSWER_PROMPT}
+              placeholder={t(options.length === 0
+                ? 'sessions.ownerRequestYourAnswer'
+                : chosenOption !== null ? 'sessions.ownerRequestAddNote' : 'sessions.ownerRequestOwnAnswer')}
               onChange={(event) => setText(event.target.value)}
             />
           </div>
         ) : null}
-        {request.verifyHint ? <p className="owner-request-hint">{`How to check: ${request.verifyHint}`}</p> : null}
+        {request.verifyHint ? <p className="owner-request-hint">{t('sessions.ownerRequestHowToCheck', { hint: request.verifyHint })}</p> : null}
         {translated.foot}
 
         {failed && !keys ? (
-          <Alert type="error" title={`The key did not reach ${runner}`} description={grant.removalNote ?? 'Enter it again.'} />
+          <Alert
+            type="error"
+            title={t('sessions.ownerRequestKeyDidNotReach', { runner })}
+            description={grant.removalNote ?? t('sessions.ownerRequestEnterItAgain')}
+          />
         ) : null}
         {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' && end.variables.to !== 'apply' && end.variables.to !== 'git-identity' ? (
           <RefusedAnswerFoot
@@ -863,7 +909,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             }}
           />
         ) : end.isError || door.failure ? (
-          <Alert type="error" title="That was not recorded" description={door.failure ?? (end.error as Error).message} />
+          <Alert type="error" title={t('sessions.ownerRequestNotRecorded')} description={door.failure ?? (end.error as Error).message} />
         ) : null}
 
         {request.kind === 'WIKI_CREATE' ? (
@@ -873,13 +919,13 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               disabled={end.isPending || closed}
               onClick={() => end.mutate({ to: 'create-wiki', body: {} })}
             >
-              {PRIMARY.WIKI_CREATE}
+              {primaryLabel('WIKI_CREATE', t)}
             </CardActionButton>
             <CardActionButton disabled={end.isPending || closed} onClick={() => setChanging(true)}>
-              {WIKI_CREATE_CHANGE_SETTINGS}
+              {t('sessions.ownerRequestWikiChangeSettings')}
             </CardActionButton>
             {onChat && !closed ? (
-              <CardActionButton onClick={() => onChat(request)}>{OWNER_SEND_BACK_ACTION}</CardActionButton>
+              <CardActionButton onClick={() => onChat(request)}>{t('sessions.ownerRequestChat')}</CardActionButton>
             ) : null}
             <button
               type="button"
@@ -887,7 +933,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               disabled={end.isPending || closed}
               onClick={() => end.mutate({ to: 'decline', body: { reason: WIKI_CREATE_NOT_HERE } })}
             >
-              {WIKI_CREATE_NOT_HERE}
+              {t('sessions.ownerRequestWikiNotHere')}
             </button>
             {changing ? <WikiCreateDialog workspaceId={request.workspaceId ?? null} onClose={() => setChanging(false)} /> : null}
           </CardActions>
@@ -900,16 +946,16 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               disabled={!request.browserRunnerId || closed}
               onClick={() => openRunnerBrowserTab(request.browserRunnerId!, true)}
             >
-              {PRIMARY.BROWSER_SIGN_IN}
+              {primaryLabel('BROWSER_SIGN_IN', t)}
             </CardActionButton>
             <CardActionButton disabled={end.isPending || closed} onClick={() => end.mutate({ to: 'done', body: {} })}>
-              {BROWSER_SIGN_IN_COPY.imSignedIn}
+              {signIn.imSignedIn}
             </CardActionButton>
             <CardActionButton
               disabled={end.isPending || closed}
               onClick={() => end.mutate({ to: 'decline', body: { reason: BROWSER_SIGN_IN_COPY.notNow } })}
             >
-              {BROWSER_SIGN_IN_COPY.notNow}
+              {signIn.notNow}
             </CardActionButton>
           </CardActions>
         ) : declining ? (
@@ -918,8 +964,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               value={reason}
               maxLength={2000}
               autoSize={{ minRows: 2, maxRows: 6 }}
-              placeholder="Why? The session that asked reads this."
-              aria-label="Reason for declining"
+              placeholder={t('sessions.ownerRequestDeclinePrompt')}
+              aria-label={t('sessions.ownerRequestDeclineReasonLabel')}
               onChange={(event) => setReason(event.target.value)}
             />
             <CardActions className="owner-request-actions">
@@ -928,29 +974,33 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
                 disabled={!reason.trim() || end.isPending || closed}
                 onClick={() => end.mutate({ to: 'decline', body: { reason: reason.trim() } })}
               >
-                Decline
+                {t('sessions.ownerRequestDecline')}
               </CardActionButton>
-              <CardActionButton onClick={() => setDeclining(false)}>Keep it</CardActionButton>
+              <CardActionButton onClick={() => setDeclining(false)}>{t('sessions.ownerRequestKeepIt')}</CardActionButton>
             </CardActions>
           </div>
         ) : (
           <CardActions className="owner-request-actions">
             {delivering ? (
-              <CardActionButton disabled={door.busy} onClick={() => void door.post('secret/cancel')}>Cancel</CardActionButton>
+              <CardActionButton disabled={door.busy} onClick={() => void door.post('secret/cancel')}>
+                {t('sessions.ownerRequestCancel')}
+              </CardActionButton>
             ) : (
               <CardActionButton
                 tone="primary"
                 disabled={!ready || end.isPending || door.busy || closed}
                 onClick={pressPrimary}
               >
-                {keys ? `Provide ${keys.length} keys` : PRIMARY[request.kind as AgentRequestKind]}
+                {keys
+                  ? t('sessions.ownerRequestProvideKeys', { count: String(keys.length) })
+                  : primaryLabel(request.kind as AgentRequestKind, t)}
               </CardActionButton>
             )}
             {onChat && !closed ? (
-              <CardActionButton onClick={() => onChat(request)}>{OWNER_SEND_BACK_ACTION}</CardActionButton>
+              <CardActionButton onClick={() => onChat(request)}>{t('sessions.ownerRequestChat')}</CardActionButton>
             ) : null}
             <button type="button" className="owner-request-link" disabled={closed} onClick={() => setDeclining(true)}>
-              {request.kind === 'MANUAL_STEP' ? 'Can’t do this…' : 'Decline…'}
+              {t(request.kind === 'MANUAL_STEP' ? 'sessions.ownerRequestCantDoThis' : 'sessions.ownerRequestDeclineEllipsis')}
             </button>
             <RemindLater request={request} now={now} />
           </CardActions>
@@ -958,7 +1008,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
 
         {request.ifUnanswered ? (
           <p className="owner-request-unanswered">
-            <strong>If nobody answers:</strong> {request.ifUnanswered}
+            <strong>{t('sessions.ownerRequestIfNobodyAnswers')}</strong> {request.ifUnanswered}
           </p>
         ) : null}
       </div>
@@ -967,55 +1017,57 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
 }
 
 /** The summary's second line: what came of it. */
-function outcomeLine(request: OwnerRequest, runner: string): string {
+function outcomeLine(request: OwnerRequest, runner: string, t: TranslateFn): string {
   const note = request.resolutionNote?.trim();
-  if (request.kind === 'BROWSER_SIGN_IN' && request.state === 'DECLINED') return BROWSER_SIGN_IN_COPY.notNow;
-  if (request.state === 'DECLINED') return note ? `Declined: “${note}”` : 'Declined';
-  if (request.state === 'EXPIRED') return 'Expired before anyone answered';
-  if (request.state === 'WITHDRAWN') return note ? `Withdrawn: “${note}”` : 'Withdrawn';
-  const keys = multiSecretKeys(request);
-  if (keys) return `Delivered to ${runner} ${keysTargets(keys)}`;
-  if (request.kind === 'SECRET' && request.secretSpec) {
-    const { envVar, filePath } = request.secretSpec;
-    return `Delivered to ${runner} ${filePath ? 'at' : 'as'} ${filePath ?? envVar}`;
-  }
+  if (request.kind === 'BROWSER_SIGN_IN' && request.state === 'DECLINED') return t('sessions.ownerRequestNotNow');
+  if (request.state === 'DECLINED') return note ? t('sessions.ownerRequestDeclinedNote', { note }) : t('sessions.ownerRequestDeclined');
+  if (request.state === 'EXPIRED') return t('sessions.ownerRequestExpiredUnanswered');
+  if (request.state === 'WITHDRAWN') return note ? t('sessions.ownerRequestWithdrawnNote', { note }) : t('sessions.ownerRequestWithdrawn');
+  const keys = multiSecretKeys(request) ?? (request.kind === 'SECRET' && request.secretSpec ? [request.secretSpec] : null);
+  if (keys) return t('sessions.ownerRequestDelivered', { runner, targets: keysTargets(keys, t) });
   if (request.kind === 'DECISION') {
     const option = request.answer?.option;
     const label = option === undefined ? undefined : request.options?.[option]?.label;
     const said = request.answer?.text?.trim();
-    if (label) return said ? `${label}: “${said}”` : label;
-    return said ? `“${said}”` : 'Answered';
+    if (label) return said ? t('sessions.ownerRequestAnsweredWith', { option: label, text: said }) : label;
+    return said ? t('sessions.ownerRequestQuoted', { text: said }) : t('sessions.ownerRequestAnswered');
   }
   if (request.kind === 'CHANGE' && request.changeSpec) {
     const { applied, actualBefore } = request.answer ?? {};
     const spec = request.changeSpec;
-    return CHANGE_COPY.applied(runner, actualBefore ?? spec.before, applied ?? spec.requested, spec.requested);
+    return changeCopy(t).applied(runner, actualBefore ?? spec.before, applied ?? spec.requested, spec.requested);
   }
-  if (request.kind === 'BROWSER_SIGN_IN') return BROWSER_SIGN_IN_COPY.signedIn(request.browserSite ?? '');
-  if (request.kind === 'WIKI_CREATE') return request.answer?.name ? `Created the wiki ${request.answer.name}` : 'Wiki created';
-  if (request.kind === 'PUBLIC_PREVIEW') return 'Public preview approved';
+  if (request.kind === 'BROWSER_SIGN_IN') return browserSignInCopy(t).signedIn(request.browserSite ?? '');
+  if (request.kind === 'WIKI_CREATE') {
+    return request.answer?.name
+      ? t('sessions.ownerRequestWikiCreatedNamed', { name: request.answer.name })
+      : t('sessions.ownerRequestWikiCreated');
+  }
+  if (request.kind === 'PUBLIC_PREVIEW') return t('sessions.ownerRequestPublicPreviewApproved');
   if (request.kind === 'GIT_IDENTITY') {
-    return request.answer?.name && request.answer.email ? GIT_IDENTITY_COPY.saved(request.answer.name, request.answer.email) : 'Saved';
+    return request.answer?.name && request.answer.email
+      ? gitIdentityCopy(t).saved(request.answer.name, request.answer.email)
+      : t('sessions.ownerRequestSaved');
   }
-  return request.kind === 'CONFIRM' ? 'Confirmed' : 'Marked done';
+  return t(request.kind === 'CONFIRM' ? 'sessions.ownerRequestConfirmed' : 'sessions.ownerRequestMarkedDone');
 }
 
-function endedBy(request: OwnerRequest): string | null {
+function endedBy(request: OwnerRequest, t: TranslateFn): string | null {
   if (request.state === 'EXPIRED') return null;
-  return request.resolvedByUserId ? 'by you' : 'by the session that asked';
+  return t(request.resolvedByUserId ? 'sessions.ownerRequestByYou' : 'sessions.ownerRequestBySession');
 }
 
-const GRANT_ENDINGS: Readonly<Record<string, string>> = {
-  TASK_ENDED: 'Removed when the task ended',
-  SESSION_ENDED: 'Removed when the session ended',
-  EXPIRED: 'Removed when it expired',
-  WITHDRAWN: 'Removed: the agent released it',
-  REVOKED: 'Removed: you revoked it',
-  MOVED: 'Removed when the session moved to another runner',
-  RUNNER_DELETED: 'The runner was deleted; removal unconfirmed',
-  KEY_UNREADABLE: 'Removed: the stored key could not be read',
-  DELIVERY_FAILED: 'Delivery failed',
-};
+const GRANT_ENDINGS = {
+  TASK_ENDED: 'sessions.ownerRequestGrantTaskEnded',
+  SESSION_ENDED: 'sessions.ownerRequestGrantSessionEnded',
+  EXPIRED: 'sessions.ownerRequestGrantExpired',
+  WITHDRAWN: 'sessions.ownerRequestGrantWithdrawn',
+  REVOKED: 'sessions.ownerRequestGrantRevoked',
+  MOVED: 'sessions.ownerRequestGrantMoved',
+  RUNNER_DELETED: 'sessions.ownerRequestGrantRunnerDeleted',
+  KEY_UNREADABLE: 'sessions.ownerRequestGrantKeyUnreadable',
+  DELIVERY_FAILED: 'sessions.ownerRequestGrantDeliveryFailed',
+} as const;
 
 /**
  * A removal the card must state on any request, not only a DONE one (design §6.1, §6.3, §6.4): one still pending, one
@@ -1031,19 +1083,21 @@ function removalToTell(grant: OwnerRequestSecretGrant | null | undefined): boole
 }
 
 /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
-function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number): string | null {
+function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, t: TranslateFn): string | null {
   const at = (iso: string) => decisionReceiptTime(iso, new Date(now));
-  if (grant.state === 'ACTIVE') return `${(grant.keyCount ?? 1) > 1 ? 'Keys are' : 'Key is'} in · expires ${at(grant.expiresAt)}`;
+  if (grant.state === 'ACTIVE') {
+    return t((grant.keyCount ?? 1) > 1 ? 'sessions.ownerRequestGrantKeysIn' : 'sessions.ownerRequestGrantKeyIn', { time: at(grant.expiresAt) });
+  }
   if (grant.state === 'REMOVING') {
     return !grant.runnerOnline && grant.runnerLastSeenAt
-      ? `Removal pending: ${runner} has not been online since ${at(grant.runnerLastSeenAt)}`
-      : `Removal pending: waiting for ${runner} to confirm`;
+      ? t('sessions.ownerRequestRemovalPendingOffline', { runner, time: at(grant.runnerLastSeenAt) })
+      : t('sessions.ownerRequestRemovalPending', { runner });
   }
   if (grant.state === 'REMOVED') {
     // The server's own unconfirmed-removal note says it all; a runner's note follows the reason.
     if (/^Removal unconfirmed/.test(grant.removalNote ?? '')) return grant.removalNote!;
-    const why = (grant.endReason && GRANT_ENDINGS[grant.endReason]) || 'Removed';
-    return grant.removalNote ? `${why}. ${grant.removalNote}` : why;
+    const reason = t((grant.endReason && GRANT_ENDINGS[grant.endReason as keyof typeof GRANT_ENDINGS]) || 'sessions.ownerRequestGrantRemoved');
+    return grant.removalNote ? t('sessions.ownerRequestGrantRemovedNote', { reason, note: grant.removalNote }) : reason;
   }
   return null;
 }
@@ -1075,7 +1129,7 @@ export const ResolutionTurnsCtx = createContext<ReadonlyMap<string, ResolutionTu
 
 /** The card's line for that turn: waiting (and Send now while a turn runs that can take it), sent in, or read. */
 function ResolutionProgressLine({ progress, now }: { progress: ResolutionTurnProgress; now: number }): JSX.Element {
-  const copy = RESOLUTION_PROGRESS_COPY;
+  const copy = resolutionProgressCopy(useLocale().t);
   if (progress.stage === 'read') {
     return <span>{progress.at ? `${copy.read} · ${decisionReceiptTime(progress.at, new Date(now))}` : copy.read}</span>;
   }
@@ -1097,6 +1151,7 @@ function ResolutionProgressLine({ progress, now }: { progress: ResolutionTurnPro
 }
 
 function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; now: number }): JSX.Element {
+  const { t } = useLocale();
   const door = useSecretDoor(given);
   const request = door.current;
   // A delivered key's whole story on a DONE request; on any other ending, only a removal the owner must be told of —
@@ -1105,27 +1160,28 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
   const grant = held && (request.state === 'DONE' || removalToTell(held)) ? held : null;
   const runner = useRunnerName(request.kind === 'SECRET' ? request.secretSpec?.runnerId : request.kind === 'CHANGE' ? request.changeSpec?.runnerId : undefined);
   const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now)) : null;
-  const by = [endedBy(request), when].filter(Boolean).join(' · ');
-  const device = deviceLabel(request.resolvedClient);
+  const by = [endedBy(request, t), when].filter(Boolean).join(' · ');
+  const device = deviceLabel(request.resolvedClient, t);
+  const via = device ? t('sessions.ownerRequestVia', { device }) : null;
   const progress = useContext(ResolutionTurnsCtx).get(request.id);
   return (
     <div className={`owner-request-resolved is-${request.state.toLowerCase()}`} id={`owner-request-${request.id}`}>
       <span className="owner-request-resolved-icon" aria-hidden="true">{ENDING_ICON[request.state]}</span>
       <span className="owner-request-resolved-text">
-        <span className="owner-request-resolved-title">{request.title}</span>
-        <span className="owner-request-resolved-outcome">{outcomeLine(request, runner)}</span>
-        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now)}</span> : null}
+        <span className="owner-request-resolved-title">{ownerRequestDisplayTitle(request, t)}</span>
+        <span className="owner-request-resolved-outcome">{outcomeLine(request, runner, t)}</span>
+        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now, t)}</span> : null}
         {door.failure ? <span className="owner-request-resolved-error">{door.failure}</span> : null}
       </span>
       {grant?.state === 'ACTIVE' ? (
         <button type="button" className="owner-request-link" disabled={door.busy} onClick={() => void door.post('secret/revoke')}>
-          Revoke
+          {t('sessions.ownerRequestRevoke')}
         </button>
       ) : null}
       <span className="owner-request-resolved-by">
         {/* With the turn's progress under it, the device moves into the tip, so the column stays two lines. */}
-        {progress && device ? <Tooltip content={`via ${device}`} align="end"><span>{by}</span></Tooltip> : <span>{by}</span>}
-        {progress ? <ResolutionProgressLine progress={progress} now={now} /> : device ? <span>{`via ${device}`}</span> : null}
+        {progress && via ? <Tooltip content={via} align="end"><span>{by}</span></Tooltip> : <span>{by}</span>}
+        {progress ? <ResolutionProgressLine progress={progress} now={now} /> : via ? <span>{via}</span> : null}
       </span>
     </div>
   );
@@ -1133,12 +1189,13 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
 
 /** A request put off with Remind me later, folded in the conversation until it comes back. */
 function SnoozedRequest({ request, until, now }: { request: OwnerRequest; until: number; now: number }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div className="owner-request-snoozed" id={`owner-request-${request.id}`}>
       <ClockCircleOutlined aria-hidden="true" />
-      <span className="owner-request-snoozed-title">{request.title}</span>
-      <span className="owner-request-age">{`Reminder ${decisionReceiptTime(new Date(until).toISOString(), new Date(now))}`}</span>
-      <button type="button" className="owner-request-link" onClick={() => wakeRequest(request.id)}>Show now</button>
+      <span className="owner-request-snoozed-title">{ownerRequestDisplayTitle(request, t)}</span>
+      <span className="owner-request-age">{t('sessions.ownerRequestReminder', { time: decisionReceiptTime(new Date(until).toISOString(), new Date(now)) })}</span>
+      <button type="button" className="owner-request-link" onClick={() => wakeRequest(request.id)}>{t('sessions.ownerRequestShowNow')}</button>
     </div>
   );
 }
@@ -1160,7 +1217,7 @@ function ConversationRequest({ request, onChat }: { request: OwnerRequest; onCha
  */
 export function useSessionOwnerRequestInserts(
   sessionId: string | null | undefined,
-  events: ReadonlyArray<{ seq: number; ts?: string }>,
+  placement: TimelinePlacementInput,
   onChat?: ChatAbout,
 ): TranscriptInsert[] {
   const open = useQuery({ ...ownerRequestsQuery('open'), enabled: Boolean(sessionId) });
@@ -1174,17 +1231,25 @@ export function useSessionOwnerRequestInserts(
     // Oldest first — the read is newest first — so two filed between the same two events read in the order they were asked.
     const asked = [...byId.values()].sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));
     return asked.flatMap((request) => {
-      const anchor = decisionReceiptAnchor(events, request.createdAt);
+      const live = request.state === 'PENDING';
+      const anchor = placeTimelineMarker(
+        placement,
+        'owner_request',
+        request.id,
+        { at: request.createdAt, historical: false, live },
+      );
       return anchor === null
         ? []
         : [{
             anchor,
             moment: request.createdAt,
+            live,
             key: `owner-request:${request.id}`,
+            needsReader: live,
             element: <ConversationRequest request={request} onChat={onChat} />,
           }];
     });
-  }, [sessionId, events, open.data, all.data, onChat]);
+  }, [sessionId, placement, open.data, all.data, onChat]);
 }
 
 /** One of this session's requests still waiting on its card, for the pinned strip to point at. */
@@ -1193,6 +1258,7 @@ export interface OwnerRequestPointer {
   /** The card's own title. */
   title: string;
   ageSeconds: number | null;
+  createdAt?: string;
 }
 
 /**
@@ -1203,6 +1269,7 @@ export interface OwnerRequestPointer {
 export function useSessionOwnerRequestPointers(sessionId: string | null | undefined): OwnerRequestPointer[] {
   const open = useQuery({ ...ownerRequestsQuery('open'), enabled: Boolean(sessionId) });
   const snoozes = useSnoozes();
+  const { t } = useLocale();
   return useMemo(() => {
     if (!sessionId) return [];
     const now = Date.now();
@@ -1214,17 +1281,19 @@ export function useSessionOwnerRequestPointers(sessionId: string | null | undefi
       .sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt))
       .map((request) => ({
         id: request.id,
-        title: request.title,
+        title: ownerRequestDisplayTitle(request, t),
         ageSeconds: Math.max(0, Math.floor((now - Date.parse(request.createdAt)) / 1000)),
+        createdAt: request.createdAt,
       }));
-  }, [sessionId, open.data, snoozes]);
+  }, [sessionId, open.data, snoozes, t]);
 }
 
 /** On a task a pending request holds up, wherever a task is listed or opened. */
 export function WaitingOnYouTaskBadge({ taskId }: { taskId: string }): JSX.Element | null {
+  const { t } = useLocale();
   const held = useQuery({
     ...ownerRequestsQuery('open'),
     select: (data) => isTaskHeld(data.requests, taskId),
   });
-  return held.data ? <span className="owner-request-task-badge">{WAITING_ON_YOU}</span> : null;
+  return held.data ? <span className="owner-request-task-badge">{t('sessions.ownerRequestWaitingOnYou')}</span> : null;
 }

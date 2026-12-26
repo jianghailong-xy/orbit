@@ -6,7 +6,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -63,5 +67,20 @@ class LandingPolicyDiffTest {
             listOf(LandingPolicyDiff.Op.KEPT, LandingPolicyDiff.Op.REMOVED, LandingPolicyDiff.Op.INSERTED, LandingPolicyDiff.Op.KEPT),
             diff.clauses[0].runs.map { it.op },
         )
+    }
+
+    /** The summary is the catalog's `projects.landingDiff…` (web `landingPolicyDiff.ts`): in Chinese, the same places in its words. */
+    @Test fun theSummaryReadsInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val previous = "(1) lint passes. (2) unit tests pass."
+        val proposed = "(1) lint passes. (2) unit tests fail."
+        val en = LandingPolicyDiff.of(previous, proposed) as LandingPolicyDiff.Changed
+        val chinese = LandingPolicyDiff.of(previous, proposed, zh) as LandingPolicyDiff.Changed
+        val label = en.clauses.single().label!!
+        assertEquals("1 replacement in clause $label", en.summary)
+        assertEquals(zh.t(Projects.landingDiffIn, mapOf("what" to zh.t(Projects.landingDiffReplacement),
+            "where" to zh.t(Projects.landingDiffClause, mapOf("list" to label)))), chinese.summary)
+        assertNotEquals(en.summary, chinese.summary)
+        assertEquals("the clauses are the policy's own words", en.clauses, chinese.clauses)
     }
 }

@@ -15,6 +15,7 @@
 import {
   WIKI_PLAN_GATE_CHECKS,
   WIKI_PLAN_JOB_RULES,
+  type UiLanguage,
   type WikiDocsDirectory,
   type WikiPlanCategoryInput,
   type WikiPlanDoc,
@@ -35,11 +36,17 @@ import {
   type WikiPlanVersion,
   type WikiPlanVersionSummary,
 } from '@orbit/shared';
-import { WIKI_HISTORY_MAINTENANCE, WIKI_PATH, shortSha } from './wiki';
+import { currentLanguage, currentTranslator, englishTranslator, type Translator } from './localeState';
+import { WIKI_PATH, shortSha } from './wiki';
 import { wikiCount } from './wikiArticles';
 import { wikiMonthDayTime, wikiSectionKindLabel } from './wikiDocs';
 import { wikiAgo } from './wikiHealth';
 import { wikiMonthDay } from './wikiReviewMode';
+
+type WikiT = Translator['t'];
+const enT: WikiT = englishTranslator.t;
+const activeT = (): WikiT => currentTranslator().t;
+const activeLang = (): UiLanguage => currentLanguage();
 
 export type {
   WikiPlanDoc,
@@ -65,55 +72,54 @@ export const wikiPlanSectionPath = (spaceSlug: string, slug: string, index: numb
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-export const WIKI_PLAN_TITLE = 'Plan';
-export const WIKI_PLAN_REDRAFT = 'Redraft…';
-export const WIKI_PLAN_CONFIRM = 'Confirm plan';
-export const WIKI_PLAN_DRAFT = 'Draft plan';
-export const WIKI_PLAN_OPEN = 'Open plan';
-export const WIKI_PLAN_EDIT = 'Edit';
-export const WIKI_PLAN_ACCEPT = 'Accept';
-export const WIKI_PLAN_REJECT = 'Reject';
-export const WIKI_PLAN_CANCEL = 'Cancel';
-export const WIKI_PLAN_VIEW_RUN = 'View run';
-export const WIKI_PLAN_SET_UP = 'Set up maintenance';
-export const WIKI_PLAN_VIEW_RUNNERS = 'View runners';
-export const wikiPlanCompare = (version: number): string => `Compare with v${version}`;
-export const WIKI_PLAN_HIDE_COMPARE = 'Hide comparison';
+export const WIKI_PLAN_TITLE = enT('wiki.directoryPlan');
+export const WIKI_PLAN_REDRAFT = enT('wiki.planRedraft');
+export const WIKI_PLAN_CONFIRM = enT('wiki.planConfirm');
+export const WIKI_PLAN_DRAFT = enT('wiki.planDraft');
+export const WIKI_PLAN_OPEN = enT('wiki.planOpen');
+export const WIKI_PLAN_EDIT = enT('wiki.planEdit');
+export const WIKI_PLAN_ACCEPT = enT('wiki.planAccept');
+export const WIKI_PLAN_REJECT = enT('wiki.planReject');
+export const WIKI_PLAN_CANCEL = enT('wiki.cancel');
+export const WIKI_PLAN_VIEW_RUN = enT('wiki.planViewRun');
+export const WIKI_PLAN_SET_UP = enT('wiki.planSetUp');
+export const WIKI_PLAN_VIEW_RUNNERS = enT('wiki.planViewRunners');
+export const wikiPlanCompare = (version: number, t: WikiT = activeT()): string =>
+  t('wiki.planCompare', { version: String(version) });
+export const WIKI_PLAN_HIDE_COMPARE = enT('wiki.planHideCompare');
 
 /** A version as the head and the version menu name it. */
 export const wikiPlanVersionLabel = (version: number): string => `v${version}`;
-export const WIKI_PLAN_STATUS_LABELS = { draft: 'Draft', confirmed: 'Confirmed', superseded: 'Superseded' } as const;
+export const WIKI_PLAN_STATUS_LABELS = {
+  draft: enT('wiki.planStatusDraft'),
+  confirmed: enT('wiki.planStatusConfirmed'),
+  superseded: enT('wiki.planStatusSuperseded'),
+} as const;
+
+export function wikiPlanStatusLabel(status: keyof typeof WIKI_PLAN_STATUS_LABELS, t: WikiT = activeT()): string {
+  switch (status) {
+    case 'draft': return t('wiki.planStatusDraft');
+    case 'confirmed': return t('wiki.planStatusConfirmed');
+    case 'superseded': return t('wiki.planStatusSuperseded');
+  }
+}
 
 /** The empty page (mock 21 ⑨ A, 22 ①). */
-export const WIKI_PLAN_NONE = 'This space has no plan yet';
-export const WIKI_PLAN_EMPTY_TITLE = 'No plan yet';
-/**
- * Who drafts the plan: the wiki-worker's System model, never the account's provider (owner's call 2026-10-08 — the
- * plan page said one thing and the Plan card another). Every sentence that names the drafter takes this name.
- */
-export const WIKI_PLAN_DRAFTER_SERVER = 'System model';
-export const WIKI_PLAN_EMPTY_TEXT =
-  'A plan lays out this wiki’s documents: the categories, the documents in each, who each one is for and what it covers, '
-  + `and where each section’s material comes from. The ${WIKI_PLAN_DRAFTER_SERVER} drafts it; nothing is written until you confirm it.`;
-/**
- * Where a draft runs and how long it takes, under Draft plan: the wiki-worker drafts it with the System model (owner's
- * call 2026-10-08, mock 35's Plan card). Activity's Plan card says the short one (`WIKI_PLAN_NOTE_SERVER`); the plan's
- * empty page says the sentence.
- */
-export const WIKI_PLAN_NOTE_SERVER = 'System model · about 1–2 hours';
-export const WIKI_PLAN_EMPTY_NOTE_SERVER =
-  'Runs on the server with the System model — usually 1–2 hours. Until you confirm a plan, the Wiki shows its topic articles.';
+export const WIKI_PLAN_NONE = enT('wiki.planNone');
+export const WIKI_PLAN_EMPTY_TITLE = enT('wiki.planEmptyTitle');
+export const WIKI_PLAN_DRAFTER_SERVER = enT('wiki.planDrafterServer');
+export const WIKI_PLAN_EMPTY_TEXT = enT('wiki.planEmptyText');
+export const WIKI_PLAN_NOTE_SERVER = enT('wiki.planNoteServer');
+export const WIKI_PLAN_EMPTY_NOTE_SERVER = enT('wiki.planEmptyNoteServer');
 
 /** The documents list's heading on the version in force, under its changes (mock 21 ②). */
-export const WIKI_PLAN_DOCUMENTS = 'Documents';
-export const WIKI_PLAN_IN_FORCE = 'the plan in force';
-
-const plural = (count: number, one: string, many: string): string => `${wikiCount(count)} ${count === 1 ? one : many}`;
+export const WIKI_PLAN_DOCUMENTS = enT('wiki.planDocuments');
+export const WIKI_PLAN_IN_FORCE = enT('wiki.planInForce');
 
 /** `3.1, 4.2 and 7.1`. */
-export function wikiJoinAnd(items: readonly string[]): string {
+export function wikiJoinAnd(items: readonly string[], t: WikiT = activeT()): string {
   if (items.length <= 1) return items[0] ?? '';
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  return t('wiki.listJoinAnd', { head: items.slice(0, -1).join(', '), tail: items[items.length - 1]! });
 }
 
 // ── A plan, as the page draws it ────────────────────────────────────────────────────────────────
@@ -317,45 +323,54 @@ export function wikiPlanDefault(state: WikiPlanState): WikiPlanShown | null {
 
 // ── The head (mock 21 ①) ────────────────────────────────────────────────────────────────────────
 
-const counts = (shown: WikiPlanShown): string => {
+const counts = (shown: WikiPlanShown, t: WikiT, lang: UiLanguage): string => {
   const sections = shown.docs.reduce((sum, doc) => sum + doc.sections.length, 0);
-  return `${plural(shown.categories.length, 'category', 'categories')} · ${plural(shown.docs.length, 'document', 'documents')} · ${plural(sections, 'section', 'sections')}`;
+  return `${t('wiki.categoryCount', { count: shown.categories.length, formatted: wikiCount(shown.categories.length, lang) })} · ${t('wiki.documentCount', { count: shown.docs.length, formatted: wikiCount(shown.docs.length, lang) })} · ${t('wiki.sectionCount', { count: sections, formatted: wikiCount(sections, lang) })}`;
 };
 
-/**
- * The line under the head: where the version came from, the model and when, and what it holds —
- * `Redrafted from v1 at your request · local-vllm · Sep 28, 20:43 · 11 categories · 40 documents · 321
- * sections` — and on the version in force, how far the documents are written: `46 written, 3 to write`.
- */
 export function wikiPlanMeta(
   shown: WikiPlanShown,
   context: { job?: WikiPlanJob | null; docs?: { written: number; total: number } | null } = {},
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): string[] {
   const parts: string[] = [];
   if (shown.status === 'confirmed') {
-    parts.push(`Confirmed ${wikiMonthDay(shown.confirmedAt ?? '') ?? ''} by ${wikiPlanByMaintenance(shown) ? 'maintenance' : 'you'}`.replace('  ', ' '));
-    parts.push(counts(shown));
+    const day = wikiMonthDay(shown.confirmedAt ?? '', lang);
+    const byMaintenance = wikiPlanByMaintenance(shown);
+    parts.push(
+      byMaintenance
+        ? day
+          ? t('wiki.planConfirmedOnByMaintenance', { day })
+          : t('wiki.planConfirmedByMaintenance')
+        : day
+          ? t('wiki.planConfirmedOnByYou', { day })
+          : t('wiki.planConfirmedByYou'),
+    );
+    parts.push(counts(shown, t, lang));
     const docs = context.docs;
-    if (docs && docs.written < docs.total) parts.push(`${wikiCount(docs.written)} written, ${wikiCount(docs.total - docs.written)} to write`);
+    if (docs && docs.written < docs.total) {
+      parts.push(t('wiki.planDocsWrittenProgress', { written: wikiCount(docs.written, lang), left: wikiCount(docs.total - docs.written, lang) }));
+    }
     return parts;
   }
   if (shown.status === 'superseded') {
-    parts.push(`Superseded · made ${wikiMonthDayTime(shown.createdAt) ?? ''}`);
-    parts.push(counts(shown));
+    parts.push(t('wiki.planSupersededMade', { when: wikiMonthDayTime(shown.createdAt, lang) ?? '' }));
+    parts.push(counts(shown, t, lang));
     return parts;
   }
   const asked = context.job?.trigger === 'owner';
   if (shown.origin === 'owner') {
-    parts.push(shown.proposalId ? `v${shown.baseVersion} with the change you accepted` : `v${shown.baseVersion} with your edit`);
+    parts.push(shown.proposalId ? t('wiki.planOriginAccepted', { base: String(shown.baseVersion) }) : t('wiki.planOriginEdit', { base: String(shown.baseVersion) }));
   } else if (shown.baseVersion !== null) {
-    parts.push(`Redrafted from v${shown.baseVersion}${asked ? ' at your request' : ''}`);
+    parts.push(asked ? t('wiki.planOriginRedraftedAsked', { base: String(shown.baseVersion) }) : t('wiki.planOriginRedrafted', { base: String(shown.baseVersion) }));
   } else {
-    parts.push(asked ? 'First draft · at your request' : 'First draft');
+    parts.push(asked ? t('wiki.planOriginFirstDraftAsked') : t('wiki.planOriginFirstDraft'));
   }
-  const when = wikiMonthDayTime(shown.createdAt);
+  const when = wikiMonthDayTime(shown.createdAt, lang);
   const made = [shown.model, when].filter((part): part is string => !!part).join(' · ');
   if (made) parts.push(made);
-  parts.push(counts(shown));
+  parts.push(counts(shown, t, lang));
   return parts;
 }
 
@@ -373,14 +388,24 @@ export interface WikiPlanVersionRow {
   note: string;
 }
 
-export function wikiPlanVersionRows(versions: readonly WikiPlanVersionSummary[]): WikiPlanVersionRow[] {
+export function wikiPlanVersionRows(
+  versions: readonly WikiPlanVersionSummary[],
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): WikiPlanVersionRow[] {
   const rows: WikiPlanVersionRow[] = versions.map((row) => {
-    const at = wikiMonthDayTime(row.confirmedAt ?? row.createdAt) ?? '';
-    const made = wikiPlanByMaintenance(row)
-      ? 'Change maintenance accepted'
-      : row.origin === 'owner' ? (row.proposalId ? 'Accepted change' : 'Your edit') : row.baseVersion !== null ? 'Redraft' : 'First draft';
-    const note =
-      row.status === 'confirmed' ? `${at} · confirmed by ${wikiPlanByMaintenance(row) ? 'maintenance' : 'you'}` : row.status === 'draft' ? `${made} · ${at} · waiting for you` : `${made} · ${at}`;
+    const at = wikiMonthDayTime(row.confirmedAt ?? row.createdAt, lang) ?? '';
+    const byMaintenance = wikiPlanByMaintenance(row);
+    const made = byMaintenance
+      ? t('wiki.planVerMaintenanceAccepted')
+      : row.origin === 'owner'
+        ? (row.proposalId ? t('wiki.planVerAccepted') : t('wiki.planVerEdit'))
+        : row.baseVersion !== null ? t('wiki.planVerRedraft') : t('wiki.planVerFirstDraft');
+    const note = row.status === 'confirmed'
+      ? (byMaintenance ? t('wiki.planVerConfirmedByMaintenance', { at }) : t('wiki.planVerConfirmed', { at }))
+      : row.status === 'draft'
+        ? t('wiki.planVerWaiting', { made, at })
+        : `${made} · ${at}`;
     return { version: row.version, status: row.status, note };
   });
   return rows.sort((a, b) => b.version - a.version);
@@ -393,21 +418,33 @@ export type WikiPlanHeld = WikiPlanJobHeldReason | 'runner_offline';
 
 /** Why a draft or a revision is held (mock 21 ⑨, 22 ⑩). */
 export const WIKI_PLAN_HELD_TEXT: Record<WikiPlanHeld, string> = {
-  no_maintenance_workspace: 'No maintenance workspace is set up — a draft runs where maintenance runs.',
-  maintenance_provider_unusable: 'No usable maintenance provider is set up — a draft runs on the provider maintenance uses.',
-  runner_offline: 'The maintenance runner is offline — the draft starts once it’s back.',
+  no_maintenance_workspace: enT('wiki.planHeldNoWorkspace'),
+  maintenance_provider_unusable: enT('wiki.planHeldProvider'),
+  runner_offline: enT('wiki.planHeldRunnerOffline'),
 };
 
 /** Why the documents of a confirmed version are held: the same two reasons, said of the writing. */
 export const WIKI_PLAN_BUILD_HELD_TEXT: Record<WikiPlanHeld, string> = {
-  no_maintenance_workspace: 'No maintenance workspace is set up — documents are written where maintenance runs.',
-  maintenance_provider_unusable: 'No usable maintenance provider is set up — documents are written on the provider maintenance uses.',
-  runner_offline: 'The maintenance runner is offline — writing starts once it’s back.',
+  no_maintenance_workspace: enT('wiki.planBuildHeldNoWorkspace'),
+  maintenance_provider_unusable: enT('wiki.planBuildHeldProvider'),
+  runner_offline: enT('wiki.planBuildHeldRunnerOffline'),
 };
 
 /** A held job's sentence, by what it does. */
-export const wikiPlanHeldText = (job: Pick<WikiPlanJob, 'kind'>, held: WikiPlanHeld): string =>
-  (job.kind === 'build' ? WIKI_PLAN_BUILD_HELD_TEXT : WIKI_PLAN_HELD_TEXT)[held];
+export const wikiPlanHeldText = (job: Pick<WikiPlanJob, 'kind'>, held: WikiPlanHeld, t: WikiT = activeT()): string => {
+  if (job.kind === 'build') {
+    switch (held) {
+      case 'no_maintenance_workspace': return t('wiki.planBuildHeldNoWorkspace');
+      case 'maintenance_provider_unusable': return t('wiki.planBuildHeldProvider');
+      case 'runner_offline': return t('wiki.planBuildHeldRunnerOffline');
+    }
+  }
+  switch (held) {
+    case 'no_maintenance_workspace': return t('wiki.planHeldNoWorkspace');
+    case 'maintenance_provider_unusable': return t('wiki.planHeldProvider');
+    case 'runner_offline': return t('wiki.planHeldRunnerOffline');
+  }
+};
 
 /**
  * Why a job is held, if it is: what the server stored — or a job whose run has not started while the
@@ -474,48 +511,46 @@ export interface WikiPlanJobCard {
   progress: { done: number; total: number; now: string | null } | null;
 }
 
-export const WIKI_PLAN_QUEUED = 'Queued';
-export const WIKI_PLAN_DRAFTING = 'Drafting';
-export const WIKI_PLAN_HELD = 'Held';
-export const WIKI_PLAN_READY = 'Ready for review';
-export const WIKI_PLAN_PASSED = 'Passed the plan check';
-export const WIKI_PLAN_WRITING = 'Writing documents';
-export const WIKI_PLAN_JOB_FAILED = 'The draft didn’t finish';
-export const WIKI_PLAN_REDRAFT_FAILED = 'The redraft didn’t finish';
-export const WIKI_PLAN_BUILD_FAILED = 'Writing documents didn’t finish';
+export const WIKI_PLAN_QUEUED = enT('wiki.planQueued');
+export const WIKI_PLAN_DRAFTING = enT('wiki.planDrafting');
+export const WIKI_PLAN_HELD = enT('wiki.planHeld');
+export const WIKI_PLAN_READY = enT('wiki.planReady');
+export const WIKI_PLAN_PASSED = enT('wiki.planPassed');
+export const WIKI_PLAN_WRITING = enT('wiki.planWriting');
+export const WIKI_PLAN_JOB_FAILED = enT('wiki.planJobFailed');
+export const WIKI_PLAN_REDRAFT_FAILED = enT('wiki.planRedraftFailed');
+export const WIKI_PLAN_BUILD_FAILED = enT('wiki.planBuildFailed');
 /** What stands after a queued job's title: it waits for the maintenance run that is going. */
-export const WIKI_PLAN_QUEUED_TEXT = 'starts after the Wiki maintenance run that’s going now';
+export const WIKI_PLAN_QUEUED_TEXT = enT('wiki.planQueuedText');
 
 /** Why a job left no draft, and what stands: its own words, then the version nothing happened to. */
-export function wikiPlanFailedText(job: Pick<WikiPlanJob, 'error'>, state: Pick<WikiPlanState, 'confirmed' | 'draft'>): string {
-  const why = job.error ?? 'Its run ended without a draft.';
-  if (state.draft) return `${why} Draft v${state.draft.version} is unchanged.`;
-  return `${why} ${state.confirmed ? `v${state.confirmed.version} stays in force.` : 'Nothing was saved.'}`;
+export function wikiPlanFailedText(
+  job: Pick<WikiPlanJob, 'error'>,
+  state: Pick<WikiPlanState, 'confirmed' | 'draft'>,
+  t: WikiT = activeT(),
+): string {
+  const why = job.error ?? t('wiki.planEndedNoDraft');
+  if (state.draft) return t('wiki.planFailedDraftUnchanged', { why, version: String(state.draft.version) });
+  return state.confirmed
+    ? t('wiki.planFailedConfirmedStays', { why, version: String(state.confirmed.version) })
+    : t('wiki.planFailedNothingSaved', { why });
 }
 
 /** The run a job's card opens: the session of a job a task made before server execution, which kept it. */
-const runLink = (sessionId: string | null | undefined): WikiPlanJobCard['link'] =>
-  sessionId ? { label: WIKI_PLAN_VIEW_RUN, to: 'run', sessionId } : null;
+const runLink = (sessionId: string | null | undefined, t: WikiT): WikiPlanJobCard['link'] =>
+  sessionId ? { label: t('wiki.planViewRun'), to: 'run', sessionId } : null;
 
-/**
- * The job's card (mock 21 ⑨, 22 ⑩): queued behind the maintenance run that is going, drafting with the
- * round it is on, held with why and what to do, failed with how — and, on the version in force, its
- * documents being written, with how many and the one being written now (the build its confirmation asked
- * for), or that the writing stopped short.
- *
- * `job` is the plan's job as read; `failed` the job that left no draft, if the plan shows one, with the versions it
- * left as they were.
- */
 export function wikiPlanJobCard(
   job: WikiPlanJob | null,
   context: {
     now: number;
     runnerOnline: boolean | null;
     failed?: { job: WikiPlanJob; state: Pick<WikiPlanState, 'confirmed' | 'draft'> } | null;
-    /** The version shown is the one in force: its writing is what the card says. */
     inForce?: boolean;
     directory?: WikiDocsDirectory | null;
   },
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): WikiPlanJobCard | null {
   const draft = job && job.kind !== 'build' && (job.state === 'queued' || job.state === 'held' || job.state === 'running') ? job : null;
   const build = context.inForce ? wikiPlanBuildJob({ job }) : null;
@@ -524,71 +559,81 @@ export function wikiPlanJobCard(
   if (open && held) {
     return {
       look: 'held',
-      title: WIKI_PLAN_HELD,
-      text: wikiPlanHeldText(open, held),
-      link: held === 'runner_offline' ? { label: WIKI_PLAN_VIEW_RUNNERS, to: 'runners', sessionId: null } : { label: WIKI_PLAN_SET_UP, to: 'settings', sessionId: null },
+      title: t('wiki.planHeld'),
+      text: wikiPlanHeldText(open, held, t),
+      link: held === 'runner_offline' ? { label: t('wiki.planViewRunners'), to: 'runners', sessionId: null } : { label: t('wiki.planSetUp'), to: 'settings', sessionId: null },
       progress: null,
     };
   }
   if (open?.state === 'queued') {
-    return { look: 'queued', title: WIKI_PLAN_QUEUED, text: WIKI_PLAN_QUEUED_TEXT, link: null, progress: null };
+    return { look: 'queued', title: t('wiki.planQueued'), text: t('wiki.planQueuedText'), link: null, progress: null };
   }
   if (draft?.state === 'running') {
+    const drafter = t('wiki.planDrafterServer');
     const text = draft.startedAt
-      ? `${WIKI_PLAN_DRAFTER_SERVER} · attempt ${draft.attempt ?? 1} of ${draft.attemptsMax} · started ${wikiAgo(draft.startedAt, context.now)}`
-      : `${WIKI_PLAN_DRAFTER_SERVER} · waiting for its run to start`;
-    return { look: 'drafting', title: WIKI_PLAN_DRAFTING, text, link: runLink(draft.sessionId), progress: null };
+      ? t('wiki.planDraftingAttempt', { drafter, attempt: String(draft.attempt ?? 1), max: String(draft.attemptsMax), ago: wikiAgo(draft.startedAt, context.now, t) })
+      : t('wiki.planDraftingWaiting', { drafter });
+    return { look: 'drafting', title: t('wiki.planDrafting'), text, link: runLink(draft.sessionId, t), progress: null };
   }
   if (build?.state === 'running') {
     const counts = wikiPlanBuildCounts(build, context.directory?.plan ? context.directory.docs : null);
-    const written = counts ? `${wikiCount(counts.done)} of ${wikiCount(counts.total)} written` : WIKI_PLAN_WRITING_SOON;
+    const written = counts ? t('wiki.planWritingProgress', { done: wikiCount(counts.done, lang), total: wikiCount(counts.total, lang) }) : t('wiki.planWritingSoon');
     return {
       look: 'writing',
-      title: WIKI_PLAN_WRITING,
-      text: build.startedAt ? `${written} · started ${wikiAgo(build.startedAt, context.now)}` : written,
-      link: runLink(build.sessionId),
+      title: t('wiki.planWriting'),
+      text: build.startedAt ? t('wiki.planWritingProgressStarted', { written, ago: wikiAgo(build.startedAt, context.now, t) }) : written,
+      link: runLink(build.sessionId, t),
       progress: counts ? { done: counts.done, total: counts.total, now: wikiPlanWritingDoc(build, context.directory) } : null,
     };
   }
   const failed = context.failed ?? null;
   if (failed) {
-    const title = failed.state.confirmed || failed.state.draft ? WIKI_PLAN_REDRAFT_FAILED : WIKI_PLAN_JOB_FAILED;
-    return { look: 'failed', title, text: wikiPlanFailedText(failed.job, failed.state), link: runLink(failed.job.sessionId), progress: null };
+    const title = failed.state.confirmed || failed.state.draft ? t('wiki.planRedraftFailed') : t('wiki.planJobFailed');
+    return { look: 'failed', title, text: wikiPlanFailedText(failed.job, failed.state, t), link: runLink(failed.job.sessionId, t), progress: null };
   }
   const stopped = context.inForce && job && job.kind === 'build' && job.state === 'failed' ? job : null;
   if (stopped) {
-    return { look: 'failed', title: WIKI_PLAN_BUILD_FAILED, text: wikiPlanBuildFailedText(stopped), link: runLink(stopped.sessionId), progress: null };
+    return { look: 'failed', title: t('wiki.planBuildFailed'), text: wikiPlanBuildFailedText(stopped, t), link: runLink(stopped.sessionId, t), progress: null };
   }
   return null;
 }
 
 /** A build whose run has not reported a count yet. */
-export const WIKI_PLAN_WRITING_SOON = 'waiting for its run to start';
+export const WIKI_PLAN_WRITING_SOON = enT('wiki.planWritingSoon');
 
 /** Why the writing stopped short, and what writes the rest. */
-export const wikiPlanBuildFailedText = (job: Pick<WikiPlanJob, 'error'>): string =>
-  `${job.error ? `${job.error} · ` : ''}Wiki maintenance writes what’s left on its next run`;
+export const wikiPlanBuildFailedText = (job: Pick<WikiPlanJob, 'error'>, t: WikiT = activeT()): string =>
+  job.error ? t('wiki.planBuildFailedWithError', { error: job.error }) : t('wiki.planBuildFailedText');
 
 /** The line under a writing card's bar, before the document being written: `Writing now: 3.4 会话搜索`. */
-export const WIKI_PLAN_WRITING_NOW = 'Writing now:';
+export const WIKI_PLAN_WRITING_NOW = enT('wiki.planWritingNow');
 
 /**
  * The head of a job that has no version to show yet (mock 21 ⑨ B–D): `First draft · you asked Sep 29, 00:41`.
  */
-export function wikiPlanJobHead(job: WikiPlanJob): string {
-  const what = job.kind === 'revise' ? 'Redraft' : 'First draft';
-  if (job.trigger === 'space_created') return `${what} · asked when the space was made`;
-  return `${what} · you asked ${wikiMonthDayTime(job.requestedAt) ?? ''}`;
+export function wikiPlanJobHead(job: WikiPlanJob, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string {
+  const what = job.kind === 'revise' ? t('wiki.planVerRedraft') : t('wiki.planVerFirstDraft');
+  if (job.trigger === 'space_created') return t('wiki.planJobHeadSpaceCreated', { what });
+  return t('wiki.planJobHeadAsked', { what, when: wikiMonthDayTime(job.requestedAt, lang) ?? '' });
 }
 
 // ── The gate's report (mock 21 ①②) ───────────────────────────────────────────────────────────────
 
 export const WIKI_PLAN_GATE_TITLES: Record<WikiPlanGateCheck, string> = {
-  docCount: 'Documents',
-  protected: 'Protected documents',
-  references: 'References',
-  schema: 'Fields',
+  docCount: enT('wiki.planGateDocCount'),
+  protected: enT('wiki.planGateProtected'),
+  references: enT('wiki.planGateReferences'),
+  schema: enT('wiki.planGateSchema'),
 };
+
+function gateTitle(check: WikiPlanGateCheck, t: WikiT): string {
+  switch (check) {
+    case 'docCount': return t('wiki.planGateDocCount');
+    case 'protected': return t('wiki.planGateProtected');
+    case 'references': return t('wiki.planGateReferences');
+    case 'schema': return t('wiki.planGateSchema');
+  }
+}
 
 /** The report's rows in the order the page lists them: what the reader weighs first, fields last. */
 export const WIKI_PLAN_GATE_ORDER: readonly WikiPlanGateCheck[] = ['docCount', 'protected', 'references', 'schema'];
@@ -625,20 +670,31 @@ export const WIKI_PLAN_REFS_SHOWN = 6;
 /** The phone's, which lists fewer. */
 export const WIKI_PLAN_REFS_SHOWN_PHONE = 3;
 
-/** The kind of reference a gate error's path points at, singular and plural: `.symbols[1]` is a symbol. */
-function refKind(path: string): [string, string] {
-  if (/\.sources\.code\[\d+\]\.symbols\[\d+\]$/u.test(path)) return ['Symbol', 'symbols'];
-  if (/\.sources\.code\[\d+\](\.path)?$/u.test(path)) return ['Code path', 'code paths'];
-  if (/\.sources\.docs\[\d+\]\.section$/u.test(path)) return ['Doc section', 'doc sections'];
-  if (/\.sources\.docs\[\d+\](\.path)?$/u.test(path)) return ['Doc path', 'doc paths'];
-  if (/\.sources\.contracts\[\d+\]/u.test(path)) return ['Contract', 'contracts'];
-  if (/\.sessions\.projects\[\d+\]$/u.test(path)) return ['Project', 'projects'];
-  if (/\.sessions\.topics\[\d+\]$/u.test(path)) return ['Topic', 'topics'];
-  if (/\.sessions\.anchorPaths\[\d+\]$/u.test(path)) return ['Anchor path', 'anchor paths'];
-  if (/\.sessions\.entryKinds\[\d+\]$/u.test(path)) return ['Entry kind', 'entry kinds'];
-  if (/\.scopeOut\[\d+\]/u.test(path)) return ['Document', 'documents'];
-  if (/\.category$/u.test(path)) return ['Category', 'categories'];
-  return ['Reference', 'references'];
+type RefKindKey =
+  | 'Symbol' | 'CodePath' | 'DocSection' | 'DocPath' | 'Contract'
+  | 'Project' | 'Topic' | 'AnchorPath' | 'EntryKind' | 'Document' | 'Category' | 'Reference';
+
+function refKindKey(path: string): RefKindKey {
+  if (/\.sources\.code\[\d+\]\.symbols\[\d+\]$/u.test(path)) return 'Symbol';
+  if (/\.sources\.code\[\d+\](\.path)?$/u.test(path)) return 'CodePath';
+  if (/\.sources\.docs\[\d+\]\.section$/u.test(path)) return 'DocSection';
+  if (/\.sources\.docs\[\d+\](\.path)?$/u.test(path)) return 'DocPath';
+  if (/\.sources\.contracts\[\d+\]/u.test(path)) return 'Contract';
+  if (/\.sessions\.projects\[\d+\]$/u.test(path)) return 'Project';
+  if (/\.sessions\.topics\[\d+\]$/u.test(path)) return 'Topic';
+  if (/\.sessions\.anchorPaths\[\d+\]$/u.test(path)) return 'AnchorPath';
+  if (/\.sessions\.entryKinds\[\d+\]$/u.test(path)) return 'EntryKind';
+  if (/\.scopeOut\[\d+\]/u.test(path)) return 'Document';
+  if (/\.category$/u.test(path)) return 'Category';
+  return 'Reference';
+}
+
+function refKindLabel(key: RefKindKey, t: WikiT): string {
+  return t(`wiki.planRef${key}` as 'wiki.planRefReference');
+}
+
+function refKindCountLabel(key: RefKindKey, count: number, t: WikiT, lang: UiLanguage): string {
+  return t(`wiki.planRefCount${key}` as 'wiki.planRefCountReference', { count, formatted: wikiCount(count, lang) });
 }
 
 /** The document and section a reference's path names: `plan.docs[12].sections[2]…` is `7.2 §3`. */
@@ -676,33 +732,44 @@ const sameDoc = (a: WikiPlanShownDoc, b: WikiPlanShownDoc): boolean =>
  * `3.1 lost §7 已知的坑 (moved to 11.3), §8 决策与理由 (moved to 11.1); 7.1 lost §7 … (moved to 11.3).
  * 4.2 is unchanged.` — or, when none changed, `3.1, 4.2 and 7.1 unchanged`.
  */
-export function wikiPlanProtectedText(shown: WikiPlanShown, base: WikiPlanShown | null): string {
+export function wikiPlanProtectedText(shown: WikiPlanShown, base: WikiPlanShown | null, t: WikiT = activeT()): string {
   const kept = (base?.docs ?? []).filter((doc) => doc.protected);
-  if (kept.length === 0) return 'No document is protected';
+  if (kept.length === 0) return t('wiki.planGateNoProtected');
   const changed: string[] = [];
   const unchanged: string[] = [];
   for (const doc of kept) {
     const now = shown.docs.find((row) => row.slug === doc.slug);
     const number = now?.number ?? doc.number;
     const lost = wikiPlanLostSections(shown, base, doc.slug);
-    if (!now) changed.push(`${number} is left out`);
+    if (!now) changed.push(t('wiki.planGateProtectedLeftOut', { number }));
     else if (lost.length > 0) {
-      changed.push(`${number} lost ${lost.map((s) => `§${s.number} ${s.title}${s.movedTo ? ` (moved to ${s.movedTo})` : ''}`).join(', ')}`);
-    } else if (!sameDoc(doc, now)) changed.push(`${number} is changed`);
+      const sections = lost
+        .map((s) => `§${s.number} ${s.title}${s.movedTo ? t('wiki.planGateProtectedMovedTo', { target: s.movedTo }) : ''}`)
+        .join(', ');
+      changed.push(t('wiki.planGateProtectedLost', { number, sections }));
+    } else if (!sameDoc(doc, now)) changed.push(t('wiki.planGateProtectedChanged', { number }));
     else unchanged.push(number);
   }
-  if (changed.length === 0) return `${wikiJoinAnd(unchanged)} unchanged`;
-  const rest = unchanged.length > 0 ? ` ${wikiJoinAnd(unchanged)} ${unchanged.length === 1 ? 'is' : 'are'} unchanged.` : '';
-  return `${changed.join('; ')}.${rest}`;
+  if (changed.length === 0) return t('wiki.planGateProtectedUnchanged', { list: wikiJoinAnd(unchanged, t) });
+  if (unchanged.length > 0) {
+    return t('wiki.planGateProtectedRestUnchanged', {
+      count: unchanged.length,
+      changed: changed.join('; '),
+      list: wikiJoinAnd(unchanged, t),
+    });
+  }
+  return `${changed.join('; ')}.`;
 }
 
 /** What a reference not found was looked for in: why the report lists it. */
-const MISS_WHY: Record<WikiPlanRepoRefKind, string> = {
-  file: 'no such file',
-  docSection: 'no such heading',
-  symbol: 'not in the file',
-  contract: 'no such file',
-};
+function missWhy(kind: WikiPlanRepoRefKind, t: WikiT): string {
+  switch (kind) {
+    case 'file': return t('wiki.planMissFile');
+    case 'docSection': return t('wiki.planMissDocSection');
+    case 'symbol': return t('wiki.planMissSymbol');
+    case 'contract': return t('wiki.planMissContract');
+  }
+}
 
 /** How many things a stored draft says to look at: its references not found, a count outside its target, its notes. */
 export function wikiPlanToLook(version: { gate: WikiPlanGateReport | null; repoCheck: WikiPlanRepoCheck | null; target: { min: number; max: number }; docs: readonly unknown[] }): number {
@@ -712,18 +779,14 @@ export function wikiPlanToLook(version: { gate: WikiPlanGateReport | null; repoC
   return (version.repoCheck?.missing.length ?? 0) + (version.gate?.notes?.length ?? 0) + (outside ? 1 : 0);
 }
 
-/**
- * The gate's report for what the page shows (mock 40, 21 E): what was checked, and what the draft says to look at —
- * the references not found, each placed where it stands, a count outside the target, and the notes of its last
- * round under the check each belongs to. A stored draft can always be confirmed: the amber look says read this, and
- * nothing here stands in the way.
- */
 export function wikiPlanGate(
   shown: WikiPlanShown,
   context: { base: WikiPlanShown | null; job: WikiPlanJob | null },
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): WikiPlanGate {
   const sha = shown.repoCheck ? shortSha(shown.repoCheck.sha) : null;
-  const at = sha ? ` · references checked at ${sha}` : '';
+  const at = sha ? t('wiki.planGateRefsCheckedAt', { sha }) : '';
   const gate = shown.gate;
   const docs = gate?.docs ?? shown.docs.length;
   const target = gate?.target ?? shown.target;
@@ -733,15 +796,18 @@ export function wikiPlanGate(
   const missing = shown.repoCheck?.missing ?? [];
   const outside = docs < target.min || docs > target.max;
   const toLook = wikiPlanToLook(shown);
-  const attempt = context.job?.version === shown.version && context.job.attempt ? `attempt ${context.job.attempt}` : null;
+  const attempt = context.job?.version === shown.version && context.job.attempt
+    ? t('wiki.planGateAttempt', { attempt: String(context.job.attempt) })
+    : null;
   const rowOf = (check: WikiPlanGateCheck): WikiPlanGateRow => {
-    const title = WIKI_PLAN_GATE_TITLES[check];
+    const title = gateTitle(check, t);
     if (check === 'docCount') {
+      const docsStr = t('wiki.documentCount', { count: docs, formatted: wikiCount(docs, lang) });
       return outside
-        ? { check, ok: false, title, text: `${plural(docs, 'document', 'documents')} — the plan asks for ${target.min}–${target.max}. Confirm it as it is, or Redraft with what to merge or split.` }
-        : { check, ok: true, title, text: `${plural(docs, 'document', 'documents')} — within ${target.min}–${target.max}` };
+        ? { check, ok: false, title, text: t('wiki.planGateDocsOutside', { docs: docsStr, min: String(target.min), max: String(target.max) }) }
+        : { check, ok: true, title, text: t('wiki.planGateDocsWithin', { docs: docsStr, min: String(target.min), max: String(target.max) }) };
     }
-    if (check === 'protected') return { check, ok: true, title, text: skipped ? 'Not checked — the version is your own edit' : wikiPlanProtectedText(shown, context.base) };
+    if (check === 'protected') return { check, ok: true, title, text: skipped ? t('wiki.planGateProtectedSkipped') : wikiPlanProtectedText(shown, context.base, t) };
     if (check === 'references') {
       if (missing.length > 0) {
         const checked = shown.repoCheck!.checked;
@@ -749,37 +815,48 @@ export function wikiPlanGate(
           check,
           ok: false,
           title,
-          text: `${wikiCount(Math.max(0, checked - missing.length))} of ${wikiCount(checked)} found at ${sha} — the rest stay on their sections, and a document is written without any that’s still missing`,
+          text: t('wiki.planGateRefsMissing', { found: wikiCount(Math.max(0, checked - missing.length), lang), checked: wikiCount(checked, lang), sha: sha ?? '' }),
         };
       }
-      return { check, ok: true, title, text: shown.repoCheck ? `All ${wikiCount(shown.repoCheck.checked)} found at ${sha}` : 'Every project and topic is this space’s' };
+      return {
+        check,
+        ok: true,
+        title,
+        text: shown.repoCheck ? t('wiki.planGateRefsAllFound', { checked: wikiCount(shown.repoCheck.checked, lang), sha: sha ?? '' }) : t('wiki.planGateRefsLocal'),
+      };
     }
     return {
       check,
       ok: true,
       title,
       text: newFields.length === 0
-        ? 'Every field is one the plan has'
-        : `${plural(newFields.length, 'field', 'fields')} to add: ${newFields.map((field) => `${field.name} (${field.at})`).join(', ')}`,
+        ? t('wiki.planGateFieldsOk')
+        : t('wiki.planGateFieldsToAdd', {
+            count: newFields.length,
+            formatted: wikiCount(newFields.length, lang),
+            list: newFields.map((field) => `${field.name} (${field.at})`).join(', '),
+          }),
     };
   };
-  const kinds = new Map<string, number>();
+  const kinds = new Map<RefKindKey, number>();
   const refs: WikiPlanRefRow[] = missing.map((miss) => {
     const path = miss.at ?? '';
-    const [kind, many] = refKind(path);
-    kinds.set(many, (kinds.get(many) ?? 0) + 1);
-    return { where: wikiPlanErrorWhere(shown, path).where, kind, ref: miss.ref, why: MISS_WHY[miss.kind] };
+    const key = refKindKey(path);
+    kinds.set(key, (kinds.get(key) ?? 0) + 1);
+    return { where: wikiPlanErrorWhere(shown, path).where, kind: refKindLabel(key, t), ref: miss.ref, why: missWhy(miss.kind, t) };
   });
   return {
     passed: toLook === 0,
-    title: toLook === 0 ? WIKI_PLAN_PASSED : WIKI_PLAN_READY,
-    line: toLook === 0 ? `${WIKI_PLAN_GATE_CHECKS.length} checks${at}` : `${wikiCount(toLook)} to look at${at}`,
+    title: toLook === 0 ? t('wiki.planPassed') : t('wiki.planReady'),
+    line: toLook === 0
+      ? `${t('wiki.planGateChecks', { count: String(WIKI_PLAN_GATE_CHECKS.length) })}${at}`
+      : `${t('wiki.planGateToLookAt', { count: wikiCount(toLook, lang) })}${at}`,
     aside: attempt,
     rows: WIKI_PLAN_GATE_ORDER.flatMap((check) => [
       rowOf(check),
-      ...notes.filter((note) => note.check === check).map((note): WikiPlanGateRow => ({ check, ok: false, title: WIKI_PLAN_GATE_TITLES[check], text: note.text })),
+      ...notes.filter((note) => note.check === check).map((note): WikiPlanGateRow => ({ check, ok: false, title: gateTitle(check, t), text: note.text })),
     ]),
-    refKinds: [...kinds.entries()].sort((a, b) => b[1] - a[1]).map(([many, count]) => `${wikiCount(count)} ${count === 1 ? many.replace(/ies$/u, 'y').replace(/s$/u, '') : many}`),
+    refKinds: [...kinds.entries()].sort((a, b) => b[1] - a[1]).map(([key, count]) => refKindCountLabel(key, count, t, lang)),
     refs,
   };
 }
@@ -787,18 +864,24 @@ export function wikiPlanGate(
 // ── Categories, documents and sections (mock 21 ③④, 22 ②–⑤) ─────────────────────────────────────
 
 /** `1,200–2,000 chars`. */
-export const wikiPlanChars = (length: { min: number; max: number }): string =>
-  length.min === length.max ? `${wikiCount(length.min)} chars` : `${wikiCount(length.min)}–${wikiCount(length.max)} chars`;
+export const wikiPlanChars = (length: { min: number; max: number }, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  length.min === length.max
+    ? t('wiki.planCharsExact', { count: wikiCount(length.min, lang) })
+    : t('wiki.planCharsRange', { min: wikiCount(length.min, lang), max: wikiCount(length.max, lang) });
 /** A section's length: `~800 chars`. */
-export const wikiPlanSectionChars = (length: number): string => `~${wikiCount(length)} chars`;
+export const wikiPlanSectionChars = (length: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.planSectionChars', { count: wikiCount(length, lang) });
 
 /** A category's line beside its title: `3 documents`. */
-export const wikiPlanCategoryLine = (category: Pick<WikiPlanShownCategory, 'docs'>): string => plural(category.docs.length, 'document', 'documents');
+export const wikiPlanCategoryLine = (category: Pick<WikiPlanShownCategory, 'docs'>, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.documentCount', { count: category.docs.length, formatted: wikiCount(category.docs.length, lang) });
 /** A document's line: `5 sections · 1,200–2,000 chars`. */
-export const wikiPlanDocLine = (doc: Pick<WikiPlanShownDoc, 'sections' | 'length'>): string =>
-  `${plural(doc.sections.length, 'section', 'sections')} · ${wikiPlanChars(doc.length)}`;
-export const wikiPlanNotFoundCount = (count: number): string => `${wikiCount(count)} not found`;
-export const wikiPlanChangeCount = (count: number): string => plural(count, 'change', 'changes');
+export const wikiPlanDocLine = (doc: Pick<WikiPlanShownDoc, 'sections' | 'length'>, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  `${t('wiki.sectionCount', { count: doc.sections.length, formatted: wikiCount(doc.sections.length, lang) })} · ${wikiPlanChars(doc.length, t, lang)}`;
+export const wikiPlanNotFoundCount = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.planNotFoundCount', { count: wikiCount(count, lang) });
+export const wikiPlanChangeCount = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.planChangeCount', { count, formatted: wikiCount(count, lang) });
 
 /** The references not found in one document. */
 export function wikiPlanDocMissing(shown: WikiPlanShown, doc: Pick<WikiPlanShownDoc, 'index'>): WikiPlanRepoCheck['missing'] {
@@ -807,20 +890,21 @@ export function wikiPlanDocMissing(shown: WikiPlanShown, doc: Pick<WikiPlanShown
   return (shown.repoCheck?.missing ?? []).filter((miss) => !!miss.at && at.test(miss.at));
 }
 
-export const WIKI_PLAN_QUESTION = 'Question';
-export const WIKI_PLAN_WRITTEN_FOR = 'Written for';
-export const WIKI_PLAN_COVERS = 'Covers';
-export const WIKI_PLAN_NOT_COVERED = 'Not covered';
-export const WIKI_PLAN_LENGTH = 'Length';
-export const WIKI_PLAN_PROTECTED = 'Protected';
-export const WIKI_PLAN_DRAWS_ON = 'Draws on';
-export const WIKI_PLAN_SECTIONS = 'Sections';
-export const WIKI_PLAN_PROTECTED_NOTE = 'Protected — a redraft keeps it as it is; only you can change it';
-export const WIKI_PLAN_NOT_PROTECTED_NOTE = 'Not protected — a redraft may change it';
-export const wikiPlanSectionsHint = (count: number): string => `${wikiCount(count)} · each with where its material comes from`;
+export const WIKI_PLAN_QUESTION = enT('wiki.docQuestion');
+export const WIKI_PLAN_WRITTEN_FOR = enT('wiki.docWrittenFor');
+export const WIKI_PLAN_COVERS = enT('wiki.docCovers');
+export const WIKI_PLAN_NOT_COVERED = enT('wiki.docNotCovered');
+export const WIKI_PLAN_LENGTH = enT('wiki.planLength');
+export const WIKI_PLAN_PROTECTED = enT('wiki.planProtected');
+export const WIKI_PLAN_DRAWS_ON = enT('wiki.planDrawsOn');
+export const WIKI_PLAN_SECTIONS = enT('wiki.planSections');
+export const WIKI_PLAN_PROTECTED_NOTE = enT('wiki.planProtectedNote');
+export const WIKI_PLAN_NOT_PROTECTED_NOTE = enT('wiki.planNotProtectedNote');
+export const wikiPlanSectionsHint = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.planSectionsHint', { count: wikiCount(count, lang) });
 
 /** What a document's sections draw on, together (mock 21 ④): `3 design docs · 4 code paths · topics sessions, agent-tooling · 4 projects`. */
-export function wikiPlanDrawsOn(doc: Pick<WikiPlanShownDoc, 'sections'>): string {
+export function wikiPlanDrawsOn(doc: Pick<WikiPlanShownDoc, 'sections'>, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string {
   const docs = new Set<string>();
   const code = new Set<string>();
   const contracts = new Set<string>();
@@ -838,60 +922,60 @@ export function wikiPlanDrawsOn(doc: Pick<WikiPlanShownDoc, 'sections'>): string
     }
   }
   const parts: string[] = [];
-  if (docs.size > 0) parts.push(plural(docs.size, 'design doc', 'design docs'));
-  if (code.size > 0) parts.push(plural(code.size, 'code path', 'code paths'));
-  if (contracts.size > 0) parts.push(plural(contracts.size, 'contract', 'contracts'));
-  if (topics.size > 0) parts.push(`topics ${[...topics].join(', ')}`);
-  else if (sessions) parts.push('sessions');
-  if (projects.size > 0) parts.push(plural(projects.size, 'project', 'projects'));
-  return parts.length > 0 ? parts.join(' · ') : 'Nothing yet';
+  if (docs.size > 0) parts.push(t('wiki.planDesignDocCount', { count: docs.size, formatted: wikiCount(docs.size, lang) }));
+  if (code.size > 0) parts.push(t('wiki.planCodePathCount', { count: code.size, formatted: wikiCount(code.size, lang) }));
+  if (contracts.size > 0) parts.push(t('wiki.planContractCount', { count: contracts.size, formatted: wikiCount(contracts.size, lang) }));
+  if (topics.size > 0) parts.push(t('wiki.planTopicsList', { topics: [...topics].join(', ') }));
+  else if (sessions) parts.push(t('wiki.planSessionsWord'));
+  if (projects.size > 0) parts.push(t('wiki.planProjectCount', { count: projects.size, formatted: wikiCount(projects.size, lang) }));
+  return parts.length > 0 ? parts.join(' · ') : t('wiki.planNothingYet');
 }
 
 /** A section's sources in one line (mock 21 ④'s last column): `3 doc sections · 3 code files`, or `sessions`. */
-export function wikiPlanSourcesSummary(section: Pick<WikiPlanShownSection, 'kind' | 'sources'>): string {
+export function wikiPlanSourcesSummary(section: Pick<WikiPlanShownSection, 'kind' | 'sources'>, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string {
   const parts: string[] = [];
-  if (section.sources.docs.length > 0) parts.push(plural(section.sources.docs.length, 'doc section', 'doc sections'));
-  if (section.sources.code.length > 0) parts.push(plural(section.sources.code.length, 'code file', 'code files'));
-  if (section.sources.contracts.length > 0) parts.push(plural(section.sources.contracts.length, 'contract', 'contracts'));
-  if (section.sources.sessions) parts.push('sessions');
+  if (section.sources.docs.length > 0) parts.push(t('wiki.planDocSectionCount', { count: section.sources.docs.length, formatted: wikiCount(section.sources.docs.length, lang) }));
+  if (section.sources.code.length > 0) parts.push(t('wiki.planCodeFileCount', { count: section.sources.code.length, formatted: wikiCount(section.sources.code.length, lang) }));
+  if (section.sources.contracts.length > 0) parts.push(t('wiki.planContractCount', { count: section.sources.contracts.length, formatted: wikiCount(section.sources.contracts.length, lang) }));
+  if (section.sources.sessions) parts.push(t('wiki.planSessionsWord'));
   if (parts.length > 0) return parts.join(' · ');
-  return section.kind === 'overview' ? 'Sums up the sections after it' : 'No sources yet';
+  return section.kind === 'overview' ? t('wiki.planOverviewSumsUp') : t('wiki.planNoSourcesYet');
 }
 
 /** A section's second line on a phone (mock 22 ③): `Flow · ~800 chars · 3 doc sections · 3 code files`. */
-export const wikiPlanSectionLine = (section: WikiPlanShownSection): string =>
-  [wikiSectionKindLabel(section.kind), wikiPlanSectionChars(section.length), wikiPlanSourcesSummary(section)].join(' · ');
+export const wikiPlanSectionLine = (section: WikiPlanShownSection, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  [wikiSectionKindLabel(section.kind, t), wikiPlanSectionChars(section.length, t, lang), wikiPlanSourcesSummary(section, t, lang)].join(' · ');
 
 
 /** A section's sources, opened (mock 21 ④, 22 ④⑤). */
-export const WIKI_PLAN_SOURCE_DOCS = 'Design docs';
-export const WIKI_PLAN_SOURCE_CODE = 'Code';
-export const WIKI_PLAN_SOURCE_CONTRACTS = 'Contracts';
-export const WIKI_PLAN_SOURCE_SESSIONS = 'Sessions — where to look for the words';
-export const WIKI_PLAN_SOURCE_SESSIONS_SHORT = 'Where to look for the words';
-export const WIKI_PLAN_SESSION_PROJECTS = 'Projects';
-export const WIKI_PLAN_SESSION_TIME = 'Time';
-export const WIKI_PLAN_SESSION_KEYWORDS = 'Keywords';
-export const WIKI_PLAN_SESSION_ANCHORS = 'Anchor paths';
-export const WIKI_PLAN_SESSION_KINDS = 'Entry kinds';
-export const WIKI_PLAN_SESSION_TOPICS = 'Topics';
-export const WIKI_PLAN_SESSION_EVIDENCE = 'Looking for';
-export const WIKI_PLAN_FOUND = '✓ found';
-export const WIKI_PLAN_NOT_FOUND = '✗ not found';
+export const WIKI_PLAN_SOURCE_DOCS = enT('wiki.planSourceDocs');
+export const WIKI_PLAN_SOURCE_CODE = enT('wiki.planSourceCode');
+export const WIKI_PLAN_SOURCE_CONTRACTS = enT('wiki.planSourceContracts');
+export const WIKI_PLAN_SOURCE_SESSIONS = enT('wiki.planSourceSessions');
+export const WIKI_PLAN_SOURCE_SESSIONS_SHORT = enT('wiki.planSourceSessionsShort');
+export const WIKI_PLAN_SESSION_PROJECTS = enT('wiki.planSessionProjects');
+export const WIKI_PLAN_SESSION_TIME = enT('wiki.planSessionTime');
+export const WIKI_PLAN_SESSION_KEYWORDS = enT('wiki.planSessionKeywords');
+export const WIKI_PLAN_SESSION_ANCHORS = enT('wiki.planSessionAnchors');
+export const WIKI_PLAN_SESSION_KINDS = enT('wiki.planSessionKinds');
+export const WIKI_PLAN_SESSION_TOPICS = enT('wiki.planSessionTopics');
+export const WIKI_PLAN_SESSION_EVIDENCE = enT('wiki.planSessionEvidence');
+export const WIKI_PLAN_FOUND = enT('wiki.planFound');
+export const WIKI_PLAN_NOT_FOUND = enT('wiki.planNotFound');
 
 /** A session condition's window: `2026-08-19 → now`. */
-export function wikiPlanTime(since: string | null, until: string | null): string {
-  if (!since && !until) return 'any time';
-  return `${since ?? 'the start'} → ${until ?? 'now'}`;
+export function wikiPlanTime(since: string | null, until: string | null, t: WikiT = activeT()): string {
+  if (!since && !until) return t('wiki.planTimeAny');
+  return `${since ?? t('wiki.planTimeStart')} → ${until ?? t('wiki.planTimeNow')}`;
 }
 
 /** A section page's line under its title (mock 22 ④): `Flow · ~800 chars · references checked at 99cd3c4`. */
-export function wikiPlanSectionMeta(shown: WikiPlanShown, section: WikiPlanShownSection): string {
-  const parts = [wikiSectionKindLabel(section.kind), wikiPlanSectionChars(section.length)];
+export function wikiPlanSectionMeta(shown: WikiPlanShown, section: WikiPlanShownSection, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string {
+  const parts = [wikiSectionKindLabel(section.kind, t), wikiPlanSectionChars(section.length, t, lang)];
   if (section.sources.sessions && section.sources.docs.length + section.sources.code.length + section.sources.contracts.length === 0) {
-    parts.push('sessions');
+    parts.push(t('wiki.planSessionsWord'));
   } else if (shown.repoCheck) {
-    parts.push(`references checked at ${shortSha(shown.repoCheck.sha)}`);
+    parts.push(t('wiki.planRefsCheckedAt', { sha: shortSha(shown.repoCheck.sha) }));
   }
   return parts.join(' · ');
 }
@@ -916,65 +1000,69 @@ export function wikiPlanSourceFound(
 
 // ── The changes proposed (mock 21 ②⑩, 22 ⑥⑦) ─────────────────────────────────────────────────────
 
-export const WIKI_PLAN_CHANGES = 'Changes to review';
-export const wikiPlanChangesHint = (count: number): string => `${wikiCount(count)} · proposed by Wiki maintenance when what it learned fit no section`;
-export const WIKI_PLAN_PROPOSED_BY = 'Proposed by';
-export const WIKI_PLAN_WHY = 'Why';
-export const WIKI_PLAN_CHANGE = 'Change';
-export const WIKI_PLAN_SOURCES = 'Sources';
-export const WIKI_PLAN_FROM = 'From';
-export const WIKI_PLAN_CHECK = 'Check';
-export const wikiPlanAndMore = (count: number): string => `and ${wikiCount(count)} more`;
+export const WIKI_PLAN_CHANGES = enT('wiki.planChanges');
+export const wikiPlanChangesHint = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.planChangesHint', { count: wikiCount(count, lang) });
+export const WIKI_PLAN_PROPOSED_BY = enT('wiki.planProposedBy');
+export const WIKI_PLAN_WHY = enT('wiki.planWhy');
+export const WIKI_PLAN_CHANGE = enT('wiki.planChange');
+export const WIKI_PLAN_SOURCES = enT('wiki.planSources');
+export const WIKI_PLAN_FROM = enT('wiki.planFrom');
+export const WIKI_PLAN_CHECK = enT('wiki.planCheck');
+export const wikiPlanAndMore = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.planAndMore', { count: wikiCount(count, lang) });
 
 export type WikiPlanChangeOp = 'addSection' | 'removeSection' | 'addDocument' | 'changeDocument';
 export const WIKI_PLAN_OP_LABELS: Record<WikiPlanChangeOp, string> = {
-  addSection: 'ADD SECTION',
-  removeSection: 'REMOVE SECTION',
-  addDocument: 'ADD DOCUMENT',
-  changeDocument: 'CHANGE DOCUMENT',
+  addSection: enT('wiki.planOpAddSection'),
+  removeSection: enT('wiki.planOpRemoveSection'),
+  addDocument: enT('wiki.planOpAddDocument'),
+  changeDocument: enT('wiki.planOpChangeDocument'),
 };
 
-/** One row of a change's section list: kept (for context), added or taken out. */
+export function wikiPlanOpLabel(op: WikiPlanChangeOp, t: WikiT = activeT()): string {
+  switch (op) {
+    case 'addSection': return t('wiki.planOpAddSection');
+    case 'removeSection': return t('wiki.planOpRemoveSection');
+    case 'addDocument': return t('wiki.planOpAddDocument');
+    case 'changeDocument': return t('wiki.planOpChangeDocument');
+  }
+}
+
 export interface WikiPlanChangeRow {
   mark: 'same' | 'add' | 'remove';
-  /** `5`, `+6`, `−3`. */
   n: string;
   title: string;
-  /** `Flow · ~600 chars` on an added row, the kind alone on a kept one. */
   note: string;
 }
 
 export interface WikiPlanChange {
   op: WikiPlanChangeOp;
-  /** The document it changes, as the card's head names it: `7.4 Provider 与模型账号`. */
   target: string;
-  /** The card's title: `Add §6 “自己的 Codex 池：…”`. */
   title: string;
   rows: WikiPlanChangeRow[];
-  /** What the change does to the sections after it: `§6–10 become §7–11`. */
   renumber: string | null;
-  /** The sections it adds: whose sources the card lists. */
   added: WikiPlanSectionInput[];
 }
 
 const sectionMatch = (a: { key?: string | null; title: string }, b: { key?: string | null; title: string }): boolean =>
   a.key && b.key ? a.key === b.key : a.title === b.title;
 
-/**
- * What a proposal does to the plan it was proposed against (mock 21 ②): a section added to a document,
- * one taken out, a new document, or a document rewritten — and the rows the card shows of it, the
- * section before an addition kept for context, and what the addition does to the numbers after it.
- */
-export function wikiPlanChange(proposal: Pick<WikiPlanProposal, 'change'>, base: WikiPlanShown | null): WikiPlanChange {
+export function wikiPlanChange(
+  proposal: Pick<WikiPlanProposal, 'change'>,
+  base: WikiPlanShown | null,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): WikiPlanChange {
   const doc = proposal.change.doc;
   const before = base?.docs.find((row) => row.slug === doc.slug) ?? null;
   const sections = doc.sections ?? [];
-  const note = (section: WikiPlanSectionInput): string => `${wikiSectionKindLabel(section.kind)} · ${wikiPlanSectionChars(section.length)}`;
+  const note = (section: WikiPlanSectionInput): string => `${wikiSectionKindLabel(section.kind, t)} · ${wikiPlanSectionChars(section.length, t, lang)}`;
   if (!before) {
     return {
       op: 'addDocument',
       target: doc.title,
-      title: `Add document “${doc.title}”`,
+      title: t('wiki.planChangeAddDoc', { title: doc.title }),
       rows: sections.map((section, i) => ({ mark: 'add', n: `+${i + 1}`, title: section.title, note: note(section) })),
       renumber: null,
       added: sections,
@@ -984,73 +1072,85 @@ export function wikiPlanChange(proposal: Pick<WikiPlanProposal, 'change'>, base:
   const added = sections.map((section, i) => ({ section, i })).filter(({ section }) => !before.sections.some((old) => sectionMatch(section, old)));
   const removed = before.sections.map((section, i) => ({ section, i })).filter(({ section }) => !sections.some((now) => sectionMatch(now, section)));
   const count = before.sections.length;
+  const fmtRenumber = (from: number, end: number, delta: number): string | null => {
+    if (from > end) return null;
+    if (from === end) return t('wiki.planRenumberSingle', { from: String(from), to: String(from + delta) });
+    return t('wiki.planRenumberRange', {
+      fromStart: String(from),
+      fromEnd: String(end),
+      toStart: String(from + delta),
+      toEnd: String(end + delta),
+    });
+  };
   if (added.length > 0 && removed.length === 0) {
     const first = added[0];
     const rows: WikiPlanChangeRow[] = [];
     if (first.i > 0) {
       const prev = sections[first.i - 1];
-      rows.push({ mark: 'same', n: String(first.i), title: prev.title, note: wikiSectionKindLabel(prev.kind) });
+      rows.push({ mark: 'same', n: String(first.i), title: prev.title, note: wikiSectionKindLabel(prev.kind, t) });
     }
     for (const { section, i } of added) rows.push({ mark: 'add', n: `+${i + 1}`, title: section.title, note: note(section) });
     const from = first.i + 1;
-    const renumber = from <= count ? `§${from}–${count} become §${from + added.length}–${count + added.length}` : null;
     return {
       op: 'addSection',
       target,
-      title: added.length === 1 ? `Add §${from} “${first.section.title}”` : `Add ${added.length} sections`,
+      title: added.length === 1
+        ? t('wiki.planChangeAddSection', { number: String(from), title: first.section.title })
+        : t('wiki.planChangeAddSections', { count: String(added.length) }),
       rows,
-      renumber: renumber?.replace(/§(\d+)–\1 become §(\d+)–\2/u, '§$1 becomes §$2') ?? null,
+      renumber: fmtRenumber(from, count, added.length),
       added: added.map(({ section }) => section),
     };
   }
   if (removed.length > 0 && added.length === 0) {
     const first = removed[0];
-    const rows = removed.map(({ section, i }) => ({ mark: 'remove' as const, n: `−${i + 1}`, title: section.title, note: wikiSectionKindLabel(section.kind) }));
+    const rows = removed.map(({ section, i }) => ({ mark: 'remove' as const, n: `−${i + 1}`, title: section.title, note: wikiSectionKindLabel(section.kind, t) }));
     const from = first.i + 2;
-    const renumber = from <= count ? `§${from}–${count} become §${from - removed.length}–${count - removed.length}` : null;
     return {
       op: 'removeSection',
       target,
-      title: removed.length === 1 ? `Remove §${first.i + 1} “${first.section.title}”` : `Remove ${removed.length} sections`,
+      title: removed.length === 1
+        ? t('wiki.planChangeRemoveSection', { number: String(first.i + 1), title: first.section.title })
+        : t('wiki.planChangeRemoveSections', { count: String(removed.length) }),
       rows,
-      renumber: renumber?.replace(/§(\d+)–\1 become §(\d+)–\2/u, '§$1 becomes §$2') ?? null,
+      renumber: fmtRenumber(from, count, -removed.length),
       added: [],
     };
   }
   return {
     op: 'changeDocument',
     target,
-    title: `Change “${before.title}”`,
+    title: t('wiki.planChangeDoc', { title: before.title }),
     rows: [
       ...added.map(({ section, i }) => ({ mark: 'add' as const, n: `+${i + 1}`, title: section.title, note: note(section) })),
-      ...removed.map(({ section, i }) => ({ mark: 'remove' as const, n: `−${i + 1}`, title: section.title, note: wikiSectionKindLabel(section.kind) })),
+      ...removed.map(({ section, i }) => ({ mark: 'remove' as const, n: `−${i + 1}`, title: section.title, note: wikiSectionKindLabel(section.kind, t) })),
     ],
     renumber: null,
     added: added.map(({ section }) => section),
   };
 }
 
-/**
- * A section's sources as a change's card lists them (mock 21 ②): `Design doc docs/x.md § 2.2 网关`,
- * `Code src/x.ts · Symbol`, `Sessions in 「Codex 账号代管」 since 2026-09-28 · ChatGPT 登录 · 设备码`. A
- * proposal names projects by id; `projectTitle` is how the page reads them back.
- */
 export function wikiPlanSourceLines(
   sources: WikiPlanSectionInput['sources'],
   projectTitle: (id: string) => string | null = () => null,
+  t: WikiT = activeT(),
 ): string[] {
   const lines: string[] = [];
-  for (const source of sources.docs ?? []) lines.push(`Design doc ${source.path}${source.section ? ` § ${source.section}` : ''}`);
-  for (const source of sources.code ?? []) lines.push(`Code ${source.path}${source.symbols?.length ? ` · ${source.symbols.join(' · ')}` : ''}`);
-  for (const source of sources.contracts ?? []) lines.push(`Contract ${source.path}`);
+  for (const source of sources.docs ?? []) {
+    lines.push(t('wiki.planSourceLineDoc', { path: `${source.path}${source.section ? ` § ${source.section}` : ''}` }));
+  }
+  for (const source of sources.code ?? []) {
+    lines.push(t('wiki.planSourceLineCode', { path: `${source.path}${source.symbols?.length ? ` · ${source.symbols.join(' · ')}` : ''}` }));
+  }
+  for (const source of sources.contracts ?? []) lines.push(t('wiki.planSourceLineContract', { path: source.path }));
   const sessions = sources.sessions;
   if (sessions) {
     const projects = (sessions.projects ?? []).map((id) => `「${projectTitle(id) ?? id}」`);
     const words = [...(sessions.keywords ?? [])];
     lines.push(
-      `Sessions${projects.length > 0 ? ` in ${projects.join(', ')}` : ''}${sessions.since ? ` since ${sessions.since}` : ''}${
-        words.length > 0 ? ` · ${words.join(' · ')}` : ''
-      }`,
+      `${t('wiki.planSourceLineSessions')}${projects.length > 0 ? t('wiki.planSourceLineSessionsIn', { projects: projects.join(', ') }) : ''}${
+        sessions.since ? t('wiki.planSourceLineSessionsSince', { since: sessions.since }) : ''
+      }${words.length > 0 ? ` · ${words.join(' · ')}` : ''}`,
     );
   }
   return lines;
@@ -1064,41 +1164,45 @@ export const WIKI_PLAN_FACTS_SHOWN = 2;
  * confirms in one press — two requests, the second only if the first passed the gate — and with a draft
  * waiting it adds the change to a new draft, which waits to be confirmed in turn.
  */
-export function wikiPlanAcceptNote(state: Pick<WikiPlanState, 'confirmed' | 'draft'>, op: WikiPlanChangeOp): string {
+export function wikiPlanAcceptNote(
+  state: Pick<WikiPlanState, 'confirmed' | 'draft'>,
+  op: WikiPlanChangeOp,
+  t: WikiT = activeT(),
+): string {
   const next = wikiPlanNextVersion(state);
   if (state.draft) {
-    return `Draft v${state.draft.version} is waiting for you — accepting adds this change to a new draft, v${next}, for you to confirm`;
+    return t('wiki.planAcceptNoteDraft', { draft: String(state.draft.version), next: String(next) });
   }
-  return `Accepting confirms plan v${next} · Wiki maintenance writes the ${op === 'addDocument' || op === 'changeDocument' ? 'document' : 'section'} next`;
+  return op === 'addDocument' || op === 'changeDocument'
+    ? t('wiki.planAcceptNoteConfirmDoc', { next: String(next) })
+    : t('wiki.planAcceptNoteConfirmSection', { next: String(next) });
 }
 
 /** Whether Accept confirms too: only with no other unconfirmed draft (task 34WtVpkHCMNuDolv4K73K). */
 export const wikiPlanAcceptConfirms = (state: Pick<WikiPlanState, 'draft'>): boolean => state.draft === null;
 
 /** What the page says once a press has landed (mock 21 ⑩). */
-export const wikiPlanConfirmed = (version: number): string => `Plan v${version} confirmed`;
-export const wikiPlanChangeAdded = (version: number): string => `Change added to draft v${version}`;
-export const WIKI_PLAN_CHANGE_REJECTED = 'Change rejected';
-export const wikiPlanDraftSaved = (version: number): string => `Draft v${version} saved`;
-export const WIKI_PLAN_REDRAFT_ASKED = 'Redraft asked for — it runs on the server with the System model';
-export const WIKI_PLAN_REDRAFT_ALREADY = 'A draft is already on its way';
+export const wikiPlanConfirmed = (version: number, t: WikiT = activeT()): string =>
+  t('wiki.planConfirmed', { version: String(version) });
+export const wikiPlanChangeAdded = (version: number, t: WikiT = activeT()): string =>
+  t('wiki.planChangeAdded', { version: String(version) });
+export const WIKI_PLAN_CHANGE_REJECTED = enT('wiki.planChangeRejected');
+export const wikiPlanDraftSaved = (version: number, t: WikiT = activeT()): string =>
+  t('wiki.planDraftSaved', { version: String(version) });
+export const WIKI_PLAN_REDRAFT_ASKED = enT('wiki.planRedraftAsked');
+export const WIKI_PLAN_REDRAFT_ALREADY = enT('wiki.planRedraftAlready');
 /** The gate refused an accepted change on the plan it now meets (the plan moved since it was proposed). */
-export const WIKI_PLAN_ACCEPT_REFUSED = 'This change no longer passes the plan check, so nothing was confirmed:';
+export const WIKI_PLAN_ACCEPT_REFUSED = enT('wiki.planAcceptRefused');
 
 // ── Update documents (contract `plan.jobs.rebuild`, owner's call 2026-10-17) ────────────────────
 
 /** The version in force's action: its documents asked for again — what never got written, and what went out of date. */
-export const WIKI_PLAN_UPDATE_DOCS = 'Update documents';
-export const wikiPlanUpdateAsked = (version: number): string => `Updating the documents of v${version}`;
-export const WIKI_PLAN_UPDATE_ALREADY = 'The documents are already being written';
-export const WIKI_PLAN_UPDATE_FAILED = 'Couldn’t update the documents';
+export const WIKI_PLAN_UPDATE_DOCS = enT('wiki.planUpdateDocs');
+export const wikiPlanUpdateAsked = (version: number, t: WikiT = activeT()): string =>
+  t('wiki.planUpdateAsked', { version: String(version) });
+export const WIKI_PLAN_UPDATE_ALREADY = enT('wiki.planUpdateAlready');
+export const WIKI_PLAN_UPDATE_FAILED = enT('wiki.planUpdateFailed');
 
-/**
- * Whether the plan page offers Update documents on the version it shows: the version in force, while the server
- * executes the account's wiki — drawn then, and pressable (`ready`) only while no build of it is queued, held or
- * running (`busy`, the job's card says what it is doing). Null draws nothing: another version, or a read that does
- * not say the server executes the account's wiki (`plan.jobs.rebuild.when`).
- */
 export function wikiPlanUpdateDocs(
   state: Pick<WikiPlanState, 'job' | 'confirmed'>,
   context: { inForce: boolean; serverExecutes: boolean },
@@ -1109,9 +1213,9 @@ export function wikiPlanUpdateDocs(
 
 // ── Redraft… (mock 21 ⑧, 22 ⑧) ──────────────────────────────────────────────────────────────────
 
-export const WIKI_PLAN_REDRAFT_TITLE = 'Redraft the plan';
-export const WIKI_PLAN_REDRAFT_GO = 'Redraft';
-export const WIKI_PLAN_REDRAFT_PLACEHOLDER = 'What should change: what to merge, add or leave out';
+export const WIKI_PLAN_REDRAFT_TITLE = enT('wiki.planRedraftTitle');
+export const WIKI_PLAN_REDRAFT_GO = enT('wiki.planRedraftGo');
+export const WIKI_PLAN_REDRAFT_PLACEHOLDER = enT('wiki.planRedraftPlaceholder');
 
 /** Whether the words can be sent: a redraft reads the version stored, so it needs them; with none stored, it may go empty. */
 export const wikiPlanRedraftReady = (state: Pick<WikiPlanState, 'confirmed' | 'draft'>, words: string): boolean =>
@@ -1122,43 +1226,48 @@ export const wikiPlanRedraftWords = (state: Pick<WikiPlanState, 'confirmed' | 'd
   wikiPlanFailedJob(state)?.instructions ?? '';
 
 /** The dialog's sentence: what drafts it again, and from which version. */
-export function wikiPlanRedraftNote(from: { version: number; inForce: boolean } | null): string {
-  const base = from ? (from.inForce ? ` from v${from.version}, the plan in force,` : ` from draft v${from.version},`) : '';
-  return `The ${WIKI_PLAN_DRAFTER_SERVER} drafts it again${base} with what you write here.`;
+export function wikiPlanRedraftNote(from: { version: number; inForce: boolean } | null, t: WikiT = activeT()): string {
+  if (!from) return t('wiki.planRedraftNote');
+  return from.inForce
+    ? t('wiki.planRedraftNoteInForce', { version: String(from.version) })
+    : t('wiki.planRedraftNoteDraft', { version: String(from.version) });
 }
 
-export const WIKI_PLAN_START_OVER = 'Start over…';
-export const WIKI_PLAN_START_OVER_TITLE = 'Start over';
-export const WIKI_PLAN_START_OVER_GO = 'Start over';
-export const wikiPlanStartOverText = (version: number): string =>
-  `Writes a new plan from the repository. It doesn’t read v${version}: only protected documents stay. Once you confirm it, most documents are written again.`;
+export const WIKI_PLAN_START_OVER = enT('wiki.planStartOver');
+export const WIKI_PLAN_START_OVER_TITLE = enT('wiki.planStartOverTitle');
+export const WIKI_PLAN_START_OVER_GO = enT('wiki.planStartOverGo');
+export const wikiPlanStartOverText = (version: number, t: WikiT = activeT()): string =>
+  t('wiki.planStartOverText', { version: String(version) });
 
-/**
- * The version Start over… would leave unread, or null when the menu has no such item: only with a version stored, since
- * Draft plan asks for a first one, and no draft job open. It sends the redraft with no instructions: a fresh draft.
- */
 export function wikiPlanStartOver(state: Pick<WikiPlanState, 'confirmed' | 'draft' | 'job'>): number | null {
   return wikiPlanOpenJob(state) ? null : (wikiPlanNewest(state)?.version ?? null);
 }
 
 /** `Protected, kept as they are: 3.1 · 4.2 · 7.1`. */
-export const wikiPlanProtectedKept = (numbers: readonly string[]): string => `Protected, kept as they are: ${numbers.join(' · ')}`;
+export const wikiPlanProtectedKept = (numbers: readonly string[], t: WikiT = activeT()): string =>
+  t('wiki.planProtectedKept', { numbers: numbers.join(' · ') });
 
 // ── Edit (mock 21 ⑦, 22 ⑨) ───────────────────────────────────────────────────────────────────────
 
-export const wikiPlanEditTitle = (number: string): string => `Edit ${number}`;
+export const wikiPlanEditTitle = (number: string, t: WikiT = activeT()): string => t('wiki.planEditTitle', { number });
 /** The drawer's first line: `Plan v2 · Draft · 3 会话`. */
-export const wikiPlanEditHead = (shown: Pick<WikiPlanShown, 'version' | 'status'>, category: string): string =>
-  `Plan v${shown.version} · ${WIKI_PLAN_STATUS_LABELS[shown.status]} · ${category}`;
-export const WIKI_PLAN_EDIT_TITLE_FIELD = 'Title';
-export const WIKI_PLAN_EDIT_KIND = 'Kind';
-export const WIKI_PLAN_PROTECTED_SWITCH = 'A redraft keeps it as it is';
-export const WIKI_PLAN_DRAG = 'drag to reorder';
-export const WIKI_PLAN_ADD_SECTION = 'Add section';
-export const WIKI_PLAN_SAVE_DRAFT = 'Save draft';
-export const WIKI_PLAN_ONE_PER_LINE = 'One per line';
-export const wikiPlanSaveNote = (next: number): string => `Saving makes draft v${next}; it goes through the plan check again.`;
-export const wikiPlanEditSection = (n: number): string => `Edit §${n}`;
+export const wikiPlanEditHead = (
+  shown: Pick<WikiPlanShown, 'version' | 'status'>,
+  category: string,
+  t: WikiT = activeT(),
+): string =>
+  t('wiki.planEditHead', { version: String(shown.version), status: wikiPlanStatusLabel(shown.status, t), category });
+export const WIKI_PLAN_EDIT_TITLE_FIELD = enT('wiki.planEditTitleField');
+export const WIKI_PLAN_EDIT_KIND = enT('wiki.planEditKind');
+export const WIKI_PLAN_PROTECTED_SWITCH = enT('wiki.planProtectedSwitch');
+export const WIKI_PLAN_DRAG = enT('wiki.planDrag');
+export const WIKI_PLAN_ADD_SECTION = enT('wiki.planAddSection');
+export const WIKI_PLAN_SAVE_DRAFT = enT('wiki.planSaveDraft');
+export const WIKI_PLAN_ONE_PER_LINE = enT('wiki.planOnePerLine');
+export const wikiPlanSaveNote = (next: number, t: WikiT = activeT()): string =>
+  t('wiki.planSaveNote', { next: String(next) });
+export const wikiPlanEditSection = (n: number, t: WikiT = activeT()): string =>
+  t('wiki.planEditSection', { n: String(n) });
 
 /** A section of the read, in the draft's shape: no id or position, projects by id. */
 export function wikiPlanSectionInput(section: WikiPlanSection): WikiPlanSectionInput {
@@ -1287,10 +1396,22 @@ export type { WikiPlanCategoryInput };
 // ── Compare with the version in force ───────────────────────────────────────────────────────────
 
 export type WikiPlanDiff = 'new' | 'changed' | 'same';
-export const WIKI_PLAN_DIFF_LABELS: Record<Exclude<WikiPlanDiff, 'same'>, string> = { new: 'New', changed: 'Changed' };
+export const WIKI_PLAN_DIFF_LABELS: Record<Exclude<WikiPlanDiff, 'same'>, string> = {
+  new: enT('wiki.planDiffNew'),
+  changed: enT('wiki.planDiffChanged'),
+};
+
+export function wikiPlanDiffLabel(diff: Exclude<WikiPlanDiff, 'same'>, t: WikiT = activeT()): string {
+  return diff === 'new' ? t('wiki.planDiffNew') : t('wiki.planDiffChanged');
+}
 
 /** Each document of the shown plan against the version in force: new to it, changed, or the same. */
-export function wikiPlanDiff(shown: WikiPlanShown, base: WikiPlanShown): { docs: Map<string, WikiPlanDiff>; removed: WikiPlanShownDoc[]; line: string } {
+export function wikiPlanDiff(
+  shown: WikiPlanShown,
+  base: WikiPlanShown,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): { docs: Map<string, WikiPlanDiff>; removed: WikiPlanShownDoc[]; line: string } {
   const before = new Map(base.docs.map((doc) => [doc.slug, doc]));
   const docs = new Map<string, WikiPlanDiff>();
   for (const doc of shown.docs) {
@@ -1303,7 +1424,12 @@ export function wikiPlanDiff(shown: WikiPlanShown, base: WikiPlanShown): { docs:
   return {
     docs,
     removed,
-    line: `Against v${base.version}: ${wikiCount(added)} new · ${wikiCount(changed)} changed · ${wikiCount(removed.length)} left out`,
+    line: t('wiki.planDiffSummary', {
+      version: String(base.version),
+      added: wikiCount(added, lang),
+      changed: wikiCount(changed, lang),
+      removed: wikiCount(removed.length, lang),
+    }),
   };
 }
 
@@ -1355,45 +1481,51 @@ export function wikiPlanBanner(
   look: WikiPlanLook,
   state: WikiPlanState,
   context: { now: number; docs: { written: number; total: number } | null; runnerOnline: boolean | null },
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): WikiPlanBanner {
   const job = wikiPlanOpenJob(state);
   switch (look) {
     case 'held': {
       const held = wikiPlanHeld(job ?? wikiPlanBuildJob(state), context.runnerOnline);
-      const what = job ? 'Plan draft held' : 'Writing documents held';
+      if (job) {
+        return held === 'runner_offline'
+          ? { text: t('wiki.planBannerHeldDraftOffline'), tone: 'amber', to: 'plan' }
+          : { text: t('wiki.planBannerHeldDraftSetup'), tone: 'amber', to: 'settings' };
+      }
       return held === 'runner_offline'
-        ? { text: `${what} — the runner is offline`, tone: 'amber', to: 'plan' }
-        : { text: `${what} — set up maintenance`, tone: 'amber', to: 'settings' };
+        ? { text: t('wiki.planBannerHeldWriteOffline'), tone: 'amber', to: 'plan' }
+        : { text: t('wiki.planBannerHeldWriteSetup'), tone: 'amber', to: 'settings' };
     }
     case 'draftFailed':
-      return { text: 'Plan draft didn’t finish', tone: 'amber', to: 'plan' };
+      return { text: t('wiki.planBannerDraftFailed'), tone: 'amber', to: 'plan' };
     case 'draftReady':
-      return { text: 'Plan draft ready to confirm', tone: 'amber', to: 'plan' };
+      return { text: t('wiki.planBannerDraftReady'), tone: 'amber', to: 'plan' };
     case 'changes':
-      return { text: `${plural(state.proposals.length, 'plan change', 'plan changes')} to review`, tone: 'amber', to: 'plan' };
+      return { text: t('wiki.planBannerChanges', { count: state.proposals.length, formatted: wikiCount(state.proposals.length, lang) }), tone: 'amber', to: 'plan' };
     case 'drafting':
-      return { text: `Drafting the plan${job?.startedAt ? ` · started ${wikiAgo(job.startedAt, context.now)}` : ''}`, tone: 'blue', to: 'plan' };
+      return {
+        text: job?.startedAt ? t('wiki.planBannerDraftingStarted', { ago: wikiAgo(job.startedAt, context.now, t) }) : t('wiki.planBannerDrafting'),
+        tone: 'blue',
+        to: 'plan',
+      };
     case 'queued':
-      return { text: 'Plan draft queued', tone: 'blue', to: 'plan' };
+      return { text: t('wiki.planBannerQueued'), tone: 'blue', to: 'plan' };
     case 'writing': {
       const counts = writingCounts(state, context.docs);
-      return { text: `Writing documents · ${wikiCount(counts.done)} of ${wikiCount(counts.total)}`, tone: 'blue', to: 'plan' };
+      return { text: t('wiki.planBannerWriting', { done: wikiCount(counts.done, lang), total: wikiCount(counts.total, lang) }), tone: 'blue', to: 'plan' };
     }
     case 'noPlan':
     default:
-      return { text: 'No plan yet — draft one', tone: 'blue', to: 'plan' };
+      return { text: t('wiki.planBannerNoPlan'), tone: 'blue', to: 'plan' };
   }
 }
 
-/**
- * Activity's amber plan banners (design §12.3.3): the home's banner for each kind of thing of the plan
- * that waits on the owner, in the order the looks win — held, the draft that failed, the draft to
- * confirm, the changes — each with how many of `wikiPlanPending` it is, so a page's amber banners add
- * up to the number on the head's Activity badge. Empty when nothing waits.
- */
 export function wikiPlanWaitingBanners(
   state: WikiPlanState,
   context: { now: number; docs: { written: number; total: number } | null; runnerOnline: boolean | null },
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): Array<WikiPlanBanner & { look: WikiPlanLook; count: number }> {
   const held = wikiPlanHeld(wikiPlanOpenJob(state) ?? wikiPlanBuildJob(state), context.runnerOnline) ? 1 : 0;
   const waiting: Array<[WikiPlanLook, number]> = [
@@ -1404,14 +1536,12 @@ export function wikiPlanWaitingBanners(
   ];
   return waiting
     .filter(([, count]) => count > 0)
-    .map(([look, count]) => ({ ...wikiPlanBanner(look, state, context), look, count }));
+    .map(([look, count]) => ({ ...wikiPlanBanner(look, state, context, t, lang), look, count }));
 }
 
-/** The desktop's Plan card (mock 25 ③ and its A–G): its dot, count, sentence, rows, and what it offers. */
 export interface WikiPlanCard {
   dot: 'amber' | 'blue' | 'grey' | null;
   count: number | null;
-  /** The line under the title: `2 changes to review · v1 in force`. */
   sub: string | null;
   text: string | null;
   primary: { label: string; to: 'draft' | 'plan' | 'settings' };
@@ -1427,36 +1557,40 @@ export function wikiPlanCard(
     docs: { written: number; total: number } | null;
     runnerOnline: boolean | null;
   },
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): WikiPlanCard {
   const open = wikiPlanOpenJob(state);
-  const inForce = state.confirmed ? `v${state.confirmed.version}` : null;
-  const topicArticles = state.confirmed ? '' : ' Until you confirm one, the Wiki shows its topic articles.';
-  const planButton = { label: WIKI_PLAN_OPEN, to: 'plan' as const };
+  const inForce = state.confirmed ? state.confirmed.version : null;
+  const topicArticles = state.confirmed ? '' : t('wiki.planCardTopicArticles');
+  const planButton = { label: t('wiki.planOpen'), to: 'plan' as const };
   switch (look) {
     case 'held': {
       const job = open ?? wikiPlanBuildJob(state);
       const held = wikiPlanHeld(job, context.runnerOnline) ?? 'no_maintenance_workspace';
-      const text = job ? wikiPlanHeldText(job, held) : WIKI_PLAN_HELD_TEXT[held];
+      const rawText = job ? wikiPlanHeldText(job, held, t) : wikiPlanHeldText({ kind: 'draft' }, held, t);
+      const text = /^[A-Z]/u.test(rawText) ? `${rawText.charAt(0).toLowerCase()}${rawText.slice(1)}` : rawText;
       return {
         dot: 'amber',
         count: 1,
         sub: null,
-        text: `${open ? 'Draft held' : 'Writing held'} · ${text.charAt(0).toLowerCase()}${text.slice(1)}`,
-        primary: { label: held === 'runner_offline' ? WIKI_PLAN_OPEN : WIKI_PLAN_SET_UP, to: held === 'runner_offline' ? 'plan' : 'settings' },
-        secondary: held === 'runner_offline' ? null : { label: WIKI_PLAN_OPEN, to: 'plan' },
+        text: open ? t('wiki.planCardDraftHeld', { text }) : t('wiki.planCardWritingHeld', { text }),
+        primary: { label: held === 'runner_offline' ? t('wiki.planOpen') : t('wiki.planSetUp'), to: held === 'runner_offline' ? 'plan' : 'settings' },
+        secondary: held === 'runner_offline' ? null : { label: t('wiki.planOpen'), to: 'plan' },
         note: null,
       };
     }
     case 'draftFailed': {
       const job = wikiPlanFailedJob(state)!;
+      const head = state.confirmed || state.draft ? t('wiki.planRedraftFailed') : t('wiki.planJobFailed');
       return {
         dot: 'amber',
         count: 1,
         sub: null,
-        text: `${state.confirmed || state.draft ? WIKI_PLAN_REDRAFT_FAILED : WIKI_PLAN_JOB_FAILED}. ${wikiPlanFailedText(job, state)}`,
+        text: `${head}. ${wikiPlanFailedText(job, state, t)}`,
         primary: planButton,
         secondary: null,
-        note: inForce ? `redraft of ${inForce}` : null,
+        note: inForce !== null ? t('wiki.planCardRedraftOf', { version: String(inForce) }) : null,
       };
     }
     case 'draftReady': {
@@ -1466,40 +1600,55 @@ export function wikiPlanCard(
         dot: 'amber',
         count: 1,
         sub: null,
-        text: `Draft v${draft.version} ${toLook === 0 ? 'passed the plan check and waits for you' : `is ready for review, with ${wikiCount(toLook)} to look at`}. Documents are written once you confirm it.`,
+        text: toLook === 0
+          ? t('wiki.planCardDraftPassed', { version: String(draft.version) })
+          : t('wiki.planCardDraftToLook', { version: String(draft.version), toLook: wikiCount(toLook, lang) }),
         primary: planButton,
         secondary: null,
-        note: `${plural(draft.categories.length, 'category', 'categories')} · ${plural(draft.docs.length, 'document', 'documents')}`,
+        note: `${t('wiki.categoryCount', { count: draft.categories.length, formatted: wikiCount(draft.categories.length, lang) })} · ${t('wiki.documentCount', { count: draft.docs.length, formatted: wikiCount(draft.docs.length, lang) })}`,
       };
     }
-    case 'changes':
+    case 'changes': {
+      const changes = t('wiki.planChangeCount', { count: state.proposals.length, formatted: wikiCount(state.proposals.length, lang) });
       return {
         dot: 'amber',
         count: state.proposals.length,
-        sub: `${plural(state.proposals.length, 'change', 'changes')} to review${inForce ? ` · ${inForce} in force` : ''}`,
+        sub: inForce !== null
+          ? t('wiki.planCardChangesSubInForce', { changes, version: String(inForce) })
+          : t('wiki.planCardChangesSub', { changes }),
         text: null,
         primary: planButton,
         secondary: null,
-        note: context.docs ? `${wikiCount(context.docs.written)} of ${plural(context.docs.total, 'document', 'documents')} written` : null,
+        note: context.docs
+          ? t('wiki.planCardWrittenOfDocs', {
+              written: wikiCount(context.docs.written, lang),
+              docs: t('wiki.documentCount', { count: context.docs.total, formatted: wikiCount(context.docs.total, lang) }),
+            })
+          : null,
       };
-    case 'drafting':
+    }
+    case 'drafting': {
+      const drafter = t('wiki.planDrafterServer');
+      const attempt = String(open?.attempt ?? 1);
+      const max = String(open?.attemptsMax ?? WIKI_PLAN_JOB_RULES.attemptsMax);
       return {
         dot: 'blue',
         count: null,
         sub: null,
-        text: `Drafting the plan · ${WIKI_PLAN_DRAFTER_SERVER} · attempt ${open?.attempt ?? 1} of ${open?.attemptsMax ?? WIKI_PLAN_JOB_RULES.attemptsMax}${
-          open?.startedAt ? ` · started ${wikiAgo(open.startedAt, context.now)}` : ''
-        }.${topicArticles}`,
+        text: open?.startedAt
+          ? t('wiki.planCardDraftingStarted', { drafter, attempt, max, ago: wikiAgo(open.startedAt, context.now, t), extra: topicArticles })
+          : t('wiki.planCardDrafting', { drafter, attempt, max, extra: topicArticles }),
         primary: planButton,
         secondary: null,
         note: null,
       };
+    }
     case 'queued':
       return {
         dot: 'grey',
         count: null,
         sub: null,
-        text: `Draft queued · ${WIKI_PLAN_QUEUED_TEXT}.`,
+        text: t('wiki.planCardQueued', { text: t('wiki.planQueuedText') }),
         primary: planButton,
         secondary: null,
         note: null,
@@ -1510,7 +1659,13 @@ export function wikiPlanCard(
         dot: 'blue',
         count: null,
         sub: null,
-        text: `${inForce} confirmed ${wikiMonthDay(state.confirmed?.confirmedAt ?? '') ?? ''} by you · ${WIKI_HISTORY_MAINTENANCE} is writing the documents: ${wikiCount(counts.done)} of ${wikiCount(counts.total)} written.`,
+        text: t('wiki.planCardWriting', {
+          version: String(inForce ?? ''),
+          day: wikiMonthDay(state.confirmed?.confirmedAt ?? '', lang) ?? '',
+          by: t('wiki.historyMaintenance'),
+          done: wikiCount(counts.done, lang),
+          total: wikiCount(counts.total, lang),
+        }),
         primary: planButton,
         secondary: null,
         note: null,
@@ -1522,20 +1677,25 @@ export function wikiPlanCard(
         dot: null,
         count: null,
         sub: null,
-        text: 'No plan yet. A plan lays out this wiki’s documents; until you confirm one, the Wiki shows its topic articles.',
-        primary: { label: WIKI_PLAN_DRAFT, to: 'draft' },
+        text: t('wiki.planCardNoPlan'),
+        primary: { label: t('wiki.planDraft'), to: 'draft' },
         secondary: null,
-        note: WIKI_PLAN_NOTE_SERVER,
+        note: t('wiki.planNoteServer'),
       };
   }
 }
 
 /** A change's row on the home card (mock 25 ③): its op chip, `7.4 · 自己的 Codex 池…`, and how long ago. */
-export function wikiPlanCardRow(proposal: WikiPlanProposal, base: WikiPlanShown | null): { op: string; text: string } {
-  const change = wikiPlanChange(proposal, base);
+export function wikiPlanCardRow(
+  proposal: WikiPlanProposal,
+  base: WikiPlanShown | null,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): { op: string; text: string } {
+  const change = wikiPlanChange(proposal, base, t, lang);
   const doc = base?.docs.find((row) => row.slug === proposal.change.doc.slug);
   const what = change.added[0]?.title ?? proposal.change.doc.title;
-  return { op: WIKI_PLAN_OP_LABELS[change.op], text: doc ? `${doc.number} · ${what}` : what };
+  return { op: wikiPlanOpLabel(change.op, t), text: doc ? `${doc.number} · ${what}` : what };
 }
 
 // ── The page's order ────────────────────────────────────────────────────────────────────────────

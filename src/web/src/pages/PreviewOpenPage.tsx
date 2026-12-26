@@ -6,6 +6,7 @@ import { api } from '../api';
 import { Button } from '../components/ui/Button';
 import { Result } from '../components/ui/Result';
 import { Spinner } from '../components/ui/Spinner';
+import { useLocale } from '../lib/locale';
 
 /** Only the server-issued callback on the requested preview host may receive this browser's one-time code. */
 export function checkedPreviewAuthorizationUrl(value: unknown, host: string): string | null {
@@ -24,6 +25,7 @@ export function checkedPreviewAuthorizationUrl(value: unknown, host: string): st
 
 /** /preview/open: exchange Orbit's local bearer login for the preview origin's one-time, nonce-bound callback. */
 export function PreviewOpenPage() {
+  const { t } = useLocale();
   const [params] = useSearchParams();
   const host = params.get('host') ?? '';
   const state = params.get('state') ?? '';
@@ -46,24 +48,28 @@ export function PreviewOpenPage() {
 
   if (!valid || grant.isError || (grant.data && !destination)) {
     const message = !valid
-      ? 'This preview link is incomplete. Open the preview again.'
+      ? t('settings.previewOpenIncomplete')
       : grant.data && !destination
-        ? 'The server returned an invalid preview address. Open the preview again.'
-        : grant.error instanceof Error ? grant.error.message : 'The preview could not be opened.';
+        ? t('settings.previewOpenInvalidAddress')
+        : grant.error instanceof Error ? grant.error.message : t('settings.previewOpenFailed');
     return (
       <Result
         status="warning"
-        title="This preview can’t be opened"
+        title={t('settings.previewOpenErrorTitle')}
         subTitle={message}
-        extra={<Button variant="primary" onClick={() => void grant.refetch()} disabled={!valid}>Try again</Button>}
+        extra={
+          <Button variant="primary" onClick={() => void grant.refetch()} disabled={!valid}>
+            {t('settings.previewOpenTryAgain')}
+          </Button>
+        }
       />
     );
   }
   return (
     <div role="status" style={{ padding: 48, textAlign: 'center' }}>
       <Spinner aria-busy="true" />
-      <h1>Opening preview</h1>
-      <p>Confirming that you own this preview…</p>
+      <h1>{t('settings.previewOpenTitle')}</h1>
+      <p>{t('settings.previewOpenConfirming')}</p>
     </div>
   );
 }

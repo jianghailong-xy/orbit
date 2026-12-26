@@ -11,11 +11,13 @@ import { useWikiMaintenanceWhere } from '../lib/useWikiMaintenanceWhere';
 import { useMachinesHref } from '../lib/useMachinesHref';
 import { wikiSpaceSettings } from '@orbit/shared';
 import type { WikiSpaceRow } from '../lib/wiki';
-import { WIKI_PLAN_REDRAFT_ALREADY, WIKI_PLAN_REDRAFT_ASKED, WIKI_PLAN_WRITING_NOW, wikiPlanPath } from '../lib/wikiPlan';
+import { wikiPlanPath } from '../lib/wikiPlan';
 import { wikiStartCard, wikiStartFirstCard, type WikiStartActionTo, type WikiStartCard as Card } from '../lib/wikiStart';
 import { wikiTrashHoldsWhenEmpty } from '../lib/wikiReviewMode';
 import { redraftWikiPlan, useWikiWrite } from '../lib/wikiWrites';
 import { WikiTrashLink } from './WikiTrashDialog';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /** The card itself (mock 41): three steps, wide or stacked by its own width, and at most one primary button. */
 function WikiStartSteps({
@@ -30,6 +32,7 @@ function WikiStartSteps({
   /** What the first-wiki card says under its lead: the way to the wikis in Trash (docs/mocks/wiki-trash). */
   underLead?: ReactNode;
 }) {
+  useLocale();
   return (
     <section className="wk-start" aria-label={card.title}>
       <div className="wk-start-h">
@@ -53,7 +56,7 @@ function WikiStartSteps({
                   </div>
                   {step.progress.now && (
                     <div className="next">
-                      {WIKI_PLAN_WRITING_NOW} <b>{step.progress.now}</b>
+                      {currentTranslator().t('wiki.planWritingNow')} <b>{step.progress.now}</b>
                     </div>
                   )}
                 </div>
@@ -85,6 +88,7 @@ function WikiStartSteps({
  * them to its page.
  */
 export function WikiStartCard({ space }: { space: WikiSpaceRow }) {
+  useLocale();
   const navigate = useNavigate();
   const message = useToast();
   const plan = useQuery(wikiPlanQuery(space.id));
@@ -112,9 +116,9 @@ export function WikiStartCard({ space }: { space: WikiSpaceRow }) {
     if (to === 'runners') return navigate(machinesHref);
     try {
       const answer = await draft.mutateAsync(undefined);
-      message.success(answer.created ? WIKI_PLAN_REDRAFT_ASKED : WIKI_PLAN_REDRAFT_ALREADY);
+      message.success(answer.created ? currentTranslator().t('wiki.planRedraftAsked') : currentTranslator().t('wiki.planRedraftAlready'));
     } catch (error) {
-      message.error("Couldn't draft the plan", error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.planDraftFailed'), error instanceof Error ? error.message : undefined);
     }
   };
 
@@ -132,6 +136,7 @@ export function WikiStartCard({ space }: { space: WikiSpaceRow }) {
  * workspaces are read, so neither a first look nor a failed read says it of an account that has them.
  */
 export function WikiFirstStartCard() {
+  useLocale();
   const { choices, read } = useWikiWorkspaceChoices();
   const [creating, setCreating] = useState(false);
   const card = wikiStartFirstCard(!read || choices.some((choice) => choice.repository !== null));

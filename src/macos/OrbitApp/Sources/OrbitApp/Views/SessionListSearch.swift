@@ -13,8 +13,7 @@ extension View {
         if #available(iOS 26.0, *), fromBottom {
             modifier(BottomSearchMode(text: text))
         } else {
-            searchable(text: text, placement: .navigationBarDrawer(displayMode: .always),
-                       prompt: "Search sessions")
+            modifier(DrawerSearch(text: text))
         }
     }
 
@@ -31,6 +30,17 @@ extension View {
     }
 }
 
+/// The field under the navigation bar: a modifier, so its prompt reads the UI language.
+private struct DrawerSearch: ViewModifier {
+    @Environment(\.l10n) private var l10n
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
+                           prompt: l10n.t(OrbitL10n.Common.searchSessions))
+    }
+}
+
 /// The bottom field's search mode, which ends only at its close button (the X beside it), as in
 /// Notes (owner, 2026-11-12, docs/mocks/ios-search-mode-like-notes). A scroll, a tap elsewhere or a
 /// pushed page only lowers the keyboard: the field stays open at the bottom with its X.
@@ -42,13 +52,14 @@ extension View {
 /// whatever iOS writes, and clears the query as the X does with the keyboard down.
 @available(iOS 26.0, *)
 private struct BottomSearchMode: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Binding var text: String
     @State private var presented = false
 
     func body(content: Content) -> some View {
         content
             .searchable(text: $text, isPresented: Binding(get: { presented }, set: setPresented),
-                        prompt: "Search sessions")
+                        prompt: l10n.t(OrbitL10n.Common.searchSessions))
             .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
     }
 

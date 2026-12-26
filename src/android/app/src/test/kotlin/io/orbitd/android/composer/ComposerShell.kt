@@ -36,6 +36,8 @@ internal object ComposerShell {
     @Volatile var sharedPools = "[]"
     /** The transcript's durable events, as GET …/events/page answers them. */
     @Volatile var events: List<JsonObject> = emptyList()
+    /** Server-projected timeline markers returned on GET …/events/page. */
+    @Volatile var markers: List<JsonObject> = emptyList()
     /** The page GET …/events/page?around= answers — the window a record link opens — when a test sets one. */
     @Volatile var around: JsonObject? = null
     /** Holds every GET …/events/page until it completes, suspended rather than blocking a thread: a transcript still on its way. */
@@ -54,9 +56,9 @@ internal object ComposerShell {
     fun reset() {
         while (frames.tryReceive().isSuccess) Unit
         while (controlFrames.tryReceive().isSuccess) Unit
-        calls.clear(); bodies.clear(); answers.clear(); gates.clear(); disk.clear(); diskGates.clear()
+        calls.clear(); bodies.clear(); answers.clear(); gates.clear(); diskGates.clear()
         session = emptyMap(); workspace = emptyMap(); providers = "[]"; pools = "[]"; sharedPools = "[]"
-        events = emptyList(); around = null; pageGate = null; retryMessage = """{"text":""}"""; attachments = emptyMap()
+        events = emptyList(); markers = emptyList(); around = null; pageGate = null; retryMessage = """{"text":""}"""; attachments = emptyMap()
         modeChangePages = emptyMap()
         runner = obj("""{"id":"$RUNNER","name":"Fixture runner","online":true,"status":"ONLINE","version":"0.1.230",
             "engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"codex","installed":true,"auth":"yes"}],
@@ -104,6 +106,7 @@ internal object ComposerShell {
             path == "sessions/$SESSION" || path == "sessions/$SESSION/config" || path == "sessions/$SESSION/account" -> ok(detail().toString())
             path == "sessions/$SESSION/events/page" -> ok((around?.takeIf { api.query.any { it.first == "around" } } ?: buildJsonObject {
                 put("events", JsonArray(events)); put("hasMore", false)
+                if (markers.isNotEmpty()) put("markers", JsonArray(markers))
             }).toString())
             path == "sessions/$SESSION/permission-mode-changes" && method == "GET" ->
                 ok(modeChangePages[api.query.firstOrNull { it.first == "before" }?.second] ?: """{"changes":[],"hasMore":false}""")
@@ -137,29 +140,31 @@ internal object ComposerShell {
         }
     }
 
-    /** Drafts and outboxes are kept, as the device keeps them, for the life of the process. */
-    private val disk = ConcurrentHashMap<String, ByteArray>()
     /** Holds a disk read of one key until it completes (key → gate), as a slow device store would; [diskReadsHeld] has the keys a
      * read is held at now. */
     val diskGates = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
     val diskReadsHeld: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    fun session() = AuthSession(transport, object : CredentialStore {
-        private var value: StoredSession? = null
-        override suspend fun load() = value
-        override suspend fun save(session: StoredSession) { value = session }
-        override suspend fun clear() { value = null }
-    }, object : InstanceStore {
-        override suspend fun load(): String? = null
-        override suspend fun save(server: String) = Unit
-    }, object : SessionDataStore {
-        override suspend fun read(account: AccountKey, kind: DataKind, key: String): ByteArray? {
-            diskGates[key]?.let { gate -> diskReadsHeld += key; try { gate.await() } finally { diskReadsHeld -= key } }
-            return disk["$kind:$key"]
-        }
-        override suspend fun write(account: AccountKey, kind: DataKind, key: String, bytes: ByteArray) { disk["$kind:$key"] = bytes.copyOf() }
-        override suspend fun clearAll() = disk.clear()
-    }, "a07c-composer", dispatcher = Dispatchers.Unconfined, eventTransport = events_)
+    fun session(): AuthSession {
+        /** Drafts and outboxes are kept, as the device keeps them, for the life of this Application instance — never shared across tests. */
+        val disk = ConcurrentHashMap<String, ByteArray>()
+        return AuthSession(transport, object : CredentialStore {
+            private var value: StoredSession? = null
+            override suspend fun load() = value
+            override suspend fun save(session: StoredSession) { value = session }
+            override suspend fun clear() { value = null }
+        }, object : InstanceStore {
+            override suspend fun load(): String? = null
+            override suspend fun save(server: String) = Unit
+        }, object : SessionDataStore {
+            override suspend fun read(account: AccountKey, kind: DataKind, key: String): ByteArray? {
+                diskGates[key]?.let { gate -> diskReadsHeld += key; try { gate.await() } finally { diskReadsHeld -= key } }
+                return disk["$kind:$key"]
+            }
+            override suspend fun write(account: AccountKey, kind: DataKind, key: String, bytes: ByteArray) { disk["$kind:$key"] = bytes.copyOf() }
+            override suspend fun clearAll() = disk.clear()
+        }, "a07c-composer", dispatcher = Dispatchers.Unconfined, eventTransport = events_)
+    }
 
     suspend fun signIn(session: AuthSession) = session.login(ServerAddress.parse("https://a07c.test"), "owner@a07c.test", "fixture")
 

@@ -2,11 +2,12 @@ import { useEffect, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ProjectLandingCandidateDto } from '@orbit/shared';
 import {
-  INLINE_LANDING_COPY as COPY,
+  inlineLandingCopy,
   isCandidateTerminal,
   projectLandingsQuery,
   resolveLineageCandidate,
 } from '../lib/landingPolicy';
+import { useLocale } from '../lib/locale';
 import { mainBranchName } from '../lib/projectStart';
 import { CandidateReceiptCard } from './CandidateReceiptCard';
 import { Spinner } from './ui/Spinner';
@@ -42,6 +43,8 @@ export function InlineLandingCard({
    *  deduplicate multi-hop catch-up descendants in its unanchored tail slot. */
   onResolvedCandidate?: (resolvedId: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
+  const copy = inlineLandingCopy(t);
   const query = useQuery({
     ...projectLandingsQuery(projectId ?? '', candidateId),
     enabled: Boolean(projectId && candidateId && !initialCandidate),
@@ -73,8 +76,8 @@ export function InlineLandingCard({
     >
       <div className="inline-landing-tool-bar">
         <span>
-          <span className="inline-landing-tool-name">{COPY.TOOL_LABEL}</span>
-          {` · ${effectiveTaskCount} ${effectiveTaskCount === 1 ? 'task' : 'tasks'}`}
+          <span className="inline-landing-tool-name">{copy.TOOL_LABEL}</span>
+          {` · ${t('projects.mergeTaskCount', { count: effectiveTaskCount })}`}
         </span>
       </div>
 
@@ -91,9 +94,9 @@ export function InlineLandingCard({
           <div className="candidate-receipt-head">
             <span className="candidate-receipt-title">
               <Spinner size="small" />
-              <span>{COPY.LANDING_INTO(branch, effectiveTaskCount, true)}</span>
+              <span>{copy.LANDING_INTO(branch, effectiveTaskCount, true)}</span>
             </span>
-            <span className="candidate-status-pill is-running">Preparing</span>
+            <span className="candidate-status-pill is-running">{t('projects.landingStatePreparing')}</span>
           </div>
         </section>
       )}

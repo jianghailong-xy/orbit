@@ -10,6 +10,7 @@ import OrbitKit
 /// seeding writes nothing; the period reads the report again.
 struct ModelRoutingPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     /// Off where a page head above already says it (the Mac's Settings page, as on the web).
     private let showsDescription: Bool
 
@@ -35,33 +36,33 @@ struct ModelRoutingPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle(SettingsCopy.smartModelSelection, isOn: $modelRouting)
+                Toggle(l10n.t(OrbitL10n.Settings.routeByTier), isOn: $modelRouting)
                     .settingRow("modelRouting")
                 SettingChangedLineView(key: "modelRouting")
             } header: {
                 VStack(alignment: .leading, spacing: 10) {
                     if showsDescription {
-                        Text(ModelRouting.description)
+                        Text(l10n.t(OrbitL10n.Settings.modelRoutingDescription))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                             .textCase(nil)
                     }
-                    RunnerSectionHeader(ModelRouting.routingHeader)
+                    RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingSectionRouting))
                 }
             } footer: {
-                Text(SettingsCopy.smartModelSelectionHint).routingHint()
+                Text(l10n.t(OrbitL10n.Settings.routeByTierFull)).routingHint()
             }
             // Only Route by tier reads it, so it shows only while that is on (owner, 2026-11-20).
             if modelRouting {
                 Section {
-                    Picker(SettingsCopy.optimizeFor, selection: $optimizeFor) {
-                        ForEach(OptimizeFor.allCases) { Text($0.label).tag($0) }
+                    Picker(l10n.t(OrbitL10n.Settings.optimizeFor), selection: $optimizeFor) {
+                        ForEach(OptimizeFor.allCases) { Text($0.label(l10n: l10n)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .settingRow("optimizeFor")
                     SettingChangedLineView(key: "optimizeFor")
                 } footer: {
-                    Text(SettingsCopy.optimizeForHint).routingHint()
+                    Text(l10n.t(OrbitL10n.Settings.optimizeForDescription)).routingHint()
                 }
             }
             Section {
@@ -101,7 +102,7 @@ struct ModelRoutingPage: View {
         .formStyle(.grouped)
         .orbitRevealSurface()
         .settingsAnchorScroll()
-        .navigationTitle(ModelRouting.title)
+        .navigationTitle(l10n.t(OrbitL10n.Settings.pageModelRouting))
         .onAppear(perform: seed)
         .onChange(of: modelRouting) { _, value in
             guard (model.user?.preferences?.smartModelSelection ?? true) != value else { return }
@@ -145,16 +146,16 @@ struct ModelRoutingPage: View {
     @ViewBuilder private var models: some View {
         let agents = model.agents
         Section {
-            Picker(ModelRouting.period, selection: $period) {
-                ForEach(ModelRoutingPeriod.allCases) { Text($0.label).tag($0) }
+            Picker(l10n.t(OrbitL10n.Settings.modelRoutingPeriod), selection: $period) {
+                ForEach(ModelRoutingPeriod.allCases) { Text($0.label(l10n: l10n)).tag($0) }
             }
             .accessibilityIdentifier("modelRouting.period")
             if loaded { ModelRoutingColumnHeads() }
-            if let failure = reportFailure ?? (agents?.subagentTiersFailed == true ? SubagentSettings.providersLoadFailed : nil) {
+            if let failure = reportFailure ?? (agents?.subagentTiersFailed == true ? l10n.t(OrbitL10n.Settings.subagentsProvidersLoadFailed) : nil) {
                 HStack {
-                    Text(ModelRouting.loadFailed(failure)).foregroundStyle(.secondary)
+                    Text(ModelRouting.loadFailed(failure, l10n: l10n)).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
-                    Button(ModelRouting.retry) {
+                    Button(l10n.t(OrbitL10n.Common.retry)) {
                         Task {
                             await agents?.loadSubagentTiers()
                             await loadReport()
@@ -164,10 +165,10 @@ struct ModelRoutingPage: View {
             } else if report == nil || agents?.subagentTiers == nil {
                 ProgressView().frame(maxWidth: .infinity)
             } else if sections.isEmpty, report?.subagents.isEmpty != false {
-                Text(ModelRouting.nothingRan(period)).foregroundStyle(.secondary)
+                Text(ModelRouting.nothingRan(period, l10n: l10n)).foregroundStyle(.secondary)
             }
         } header: {
-            RunnerSectionHeader(ModelRouting.modelsHeader)
+            RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingSectionModels))
         } footer: {
             if !loaded { feet }
         }
@@ -184,7 +185,7 @@ struct ModelRoutingPage: View {
                         Button {
                             showsIdle.toggle()
                         } label: {
-                            Text(ModelRouting.noTierNoRuns(rows.idle.count, open: showsIdle))
+                            Text(ModelRouting.noTierNoRuns(rows.idle.count, open: showsIdle, l10n: l10n))
                                 .foregroundStyle(Color.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -195,14 +196,14 @@ struct ModelRoutingPage: View {
                     }
                 } header: {
                     switch part {
-                    case .tiered:    RunnerSectionHeader(ModelRouting.routedByTier)
-                    case .named:     RunnerSectionHeader(ModelRouting.calledByName)
-                    case .notRouted: RunnerSectionHeader(ModelRouting.notRouted)
+                    case .tiered:    RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingRoutedByTier))
+                    case .named:     RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingCalledByName))
+                    case .notRouted: RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingNotRouted))
                     case .idle:      EmptyView()
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        if part == .named { Text(ModelRouting.calledByNameNote) }
+                        if part == .named { Text(l10n.t(OrbitL10n.Settings.modelRoutingCalledByNameNote)) }
                         if part == drawn.last { feet }
                     }
                 }
@@ -242,8 +243,8 @@ struct ModelRoutingPage: View {
 
     private var feet: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(ModelRouting.subagentsFoot)
-            Text(SubagentSettings.qualityFooter)
+            Text(l10n.t(OrbitL10n.Settings.modelRoutingSubagentsFoot))
+            Text(l10n.t(OrbitL10n.Settings.subagentsQualityFoot))
         }
     }
 }
@@ -269,14 +270,16 @@ private enum ModelRoutingColumns {
 /// The columns' heads, as the web table's: Model, Tier, Quality (not on a phone, where it is the line under the name)
 /// and Price; the runs are the line under each row.
 struct ModelRoutingColumnHeads: View {
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         HStack(spacing: 10) {
-            Text(SubagentSettings.columnModel).frame(maxWidth: .infinity, alignment: .leading)
-            Text(SubagentSettings.columnTier).frame(width: ModelRoutingColumns.tier, alignment: .leading)
+            Text(l10n.t(OrbitL10n.Settings.modelRoutingColModel)).frame(maxWidth: .infinity, alignment: .leading)
+            Text(l10n.t(OrbitL10n.Settings.modelRoutingColTier)).frame(width: ModelRoutingColumns.tier, alignment: .leading)
             #if !os(iOS)
-            Text(SubagentSettings.columnQuality).frame(width: ModelRoutingColumns.quality, alignment: .leading)
+            Text(l10n.t(OrbitL10n.Settings.modelRoutingColQuality)).frame(width: ModelRoutingColumns.quality, alignment: .leading)
             #endif
-            Text(SubagentSettings.columnPrice).frame(width: ModelRoutingColumns.price, alignment: .trailing)
+            Text(l10n.t(OrbitL10n.Settings.modelRoutingColPrice)).frame(width: ModelRoutingColumns.price, alignment: .trailing)
         }
         .font(.orbitLabel)
         .foregroundStyle(.secondary)
@@ -295,6 +298,7 @@ struct ModelRoutingBlockRow: View {
     let kind: Kind
     let isOpen: Bool
     let toggle: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -304,7 +308,7 @@ struct ModelRoutingBlockRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 nameCell.frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 10) {
-                    Text(ModelRouting.accountsText(block))
+                    Text(ModelRouting.accountsText(block, l10n: l10n))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -324,7 +328,7 @@ struct ModelRoutingBlockRow: View {
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     nameCell
-                    Text(ModelRouting.accountsText(block)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(ModelRouting.accountsText(block, l10n: l10n)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 tierCell.frame(width: ModelRoutingColumns.tier, alignment: .leading)
@@ -333,7 +337,7 @@ struct ModelRoutingBlockRow: View {
             }
             #endif
             Group {
-                if kind == .tiers, let flag = ModelRouting.flag(block) {
+                if kind == .tiers, let flag = ModelRouting.flag(block, l10n: l10n) {
                     Text(flag)
                         .font(.orbitLabel)
                         .foregroundStyle(.orange)
@@ -372,8 +376,9 @@ struct ModelRoutingBlockRow: View {
         if let single = block.single, let provider = single.provider, let model = single.model {
             ModelTierCell(agents: agents, provider: provider, model: model)
         } else {
-            let text = ModelRouting.blockTierText(block)
-            Text(text).foregroundStyle(text == SubagentSettings.varies || text == "—" ? .secondary : .primary)
+            let text = ModelRouting.blockTierText(block, l10n: l10n)
+            let varies = l10n.t(OrbitL10n.Settings.subagentsVaries)
+            Text(text).foregroundStyle(text == varies || text == "—" ? .secondary : .primary)
         }
     }
 
@@ -381,10 +386,11 @@ struct ModelRoutingBlockRow: View {
         if let single = block.single {
             ModelPriceCell(account: single)
         } else {
-            let text = ModelRouting.blockPriceText(block)
+            let text = ModelRouting.blockPriceText(block, l10n: l10n)
+            let varies = l10n.t(OrbitL10n.Settings.subagentsVaries)
             Text(text)
                 .monospacedDigit()
-                .foregroundStyle(text == SubagentSettings.varies || text == "—" ? .secondary : .primary)
+                .foregroundStyle(text == varies || text == "—" ? .secondary : .primary)
                 .frame(width: ModelRoutingColumns.price, alignment: .trailing)
         }
     }
@@ -400,6 +406,7 @@ struct ModelRoutingAccountRow: View {
     let agents: AgentsModel
     let account: RoutingModelRow
     let kind: ModelRoutingBlockRow.Kind
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -428,7 +435,7 @@ struct ModelRoutingAccountRow: View {
             }
             #endif
             Group {
-                if kind == .tiers, let flag = ModelRouting.flag(account) {
+                if kind == .tiers, let flag = ModelRouting.flag(account, l10n: l10n) {
                     Text(flag)
                         .font(.orbitLabel)
                         .foregroundStyle(.orange)
@@ -444,11 +451,12 @@ struct ModelRoutingAccountRow: View {
 /// An account's price: the tier list's, or `—` for an account it no longer has.
 private struct ModelPriceCell: View {
     let account: RoutingModelRow
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Group {
             if let provider = account.provider, let model = account.model {
-                Text(SubagentSettings.priceText(model, billing: provider.billing))
+                Text(SubagentSettings.priceText(model, billing: provider.billing, l10n: l10n))
                     .foregroundStyle(model.outputPricePerMTok == nil ? .secondary : .primary)
             } else {
                 Text(SubagentSettings.noPrice).foregroundStyle(.secondary)
@@ -464,6 +472,7 @@ private struct ModelPriceCell: View {
 struct ModelRoutingFigures<Runs: RoutingRuns>: View {
     let runs: Runs
     let kind: ModelRoutingBlockRow.Kind
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         // One line where it fits; else the runs, share done and cost go under Ran at rather than lose the cost.
@@ -484,7 +493,7 @@ struct ModelRoutingFigures<Runs: RoutingRuns>: View {
 
     private var ranAtLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(ModelRouting.ranAt).foregroundStyle(.secondary)
+            Text(l10n.t(OrbitL10n.Settings.modelRoutingColRanAt)).foregroundStyle(.secondary)
             ranAt
         }
         .fixedSize()
@@ -492,8 +501,8 @@ struct ModelRoutingFigures<Runs: RoutingRuns>: View {
 
     @ViewBuilder private var totals: some View {
         if runs.figures.runs > 0 {
-            Text([ModelRouting.plural(runs.figures.runs, "run"),
-                  "\(ModelRouting.doneText(runs.figures)) \(ModelRouting.columnDone.lowercased())",
+            Text([l10n.t(OrbitL10n.Settings.modelRoutingRunsCount, ["count": .number(runs.figures.runs)]),
+                  l10n.t(OrbitL10n.Settings.modelRoutingFiguresDone, ["done": .text(ModelRouting.doneText(runs.figures))]),
                   ModelRouting.rowCostText(runs.figures)].joined(separator: " · "))
                 .monospacedDigit()
                 .fixedSize()
@@ -502,17 +511,19 @@ struct ModelRoutingFigures<Runs: RoutingRuns>: View {
 
     @ViewBuilder private var ranAt: some View {
         switch kind {
-        case .named:     Text(ModelRouting.named).foregroundStyle(.secondary)
-        case .notRouted: Text(ModelRouting.notRouted).foregroundStyle(.secondary)
+        case .named:     Text(l10n.t(OrbitL10n.Settings.modelRoutingNamed)).foregroundStyle(.secondary)
+        case .notRouted: Text(l10n.t(OrbitL10n.Settings.modelRoutingNotRouted)).foregroundStyle(.secondary)
         case .tiers:
             if runs.figures.runs == 0 || runs.tiers.isEmpty {
-                Text(ModelRouting.noRuns).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Settings.modelRoutingNoRuns)).foregroundStyle(.secondary)
             } else {
                 tiersText
                 .monospacedDigit()
-                .accessibilityLabel(ModelRouting.ranAt + " " + runs.tiers.map {
-                    "\($0.tier) \($0.figures.runs)" + ($0.outside ? " (\(ModelRouting.outsideItsTier))" : "")
-                }.joined(separator: ", "))
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.modelRoutingBarAriaLabel, ["label": .text(runs.tiers.map {
+                    $0.outside
+                        ? l10n.t(OrbitL10n.Settings.modelRoutingBarSegmentOutside, ["tier": .text($0.tier), "runs": .number($0.figures.runs)])
+                        : "\($0.tier) \($0.figures.runs)"
+                }.joined(separator: ", "))]))
             }
         }
     }
@@ -529,7 +540,7 @@ struct ModelRoutingFigures<Runs: RoutingRuns>: View {
                 text = part
             }
         }
-        return text ?? Text(ModelRouting.noRuns)
+        return text ?? Text(l10n.t(OrbitL10n.Settings.modelRoutingNoRuns))
     }
 }
 
@@ -540,13 +551,14 @@ struct ModelTierCell: View {
     let provider: ProviderTierRow
     let model: ProviderModelTier
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(spacing: 6) {
             control
             if SubagentSettings.showsYours(model) {
                 // A tier the owner set (board 2026-11-20).
-                Text(SubagentSettings.yours)
+                Text(l10n.t(OrbitL10n.Settings.subagentsYours))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 5)
@@ -560,7 +572,7 @@ struct ModelTierCell: View {
     }
 
     @ViewBuilder private var control: some View {
-        let text = Text(SubagentSettings.modelTierText(model))
+        let text = Text(SubagentSettings.modelTierText(model, l10n: l10n))
             .foregroundStyle(SubagentSettings.tierIsInherited(model) || SubagentSettings.tierIsUnset(model.levels)
                 ? Color.orange : Color.primary)
             // "<tiers> · Inherits <row> · Unmeasured" is longer than a phone's Tier column: it wraps there.
@@ -576,7 +588,7 @@ struct ModelTierCell: View {
                 }
                 if SubagentSettings.menuOffersClear(provider, model) {
                     OrbitMenuSection {
-                        OrbitMenuAction(SubagentSettings.clear, systemImage: "trash", role: .destructive) {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Common.clear), systemImage: "trash", role: .destructive) {
                             write(path, nil)
                         }
                     }
@@ -607,7 +619,7 @@ struct ModelTierCell: View {
             }
             #if os(macOS)
             .fixedSize()
-            .help("Tier of \(model.model)")
+            .help(l10n.t(OrbitL10n.Settings.subagentsTierOfHelp, ["model": .text(model.model)]))
             #else
             .fixedSize(horizontal: false, vertical: true)
             #endif
@@ -642,9 +654,10 @@ private struct TierUnderline: Shape {
 /// for a model without one.
 struct ModelLearnedMarks: View {
     let model: ProviderModelTier
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        let texts = SubagentSettings.learnedTexts(model)
+        let texts = SubagentSettings.learnedTexts(model, l10n: l10n)
         if !texts.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(texts, id: \.self) { Text($0) }
@@ -676,6 +689,7 @@ private extension View {
 /// with their counts, and each one's table. The iPhone keeps `ModelRoutingPage`'s grouped form.
 struct SettingsMacRoutingPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     enum ReportView: Hashable { case subagents, workflows }
     /// The Agent filter's value for every workspace: a public id is never this word (web `ALL_AGENTS`).
@@ -754,25 +768,26 @@ struct SettingsMacRoutingPage: View {
     // MARK: Routing
 
     private var routing: some View {
-        SettingsMacSection(title: ModelRouting.routingHeader) {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.modelRoutingSectionRouting)) {
             SettingsMacCard {
-                SettingsMacRow(title: SettingsCopy.smartModelSelection, description: SettingsMacCopy.routeByTierLine, first: true) {
-                    SettingsMacSwitch(label: SettingsCopy.smartModelSelection, isOn: $modelRouting)
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.routeByTier), description: l10n.t(OrbitL10n.Settings.routeByTierShort), first: true) {
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.routeByTier), isOn: $modelRouting)
                 }
-                .help(SettingsCopy.smartModelSelectionHint)
+                .help(l10n.t(OrbitL10n.Settings.routeByTierFull))
                 .settingRow("modelRouting")
                 // Only Route by tier reads it, so it shows only while that is on (owner, 2026-11-20).
                 if modelRouting {
-                    SettingsMacRow(title: SettingsCopy.optimizeFor, description: SettingsCopy.optimizeForHint) {
-                        MacSegmented(options: OptimizeFor.allCases.map { MacSegmented<OptimizeFor>.Option(value: $0, label: $0.label) },
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.optimizeFor), description: l10n.t(OrbitL10n.Settings.optimizeForDescription)) {
+                        MacSegmented(options: OptimizeFor.allCases.map { MacSegmented<OptimizeFor>.Option(value: $0, label: $0.label(l10n: l10n)) },
                                      selection: optimizeFor) { optimizeFor = $0 }
                             .fixedSize()
-                            .accessibilityLabel(SettingsCopy.optimizeFor)
+                            .accessibilityLabel(l10n.t(OrbitL10n.Settings.optimizeFor))
                     }
+                    .help(l10n.t(OrbitL10n.Settings.optimizeForFull))
                     .settingRow("optimizeFor")
                 }
-                SettingsMacRow(title: SettingsMacCopy.runPinnedElsewhere, description: SettingsMacCopy.runPinnedElsewhereLine) {
-                    SettingsMacSwitch(label: SettingsMacCopy.runPinnedElsewhere, isOn: $relaxPins)
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.runPinnedElsewhere), description: l10n.t(OrbitL10n.Settings.runPinnedElsewhereDescription)) {
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.runPinnedElsewhere), isOn: $relaxPins)
                 }
                 .settingRow("relaxBlockedPins")
                 if let agents = model.agents {
@@ -795,10 +810,10 @@ struct SettingsMacRoutingPage: View {
     private var models: some View {
         let subagents = report?.subagents ?? []
         let workflows = report?.workflows ?? []
-        return SettingsMacSection(title: ModelRouting.modelsHeader, action: AnyView(filters)) {
+        return SettingsMacSection(title: l10n.t(OrbitL10n.Settings.modelRoutingSectionModels), action: AnyView(filters)) {
             if let quotaPaceRuns {
                 // Web `.routing-report-pace`: its 13 pt lines are 21 pt apart.
-                Text(ModelRouting.quotaPaceSentence(runs: quotaPaceRuns, period: period))
+                Text(ModelRouting.quotaPaceSentence(runs: quotaPaceRuns, period: period, l10n: l10n))
                     .font(.orbitSubtext)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .lineSpacing(5)
@@ -806,8 +821,8 @@ struct SettingsMacRoutingPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            SettingsMacTabs(tabs: [(ReportView.subagents, "SubAgents", subagents.reduce(0) { $0 + $1.runs }),
-                                   (ReportView.workflows, "Workflows", workflows.reduce(0) { $0 + $1.runs })],
+            SettingsMacTabs(tabs: [(ReportView.subagents, l10n.t(OrbitL10n.Settings.modelRoutingTabSubagents), subagents.reduce(0) { $0 + $1.runs }),
+                                   (ReportView.workflows, l10n.t(OrbitL10n.Settings.modelRoutingTabWorkflows), workflows.reduce(0) { $0 + $1.runs })],
                             selection: $view)
                 .padding(.bottom, 4)
             panel
@@ -817,12 +832,12 @@ struct SettingsMacRoutingPage: View {
     private var filters: some View {
         let workspaces = model.agents?.items ?? []
         return HStack(spacing: 8) {
-            MacWebSelect(label: ModelRouting.period,
-                         options: ModelRoutingPeriod.allCases.map { MacWebSelect<ModelRoutingPeriod>.Option(value: $0, label: $0.label) },
+            MacWebSelect(label: l10n.t(OrbitL10n.Settings.modelRoutingPeriod),
+                         options: ModelRoutingPeriod.allCases.map { MacWebSelect<ModelRoutingPeriod>.Option(value: $0, label: $0.label(l10n: l10n)) },
                          selection: $period)
                 .accessibilityIdentifier("modelRouting.period")
-            MacWebSelect(label: "Agent",
-                         options: [MacWebSelect<String>.Option(value: Self.allAgents, label: "All agents")]
+            MacWebSelect(label: l10n.t(OrbitL10n.Settings.modelRoutingAgent),
+                         options: [MacWebSelect<String>.Option(value: Self.allAgents, label: l10n.t(OrbitL10n.Settings.modelRoutingAllAgents))]
                              + workspaces.map { MacWebSelect<String>.Option(value: $0.id, label: $0.name) },
                          selection: $agentID)
                 .accessibilityIdentifier("modelRouting.agent")
@@ -831,10 +846,10 @@ struct SettingsMacRoutingPage: View {
 
     @ViewBuilder private var panel: some View {
         let agents = model.agents
-        if let failure = reportFailure ?? (view == .subagents && agents?.subagentTiersFailed == true ? SubagentSettings.providersLoadFailed : nil) {
+        if let failure = reportFailure ?? (view == .subagents && agents?.subagentTiersFailed == true ? l10n.t(OrbitL10n.Settings.subagentsProvidersLoadFailed) : nil) {
             HStack(spacing: 8) {
-                Text(ModelRouting.loadFailed(failure)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
-                Button(ModelRouting.retry) {
+                Text(ModelRouting.loadFailed(failure, l10n: l10n)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                Button(l10n.t(OrbitL10n.Common.retry)) {
                     Task {
                         await agents?.loadSubagentTiers()
                         await loadReport()
@@ -868,24 +883,24 @@ struct SettingsMacRoutingPage: View {
         let groups = report.subagents
         let sections = ModelRouting.sections(agents.subagentTiers?.providers ?? [], groups)
         if groups.isEmpty && sections.tiered.isEmpty && sections.idle.isEmpty {
-            empty(ModelRouting.nothingRan(period))
+            empty(ModelRouting.nothingRan(period, l10n: l10n))
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 if groups.isEmpty {
-                    Text(ModelRouting.nothingRan(period)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                    Text(ModelRouting.nothingRan(period, l10n: l10n)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 } else {
                     totals(groups, sections)
                 }
-                RoutingMacTable(columns: RoutingMacColumns.models) {
-                    if !sections.tiered.isEmpty { band(ModelRouting.routedByTier) }
+                RoutingMacTable(columns: RoutingMacColumns.models(l10n: l10n)) {
+                    if !sections.tiered.isEmpty { band(l10n.t(OrbitL10n.Settings.modelRoutingRoutedByTier)) }
                     blocks(sections.tiered, agents, kind: .tiers, section: "tiered")
-                    if !sections.named.isEmpty { band(ModelRouting.calledByName, note: ModelRouting.calledByNameNote) }
+                    if !sections.named.isEmpty { band(l10n.t(OrbitL10n.Settings.modelRoutingCalledByName), note: l10n.t(OrbitL10n.Settings.modelRoutingCalledByNameNote)) }
                     blocks(sections.named, agents, kind: .named, section: "named")
-                    if !sections.notRouted.isEmpty { band(ModelRouting.notRouted) }
+                    if !sections.notRouted.isEmpty { band(l10n.t(OrbitL10n.Settings.modelRoutingNotRouted)) }
                     blocks(sections.notRouted, agents, kind: .notRouted, section: "not-routed")
                     if !sections.idle.isEmpty {
                         Button { showsIdle.toggle() } label: {
-                            Text(ModelRouting.noTierNoRuns(sections.idle.count, open: showsIdle).uppercased())
+                            Text(ModelRouting.noTierNoRuns(sections.idle.count, open: showsIdle, l10n: l10n).uppercased())
                                 .font(.orbitLabel.weight(.semibold)).kerning(0.4)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -898,8 +913,19 @@ struct SettingsMacRoutingPage: View {
                         if showsIdle { blocks(sections.idle, agents, kind: .tiers, section: "idle") }
                     }
                 }
-                foot(ModelRouting.subagentsFoot)
-                foot(SubagentSettings.qualityFooter)
+                foot(l10n.t(OrbitL10n.Settings.modelRoutingSubagentsFoot))
+                foot(l10n.t(OrbitL10n.Settings.subagentsQualityFoot))
+            }
+        }
+    }
+
+    private func boldSegments(_ key: String, _ args: [String: OrbitL10n.Argument]) -> Text {
+        l10n.segments(key, args).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let s): return acc + Text(s)
+            case .tag(_, let children):
+                let inner = children.map { if case .text(let v) = $0 { return v } else { return "" } }.joined()
+                return acc + Text(inner).bold()
             }
         }
     }
@@ -913,13 +939,13 @@ struct SettingsMacRoutingPage: View {
         let noSize = ModelRouting.percent(groups.reduce(0) { $0 + $1.noSize }, routed)
         let movedOn = groups.reduce(0) { $0 + $1.movedOn }
         let outside = sections.tiered.filter { $0.outsideRuns > 0 }.count
-        var line = Text(ModelRouting.plural(runs, "run")).bold()
-        if calls > 0 { line = line + Text(", \(calls) of them workflow call\(calls == 1 ? "" : "s")") }
-        if let done { line = line + Text(" · ") + Text("\(done)%").bold() + Text(" done") }
-        line = line + Text(" · \(movedOn) moved on")
-        if let noSize { line = line + Text(" · \(noSize)% without a size") }
+        var line = Text(l10n.t(OrbitL10n.Settings.modelRoutingRunsCount, ["count": .number(runs)])).bold()
+        if calls > 0 { line = line + Text(", " + l10n.t(OrbitL10n.Settings.modelRoutingWorkflowCallsOfThem, ["count": .number(calls)])) }
+        if let done { line = line + Text(" · ") + boldSegments(OrbitL10n.Settings.modelRoutingDonePercentRich, ["percent": .number(done)]) }
+        line = line + Text(" · " + l10n.t(OrbitL10n.Settings.modelRoutingMovedOnCount, ["count": .number(movedOn)]))
+        if let noSize { line = line + Text(" · " + l10n.t(OrbitL10n.Settings.modelRoutingWithoutSizePercent, ["percent": .number(noSize)])) }
         if outside > 0 {
-            line = line + Text(" · ") + Text("\(outside == 1 ? "1 model" : "\(outside) models") ran outside \(outside == 1 ? "its tier" : "their tiers")")
+            line = line + Text(" · ") + Text(l10n.t(OrbitL10n.Settings.modelRoutingModelsOutsideTier, ["count": .number(outside)]))
                 .foregroundStyle(Color.orange)
         }
         return line.font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
@@ -954,25 +980,29 @@ struct SettingsMacRoutingPage: View {
 
     @ViewBuilder private func workflowsView(_ groups: [WorkflowReportGroup]) -> some View {
         if groups.isEmpty {
-            empty("No workflows ran \(period.phrase).")
+            empty(ModelRouting.noWorkflowsRan(period, l10n: l10n))
         } else {
             let runs = groups.reduce(0) { $0 + $1.runs }
             let calls = groups.reduce(0) { $0 + $1.calls }
             let failed = groups.reduce(0) { $0 + $1.failedCalls }
             let cost = groups.reduce(0) { $0 + $1.costUsd }
             VStack(alignment: .leading, spacing: 10) {
-                (Text(ModelRouting.plural(runs, "run")).bold() + Text(" of \(ModelRouting.plural(groups.count, "workflow")) · ")
-                    + Text(ModelRouting.plural(calls, "call")).bold() + Text(", \(failed) failed · ")
-                    + Text(ModelRouting.costText(cost)).bold())
+                boldSegments(OrbitL10n.Settings.modelRoutingWorkflowsTotals, [
+                    "runs": .text(l10n.t(OrbitL10n.Settings.modelRoutingRunsCount, ["count": .number(runs)])),
+                    "workflows": .text(l10n.t(OrbitL10n.Settings.modelRoutingWorkflowsCount, ["count": .number(groups.count)])),
+                    "calls": .text(l10n.t(OrbitL10n.Settings.modelRoutingCallsCount, ["count": .number(calls)])),
+                    "failed": .number(failed),
+                    "cost": .text(ModelRouting.costText(cost)),
+                ])
                     .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
-                RoutingMacTable(columns: RoutingMacColumns.workflows) {
+                RoutingMacTable(columns: RoutingMacColumns.workflows(l10n: l10n)) {
                     ForEach(groups) { group in
                         HStack(alignment: .top, spacing: RoutingMacColumns.gap) {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(group.name).font(.orbitTableCell.weight(.medium)).foregroundStyle(OrbitTokens.Palette.text1)
                                     if group.running > 0 {
-                                        Text("\(group.running) running").font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.brand)
+                                        Text(l10n.t(OrbitL10n.Settings.modelRoutingRunningCount, ["count": .number(group.running)])).font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.brand)
                                             .padding(.horizontal, 6).padding(.vertical, 1)
                                             .background(OrbitTokens.Palette.brandTint, in: Capsule())
                                     }
@@ -992,7 +1022,7 @@ struct SettingsMacRoutingPage: View {
                         .settingsMacTableRow()
                     }
                 }
-                foot("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs.")
+                foot(l10n.t(OrbitL10n.Settings.modelRoutingWorkflowsFoot))
             }
         }
     }
@@ -1074,20 +1104,23 @@ private enum RoutingMacColumns {
     /// The room between two columns.
     static let gap: CGFloat = 10
 
-    static var models: [RoutingMacColumn] {
-        [RoutingMacColumn(title: SubagentSettings.columnModel, width: nil),
-         RoutingMacColumn(title: SubagentSettings.columnTier, width: tier),
-         RoutingMacColumn(title: SubagentSettings.columnQuality, width: quality),
-         RoutingMacColumn(title: SubagentSettings.columnPrice, width: price),
-         RoutingMacColumn(title: ModelRouting.ranAt, width: ranAt),
-         RoutingMacColumn(title: ModelRouting.columnRuns, width: num, trailing: true),
-         RoutingMacColumn(title: ModelRouting.columnDone, width: num, trailing: true)]
+    static func models(l10n: OrbitL10n) -> [RoutingMacColumn] {
+        [RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColModel), width: nil),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColTier), width: tier),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColQuality), width: quality),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColPrice), width: price),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColRanAt), width: ranAt),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColRuns), width: num, trailing: true),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColDone), width: num, trailing: true)]
     }
 
-    static var workflows: [RoutingMacColumn] {
-        [RoutingMacColumn(title: "Workflow", width: nil), RoutingMacColumn(title: "Runs", width: num, trailing: true),
-         RoutingMacColumn(title: "Calls", width: num, trailing: true), RoutingMacColumn(title: "Failed", width: num, trailing: true),
-         RoutingMacColumn(title: "Cost", width: 72, trailing: true), RoutingMacColumn(title: "Duration", width: 80, trailing: true)]
+    static func workflows(l10n: OrbitL10n) -> [RoutingMacColumn] {
+        [RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColWorkflow), width: nil),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColRuns), width: num, trailing: true),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColCalls), width: num, trailing: true),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColFailed), width: num, trailing: true),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColCost), width: 72, trailing: true),
+         RoutingMacColumn(title: l10n.t(OrbitL10n.Settings.modelRoutingColDuration), width: 80, trailing: true)]
     }
 }
 
@@ -1099,6 +1132,7 @@ private struct RoutingMacModelRow: View {
     let kind: ModelRoutingBlockRow.Kind
     let isOpen: Bool
     let toggle: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: RoutingMacColumns.gap) {
@@ -1106,10 +1140,10 @@ private struct RoutingMacModelRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     // The model's name keeps its room; the provider beside it gives way first.
                     name.layoutPriority(1)
-                    Text(block.single.map { $0.providerLabel ?? "" } ?? ModelRouting.plural(block.accounts.count, "account"))
+                    Text(block.single.map { $0.providerLabel ?? "" } ?? l10n.t(OrbitL10n.Settings.modelRoutingAccountsCount, ["count": .number(block.accounts.count)]))
                         .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
                 }
-                if kind == .tiers, let flag = ModelRouting.flag(block) {
+                if kind == .tiers, let flag = ModelRouting.flag(block, l10n: l10n) {
                     Text(flag).font(.orbitLabel).foregroundStyle(Color.orange).padding(.leading, 16)
                 }
             }
@@ -1118,7 +1152,7 @@ private struct RoutingMacModelRow: View {
                 if let single = block.single, let provider = single.provider, let model = single.model {
                     ModelTierCell(agents: agents, provider: provider, model: model)
                 } else {
-                    RoutingMacBlockText(text: ModelRouting.blockTierText(block))
+                    RoutingMacBlockText(text: ModelRouting.blockTierText(block, l10n: l10n))
                 }
             }
             .frame(width: RoutingMacColumns.tier, alignment: .leading)
@@ -1130,7 +1164,7 @@ private struct RoutingMacModelRow: View {
                 if let single = block.single {
                     ModelPriceCell(account: single)
                 } else {
-                    RoutingMacBlockText(text: ModelRouting.blockPriceText(block))
+                    RoutingMacBlockText(text: ModelRouting.blockPriceText(block, l10n: l10n))
                 }
             }
             .frame(width: RoutingMacColumns.price, alignment: .leading)
@@ -1161,11 +1195,13 @@ private struct RoutingMacModelRow: View {
 /// `.model-tiers-muted` draws it (12, in --text-2).
 private struct RoutingMacBlockText: View {
     let text: String
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
+        let varies = l10n.t(OrbitL10n.Settings.subagentsVaries)
         Text(text)
-            .font(text == SubagentSettings.varies ? .orbitLabel : .orbitTableCell)
-            .foregroundStyle(text == SubagentSettings.varies ? OrbitTokens.Palette.text2
+            .font(text == varies ? .orbitLabel : .orbitTableCell)
+            .foregroundStyle(text == varies ? OrbitTokens.Palette.text2
                 : text == "—" ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
     }
 }
@@ -1175,12 +1211,13 @@ private struct RoutingMacAccountRow: View {
     let agents: AgentsModel
     let account: RoutingModelRow
     let kind: ModelRoutingBlockRow.Kind
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: RoutingMacColumns.gap) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.providerLabel ?? "—").foregroundStyle(OrbitTokens.Palette.text2)
-                if kind == .tiers, let flag = ModelRouting.flag(account) {
+                if kind == .tiers, let flag = ModelRouting.flag(account, l10n: l10n) {
                     Text(flag).font(.orbitLabel).foregroundStyle(Color.orange)
                 }
             }
@@ -1209,6 +1246,7 @@ private struct RoutingMacAccountRow: View {
 private struct RoutingMacRunCells<Runs: RoutingRuns>: View {
     let runs: Runs
     let kind: ModelRoutingBlockRow.Kind
+    @Environment(\.l10n) private var l10n
 
     /// `S 3 · L 1`, a tier the model is not set to now in orange.
     private var tiersText: Text {
@@ -1225,11 +1263,11 @@ private struct RoutingMacRunCells<Runs: RoutingRuns>: View {
         let done = ModelRouting.percent(runs.figures.done, runs.figures.ended)
         Group {
             switch kind {
-            case .named: Text(ModelRouting.named).foregroundStyle(OrbitTokens.Palette.text3)
-            case .notRouted: Text(ModelRouting.notRouted).foregroundStyle(OrbitTokens.Palette.text3)
+            case .named: Text(l10n.t(OrbitL10n.Settings.modelRoutingNamed)).foregroundStyle(OrbitTokens.Palette.text3)
+            case .notRouted: Text(l10n.t(OrbitL10n.Settings.modelRoutingNotRouted)).foregroundStyle(OrbitTokens.Palette.text3)
             case .tiers:
                 if runs.figures.runs == 0 || runs.tiers.isEmpty {
-                    Text(ModelRouting.noRuns).foregroundStyle(OrbitTokens.Palette.text3)
+                    Text(l10n.t(OrbitL10n.Settings.modelRoutingNoRuns)).foregroundStyle(OrbitTokens.Palette.text3)
                 } else {
                     tiersText.monospacedDigit()
                 }

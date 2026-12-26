@@ -8,20 +8,14 @@ import { WikiModelLine } from './WikiSystemModel';
 import { wikiHealthQuery, wikiJobsQuery } from '../lib/queries';
 import type { WikiSpaceRow } from '../lib/wiki';
 import {
-  WIKI_CALL,
-  WIKI_CALLS,
-  WIKI_CALL_RAN,
-  WIKI_CALL_STATE,
-  WIKI_CALL_TOKENS,
-  WIKI_CALL_WAITED,
-  WIKI_RUNS,
-  WIKI_RUNS_NONE,
   wikiCallRow,
   wikiRunFootText,
   wikiRunRow,
   wikiRunTier,
 } from '../lib/wikiRuns';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * Activity's Runs card (design §2.2, mock 35 ④⑤; contract `jobs.read`, P9): the server's runs of the space, newest
@@ -37,6 +31,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * `src/shared/src/wiki-server-execution.fixture.json`.
  */
 export function WikiRunsCard({ space }: { space: WikiSpaceRow }) {
+  useLocale();
   const health = useQuery(wikiHealthQuery(space.id));
   const jobs = useQuery(wikiJobsQuery(space.id));
   const [params] = useSearchParams();
@@ -55,9 +50,9 @@ export function WikiRunsCard({ space }: { space: WikiSpaceRow }) {
   const model = health.data?.systemModel ?? null;
   const now = Date.now();
   return (
-    <WikiCard title={WIKI_RUNS} hint={model ? <WikiModelLine model={model} /> : undefined} className="wk-jobs-card">
+    <WikiCard title={currentTranslator().t('wiki.runsTitle')} hint={model ? <WikiModelLine model={model} /> : undefined} className="wk-jobs-card">
       {rows.length === 0 ? (
-        <WikiEmpty>{WIKI_RUNS_NONE}</WikiEmpty>
+        <WikiEmpty>{currentTranslator().t('wiki.runsNone')}</WikiEmpty>
       ) : (
         <ol className="wk-jobs">
           {rows.map((job) => (
@@ -79,6 +74,7 @@ const runAnchor = (jobId: string): string => `wk-job-${jobId}`;
 
 /** One run: its row, a button that opens and closes its call log. */
 function WikiRunItem({ job, now, open, onToggle }: { job: WikiJobView; now: number; open: boolean; onToggle: () => void }) {
+  useLocale();
   const log = useId();
   const row = wikiRunRow(job, now);
   const tier = wikiRunTier(job);
@@ -112,17 +108,18 @@ function WikiRunItem({ job, now, open, onToggle }: { job: WikiJobView; now: numb
  * failed, or waits again after a failure, has its error on the row under it.
  */
 function WikiCallLog({ id, job, now }: { id: string; job: WikiJobView; now: number }) {
+  useLocale();
   return (
     <div className="wk-job-calls" id={id}>
       {job.requests.length > 0 && (
-        <table className="wk-calls" aria-label={WIKI_CALLS}>
+        <table className="wk-calls" aria-label={currentTranslator().t('wiki.callsTitle')}>
           <thead>
             <tr>
-              <th>{WIKI_CALL}</th>
-              <th>{WIKI_CALL_STATE}</th>
-              <th className="n">{WIKI_CALL_WAITED}</th>
-              <th className="n">{WIKI_CALL_RAN}</th>
-              <th className="n">{WIKI_CALL_TOKENS}</th>
+              <th>{currentTranslator().t('wiki.callCol')}</th>
+              <th>{currentTranslator().t('wiki.callStateCol')}</th>
+              <th className="n">{currentTranslator().t('wiki.callWaitedCol')}</th>
+              <th className="n">{currentTranslator().t('wiki.callRanCol')}</th>
+              <th className="n">{currentTranslator().t('wiki.callTokensCol')}</th>
             </tr>
           </thead>
           <tbody>

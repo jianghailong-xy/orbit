@@ -1,15 +1,18 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.reader.SteerDelivery
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 
 /**
- * The tray's words are the web's and iOS's, word for word (docs/mocks/steer-tray): each is read out of the sources that say it there —
- * web `PendingTray.tsx`, `WorkspaceView.tsx`, `Transcript.tsx` and `steerDelivery.ts`, OrbitKit `PendingTray.swift` and
- * `SteerDelivery.swift`, OrbitApp `PendingTrayView.swift`, `ConsoleModel.swift` and `ComposerView.swift`. So are the words under a steer
- * once it settled. A missing source fails, never skips.
+ * The tray's words are the web's and iOS's (docs/mocks/steer-tray) by the catalog key each client draws (`sessions.tray*`), read out of
+ * the sources that say it there — web `PendingTray.tsx`, `WorkspaceView.tsx`, `Transcript.tsx` and `steerDelivery.ts`, OrbitKit
+ * `PendingTray.swift` and `SteerDelivery.swift`, OrbitApp `PendingTrayView.swift`, `ComposerView.swift` and `ConsoleModel.swift`, which
+ * may write a key's English instead. So are the words under a steer once it settled. A missing source fails, never skips.
  */
 class PendingTrayCopyParityTest {
     private val root: File by lazy {
@@ -27,42 +30,63 @@ class PendingTrayCopyParityTest {
             "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/PendingTrayView.swift", "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift",
             "src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
     }
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
+
+    /** This app says [words] for [key], another word in Chinese, and iOS draws the key or writes [literal]. */
+    private fun assertNative(key: String, words: String, literal: String = "\"$words\"", args: Map<String, Any> = emptyMap()) {
+        assertEquals(key, ENGLISH.t(key, args), words)
+        assertNotEquals("$key has no Chinese", words, zh.t(key, args))
+        assertTrue("iOS says \"$words\"", ios.contains("OrbitL10n.${key.replaceFirstChar(Char::uppercase)}") || ios.contains(literal))
+    }
+
+    private fun assertShared(key: String, words: String, literal: String = "\"$words\"", args: Map<String, Any> = emptyMap()) {
+        assertNative(key, words, literal, args)
+        assertTrue("the web draws $key", web.contains("'$key'"))
+    }
 
     @Test fun everyClientSaysTheTrayTheSameWay() {
-        val shared = listOf(PendingTray.QUEUED, PendingTray.WITHDRAWING, PendingTray.STEER_HINT, PendingTray.WITHDRAW_HINT,
-            PendingTray.QUEUE_FOR_NEXT_TURN, PendingTray.STEER_REFUSED, PendingTray.STEER_UNSUPPORTED, PendingTray.TURN_OVER, PendingTray.LABEL,
-            PendingTray.TOO_LATE, PendingTray.COULDNT_WITHDRAW, SteerDelivery.label(null), SteerDelivery.label("written"),
-            PendingTray.alreadyRead("claude").removePrefix("Claude "))
-        shared.forEach { words ->
-            assertTrue("the web says \"$words\"", web.contains(words))
-            assertTrue("iOS says \"$words\"", ios.contains(words))
-        }
-        // The button's own word: a line of the web's markup, iOS's label.
-        assertTrue(Regex("\\n\\s*${PendingTray.STEER}\\n").containsMatchIn(web))
-        assertTrue(ios.contains("Label(\"${PendingTray.STEER}\""))
+        assertShared(Sessions.trayQueued, PendingTray.QUEUED)
+        assertShared(Sessions.trayWithdrawing, PendingTray.WITHDRAWING)
+        assertShared(Sessions.traySteer, PendingTray.STEER)
+        assertShared(Sessions.traySteerHint, PendingTray.STEER_HINT)
+        assertShared(Sessions.trayWithdraw, PendingTray.WITHDRAW)
+        assertShared(Sessions.trayWithdrawHint, PendingTray.WITHDRAW_HINT)
+        assertShared(Sessions.trayQueueForNextTurn, PendingTray.QUEUE_FOR_NEXT_TURN)
+        assertShared(Sessions.traySteerRefused, PendingTray.STEER_REFUSED)
+        assertShared(Sessions.traySteerUnsupported, PendingTray.STEER_UNSUPPORTED)
+        assertShared(Sessions.trayTurnOver, PendingTray.TURN_OVER)
+        assertShared(Sessions.trayLabel, PendingTray.LABEL)
+        assertShared(Sessions.trayTooLate, PendingTray.TOO_LATE)
+        assertShared(Sessions.trayCouldNotWithdraw, PendingTray.COULDNT_WITHDRAW)
+        assertShared(Sessions.trayStateSending, SteerDelivery.label(null))
+        assertShared(Sessions.trayStateWaiting, SteerDelivery.label("written"))
+        assertShared(Sessions.trayAlreadyRead, PendingTray.alreadyRead("claude"), " has already read it.\"", mapOf("engine" to "Claude"))
         // What only the native clients say: a row's direction aloud, and a queued message the runner took first.
-        listOf(PendingTray.INTO_TURN, PendingTray.NEXT_TURN, PendingTray.ALREADY_PROCESSING, PendingTray.WITHDRAW).forEach { words ->
-            assertTrue("iOS says \"$words\"", ios.contains(words))
-        }
+        assertNative(Sessions.trayIntoTurn, PendingTray.INTO_TURN)
+        assertNative(Sessions.trayNextTurn, PendingTray.NEXT_TURN)
+        assertNative(Sessions.trayAlreadyProcessing, PendingTray.ALREADY_PROCESSING)
+        assertEquals(listOf("Messages not read yet", "Queued for next turn", "Withdrawing…", "Steer", "Send into the current turn now", "Withdraw",
+            "Withdraw — back to the composer", "Queue for next turn"), listOf(PendingTray.LABEL, PendingTray.QUEUED, PendingTray.WITHDRAWING,
+            PendingTray.STEER, PendingTray.STEER_HINT, PendingTray.WITHDRAW, PendingTray.WITHDRAW_HINT, PendingTray.QUEUE_FOR_NEXT_TURN))
     }
 
     @Test fun everyClientSaysHowASteerCameOutTheSameWay() {
         // The state line under a settled steer: web `steerDeliveryState`, OrbitKit `SteerDelivery.state(_:)`.
-        listOf("acknowledged", SteerDelivery.REQUEUED, "failed", "unconfirmed").map(SteerDelivery::label).forEach { words ->
-            assertTrue("the web says \"$words\"", web.contains("'$words'") || web.contains("\"$words\""))
-            assertTrue("iOS says \"$words\"", ios.contains("\"$words\""))
-        }
-        // What only the web says: the way back to the composer — under a bubble, under a receipt and under a Not sent bubble — and a discard it refused.
-        assertEquals("under the bubble, under the receipt and under a Not sent bubble", 3, Regex(">\\s*${SteerDelivery.PUT_BACK}\\s*<").findAll(web).count())
-        assertTrue(web.contains("\"${SteerDelivery.COULDNT_DISCARD}\""))
+        mapOf("acknowledged" to Sessions.trayStateRead, SteerDelivery.REQUEUED to Sessions.trayStateRequeued, "failed" to Sessions.trayStateNotDelivered,
+            "unconfirmed" to Sessions.trayStateUnconfirmed).forEach { (delivery, key) -> assertShared(key, SteerDelivery.label(delivery)) }
+        // The web's way back to the composer — under a bubble, under a receipt and under a Not sent bubble — and a discard it refused.
+        assertEquals("under the bubble, under the receipt and under a Not sent bubble", 3, web.split("t('${Sessions.trayPutBack}')").size - 1)
+        assertEquals("Put back in the composer", SteerDelivery.PUT_BACK)
+        assertShared(Sessions.trayCouldNotDiscard, SteerDelivery.COULDNT_DISCARD)
         // Why a steer did not land, each code to its words (web `deliveryFailureExplanation`), and the server's reason for any other.
         val explanation = web.substringAfter("export function deliveryFailureExplanation(").substringBefore("\n}\n")
-        val codes = listOf("CURRENT_WORK_TARGET_COMPLETED", "CURRENT_WORK_INTERRUPTED", "CURRENT_WORK_SESSION_ENDED", "CURRENT_WORK_SESSION_FINALIZED",
-            "CURRENT_WORK_SESSION_REAPED", "CURRENT_WORK_RUNTIME_REJECTED")
-        codes.forEach { code ->
-            val words = SteerDelivery.failureExplanation(code, "the server's reason")!!
-            assertTrue("the web says \"$words\" for $code",
-                Regex("case '$code':\\s*(?:case '[A-Z_]+':\\s*)*return '${Regex.escape(words)}';").containsMatchIn(explanation))
+        val codes = mapOf("CURRENT_WORK_TARGET_COMPLETED" to Sessions.trayWhyTurnFinished, "CURRENT_WORK_INTERRUPTED" to Sessions.trayWhyInterrupted,
+            "CURRENT_WORK_SESSION_ENDED" to Sessions.trayWhySessionEnded, "CURRENT_WORK_SESSION_FINALIZED" to Sessions.trayWhySessionEnded,
+            "CURRENT_WORK_SESSION_REAPED" to Sessions.trayWhyRunnerGone, "CURRENT_WORK_RUNTIME_REJECTED" to Sessions.trayWhyRejected)
+        codes.forEach { (code, key) ->
+            assertNative(key, SteerDelivery.failureExplanation(code, "the server's reason")!!)
+            assertTrue("the web says $key for $code",
+                Regex("case '$code':\\s*(?:case '[A-Z_]+':\\s*)*return t\\('${Regex.escape(key)}'\\);").containsMatchIn(explanation))
         }
         assertEquals("no code the web explains is left to the server's reason here", codes.size, Regex("case '").findAll(explanation).count())
         assertEquals("the server's reason", SteerDelivery.failureExplanation("CURRENT_WORK_SOMETHING_NEW", "the server's reason"))

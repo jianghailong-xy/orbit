@@ -6,12 +6,15 @@ import android.view.View
 import android.view.WindowManager
 import androidx.compose.ui.test.*
 import io.orbitd.android.core.cards.PermissionModeDisplay
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.ModeChangeHistory
 import io.orbitd.android.core.protocol.PermissionModes
 import java.io.File
 import java.time.Instant
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -32,6 +35,27 @@ import org.robolectric.annotation.GraphicsMode
 class PermissionModeShellTest : ComposerShellTest() {
     @After fun realClock() { modeClock = Instant::now }
 
+    private fun modeMarkerJson(change: io.orbitd.android.core.protocol.PermissionModeChange, afterSeq: Any) =
+        kotlinx.serialization.json.buildJsonObject {
+            val refId = (change.seq ?: 0L).toString()
+            put("id", JsonPrimitive("permission_mode_change:$refId"))
+            put("kind", JsonPrimitive("permission_mode_change"))
+            put("afterSeq", if (afterSeq is Number) JsonPrimitive(afterSeq.toLong()) else JsonPrimitive(afterSeq.toString()))
+            put("at", JsonPrimitive(change.at))
+            put("refId", JsonPrimitive(refId))
+            put("summary", kotlinx.serialization.json.buildJsonObject {
+                put("meta", kotlinx.serialization.json.buildJsonObject {
+                    change.seq?.let { put("seq", JsonPrimitive(it)) }
+                    change.fromMode?.let { put("fromMode", JsonPrimitive(it)) }
+                    put("toMode", JsonPrimitive(change.toMode))
+                    put("cause", JsonPrimitive(change.cause))
+                    change.client?.let { put("client", JsonPrimitive(it)) }
+                    change.requestedMode?.let { put("requestedMode", JsonPrimitive(it)) }
+                    change.reason?.let { put("reason", JsonPrimitive(it)) }
+                })
+            })
+        }
+
     /** The captured session [name] as the shell's session, on the captured runner [runner]; the conversation's two messages are placed
      * among its mode changes — the question after the claim, the reply after the change at [replyAfter] — as a real one runs. */
     private fun session(name: String, runner: String = "workstation-gpu", replyAfter: Int = 0) {
@@ -43,6 +67,25 @@ class PermissionModeShellTest : ComposerShellTest() {
         ComposerShell.events = listOf(
             ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-1","ts":"$asked","payload":{"text":"Run the staging migration check and tell me what fails."}}"""),
             ComposerShell.obj("""{"type":"assistant","seq":2,"turnId":"t-1","ts":"$answered","payload":{"text":"Ran it against staging: 14 of 14 checks passed."}}"""))
+        ComposerShell.markers = changes.mapIndexed { idx, ch ->
+            val after: Any = when {
+                idx == 0 -> "head"
+                idx <= replyAfter -> 1L
+                else -> 2L
+            }
+            modeMarkerJson(ch, after)
+        }
+    }
+
+    /** The captured session [name] of contracts/permission-mode-refused with its events, and its mode changes' markers where the
+     * server puts them: after the last event stamped at or before the change. */
+    private fun refused(name: String) {
+        ComposerShell.session = RefusedPayloads.session("$name.android")
+        ComposerShell.events = RefusedPayloads.events("$name.events")
+        ComposerShell.markers = PermissionModes.changes(RefusedPayloads.detail("$name.android")).map { change ->
+            val before = ComposerShell.events.filter { !Instant.parse(it.getValue("ts").jsonPrimitive.content).isAfter(Instant.parse(change.at)) }
+            modeMarkerJson(change, before.maxOfOrNull { it.getValue("seq").jsonPrimitive.long } ?: "head")
+        }
     }
 
     /** The moment of [name]'s newest change, plus [seconds]: when a client reads the payload. */
@@ -205,6 +248,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         ComposerShell.events = listOf(
             ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-1","ts":"$asked","payload":{"text":"Toggle the feature flag until the canary settles."}}"""),
             ComposerShell.obj("""{"type":"assistant","seq":2,"turnId":"t-1","ts":"$answered","payload":{"text":"The canary settled at 25%."}}"""))
+        ComposerShell.markers = all.map { ch -> modeMarkerJson(ch, 1L) }
         signIn(); openSession()
 
         val lines = PermissionModeDisplay.lines(all, PermissionModes.intent(detail), PermissionModes.actual(detail), noAutoModel = null,
@@ -226,9 +270,10 @@ class PermissionModeShellTest : ComposerShellTest() {
         assertEquals(ys.sorted(), ys)
         assertEquals("each line below the one before", ys.size, ys.toSet().size)
         assertTrue(y("event:1") < ys.first())
-        // Asked for once each, from the oldest held: the detail's oldest, then the first page's.
-        assertEquals(before.map { "GET sessions/${ComposerShell.SESSION}/permission-mode-changes?before=$it" },
-            ComposerShell.calls.filter { it.startsWith("GET sessions/${ComposerShell.SESSION}/permission-mode-changes") })
+        // Mode changes arrive on /events/page markers: no /permission-mode-changes side-pagination calls.
+        assertTrue(
+            ComposerShell.calls.none { it.startsWith("GET sessions/${ComposerShell.SESSION}/permission-mode-changes") },
+        )
         shot("07-older-mode-changes")
         // Scrolled up to where the session started: the lines the pages brought, the owner's picks.
         compose.onNodeWithTag("event:1").performScrollTo()
@@ -268,7 +313,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         item("plan").assertIsNotSelected()
         // Not a root runner: Bypass is a pick like any other.
         item("bypassPermissions").assertIsEnabled()
-        assertFalse(has(hasText(ROOT_RUNNER_NOTE, substring = true)))
+        assertFalse(has(hasText(ENGLISH.t(Sessions.pickerRootRunner), substring = true)))
         val menuLeft = item("default").fetchSemanticsNode().boundsInRoot.left
         val menuBottom = item("bypassPermissions").fetchSemanticsNode().boundsInRoot.bottom
         assertTrue("the menu opens at or left of the capsule", menuLeft <= pill.left)
@@ -283,7 +328,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         await { has(hasTestTag("composer-mode") and hasText("Auto")) }
         openModeMenu()
         item("bypassPermissions").assertIsNotEnabled().assertTextContains("Bypass", substring = true)
-            .assertTextContains(ROOT_RUNNER_NOTE, substring = true)
+            .assertTextContains(ENGLISH.t(Sessions.pickerRootRunner), substring = true)
         assertTrue(top("composer-toolbar-mode:dontAsk") < top("composer-toolbar-mode:bypassPermissions"))
         item("auto").assertIsEnabled()
         shot("09-root-runner-menu")
@@ -337,8 +382,7 @@ class PermissionModeShellTest : ComposerShellTest() {
     /** The refused session as the server answered it, on the runner that ran it, with its events as the server paged them. */
     @Test fun aRefusedCorrectionIsAGapThatStandsWithTheCliWordsAndItsLine() {
         ComposerShell.runner = RefusedPayloads.runner("pmcf-runner")
-        ComposerShell.session = RefusedPayloads.session("refused.android")
-        ComposerShell.events = RefusedPayloads.events("refused.events")
+        refused("refused")
         // Read long after: the gap does not wait out a window, and it does not end with one either.
         modeClock = { Instant.parse(PermissionModes.changes(RefusedPayloads.detail("refused.android")).last().at).plusSeconds(600) }
         signIn(); openSession()
@@ -346,7 +390,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).assertExists()
         assertFalse(has(hasTestTag("composer-mode-correcting"), unmerged = true))
         await { has(hasText("Claude stays in Default — the runner couldn’t switch it to Auto: $words")) }
-        val report = top("permission-mode:${PermissionModes.changes(RefusedPayloads.detail("refused.android"))[1].let { "${it.at}:${it.cause}:${it.toMode}" }}")
+        val report = top(PermissionModes.changes(RefusedPayloads.detail("refused.android"))[1].key)
         assertTrue("the report goes just before the refusal that answers it", report < top("permission-mode-refused:7"))
         shot("11-refused")
         openModeMenu()
@@ -400,8 +444,7 @@ class PermissionModeShellTest : ComposerShellTest() {
 
     @Test fun theClaimLineIsWordedFromTheServersRequestedModeAndReason() {
         ComposerShell.runner = RefusedPayloads.runner("root-runner")
-        ComposerShell.session = RefusedPayloads.session("root-claim.android")
-        ComposerShell.events = RefusedPayloads.events("root-claim.events")
+        refused("root-claim")
         signIn(); openSession()
         await { has(hasTestTag("composer-mode") and hasText("Auto")) }
         await { has(hasText("Started in Auto, not Bypass — Bypass can’t run on a root runner")) }
