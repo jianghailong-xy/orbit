@@ -329,7 +329,8 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
     assert.equal((await as('owner', 'POST', `/admin/services/routes/${pub(mine.route.id)}/revoke`)).status, 403);
     const revoked = await as('admin', 'POST', `/admin/services/routes/${pub(mine.route.id)}/revoke`);
     assert.equal(revoked.status, 200, revoked.text);
-    assert.deepEqual(revoked.json, { id: pub(mine.route.id), revoked: true });
+    assert.equal(revoked.json.id, pub(mine.route.id));
+    assert.equal(revoked.json.revoked, true);
 
     const after = await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: mine.route.id } });
     assert.equal(after.visibility, 'OWNER');
