@@ -61,7 +61,7 @@ function stubTranslator(reply: (text: string) => string | undefined) {
   globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
     systems.push(body.messages.find((m) => m.role === 'system')!.content);
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     return {
       ok: true,
       json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: reply(text) ?? text } }] }),
