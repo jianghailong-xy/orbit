@@ -82,7 +82,12 @@ for key in AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall 
   defaults write /Library/Preferences/com.apple.SoftwareUpdate "$key" -bool false
 done
 defaults write /Library/Preferences/com.apple.commerce AutoUpdate -bool false
-mdutil -a -i off
+# Once in the builds so far, mdutil found the Data volume in an "unknown indexing state" (-405) here and changed nothing.
+for i in $(seq 30); do
+  mdutil -a -i off && break
+  [[ $i -lt 30 ]]
+  sleep 2
+done
 
 log "the next boot's half, and every boot's"
 daemon() { # NAME SCRIPT LOG
