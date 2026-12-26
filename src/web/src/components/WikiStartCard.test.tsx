@@ -329,12 +329,12 @@ describe('the Wiki of an account with no wiki', () => {
     expect(button('Create wiki…')).toBeTruthy();
   });
 
-  it('groups the workspaces under their repositories and leaves out one with none', async () => {
+  it('groups the workspaces under their repositories, and one with none last', async () => {
     await open('/wiki');
     await press(button('Create wiki…'));
     expect(words(document.querySelector('.wk-setup-dialog .orbit-overlay-title'))).toBe('Create wiki');
-    expect(await options()).toEqual(['billing-api · build-01', 'shop-cli @ SG · build-01', 'shop-cli @ US · build-01', 'shop-cli @ EU · build-02offline']);
-    expect([...document.querySelectorAll('.orbit-select-group-label')].map(words)).toEqual(['github.com/acme/billing-api', 'github.com/acme/shop-cli']);
+    expect(await options()).toEqual(['billing-api · build-01', 'shop-cli @ SG · build-01', 'shop-cli @ US · build-01', 'shop-cli @ EU · build-02offline', 'notes · build-01']);
+    expect([...document.querySelectorAll('.orbit-select-group-label')].map(words)).toEqual(['github.com/acme/billing-api', 'github.com/acme/shop-cli', 'No repository']);
   });
 
   it('says what the wiki will describe, for the workspace picked', async () => {
@@ -374,11 +374,17 @@ describe('the Wiki of an account with no wiki', () => {
     expect(where()).toBe('/wiki');
   });
 
-  it('offers nothing to press with no workspace on a repository, and says so', async () => {
-    workspaces = WORKSPACES.filter((row) => row.repoUrl === null);
+  it('offers nothing to press with no workspace, and says so', async () => {
+    workspaces = [];
     await open('/wiki');
     expect(words(card())).toContain('None of your workspaces has a repository yet. Add one, then come back.');
     expect(button('Create wiki…')).toBeUndefined();
+  });
+
+  it('offers the form to an account whose workspaces have no repository', async () => {
+    workspaces = WORKSPACES.filter((row) => row.repoUrl === null);
+    await open('/wiki');
+    expect(button('Create wiki…')).toBeTruthy();
   });
 
   it('does not say an account has no repository because the workspaces could not be read', async () => {
