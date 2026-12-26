@@ -462,7 +462,12 @@ export class ShareLinksService {
       return;
     }
     const route = await this.prisma.managedSandboxRoute.updateMany({
-      where: { id, sandbox: { accountId: ownerId }, visibility: 'PUBLIC', revokedAt: null },
+      where: {
+        id,
+        visibility: 'PUBLIC',
+        revokedAt: null,
+        OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
+      },
       data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
     });
     if (route.count === 0) throw new NotFoundException('share link not found');
@@ -475,7 +480,12 @@ export class ShareLinksService {
     const [shareCount, routeResult] = await Promise.all([
       this.end({ id: { in: unique }, ownerId }, new Date()),
       this.prisma.managedSandboxRoute.updateMany({
-        where: { id: { in: unique }, sandbox: { accountId: ownerId }, visibility: 'PUBLIC', revokedAt: null },
+        where: {
+          id: { in: unique },
+          visibility: 'PUBLIC',
+          revokedAt: null,
+          OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
+        },
         data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
       }),
     ]);
