@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { CaretRightFilled, CloseOutlined, LoadingOutlined } from '@ant-design/icons';
 import { fileKind } from '../lib/fileKind';
 import { useLocale } from '../lib/locale';
+import { playableVideoBlobUrl } from '../lib/userFile';
 import { Dialog } from './ui/Dialog';
 import { Tooltip } from './ui/Tooltip';
 
@@ -66,8 +67,9 @@ export function ComposerFileChip({ file, name, mime, size, uploading, onRemove }
 function useDrawableVideo(file: File | undefined, mime: string): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (!file || !mime.startsWith('video/')) return;
-    const made = URL.createObjectURL(file);
+    if (!file) return;
+    const made = playableVideoBlobUrl(file, mime);
+    if (!made) return;
     const probe = document.createElement('video');
     probe.muted = true;
     probe.playsInline = true;
