@@ -653,6 +653,39 @@ func TestLabScreenshotAfterCreate(t *testing.T) {
 	screenshotNow(t, m)
 }
 
+// TestLabScreenshotTimeline measures the desktop drawing after one restore, keeping every capture in a directory named by
+// ORBIT_MACVM_SCREENSHOT_TIMELINE. It stops once a later capture has the full wallpaper.
+func TestLabScreenshotTimeline(t *testing.T) {
+	dir := os.Getenv("ORBIT_MACVM_SCREENSHOT_TIMELINE")
+	if dir == "" {
+		t.Skip("ORBIT_MACVM_SCREENSHOT_TIMELINE names no output directory")
+	}
+	l := newLab(t)
+	l.guard(labVM)
+	m := l.create()
+	start := time.Now()
+	for i, at := range []time.Duration{0, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second} {
+		if wait := at - time.Since(start); wait > 0 {
+			time.Sleep(wait)
+		}
+		shot, err := m.Screenshot(context.Background())
+		if err != nil {
+			t.Fatalf("screenshot %d: %v; display: %s", i, err, sh(t, m, displayState))
+		}
+		image, err := png.Decode(bytes.NewReader(shot))
+		if err != nil {
+			t.Fatalf("screenshot %d is not a valid PNG: %v", i, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%02d.png", i)), shot, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s after create: %d bytes, %dx%d", time.Since(start).Round(time.Millisecond), len(shot), image.Bounds().Dx(), image.Bounds().Dy())
+		if i > 0 && len(shot) >= 1<<20 {
+			break
+		}
+	}
+}
+
 // The same capture after a deliberate one-hour jump is the control for the 36-hour case.
 func TestLabScreenshotAfterSmallJump(t *testing.T) {
 	l := newLab(t)
@@ -669,10 +702,17 @@ func screenshotNow(t *testing.T, m *Machine) {
 	if err != nil {
 		t.Fatalf("screenshot: %v; display: %s", err, sh(t, m, displayState))
 	}
-	if _, err := png.Decode(bytes.NewReader(shot)); err != nil {
+	image, err := png.Decode(bytes.NewReader(shot))
+	if err != nil {
 		t.Fatalf("the screenshot is not a valid PNG: %v", err)
 	}
-	t.Logf("%d bytes of valid PNG in %s; display: %s", len(shot), time.Since(start).Round(time.Millisecond), sh(t, m, displayState))
+	if path := os.Getenv("ORBIT_MACVM_SCREENSHOT_FILE"); path != "" {
+		if err := os.WriteFile(path, shot, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("%d bytes of valid PNG, %dx%d, in %s; display: %s", len(shot), image.Bounds().Dx(), image.Bounds().Dy(),
+		time.Since(start).Round(time.Millisecond), sh(t, m, displayState))
 }
 
 const displayState = `pmset -g powerstate IODisplayWrangler 2>&1; python3 -c 'import ctypes; c = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"); c.CGMainDisplayID.restype = ctypes.c_uint32; d = c.CGMainDisplayID(); c.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]; c.CGDisplayIsOnline.argtypes = [ctypes.c_uint32]; print("display", d, "online", c.CGDisplayIsOnline(d), "asleep", c.CGDisplayIsAsleep(d))' 2>&1; system_profiler SPDisplaysDataType 2>/dev/null | sed -n '/Display Asleep/p;/Resolution/p'; true`
