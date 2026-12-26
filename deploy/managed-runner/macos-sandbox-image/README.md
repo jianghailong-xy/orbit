@@ -55,6 +55,11 @@ push. Its prune keeps the three newest tags of a repository, so delete an old ta
   Recovery. The guest is a throwaway VM and `orbit` is not root, so it stays off.
 - **The screen never dims or locks,** and the machine never sleeps: a clean state is restored days later with its clock moved on. macOS files
   those settings under the machine's UUID, and a bake gives its VM a new one, so the guest sets them again at each boot, within seconds of the login.
+- **macOS does not ask about the local network.** It would ask on the screen, for `orbit-mac-agent`, in every sandbox: the network check of each create
+  tries the gateway's network, 192.168.64.0/24, and 169.254.169.254, which macOS counts as local too. `guest-setup.sh` allows both ranges with Apple's
+  own setting ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)), for every program in the
+  guest. That opens nothing: `orbit-mac-netfilter` on the Mac is what blocks them. Its log names each refusal but
+  169.254.169.254's: the guest looks for that one on its own link, where the filter answers for the gateway alone.
 - **Homebrew does not update itself.** `/opt/homebrew/etc/homebrew/brew.env` says so. Its version is the base's.
 
 ## Changing a pin
