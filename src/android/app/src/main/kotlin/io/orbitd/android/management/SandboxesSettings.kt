@@ -1,11 +1,13 @@
 package io.orbitd.android.management
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -73,6 +76,75 @@ internal class SandboxesSettingsModel(private val api: ManagementApi) {
     var historyFailed by mutableStateOf<Set<String>>(emptySet()); private set
     var acting by mutableStateOf<Set<String>>(emptySet()); private set
 
+    /** The type History is narrowed to (docs/sandbox-design.md S39), null for every type. Its rows and count are the server's
+     *  pages, never a filter over rows held here. */
+    var type by mutableStateOf<SandboxOs?>(null); private set
+    var typeRows by mutableStateOf<List<AccountSandbox>>(emptyList()); private set
+    var typeTotal by mutableStateOf<Int?>(null); private set
+    var typeCursor by mutableStateOf<String?>(null); private set
+    var typeFailed by mutableStateOf(false); private set
+    var typeLoadingMore by mutableStateOf(false); private set
+
+    /** Narrows History to one type, or back to every type; what the type before had goes at once. */
+    suspend fun narrow(os: SandboxOs?) {
+        if (os != type) {
+            type = os
+            typeRows = emptyList()
+            typeTotal = null
+            typeCursor = null
+            typeFailed = false
+            typeLoadingMore = false
+        }
+        loadType()
+    }
+
+    /** Reads the picked type's rows again, as many pages as are on screen. */
+    suspend fun loadType() {
+        val os = type ?: return
+        val want = typeRows.size
+        try {
+            var page = typePage(os, null)
+            var read = page.items
+            while (read.size < want && page.nextCursor != null) {
+                page = typePage(os, page.nextCursor)
+                read = read + page.items
+            }
+            if (os != type) return
+            typeRows = read.distinctBy { it.id }
+            typeCursor = page.nextCursor
+            typeTotal = page.total
+            typeFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (os == type) typeFailed = true
+        }
+    }
+
+    suspend fun loadMoreOfType() {
+        val os = type ?: return
+        val cursor = typeCursor ?: return
+        if (typeLoadingMore) return
+        typeLoadingMore = true
+        try {
+            val page = typePage(os, cursor)
+            if (os != type) return
+            typeRows = (typeRows + page.items).distinctBy { it.id }
+            typeCursor = page.nextCursor
+            typeTotal = page.total
+            typeFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (os == type) typeFailed = true
+        } finally {
+            if (os == type) typeLoadingMore = false
+        }
+    }
+
+    private suspend fun typePage(os: SandboxOs, cursor: String?) = AccountSandboxes.decodeTypePage(
+        api.get("sandboxes/account/page", listOfNotNull("kind" to os.name, cursor?.let { "cursor" to it })), os)
+
     suspend fun loadRows() {
         try {
             rows = AccountSandboxes.decodeSandboxes(api.get("sandboxes/account"))
@@ -119,6 +191,7 @@ internal class SandboxesSettingsModel(private val api: ManagementApi) {
             api.post("sandboxes/$id/stop")
             loadRows()
             loadUsage()
+            loadType()
             null
         } catch (e: CancellationException) {
             throw e
@@ -137,6 +210,7 @@ internal class SandboxesSettingsModel(private val api: ManagementApi) {
             histories = histories - id
             loadRows()
             loadUsage()
+            loadType()
             null
         } catch (e: CancellationException) {
             throw e
@@ -151,9 +225,10 @@ internal class SandboxesSettingsModel(private val api: ManagementApi) {
 /**
  * Settings → Sandboxes (docs/sandbox-design.md §9; web `SandboxesPage.tsx`, iOS `SandboxesSettingsView.swift`):
  *   1. Enable sandboxes switch (with confirmation when turning off)
- *   2. Swipeable monthly core-hours hero + interactive By day bar chart
- *   3. Running and pending (resource strip while running/seeding, share bar, session link, Stop)
- *   4. History (collapsible All sandboxes with inline event timeline and overflow actions)
+ *   2. Sandbox types: each narrows everything below it to itself (docs/mocks/sandbox-type-filter)
+ *   3. Swipeable monthly core-hours hero + interactive By day bar chart
+ *   4. Running and pending (resource strip while running/seeding, share bar, session link, Stop)
+ *   5. History (collapsible All sandboxes with inline event timeline and overflow actions)
  */
 @Composable
 internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit) {
@@ -174,6 +249,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
     var pendingDelete by remember { mutableStateOf<AccountSandbox?>(null) }
     var selectedDay by rememberSaveable { mutableStateOf<Int?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
+    var picked by rememberSaveable { mutableStateOf<SandboxOs?>(null) }
     var expandedHistory by remember { mutableStateOf<Set<String>>(emptySet()) }
     val pagerState = rememberPagerState(initialPage = MAX_PAST_MONTHS) { MAX_PAST_MONTHS + 1 }
 
@@ -184,6 +260,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
     LaunchedEffect(api, revision) {
         while (true) {
             model.loadRows()
+            model.loadType()
             now = Instant.now()
             delay(if (AccountSandboxes.hasTransitioning(model.rows)) 3_000L else 30_000L)
         }
@@ -195,15 +272,31 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
         }
     }
 
-    val rows = model.rows
-    val usage = model.usage
+    // Every sandbox of the account: the switch's question is about all of them, whatever the type.
+    val allRows = model.rows
+    val accountUsage = model.usage
+    // The types of sandbox this server runs; nothing from an apiserver that does not say.
+    val types = accountUsage?.types.orEmpty()
+    val typeUsage = picked?.takeIf { it in types }?.let { accountUsage?.narrowed(it) }
+    // The picked type, while the server can narrow to it.
+    val type = if (typeUsage == null) null else picked
+    val usage = typeUsage ?: accountUsage
+    val rows = remember(allRows, type) { if (type == null) allRows else allRows.filter(type::matches) }
+    val pick: (SandboxOs?) -> Unit = { picked = it; selectedDay = null }
+    LaunchedEffect(model, type) { model.narrow(type) }
     val current = usage?.months?.firstOrNull()
     val running = remember(rows) { rows.filter { it.state in AccountSandboxes.meteredStates } }
     val cores = remember(running) { running.sumOf { it.cpuMillis / 1000.0 } }
     val queued = remember(rows) { rows.count { it.state == "QUEUED" } }
-    val active = remember(rows, current) { AccountSandboxes.activeRows(rows, current) }
+    // Each one's share is in the account's month: one type's months carry none.
+    val shares = accountUsage?.months?.firstOrNull()
+    val active = remember(rows, shares) { AccountSandboxes.activeRows(rows, shares) }
     val largestActive = remember(active) { active.maxOfOrNull { it.coreHours } ?: 0.0 }
-    val orderedHistory = remember(rows) { AccountSandboxes.orderedHistory(rows) }
+    // One type's History is the server's pages; those of the type before are never this one's.
+    val narrowed = type != null && model.type == type
+    val orderedHistory = if (type == null) remember(allRows) { AccountSandboxes.orderedHistory(allRows) }
+        else if (narrowed) model.typeRows else emptyList()
+    val historyCount = if (type == null) allRows.size.takeIf { model.rowsLoaded } else model.typeTotal.takeIf { narrowed }
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -228,10 +321,6 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 )
             }
 
-            // The types of sandbox this server runs; nothing from an apiserver that does not say.
-            val types = usage?.kinds.orEmpty().filter { SandboxOs.of(it) != null }
-            if (types.isNotEmpty()) SandboxTypes(types)
-
             // 1. Enable sandboxes
             SettingsGroup(null, footer = l10n.t(Settings.sandboxesDescription)) {
                 SettingsSwitch(
@@ -249,7 +338,10 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 SettingChangedLine("sandboxesEnabled", user, preference)
             }
 
-            // 2. Monthly core-hours hero + By day chart (swipe left/right to switch months)
+            // 2. Sandbox types; an older apiserver cannot narrow, so there they stay information
+            if (types.isNotEmpty()) SandboxTypes(types, type, pick.takeIf { accountUsage?.byKind != null })
+
+            // 3. Monthly core-hours hero + By day chart (swipe left/right to switch months)
             SettingsGroup(null, footer = l10n.t(Settings.sandboxesHeroNote)) {
                 if (usage != null && current != null) {
                     HorizontalPager(
@@ -264,6 +356,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                         val today = if (isCurrentMonth) AccountSandboxes.dayOfMonth(usage.asOf) else null
                         MonthUsageCardPage(
                             monthKey = monthKey,
+                            type = type,
                             coreHours = monthData?.coreHours ?: 0.0,
                             days = days,
                             today = today,
@@ -316,11 +409,11 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 }
             }
 
-            // 3. Running and pending
+            // 4. Running and pending
             SettingsGroup(l10n.t(Settings.sandboxesRunningAndPending)) {
                 if (active.isEmpty()) {
                     Text(
-                        if (model.rowsLoaded) l10n.t(Settings.sandboxesEmptyRunning) else l10n.t(Settings.sandboxesLoading),
+                        if (model.rowsLoaded) type?.emptyRunning(l10n) ?: l10n.t(Settings.sandboxesEmptyRunning) else l10n.t(Settings.sandboxesLoading),
                         Modifier.padding(16.dp).testTag("sandboxes-running-empty"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -341,7 +434,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 }
             }
 
-            // 4. History → All sandboxes
+            // 5. History → All sandboxes
             SettingsGroup(l10n.t(Settings.sandboxesHistory)) {
                 Row(
                     Modifier
@@ -353,13 +446,14 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        l10n.t(Settings.sandboxesAllSandboxes),
+                        type?.allLabel(l10n) ?: l10n.t(Settings.sandboxesAllSandboxes),
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    if (model.rowsLoaded) {
+                    if (historyCount != null) {
                         Text(
-                            rows.size.toString(),
+                            historyCount.toString(),
+                            Modifier.testTag("sandboxes-all-count"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -373,9 +467,10 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 }
                 if (historyOpen) {
                     HorizontalDivider()
-                    if (orderedHistory.isEmpty()) {
+                    if (orderedHistory.isEmpty() && !(narrowed && model.typeFailed)) {
                         Text(
-                            if (model.rowsLoaded) l10n.t(Settings.sandboxesEmptyHistory) else l10n.t(Settings.sandboxesLoading),
+                            if (historyCount != null) type?.emptyHistory(l10n) ?: l10n.t(Settings.sandboxesEmptyHistory)
+                            else l10n.t(Settings.sandboxesLoading),
                             Modifier.padding(16.dp).testTag("sandboxes-history-empty"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -411,6 +506,16 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                             )
                         }
                     }
+                    if (narrowed && model.typeFailed) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(l10n.t(Settings.sandboxesCouldNotLoad), Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { scope.launch { model.loadType() } }) { Text(l10n.t(Common.retry)) }
+                        }
+                    } else if (narrowed && model.typeCursor != null) {
+                        TextButton(onClick = { scope.launch { model.loadMoreOfType() } }, Modifier.fillMaxWidth().testTag("sandboxes-show-more"),
+                            enabled = !model.typeLoadingMore) { Text(l10n.t(Settings.sandboxesShowMore)) }
+                    }
                 }
             }
 
@@ -421,7 +526,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
 
     // Confirmation dialogs
     if (askingTurnOff) {
-        val stopping = AccountSandboxes.stoppedByTurningOff(rows)
+        val stopping = AccountSandboxes.stoppedByTurningOff(allRows)
         val question = AccountSandboxes.turnOffQuestion(
             stopping.size,
             android = stopping.count { it.isAndroid },
@@ -441,6 +546,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                         delay(400L)
                         model.loadRows()
                         model.loadUsage()
+                        model.loadType()
                     }
                 }) { Text(l10n.t(Settings.sandboxesTurnOffConfirm), color = Ink.red) }
             },
@@ -498,34 +604,45 @@ private fun SandboxDot(kind: AccountSandboxes.DotKind, modifier: Modifier = Modi
     Box(modifier.size(8.dp).clip(CircleShape).background(color))
 }
 
-/** The types of sandbox on offer, one tile each (docs/mocks/sandbox-os-label): information, not buttons. */
+/** The types of sandbox on offer, one tile each (docs/mocks/sandbox-type-filter). Pressing one picks it and pressing it
+ *  again lets go of it; with no [select] (an apiserver that cannot narrow to a type) the tiles only inform. */
 @Composable
-private fun SandboxTypes(kinds: List<String>) {
+private fun SandboxTypes(types: List<SandboxOs>, selected: SandboxOs?, select: ((SandboxOs?) -> Unit)?) {
     val l10n = LocalOrbitL10n.current
-    Text(
-        l10n.t(Settings.sandboxesTypesHeader),
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            l10n.t(Settings.sandboxesTypesHeader),
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (selected != null && select != null) {
+            TextButton(onClick = { select(null) }, Modifier.testTag("sandbox-types-all")) { Text(l10n.t(Settings.sandboxesShowAllTypes)) }
+        }
+    }
+    val shape = RoundedCornerShape(12.dp)
+    val primary = MaterialTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("sandbox-types"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (kind in kinds) {
-            val os = SandboxOs.of(kind) ?: continue
+        for (os in types) {
+            val on = os == selected
             Column(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .then(if (on) Modifier.background(primary.copy(alpha = 0.08f)).border(1.5.dp, primary, shape) else Modifier)
+                    .then(if (select == null) Modifier.semantics(mergeDescendants = true) {}
+                        else Modifier.selectable(on, role = Role.Button) { select(if (on) null else os) })
                     .padding(horizontal = 6.dp, vertical = 14.dp)
-                    .semantics(mergeDescendants = true) {}
-                    .testTag("sandbox-type:$kind"),
+                    .testTag("sandbox-type:${os.name}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(painterResource(sandboxOsIcon(kind)), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(painterResource(sandboxOsIcon(os.name)), null, Modifier.size(28.dp), tint = primary)
                 Text(os.title(l10n), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface)
-                Text(os.use(l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                if (wide) Text(os.use(l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
     }
@@ -728,6 +845,7 @@ private fun SessionAttributionLine(row: AccountSandbox, onOpenSession: (String) 
 @Composable
 private fun MonthUsageCardPage(
     monthKey: String,
+    type: SandboxOs?,
     coreHours: Double,
     days: List<SandboxDayUsage>,
     today: Int?,
@@ -749,7 +867,8 @@ private fun MonthUsageCardPage(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                if (isCurrentMonth) l10n.t(Settings.sandboxesMonthSoFar, mapOf("month" to label)) else label,
+                listOfNotNull(type?.title(l10n), if (isCurrentMonth) l10n.t(Settings.sandboxesMonthSoFar, mapOf("month" to label)) else label)
+                    .joinToString(" · "),
                 modifier = Modifier.testTag("sandboxes-hero-month"),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
