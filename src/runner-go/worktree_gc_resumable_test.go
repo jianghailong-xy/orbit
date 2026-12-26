@@ -230,18 +230,6 @@ func ignoring(t *testing.T, path string, patterns ...string) {
 	commitAndPush(t, path, ".gitignore", strings.Join(patterns, "\n")+"\n")
 }
 
-func writeUnder(t *testing.T, path, rel, content string) string {
-	t.Helper()
-	file := filepath.Join(path, rel)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return file
-}
-
 // startProcess starts cmd, a sleeper, and stops it when the test ends.
 func startProcess(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()

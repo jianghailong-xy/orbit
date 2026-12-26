@@ -1,3 +1,5 @@
+//go:build linux || windows
+
 package main
 
 import (
@@ -299,7 +301,7 @@ func TestReadOnly0555SubdirsCleanedByRemoveAllForceAndMoveAsideFailurePreservesB
 		if _, err := git(f.repo, "rev-parse", "--verify", baseRefName("sess-fail-rm")); err != nil {
 			t.Fatalf("move-aside failure dropped baseRef: %v", err)
 		}
-		if out := mustGit(t, f.repo, "worktree", "list", "--porcelain"); !strings.Contains(out, rmPath) {
+		if out := mustGit(t, f.repo, "worktree", "list", "--porcelain"); !strings.Contains(out, filepath.ToSlash(rmPath)) {
 			t.Fatalf("move-aside failure pruned worktree registration:\n%s", out)
 		}
 		if got := measureWorktreePressure(0, storage).freeBytes; got != before {
