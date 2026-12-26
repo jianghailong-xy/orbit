@@ -7937,12 +7937,13 @@ export class SessionsService {
       });
     }
     if (answer.outcome !== 'OK') throw gone();
-    const bounded = boundTailLines(answer.text, lines);
+    const bounded = boundTailLines(answer.text, lines, BG_JOB_TAIL_MAX_BYTES, answer.lineCounts);
     return {
       jobId,
       status: answer.status,
       exitCode: answer.exitCode,
       lines: bounded.lines,
+      ...(bounded.lineCounts ? { lineCounts: bounded.lineCounts } : {}),
       truncated: answer.truncated || bounded.cut,
       outputBytes: answer.outputBytes,
       readAt: new Date().toISOString(),

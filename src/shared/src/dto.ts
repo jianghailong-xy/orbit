@@ -2225,9 +2225,13 @@ export interface BackgroundJobTailResponse {
   /** Its exit code once it has exited; null while it runs, and for a job killed before it exited. */
   exitCode: number | null;
   /** The output's last lines, oldest first, without terminal colour codes: at most BG_JOB_TAIL_MAX_LINES of them and
-   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. */
+   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. Of three or more in a row that differ
+   *  only in their numbers, the older ones may be left out here and counted in `lineCounts`. */
   lines: string[];
-  /** Whether the output holds older lines than `lines`. */
+  /** How many of the output's lines each of `lines` stands for: itself, and those right before it that differ from it
+   *  only in their numbers and were not sent. Absent when each stands for itself, as from a runner that does not fold. */
+  lineCounts?: number[];
+  /** Whether the output holds older lines than `lines`, not counting those in `lineCounts`. */
   truncated: boolean;
   /** How long the output file was when it was read, in bytes. */
   outputBytes: number;
