@@ -18,13 +18,20 @@
  *   (10) a message routed twice has one session, one turn, one binding and one answer;
  *   (11) nothing a message names reaches another account's;
  *   (12) a message that is not text, one over the quota and one of an app switched off reach no session; no log line has a
- *       message's words or a code.
+ *       message's words or a code;
+ *   (13) with Settings › Translation on, a message that starts a session (with and without /new) reaches the agent in the
+ *       agent's language with the owner's words kept beside it; one that cannot be translated starts nothing and is
+ *       refused in the chat; each handled twice does it once; with Translation off it goes as written.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { uuidToBase62 } from '@orbit/shared';
+import { call } from '../auth/pat-test-apiserver';
+import { sha256 } from '../common/crypto.util';
+import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import { DINGTALK_DIRECT_REPLIES as SAYS, dingtalkSessionId } from './dingtalk-direct.service';
 import { DINGTALK_OWNER_REPLIES as OWNER } from './dingtalk-owner.service';
 import { directChat, type ChatAccount } from './test-support/direct-chat';
@@ -35,12 +42,20 @@ const RUN = randomUUID().slice(0, 8);
 test('DingTalk: the owner starts and continues sessions by direct message, and an ambiguous message reaches none', {
   skip: !URL, concurrency: 1, timeout: 600_000,
 }, async (t) => {
+  // The translator, for (13): what it answers a message with, or the status it fails with. Nothing else is answered.
+  const translations = new Map<string, string>();
+  const translator = await startDeepSeekStub(({ body }) => {
+    const [system, message] = body.messages ?? [];
+    return system?.content.startsWith('You are a translator.') ? translations.get(message.content) ?? 400 : 500;
+  });
+  t.after(() => translator.stop());
+  const translatorCalls = () => translator.calls.filter((c) => c.body.messages?.[0].content.startsWith('You are a translator.')).length;
   const chat = await directChat(t, URL!, 20);
   const { db, sql, fake, dm, again, post, age, session, turns, sessions } = chat;
   const alice = await chat.account('alice', null);
   const other = await chat.account('other');
   const third = await chat.account('third');
-  await chat.start();
+  await chat.start({ DEEPSEEK_API_KEY: 'stub-key', DEEPSEEK_BASE_URL: translator.url });
   const codes: string[] = [];
   const newCode = async (a: ChatAccount): Promise<string> => {
     const reply = await chat.settings(a, 'POST', undefined, '/connect-codes');
@@ -316,6 +331,112 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     const logs = chat.logs();
     for (const words of [...codes, 'words for the log', 'Fix the export bug', 'and another thing', alice.clientSecret, ...fake.credentials]) {
       assert.ok(!logs.includes(words), 'the log has a message’s words, a code or a credential');
+    }
+  });
+
+  await t.test('(13) Translation: an opening reaches the agent translated, or is refused in the chat and starts nothing', async () => {
+    const z = await chat.account('zoe');
+    const translation = (translationEnabled: boolean) => db.user.update({
+      where: { id: z.ownerId }, data: { preferences: { translationEnabled, translationLanguage: 'zh-Hans' } },
+    });
+    const token = `dingtalk-zoe-${randomUUID()}`;
+    await db.runner.update({ where: { id: z.runnerId }, data: { tokenHash: sha256(token) } });
+    const runner = async (method: string, path: string, body?: unknown) => {
+      const reply = await call(chat.server(), method, `/api/runner/sessions/${path}`, token, body);
+      assert.equal(reply.status, 200, reply.text);
+      return reply.json;
+    };
+    /** What the runner is handed for the session's first turn, by the real claim and inbox. */
+    const handed = async (sessionId: string): Promise<string> => {
+      const id = uuidToBase62(sessionId);
+      assert.equal((await runner('GET', 'claim')).sessionId, sessionId);
+      const leaseOwner = randomUUID();
+      const leaseGeneration = randomUUID();
+      await runner('POST', `${id}/takeover-leases`, { leaseOwner, expectedLeaseOwner: null });
+      await runner('POST', `${id}/activate-leases`, { leaseOwner, leaseGeneration });
+      return (await runner('GET', `${id}/inbox?leaseGeneration=${leaseGeneration}`)).content;
+    };
+    const opening = async (sessionId: string) => {
+      const all = await db.conversationTurn.findMany({ where: { sessionId } });
+      return all.map((x) => [x.clientTurnId, x.content, x.displayPrompt, x.translationState, x.translationLang]);
+    };
+    const state = async () => ({
+      sessions: (await sessions(z)).map((s) => s.id),
+      turns: await db.conversationTurn.count({ where: { session: { ownerId: z.ownerId } } }),
+      threads: await db.dingTalkThread.findMany({ where: { appId: z.appId }, orderBy: { createdAt: 'asc' } }),
+      activities: await db.activity.count({ where: { actorId: z.ownerId } }),
+      answers: fake.answersIn(z.chat),
+      translatorCalls: translatorCalls(),
+    });
+
+    // On: without /new, then with it.
+    await translation(true);
+    translations.set('修复导出的错误', 'Fix the export bug, translated');
+    translations.set('写发布说明', 'Write the release notes, translated');
+    for (const [text, words] of [['修复导出的错误', '修复导出的错误'], ['/new 写发布说明', '写发布说明']] as const) {
+      const row = await dm(z, text);
+      assert.deepEqual([row.decision, row.answer], ['START', null], text);
+      const id = row.sessionId!;
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).prompt, words, 'the owner’s own words');
+      assert.deepEqual(await opening(id), [[`initial-${id}`, translations.get(words), words, 'DONE', 'zh-Hans']]);
+      const once = await state();
+      assert.ok(once.threads.find((x) => x.sessionId === id)?.lastSpokenAt, 'the session belongs to the chat');
+      await again(z, row.msgId);
+      assert.deepEqual(await state(), once, 'handled twice: one session, one turn, one thread, and not translated again');
+      const received = await handed(id);
+      assert.ok(received.includes(translations.get(words)!), received);
+      assert.ok(!received.includes(words), 'the agent is not handed the untranslated words');
+      assert.equal((await opening(id)).length, 1, 'the claim lays no second opening down');
+    }
+    // A worker that died after the session was written and before it was the chat's: the next one completes it.
+    translations.set('检查构建', 'Check the build, translated');
+    const cut = await dm(z, '/new 检查构建');
+    const whole = await state();
+    await sql.query('UPDATE dingtalk_thread SET last_spoken_at = NULL WHERE session_id = $1', [cut.sessionId]);
+    await sql.query(`DELETE FROM activity WHERE payload->>'messageId' = $1`, [cut.msgId]);
+    await again(z, cut.msgId);
+    assert.deepEqual(await state(), whole);
+
+    // A failure is said in the chat, once, and leaves nothing for an agent.
+    const refusal = SAYS.notStarted("Couldn't translate, so it wasn't sent");
+    for (const text of ['/new 翻译不了这一条', '翻译不了这一条']) {
+      // Without /new a message starts a session only when the chat has no live one.
+      if (!text.startsWith('/new')) await sql.query('DELETE FROM dingtalk_thread WHERE app_id = $1', [z.appId]);
+      const before = await state();
+      const row = await dm(z, text);
+      assert.deepEqual([row.decision, row.answer, row.answerState], ['START', refusal, 'SENT'], text);
+      const refused = await state();
+      assert.deepEqual(refused, { ...before, answers: [...before.answers, refusal], translatorCalls: before.translatorCalls + 1 });
+      // Even once the translator is back, the message the owner was told was not sent is not sent.
+      translations.set('翻译不了这一条', 'Translated too late');
+      await again(z, row.msgId);
+      translations.delete('翻译不了这一条');
+      assert.deepEqual(await state(), refused);
+    }
+    // A worker that died before it kept the refusal told nobody: handled again, the message may start its session, in this chat.
+    const untold = await dm(z, '/new 稍后再试');
+    assert.equal(untold.answer, refusal);
+    await sql.query('UPDATE dingtalk_inbound_event SET answer = NULL, answer_state = NULL WHERE app_id = $1 AND msg_id = $2', [z.appId, untold.msgId]);
+    translations.set('稍后再试', 'Try again later, translated');
+    assert.equal((await again(z, untold.msgId)).answer, null);
+    assert.equal((await opening(untold.sessionId!))[0][1], 'Try again later, translated');
+    assert.ok((await db.dingTalkThread.findFirstOrThrow({ where: { sessionId: untold.sessionId! } })).lastSpokenAt);
+
+    // Off: as written, and the translator is not asked.
+    await translation(false);
+    const calls = translatorCalls();
+    const plain = await dm(z, '/new 原样发送');
+    const made = await db.session.findUniqueOrThrow({ where: { id: plain.sessionId! } });
+    assert.deepEqual([made.prompt, await opening(made.id), translatorCalls()], ['原样发送', [], calls]);
+
+    const logs = chat.logs();
+    for (const words of [...translations.keys(), ...translations.values(), '翻译不了这一条', '原样发送']) assert.ok(!logs.includes(words), 'the log has a message’s words');
+  });
+
+  await t.test('(14) the answers to an unknown quote and to an ambiguous message say whose message to quote', () => {
+    for (const words of [SAYS.unknownQuote, SAYS.whichSession]) {
+      assert.match(words, /Quote (one of this bot's replies|the bot's reply)/);
+      assert.match(words, /not a message of your own/);
     }
   });
 });

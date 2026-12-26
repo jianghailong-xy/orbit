@@ -2648,14 +2648,14 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary.',
   },
   {
-    at: 'sessions/sessions.service.ts#createWithHeldOpening',
+    at: 'sessions/sessions.service.ts#createWithOpening',
     shape: 'TX_RETRIED',
-    locks: "The session INSERT (rank 30, its parents FOR KEY SHARE through their foreign keys, as `create`'s own INSERT), then the HELD opening conversation_turn INSERT (rank 60, insertTurnLocked) under the fixed key the claim seeds under.",
+    locks: "The session INSERT (rank 30, its parents FOR KEY SHARE through their foreign keys, as `create`'s own INSERT), then the opening conversation_turn INSERT (rank 60, insertTurnLocked), HELD or already translated, under the fixed key the claim seeds under.",
     identity: "`create`'s session id (the request's own, or the one the INSERT generates) and the opening turn's fixed clientTurnId.",
     isolation: '',
     attempts: 4,
     replay: 'An attempt the server discarded wrote neither row, so a re-run inserts both afresh.',
-    effects: 'None inside; the translation starts and the queue is told after commit, by `create`.',
+    effects: 'None inside; a held opening starts being translated and the queue is told after commit, by `create`.',
     answer: 'Typed 503 from the global boundary; the client sends the new session again.',
   },
   {
