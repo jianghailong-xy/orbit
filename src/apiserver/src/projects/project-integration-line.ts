@@ -2068,14 +2068,16 @@ function repositoryUnknown(message: string): ConflictException {
 }
 
 /** The repository a project with no binding yet would be bound to: the one its coordination
- *  workspace names, canonicalised — or null when that workspace names none. */
+ *  workspace names, canonicalised — or null when that workspace names none, or when its folder is
+ *  known not to be a git repository: a URL recorded there names a repository the folder is not a
+ *  checkout of. A GITHUB workspace's folder is its clone, whatever the last probe found. */
 async function coordinationRepository(
   tx: Prisma.TransactionClient,
   ownerId: string,
   projectId: string,
 ): Promise<string | null> {
   const [workspace] = await tx.$queryRaw<Array<{ repoUrl: string | null }>>(Prisma.sql`
-    SELECT w."repo_url" AS "repoUrl"
+    SELECT CASE WHEN w."work_dir_is_git" IS FALSE AND w."source" <> 'GITHUB' THEN NULL ELSE w."repo_url" END AS "repoUrl"
       FROM "project" p
       LEFT JOIN "workspace" w ON w."id" = p."coordinator_workspace_id"
      WHERE p."id" = ${projectId}::uuid AND p."owner_id" = ${ownerId}::uuid`);
@@ -2154,8 +2156,8 @@ export async function configureProjectIntegration(
     const repository = await coordinationRepository(tx, ownerId, projectId);
     if (!repository) {
       throw repositoryUnknown('this project has no repository to integrate into: its coordination '
-        + 'workspace has no recorded remote. Wait for the runner to detect origin, or set Repository '
-        + 'URL in the workspace settings.');
+        + 'workspace has no recorded remote, or its folder is not a git repository. Wait for the runner to '
+        + 'detect origin, or set Repository URL in the settings of a workspace whose folder is a git repository.');
     }
     row = await bind(tx, { ownerId, projectId, canonicalRepoUrl: repository });
   }
@@ -2406,8 +2408,9 @@ export async function startProjectLine(
       || settings.deliveryMode === 'AGENT_PUSH') {
       throw repositoryUnknown('this project has no repository to integrate into, so it can have '
         + 'no project branch, main branch or AGENT_PUSH delivery: its coordination '
-        + 'workspace has no recorded remote. Wait for the runner to detect origin, or set '
-        + 'Repository URL in the workspace settings. A project without a repository can start on '
+        + 'workspace has no recorded remote, or its folder is not a git repository. Wait for the runner '
+        + 'to detect origin, or set Repository URL in the settings of a workspace whose folder is a git '
+        + 'repository. A project without a repository can start on '
         + 'main.');
     }
     return { line: 'MAIN', mergeCheckCommand: null, mergeCheckTimeoutSeconds: null, locked: false };
