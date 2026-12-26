@@ -899,7 +899,7 @@ section turns off macOS alone.
 ### Readiness, refusals and reasons
 
 Every minute the apiserver asks each Mac how it is. At startup and every `canary.intervalSeconds` it makes a canary machine there:
-the channel proves the guest's network before it calls it ready, and the apiserver then checks the guest agent and its clock.
+the channel waits up to 20 s for the guest's network and proves it before it calls it ready, and the apiserver then checks the guest agent and its clock.
 The canary needs a free slot. On a Mac that is already proven, it gives way to waiting sandboxes.
 `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows both.
 
@@ -919,7 +919,47 @@ A sandbox already accepted fails when every Mac is locked at its turn; one accep
 queue when that Mac is full. A Mac that does not answer for five minutes has lost
 its machines: their sandboxes are `LOST`, and the sweep deletes what is still there ten minutes after the Mac is back.
 
+### Production's Mac and its limits
+
+Since 2026-12-26 production's one Mac is `mac-mini-1` (10.66.0.5, M4, 16 GiB), which is also the owner's desktop. The channel is
+in `~/orbit-macvm/prod` of the user `long`, and answers 10.66.0.4 alone. What that means:
+
+- **One sandbox at a time, with 4 GiB.** A second one, and the canary, wait in the queue until the first ends.
+- **No sandboxes while the Mac is locked.** macOS restores a saved VM only in an unlocked console session. A new create is
+  refused with `CONSOLE_LOCKED`, and a queued one fails at its turn.
+- **None while the Mac is off or restarting.** FileVault is on, so after a restart nothing runs until the owner logs in;
+  launchd then starts the channel. Creates are answered `MACOS_HOST_UNAVAILABLE`, then `MACOS_READINESS_UNPROVEN` until a canary passes.
+- **None below 15 GiB free on its disk** (`minFreeBytes`). A full disk counts as no room: a sandbox waits in the queue, with no word
+  of the disk, and a running one ends with `DISK_FULL`. A loaded run needs a few GiB for its clone and for swap, so keep 18 GiB free.
+- **A busy Mac is slow, and its creates may fail.** Other sessions build on it. The creates that failed on 2026-12-26 failed because
+  the channel's network check gave up too early ([research](macos-sandbox-research.md#m10-results-production-on-the-owners-mac-2026-12-26-one-vm)), not because of the load, but a create under a load average of several hundred has not been proven since.
+- **About one sandbox in four cannot give a screenshot** (5 of 20 creates in a row on a calm Mac). `orbit sandbox screenshot` then fails with
+  `could not create image from display`, and goes on failing: the guest has lost its main display. Commands are not affected.
+  `orbit sandbox reset` cleared it in the one sandbox where it was tried, and discards the checkout and what was installed. Running `screencapture` as a sandbox command is no way
+  out, since macOS allows it only to what Tart's agent starts. The fix needs a new guest image.
+- **A guest that has really hung holds the slot for up to 65 s,** and its teardown comes on top. The channel asks the guest agent for its status one call at a time, each
+  with 20 s to answer, and gives the guest up at the first 5 s beat after 60 s without an answer. The sandbox is then `LOST` with `AGENT_OFFLINE`. The limit is that long because a
+  heavy build can keep a healthy guest from answering for 10 s and more. A VM that ends is noticed at once, and a disk at its floor within 5 s. The channel's log names every silence of more than
+  15 s that ended with an answer (`of silence`).
+- **`--seed checkout` needs runner 0.2.4-beta.32 or later** on the session's own machine (the fix is `6a53f91a6d`). With an older one the sandbox runs without the checkout and says `/Users/orbit/work is not empty`,
+  because of a file that the image has there. There, remove `/Users/orbit/work/.metadata_never_index` and copy the files in with `orbit sandbox cp`.
+  From 0.2.4-beta.32 it is proven ([run](macos-sandbox-research.md#m10-results-production-on-the-owners-mac-2026-12-26-one-vm)). The seed is the session's own checkout, so one made from an old commit brings
+  that commit's code, and its `.orbit/checkout-exclude` too: files that a newer list keeps are missing in it. Start from a current commit before you seed.
+
+The Mac's state is in its channel's log, `~/orbit-macvm/prod/channel.log`. Each `ready` line there says how long a create took and how long
+it waited for the guest's network (`networkTries`, `networkMs`).
+
+**Moving to a dedicated Mac.** Set it up as [plan §9 M2](macos-sandbox-plan.md#9-decisions-for-the-owner) says and install a channel with an
+`instanceId` of its own ([README](../deploy/managed-runner/mac-channel/README.md)). Bake the image there. Then add it to `hosts` and recreate the
+apiserver. Once its canary passes, take `mac-mini-1` out of `hosts`, but only when it has no machine left, since Orbit no longer reaches a
+Mac that is not listed. Recreate the apiserver again, and take the channel off the old Mac as the README says.
+
 ### Turning off macOS sandboxes
+
+On 10.66.0.4 the profile from before macOS is `data/managed-runners/profile.json.bak-20261226T070702Z-before-macos`. Putting it back with
+`cp -p` and a rename, and recreating the apiserver, was tried on 2026-12-26: creates were then refused with `MACOS_SANDBOX_DISABLED`. The apiserver
+answered 502 for 15 to 19 s each time it was recreated. **Do not put that copy back any more:** it undoes every later change of the profile, and the
+deploy of v0.2.4-beta.32 the same day has since changed the hosted runners' image in it. Set `enabled` instead, as below.
 
 Stop the running macOS sandboxes first. Then set `sandbox.macos.enabled` to `false` and recreate the apiserver. Once it is off
 the apiserver no longer reaches the Macs, so a machine still running stays until its channel is restarted, which deletes it.
@@ -1082,7 +1122,9 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
 
 ## Not verified here
 
-Nothing under [macOS sandboxes](#macos-sandboxes) was run against a real Mac: the apiserver's side was tested against a fake channel.
+Under [macOS sandboxes](#macos-sandboxes), these were not tried on the production Mac, so as not to disturb its owner: a restart of the Mac, a
+full disk, and a console that locks while a sandbox runs. Their words are from the code and its tests against a fake channel
+(`macos-sandbox-lifecycle.pg.spec.ts`). A create that the real channel refused while the console was locked was seen. Two Macs, and moving from one to the other, were not tried either.
 
 
 The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
