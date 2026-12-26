@@ -656,8 +656,8 @@ After a failover, read the next generation's start in its log:
 - the failure of the node that runs the control plane: the lab's k3s server and CSI controller run on its first node,
   and only the second was failed;
 - failover across separate physical machines: the lab's two nodes are VMs on one host;
-- any cross-node move on the .3 deployment: it is a **single-node** k3s cluster, so a node failure stops the runner until
-  the node returns (see [the deployment record](managed-runner-k3s-xfs-deployment.md)).
+- any cross-node move on the production deployment. It has two nodes and one server, `hpc`, whose failure also takes the
+  API away (see [the deployment record](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23)).
 
 ## Session checkouts and the volume
 
@@ -720,9 +720,10 @@ Every node that runs managed runners needs it. On k3s:
      - "config=/etc/rancher/k3s/kubelet-orbit.yaml"
    ```
 
-3. Restart k3s at a quiet moment: `systemctl restart k3s`. Containers keep running through the restart
-   (`KillMode=process`), but the API server and the kubelet are away until k3s is back (9 s on .3), so every Pod on
-   the node is briefly unmanaged and no runner Pod can be created. Before the restart, check that no runner is running a turn: read each runner Pod's log (`kubectl logs
+3. Restart k3s at a quiet moment: `systemctl restart k3s` on a server, `systemctl restart k3s-agent` on an agent. In
+   production `hpc` is the server and `.3` an agent, whose `k3s.service` is masked and must stay so; an agent's restart
+   leaves the API up. Containers keep running through the restart (`KillMode=process`), but the API server and the
+   kubelet are away until k3s is back (9 s on .3 when it was the server), so every Pod on the node is briefly unmanaged and no runner Pod can be created. Before the restart, check that no runner is running a turn: read each runner Pod's log (`kubectl logs
    --since=20m`), and list the processes in its container cgroup from the host. An idle runner has only `tini`,
    `orbit-container run`, `orbit run` and its memory reserve, `orbit orbit-headroom`.
    Check too that k3s comes back under the same node name. Unless its configuration sets `node-name`, k3s takes the
@@ -825,8 +826,8 @@ together, with managed runners switched off and every runner asleep. Orbit itsel
 not wake from step 3 until step 7.
 
 Written for production's move from `orbit-managed` to `orbit-cloud` on `orbit-ws03`; the same steps move any
-namespace. Run the cluster's steps on the k3s host as root and the server's in the deploy directory of the apiserver's
-host:
+namespace. Run the cluster's steps on the k3s host (the k3s server; `hpc` in production since 2026-12-23) as root and
+the server's in the deploy directory of the apiserver's host:
 
 ```bash
 K="k3s kubectl"; OLD=orbit-managed; NEW=orbit-cloud          # on the k3s host

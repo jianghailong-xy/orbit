@@ -60,7 +60,7 @@ runners' policy does for runner Pods ([../network/README.md](../network/README.m
 - cluster DNS, and public IPv4 minus the same blocked list: how the daemons reach the server;
 - the Kubernetes API server, by its one address and port: the plugin reads each runner's mount credential from it
   (rbac.yaml). The rule names the endpoint behind the `kubernetes` Service, since the policy is judged after the
-  Service's DNAT. On k3s that is the node's address and port 6443.
+  Service's DNAT. On k3s that is the server node's address and port 6443.
 
 Everything else private is refused. The plugin container is privileged and `hostPID`, so this is no boundary for
 the plugin itself. It is one for the daemons, which hold no capability and parse what agents write.
