@@ -19,6 +19,10 @@ Node and Python, and `orbit-mac-agent` in the session of its only user, `orbit`.
 On an Apple silicon Mac with macOS 26 or later and `image.lock`'s Xcode in `/Applications` (or named by `ORBIT_MACOS_BAKE_XCODE`), as an ordinary user. No VM may be running there, since macOS allows two. The base takes about
 29 GiB of disk once and a build up to 13 more, 3 of them only while it runs; `bake.sh` stops itself below 17 GiB free.
 
+**A pulled image is on a Mac twice.** Tart keeps each pull in `<Tart home>/cache/OCIs/<registry>/…/sha256:…`, and the VM made from it is a clone that
+shares its blocks. So the second copy costs almost nothing, but deleting only the VM frees almost nothing either: on the lab Mac 1.9 GiB, and another
+7.2 GiB once the cached copy was gone too. To make room for the next image, delete both.
+
 ```bash
 # On any machine with Go, from a clean commit:
 (cd src/vm-init && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
