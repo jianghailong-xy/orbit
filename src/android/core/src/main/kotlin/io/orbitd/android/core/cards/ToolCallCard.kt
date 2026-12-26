@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 import kotlin.math.roundToLong
 
@@ -10,9 +13,9 @@ import kotlin.math.roundToLong
 object ToolCalls {
     /** Lines of a command or a file's content shown before the fold, as in the transcript's output. */
     const val foldLines = 12
-    const val showLess = "Show less"
-    const val showRaw = "Show raw input"
-    const val hideRaw = "Hide raw input"
+    val showLess: String get() = englishWords.t(Common.showLess)
+    val showRaw: String get() = englishWords.t(Sessions.approvalToolShowRaw)
+    val hideRaw: String get() = englishWords.t(Sessions.approvalToolHideRaw)
 
     /** The context key [CardCatalog] keeps the agent's own description under, once a translation took its place in the input. */
     const val originalDescription = "originalDescription"
@@ -22,17 +25,17 @@ object ToolCalls {
         toolName != ApprovalRules.mergeCheckChange && toolName != SkipMergeCheckCards.tool
 
     /** The card's question: what the call is about to do. */
-    fun heading(toolName: String?, input: JsonObject): String = when (toolName) {
-        "Bash" -> "Run a command?"
-        "Edit", "MultiEdit" -> "Edit a file?"
-        "Write" -> "Write a file?"
-        "Read" -> "Read a file?"
-        "NotebookEdit" -> "Edit a notebook?"
-        "WebFetch" -> "Fetch a web page?"
-        "WebSearch" -> "Search the web?"
-        "Grep", "Glob" -> "Search files?"
-        else -> if (str(input, "command").isNotEmpty()) "Run a command?" else "Approve tool call?"
-    }
+    fun heading(toolName: String?, input: JsonObject, l10n: OrbitL10n = englishWords): String = l10n.t(when (toolName) {
+        "Bash" -> Sessions.approvalToolRunCommand
+        "Edit", "MultiEdit" -> Sessions.approvalToolEditFile
+        "Write" -> Sessions.approvalToolWriteFile
+        "Read" -> Sessions.approvalToolReadFile
+        "NotebookEdit" -> Sessions.approvalToolEditNotebook
+        "WebFetch" -> Sessions.approvalToolFetchPage
+        "WebSearch" -> Sessions.approvalToolSearchWeb
+        "Grep", "Glob" -> Sessions.approvalToolSearchFiles
+        else -> if (str(input, "command").isNotEmpty()) Sessions.approvalToolRunCommand else Sessions.approvalToolCall
+    })
 
     /** How the body is drawn. */
     enum class Shape { COMMAND, EDIT, MULTI_EDIT, WRITE, FILE, FETCH, SEARCH, PATTERN, FIELDS }
@@ -72,32 +75,36 @@ object ToolCalls {
     data class Chip(val label: String, val warn: Boolean = false)
 
     /** The settings beside the body that change what the call does. */
-    fun chips(toolName: String?, input: JsonObject): List<Chip> = when (shape(toolName, input)) {
+    fun chips(toolName: String?, input: JsonObject, l10n: OrbitL10n = englishWords): List<Chip> = when (shape(toolName, input)) {
         Shape.COMMAND -> buildList {
-            input.positive("timeout")?.let { add(Chip("timeout ${duration(it)}")) }
-            if (input.flag("run_in_background")) add(Chip("runs in background"))
-            if (input.flag("dangerouslyDisableSandbox")) add(Chip("sandbox off", warn = true))
+            input.positive("timeout")?.let { add(Chip(l10n.t(Sessions.approvalToolTimeout, mapOf("duration" to duration(it, l10n))))) }
+            if (input.flag("run_in_background")) add(Chip(l10n.t(Sessions.approvalToolBackground)))
+            if (input.flag("dangerouslyDisableSandbox")) add(Chip(l10n.t(Sessions.approvalToolSandboxOff), warn = true))
         }
-        Shape.EDIT -> if (input.flag("replace_all")) listOf(Chip("Every occurrence")) else emptyList()
-        Shape.MULTI_EDIT -> listOf(Chip(plural(input.objects("edits").size, "edit")))
-        Shape.WRITE -> listOf(Chip(plural(lineCount(str(input, "content")), "line")))
+        Shape.EDIT -> if (input.flag("replace_all")) listOf(Chip(l10n.t(Sessions.approvalToolEveryOccurrence))) else emptyList()
+        Shape.MULTI_EDIT -> listOf(Chip(l10n.t(Sessions.approvalToolEdits, mapOf("count" to input.objects("edits").size))))
+        Shape.WRITE -> listOf(Chip(l10n.t(Sessions.approvalToolLines, mapOf("count" to lineCount(str(input, "content"))))))
         Shape.FILE -> {
             val offset = input.num("offset")
             val limit = input.num("limit")
             val from = offset ?: 1L
             if ((offset ?: 0L) == 0L && (limit ?: 0L) == 0L) emptyList()
-            else listOf(Chip(if (limit != null && limit != 0L) "lines $from–${from + limit - 1}" else "from line $from"))
+            else listOf(Chip(if (limit != null && limit != 0L) l10n.t(Sessions.approvalToolLineRange, mapOf("from" to from, "to" to from + limit - 1))
+                else l10n.t(Sessions.approvalToolLineFrom, mapOf("from" to from))))
         }
-        Shape.PATTERN -> listOfNotNull(str(input, "path").takeIf { it.isNotEmpty() }?.let { Chip("in ${relPath(it)}") },
+        Shape.PATTERN -> listOfNotNull(str(input, "path").takeIf { it.isNotEmpty() }?.let { Chip(l10n.t(Sessions.approvalToolIn, mapOf("path" to relPath(it)))) },
             str(input, "glob").takeIf { it.isNotEmpty() }?.let { Chip(it) })
         else -> emptyList()
     }
 
     /** A timeout in milliseconds: whole minutes "N min", else one decimal; under a minute "N s". */
-    fun duration(ms: Double): String = when {
-        ms >= 60_000 && ms % 60_000 == 0.0 -> "${(ms / 60_000).toLong()} min"
-        ms >= 60_000 -> (ms / 6_000).roundToLong().let { if (it % 10 == 0L) "${it / 10} min" else "${it / 10}.${it % 10} min" }
-        else -> "${(ms / 1000).roundToLong()} s"
+    fun duration(ms: Double, l10n: OrbitL10n = englishWords): String {
+        fun minutes(count: String) = l10n.t(Sessions.approvalToolMinutes, mapOf("count" to count))
+        return when {
+            ms >= 60_000 && ms % 60_000 == 0.0 -> minutes("${(ms / 60_000).toLong()}")
+            ms >= 60_000 -> (ms / 6_000).roundToLong().let { minutes(if (it % 10 == 0L) "${it / 10}" else "${it / 10}.${it % 10}") }
+            else -> l10n.t(Sessions.approvalToolSeconds, mapOf("count" to (ms / 1000).roundToLong()))
+        }
     }
 
     /** The file a file tool works on. */
@@ -113,7 +120,8 @@ object ToolCalls {
 
     /** What a fold shows: the first [foldLines] lines until opened, and how many it hides. */
     data class Fold(val shown: String, val hidden: Int) {
-        val toggle: String? get() = if (hidden == 0) null else "Show $hidden more lines"
+        val toggle: String? get() = toggle(englishWords)
+        fun toggle(l10n: OrbitL10n): String? = if (hidden == 0) null else l10n.t(Sessions.approvalToolShowMore, mapOf("count" to hidden))
     }
 
     fun fold(text: String, open: Boolean): Fold {
@@ -123,14 +131,14 @@ object ToolCalls {
     }
 
     /** One edit as diff lines (`-`, `+`, ` `), unchanged lines past three around the change folded to one `⋯` line. */
-    fun diff(old: String, new: String): String {
+    fun diff(old: String, new: String, l10n: OrbitL10n = englishWords): String {
         val a = old.split("\n")
         val b = new.split("\n")
         var head = 0
         while (head < a.size && head < b.size && a[head] == b[head]) head++
         var tail = 0
         while (tail < a.size - head && tail < b.size - head && a[a.size - 1 - tail] == b[b.size - 1 - tail]) tail++
-        fun gap(n: Int) = "⋯ $n unchanged ${if (n == 1) "line" else "lines"} ⋯"
+        fun gap(n: Int) = l10n.t(Sessions.approvalToolUnchanged, mapOf("count" to n))
         return buildList {
             if (head > 3) add(gap(head - 3))
             a.subList(maxOf(0, head - 3), head).forEach { add(" $it") }
@@ -152,5 +160,4 @@ object ToolCalls {
     private fun JsonObject.num(key: String): Long? = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.toLong()
     private fun JsonObject.positive(key: String): Double? = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it > 0 }
     private fun lineCount(s: String) = if (s.isEmpty()) 0 else s.split("\n").size
-    private fun plural(n: Int, one: String) = "$n $one${if (n == 1) "" else "s"}"
 }

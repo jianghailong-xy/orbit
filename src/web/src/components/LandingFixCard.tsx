@@ -2,14 +2,14 @@ import { HelpForError } from './help/HelpLearnMore';
 import type { JSX, ReactNode } from 'react';
 import { WarningFilled } from '@ant-design/icons';
 import {
-  LANDING_FIX_COPY,
+  landingFixCopy,
   landingFixBranchWords,
   landingFixFailureWords,
   landingFixSteps,
   type LandingFixTurn,
 } from '../lib/landingFix';
 import { EvidenceThumbnailStrip } from './CandidateReceiptCard';
-import { INLINE_LANDING_COPY } from '../lib/landingPolicy';
+import { useLocale } from '../lib/locale';
 import './LandingPolicy.css';
 
 /**
@@ -30,14 +30,16 @@ export function LandingFixCard({
   undelivered?: boolean;
   queued?: ReactNode;
 }): JSX.Element {
-  const failure = landingFixFailureWords(turn);
-  const branch = landingFixBranchWords(turn.target);
+  const { t } = useLocale();
+  const copy = landingFixCopy(t);
+  const failure = landingFixFailureWords(turn, t);
+  const branch = landingFixBranchWords(turn.target, t);
   const helpError = turn.state === 'CONFLICT' ? 'landing.conflict' : 'landing.checks-failed';
   const pillLabel = turn.state === 'CONFLICT'
-    ? LANDING_FIX_COPY.CONFLICT
+    ? copy.CONFLICT
     : turn.state === 'AGENT_CHECK_FAILED'
-      ? LANDING_FIX_COPY.AGENT_CHECK_FAILED
-      : LANDING_FIX_COPY.CHECKS_FAILED;
+      ? copy.AGENT_CHECK_FAILED
+      : copy.CHECKS_FAILED;
   const agentFailures = turn.agentFailures ?? [];
   const evidenceFiles = turn.evidenceFiles ?? [];
   // Files whose text is the same draw as one card; only stored images draw at all (EvidenceThumbnailStrip).
@@ -45,7 +47,7 @@ export function LandingFixCard({
   for (const file of evidenceFiles) {
     const caption = file.label
       ? `${file.label} · ${file.stepName}`
-      : `Annotated failing element attached to fix turn · ${file.stepName}`;
+      : t('projects.landingFixEvidence', { step: file.stepName });
     byCaption.set(caption, [...(byCaption.get(caption) ?? []), file.fileId]);
   }
   const evidenceItems = [...byCaption].map(([caption, fileIds]) => ({ fileIds, caption, failed: true }));
@@ -53,22 +55,22 @@ export function LandingFixCard({
     <div className="landing-fix-card" data-seq={seq} data-landing-fix={turn.state} data-help-error={helpError}>
       <div className="landing-fix-card-eyebrow">
         <WarningFilled aria-hidden="true" />
-        <span>{LANDING_FIX_COPY.FROM_ORBIT_LANDING}</span>
+        <span>{copy.FROM_ORBIT_LANDING}</span>
         <span className="landing-fix-card-pill">{pillLabel}</span>
       </div>
-      <div className="landing-fix-card-title">{`${LANDING_FIX_COPY.COULD_NOT_LAND_ON} ${turn.target}`}</div>
+      <div className="landing-fix-card-title">{`${copy.COULD_NOT_LAND_ON} ${turn.target}`}</div>
       <div className="landing-fix-card-line">
         {failure.before}
         {failure.sha ? <code>{failure.sha}</code> : null}
         {failure.after}
         {' '}
-        <b>{turn.candidateId ? LANDING_FIX_COPY.NOTHING_WAS_MERGED : LANDING_FIX_COPY.NOTHING_WAS_PUSHED}</b> <HelpForError object={turn.candidateId ? { objectKind: 'candidate', objectId: turn.candidateId } : undefined} error={helpError} />
+        <b>{turn.candidateId ? copy.NOTHING_WAS_MERGED : copy.NOTHING_WAS_PUSHED}</b> <HelpForError object={turn.candidateId ? { objectKind: 'candidate', objectId: turn.candidateId } : undefined} error={helpError} />
       </div>
       {agentFailures.length > 0 ? (
         <div className="landing-fix-agent-list" data-landing-fix-agent="true">
           {agentFailures.map((step, idx) => (
             <div key={idx} className="landing-fix-agent-row">
-              <span className="candidate-step-kind is-agent">{INLINE_LANDING_COPY.AGENT_BADGE}</span>
+              <span className="candidate-step-kind is-agent">{t('projects.landingCardAgentBadge')}</span>
               <div className="candidate-step-main">
                 <div className="candidate-step-name">{step.name}</div>
                 <div className="candidate-step-sub is-error">{step.summary}</div>
@@ -83,13 +85,13 @@ export function LandingFixCard({
       ) : null}
       {turn.steps.length > 0 ? (
         <ol className="landing-fix-card-steps">
-          {landingFixSteps(turn).map((step) => <li key={step}>{step}</li>)}
+          {landingFixSteps(turn, t).map((step) => <li key={step}>{step}</li>)}
         </ol>
       ) : null}
       <div className="landing-fix-card-foot">
-        {LANDING_FIX_COPY.FOOT(branch)}
+        {copy.FOOT(branch)}
       </div>
-      {undelivered ? <div className="bgwake-undelivered">The session has not confirmed it received this.</div> : null}
+      {undelivered ? <div className="bgwake-undelivered">{t('projects.landingFixUndelivered')}</div> : null}
       {queued ? <div className="bgwake-queued">{queued}</div> : null}
     </div>
   );

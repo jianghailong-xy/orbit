@@ -16,12 +16,17 @@ import XCTest
 /// counterpart is a FAILURE and never an `XCTSkip`. A check that quietly opts out reports green on
 /// exactly the day the thing it watches goes missing.
 ///
+/// The words come from one catalog (`src/shared/locales/*/projects.json`), so what is compared is
+/// the KEY each end draws a sentence from — and the sentence is rendered here in English and in
+/// Simplified Chinese.
+///
 /// Not everything on the card is here, and deliberately: the title, the badge and the spelling of
 /// the provenance mark differ by end for reasons the file header gives (a phone card header is one
 /// line beside a badge). What is asserted is the copy that is meant to be the SAME sentence.
 final class CriteriaDecisionCopyParityTests: XCTestCase {
 
     private static let webCard = "src/web/src/components/CriteriaDecisionCard.tsx"
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/App/CriteriaDecision.swift"
 
     /// The repo root, found by walking up from this file until the web card is under foot.
     /// Not a fixed number of `..` hops: the depth of this file is not the thing being asserted.
@@ -62,10 +67,8 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
             .replacingOccurrences(of: "=\\s*\\n\\s*'", with: "= '", options: .regularExpression)
     }
 
-    /// The other end declares this constant with exactly these words.
-    ///
-    /// Anchored on the declaration and not on the sentence alone: `Refuse` appears in prose on both
-    /// ends, and a check a comment can satisfy is not a check.
+    /// The other end declares this constant with exactly these words — the door's refusal codes,
+    /// which are spellings and not copy.
     private func assertDeclares(_ web: String, _ name: String, _ value: String, _ what: String,
                                 file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(web.contains("\(name) = '\(value)'"),
@@ -74,12 +77,30 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
                       file: file, line: line)
     }
 
-    /// The one string the web end writes inline, with no name to anchor on: matched as the literal.
-    private func assertLiteral(_ web: String, _ value: String, _ what: String,
-                               file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(web.contains("'\(value)'"),
-                      "\(what) drifted: the web card no longer contains \(value.debugDescription)",
+    private func swiftSource() throws -> String {
+        try String(contentsOf: try repoRoot().appendingPathComponent(Self.swiftCopy), encoding: .utf8)
+    }
+
+    /// Both ends name this key: the web as `'projects.key'`, this end as `OrbitL10n.Projects.key`.
+    private func assertNamesKey(_ web: String, _ swift: String, _ key: String, _ what: String,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        let dot = key.firstIndex(of: ".")!
+        let namespace = key[..<dot].prefix(1).uppercased() + key[..<dot].dropFirst()
+        XCTAssertTrue(web.contains("'\(key)'"), "\(what): the web card no longer draws \(key)",
                       file: file, line: line)
+        XCTAssertTrue(swift.contains("OrbitL10n.\(namespace).\(key[key.index(after: dot)...])"),
+                      "\(what): this end no longer draws \(key)", file: file, line: line)
+    }
+
+    /// …and this end's word is the catalog's, in English and in Chinese.
+    private func assertKey(_ web: String, _ swift: String, _ key: String,
+                           _ word: (CriteriaDecisions.Words) -> String, _ what: String,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        assertNamesKey(web, swift, key, what, file: file, line: line)
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(word(CriteriaDecisions.Words(en)), en.t(key), what, file: file, line: line)
+        XCTAssertEqual(word(CriteriaDecisions.Words(zh)), zh.t(key), what, file: file, line: line)
+        XCTAssertNotEqual(zh.t(key), en.t(key), "\(what) has no Chinese", file: file, line: line)
     }
 
     /// A sentence the web end composes around interpolations, matched as the template it writes.
@@ -90,55 +111,45 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
                       file: file, line: line)
     }
 
-    /// This end's sentence, with the values it was rendered from put back as the web template's own
-    /// interpolations — so the whole sentence is compared, and not only the words around a seal.
-    private func template(_ rendered: String, _ values: [(String, String)]) -> String {
-        values.reduce(rendered) { line, pair in
-            line.replacingOccurrences(of: pair.0, with: pair.1)
-        }
-    }
-
     // MARK: the words on the card
 
     /// The heading in each of the three states, and the two answers.
     func testTheHeadingsAndActionsMatchTheWebCard() throws {
         let web = try flatWebCard()
-
-        assertDeclares(web, "CRITERIA_DECISION_HEADING", CriteriaDecisions.liveHeading,
-                       "the heading of a live card")
-        assertDeclares(web, "CRITERIA_DECISION_STALE_HEADING", CriteriaDecisions.staleHeading,
-                       "the heading of a card that can no longer be answered")
-        assertDeclares(web, "CRITERIA_DECISION_UNREAD_HEADING", CriteriaDecisions.unreadHeading,
-                       "the heading of a card that could not be re-read")
-        assertDeclares(web, "CRITERIA_DECISION_REFUSED_HEADING", CriteriaDecisions.refusedHeading,
-                       "the heading of a card refused at another end")
-        assertDeclares(web, "CRITERIA_DECISION_APPROVED_HEADING", CriteriaDecisions.approvedHeading,
-                       "the heading of a card approved at another end")
-        assertDeclares(web, "APPROVE_LABEL", CriteriaDecisions.approveLabel, "the approve action")
-        assertDeclares(web, "REFUSE_LABEL", CriteriaDecisions.refuseLabel, "the refuse action")
+        let swift = try swiftSource()
+        let keys: [(String, (CriteriaDecisions.Words) -> String, String)] = [
+            ("projects.criteriaDecisionHeading", \.liveHeading, "the heading of a live card"),
+            ("projects.criteriaDecisionStaleHeading", \.staleHeading, "the heading of a card that can no longer be answered"),
+            ("projects.criteriaDecisionUnreadHeading", \.unreadHeading, "the heading of a card that could not be re-read"),
+            ("projects.criteriaDecisionRefusedHeading", \.refusedHeading, "the heading of a card refused at another end"),
+            ("projects.criteriaDecisionApprovedHeading", \.approvedHeading, "the heading of a card approved at another end"),
+            ("projects.criteriaDecisionApprove", \.approveLabel, "the approve action"),
+            ("projects.criteriaDecisionRefuse", \.refuseLabel, "the refuse action"),
+        ]
+        for (key, word, what) in keys { assertKey(web, swift, key, word, what) }
+        XCTAssertEqual([CriteriaDecisions.liveHeading, CriteriaDecisions.approveLabel, CriteriaDecisions.refuseLabel],
+                       ["A weakening change to this project’s ruler needs your decision", "Approve & re-seal", "Refuse"])
     }
 
     /// The two paragraphs, which are the ones a reader actually acts on — what refusing does NOT
     /// stop, and why a stale card shows nothing.
     func testTheTwoParagraphsMatchWordForWord() throws {
         let web = try flatWebCard()
-
-        assertDeclares(web, "NOTHING_IS_ON_HOLD", CriteriaDecisions.nothingIsOnHold,
-                       "the line saying what is not at stake")
-        assertLiteral(web, CriteriaDecisions.goneBody, "the body of a stale card")
+        let swift = try swiftSource()
+        assertKey(web, swift, "projects.criteriaDecisionNothingOnHold", \.nothingIsOnHold,
+                  "the line saying what is not at stake")
+        assertKey(web, swift, "projects.criteriaDecisionGone", \.goneBody, "the body of a stale card")
     }
 
     /// What a card answered at another end says about the answer — the sentence the account owner
-    /// could not find on a dimmed card on 2026-09-11 — compared whole.
-    ///
-    /// Rendered here from sentinel seals and put back as the web template's own interpolations, so a
-    /// word changed anywhere in it is a red, not only one beside a seal. The sentinels are letters
-    /// only and neither contains the other, so replacing one cannot touch the other or the code.
+    /// could not find on a dimmed card on 2026-09-11 — by the same keys, with the same seals and
+    /// refusal spliced in, in English and in Chinese.
     func testWhatACardAnsweredAtAnotherEndSaysMatchesWordForWord() throws {
         let web = try flatWebCard()
+        let swift = try swiftSource()
         let base = "deadbeefcafedeadbeefcafe"
         let resulting = "facadebeadedfacadebeaded"
-        func said(_ decision: CriteriaDecisionAnswer) -> String {
+        func said(_ decision: CriteriaDecisionAnswer, _ l10n: OrbitL10n = OrbitL10n(.en)) -> String {
             let read = PendingCriteriaDecisionQueue(
                 readAt: "2026-09-11T15:41:00.000Z", projectId: "p", count: 0, decidableCount: 0,
                 pending: [],
@@ -146,17 +157,27 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
                     intentId: "i", decision: decision, decidedAt: "2026-09-11T15:40:00.000Z",
                     baseSeal: base, resultingSeal: decision == .approve ? resulting : base)])
             return CriteriaDecisions.staleExplanation(
-                CriteriaDecisions.standing(queue: read, intentId: "i")) ?? ""
+                CriteriaDecisions.standing(queue: read, intentId: "i"), l10n: l10n) ?? ""
         }
-        let interpolations = [
-            (CriteriaDecisions.alreadySettledRefusal, "${CRITERIA_DECISION_ALREADY_SETTLED}"),
-            (CriteriaDecisions.shortSeal(base), "${shortSeal(settled.baseSeal)}"),
-            (CriteriaDecisions.shortSeal(resulting), "${shortSeal(settled.resultingSeal)}"),
-        ]
-        assertContains(web, "`\(template(said(.reject), interpolations))`",
-                       "what a card refused at another end says")
-        assertContains(web, "`\(template(said(.approve), interpolations))`",
-                       "what a card approved at another end says")
+        for key in ["criteriaDecisionStaleBase", "criteriaDecisionStaleBaseAction", "criteriaDecisionStaleSuperseded",
+                    "criteriaDecisionStaleRefused", "criteriaDecisionStaleApproved", "criteriaDecisionStaleAnswered",
+                    "criteriaDecisionStaleUnread"] {
+            assertNamesKey(web, swift, "projects.\(key)", "a stale card's explanation")
+        }
+        assertContains(web, "refusal: CRITERIA_DECISION_ALREADY_SETTLED,",
+                       "the refusal a card answered at another end names")
+        let short = CriteriaDecisions.shortSeal(base), shortResulting = CriteriaDecisions.shortSeal(resulting)
+        XCTAssertEqual(said(.reject), "Refused at another end. Nothing was applied: the criteria on record stayed as they "
+                           + "were, and the seal stayed \(short). A decision sent from this card now would be refused "
+                           + "with \(CriteriaDecisions.alreadySettledRefusal).")
+        XCTAssertEqual(said(.approve), "Approved at another end. The weakening was applied: the ruler moved, and the seal "
+                           + "went from \(short) to \(shortResulting). A decision sent from this card now would be "
+                           + "refused with \(CriteriaDecisions.alreadySettledRefusal).")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(said(.approve, zh), zh.t(OrbitL10n.Projects.criteriaDecisionStaleApproved, [
+            "base": .text(short), "resulting": .text(shortResulting),
+            "refusal": .text(CriteriaDecisions.alreadySettledRefusal)]))
+        XCTAssertNotEqual(said(.reject, zh), said(.reject))
     }
 
     /// The record an answered proposal leaves: what it is called, and the sentence that says which
@@ -165,30 +186,60 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
     /// Both ends draw this card — the browser in the conversation the question was asked in, the
     /// phone in the console that coordinates the project — and a reader who answers on one and reads
     /// on the other must not be told two different things. The line's clock is the reader's own
-    /// locale at each end (`toLocaleTimeString` there, a date formatter here), so it is put back as
-    /// the web's own interpolation rather than compared as text.
+    /// locale at each end, so it is passed in as the key's `{time}`.
     func testTheReceiptMatchesTheWebCardsWords() throws {
         let web = try flatWebCard()
-        assertDeclares(web, "CRITERIA_DECISION_RECORDED_HEADING", CriteriaDecisions.recordedHeading,
-                       "the heading of a receipt")
+        let swift = try swiftSource()
+        assertKey(web, swift, "sessions.approvalDecisionRecorded", \.recordedHeading, "the heading of a receipt")
+        assertNamesKey(web, swift, "projects.criteriaDecisionApprovedByYou", "what an approval's receipt says")
+        assertNamesKey(web, swift, "projects.criteriaDecisionRefusedByYou", "what a refusal's receipt says")
 
         let settled = SettledCriteriaDecision(
             intentId: "i", decision: .approve, decidedAt: "2026-09-11T15:40:00.000Z",
             baseSeal: "deadbeefcafedeadbeefcafe", resultingSeal: "facadebeadedfacadebeaded")
-        let line = template(CriteriaDecisions.receiptLine(settled), [
-            ("Approved", "${verdict}"),
-            (CriteriaDecisions.receiptClock(settled.decidedAt), "${receiptClock(settled.decidedAt)}"),
-        ])
-        assertContains(web, "`\(line)`", "what a receipt says")
+        let clock = CriteriaDecisions.receiptClock(settled.decidedAt)
+        XCTAssertEqual(CriteriaDecisions.receiptLine(settled), "✓ Approved by you at \(clock)")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(CriteriaDecisions.receiptLine(settled, l10n: zh),
+                       zh.t(OrbitL10n.Projects.criteriaDecisionApprovedByYou, ["time": .text(clock)]))
     }
 
-    /// Where the answer went, which the window that pressed adds to its receipt.
+    /// This end's own words for the card's header: the provenance note, the badge in each dead
+    /// state and the meta line (a phone card header is one line beside a badge, so they are not the
+    /// browser's). Catalog words all the same.
+    func testTheHeaderWordsRenderInBothLanguages() throws {
+        let swift = try swiftSource()
+        for key in ["criteriaDecisionProvenanceNote", "criteriaDecisionBadgeSealMoved", "criteriaDecisionBadgeReplaced",
+                    "criteriaDecisionBadgeApproved", "criteriaDecisionBadgeRefused", "criteriaDecisionBadgeSettled",
+                    "criteriaDecisionBadgeUnread", "criteriaDecisionMetaMark", "criteriaDecisionMetaUnchanged",
+                    "criteriaDecisionMetaMoved"] {
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "CriteriaDecision.swift is missing \(key)")
+            // The three meta sentences take their parts as arguments; render them with some.
+            let args: [String: OrbitL10n.Argument] = ["label": "L", "note": "n", "mark": "M",
+                                                      "seal": "s1", "current": "s2"]
+            XCTAssertNotEqual(OrbitL10n(.zhHans).t("projects.\(key)", args),
+                              OrbitL10n(.en).t("projects.\(key)", args), key)
+        }
+        XCTAssertEqual(CriteriaDecisions.title, "Weaken this ruler?")
+        XCTAssertEqual(CriteriaDecisions.liveBadge, "criteria")
+        XCTAssertEqual(CriteriaDecisions.provenanceLabel, "From Orbit")
+        let unread = CriteriaDecisionStanding(intentId: "i", state: .unread)
+        XCTAssertEqual(CriteriaDecisions.badge(unread), "unread")
+        XCTAssertEqual(CriteriaDecisions.meta(unread), "From Orbit — not the requesting agent.")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(CriteriaDecisions.badge(unread, l10n: zh), zh.t(OrbitL10n.Projects.criteriaDecisionBadgeUnread))
+        XCTAssertEqual(CriteriaDecisions.Words(zh).title, zh.t(OrbitL10n.Sessions.approvalCriteriaWeaken))
+        XCTAssertNotEqual(CriteriaDecisions.meta(unread, l10n: zh), CriteriaDecisions.meta(unread))
+    }
+
+    /// Where the answer went, which the window that pressed adds to its receipt (catalog-key parity).
     func testTheReplyClauseMatchesTheWebCard() throws {
         let web = try flatWebCard()
-        assertDeclares(web, "REPLY_SENT_TO_SESSION", CriteriaDecisions.replySentToSession, "a reply to the session")
-        assertDeclares(web, "REPLY_WRITTEN_ON_TASK", CriteriaDecisions.replyWrittenOnTask, "a reply on the task")
-        for (code, words) in CriteriaDecisions.replyNotSent {
-            assertContains(web, "\(code): '\(words)'", "why the reply was not sent")
+        let swift = try swiftSource()
+        for key in ["criteriaReplySent", "criteriaReplyOnTask", "criteriaReplySessionGone",
+                    "criteriaReplySessionEnded", "criteriaReplyDeliveryFailed", "criteriaReplyNotSent",
+                    "criteriaReplyWhere"] {
+            assertNamesKey(web, swift, "projects.\(key)", "the receipt's reply clause (\(key))")
         }
         let at = "2026-09-11T15:40:00.000Z"
         let clock = CriteriaDecisions.receiptClock(at)
@@ -199,6 +250,9 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
         XCTAssertEqual(CriteriaDecisions.replyClause(.init(channel: "NOT_SENT", reason: "SESSION_GONE"))?.rest,
                        CriteriaDecisions.replyNotSent["SESSION_GONE"])
         XCTAssertNil(CriteriaDecisions.replyClause(.init(channel: "ELSEWHERE")))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(CriteriaDecisions.replyClause(told, l10n: zh)?.lead, zh.t(OrbitL10n.Projects.criteriaReplySent))
+        XCTAssertNotEqual(CriteriaDecisions.replyClause(told, l10n: zh)?.lead, CriteriaDecisions.replySentToSession)
     }
 
     // MARK: the words the diff is said in
@@ -210,21 +264,22 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
     /// the fold — and a client that re-worded only the badge would go on counting in the old word.
     func testTheDiffVocabularyMatchesTheWebCard() throws {
         let web = try flatWebCard()
-
-        assertDeclares(web, "CRITERION_REWORDED_WORD", CriteriaDecisions.rewordedWord,
-                       "the word a rewrite is counted in")
-        assertDeclares(web, "CRITERION_DROPPED_WORD", CriteriaDecisions.droppedWord,
-                       "the word a removal is counted in")
-        assertDeclares(web, "CRITERION_ADDED_WORD", CriteriaDecisions.addedWord,
-                       "the word an addition is counted in")
-        assertDeclares(web, "CRITERION_REWORDED_LABEL", CriteriaDecisions.rewordedLabel,
-                       "the badge on a rewritten criterion")
-        assertDeclares(web, "CRITERION_ADDED_LABEL", CriteriaDecisions.addedLabel,
-                       "the badge on a criterion being added")
-        assertDeclares(web, "CRITERION_DROPPED_LABEL", CriteriaDecisions.droppedLabel,
-                       "the badge on a criterion being dropped")
-        assertDeclares(web, "METHOD_LABEL", CriteriaDecisions.methodLabel,
-                       "what a rewritten procedure is labelled")
+        let swift = try swiftSource()
+        let keys: [(String, (CriteriaDecisions.Words) -> String, String)] = [
+            ("projects.criteriaDecisionWordReworded", \.rewordedWord, "the word a rewrite is called"),
+            ("projects.criteriaDecisionWordDropped", \.droppedWord, "the word a removal is called"),
+            ("projects.criteriaDecisionWordAdded", \.addedWord, "the word an addition is called"),
+            ("projects.criteriaDecisionRewordedLabel", \.rewordedLabel, "the badge on a rewritten criterion"),
+            ("projects.criteriaDecisionAddedLabel", \.addedLabel, "the badge on a criterion being added"),
+            ("projects.criteriaDecisionDroppedLabel", \.droppedLabel, "the badge on a criterion being dropped"),
+            ("projects.criteriaDecisionMethod", \.methodLabel, "what a rewritten procedure is labelled"),
+        ]
+        for (key, word, what) in keys { assertKey(web, swift, key, word, what) }
+        // The counts the summary is said in.
+        for key in ["criteriaDecisionCountReworded", "criteriaDecisionCountDropped", "criteriaDecisionCountAdded",
+                    "criteriaDecisionSummary"] {
+            assertNamesKey(web, swift, "projects.\(key)", "the summary's counts")
+        }
     }
 
     /// What the two marks on a rewritten line mean.
@@ -235,29 +290,28 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
     /// other does not leaves one set of readers guessing at a mark nothing explains.
     func testTheLegendForTheTwoMarksMatchesTheWebCard() throws {
         let web = try flatWebCard()
-
-        assertDeclares(web, "INLINE_DIFF_LEGEND", CriteriaDecisions.inlineDiffLegend,
-                       "the legend for the strikethrough and the underline")
+        assertKey(web, try swiftSource(), "projects.criteriaDecisionLegend", \.inlineDiffLegend,
+                  "the legend for the strikethrough and the underline")
     }
 
     /// The line that says how much of the ruler is being left alone, and the two it can be missing.
     ///
     /// It is the sentence the whole fold rests on: a reader shown three rows and no count cannot
-    /// tell a proposal that reworded three criteria from one that replaced the set with three. Both
-    /// halves are compared because English is the only thing that makes them two constants — the
-    /// end that changed one and not the other would say "5 criterion".
+    /// tell a proposal that reworded three criteria from one that replaced the set with three. It
+    /// is one plural message at both ends, so neither can say "5 criterion".
     func testTheLineOverTheFoldMatchesTheWebCard() throws {
         let web = try flatWebCard()
-
-        assertDeclares(web, "UNCHANGED_SUFFIX_ONE", CriteriaDecisions.unchangedSuffixOne,
-                       "the fold's line for a single untouched criterion")
-        assertDeclares(web, "UNCHANGED_SUFFIX_MANY", CriteriaDecisions.unchangedSuffixMany,
-                       "the fold's line for several")
-        assertDeclares(web, "CHANGE_SUMMARY_UNREADABLE", CriteriaDecisions.changeSummaryUnreadable,
-                       "what a proposal nothing could be read out of says")
-        assertDeclares(web, "CHANGE_SUMMARY_NOTHING_MOVES",
-                       CriteriaDecisions.changeSummaryNothingMoves,
-                       "what a restatement that moved nothing says")
+        let swift = try swiftSource()
+        assertNamesKey(web, swift, "projects.criteriaDecisionUnchangedLine", "the fold's line")
+        XCTAssertEqual(CriteriaDecisions.unchangedLine(1), "1 criterion is unchanged by this proposal")
+        XCTAssertEqual(CriteriaDecisions.unchangedLine(5), "5 criteria are unchanged by this proposal")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(CriteriaDecisions.unchangedLine(5, l10n: zh),
+                       zh.t(OrbitL10n.Projects.criteriaDecisionUnchangedLine, ["count": .number(5)]))
+        assertKey(web, swift, "projects.criteriaDecisionUnreadable", \.changeSummaryUnreadable,
+                  "what a proposal nothing could be read out of says")
+        assertKey(web, swift, "projects.criteriaDecisionNothingMoves", \.changeSummaryNothingMoves,
+                  "what a restatement that moved nothing says")
     }
 
     // MARK: what the card reports the door said
@@ -277,19 +331,18 @@ final class CriteriaDecisionCopyParityTests: XCTestCase {
     /// leads, the tail of its line, and the sentences under its rows.
     func testTheReceiptFoldMatchesTheWebCardsWords() throws {
         let web = try flatWebCard()
-        assertDeclares(web, "SETTLED_APPROVED_LEAD", CriteriaDecisions.settledApprovedLead,
-                       "the lead of an approval's fold")
-        assertDeclares(web, "SETTLED_REFUSED_LEAD", CriteriaDecisions.settledRefusedLead,
-                       "the lead of a refusal's fold")
-        assertDeclares(web, "SETTLED_UNCHANGED_ONE", CriteriaDecisions.settledUnchangedOne,
-                       "the tail of a fold that left one criterion alone")
-        assertDeclares(web, "SETTLED_UNCHANGED_MANY", CriteriaDecisions.settledUnchangedMany,
-                       "the tail of a fold that left several alone")
-        assertDeclares(web, "SETTLED_NO_BEFORE_WORDS", CriteriaDecisions.settledNoBeforeWords,
-                       "the note that the proposal's side is one side")
-        assertDeclares(web, "SETTLED_NOTHING_APPLIED", CriteriaDecisions.settledNothingApplied,
-                       "the note a refusal leads with")
-        assertDeclares(web, "SETTLED_DROPPED_WORDS_GONE", CriteriaDecisions.settledDroppedWordsGone,
-                       "a dropped criterion's row")
+        let swift = try swiftSource()
+        let keys: [(String, (CriteriaDecisions.Words) -> String, String)] = [
+            ("projects.criteriaSettledApprovedLead", \.settledApprovedLead, "the lead of an approval's fold"),
+            ("projects.criteriaSettledRefusedLead", \.settledRefusedLead, "the lead of a refusal's fold"),
+            ("projects.criteriaSettledNoBeforeWords", \.settledNoBeforeWords, "the note that the proposal's side is one side"),
+            ("projects.criteriaSettledNothingApplied", \.settledNothingApplied, "the note a refusal leads with"),
+            ("projects.criteriaSettledWordsGone", \.settledDroppedWordsGone, "a dropped criterion's row"),
+        ]
+        for (key, word, what) in keys { assertKey(web, swift, key, word, what) }
+        for key in ["criteriaSettledUnchanged", "criteriaSettledOneReworded", "criteriaSettledOneAdded",
+                    "criteriaSettledOneDropped"] {
+            assertNamesKey(web, swift, "projects.\(key)", "the fold's line")
+        }
     }
 }

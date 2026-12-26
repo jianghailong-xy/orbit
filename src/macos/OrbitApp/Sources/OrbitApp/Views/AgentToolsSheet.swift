@@ -31,6 +31,7 @@ struct AgentToolsSheet: View {
 
     /// The engine a workspace's instructions are laid out for.
     @State private var workspaceEngine = AgentTools.engines[0]
+    @Environment(\.l10n) private var l10n
 
     private let guide = AgentToolsGuide.shared
 
@@ -50,7 +51,7 @@ struct AgentToolsSheet: View {
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(AgentToolsCopy.done, action: onDone)
+                    Button(AgentToolsCopy.done(l10n: l10n), action: onDone)
                 }
             }
         }
@@ -61,8 +62,8 @@ struct AgentToolsSheet: View {
 
     private var title: String {
         switch mode {
-        case .session: return AgentToolsCopy.title
-        case let .workspace(name, _, _, _): return AgentToolsCopy.workspaceTitle(name)
+        case .session: return AgentToolsCopy.title(l10n: l10n)
+        case let .workspace(name, _, _, _): return AgentToolsCopy.workspaceTitle(name, l10n: l10n)
         }
     }
 
@@ -76,14 +77,15 @@ struct AgentToolsSheet: View {
         let shown: String = reportedEngine ?? engine ?? ""
         let permission = AgentTools.mode(permissionMode ?? report?.permissionMode)
         Section(AgentToolsCopy.thisSession) {
-            statusRow(status, reported: report.flatMap { AgentTools.reported($0, now: now) })
+            statusRow(status, reported: report.flatMap { AgentTools.reported($0, now: now, l10n: l10n) })
             if let report, let versions = AgentTools.versions(report) {
                 factRow(AgentToolsCopy.versions, value: versions, notes: [])
             }
             if let permission {
-                factRow(AgentToolsCopy.permissionMode, value: permission.label, notes: [permission.orbit])
+                factRow(AgentToolsCopy.permissionMode(l10n: l10n), value: permission.label, notes: [permission.orbit])
             }
-            factRow(AgentToolsCopy.orchestration, value: orchestrationOn ? AgentToolsCopy.on : AgentToolsCopy.off,
+            factRow(AgentToolsCopy.orchestration(l10n: l10n),
+                    value: orchestrationOn ? AgentToolsCopy.on(l10n: l10n) : AgentToolsCopy.off(l10n: l10n),
                     notes: orchestrationNotes(report, on: orchestrationOn))
         }
         if let report {
@@ -106,8 +108,8 @@ struct AgentToolsSheet: View {
                 if !reasons.isEmpty { notes(reasons) }
             }
         } else {
-            Section(AgentToolsCopy.tools) {
-                note(AgentToolsCopy.toolsPending)
+            Section(AgentToolsCopy.tools(l10n: l10n)) {
+                note(AgentToolsCopy.toolsPending(l10n: l10n))
             }
         }
         if AgentTools.engines.contains(shown) {
@@ -115,13 +117,13 @@ struct AgentToolsSheet: View {
                 layerRows(AgentTools.layers(shown, AgentTools.facts(report, engine: shown)),
                           workspaceChars: report?.instructions?.workspaceChars, skill: report?.skill)
             } header: {
-                Text(AgentToolsCopy.instructions(shown))
+                Text(AgentToolsCopy.instructions(shown, l10n: l10n))
             } footer: {
                 Text(guide.instructionsNote)
             }
         } else {
-            Section(AgentToolsCopy.instructionsUnmeasured) {
-                note(AgentToolsCopy.unmeasured(shown))
+            Section(AgentToolsCopy.instructionsUnmeasured(l10n: l10n)) {
+                note(AgentToolsCopy.unmeasured(shown, l10n: l10n))
             }
         }
         howAgentsUseOrbit(examplesFolded: true)
@@ -160,7 +162,7 @@ struct AgentToolsSheet: View {
     /// What Session orchestration means as the switch is now, and what changed since the engine started.
     private func orchestrationNotes(_ report: AgentToolsReport?, on: Bool) -> [String] {
         var notes = [AgentTools.orchestration(on)]
-        if let changed = AgentTools.orchestrationChanged(report, orchestrationOn: on) { notes.append(changed) }
+        if let changed = AgentTools.orchestrationChanged(report, orchestrationOn: on, l10n: l10n) { notes.append(changed) }
         return notes
     }
 
@@ -195,7 +197,7 @@ struct AgentToolsSheet: View {
         let facts = AgentTools.LayerFacts(base: baseInstructions, workspace: chars > 0,
                                           carrier: AgentTools.defaultCarrier(workspaceEngine))
         Section {
-            note(AgentToolsCopy.workspaceLead)
+            note(AgentToolsCopy.workspaceLead(l10n: l10n))
         }
         Section {
             Picker(AgentToolsCopy.engine, selection: $workspaceEngine) {
@@ -207,14 +209,14 @@ struct AgentToolsSheet: View {
             .labelsHidden()
             layerRows(AgentTools.layers(workspaceEngine, facts), workspaceChars: chars, skill: nil)
         } header: {
-            Text(AgentToolsCopy.instructions(workspaceEngine))
+            Text(AgentToolsCopy.instructions(workspaceEngine, l10n: l10n))
         } footer: {
             Text(guide.instructionsNote)
         }
-        Section(AgentToolsCopy.orchestration) {
+        Section(AgentToolsCopy.orchestration(l10n: l10n)) {
             note(AgentTools.orchestration(orchestrationOn))
         }
-        Section(AgentToolsCopy.tryAsking) {
+        Section(AgentToolsCopy.tryAsking(l10n: l10n)) {
             ForEach(guide.examples) { example in exampleRow(example) }
         }
         howAgentsUseOrbit(examplesFolded: false)
@@ -235,9 +237,9 @@ struct AgentToolsSheet: View {
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-                note(AgentTools.detail(layer, skill: skill, workspaceChars: workspaceChars))
+                note(AgentTools.detail(layer, skill: skill, workspaceChars: workspaceChars, l10n: l10n))
                 if layer.id == "workspace", let onEditInstructions {
-                    Button(AgentToolsCopy.edit, action: onEditInstructions)
+                    Button(AgentToolsCopy.edit(l10n: l10n), action: onEditInstructions)
                 }
             }
         }
@@ -246,14 +248,14 @@ struct AgentToolsSheet: View {
     /// "How agents use Orbit": the guide's sections folded, as the web's drawer folds them, and on a session the
     /// four examples folded with them.
     private func howAgentsUseOrbit(examplesFolded: Bool) -> some View {
-        Section(AgentToolsCopy.howAgentsUseOrbit) {
+        Section(AgentToolsCopy.howAgentsUseOrbit(l10n: l10n)) {
             ForEach(guide.sections) { section in
                 DisclosureGroup {
                     sectionBody(section)
                 } label: {
                     foldLabel(section.title,
                               hint: section.id == "troubleshooting"
-                                  ? AgentToolsCopy.symptoms(guide.troubleshooting.count) : nil)
+                                  ? AgentToolsCopy.symptoms(guide.troubleshooting.count, l10n: l10n) : nil)
                 }
             }
             if examplesFolded {
@@ -262,7 +264,8 @@ struct AgentToolsSheet: View {
                         ForEach(guide.examples) { example in exampleRow(example) }
                     }
                 } label: {
-                    foldLabel(AgentToolsCopy.tryAsking, hint: AgentToolsCopy.examples(guide.examples.count))
+                    foldLabel(AgentToolsCopy.tryAsking(l10n: l10n),
+                              hint: AgentToolsCopy.examples(guide.examples.count, l10n: l10n))
                 }
             }
         }
@@ -304,7 +307,7 @@ struct AgentToolsSheet: View {
                 }
             }
             if let asks = section.asks, !asks.isEmpty {
-                Text(AgentToolsCopy.asks(asks))
+                Text(AgentToolsCopy.asks(asks, l10n: l10n))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -320,7 +323,7 @@ struct AgentToolsSheet: View {
                 .fontWeight(.medium)
                 .fixedSize(horizontal: false, vertical: true)
             note(example.does)
-            note(AgentToolsCopy.proof(example.proof))
+            note(AgentToolsCopy.proof(example.proof, l10n: l10n))
         }
     }
 

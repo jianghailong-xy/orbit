@@ -82,13 +82,14 @@ final class TaskDetailWiringTests: XCTestCase {
         // The phone has not followed yet. Now, the brief (inside Done means) and Runs with are drawn from
         // the pieces the task run sidebar's compact arrangement shares (docs/task-run-sidebar-design.md).
         let order = try positions([
-            "showVerifierCard &&", "{blockedCheck ?? nowSection}", "{latestEvidence && (", ">Done means<", "{doneMeansDetail}",
-            ">In the plan<", "{runsWithSection}", "<TaskInputs ", "<TaskAttributionNotice ", "<TaskFollowedBy ", ">Activity<",
+            "showVerifierCard &&", "{blockedCheck ?? nowSection}", "{latestEvidence && (", ">{t('projects.taskDoneMeans')}<", "{doneMeansDetail}",
+            ">{t('projects.taskInPlan')}<", "{runsWithSection}", "<TaskInputs ", "<TaskAttributionNotice ", "<TaskFollowedBy ",
+            ">{t('projects.taskActivity')}<",
         ], in: body)
         XCTAssertEqual(order, order.sorted(), "the web panel's blocks moved — decide whether the phone follows")
         // The ⋯ menu is built once (`moreMenu`) and placed in both the panel's head and the sidebar's.
         let head = try section(web, from: "<div className=\"tdp-head-actions\">", to: "{moreMenu}")
-        XCTAssertFalse(head.contains("Mark done"), "the browser offers no Mark done beside its presses either")
+        XCTAssertFalse(head.contains("Mark done") || head.contains("MarkDone"), "the browser offers no Mark done beside its presses either")
     }
 
     // MARK: the head
@@ -110,7 +111,7 @@ final class TaskDetailWiringTests: XCTestCase {
         let view = try source(Self.tasksView)
         let presses = try section(view, from: "private func actions(_ task: TaskItem) -> some View {",
                                   to: "private func runDisabledHint")
-        XCTAssertFalse(presses.contains("Mark done"), "a second `done` beside Confirm done read as the same press")
+        XCTAssertFalse(presses.contains("ownerRequestMarkDone"), "a second `done` beside Confirm done read as the same press")
         XCTAssertTrue(presses.contains("if row.stacked {"), "the long pointer stacks rather than wraps")
         XCTAssertTrue(presses.contains("HStack(spacing: 10) {"))
         // Three leading presses — the pointer to the card, Under review (contract §5 N3) and Confirm
@@ -118,18 +119,19 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertEqual(presses.components(separatedBy: ".frame(maxWidth: .infinity)").count - 1, 6,
                        "every label fills its half: three leading presses and three trailing ones")
         XCTAssertEqual(presses.components(separatedBy: ".lineLimit(1)").count - 1, 6, "and none of them wraps")
-        XCTAssertFalse(presses.contains("TaskReopenCopy.actionLabel"), "Reopen is in ⋯")
-        XCTAssertTrue(presses.contains("TaskDetailCopy.runNow"), "the detail's first run says what the browser's does")
+        XCTAssertFalse(presses.contains("l10n.taskReopen.actionLabel"), "Reopen is in ⋯")
+        XCTAssertTrue(presses.contains("l10n.taskDetail.runNow"), "the detail's first run says what the browser's does")
 
         let menu = try section(view, from: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {",
-                               to: ".accessibilityLabel(\"Task actions\")")
-        let order = try positions(["OrbitMenuAction(TaskReopenCopy.actionLabel,", "OrbitMenuAction(TaskDetailCopy.runAgain,",
-                                   "OrbitMenuAction(TaskDetailCopy.followTask,", "OrbitMenuAction(TaskDetailCopy.addPrerequisite,",
-                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,", "OrbitMenuAction(\"Mark done\"",
-                                   "OrbitMenuAction(\"Delete task\""], in: menu)
+                               to: ".accessibilityLabel(l10n.t(OrbitL10n.Projects.taskActions))")
+        let order = try positions(["OrbitMenuAction(l10n.taskReopen.actionLabel,", "OrbitMenuAction(l10n.taskDetail.runAgain,",
+                                   "OrbitMenuAction(l10n.taskDetail.followTask,", "OrbitMenuAction(l10n.taskDetail.addPrerequisite,",
+                                   "OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown),",
+                                   "OrbitMenuAction(l10n.t(OrbitL10n.Sessions.ownerRequestMarkDone)",
+                                   "OrbitMenuAction(l10n.t(OrbitL10n.Projects.taskDeleteAction)"], in: menu)
         XCTAssertEqual(order, order.sorted(),
                        "Reopen / Run again / Follow / Add prerequisite … Copy as Markdown / Mark done / Delete task")
-        XCTAssertTrue(view.contains(".orbitConfirmation(TaskReopenCopy.modalTitle, isPresented: $confirmingReopen) {"),
+        XCTAssertTrue(view.contains(".orbitConfirmation(l10n.taskReopen.modalTitle, isPresented: $confirmingReopen) {"),
                       "Reopen is still asked, in the browser's words")
         XCTAssertTrue(menu.contains("Task { await tasks.setStatus(task.id, .done) }"))
     }
@@ -141,7 +143,7 @@ final class TaskDetailWiringTests: XCTestCase {
         let presses = try section(view, from: "private func actions(_ task: TaskItem) -> some View {",
                                   to: "private func isOpenRun")
         XCTAssertTrue(presses.contains(
-            "let hint = canStart(task) ? TaskDetailLogic.runNowHint(task) : runDisabledHint(task) {"))
+            "let hint = canStart(task) ? TaskDetailLogic.runNowHint(task, l10n: l10n) : runDisabledHint(task) {"))
         XCTAssertTrue(presses.contains("Text(hint).font(.orbitLabel).foregroundStyle(.secondary)"))
     }
 
@@ -151,10 +153,10 @@ final class TaskDetailWiringTests: XCTestCase {
         let view = try source(Self.tasksView)
         for heading in ["nowHeading", "doneMeansHeading", "briefHeading", "planHeading", "runsWithHeading",
                         "activityHeading", "inputsHeading", "attributionHeading", "followedByHeading"] {
-            XCTAssertTrue(view.contains("sectionHeader(TaskDetailCopy.\(heading)"), "\(heading) is not drawn")
+            XCTAssertTrue(view.contains("sectionHeader(l10n.taskDetail.\(heading)"), "\(heading) is not drawn")
         }
         XCTAssertTrue(view.contains(
-            "sectionHeader(task.status == .done ? TaskDetailCopy.deliveredHeading : TaskDetailCopy.evidenceHeading)"))
+            "sectionHeader(task.status == .done ? l10n.taskDetail.deliveredHeading : l10n.taskDetail.evidenceHeading)"))
     }
 
     func testRunsWithIsOneLineAndItsSheetHoldsTheFormRows() throws {
@@ -173,14 +175,14 @@ final class TaskDetailWiringTests: XCTestCase {
                                     to: "private var envelopeSheet: some View {")
         let order = try positions(["assigneePicker(task)", "suggestedPicker(task)", "enginePicker(task)",
                                    "providerPicker(task)", "modelPicker(task)", "listPicker(task)",
-                                   "TaskDetailCopy.startAtLabel"],
+                                   "l10n.taskDetail.startAtLabel"],
                                   in: fieldRows)
         XCTAssertEqual(order, order.sorted(), "the browser's field order")
         XCTAssertNotNil(details.range(of: "inputsSection(task, inSheet: true, addFile: { importingInputInSheet = true })"),
                         "the inputs are listed under the fields")
         XCTAssertTrue(fieldRows.contains("editingSchedule = true"), "Start at opens its sheet")
         XCTAssertTrue(details.contains(".sheet(isPresented: $editingSchedule) {"), "raised from the sheet it is opened in")
-        XCTAssertTrue(details.contains("if TaskListLogic.isBusy(task) { Text(TaskDetailCopy.changesApplyToNextRun) }"))
+        XCTAssertTrue(details.contains("if TaskListLogic.isBusy(task) { Text(l10n.taskDetail.changesApplyToNextRun) }"))
         XCTAssertFalse(fieldRows.contains("inputsSection(task,"), "the inputs are not one of the field rows")
         // Who filed the task and from where is the first entry of the timeline.
         let filed = try section(view, from: "private func filedRow(", to: "private func runEntry(")
@@ -198,8 +200,8 @@ final class TaskDetailWiringTests: XCTestCase {
         let view = try source(Self.tasksView)
         let picker = try section(view, from: "private func suggestedPicker(_ task: TaskItem) -> some View {",
                                  to: "private func assigneeAgent(")
-        XCTAssertTrue(picker.contains("LabeledContent(TaskDetailCopy.suggestedLabel)"))
-        XCTAssertTrue(picker.contains("TaskDetailLogic.modelHintPicks(task.modelHintOptions)"),
+        XCTAssertTrue(picker.contains("LabeledContent(l10n.taskDetail.suggestedLabel)"))
+        XCTAssertTrue(picker.contains("TaskDetailLogic.modelHintPicks(task.modelHintOptions, l10n: l10n)"),
                       "each tier as the server resolved it — no tier table on this side")
         // One OrbitMenuAction per tier with subtitle detail and selected checkmark.
         XCTAssertTrue(picker.contains("OrbitMenu("))
@@ -210,13 +212,13 @@ final class TaskDetailWiringTests: XCTestCase {
                       "re-picking the tier writes nothing")
         let details = try section(view, from: "private var envelopeSheet: some View {",
                                   to: "private func detailRow(")
-        XCTAssertTrue(details.contains("TaskDetailLogic.modelHintNote(task)"), "the coordinator's reason under the card")
+        XCTAssertTrue(details.contains("TaskDetailLogic.modelHintNote(task, l10n: l10n)"), "the coordinator's reason under the card")
         let model = try section(view, from: "private func modelPicker(_ task: TaskItem) -> some View {",
                                 to: "private func listPicker(")
         XCTAssertFalse(model.contains("modelRouting"), "no per-Agent flag: the account's switch alone decides")
-        XCTAssertTrue(model.contains("TaskDetailCopy.smartSelectionPlaceholder"))
+        XCTAssertTrue(model.contains("l10n.taskDetail.smartSelectionPlaceholder"))
         XCTAssertTrue(model.contains("pin.runsWithModel"))
-        XCTAssertTrue(model.contains("\"Provider default\""))
+        XCTAssertTrue(model.contains("OrbitL10n.Projects.taskProviderDefault"))
     }
 
     func testARoutedRunSaysWhatItRanOnAndOpensItsWhy() throws {
@@ -228,11 +230,11 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(runs.contains("Button { openRoute(.session(session.id)) } label: { runRow(session, task) }"),
                       "the row is still the way into the run")
         XCTAssertTrue(runs.contains("if let route = TaskDetailLogic.runRoute(session, smartSelection: smartSelection) {"))
-        XCTAssertTrue(runs.contains("routeWhy = TaskRouteWhy(id: session.id, title: TaskDetailCopy.why(pick),"))
-        XCTAssertTrue(runs.contains("footer: TaskDetailLogic.routeWhyFooter(route))"))
-        XCTAssertTrue(runs.contains("TaskDetailLogic.runModelLine(session, smartSelection: smartSelection, modelLabel: name)"))
+        XCTAssertTrue(runs.contains("routeWhy = TaskRouteWhy(id: session.id, title: l10n.taskDetail.why(pick),"))
+        XCTAssertTrue(runs.contains("footer: TaskDetailLogic.routeWhyFooter(route, l10n: l10n))"))
+        XCTAssertTrue(runs.contains("TaskDetailLogic.runModelLine(session, smartSelection: smartSelection, modelLabel: name, l10n: l10n)"))
         XCTAssertTrue(runs.contains("if let route, route.applied {"), "the tier tag, on a run on the pick")
-        XCTAssertTrue(runs.contains("TaskDetailCopy.wouldHavePicked("), "the purple line, on a shadow run")
+        XCTAssertTrue(runs.contains("l10n.taskDetail.wouldHavePicked("), "the purple line, on a shadow run")
         XCTAssertTrue(runs.contains("options: task.modelHintOptions,"), "a model named by the picker's tiers first")
         XCTAssertTrue(view.contains(".sheet(item: $routeWhy) {"))
         let parts = try source(Self.parts)
@@ -256,24 +258,31 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(menu.contains("ComposerLogic.smartRoute(taskID: console.taskID, route: console.worktree.detail?.route,"))
         let macMenu = try section(menu, from: "#if os(macOS)", to: "#else")
         let macOrder = try positions(["if let route = smartRoute {", "route.reasons.first",
-                                      "TaskDetailCopy.modelChangeAppliesToThisRun", "TaskDetailCopy.pickedBySmartSelection(tier:",
-                                      "for m in modelMenuItems", "OrbitMenuAction(TaskDetailCopy.openTask"],
+                                      "OrbitL10n.Sessions.pickerSmartNote", "OrbitL10n.Sessions.pickerSmartTier",
+                                      "for m in modelMenuItems", "OrbitMenuAction(l10n.t(OrbitL10n.Sessions.pickerOpenTask)"],
                                      in: macMenu)
         XCTAssertEqual(macOrder, macOrder.sorted(), "macOS: why first, the models, then Open task last")
         let iosMenu = try section(menu, from: "#else", to: "#endif")
-        let order = try positions(["if let route = smartRoute {", "TaskDetailCopy.pickedBySmartSelection(tier:",
-                                   "route.reasons.first", "TaskDetailCopy.modelChangeAppliesToThisRun",
-                                   "ForEach(modelMenuItems)", "Button(TaskDetailCopy.openTask) {"],
+        let order = try positions(["if let route = smartRoute {", "OrbitL10n.Sessions.pickerSmartTier",
+                                   "route.reasons.first", "OrbitL10n.Sessions.pickerSmartNote",
+                                   "ForEach(modelMenuItems)", "Button(l10n.t(OrbitL10n.Sessions.pickerOpenTask)) {"],
                                   in: iosMenu)
         XCTAssertEqual(order, order.sorted(), "why first, the models, then Open task last — the web menu's order")
-        XCTAssertTrue(iosMenu.contains("ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun)"),
+        XCTAssertTrue(iosMenu.contains("ComposerWords.sentences(l10n.t(OrbitL10n.Sessions.pickerSmartNote))"),
                       "an iOS menu item stops at three lines")
         // On the phone the task opens over the conversation, so back returns to the run; on a
         // wide shell it opens over the conversation as a sheet (owner decision 2026-11-12).
         XCTAssertTrue(menu.contains("app.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,"))
         XCTAssertTrue(menu.contains("overPage: opensTasksOverPage)"))
         XCTAssertTrue(menu.contains(".accessibilityLabel(chipAccessibilityLabel)"))
-        XCTAssertTrue(menu.contains("TaskDetailCopy.chipPickedBySmartSelection"))
+        XCTAssertTrue(menu.contains("OrbitL10n.Sessions.pickerPickedBySmart"))
+        // The words are the task page's own.
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerSmartTier, ["level": "complex"]),
+                       TaskDetailCopy.pickedBySmartSelection(tier: "complex"))
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerSmartNote), TaskDetailCopy.modelChangeAppliesToThisRun)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerOpenTask), TaskDetailCopy.openTask)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerPickedBySmart), TaskDetailCopy.chipPickedBySmartSelection)
         let chip = try section(composer, from: "private var modelChipLabel: some View {", to: "private var chipEffortLabel")
         XCTAssertTrue(chip.contains("let smart = smartRoute != nil"))
         let phone = try section(chip, from: "#if os(iOS)", to: "#else")
@@ -298,7 +307,7 @@ final class TaskDetailWiringTests: XCTestCase {
                        "with smart selection off the Suggested row is not in the array")
         XCTAssertTrue(TaskEnvelopeListLogic.rows(smartSelection: true).contains(.suggested),
                       "and it is when the switch is on")
-        XCTAssertTrue(details.contains("if smartSelection, let note = TaskDetailLogic.modelHintNote(task) {"),
+        XCTAssertTrue(details.contains("if smartSelection, let note = TaskDetailLogic.modelHintNote(task, l10n: l10n) {"),
                       "no coordinator's reason")
         let model = try section(view, from: "private func modelPicker(_ task: TaskItem) -> some View {",
                                 to: "private func listPicker(")
@@ -331,12 +340,12 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(view.contains("await tasks.removeInput(taskID, inputID: input.id)"))
         XCTAssertTrue(view.contains("TaskFollowSheet(task: task, store: store)"))
         XCTAssertTrue(view.contains("TaskDetailLogic.followers(of: task.id, in: store?.watches ?? [])"))
-        XCTAssertTrue(view.contains("TaskDetailLogic.attributionRows(view)"))
+        XCTAssertTrue(view.contains("TaskDetailLogic.attributionRows(view, l10n: l10n)"))
         XCTAssertTrue(view.contains("TaskDetailLogic.dependencyGraph(for: task, loaded: tasks.dependencyGraph)"))
         XCTAssertTrue(view.contains("TaskDependencyGraphView(graph: graph)"))
         // Removing an input or a prerequisite is asked first, in the browser's words.
-        XCTAssertTrue(view.contains("orbitConfirmation({ _ in TaskDetailCopy.removeInputTitle }"))
-        XCTAssertTrue(view.contains("orbitConfirmation({ _ in TaskDetailCopy.removePrerequisiteTitle }"))
+        XCTAssertTrue(view.contains("orbitConfirmation({ _ in l10n.taskDetail.removeInputTitle }"))
+        XCTAssertTrue(view.contains("orbitConfirmation({ _ in l10n.taskDetail.removePrerequisiteTitle }"))
     }
 
     /// Board 04–05: the blocks led by the run read the server's own facts, and the comment box writes
@@ -344,18 +353,18 @@ final class TaskDetailWiringTests: XCTestCase {
     func testTheRunLedBlocksReadTheTasksOwnFacts() throws {
         let view = try source(Self.tasksView)
         let now = try section(view, from: "private func nowSection(", to: "private func nowSubline(")
-        for read in ["TaskDetailLogic.progress(task)", "TaskDetailLogic.progressStep(progress)",
+        for read in ["TaskDetailLogic.progress(task)", "TaskDetailLogic.progressStep(progress, l10n: l10n)",
                      "TaskDetailLogic.progressFraction(progress)", "openRoute(.session(run.id))"] {
             XCTAssertTrue(now.contains(read), "Now does not read \(read)")
         }
         let evidence = try section(view, from: "private func evidenceSection(", to: "// MARK: verification task")
-        for read in ["TaskDetailLogic.evidenceOutcome(row)", "TaskDetailLogic.evidenceMeta(row)",
-                     "TaskDetailLogic.evidenceCheckText(check)", "TaskDetailCopy.notCovered"] {
+        for read in ["TaskDetailLogic.evidenceOutcome(row, l10n: l10n)", "TaskDetailLogic.evidenceMeta(row,",
+                     "TaskDetailLogic.evidenceCheckText(check, l10n: l10n)", "l10n.taskDetail.notCovered"] {
             XCTAssertTrue(evidence.contains(read), "Delivered does not read \(read)")
         }
-        XCTAssertTrue(view.contains("TaskStatusPill(pill: TaskDetailLogic.headPill(task))"), "one status, with its time")
+        XCTAssertTrue(view.contains("TaskStatusPill(pill: TaskDetailLogic.headPill(task, l10n: l10n))"), "one status, with its time")
         XCTAssertFalse(view.contains("costUsd"), "the task page shows no money, as the web's panel")
-        XCTAssertTrue(view.contains("TaskDetailLogic.planSentence(task)"))
+        XCTAssertTrue(view.contains("TaskDetailLogic.planSentence(task, l10n: l10n)"))
         XCTAssertTrue(view.contains("TaskDetailLogic.attributionNeedsCard($0, projectId: task.projectId)"),
                       "the attribution row is in the page's array only when the card is needed")
         XCTAssertTrue(view.contains("TaskDetailLogic.activity(task, evidence: tasks.evidence)"))
@@ -363,8 +372,8 @@ final class TaskDetailWiringTests: XCTestCase {
                                    to: "private func mentionedAgentIDs(")
         XCTAssertTrue(composer.contains("let recipient = TaskDetailLogic.runRecipient(task)"))
         XCTAssertTrue(composer.contains("TaskDetailLogic.mentions(mentionedAgentIDs(in: body), toRun: toRun)"))
-        XCTAssertTrue(composer.contains("TaskDetailCopy.messageWhileItWorks("))
-        XCTAssertTrue(composer.contains("model.showToast(TaskDetailCopy.sentToTheRun)"))
+        XCTAssertTrue(composer.contains("l10n.taskDetail.messageWhileItWorks("))
+        XCTAssertTrue(composer.contains("model.showToast(l10n.taskDetail.sentToTheRun)"))
     }
 
     func testLongTextFoldsFromItsLengthAndTheSheetsSaveExplicitly() throws {
@@ -374,9 +383,9 @@ final class TaskDetailWiringTests: XCTestCase {
                       "decided from the text, never from a measured row height")
         XCTAssertFalse(fold.contains("GeometryReader"))
         let schedule = try section(parts, from: "struct TaskScheduleSheet: View {", to: "struct TaskAcceptanceSheet")
-        XCTAssertTrue(schedule.contains("Button(TaskDetailCopy.saveSchedule) { save() }"),
+        XCTAssertTrue(schedule.contains("Button(l10n.taskDetail.saveSchedule) { save() }"),
                       "a wheel scrolled through times must not schedule each of them")
-        XCTAssertTrue(schedule.contains("Button(TaskDetailCopy.cancelSchedule, role: .destructive)"))
+        XCTAssertTrue(schedule.contains("Button(l10n.taskDetail.cancelSchedule, role: .destructive)"))
         let acceptance = try section(parts, from: "struct TaskAcceptanceSheet: View {", to: "struct TaskFollowSheet")
         XCTAssertTrue(acceptance.contains(".disabled(saving || !draft.canSave(over: current))"))
         XCTAssertTrue(acceptance.contains("draft.patch(over: current)"))

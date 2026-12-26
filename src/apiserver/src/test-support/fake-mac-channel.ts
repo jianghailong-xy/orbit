@@ -58,6 +58,8 @@ export class FakeMacChannel {
   /** Creates, and resets, wait for `letGo`. */
   hold = false;
   resetFails: Failure | null = null;
+  /** What the agent says on stderr beside a screenshot. */
+  screenshotNote = '';
   host!: MacosHost;
 
   private readonly server = http.createServer((req, res) => void this.answer(req, res).catch((error: Error) => this.say(res, 500, { code: 'INTERNAL', message: error.message })));
@@ -228,6 +230,7 @@ export class FakeMacChannel {
     }
     if (verb === 'screenshot') {
       say(1, MAC_PNG);
+      if (this.screenshotNote) say(2, Buffer.from(`${this.screenshotNote}\n`));
       return exit(0);
     }
     if (verb === 'reset') {

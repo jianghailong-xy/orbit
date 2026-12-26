@@ -1,3 +1,4 @@
+import { requestUiLanguage } from './lib/uiLanguage';
 import type {
   GuestQueuedMessage,
   ApprovalInfo as SharedApprovalInfo,
@@ -34,6 +35,7 @@ import type {
   AccountSandboxPage,
   AccountSandboxView,
   AdminPublicPreviewView,
+  AdminPublicServiceRouteView,
   BackgroundJobStopResponse,
   SandboxEventView,
   SandboxPreviewView,
@@ -166,7 +168,7 @@ async function doRefresh(): Promise<boolean> {
   try {
     const res = await fetch('/api/auth/refresh', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'X-Orbit-Locale': requestUiLanguage() },
       body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) return false; // expired/revoked/reused → caller falls through to logout
@@ -300,6 +302,7 @@ export async function authedFetch(input: string, init: RequestInit = {}): Promis
     headers: {
       ...init.headers,
       'x-orbit-client': `web/${__APP_VERSION__}`,
+      'X-Orbit-Locale': requestUiLanguage(),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
   });
@@ -334,7 +337,7 @@ export async function logoutSession(): Promise<void> {
   try {
     await fetch('/api/auth/logout', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'X-Orbit-Locale': requestUiLanguage() },
       body: JSON.stringify({ refreshToken }),
     });
   } catch {
@@ -587,6 +590,140 @@ export const listAdminPublicPreviews = (): Promise<{ previews: AdminPublicPrevie
 /** Revokes an active public preview route (Admin → Sandboxes). */
 export const revokeAdminPreview = (id: string): Promise<{ id: string; revoked: true }> =>
   api<{ id: string; revoked: true }>(`/admin/sandboxes/previews/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: '{}',
+  });
+
+export type ServiceState =
+  | 'PROVISIONING'
+  | 'BUILDING'
+  | 'DEPLOYING'
+  | 'AWAITING_SECRETS'
+  | 'RUNNING'
+  | 'CRASH_LOOP'
+  | 'STOPPED'
+  | 'STOPPING'
+  | 'DELETING'
+  | 'DELETED'
+  | 'FAILED';
+
+export interface ServiceSecretStatus {
+  name: string;
+  set: boolean;
+}
+
+export interface ServiceSecretMetadata {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceView {
+  id: string;
+  name: string;
+  purpose: string | null;
+  state: ServiceState;
+  url: string | null;
+  port: number;
+  visibility: 'owner' | 'public';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+  sourceKind: 'SANDBOX_PROMOTE' | 'OCI_IMAGE';
+  sourceSandboxId: string | null;
+  imageRef: string | null;
+  imageDigest: string | null;
+  command: string;
+  healthPath: string | null;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskGiB: number;
+  requiredSecrets: string[];
+  secrets: ServiceSecretStatus[];
+  currentReleaseId: string | null;
+  crashCount: number;
+  stopReason: string | null;
+  failure: string | null;
+  createdBySessionId: string | null;
+  runStartedAt: string | null;
+  lastHealthyAt: string | null;
+  stoppedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceLogsResult {
+  startOffset: number;
+  nextOffset: number;
+  oldestOffset: number;
+  endOffset: number;
+  truncated: boolean;
+  hasMore: boolean;
+  data: string;
+}
+
+export const listServices = (): Promise<ServiceView[]> => api<ServiceView[]>('/services');
+
+export const getService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}`);
+
+export const getServiceLogs = (
+  id: string,
+  params?: { offset?: number; tail?: number; tailBytes?: number; limit?: number },
+): Promise<ServiceLogsResult> => {
+  const query = new URLSearchParams();
+  if (params?.offset !== undefined) query.set('offset', String(params.offset));
+  if (params?.tail !== undefined) query.set('tail', String(params.tail));
+  if (params?.tailBytes !== undefined) query.set('tailBytes', String(params.tailBytes));
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return api<ServiceLogsResult>(`/services/${encodeURIComponent(id)}/logs${qs ? `?${qs}` : ''}`);
+};
+
+export const startService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/start`, { method: 'POST', body: '{}' });
+
+export const stopService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' });
+
+export const restartService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/restart`, { method: 'POST', body: '{}' });
+
+export const deleteService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const setServiceVisibility = (
+  id: string,
+  visibility: 'owner' | 'public',
+  publicMinutes?: number,
+): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/visibility`, {
+    method: 'POST',
+    body: publicMinutes === undefined ? { visibility } : { visibility, publicMinutes },
+  });
+
+export const listServiceSecrets = (id: string): Promise<ServiceSecretMetadata[]> =>
+  api<ServiceSecretMetadata[]>(`/services/${encodeURIComponent(id)}/secrets`);
+
+export const putServiceSecret = (id: string, name: string, value: string): Promise<ServiceSecretMetadata> =>
+  api<ServiceSecretMetadata>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    body: { value },
+  });
+
+export const deleteServiceSecret = (id: string, name: string): Promise<{ deleted: boolean }> =>
+  api<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  });
+
+export const serviceUsage = (): Promise<SandboxUsageView> =>
+  api<SandboxUsageView>(`/services/usage?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
+
+export const listAdminServiceRoutes = (): Promise<{ routes: AdminPublicServiceRouteView[] }> =>
+  api<{ routes: AdminPublicServiceRouteView[] }>('/admin/services/routes');
+
+export const revokeAdminServiceRoute = (id: string): Promise<{ id: string; revoked: true }> =>
+  api<{ id: string; revoked: true }>(`/admin/services/routes/${encodeURIComponent(id)}/revoke`, {
     method: 'POST',
     body: '{}',
   });
@@ -1562,11 +1699,11 @@ export const armAutoRetry = (sessionId: string, retryAt: Date) =>
 // SessionDetail.shareToken.
 
 export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI';
-export type ShareLinkKind = ShareRootKind | 'PREVIEW';
+export type ShareLinkKind = ShareRootKind | 'PREVIEW' | 'SERVICE';
 /** Every kind of root this client draws — what it asks Settings → Shared links for by name. */
 export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI'];
-/** Every kind Settings → Shared links queries, including public sandbox previews. */
-export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW'];
+/** Every kind Settings → Shared links queries, including public sandbox previews and hosted services. */
+export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW', 'SERVICE'];
 /** The layers a link can turn on or off; which of them a link has depends on its root. Overview is
  *  not one of them: it is always included. */
 export type ShareLayer = 'taskPages' | 'commentsAndFiles' | 'conversations' | 'toolOutput' | 'footnotes';
@@ -2338,6 +2475,8 @@ export type ModelHintLevel = 'S' | 'M' | 'L' | 'XL';
  *  no tier table or no runner has reported its models. */
 export interface ModelHintOption {
   level: ModelHintLevel;
+  /** The engine the model runs on. Absent from older servers. */
+  engine?: string | null;
   provider: string | null;
   model: string | null;
   label: string | null;

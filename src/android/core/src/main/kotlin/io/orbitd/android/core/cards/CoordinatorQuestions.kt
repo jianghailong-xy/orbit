@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -13,27 +15,27 @@ import java.time.ZoneId
  * it. The words are iOS's (`CoordinatorQuestionsTest` reads OrbitKit's source).
  */
 object CoordinatorQuestions {
-    const val answeredHeading = "Answered"
-    const val withdrawnHeading = "Withdrawn"
-    const val provenance = "FROM COORDINATOR"
-    const val recommended = "Recommended"
-    const val deliveredToCoordinator = "Delivered to the current coordinator"
-    const val waitingForCoordinator = "Waiting for this project’s next coordinator"
+    val answeredHeading: String get() = englishWords.t(Sessions.approvalCoordinatorAnswered)
+    val withdrawnHeading: String get() = englishWords.t(Sessions.approvalCoordinatorWithdrawn)
+    val provenance: String get() = englishWords.t(Sessions.approvalCoordinatorFrom)
+    val recommended: String get() = englishWords.t(Sessions.ownerRequestRecommended)
+    val deliveredToCoordinator: String get() = englishWords.t(Sessions.approvalCoordinatorDelivered)
+    val waitingForCoordinator: String get() = englishWords.t(Sessions.approvalCoordinatorWaiting)
     /** An answer on the queue behind the turn its coordinator is running: told, but not read yet (web `QUEUED_FOR_COORDINATOR`). */
-    const val queuedForCoordinator = "Queued — the coordinator reads it when its current turn ends"
-    const val freeAnswerPrompt = "Your answer"
-    const val otherOption = "Other — say it in my own words"
-    const val answeredByYou = "Answered by you"
-    const val withdrawnByCoordinator = "Withdrawn by the coordinator"
-    const val withdrawnByYou = "Withdrawn by you"
-    const val coordinatorWithdrew = "The coordinator withdrew it"
-    const val youWithdrew = "You withdrew it"
-    const val yourNote = "Your note"
-    const val viewDetails = "View details"
+    val queuedForCoordinator: String get() = englishWords.t(Sessions.approvalCoordinatorQueued)
+    val freeAnswerPrompt: String get() = englishWords.t(Sessions.ownerRequestYourAnswer)
+    val otherOption: String get() = englishWords.t(Sessions.approvalCoordinatorOther)
+    val answeredByYou: String get() = englishWords.t(Sessions.approvalCoordinatorAnsweredByYou)
+    val withdrawnByCoordinator: String get() = englishWords.t(Sessions.approvalCoordinatorWithdrawnByCoordinator)
+    val withdrawnByYou: String get() = englishWords.t(Sessions.approvalCoordinatorWithdrawnByYou)
+    val coordinatorWithdrew: String get() = englishWords.t(Sessions.approvalCoordinatorItWithdrew)
+    val youWithdrew: String get() = englishWords.t(Sessions.approvalCoordinatorYouWithdrew)
+    val yourNote: String get() = englishWords.t(Sessions.approvalCoordinatorYourNote)
+    val viewDetails: String get() = englishWords.t(Sessions.approvalCoordinatorViewDetails)
     /** The unfolded record's last row, folding it back (board card-ui-polish ③; OrbitKit's `hideDetails`, the web's `HIDE_DETAILS`). */
-    const val hideDetails = "Hide details"
+    val hideDetails: String get() = englishWords.t(Sessions.approvalCoordinatorHideDetails)
     /** What the card calls a file the question links when the question itself gave no name (web `ATTACHED_FILE`). */
-    const val attachedFile = "Attached file"
+    val attachedFile: String get() = englishWords.t(Sessions.approvalCoordinatorAttachedFile)
 
     /** A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`. */
     private val attachmentLink = Regex("""\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)""")
@@ -47,7 +49,7 @@ object CoordinatorQuestions {
      * the link's title, else its text, else [attachedFile] (the web's `linkQuestionFiles`, OrbitKit's `linkingFiles`). Ids inside
      * inline code and links that are still links are left alone.
      */
-    fun linkFiles(asked: String, shown: String = asked): String {
+    fun linkFiles(asked: String, shown: String = asked, l10n: OrbitL10n = englishWords): String {
         val names = mutableMapOf<String, String>()
         attachmentLink.findAll(asked).forEach { match ->
             val name = listOf(3, 4, 1).map { match.groupValues[it].trim() }.firstOrNull { it.isNotEmpty() } ?: return@forEach
@@ -55,7 +57,7 @@ object CoordinatorQuestions {
         }
         val escape = Regex("""[\[\]\\]""")
         return bareAttachment.replace(shown) { match ->
-            val name = (names[match.groupValues[2]] ?: attachedFile).replace(escape) { "\\${it.value}" }
+            val name = (names[match.groupValues[2]] ?: l10n.t(Sessions.approvalCoordinatorAttachedFile)).replace(escape) { "\\${it.value}" }
             "${match.groupValues[1]}[$name](orbit-attachment:${match.groupValues[2]})"
         }
     }
@@ -97,11 +99,12 @@ object CoordinatorQuestions {
 
     fun withdrawn(record: JsonObject) = record.text("resolution") == "WITHDRAWN"
 
-    fun recordHeading(record: JsonObject) = if (withdrawn(record)) withdrawnHeading else answeredHeading
+    fun recordHeading(record: JsonObject, l10n: OrbitL10n = englishWords) =
+        l10n.t(if (withdrawn(record)) Sessions.approvalCoordinatorWithdrawn else Sessions.approvalCoordinatorAnswered)
 
     /** The question's opening as one run of plain text — the Markdown's marks gone, its lines joined — which the card cuts at two.
      * A linked file is named ([linkFiles]) first: flattened, a bare `orbit-attachment:<id>` would be the preview's words. */
-    fun lead(question: JsonObject?): String = CardPreviews.plainText(question?.text("question")?.let { linkFiles(it) })
+    fun lead(question: JsonObject?, l10n: OrbitL10n = englishWords): String = CardPreviews.plainText(question?.text("question")?.let { linkFiles(it, l10n = l10n) })
         .replace(Regex("(?m)^[ \\t]*(?:•|[0-9]{1,9}[.)])[ \\t]+"), "")
         .replace(Regex("\\s+"), " ").trim()
 
@@ -125,12 +128,13 @@ object CoordinatorQuestions {
         if (withdrawn(record) || chosenOption(record) == null) null else words(record)?.let { "“$it”" }
 
     /** The orange line an answer carries while no coordinator has had it. */
-    fun waitingLine(record: JsonObject): String? =
-        if (withdrawn(record) || record.obj("delivery") != null) null else waitingForCoordinator
+    fun waitingLine(record: JsonObject, l10n: OrbitL10n = englishWords): String? =
+        if (withdrawn(record) || record.obj("delivery") != null) null else l10n.t(Sessions.approvalCoordinatorWaiting)
 
     /** Who took a withdrawn question back. */
-    fun withdrewLine(record: JsonObject): String? =
-        if (!withdrawn(record)) null else if (record.text("resolvedBy") == "USER") youWithdrew else coordinatorWithdrew
+    fun withdrewLine(record: JsonObject, l10n: OrbitL10n = englishWords): String? =
+        if (!withdrawn(record)) null
+        else l10n.t(if (record.text("resolvedBy") == "USER") Sessions.approvalCoordinatorYouWithdrew else Sessions.approvalCoordinatorItWithdrew)
 
     /** The reason it was withdrawn with, in quotes. */
     fun withdrawReasonLine(record: JsonObject): String? =
@@ -141,8 +145,8 @@ object CoordinatorQuestions {
         record.text("resolvedAt")?.let { OwnerReview.receiptTime(it, now, zone) }
 
     /** The sheet's line beside FROM COORDINATOR: "asked 08:10". */
-    fun askedAtLine(record: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? =
-        record.text("askedAt")?.let { OwnerReview.receiptTime(it, now, zone) }?.let { "asked $it" }
+    fun askedAtLine(record: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = englishWords): String? =
+        record.text("askedAt")?.let { OwnerReview.receiptTime(it, now, zone) }?.let { l10n.t(Sessions.approvalCoordinatorAskedAt, mapOf("time" to it)) }
 
     /** Whether the sheet ticks the Other row: words alone, on a question that offered options. */
     fun choseOther(record: JsonObject): Boolean =
@@ -155,14 +159,16 @@ object CoordinatorQuestions {
     fun ownWords(record: JsonObject): String? = if (chosenOption(record) == null && !withdrawn(record)) words(record) else null
 
     /** The sheet footer's first line, where Send answer was: who ended it, and when. */
-    fun footerLine(record: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
-        val who = if (!withdrawn(record)) answeredByYou else if (record.text("resolvedBy") == "USER") withdrawnByYou else withdrawnByCoordinator
+    fun footerLine(record: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = englishWords): String {
+        val who = l10n.t(if (!withdrawn(record)) Sessions.approvalCoordinatorAnsweredByYou
+            else if (record.text("resolvedBy") == "USER") Sessions.approvalCoordinatorWithdrawnByYou else Sessions.approvalCoordinatorWithdrawnByCoordinator)
         return time(record, now, zone)?.let { "$who · $it" } ?: who
     }
 
     /** The footer's second line: where the answer went, or the reason it was withdrawn with. */
-    fun footerDetail(record: JsonObject): String? =
-        if (withdrawn(record)) withdrawReasonLine(record) else if (record.obj("delivery") != null) deliveredToCoordinator else waitingForCoordinator
+    fun footerDetail(record: JsonObject, l10n: OrbitL10n = englishWords): String? =
+        if (withdrawn(record)) withdrawReasonLine(record)
+        else l10n.t(if (record.obj("delivery") != null) Sessions.approvalCoordinatorDelivered else Sessions.approvalCoordinatorWaiting)
 
     private fun parse(iso: String?): Instant? = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }
 }

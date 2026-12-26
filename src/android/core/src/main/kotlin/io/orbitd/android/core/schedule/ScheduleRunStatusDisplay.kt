@@ -1,13 +1,15 @@
 package io.orbitd.android.core.schedule
 
-import io.orbitd.android.core.schedule.ScheduleDisplay.fill
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import java.time.Instant
 
 enum class ScheduleRunStatusKind { DIDNT_RUN, QUEUED_FULL, STARTED_ON }
 
-/** The three states and their words, as in the web schedule run card. */
+/** The three states and their words, as in the web schedule run card. Every wording function takes the reader's [OrbitL10n]. */
 object ScheduleRunStatusDisplay {
     private val gaveUpStates = setOf("MISSED", "CANCELLED", "SKIPPED")
+    private val EN = OrbitL10n(UiLanguage.EN)
 
     fun kind(run: ScheduleRunView, status: ScheduleRunSessionStatus?): ScheduleRunStatusKind? {
         val mine = status?.currentTry ?: return null
@@ -23,14 +25,15 @@ object ScheduleRunStatusDisplay {
         return status.tries.indexOfFirst { scheduleIdKey(it.sessionId) == id }
     }
 
-    fun strip(run: ScheduleRunView, accessLevel: String, zone: String): String =
-        fill(ScheduleRunStatusCopy.strip, mapOf("planned" to clock(run.plannedAt, zone),
-            "access" to ScheduleDisplay.accessCopy(accessLevel).label))
+    fun strip(run: ScheduleRunView, accessLevel: String, zone: String, l10n: OrbitL10n = EN): String =
+        l10n.t(ScheduleRunStatusCopy.strip, mapOf("planned" to clock(run.plannedAt, zone),
+            "access" to ScheduleDisplay.accessCopy(accessLevel, l10n).label))
 
     data class Text(val title: String, val body: String, val times: List<String> = emptyList(),
         val gaveUp: String? = null, val next: String? = null)
 
-    fun didntRun(run: ScheduleRunView, status: ScheduleRunSessionStatus, runner: String, now: Instant, zone: String): Text {
+    fun didntRun(run: ScheduleRunView, status: ScheduleRunSessionStatus, runner: String, now: Instant, zone: String,
+                 l10n: OrbitL10n = EN): Text {
         val copy = ScheduleRunStatusCopy.DidntRun
         val tries = status.tries.size
         val reason = when (run.failureReason) {
@@ -41,47 +44,42 @@ object ScheduleRunStatusDisplay {
             else -> if (tries > 1) copy.notPickedUp else copy.notPickedUpOnce
         }
         val next = status.nextDueAt?.let(ScheduleDisplay::parse)?.let { at ->
-            fill(copy.nextRun, mapOf("when" to lowerDay(ScheduleDisplay.whenText(at, now, zone))))
+            l10n.t(copy.nextRun, mapOf("when" to ScheduleDisplay.lowerDay(ScheduleDisplay.whenText(at, now, zone, l10n), l10n)))
         }
-        return Text(copy.title, fill(reason, mapOf("runner" to runner, "tries" to tries.toString())) + " " + copy.nothingChanged,
+        val body = l10n.t(ScheduleCopy.sentences, mapOf("first" to l10n.t(reason, mapOf("runner" to runner, "tries" to tries.toString())),
+            "second" to l10n.t(copy.nothingChanged)))
+        return Text(l10n.t(copy.title), body,
             times = status.tries.map { clock(it.startedAt, zone) },
-            gaveUp = status.gaveUpAt?.let { fill(copy.gaveUp, mapOf("time" to clock(it, zone))) },
+            gaveUp = status.gaveUpAt?.let { l10n.t(copy.gaveUp, mapOf("time" to clock(it, zone))) },
             next = next)
     }
 
-    fun queued(tag: String, body: String, waited: String?, deadline: String, now: Instant, zone: String): Text {
+    fun queued(tag: String, body: String, waited: String?, deadline: String, now: Instant, zone: String, l10n: OrbitL10n = EN): Text {
         val copy = ScheduleRunStatusCopy.Queued
         val at = ScheduleDisplay.parse(deadline)
         val whenText = at?.let {
             val time = ScheduleDisplay.localParts(it, zone).time
-            val day = ScheduleDisplay.dayText(it, now, zone)
-            if (day == ScheduleCopy.Dates.today) time else "$time ${lowerDay(day)}"
+            val offset = ScheduleDisplay.localParts(it, zone).dayNumber - ScheduleDisplay.localParts(now, zone).dayNumber
+            if (offset == 0) time
+            else l10n.t(copy.deadline, mapOf("time" to time, "day" to ScheduleDisplay.lowerDay(ScheduleDisplay.dayText(it, now, zone, l10n), l10n)))
         }
-        return Text(fill(copy.title, mapOf("tag" to tag)), body, next = whenText?.let {
-            fill(if (waited == null) copy.givesUp else copy.waited, mapOf("waited" to waited.orEmpty(), "deadline" to it))
+        return Text(l10n.t(copy.title, mapOf("tag" to tag)), body, next = whenText?.let {
+            if (waited == null) l10n.t(copy.givesUp, mapOf("deadline" to it)) else l10n.t(copy.waited, mapOf("waited" to waited, "deadline" to it))
         })
     }
 
-    fun startedOn(run: ScheduleRunView, status: ScheduleRunSessionStatus, engine: String, runner: String, zone: String): Text? {
+    fun startedOn(run: ScheduleRunView, status: ScheduleRunSessionStatus, engine: String, runner: String, zone: String,
+                  l10n: OrbitL10n = EN): Text? {
         val mine = status.currentTry ?: return null
         val index = runTryIndex(run, status)
         val started = status.tries.getOrNull(index) ?: return null
         val copy = ScheduleRunStatusCopy.StartedOn
-        val why = if (mine.claimed) fill(copy.engineExited, mapOf("engine" to engine))
-            else fill(copy.notPickedUp, mapOf("runner" to runner))
+        val why = if (mine.claimed) l10n.t(copy.engineExited, mapOf("engine" to engine))
+            else l10n.t(copy.notPickedUp, mapOf("runner" to runner))
         val values = mapOf("try" to (index + 1).toString(), "why" to why, "time" to clock(started.startedAt, zone))
-        return Text(fill(copy.title, values), fill(copy.body, values))
+        return Text(l10n.t(copy.title, values), l10n.t(copy.body, values))
     }
 
     private fun clock(value: String, zone: String): String =
         ScheduleDisplay.parse(value)?.let { ScheduleDisplay.localParts(it, zone).time }.orEmpty()
-
-    private fun lowerDay(text: String): String {
-        val dates = ScheduleCopy.Dates
-        return when {
-            text.startsWith(dates.today) -> dates.todayLower + text.removePrefix(dates.today)
-            text.startsWith(dates.tomorrow) -> dates.tomorrowLower + text.removePrefix(dates.tomorrow)
-            else -> text
-        }
-    }
 }

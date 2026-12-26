@@ -5,7 +5,8 @@ import { api } from '../../api';
 import { copyText } from '../../lib/clipboard';
 import { approveGuideAction, dismissGuideAction, helpAskQuery } from '../../lib/help/helpAsk';
 import { meQuery, type Me } from '../../lib/queries';
-import { settingPlace, settingValueLabel } from '../../lib/settingsChange';
+import { settingPlace, settingPlaceTitle, settingValueLabel } from '../../lib/settingsChange';
+import { useLocale, type Translator } from '../../lib/locale';
 import { useToast } from '../../lib/toast';
 import { AppLink } from '../AppLink';
 
@@ -13,15 +14,16 @@ import { AppLink } from '../AppLink';
 // proposed action under the answer that proposed it. Every word but the reason is the server's. Nothing is changed
 // or sent until Approve (or Re-send) is pressed, and that press is the signed-in owner's own.
 
-const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+const clock = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '');
 
 /** A setting's value as Settings shows it, for a key this client knows; the raw value otherwise. */
-function valueLabel(key: string, value: unknown): string {
-  return isTieredSettingKey(key) ? settingValueLabel(key, value) : String(value);
+function valueLabel(key: string, value: unknown, t: Translator['t']): string {
+  return isTieredSettingKey(key) ? settingValueLabel(key, value, t) : String(value);
 }
 
 /** A command to copy and run by hand. Copying is all this card does. */
 export function GuideCommandCard({ card }: { card: Extract<GuideCard, { kind: 'copy-command' }> }) {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   const copy = async () => setCopied(await copyText(card.command));
   return (
@@ -30,7 +32,7 @@ export function GuideCommandCard({ card }: { card: Extract<GuideCard, { kind: 'c
       <pre className="guide-command">{card.command}</pre>
       <div className="guide-card-note">{card.note}</div>
       <div className="guide-card-foot">
-        <button type="button" className="guide-card-primary" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy command'}</button>
+        <button type="button" className="guide-card-primary" onClick={() => void copy()}>{t(copied ? 'common.guideCopied' : 'common.guideCopyCommand')}</button>
       </div>
     </div>
   );
@@ -42,6 +44,7 @@ export function GuideCommandCard({ card }: { card: Extract<GuideCard, { kind: 'c
  * own save of the value the card replaced.
  */
 export function GuideActionView({ askId, action }: { askId: string; action: GuideActionCard }) {
+  const { t, resolved } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
   const [pressing, setPressing] = useState(false);
@@ -64,32 +67,35 @@ export function GuideActionView({ askId, action }: { askId: string; action: Guid
     press(async () => {
       qc.setQueryData(key, await approveGuideAction(askId, action.id));
       if (action.setting) await qc.invalidateQueries({ queryKey: meQuery().queryKey });
-    }, 'The card could not be approved.');
+    }, t('common.guideApproveError'));
   const dismiss = () =>
-    press(async () => qc.setQueryData(key, await dismissGuideAction(askId, action.id)), 'The card could not be dismissed.');
+    press(async () => qc.setQueryData(key, await dismissGuideAction(askId, action.id)), t('common.guideDismissError'));
   const undo = (setting: NonNullable<GuideActionCard['setting']>) =>
     press(async () => {
       qc.setQueryData(meQuery().queryKey, await api<Me>('/users/me/preferences', { method: 'PATCH', body: { [setting.key]: setting.from } }));
       setUndone(true);
-    }, "Couldn't save the setting");
+    }, t('sessions.approvalSettingsSaveFailed'));
 
   const { setting, resend } = action;
+  const place = setting ? settingPlace(setting.key) : null;
+  const settingTitle = setting?.key === 'modelRouting' && setting.title === 'Model routing'
+    ? t('settings.pageModelRouting')
+    : place ? settingPlaceTitle(place, t) : setting?.title;
   if (action.state === 'approved') {
-    const place = setting ? settingPlace(setting.key) : null;
     return (
       <div className="guide-card" data-guide-action={action.kind} data-guide-action-state="approved">
-        <div className="guide-card-head">{setting ? '✓ Changed' : '✓ Sent again'}</div>
-        {setting && <div className="guide-card-title">{setting.title} <span className="guide-card-value">{valueLabel(setting.key, setting.to)}</span></div>}
+        <div className="guide-card-head">{t(setting ? 'common.guideChanged' : 'common.guideSentAgain')}</div>
+        {setting && <div className="guide-card-title">{settingTitle} <span className="guide-card-value">{valueLabel(setting.key, setting.to, t)}</span></div>}
         {resend && <div className="guide-card-title">{resend.sessionTitle}</div>}
         <div className="guide-card-note">
-          Approved by you · {clock(action.decidedAt)}
+          {t('sessions.approvalRecordApproved', { time: clock(action.decidedAt, resolved) })}
           {setting && (
             <>
               {' · '}
-              {undone ? 'Undone' : (
-                <button type="button" className="guide-card-link" disabled={pressing} onClick={() => void undo(setting)}>Undo</button>
+              {undone ? t('sessions.approvalSettingsUndone') : (
+                <button type="button" className="guide-card-link" disabled={pressing} onClick={() => void undo(setting)}>{t('common.undo')}</button>
               )}
-              {place && <>{' · '}<AppLink className="guide-card-link" to={place.path}>Open in Settings</AppLink></>}
+              {place && <>{' · '}<AppLink className="guide-card-link" to={place.path}>{t('sessions.approvalSettingsOpen')}</AppLink></>}
             </>
           )}
         </div>
@@ -100,13 +106,13 @@ export function GuideActionView({ askId, action }: { askId: string; action: Guid
   return (
     <div className="guide-card" data-guide-action={action.kind} data-guide-action-state={action.state}>
       <div className="guide-card-head">
-        <span>{action.title}</span>
-        <span className="guide-card-tag">Proposed by the assistant</span>
+        <span>{t(setting ? 'common.guideChangeSetting' : 'common.guideResendLast')}</span>
+        <span className="guide-card-tag">{t('common.guideProposed')}</span>
       </div>
       {setting && (
         <div className="guide-card-title">
-          {setting.title}{' '}
-          <span className="guide-card-value">{valueLabel(setting.key, setting.from)} → {valueLabel(setting.key, setting.to)}</span>
+          {settingTitle}{' '}
+          <span className="guide-card-value">{valueLabel(setting.key, setting.from, t)} → {valueLabel(setting.key, setting.to, t)}</span>
         </div>
       )}
       {resend && (
@@ -115,19 +121,19 @@ export function GuideActionView({ askId, action }: { askId: string; action: Guid
           <div className="guide-card-note guide-card-quote">{resend.text}</div>
         </>
       )}
-      {action.reason && <div className="guide-card-note">The assistant's reason: {action.reason}</div>}
+      {action.reason && <div className="guide-card-note">{t('common.guideReason', { reason: action.reason })}</div>}
       {pending ? (
         <div className="guide-card-foot">
-          <button type="button" className="guide-card-text" disabled={pressing} onClick={() => void dismiss()}>Dismiss</button>
+          <button type="button" className="guide-card-text" disabled={pressing} onClick={() => void dismiss()}>{t('common.dismiss')}</button>
           <button type="button" className="guide-card-primary" disabled={pressing} onClick={() => void approve()}>
-            {resend ? 'Re-send' : 'Approve'}
+            {resend ? t('common.guideResend') : t('sessions.approvalApprove')}
           </button>
         </div>
       ) : (
         <div className="guide-card-note">
           {action.state === 'dismissed'
-            ? 'Dismissed. Nothing was changed.'
-            : setting ? 'This setting changed since it was proposed. Nothing was changed.' : 'This card no longer applies. Nothing was sent.'}
+            ? t('common.guideDismissed')
+            : setting ? t('common.guideSettingStale') : t('common.guideResendStale')}
         </div>
       )}
     </div>

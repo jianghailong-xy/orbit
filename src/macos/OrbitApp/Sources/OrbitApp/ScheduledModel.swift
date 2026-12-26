@@ -81,6 +81,9 @@ final class ScheduledModel {
 
     private let api: APIClient
 
+    /// The words this model writes itself, in the reader's language.
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
+
     init(baseURL: URL, tokenStore: TokenStore) {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
     }
@@ -141,7 +144,7 @@ final class ScheduledModel {
         let runs = timelineRuns
         let drafts = workspaceFilter == nil ? self.drafts : self.drafts.filter { $0.runsIn?.workspaceId == workspaceFilter }
         return ScheduleDisplay.timeline(schedules: shown, runs: runs, drafts: drafts, waitingTasks: shownWaitingTasks,
-                                        now: now, timezone: timezone)
+                                        now: now, timezone: timezone, l10n: l10n)
     }
 
     func schedule(_ id: String) -> ScheduleView? {
@@ -318,7 +321,7 @@ final class ScheduledModel {
         do {
             _ = try await press()
         } catch {
-            said = Self.refusal(error)
+            said = refusal(error)
             errorText = said
         }
         await load()
@@ -342,10 +345,11 @@ final class ScheduledModel {
         do {
             switch try await press() {
             case .decided(let answered): if let answered { cards[card.id] = answered }
-            case .stale(let message): result = .withdrawn(message.isEmpty ? Self.withdrawn : message)
+            case .stale(let message): result = .withdrawn(message.isEmpty ? l10n.t(OrbitL10n.Projects.scheduleRefusalWithdrawn)
+                                                                    : ScheduleDisplay.pressFailureWords(message, l10n: l10n))
             }
         } catch {
-            result = .refused(Self.refusal(error))
+            result = .refused(refusal(error))
         }
         await load()
         await loadCard(card.id)
@@ -359,7 +363,7 @@ final class ScheduledModel {
         do {
             return try await api.scheduleChangeConversation(id)
         } catch {
-            errorText = Self.refusal(error)
+            errorText = refusal(error)
             return nil
         }
     }
@@ -421,7 +425,7 @@ final class ScheduledModel {
         do {
             return try await api.openScheduleChange(id, text: text, picks: picks)
         } catch {
-            errorText = Self.refusal(error)
+            errorText = refusal(error)
             return nil
         }
     }
@@ -435,7 +439,7 @@ final class ScheduledModel {
             draftPanel = DraftPanel(sessionID: answer.sessionId, typed: text)
             return true
         } catch {
-            errorText = Self.refusal(error)
+            errorText = refusal(error)
             return false
         }
     }
@@ -458,15 +462,13 @@ final class ScheduledModel {
             approvals[approvalID] = nil
             return nil
         } catch {
-            return Self.refusal(error)
+            return refusal(error)
         }
     }
 
     /// The server's own sentence for a refusal, else what went wrong in plain words.
-    static func refusal(_ error: Error) -> String {
-        ScheduleDisplay.pressFailure(error)
+    private func refusal(_ error: Error) -> String {
+        ScheduleDisplay.pressFailure(error, l10n: l10n)
     }
 
-    static let unreachable = ScheduleDisplay.PressFailure.unreachable
-    static let withdrawn = "This card was withdrawn."
 }

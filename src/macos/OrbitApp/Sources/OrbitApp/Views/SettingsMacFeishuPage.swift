@@ -3,7 +3,7 @@ import SwiftUI
 import OrbitKit
 
 // Settings → Integrations → Feishu (web `FeishuIntegrationPage.tsx`, `FeishuAgentSetup.tsx`): the account's own Feishu
-// or Lark app, in the web's card order. The words are `FeishuCopy`'s. Each card is a view of its own.
+// or Lark app, in the web's card order. The words are `FeishuCopy.Words(l10n)`. Each card is a view of its own.
 
 struct SettingsMacFeishuPage: View {
     @Environment(AppModel.self) private var model
@@ -17,11 +17,13 @@ struct SettingsMacFeishuPage: View {
 
 private struct FeishuPageBody: View {
     let feishu: FeishuModel
+    @Environment(\.l10n) private var l10n
     @State private var replacing = false
     @State private var setupCode: String?
     /// A one-time code is shown and not used yet: the page reads again until its sender is the owner.
     @State private var awaitingOwner = false
 
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
     private var polls: Bool { feishu.integration?.isSettingUp == true || awaitingOwner }
 
     var body: some View {
@@ -49,8 +51,8 @@ private struct FeishuPageBody: View {
 
     @ViewBuilder private func top(_ integration: FeishuIntegration) -> some View {
         if !integration.allowed {
-            FeishuNotice(title: FeishuCopy.notAllowed,
-                         detail: integration.app == nil ? FeishuCopy.notAllowedNoApp : FeishuCopy.notAllowedWithApp)
+            FeishuNotice(title: w.notAllowed,
+                         detail: integration.app == nil ? w.notAllowedNoApp : w.notAllowedWithApp)
         } else {
             if let code = setupCode {
                 FeishuApprovalCard(feishu: feishu, code: code) { approved in
@@ -75,8 +77,9 @@ private struct FeishuPageBody: View {
 
     private func loadFailed(_ why: String) -> some View {
         SettingsMacCard {
-            SettingsMacRow(title: FeishuCopy.loadFailed, description: why, first: true) {
-                Button("Retry") { Task { await feishu.load() } }.buttonStyle(MacWebButtonStyle(small: true))
+            SettingsMacRow(title: w.loadFailed, description: why, first: true) {
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await feishu.load() } }
+                    .buttonStyle(MacWebButtonStyle(small: true))
             }
         }
     }
@@ -181,14 +184,15 @@ private struct FeishuCode: View {
 }
 
 private struct FeishuCopyButton: View {
+    @Environment(\.l10n) private var l10n
     let text: String
-    var label = "Copy"
+    var label: String? = nil
     var kind: MacWebButtonStyle.Kind = .bordered
     @State private var copied = 0
     @State private var showsCopied = false
 
     var body: some View {
-        Button(showsCopied ? "Copied" : label) {
+        Button(showsCopied ? l10n.t(OrbitL10n.Common.helpCopied) : (label ?? l10n.t(OrbitL10n.Common.helpCopy))) {
             PlatformPasteboard.copyString(text)
             showsCopied = true
             copied += 1
@@ -302,9 +306,11 @@ private extension AppModel {
 
     var feishuWorkspaces: [Agent] { (agents?.items ?? []).filter { $0.enabled != false } }
 
-    func feishuMachine(_ workspace: Agent?) -> String {
-        guard let id = workspace?.runnerId, let runner = agents?.runnerRow(id) else { return "its runner" }
-        return RunnerPageFormat.displayName(runner)
+    func feishuMachine(_ workspace: Agent?, l10n: OrbitL10n) -> String {
+        guard let id = workspace?.runnerId, let runner = agents?.runnerRow(id) else {
+            return l10n.t(OrbitL10n.Settings.feishuItsRunner)
+        }
+        return RunnerPageFormat.displayName(runner, l10n: l10n)
     }
 }
 
@@ -318,8 +324,11 @@ private struct FeishuAgentCard: View {
     let takesCode: Bool
     let onCode: (String) -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var enteringCode = false
     @State private var code = ""
+
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
 
     private var prompt: String {
         app.map { FeishuCopy.managePrompt(origin: feishu.origin, app: $0) } ?? FeishuCopy.agentPrompt(origin: feishu.origin)
@@ -327,16 +336,16 @@ private struct FeishuAgentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("✦ \(app == nil ? FeishuCopy.agentTitle : FeishuCopy.manageTitle)")
+            Text("✦ \(app == nil ? w.agentTitle : w.manageTitle)")
                 .font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
-            Text(app == nil ? FeishuCopy.agentHelp : FeishuCopy.manageHelp)
+            Text(app == nil ? w.agentHelp : w.manageHelp)
                 .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
             if agentReady {
                 HStack(spacing: 10) {
-                    FeishuButton(title: app == nil ? FeishuCopy.agentLaunch : FeishuCopy.manageLaunch, kind: .primary,
+                    FeishuButton(title: app == nil ? w.agentLaunch : w.manageLaunch, kind: .primary,
                                  busy: feishu.busy.contains("agent"), action: launch)
-                    FeishuHint(FeishuCopy.launchHint)
+                    FeishuHint(w.launchHint)
                 }
             }
             promptBox
@@ -356,14 +365,14 @@ private struct FeishuAgentCard: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            FeishuCopyButton(text: prompt, label: "Copy prompt", kind: .primary)
+            FeishuCopyButton(text: prompt, label: l10n.t(OrbitL10n.Settings.feishuCopyPrompt), kind: .primary)
         }
         .padding(12)
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     @ViewBuilder private var codeEntry: some View {
-        Button(FeishuCopy.haveCode) { enteringCode.toggle() }
+        Button(w.haveCode) { enteringCode.toggle() }
             .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
         if enteringCode {
             HStack(spacing: 8) {
@@ -371,7 +380,7 @@ private struct FeishuAgentCard: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 220)
                     .onSubmit(submit)
-                Button(FeishuCopy.checkCode, action: submit)
+                Button(w.checkCode, action: submit)
                     .buttonStyle(MacWebButtonStyle(kind: .primary, small: true))
                     .disabled(FeishuCopy.setupCode(code).isEmpty)
             }
@@ -393,7 +402,7 @@ private struct FeishuAgentCard: View {
                 model.selectedSection = .agents
                 model.route(to: .session(setup.sessionId))
             case .failure(let failure):
-                model.feishuToast(failure.reason, failed: FeishuCopy.launchFailed)
+                model.feishuToast(failure.reason, failed: w.launchFailed)
             }
         }
     }
@@ -406,24 +415,27 @@ private struct FeishuApprovalCard: View {
     /// The card is done with: true once approved.
     let onDone: (Bool) -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var request: Result<FeishuSetupRequest, FeishuFailure>?
     @State private var secret = ""
     @State private var confirmed = false
     @State private var failure: (title: String, why: String)?
 
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
+
     var body: some View {
-        SettingsMacSection(title: FeishuCopy.approveTitle) {
+        SettingsMacSection(title: w.approveTitle) {
             FeishuCard {
                 switch request {
                 case nil: ProgressView().frame(maxWidth: .infinity)
                 case .failure(let failure):
-                    FeishuNotice(title: FeishuCopy.codeUnavailable, detail: failure.reason)
+                    FeishuNotice(title: w.codeUnavailable, detail: failure.reason)
                     dismissRow
                 case .success(let request): content(request)
                 }
             }
         }
-        .task { request = await feishu.setupRequest(code: code) }
+        .task { request = await feishu.setupRequest(code: code, l10n: l10n) }
         .onDisappear { secret = "" }
     }
 
@@ -431,44 +443,46 @@ private struct FeishuApprovalCard: View {
         facts(request)
         if request.isPending {
             if let old = request.replaces {
-                FeishuNotice(title: FeishuCopy.willReplace, detail: FeishuCopy.replaceWarning(old))
+                FeishuNotice(title: w.willReplace, detail: FeishuCopy.replaceWarning(old, l10n: l10n))
             }
-            FeishuField(label: "App Secret", hint: FeishuCopy.approveSecretHint) {
-                SecureField(FeishuCopy.approveSecretPlaceholder, text: $secret)
+            FeishuField(label: l10n.t(OrbitL10n.Settings.feishuAppSecretLabel), hint: w.approveSecretHint) {
+                SecureField(w.approveSecretPlaceholder, text: $secret)
             }
             if request.replaces != nil {
-                Toggle(FeishuCopy.confirmReplace, isOn: $confirmed).toggleStyle(.checkbox).font(.orbitSubtext)
+                Toggle(w.confirmReplace, isOn: $confirmed).toggleStyle(.checkbox).font(.orbitSubtext)
             }
             if let failure { FeishuNotice(title: failure.title, detail: failure.why, error: true) }
             HStack(spacing: 8) {
                 Spacer()
-                FeishuButton(title: "Decline", busy: feishu.busy.contains("decline"), action: decline)
+                FeishuButton(title: l10n.t(OrbitL10n.Settings.feishuDecline), busy: feishu.busy.contains("decline"), action: decline)
                     .disabled(feishu.busy.contains("approve"))
-                FeishuButton(title: FeishuCopy.approve, kind: .primary, busy: feishu.busy.contains("approve"), action: approve)
+                FeishuButton(title: w.approve, kind: .primary, busy: feishu.busy.contains("approve"), action: approve)
                     .disabled(trimmed.isEmpty || (request.replaces != nil && !confirmed) || feishu.busy.contains("decline"))
             }
         } else {
-            FeishuNotice(title: FeishuCopy.requestOverTitle(request.status), detail: FeishuCopy.requestOver)
+            FeishuNotice(title: FeishuCopy.requestOverTitle(request.status, l10n: l10n), detail: w.requestOver)
             dismissRow
         }
     }
 
     private func facts(_ request: FeishuSetupRequest) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-            FeishuFact(name: "Verification code") { FeishuCode(request.userCode) }
-            FeishuFact(name: "Platform") {
-                Text(FeishuCopy.platformName(request.platform))
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuVerificationCode)) { FeishuCode(request.userCode) }
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuPlatformLabel)) {
+                Text(FeishuCopy.platformName(request.platform, l10n: l10n))
                 FeishuHint("(\(FeishuCopy.host(request.platform)))")
             }
-            FeishuFact(name: "App ID") { FeishuCode(request.appId) }
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuAppIdLabel)) { FeishuCode(request.appId) }
             if let ip = request.requesterIp {
-                FeishuFact(name: "Requested from") {
+                FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuRequestedFrom)) {
                     FeishuCode(ip)
-                    if request.sameNetworkAsBrowser { FeishuBadge(text: "Same network as this Mac", tone: .success) }
+                    if request.sameNetworkAsBrowser {
+                        FeishuBadge(text: l10n.t(OrbitL10n.Settings.feishuSameNetworkMacBadge), tone: .success)
+                    }
                 }
             }
             if let email = model.user?.email {
-                FeishuFact(name: "Orbit account") { Text(email) }
+                FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuOrbitAccount)) { Text(email) }
             }
         }
     }
@@ -476,7 +490,7 @@ private struct FeishuApprovalCard: View {
     private var dismissRow: some View {
         HStack {
             Spacer()
-            Button("Dismiss") { onDone(false) }.buttonStyle(MacWebButtonStyle())
+            Button(l10n.t(OrbitL10n.Common.dismiss)) { onDone(false) }.buttonStyle(MacWebButtonStyle())
         }
     }
 
@@ -485,11 +499,11 @@ private struct FeishuApprovalCard: View {
     private func approve() {
         Task {
             if let why = await feishu.approve(code: code, appSecret: trimmed, confirmReplace: confirmed) {
-                failure = (FeishuCopy.approveFailed, why)
+                failure = (w.approveFailed, why)
                 return
             }
             secret = ""
-            model.showToast(FeishuCopy.approved, subtitle: FeishuCopy.approvedDetail)
+            model.showToast(w.approved, subtitle: w.approvedDetail)
             onDone(true)
         }
     }
@@ -497,10 +511,10 @@ private struct FeishuApprovalCard: View {
     private func decline() {
         Task {
             if let why = await feishu.decline(code: code) {
-                failure = (FeishuCopy.declineFailed, why)
+                failure = (w.declineFailed, why)
                 return
             }
-            model.showToast(FeishuCopy.declined)
+            model.showToast(w.declined)
             onDone(false)
         }
     }
@@ -514,14 +528,17 @@ private struct FeishuAppCard: View {
     let allowed: Bool
     let onReplace: () -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var confirmingRemove = false
 
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
+
     var body: some View {
-        SettingsMacSection(title: FeishuCopy.yourApp, action: AnyView(badge)) {
+        SettingsMacSection(title: w.yourApp, action: AnyView(badge)) {
             SettingsMacCard {
                 VStack(alignment: .leading, spacing: 16) {
-                    if app.secretUnreadable { FeishuNotice(title: FeishuCopy.secretUnreadable) }
-                    if let error = app.lastError { FeishuNotice(title: FeishuCopy.problem, detail: error, error: true) }
+                    if app.secretUnreadable { FeishuNotice(title: w.secretUnreadable) }
+                    if let error = app.lastError { FeishuNotice(title: w.problem, detail: error, error: true) }
                     facts
                 }
                 .padding(.vertical, 16)
@@ -530,51 +547,53 @@ private struct FeishuAppCard: View {
                 actions
             }
         }
-        .orbitConfirmation(FeishuCopy.removeTitle, isPresented: $confirmingRemove) {
-            Button(FeishuCopy.removeApp, role: .destructive) {
-                Task { model.feishuToast(await feishu.remove(), failed: FeishuCopy.removeFailed, done: FeishuCopy.removed) }
+        .orbitConfirmation(w.removeTitle, isPresented: $confirmingRemove) {
+            Button(w.removeApp, role: .destructive) {
+                Task { model.feishuToast(await feishu.remove(), failed: w.removeFailed, done: w.removed) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text(FeishuCopy.removeDetail)
+            Text(w.removeDetail)
         }
     }
 
     private var badge: FeishuBadge {
-        if app.secretUnreadable { return FeishuBadge(text: FeishuCopy.needsSecret, tone: .warning) }
-        return app.enabled ? FeishuBadge(text: "Saved", tone: .success) : FeishuBadge(text: "Off")
+        if app.secretUnreadable { return FeishuBadge(text: w.needsSecret, tone: .warning) }
+        return app.enabled
+            ? FeishuBadge(text: l10n.t(OrbitL10n.Settings.feishuBadgeSaved), tone: .success)
+            : FeishuBadge(text: l10n.t(OrbitL10n.Common.off))
     }
 
     private var facts: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-            FeishuFact(name: "Platform") {
-                Text(FeishuCopy.platformName(app.platform))
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuPlatformLabel)) {
+                Text(FeishuCopy.platformName(app.platform, l10n: l10n))
                 FeishuHint("(\(FeishuCopy.host(app.platform)))")
             }
-            FeishuFact(name: "App ID") { FeishuCode(app.appId) }
-            FeishuFact(name: "App Secret") {
-                FeishuHint(app.secretUnreadable ? FeishuCopy.secretSavedUnreadable : FeishuCopy.secretSaved)
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuAppIdLabel)) { FeishuCode(app.appId) }
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuAppSecretLabel)) {
+                FeishuHint(app.secretUnreadable ? w.secretSavedUnreadable : w.secretSaved)
             }
-            FeishuFact(name: "Connection") { Text(FeishuCopy.connection(app)) }
-            if let bot = app.botName { FeishuFact(name: "Bot") { Text(bot) } }
-            FeishuFact(name: "Last event") {
-                FeishuHint(app.lastEventAt.flatMap(RelativeTime.parse)?.formatted(date: .numeric, time: .standard)
-                    ?? FeishuCopy.noEvent)
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuConnectionLabel)) { Text(FeishuCopy.connection(app, l10n: l10n)) }
+            if let bot = app.botName { FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuBotLabel)) { Text(bot) } }
+            FeishuFact(name: l10n.t(OrbitL10n.Settings.feishuLastEventLabel)) {
+                FeishuHint(app.lastEventAt.flatMap(RelativeTime.parse).map { l10n.formatDate($0, template: "yMd jms") }
+                    ?? w.noEvent)
             }
         }
     }
 
     @ViewBuilder private var switches: some View {
-        row(FeishuCopy.useApp, FeishuCopy.useAppHint, "enabled", app.enabled)
-        row(FeishuCopy.alerts, FeishuCopy.alertsHint, "alertsInFeishu", app.alertsInFeishu)
+        row(w.useApp, w.useAppHint, "enabled", app.enabled)
+        row(w.alerts, w.alertsHint, "alertsInFeishu", app.alertsInFeishu)
         // These two only shape alert cards, so they are shown only while alerts are sent; their values are kept.
         if app.alertsInFeishu {
-            row(FeishuCopy.detail, FeishuCopy.detailHint, "messageDetail", app.messageDetail == "FULL") {
+            row(w.detail, w.detailHint, "messageDetail", app.messageDetail == "FULL") {
                 .string($0 ? "FULL" : "TITLES_ONLY")
             }
-            row(FeishuCopy.approvals, FeishuCopy.approvalsHint, "approvalsInFeishu", app.approvalsInFeishu)
+            row(w.approvals, w.approvalsHint, "approvalsInFeishu", app.approvalsInFeishu)
         }
-        row(FeishuCopy.showOrbit, FeishuCopy.showOrbitHint, "showOrbit", app.showOrbit)
+        row(w.showOrbit, w.showOrbitHint, "showOrbit", app.showOrbit)
     }
 
     private func row(_ title: String, _ hint: String, _ key: String, _ on: Bool,
@@ -587,10 +606,10 @@ private struct FeishuAppCard: View {
 
     private var workspaceRow: some View {
         let key = "defaultWorkspaceId"
-        var options: [MacWebSelect<String?>.Option] = [.init(value: nil, label: FeishuCopy.noDefaultWorkspace)]
+        var options: [MacWebSelect<String?>.Option] = [.init(value: nil, label: w.noDefaultWorkspace)]
         options += model.feishuWorkspaces.map { .init(value: $0.id, label: $0.name) }
-        return SettingsMacRow(title: FeishuCopy.defaultWorkspace, description: FeishuCopy.defaultWorkspaceHint) {
-            MacWebSelect<String?>(label: FeishuCopy.defaultWorkspace, options: options,
+        return SettingsMacRow(title: w.defaultWorkspace, description: w.defaultWorkspaceHint) {
+            MacWebSelect<String?>(label: w.defaultWorkspace, options: options,
                                   selection: Binding(get: { app.defaultWorkspaceId },
                                                      set: { change(key, $0.map(JSONValue.string) ?? .null) }),
                                   width: 200)
@@ -601,9 +620,9 @@ private struct FeishuAppCard: View {
     private var actions: some View {
         HStack(spacing: 8) {
             Spacer()
-            Button(FeishuCopy.replaceCredentials, action: onReplace)
+            Button(w.replaceCredentials, action: onReplace)
                 .buttonStyle(MacWebButtonStyle()).disabled(!allowed)
-            FeishuButton(title: FeishuCopy.removeApp, kind: .danger, busy: feishu.busy.contains("remove")) {
+            FeishuButton(title: w.removeApp, kind: .danger, busy: feishu.busy.contains("remove")) {
                 confirmingRemove = true
             }
         }
@@ -611,7 +630,7 @@ private struct FeishuAppCard: View {
     }
 
     private func change(_ key: String, _ value: JSONValue) {
-        Task { model.feishuToast(await feishu.change(key, value), failed: FeishuCopy.changeFailed) }
+        Task { model.feishuToast(await feishu.change(key, value), failed: w.changeFailed) }
     }
 }
 
@@ -622,24 +641,27 @@ private struct FeishuOwnerCard: View {
     let app: FeishuApp
     @Binding var awaitingOwner: Bool
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     @State private var code: FeishuConnectCode?
     @State private var confirmingDisconnect = false
 
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
     private var owned: Bool { app.ownerOpenId != nil }
 
     var body: some View {
-        SettingsMacSection(title: FeishuCopy.account,
-                           action: AnyView(FeishuBadge(text: owned ? "Connected" : "Not connected", tone: owned ? .success : .plain))) {
+        SettingsMacSection(title: w.account,
+                           action: AnyView(FeishuBadge(text: l10n.t(owned ? OrbitL10n.Common.menuBarConnected : OrbitL10n.Settings.feishuNotConnected),
+                                                       tone: owned ? .success : .plain))) {
             FeishuCard {
                 state
                 if owned && app.ownerName == nil {
-                    FeishuNotice(title: FeishuCopy.nameUnread, detail: FeishuCopy.nameUnreadDetail) {
+                    FeishuNotice(title: w.nameUnread, detail: w.nameUnreadDetail) {
                         FeishuCopyButton(text: FeishuCopy.ownerNameFixPrompt(origin: feishu.origin, app: app),
-                                         label: FeishuCopy.copyFixPrompt)
+                                         label: w.copyFixPrompt)
                     }
                 }
-                FeishuHint(FeishuCopy.ownerHint)
+                FeishuHint(w.ownerHint)
                 if let code { codeBox(code) }
                 actions
             }
@@ -651,20 +673,20 @@ private struct FeishuOwnerCard: View {
             guard let code, let end = RelativeTime.parse(code.expiresAt) else { return }
             if (try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))) != nil { awaitingOwner = false }
         }
-        .orbitConfirmation(FeishuCopy.disconnectTitle, isPresented: $confirmingDisconnect) {
-            Button(FeishuCopy.disconnect, role: .destructive, action: disconnect)
-            Button("Cancel", role: .cancel) {}
+        .orbitConfirmation(w.disconnectTitle, isPresented: $confirmingDisconnect) {
+            Button(w.disconnect, role: .destructive, action: disconnect)
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text(FeishuCopy.disconnectDetail)
+            Text(w.disconnectDetail)
         }
     }
 
     private var state: some View {
         Group {
             if owned {
-                Text("Connected as \(Text(app.ownerName ?? FeishuCopy.unnamedOwner).fontWeight(.semibold)).")
+                connectedAsText(app.ownerName ?? w.unnamedOwner)
             } else {
-                Text(FeishuCopy.noOwner)
+                Text(w.noOwner)
             }
         }
         .font(.orbitListTitle)
@@ -672,8 +694,28 @@ private struct FeishuOwnerCard: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private func connectedAsText(_ name: String) -> Text {
+        l10n.segments(OrbitL10n.Settings.feishuConnectedAs, ["name": .text(name)]).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let s): return acc + Text(s)
+            case .tag(0, let children):
+                return acc + Text(children.map { segmentText($0) }.joined()).fontWeight(.semibold)
+            case .tag(_, let children):
+                return acc + Text(children.map { segmentText($0) }.joined())
+            }
+        }
+    }
+
+    private func segmentText(_ seg: OrbitL10n.Segment) -> String {
+        switch seg {
+        case .text(let s): return s
+        case .tag(_, let children): return children.map { segmentText($0) }.joined()
+        }
+    }
+
     private func codeBox(_ code: FeishuConnectCode) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let expires = RelativeTime.parse(code.expiresAt).map { FeishuCopy.time($0, l10n: l10n) } ?? code.expiresAt
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Text(code.code)
                     .font(.orbitSettingsTitle.monospaced())
@@ -682,9 +724,9 @@ private struct FeishuOwnerCard: View {
                     .textSelection(.enabled)
                 FeishuCopyButton(text: code.code)
             }
-            FeishuHint("\(FeishuCopy.codeHint) \(RelativeTime.parse(code.expiresAt).map(FeishuCopy.time) ?? code.expiresAt).")
+            FeishuHint(FeishuCopy.sendCodeHint(until: expires, l10n: l10n))
             if let url = URL(string: code.applink) {
-                Button(FeishuCopy.openBot) { openURL(url) }.buttonStyle(MacWebButtonStyle(kind: .primary))
+                Button(w.openBot) { openURL(url) }.buttonStyle(MacWebButtonStyle(kind: .primary))
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
@@ -696,14 +738,14 @@ private struct FeishuOwnerCard: View {
         HStack(spacing: 8) {
             Spacer()
             if owned {
-                FeishuButton(title: FeishuCopy.disconnect, kind: .danger, busy: feishu.busy.contains("disconnect")) {
+                FeishuButton(title: w.disconnect, kind: .danger, busy: feishu.busy.contains("disconnect")) {
                     confirmingDisconnect = true
                 }
             }
-            FeishuButton(title: FeishuCopy.sendTest, busy: feishu.busy.contains("test"), action: sendTest)
+            FeishuButton(title: w.sendTest, busy: feishu.busy.contains("test"), action: sendTest)
                 .disabled(!owned)
-                .help(owned ? "" : FeishuCopy.sendTestNeedsOwner)
-            FeishuButton(title: code != nil ? FeishuCopy.anotherCode : owned ? FeishuCopy.differentAccount : FeishuCopy.connectAccount,
+                .help(owned ? "" : w.sendTestNeedsOwner)
+            FeishuButton(title: code != nil ? w.anotherCode : owned ? w.differentAccount : w.connectAccount,
                          kind: owned ? .bordered : .primary, busy: feishu.busy.contains("code"), action: generate)
         }
     }
@@ -720,22 +762,22 @@ private struct FeishuOwnerCard: View {
                 code = answer
                 awaitingOwner = true
             case .failure(let failure):
-                model.feishuToast(failure.reason, failed: FeishuCopy.codeFailed)
+                model.feishuToast(failure.reason, failed: w.codeFailed)
             }
         }
     }
 
     private func sendTest() {
         Task {
-            model.feishuToast(await feishu.sendTest(), failed: FeishuCopy.testFailed,
-                              done: FeishuCopy.testSent, detail: FeishuCopy.testSentDetail)
+            model.feishuToast(await feishu.sendTest(), failed: w.testFailed,
+                              done: w.testSent, detail: w.testSentDetail)
         }
     }
 
     private func disconnect() {
         Task {
-            model.feishuToast(await feishu.disconnectOwner(), failed: FeishuCopy.disconnectFailed,
-                              done: FeishuCopy.disconnected, detail: FeishuCopy.disconnectedDetail)
+            model.feishuToast(await feishu.disconnectOwner(), failed: w.disconnectFailed,
+                              done: w.disconnected, detail: w.disconnectedDetail)
         }
     }
 }
@@ -746,6 +788,7 @@ private struct FeishuAccessCard: View {
     let feishu: FeishuModel
     let app: FeishuApp
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var draft: FeishuAccessSettings
     /// Limits typed out of range, or left empty: Save waits for them.
     @State private var badLimits: Set<String> = []
@@ -759,21 +802,22 @@ private struct FeishuAccessCard: View {
         _draft = State(initialValue: app.access)
     }
 
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
     private var saving: Bool { feishu.busy.contains("access") }
     private var changed: Bool { draft != app.access || !badLimits.isEmpty }
 
     var body: some View {
-        SettingsMacSection(title: FeishuCopy.access,
-                           action: app.access.isOpen ? AnyView(FeishuBadge(text: FeishuCopy.openToOthers, tone: .warning)) : nil) {
+        SettingsMacSection(title: w.access,
+                           action: app.access.isOpen ? AnyView(FeishuBadge(text: w.openToOthers, tone: .warning)) : nil) {
             FeishuCard {
-                FeishuRadio(label: FeishuCopy.onlyYou, hint: FeishuCopy.onlyYouHint, on: !draft.isOpen) {
+                FeishuRadio(label: w.onlyYou, hint: w.onlyYouHint, on: !draft.isOpen) {
                     draft.mode = FeishuAccessSettings.ownerOnly
                 }
-                FeishuRadio(label: FeishuCopy.everyone, hint: FeishuCopy.everyoneHint, on: draft.isOpen) {
+                FeishuRadio(label: w.everyone, hint: w.everyoneHint, on: draft.isOpen) {
                     draft.mode = FeishuAccessSettings.availabilityScope
                 }
                 if draft.isOpen { openSettings }
-                if let failure { FeishuNotice(title: FeishuCopy.accessFailed, detail: failure, error: true) }
+                if let failure { FeishuNotice(title: w.accessFailed, detail: failure, error: true) }
                 actions
             }
         }
@@ -784,7 +828,7 @@ private struct FeishuAccessCard: View {
 
     private var openSettings: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(FeishuCopy.othersSessions).font(.orbitListTitle.weight(.semibold))
+            Text(w.othersSessions).font(.orbitListTitle.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text1)
             workspaceRow
             modeRow
@@ -798,30 +842,39 @@ private struct FeishuAccessCard: View {
 
     private var workspaceRow: some View {
         var options = model.feishuWorkspaces.map {
-            MacWebSelect<String?>.Option(value: $0.id, label: "\($0.name) · \(model.feishuMachine($0))")
+            MacWebSelect<String?>.Option(value: $0.id, label: "\($0.name) · \(model.feishuMachine($0, l10n: l10n))")
         }
-        if draft.workspaceId == nil { options.insert(.init(value: nil, label: FeishuCopy.chooseWorkspace), at: 0) }
-        return SettingsMacRow(title: "Workspace", description: FeishuCopy.workspaceHint, first: true) {
-            MacWebSelect<String?>(label: "Workspace", options: options, selection: $draft.workspaceId, width: 220)
+        if draft.workspaceId == nil { options.insert(.init(value: nil, label: w.chooseWorkspace), at: 0) }
+        let label = l10n.t(OrbitL10n.Settings.feishuWorkspaceLabel)
+        return SettingsMacRow(title: label, description: w.workspaceHint, first: true) {
+            MacWebSelect<String?>(label: label, options: options, selection: $draft.workspaceId, width: 220)
         }
     }
 
     private var modeRow: some View {
-        SettingsMacRow(title: "Permission mode",
-                       description: FeishuCopy.modes.first { $0.value == draft.permissionMode }?.hint) {
-            MacWebSelect(label: "Permission mode",
-                         options: FeishuCopy.modes.map { .init(value: $0.value, label: $0.label) },
+        let modes = w.modes
+        let label = l10n.t(OrbitL10n.Settings.feishuPermissionModeLabel)
+        return SettingsMacRow(title: label,
+                              description: modes.first { $0.value == draft.permissionMode }?.hint) {
+            MacWebSelect(label: label,
+                         options: modes.map { .init(value: $0.value, label: $0.label) },
                          selection: $draft.permissionMode, width: 220)
         }
     }
 
     private var limits: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Limits").font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
-            Text(FeishuCopy.limitsHint).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+            Text(l10n.t(OrbitL10n.Settings.feishuLimitsLabel)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            Text(w.limitsHint).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                limitRow(FeishuCopy.eachPerson, \.maxRunningPerPerson, \.sessionsPerDayPerPerson)
-                limitRow(FeishuCopy.everyoneTogether, \.maxRunningTotal, \.sessionsPerDayTotal)
+                limitRow(w.eachPerson,
+                         atATimeLabel: l10n.t(OrbitL10n.Settings.feishuEachPersonAtATime),
+                         aDayLabel: l10n.t(OrbitL10n.Settings.feishuEachPersonADay),
+                         \.maxRunningPerPerson, \.sessionsPerDayPerPerson)
+                limitRow(w.everyoneTogether,
+                         atATimeLabel: l10n.t(OrbitL10n.Settings.feishuEveryoneAtATime),
+                         aDayLabel: l10n.t(OrbitL10n.Settings.feishuEveryoneADay),
+                         \.maxRunningTotal, \.sessionsPerDayTotal)
             }
             .font(.orbitListTitle)
             .foregroundStyle(OrbitTokens.Palette.text1)
@@ -829,14 +882,15 @@ private struct FeishuAccessCard: View {
         }
     }
 
-    private func limitRow(_ who: String, _ atATime: WritableKeyPath<FeishuAccessSettings, Int>,
+    private func limitRow(_ who: String, atATimeLabel: String, aDayLabel: String,
+                          _ atATime: WritableKeyPath<FeishuAccessSettings, Int>,
                           _ aDay: WritableKeyPath<FeishuAccessSettings, Int>) -> some View {
         GridRow {
             Text(who)
-            limit("\(who) at a time", atATime, max: FeishuCopy.maxAtATime)
-            Text("at a time")
-            limit("\(who) a day", aDay, max: FeishuCopy.maxPerDay)
-            Text("a day")
+            limit(atATimeLabel, atATime, max: FeishuCopy.maxAtATime)
+            Text(l10n.t(OrbitL10n.Settings.feishuAtATime))
+            limit(aDayLabel, aDay, max: FeishuCopy.maxPerDay)
+            Text(l10n.t(OrbitL10n.Settings.feishuADay))
         }
     }
 
@@ -853,19 +907,20 @@ private struct FeishuAccessCard: View {
 
     private var consequence: some View {
         let workspace = model.feishuWorkspaces.first { $0.id == draft.workspaceId }
-        return FeishuNotice(title: FeishuCopy.openConsequenceTitle(runner: model.feishuMachine(workspace), mode: draft.permissionMode),
-                            detail: "\(FeishuCopy.openConsequence) \(FeishuCopy.openAvailability)") {
-            Link("\(FeishuCopy.openConsole) ↗", destination: FeishuCopy.consoleURL(app.platform, appID: app.appId))
+        return FeishuNotice(title: FeishuCopy.openConsequenceTitle(runner: model.feishuMachine(workspace, l10n: l10n),
+                                                                   mode: draft.permissionMode, l10n: l10n),
+                            detail: "\(w.openConsequence) \(w.openAvailability)") {
+            Link(w.openConsole, destination: FeishuCopy.consoleURL(app.platform, appID: app.appId))
                 .font(.orbitNote)
         }
     }
 
     private var actions: some View {
         HStack(spacing: 8) {
-            FeishuHint(FeishuCopy.ownerChannelNote)
+            FeishuHint(w.ownerChannelNote)
             Spacer()
-            Button("Cancel", action: reset).buttonStyle(MacWebButtonStyle()).disabled(!changed || saving)
-            FeishuButton(title: "Save", kind: .primary, busy: saving, action: save)
+            Button(l10n.t(OrbitL10n.Common.cancel), action: reset).buttonStyle(MacWebButtonStyle()).disabled(!changed || saving)
+            FeishuButton(title: l10n.t(OrbitL10n.Common.save), kind: .primary, busy: saving, action: save)
                 .disabled(!draft.canSave(over: app.access) || (draft.isOpen && !badLimits.isEmpty))
         }
     }
@@ -888,13 +943,14 @@ private struct FeishuAccessCard: View {
                 badLimits = []
                 seed += 1
             }
-            model.showToast(draft.isOpen ? FeishuCopy.accessOpened : FeishuCopy.accessClosed)
+            model.showToast(draft.isOpen ? w.accessOpened : w.accessClosed)
         }
     }
 }
 
 /// A whole number typed into a small box: its value while it is in range, else nil.
 private struct FeishuLimitField: View {
+    @Environment(\.l10n) private var l10n
     let label: String
     let range: ClosedRange<Int>
     let onChange: (Int?) -> Void
@@ -914,7 +970,8 @@ private struct FeishuLimitField: View {
             .textFieldStyle(.roundedBorder)
             .frame(width: 72)
             .foregroundStyle(value == nil ? OrbitTokens.Palette.errorSolid : OrbitTokens.Palette.text1)
-            .help("\(range.lowerBound) to \(range.upperBound)")
+            .help(l10n.t(OrbitL10n.Settings.feishuLimitRange,
+                         ["min": .number(range.lowerBound), "max": .number(range.upperBound)]))
             .accessibilityLabel(label)
             .onChange(of: text) { _, _ in onChange(value) }
     }
@@ -926,19 +983,22 @@ private struct FeishuGroupsCard: View {
     let feishu: FeishuModel
     let open: Bool
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var removing: FeishuChatRoute?
 
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
+
     var body: some View {
-        SettingsMacSection(title: FeishuCopy.groups) {
+        SettingsMacSection(title: w.groups) {
             SettingsMacCard {
-                FeishuHint(open ? FeishuCopy.groupsHintOpen : FeishuCopy.groupsHint).padding(.vertical, 14)
+                FeishuHint(open ? w.groupsHintOpen : w.groupsHint).padding(.vertical, 14)
                 if let why = feishu.groupsError {
-                    FeishuNotice(title: FeishuCopy.groupsLoadFailed, detail: why, error: true).padding(.bottom, 14)
+                    FeishuNotice(title: w.groupsLoadFailed, detail: why, error: true).padding(.bottom, 14)
                 }
                 // A read that failed leaves the groups read before it in place.
                 if let groups = feishu.groups {
                     if groups.isEmpty {
-                        FeishuHint(open ? FeishuCopy.noGroupsOpen : FeishuCopy.noGroups).padding(.bottom, 14)
+                        FeishuHint(open ? w.noGroupsOpen : w.noGroups).padding(.bottom, 14)
                     }
                     ForEach(groups) { row($0) }
                 } else if feishu.groupsError == nil {
@@ -947,27 +1007,29 @@ private struct FeishuGroupsCard: View {
             }
         }
         .task { await feishu.loadGroups() }
-        .orbitConfirmation({ (route: FeishuChatRoute) in "Remove \(name(route)) from Orbit?" },
+        .orbitConfirmation({ (route: FeishuChatRoute) in
+            l10n.t(OrbitL10n.Settings.feishuRemoveGroupTitle, ["name": .text(name(route))])
+        },
                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                            presenting: removing) { route in
-            Button(FeishuCopy.removeGroup, role: .destructive) { remove(route) }
-            Button("Cancel", role: .cancel) {}
+            Button(w.removeGroup, role: .destructive) { remove(route) }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { _ in
-            Text(FeishuCopy.removeGroupDetail)
+            Text(w.removeGroupDetail)
         }
     }
 
-    private func name(_ route: FeishuChatRoute) -> String { route.chatName ?? FeishuCopy.unnamedGroup }
+    private func name(_ route: FeishuChatRoute) -> String { route.chatName ?? w.unnamedGroup }
 
     private func lines(_ route: FeishuChatRoute) -> String {
         if route.usesAppSettings {
-            if !route.enabled { return route.botRemoved ? FeishuCopy.botRemoved : FeishuCopy.openGroupOff }
-            return open ? FeishuCopy.firstUse(route) : FeishuCopy.openGroupIdle
+            if !route.enabled { return route.botRemoved ? w.botRemoved : w.openGroupOff }
+            return open ? FeishuCopy.firstUse(route, l10n: l10n) : w.openGroupIdle
         }
-        let workspace = model.agents?.agent(route.workspaceId)?.name ?? "A workspace"
-        let line = FeishuCopy.groupLine(route, workspace: workspace)
+        let workspace = model.agents?.agent(route.workspaceId)?.name ?? l10n.t(OrbitL10n.Settings.feishuAWorkspace)
+        let line = FeishuCopy.groupLine(route, workspace: workspace, l10n: l10n)
         if route.enabled || route.disabledReason == nil { return line }
-        return line + "\n" + (route.botRemoved ? FeishuCopy.botRemoved : FeishuCopy.groupOff)
+        return line + "\n" + (route.botRemoved ? w.botRemoved : w.groupOff)
     }
 
     private func row(_ route: FeishuChatRoute) -> some View {
@@ -975,14 +1037,14 @@ private struct FeishuGroupsCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(name(route)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
-                    FeishuBadge(text: route.usesAppSettings ? FeishuCopy.usesSettingsAbove : FeishuCopy.ownSettings,
+                    FeishuBadge(text: route.usesAppSettings ? w.usesSettingsAbove : w.ownSettings,
                                 tone: route.usesAppSettings ? .info : .success)
                 }
                 Text(lines(route)).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
                 if route.botRemoved && !route.usesAppSettings {
                     FeishuCopyButton(text: FeishuCopy.groupRemovedFixPrompt(origin: feishu.origin, group: name(route)),
-                                     label: FeishuCopy.copyFixPrompt)
+                                     label: w.copyFixPrompt)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -990,7 +1052,7 @@ private struct FeishuGroupsCard: View {
                 .disabled(route.botRemoved || feishu.busy.contains(route.id))
             // A group using the app's settings comes back with its next mention, so it has a switch and no removal.
             if !route.usesAppSettings {
-                FeishuButton(title: "Remove", kind: .danger, small: true, busy: feishu.busy.contains(route.id)) {
+                FeishuButton(title: l10n.t(OrbitL10n.Settings.poolRemove), kind: .danger, small: true, busy: feishu.busy.contains(route.id)) {
                     removing = route
                 }
             }
@@ -1000,13 +1062,13 @@ private struct FeishuGroupsCard: View {
     }
 
     private func set(_ route: FeishuChatRoute, _ enabled: Bool) {
-        Task { model.feishuToast(await feishu.setGroup(route.id, enabled: enabled), failed: FeishuCopy.groupChangeFailed) }
+        Task { model.feishuToast(await feishu.setGroup(route.id, enabled: enabled), failed: w.groupChangeFailed) }
     }
 
     private func remove(_ route: FeishuChatRoute) {
         Task {
-            model.feishuToast(await feishu.removeGroup(route.id), failed: FeishuCopy.groupRemoveFailed,
-                              done: FeishuCopy.groupRemoved)
+            model.feishuToast(await feishu.removeGroup(route.id), failed: w.groupRemoveFailed,
+                              done: w.groupRemoved)
         }
     }
 }
@@ -1021,6 +1083,7 @@ private struct FeishuCredentialsCard: View {
     /// Closes the card; nil where it is the page's own form.
     let onDone: (() -> Void)?
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var platform: FeishuPlatform
     @State private var appID: String
     @State private var secret = ""
@@ -1035,21 +1098,23 @@ private struct FeishuCredentialsCard: View {
         _appID = State(initialValue: app?.appId ?? "")
     }
 
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
     private var saving: Bool { feishu.busy.contains("connect") }
     private var id: String { appID.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedSecret: String { secret.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        SettingsMacSection(title: app == nil ? FeishuCopy.connectApp : FeishuCopy.replaceCredentials) {
+        SettingsMacSection(title: app == nil ? w.connectApp : w.replaceCredentials) {
             FeishuCard {
                 fields.disabled(!allowed).opacity(allowed ? 1 : 0.5)
-                if let failure { FeishuNotice(title: FeishuCopy.saveFailed, detail: failure, error: true) }
+                if let failure { FeishuNotice(title: w.saveFailed, detail: failure, error: true) }
                 HStack(spacing: 8) {
                     Spacer()
                     if let onDone {
-                        Button("Cancel", action: onDone).buttonStyle(MacWebButtonStyle()).disabled(saving)
+                        Button(l10n.t(OrbitL10n.Common.cancel), action: onDone).buttonStyle(MacWebButtonStyle()).disabled(saving)
                     }
-                    FeishuButton(title: app == nil ? "Connect" : "Save", kind: .primary, busy: saving, action: save)
+                    FeishuButton(title: l10n.t(app == nil ? OrbitL10n.Settings.providersConnect : OrbitL10n.Common.save),
+                                 kind: .primary, busy: saving, action: save)
                         .disabled(!allowed || id.isEmpty || trimmedSecret.isEmpty)
                 }
             }
@@ -1059,15 +1124,15 @@ private struct FeishuCredentialsCard: View {
 
     @ViewBuilder private var fields: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Platform").font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            Text(l10n.t(OrbitL10n.Settings.feishuPlatformLabel)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
             ForEach(FeishuPlatform.allCases, id: \.self) { choice in
-                FeishuRadio(label: FeishuCopy.platformName(choice.rawValue), hint: FeishuCopy.host(choice.rawValue),
+                FeishuRadio(label: FeishuCopy.platformName(choice.rawValue, l10n: l10n), hint: FeishuCopy.host(choice.rawValue),
                             on: platform == choice) { platform = choice }
             }
         }
-        FeishuField(label: "App ID") { TextField(FeishuCopy.appIDPlaceholder, text: $appID) }
-        FeishuField(label: "App Secret", hint: FeishuCopy.credentialsHint) {
-            SecureField(app == nil ? FeishuCopy.secretPlaceholder : FeishuCopy.secretAgainPlaceholder, text: $secret)
+        FeishuField(label: l10n.t(OrbitL10n.Settings.feishuAppIdLabel)) { TextField(FeishuCopy.appIDPlaceholder, text: $appID) }
+        FeishuField(label: l10n.t(OrbitL10n.Settings.feishuAppSecretLabel), hint: w.credentialsHint) {
+            SecureField(app == nil ? w.secretPlaceholder : w.secretAgainPlaceholder, text: $secret)
         }
     }
 
@@ -1079,7 +1144,7 @@ private struct FeishuCredentialsCard: View {
                 return
             }
             secret = ""
-            model.showToast(FeishuCopy.saved, subtitle: FeishuCopy.savedDetail)
+            model.showToast(w.saved, subtitle: w.savedDetail)
             onDone?()
         }
     }
@@ -1088,34 +1153,58 @@ private struct FeishuCredentialsCard: View {
 // MARK: - In the developer console
 
 private struct FeishuStepsCard: View {
+    @Environment(\.l10n) private var l10n
+    private var w: FeishuCopy.Words { FeishuCopy.Words(l10n) }
+
     var body: some View {
-        SettingsMacSection(title: FeishuCopy.steps) {
+        SettingsMacSection(title: w.steps) {
             FeishuCard {
-                step(1, FeishuCopy.stepCreate) {
+                step(1, w.stepCreate) {
                     words(createDetail)
                 }
-                step(2, FeishuCopy.stepPermissions) {
-                    ForEach(FeishuCopy.scopes, id: \.name) { scope in name(scope.name, scope.purpose) }
-                    FeishuHint(FeishuCopy.stepPermissionsNote)
+                step(2, w.stepPermissions) {
+                    ForEach(w.scopes, id: \.name) { scope in name(scope.name, scope.purpose) }
+                    FeishuHint(w.stepPermissionsNote)
                 }
-                step(3, FeishuCopy.stepCredentials) { words(Text(FeishuCopy.stepCredentialsDetail)) }
-                step(4, FeishuCopy.stepConnection) {
-                    words(Text(FeishuCopy.stepConnectionDetail))
+                step(3, w.stepCredentials) { words(Text(w.stepCredentialsDetail)) }
+                step(4, w.stepConnection) {
+                    words(Text(w.stepConnectionDetail))
                     ForEach(FeishuCopy.events, id: \.self) { name($0) }
-                    words(Text(FeishuCopy.stepCallback))
+                    words(Text(w.stepCallback))
                     ForEach(FeishuCopy.callbacks, id: \.self) { name($0) }
-                    FeishuHint(FeishuCopy.stepConnectionNote)
+                    FeishuHint(w.stepConnectionNote)
                 }
-                step(5, FeishuCopy.stepPublish) { words(Text(FeishuCopy.stepPublishDetail)) }
-                FeishuHint(FeishuCopy.oneConsumer)
+                step(5, w.stepPublish) { words(Text(w.stepPublishDetail)) }
+                FeishuHint(w.oneConsumer)
             }
         }
     }
 
     private var createDetail: Text {
-        let feishu = FeishuCopy.consoleURL(FeishuPlatform.feishu.rawValue).absoluteString
-        let lark = FeishuCopy.consoleURL(FeishuPlatform.lark.rawValue).absoluteString
-        return Text(.init("In the developer console of [Feishu](\(feishu)) or [Lark](\(lark)), \(FeishuCopy.stepCreateDetail)"))
+        let feishu = FeishuCopy.consoleURL(FeishuPlatform.feishu.rawValue)
+        let lark = FeishuCopy.consoleURL(FeishuPlatform.lark.rawValue)
+        return l10n.segments(OrbitL10n.Settings.feishuStep1Body).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let s): return acc + Text(s)
+            case .tag(0, let children):
+                var link = AttributedString(children.map { segmentText($0) }.joined())
+                link.link = feishu
+                return acc + Text(link)
+            case .tag(1, let children):
+                var link = AttributedString(children.map { segmentText($0) }.joined())
+                link.link = lark
+                return acc + Text(link)
+            case .tag(_, let children):
+                return acc + Text(children.map { segmentText($0) }.joined())
+            }
+        }
+    }
+
+    private func segmentText(_ seg: OrbitL10n.Segment) -> String {
+        switch seg {
+        case .text(let s): return s
+        case .tag(_, let children): return children.map { segmentText($0) }.joined()
+        }
     }
 
     private func words(_ text: Text) -> some View {
@@ -1137,7 +1226,8 @@ private struct FeishuStepsCard: View {
     private func name(_ name: String, _ purpose: String? = nil) -> some View {
         HStack(spacing: 6) {
             FeishuCode(name)
-            FeishuCopyButton(text: name).accessibilityLabel("Copy \(name)")
+            FeishuCopyButton(text: name)
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.feishuCopyNameAria, ["name": .text(name)]))
             if let purpose { FeishuHint(purpose) }
         }
     }

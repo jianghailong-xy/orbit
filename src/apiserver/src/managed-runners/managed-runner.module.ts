@@ -35,6 +35,8 @@ import { OwnerSandboxController, RunnerSandboxController, SandboxesAvailableGuar
 import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost, sandboxSessionNotifier } from './sandbox-worker';
 
 import { MANAGED_RUNNER_SERVICES_GATE, type ManagedRunnerServicesGate } from './managed-runner-services-gate';
+import { ServiceAdminController } from './service-admin.controller';
+import { ServiceAdminSettingsService } from './service-admin-setting';
 import { ServiceControl, ServicesAvailableGuard } from './service-control';
 import { OwnerServiceController, RunnerServiceController } from './service.controller';
 import { createServiceLifecycle, SERVICE_LIFECYCLE, ServiceSweepHost } from './service-sweep';
@@ -61,7 +63,7 @@ import type { SandboxRuntime } from './sandbox-worker';
  */
 @Global()
 @Module({
-  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController],
+  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController, RunnerServiceController, OwnerServiceController, ServiceAdminController],
   providers: [
     ManagedRunnerEnabledGuard,
     ManagedRunnerAdmissionGuard,
@@ -122,6 +124,7 @@ import type { SandboxRuntime } from './sandbox-worker';
     },
     ServiceSweepHost,
     ServiceControl,
+    ServiceAdminSettingsService,
     ServicesAvailableGuard,
     SandboxControl,
     SandboxAdminSettingsService,

@@ -4,12 +4,20 @@
  * turn those shapes into what a client draws — the timeline's groups, a row's circle, a rule in words, the Costs
  * line, an envelope card's Now / Asked, and who made a change in the history.
  *
- * The copy is held to contracts/schedule.contract.json (`copy`) byte for byte, so OrbitKit and Android can pin the
- * same words. The boards are docs/mocks/scheduled-tasks/web/01-board.png, web/02-board.png and 02-agent-first.png;
- * their text is in web/capture/*.mjs and 02-agent-first.html. Placeholders are `{name}`, filled by scheduleFill.
+ * The words are catalog keys (src/shared/locales/<language>/projects.json): SCHEDULE_COPY names the key of every line the
+ * boards put on screen, and a caller resolves one with `t`. contracts/schedule.contract.json holds the same path → key
+ * table, so OrbitKit and Android draw the same keys. The boards are docs/mocks/scheduled-tasks/web/01-board.png,
+ * web/02-board.png and 02-agent-first.png; their text is in web/capture/*.mjs and 02-agent-first.html.
+ *
+ * Every function that words something takes a trailing `t`: a client passes the translator it loaded; left out, the words
+ * are English, which is what the server writes and stores.
  */
 
-import { CONDITION_KEEPS_AWAKE_LINE, type ConditionCompareOp, type ConditionState } from './condition';
+import { type ConditionCompareOp, type ConditionState } from './condition';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // ---------------------------------------------------------------------------------------------------------------
 // Closed sets (schema.prisma, schedule-envelope.ts, schedule-attention.ts, schedule-runs.service.ts)
@@ -100,467 +108,493 @@ export type ScheduleControlRefusal = (typeof SCHEDULE_CONTROL_REFUSALS)[number];
 // Copy
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Between two facts on one line, in every language. */
+export const SCHEDULE_SEPARATOR = ' · ';
+
+/** Every line of the boards, as its catalog key. */
 export const SCHEDULE_COPY = {
-  nav: { scheduled: 'Scheduled' },
+  nav: { scheduled: 'projects.scheduleNavScheduled' },
   page: {
-    title: 'Scheduled',
-    allWorkspaces: 'All workspaces',
+    title: 'projects.schedulePageTitle',
+    allWorkspaces: 'projects.schedulePageAllWorkspaces',
     /** The days above Today, one a scroll up from the top (schedulePastDays): the hint names the day it would bring. */
-    earlierDays: 'Earlier days',
-    loadingEarlier: 'Loading the day before…',
-    noEarlier: 'No earlier runs',
-    earlierFailed: 'The day before could not be loaded. Try again',
-    dayRuns: { one: '{count} run', other: '{count} runs' },
-    dayFailed: '{count} failed',
-    noRunsOn: 'No runs on {day}',
-    noRunsBetween: 'No runs {from} to {to}',
-    showingDay: 'Showing {day}: {runs}',
-    backToToday: 'Back to Today',
+    earlierDays: 'projects.schedulePageEarlierDays',
+    loadingEarlier: 'projects.schedulePageLoadingEarlier',
+    noEarlier: 'projects.schedulePageNoEarlier',
+    earlierFailed: 'projects.schedulePageEarlierFailed',
+    dayRuns: { one: 'projects.schedulePageDayRunsOne', other: 'projects.schedulePageDayRunsOther' },
+    dayFailed: 'projects.schedulePageDayFailed',
+    noRunsOn: 'projects.schedulePageNoRunsOn',
+    noRunsBetween: 'projects.schedulePageNoRunsBetween',
+    showingDay: 'projects.schedulePageShowingDay',
+    backToToday: 'projects.schedulePageBackToToday',
   },
   groups: {
-    TODAY: 'Today',
-    TOMORROW: 'Tomorrow',
-    LATER: 'Later',
-    PAUSED: 'Paused',
+    TODAY: 'projects.scheduleGroupsToday',
+    TOMORROW: 'projects.scheduleGroupsTomorrow',
+    LATER: 'projects.scheduleGroupsLater',
+    PAUSED: 'projects.scheduleGroupsPaused',
   },
   /** A day of the rest of the week, as a group name and in "First run Monday". */
   weekdays: {
-    MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THU: 'Thursday', FRI: 'Friday', SAT: 'Saturday', SUN: 'Sunday',
+    MON: 'projects.scheduleWeekdaysMon', TUE: 'projects.scheduleWeekdaysTue', WED: 'projects.scheduleWeekdaysWed', THU: 'projects.scheduleWeekdaysThu', FRI: 'projects.scheduleWeekdaysFri', SAT: 'projects.scheduleWeekdaysSat', SUN: 'projects.scheduleWeekdaysSun',
   },
   /** "Mondays 10:00". */
   weekdaysPlural: {
-    MON: 'Mondays', TUE: 'Tuesdays', WED: 'Wednesdays', THU: 'Thursdays', FRI: 'Fridays', SAT: 'Saturdays', SUN: 'Sundays',
+    MON: 'projects.scheduleWeekdaysPluralMon', TUE: 'projects.scheduleWeekdaysPluralTue', WED: 'projects.scheduleWeekdaysPluralWed', THU: 'projects.scheduleWeekdaysPluralThu', FRI: 'projects.scheduleWeekdaysPluralFri', SAT: 'projects.scheduleWeekdaysPluralSat', SUN: 'projects.scheduleWeekdaysPluralSun',
   },
-  weekdaysShort: { MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat', SUN: 'Sun' },
-  months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  weekdaysShort: { MON: 'projects.scheduleWeekdaysShortMon', TUE: 'projects.scheduleWeekdaysShortTue', WED: 'projects.scheduleWeekdaysShortWed', THU: 'projects.scheduleWeekdaysShortThu', FRI: 'projects.scheduleWeekdaysShortFri', SAT: 'projects.scheduleWeekdaysShortSat', SUN: 'projects.scheduleWeekdaysShortSun' },
+  months: ['projects.scheduleMonths1', 'projects.scheduleMonths2', 'projects.scheduleMonths3', 'projects.scheduleMonths4', 'projects.scheduleMonths5', 'projects.scheduleMonths6', 'projects.scheduleMonths7', 'projects.scheduleMonths8', 'projects.scheduleMonths9', 'projects.scheduleMonths10', 'projects.scheduleMonths11', 'projects.scheduleMonths12'],
   /** A day as a group's subtitle ("Fri, Nov 14", "Nov 17") and as a date in a sentence ("Nov 13"). */
   dates: {
-    dayWithWeekday: '{weekday}, {month} {day}',
-    day: '{month} {day}',
-    today: 'Today',
-    tomorrow: 'Tomorrow',
-    todayLower: 'today',
-    tomorrowLower: 'tomorrow',
-    yesterday: 'Yesterday',
-    yesterdayLower: 'yesterday',
-    at: '{day} {time}',
+    dayWithWeekday: 'projects.scheduleDatesDayWithWeekday',
+    day: 'projects.scheduleDatesDay',
+    today: 'projects.scheduleDatesToday',
+    tomorrow: 'projects.scheduleDatesTomorrow',
+    todayLower: 'projects.scheduleDatesTodayLower',
+    tomorrowLower: 'projects.scheduleDatesTomorrowLower',
+    yesterday: 'projects.scheduleDatesYesterday',
+    yesterdayLower: 'projects.scheduleDatesYesterdayLower',
+    at: 'projects.scheduleDatesAt',
+    dateAt: 'projects.scheduleDatesDateAt',
   },
   /** A rule in words: `short` on cards and in the iOS inspector, `long` on a row's second line and the web inspector. */
   rules: {
     short: {
-      daily: 'Daily {time}',
-      weekday: '{weekdays} {time}',
-      weekdays: 'Weekdays at {time}',
-      days: '{days} {time}',
-      once: 'Once',
+      daily: 'projects.scheduleRulesShortDaily',
+      weekday: 'projects.scheduleRulesShortWeekday',
+      weekdays: 'projects.scheduleRulesShortWeekdays',
+      days: 'projects.scheduleRulesShortDays',
+      once: 'projects.scheduleRulesShortOnce',
     },
     long: {
-      daily: 'Every day at {time}',
-      weekday: 'Every {weekday} at {time}',
-      weekdays: 'Weekdays at {time}',
-      days: 'Every {days} at {time}',
-      once: 'Once',
+      daily: 'projects.scheduleRulesLongDaily',
+      weekday: 'projects.scheduleRulesLongWeekday',
+      weekdays: 'projects.scheduleRulesLongWeekdays',
+      days: 'projects.scheduleRulesLongDays',
+      once: 'projects.scheduleRulesLongOnce',
     },
-    daysSeparator: ', ',
+    daysSeparator: 'projects.scheduleRulesDaysSeparator',
   },
-  separator: ' · ',
+  /** Two sentences on one line: a space between them in English, nothing in Chinese. */
+  sentences: 'projects.scheduleSentences',
   access: {
-    CHECK_ONLY: { label: 'Check only', detail: 'reads and reports, edits nothing', brief: 'reads and reports' },
+    CHECK_ONLY: { label: 'projects.scheduleAccessCheckOnlyLabel', detail: 'projects.scheduleAccessCheckOnlyDetail', brief: 'projects.scheduleAccessCheckOnlyBrief' },
     OPEN_PR: {
-      label: 'Open a PR',
-      detail: "edits in its own worktree and opens a PR. It can't merge or deploy.",
-      brief: "edits in its own worktree and opens a PR. It can't merge or deploy.",
+      label: 'projects.scheduleAccessOpenPrLabel',
+      detail: 'projects.scheduleAccessOpenPrDetail',
+      brief: 'projects.scheduleAccessOpenPrBrief',
     },
     LAND: {
-      label: 'Edit and land on main',
-      detail: "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy.",
-      brief: "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy.",
+      label: 'projects.scheduleAccessLandLabel',
+      detail: 'projects.scheduleAccessLandDetail',
+      brief: 'projects.scheduleAccessLandBrief',
     },
   },
-  landing: { landed: 'Landed on main: {sha}.', failed: 'Could not land on main: {reason}' },
+  landing: { landed: 'projects.scheduleLandingLanded', failed: 'projects.scheduleLandingFailed' },
   costs: {
-    upTo: 'Up to {runs}',
-    runsOnly: 'up to {runs}',
-    runs: { one: '{count} run a week', other: '{count} runs a week' },
-    allowed: 'Allowed: {costs}',
+    upTo: 'projects.scheduleCostsUpTo',
+    runsOnly: 'projects.scheduleCostsRunsOnly',
+    runs: 'projects.scheduleCostsRuns',
+    allowed: 'projects.scheduleCostsAllowed',
   },
   row: {
-    runningFor: 'running for {minutes} min',
-    pausedOn: 'paused {date}',
-    draft: 'draft, waiting for you',
-    notified: 'you were notified',
-    notNotified: 'not notified',
+    runningFor: 'projects.scheduleRowRunningFor',
+    pausedOn: 'projects.scheduleRowPausedOn',
+    draft: 'projects.scheduleRowDraft',
+    notified: 'projects.scheduleRowNotified',
+    notNotified: 'projects.scheduleRowNotNotified',
     /** The phone's row line (schedulePhoneRowLine): "Daily 12:00 · web · running 21 min", "… · draft". */
-    runningShort: 'running {minutes} min',
-    draftShort: 'draft',
+    runningShort: 'projects.scheduleRowRunningShort',
+    draftShort: 'projects.scheduleRowDraftShort',
     /** A schedule row's last-run line (scheduleLastRunLine): "Last run yesterday 10:00 · Passed · …". */
-    lastRun: 'Last run {when}',
+    lastRun: 'projects.scheduleRowLastRun',
     /**
      * A Run now's row (docs/mocks/schedule-run-now-covers-slot, §8.4): one that covers a slot names it, under way and
      * once it ended well; any other is an extra run. A scheduled run waiting behind one under way says for which.
      */
-    inPlaceOf: 'Run now, in place of {time}',
-    inPlaceOfShort: 'In place of {time}',
-    ranEarly: 'Ran early, in place of {time}',
-    extraRun: 'Extra run',
-    waitingBehind: 'waiting for the {time} run to end',
+    inPlaceOf: 'projects.scheduleRowInPlaceOf',
+    inPlaceOfShort: 'projects.scheduleRowInPlaceOfShort',
+    ranEarly: 'projects.scheduleRowRanEarly',
+    extraRun: 'projects.scheduleRowExtraRun',
+    waitingBehind: 'projects.scheduleRowWaitingBehind',
   },
   tags: {
-    failedInARow: 'Failed {count} in a row',
-    held: 'Held',
-    failed: 'Failed',
-    known: 'Known',
-    new: 'New',
-    waiting: 'Waiting',
+    failedInARow: 'projects.scheduleTagsFailedInARow',
+    held: 'projects.scheduleTagsHeld',
+    failed: 'projects.scheduleTagsFailed',
+    known: 'projects.scheduleTagsKnown',
+    new: 'projects.scheduleTagsNew',
+    waiting: 'projects.scheduleTagsWaiting',
   },
   /** Every run state's label, for the history and a past row's tag. */
   runStates: {
-    QUEUED: 'Queued',
-    RUNNING: 'Running',
-    AWAITING_APPROVAL: 'Waiting for you',
-    NO_CHANGE: 'Passed',
-    CHANGED: 'Changed',
-    FAILED: 'Failed',
-    SKIPPED: 'Skipped',
-    MISSED: 'Missed',
-    HELD: 'Held',
-    CANCELLED: 'Cancelled',
+    QUEUED: 'projects.scheduleRunStatesQueued',
+    RUNNING: 'projects.scheduleRunStatesRunning',
+    AWAITING_APPROVAL: 'projects.scheduleRunStatesAwaitingApproval',
+    NO_CHANGE: 'projects.scheduleRunStatesNoChange',
+    CHANGED: 'projects.scheduleRunStatesChanged',
+    FAILED: 'projects.scheduleRunStatesFailed',
+    SKIPPED: 'projects.scheduleRunStatesSkipped',
+    MISSED: 'projects.scheduleRunStatesMissed',
+    HELD: 'projects.scheduleRunStatesHeld',
+    CANCELLED: 'projects.scheduleRunStatesCancelled',
   },
   /** Why a run failed, as a clause ("The last run ended without a report"); a run's own reasonText wins. */
   failureReasons: {
-    RUNNER_UNAVAILABLE: 'found no runner online',
-    RUNNER_FULL: 'waited for a full runner until its window closed',
-    QUOTA: "hit the engine's usage limit",
-    ENGINE_CRASHED_BEFORE_START: 'stopped before its engine started',
-    REPORTED_FAILED: 'reported a failure',
-    NO_REPORT: 'ended without a report',
-    ENGINE_CRASHED: 'ended when its engine stopped',
-    APPROVAL_TIMEOUT: 'waited 2 hours for an approval with no answer',
-    RUN_LIMIT: 'ran past its run limit',
-    CANCELLED_BY_OWNER: 'was stopped by you',
-    OVER_BUDGET: 'was over what you allowed this week',
-    LANDING_FAILED: 'could not land on main',
-    RAN_EARLY: 'ran early by Run now',
+    RUNNER_UNAVAILABLE: 'projects.scheduleFailureReasonsRunnerUnavailable',
+    RUNNER_FULL: 'projects.scheduleFailureReasonsRunnerFull',
+    QUOTA: 'projects.scheduleFailureReasonsQuota',
+    ENGINE_CRASHED_BEFORE_START: 'projects.scheduleFailureReasonsEngineCrashedBeforeStart',
+    REPORTED_FAILED: 'projects.scheduleFailureReasonsReportedFailed',
+    NO_REPORT: 'projects.scheduleFailureReasonsNoReport',
+    ENGINE_CRASHED: 'projects.scheduleFailureReasonsEngineCrashed',
+    APPROVAL_TIMEOUT: 'projects.scheduleFailureReasonsApprovalTimeout',
+    RUN_LIMIT: 'projects.scheduleFailureReasonsRunLimit',
+    CANCELLED_BY_OWNER: 'projects.scheduleFailureReasonsCancelledByOwner',
+    OVER_BUDGET: 'projects.scheduleFailureReasonsOverBudget',
+    LANDING_FAILED: 'projects.scheduleFailureReasonsLandingFailed',
+    RAN_EARLY: 'projects.scheduleFailureReasonsRanEarly',
   },
   /** A run's reasonText as the server writes it (ScheduleRunView.reasonText), for the reasons whose sentence is shared. */
   runReasonTexts: {
-    OVER_BUDGET: 'Not started: it had already started as many scheduled runs in the past 7 days as you allowed.',
-    RAN_EARLY: 'Ran early by Run now',
+    OVER_BUDGET: 'projects.scheduleRunReasonTextsOverBudget',
+    RAN_EARLY: 'projects.scheduleRunReasonTextsRanEarly',
   },
   /** A failure that reported what went wrong says it, in the failure card and its push (one line, 120 characters). */
   failureReasonsWithSummary: {
-    REPORTED_FAILED: 'reported a failure: {summary}',
-    LANDING_FAILED: 'could not land on main: {summary}',
+    REPORTED_FAILED: 'projects.scheduleFailureReasonsWithSummaryReportedFailed',
+    LANDING_FAILED: 'projects.scheduleFailureReasonsWithSummaryLandingFailed',
   },
-  /** Why a schedule is held, as a clause; `until` is what has to change before Resume. */
+  /**
+   * Why a schedule is held, as a clause; `unnamed` says it without the agent's or workspace's name, `inWorkspace` says
+   * which workspace a named agent is in; `until` is what has to change before Resume.
+   */
   heldReasons: {
-    WORKSPACE_NOT_OWNED: { clause: 'the workspace {workspace} is no longer yours', until: 'it is yours again' },
-    WORKSPACE_DELETED: { clause: 'the workspace {workspace} was deleted', until: 'it runs in another workspace' },
-    WORKSPACE_DISABLED: { clause: 'the workspace {workspace} is disabled', until: 'it is enabled' },
-    AGENT_MISSING: { clause: 'the agent "{agent}" no longer exists', until: 'it has an agent' },
-    AGENT_DISABLED: { clause: 'the agent "{agent}" is disabled', until: 'it is enabled' },
-    OUTSIDE_ENVELOPE: { clause: 'it no longer fits what you allowed', until: 'you allow it' },
+    WORKSPACE_NOT_OWNED: {
+      clause: 'projects.scheduleHeldReasonsWorkspaceNotOwnedClause',
+      unnamed: 'projects.scheduleHeldReasonsWorkspaceNotOwnedUnnamed',
+      until: 'projects.scheduleHeldReasonsWorkspaceNotOwnedUntil',
+    },
+    WORKSPACE_DELETED: {
+      clause: 'projects.scheduleHeldReasonsWorkspaceDeletedClause',
+      unnamed: 'projects.scheduleHeldReasonsWorkspaceDeletedUnnamed',
+      until: 'projects.scheduleHeldReasonsWorkspaceDeletedUntil',
+    },
+    WORKSPACE_DISABLED: {
+      clause: 'projects.scheduleHeldReasonsWorkspaceDisabledClause',
+      unnamed: 'projects.scheduleHeldReasonsWorkspaceDisabledUnnamed',
+      until: 'projects.scheduleHeldReasonsWorkspaceDisabledUntil',
+    },
+    AGENT_MISSING: {
+      clause: 'projects.scheduleHeldReasonsAgentMissingClause',
+      unnamed: 'projects.scheduleHeldReasonsAgentMissingUnnamed',
+      inWorkspace: 'projects.scheduleHeldReasonsAgentMissingInWorkspace',
+      until: 'projects.scheduleHeldReasonsAgentMissingUntil',
+    },
+    AGENT_DISABLED: {
+      clause: 'projects.scheduleHeldReasonsAgentDisabledClause',
+      unnamed: 'projects.scheduleHeldReasonsAgentDisabledUnnamed',
+      inWorkspace: 'projects.scheduleHeldReasonsAgentDisabledInWorkspace',
+      until: 'projects.scheduleHeldReasonsAgentDisabledUntil',
+    },
+    OUTSIDE_ENVELOPE: { clause: 'projects.scheduleHeldReasonsOutsideEnvelopeClause', until: 'projects.scheduleHeldReasonsOutsideEnvelopeUntil' },
     ACCESS_NOT_ENFORCEABLE: {
-      clause: 'the engine it would run on cannot enforce its access level',
-      until: 'it runs on an engine that can',
+      clause: 'projects.scheduleHeldReasonsAccessNotEnforceableClause',
+      until: 'projects.scheduleHeldReasonsAccessNotEnforceableUntil',
     },
     MODE_WIDER_THAN_ACCOUNT_DEFAULT: {
       // Says what to change: Plan as the account default holds a CHECK_ONLY run on Claude Code (Default, §6.2) and
-      // every OPEN_PR run; Default holds neither.
+      // every OPEN_PR run; Default holds neither. `arrow` is ">", which a catalog message cannot hold.
       clause:
-        "your account's default permission mode is narrower than its runs use (set it to Default in Settings > General)",
-      until: 'your default mode allows it',
+        'projects.scheduleHeldReasonsModeWiderThanAccountDefaultClause',
+      until: 'projects.scheduleHeldReasonsModeWiderThanAccountDefaultUntil',
     },
-    NO_REPOSITORY: { clause: 'the workspace {workspace} has no repository', until: 'it has one' },
-    SESSION_REFUSED: { clause: "its run's session could not be opened", until: 'that is fixed' },
-    WORKTREE_DISABLED: { clause: 'the workspace {workspace} has worktrees disabled', until: 'worktrees are enabled' },
+    NO_REPOSITORY: {
+      clause: 'projects.scheduleHeldReasonsNoRepositoryClause',
+      unnamed: 'projects.scheduleHeldReasonsNoRepositoryUnnamed',
+      until: 'projects.scheduleHeldReasonsNoRepositoryUntil',
+    },
+    SESSION_REFUSED: { clause: 'projects.scheduleHeldReasonsSessionRefusedClause', until: 'projects.scheduleHeldReasonsSessionRefusedUntil' },
+    WORKTREE_DISABLED: {
+      clause: 'projects.scheduleHeldReasonsWorktreeDisabledClause',
+      unnamed: 'projects.scheduleHeldReasonsWorktreeDisabledUnnamed',
+      until: 'projects.scheduleHeldReasonsWorktreeDisabledUntil',
+    },
   },
-  heldWhere: ' in workspace {workspace}',
   /** Why a schedule is held, as the few words the phone's row line has room for ("agent disabled"). */
   heldShort: {
-    WORKSPACE_NOT_OWNED: 'workspace not yours',
-    WORKSPACE_DELETED: 'workspace deleted',
-    WORKSPACE_DISABLED: 'workspace disabled',
-    AGENT_MISSING: 'agent missing',
-    AGENT_DISABLED: 'agent disabled',
-    OUTSIDE_ENVELOPE: 'outside what you allowed',
-    ACCESS_NOT_ENFORCEABLE: 'access not enforceable',
-    MODE_WIDER_THAN_ACCOUNT_DEFAULT: 'wider than your default mode',
-    NO_REPOSITORY: 'no repository',
-    SESSION_REFUSED: 'session refused',
-    WORKTREE_DISABLED: 'worktrees disabled',
+    WORKSPACE_NOT_OWNED: 'projects.scheduleHeldShortWorkspaceNotOwned',
+    WORKSPACE_DELETED: 'projects.scheduleHeldShortWorkspaceDeleted',
+    WORKSPACE_DISABLED: 'projects.scheduleHeldShortWorkspaceDisabled',
+    AGENT_MISSING: 'projects.scheduleHeldShortAgentMissing',
+    AGENT_DISABLED: 'projects.scheduleHeldShortAgentDisabled',
+    OUTSIDE_ENVELOPE: 'projects.scheduleHeldShortOutsideEnvelope',
+    ACCESS_NOT_ENFORCEABLE: 'projects.scheduleHeldShortAccessNotEnforceable',
+    MODE_WIDER_THAN_ACCOUNT_DEFAULT: 'projects.scheduleHeldShortModeWiderThanAccountDefault',
+    NO_REPOSITORY: 'projects.scheduleHeldShortNoRepository',
+    SESSION_REFUSED: 'projects.scheduleHeldShortSessionRefused',
+    WORKTREE_DISABLED: 'projects.scheduleHeldShortWorktreeDisabled',
   },
   endedReasons: {
-    DELETED: 'deleted',
-    END_REACHED: 'its end time passed',
-    GOAL_REACHED: 'goal reached',
+    DELETED: 'projects.scheduleEndedReasonsDeleted',
+    END_REACHED: 'projects.scheduleEndedReasonsEndReached',
+    GOAL_REACHED: 'projects.scheduleEndedReasonsGoalReached',
   },
   inspector: {
-    nextRun: 'Next run',
-    last: 'Last',
-    whatItDoes: 'What it does',
-    whatWasAsked: 'What was asked',
-    yourWordsIn: 'Your words in {session}, {date}',
-    notesForNextRun: 'Notes for the next run',
-    leftByRunOf: 'Left by the run of {date}',
-    thisMonth: 'This month',
-    usage: { one: '{runs} run · {minutes} min', other: '{runs} runs · {minutes} min' },
-    history: 'History',
-    session: 'session',
-    late: 'late',
-    draftMeta: 'Draft · set up by the agent in {workspace} from what you typed',
-    openRun: 'Open run ›',
+    nextRun: 'projects.scheduleInspectorNextRun',
+    last: 'projects.scheduleInspectorLast',
+    whatItDoes: 'projects.scheduleInspectorWhatItDoes',
+    whatWasAsked: 'projects.scheduleInspectorWhatWasAsked',
+    yourWordsIn: 'projects.scheduleInspectorYourWordsIn',
+    notesForNextRun: 'projects.scheduleInspectorNotesForNextRun',
+    leftByRunOf: 'projects.scheduleInspectorLeftByRunOf',
+    thisMonth: 'projects.scheduleInspectorThisMonth',
+    usage: 'projects.scheduleInspectorUsage',
+    history: 'projects.scheduleInspectorHistory',
+    session: 'projects.scheduleInspectorSession',
+    late: 'projects.scheduleInspectorLate',
+    draftMeta: 'projects.scheduleInspectorDraftMeta',
+    openRun: 'projects.scheduleInspectorOpenRun',
   },
   /** A run's row opens its session in the inspector's column (docs/mocks/schedule-run-session ①). */
   runPane: {
-    schedule: 'Schedule ›',
+    schedule: 'projects.scheduleRunPaneSchedule',
     /** A phone's run page: the bar's button that opens the schedule's sheet. No ›, which on a phone means a page. */
-    phoneSchedule: 'Schedule',
-    openSession: 'Open ↗',
-    took: 'ran {minutes} min',
-    placeholder: 'Ask about this run…',
-    sessionGone: 'This run’s session was deleted.',
-    ended: 'This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page.',
+    phoneSchedule: 'projects.scheduleRunPanePhoneSchedule',
+    openSession: 'projects.scheduleRunPaneOpenSession',
+    took: 'projects.scheduleRunPaneTook',
+    placeholder: 'projects.scheduleRunPanePlaceholder',
+    sessionGone: 'projects.scheduleRunPaneSessionGone',
+    ended: 'projects.scheduleRunPaneEnded',
   },
   /**
    * A schedule's column before a run (docs/mocks/schedule-run-session/02-not-started): its change conversation, led by a
    * card of the schedule as it is now.
    */
   notStarted: {
-    state: 'Not started',
-    waiting: 'Waiting',
-    next: 'Not started · next run {when}, in {left}',
-    noNext: 'Not started · no next run',
-    waitingFor: 'Not started · waiting for {condition}',
-    paused: 'Paused · no run until you resume it',
-    held: 'Held · {clause}',
-    skipped: '{state} {when}',
-    notes: 'Notes',
-    last: 'Last',
-    reading: 'now {value}',
-    checked: 'checked {age}',
-    left: { minutes: '{minutes} min', hours: '{hours} h {minutes} min', wholeHours: '{hours} h', days: '{days} days' },
+    state: 'projects.scheduleNotStartedState',
+    waiting: 'projects.scheduleNotStartedWaiting',
+    next: 'projects.scheduleNotStartedNext',
+    noNext: 'projects.scheduleNotStartedNoNext',
+    waitingFor: 'projects.scheduleNotStartedWaitingFor',
+    paused: 'projects.scheduleNotStartedPaused',
+    held: 'projects.scheduleNotStartedHeld',
+    skipped: 'projects.scheduleNotStartedSkipped',
+    notes: 'projects.scheduleNotStartedNotes',
+    last: 'projects.scheduleNotStartedLast',
+    reading: 'projects.scheduleNotStartedReading',
+    checked: 'projects.scheduleNotStartedChecked',
+    left: { minutes: 'projects.scheduleNotStartedLeftMinutes', hours: 'projects.scheduleNotStartedLeftHours', wholeHours: 'projects.scheduleNotStartedLeftWholeHours', days: 'projects.scheduleNotStartedLeftDays' },
   },
   actions: {
-    runNow: 'Run now',
-    pause: 'Pause',
-    resume: 'Resume',
-    change: 'Change…',
-    rename: 'Rename…',
-    delete: 'Delete',
-    undo: 'Undo',
-    open: 'Open',
-    create: 'Create',
-    notNow: 'Not now',
-    openConversation: 'Open conversation',
-    allow: 'Allow',
-    openRun: 'Open run',
-    pauseSchedule: 'Pause schedule',
-    openSchedule: 'Open schedule',
-    openAgentSettings: 'Open agent settings',
-    alwaysAllow: 'Always allow',
-    allowOnce: 'Allow once',
-    deny: 'Deny',
-    stop: 'Stop',
-    openLastRun: 'Open last run',
+    runNow: 'projects.scheduleActionsRunNow',
+    pause: 'projects.scheduleActionsPause',
+    resume: 'projects.scheduleActionsResume',
+    change: 'projects.scheduleActionsChange',
+    rename: 'projects.scheduleActionsRename',
+    delete: 'common.delete',
+    undo: 'common.undo',
+    open: 'projects.scheduleActionsOpen',
+    create: 'projects.scheduleActionsCreate',
+    notNow: 'projects.scheduleActionsNotNow',
+    openConversation: 'projects.scheduleActionsOpenConversation',
+    allow: 'projects.scheduleActionsAllow',
+    openRun: 'projects.scheduleActionsOpenRun',
+    pauseSchedule: 'projects.scheduleActionsPauseSchedule',
+    openSchedule: 'projects.scheduleActionsOpenSchedule',
+    openAgentSettings: 'projects.scheduleActionsOpenAgentSettings',
+    alwaysAllow: 'projects.scheduleActionsAlwaysAllow',
+    allowOnce: 'projects.scheduleActionsAllowOnce',
+    deny: 'projects.scheduleActionsDeny',
+    stop: 'projects.scheduleActionsStop',
+    openLastRun: 'projects.scheduleActionsOpenLastRun',
   },
   deleteConfirm: {
-    title: 'Delete “{title}”?',
-    body:
-      'It stops running: a run waiting to start is cancelled, and one under way finishes. Its runs and their '
-      + 'sessions are kept, but the Scheduled page no longer shows it or its history, and you cannot undo this here.',
-    confirm: 'Delete',
-    cancel: 'Cancel',
+    title: 'projects.scheduleDeleteConfirmTitle',
+    body: 'projects.scheduleDeleteConfirmBody',
+    confirm: 'common.delete',
+    cancel: 'common.cancel',
   },
   /** The phone's Rename… (§8.4 *Rename*): an alert with one text field. Web and macOS edit the title in place. */
   renameAlert: {
-    title: 'Rename Schedule',
-    body: 'Only the name changes. When it runs and what it does stay the same.',
-    cancel: 'Cancel',
-    save: 'Save',
+    title: 'projects.scheduleRenameAlertTitle',
+    body: 'projects.scheduleRenameAlertBody',
+    cancel: 'common.cancel',
+    save: 'common.save',
   },
   /** The phone's Stop on a run under way: asks first, as Delete does. */
   stopConfirm: {
-    title: 'Stop this run?',
-    body: 'It ends where it is and counts as stopped by you. Its session is kept, and the schedule runs again at its next time.',
-    confirm: 'Stop',
-    cancel: 'Cancel',
+    title: 'projects.scheduleStopConfirmTitle',
+    body: 'projects.scheduleStopConfirmBody',
+    confirm: 'projects.scheduleStopConfirmConfirm',
+    cancel: 'common.cancel',
   },
   /** The decline button of an envelope card, by what it widens. */
   keep: {
-    ACCESS_LEVEL: 'Keep check only',
-    RUNS_PER_WEEK: 'Keep weekly',
-    WORKSPACE: 'Keep in {workspace}',
-    other: 'Keep as it is',
+    ACCESS_LEVEL: 'projects.scheduleKeepAccessLevel',
+    RUNS_PER_WEEK: 'projects.scheduleKeepRunsPerWeek',
+    WORKSPACE: 'projects.scheduleKeepWorkspace',
+    other: 'projects.scheduleKeepOther',
   },
   every: {
-    minutes: 'Every {count} min',
-    hour: 'Every hour',
-    hours: 'Every {count} hours',
-    window: '{interval}, {time}–{until}',
-    from: '{interval} from {time}',
-    days: '{rule}, {days}',
-    workweek: 'Mon–Fri',
-    weekend: 'weekends',
+    minutes: 'projects.scheduleEveryMinutes',
+    hour: 'projects.scheduleEveryHour',
+    hours: 'projects.scheduleEveryHours',
+    window: 'projects.scheduleEveryWindow',
+    from: 'projects.scheduleEveryFrom',
+    days: 'projects.scheduleEveryDays',
+    workweek: 'projects.scheduleEveryWorkweek',
+    weekend: 'projects.scheduleEveryWeekend',
   },
   /** The planned end (§8.5) and the line a run of missed slots collapses into. */
   end: {
-    until: 'until {when}',
-    today: '{time} today',
-    tomorrow: '{time} tomorrow',
-    runLeft: '1 run left',
-    runsLeft: '{count} runs left',
-    missed: '{count} slots missed, {from}–{to}',
-    missedDated: '{count} slots missed, {fromDate}, {from}–{toDate}, {to}',
-    endLabel: 'Ends',
-    extend: 'Extend the end',
-    remove: 'Remove the end',
-    extendAsk: '{title}: extend the end',
-    removeAsk: '{title}: remove the end',
+    until: 'projects.scheduleEndUntil',
+    today: 'projects.scheduleEndToday',
+    tomorrow: 'projects.scheduleEndTomorrow',
+    runsLeft: 'projects.scheduleEndRunsLeft',
+    missed: 'projects.scheduleEndMissed',
+    missedDated: 'projects.scheduleEndMissedDated',
+    endLabel: 'projects.scheduleEndEndLabel',
+    extend: 'projects.scheduleEndExtend',
+    remove: 'projects.scheduleEndRemove',
+    extendAsk: 'projects.scheduleEndExtendAsk',
+    removeAsk: 'projects.scheduleEndRemoveAsk',
   },
   history: {
-    who: { USER: 'You', SESSION: 'Session', RUN: 'Run', ALLOWED: 'You allowed' },
+    who: { USER: 'projects.scheduleHistoryWhoUser', SESSION: 'projects.scheduleHistoryWhoSession', RUN: 'projects.scheduleHistoryWhoRun', ALLOWED: 'projects.scheduleHistoryWhoAllowed' },
     fields: {
-      title: 'Name',
-      prompt: 'Prompt',
-      readBack: 'Read-back',
-      intent: 'What was asked',
-      rule: 'Time',
-      timezone: 'Time zone',
-      endAt: 'Ends',
-      maxRuns: 'Runs',
-      accessLevel: 'Access',
-      workspaceId: 'Workspace',
+      title: 'projects.scheduleHistoryFieldsTitle',
+      prompt: 'projects.scheduleHistoryFieldsPrompt',
+      readBack: 'projects.scheduleHistoryFieldsReadBack',
+      intent: 'projects.scheduleHistoryFieldsIntent',
+      rule: 'projects.scheduleHistoryFieldsRule',
+      timezone: 'projects.scheduleHistoryFieldsTimezone',
+      endAt: 'projects.scheduleHistoryFieldsEndAt',
+      maxRuns: 'projects.scheduleHistoryFieldsMaxRuns',
+      accessLevel: 'projects.scheduleHistoryFieldsAccessLevel',
+      workspaceId: 'projects.scheduleHistoryFieldsWorkspaceId',
     },
-    change: '{field} {before} → {after}',
-    changeTo: '{field} → {after}',
-    changeText: '{field}: {after}',
-    ruleChange: '{before} → {after}',
-    created: 'Created · {access} · {runs}',
-    paused: 'Paused',
-    resumed: 'Resumed',
-    ended: 'Ended: {reason}',
-    renamed: 'Renamed from “{title}”',
-    noEnd: 'no end',
+    change: 'projects.scheduleHistoryChange',
+    changeTo: 'projects.scheduleHistoryChangeTo',
+    changeText: 'projects.scheduleHistoryChangeText',
+    ruleChange: 'projects.scheduleHistoryRuleChange',
+    created: 'projects.scheduleHistoryCreated',
+    paused: 'projects.scheduleHistoryPaused',
+    resumed: 'projects.scheduleHistoryResumed',
+    ended: 'projects.scheduleHistoryEnded',
+    renamed: 'projects.scheduleHistoryRenamed',
+    noEnd: 'projects.scheduleHistoryNoEnd',
   },
   /** A schedule's change conversation (§8.2, board 03-change): Orbit's opening, its strip, its input. */
   changeConversation: {
-    title: 'Change {title}',
-    lead: 'What should change about {title}? This is what it does now:',
-    does: 'Does',
-    when: 'When',
-    runsIn: 'Runs in',
-    may: 'May',
-    costs: 'Costs',
-    tail:
-      'I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, '
-      + 'more access or another workspace need your Allow.',
-    placeholder: 'Say what to change…',
-    openSchedule: 'Open',
-    openInScheduled: 'Open in Scheduled',
-    conversation: 'conversation',
+    title: 'projects.scheduleChangeConversationTitle',
+    lead: 'projects.scheduleChangeConversationLead',
+    does: 'projects.scheduleChangeConversationDoes',
+    when: 'projects.scheduleChangeConversationWhen',
+    runsIn: 'projects.scheduleChangeConversationRunsIn',
+    may: 'projects.scheduleChangeConversationMay',
+    costs: 'projects.scheduleChangeConversationCosts',
+    tail: 'projects.scheduleChangeConversationTail',
+    placeholder: 'projects.scheduleChangeConversationPlaceholder',
+    openSchedule: 'projects.scheduleChangeConversationOpenSchedule',
+    openInScheduled: 'projects.scheduleChangeConversationOpenInScheduled',
+    conversation: 'projects.scheduleChangeConversationConversation',
   },
   record: {
-    changed: 'Changed {title}: {change}',
-    ended: 'Ended {title}: {reason} · {by}',
-    byThisRun: 'by this run',
-    byYou: 'by you',
-    byASession: 'by a session',
+    changed: 'projects.scheduleRecordChanged',
+    ended: 'projects.scheduleRecordEnded',
+    byThisRun: 'projects.scheduleRecordByThisRun',
+    byYou: 'projects.scheduleRecordByYou',
+    byASession: 'projects.scheduleRecordByASession',
   },
   createCard: {
-    title: 'Create scheduled task?',
-    when: 'When',
-    runsIn: 'Runs in',
-    may: 'May',
-    costs: 'Costs',
-    today: 'Today',
-    firstRun: 'First run {day}',
-    firstRunInline: 'first run {day}',
-    runsInEngine: '{workspace} · {engine} agent',
-    zoneFromDevice: 'your time zone',
-    notice: "You'll hear about new findings and failures only.",
+    title: 'projects.scheduleCreateCardTitle',
+    when: 'projects.scheduleCreateCardWhen',
+    runsIn: 'projects.scheduleCreateCardRunsIn',
+    may: 'projects.scheduleCreateCardMay',
+    costs: 'projects.scheduleCreateCardCosts',
+    today: 'projects.scheduleCreateCardToday',
+    firstRun: 'projects.scheduleCreateCardFirstRun',
+    firstRunInline: 'projects.scheduleCreateCardFirstRunInline',
+    runsInEngine: 'projects.scheduleCreateCardRunsInEngine',
+    zoneFromDevice: 'projects.scheduleCreateCardZoneFromDevice',
+    notice: 'projects.scheduleCreateCardNotice',
     /** The notice with what this task finds ("versions", "issues"), as the boards word it per task. */
-    noticeAbout: "You'll hear about new {findings} and failures only.",
+    noticeAbout: 'projects.scheduleCreateCardNoticeAbout',
   },
   envelopeCard: {
-    landTitle: 'Let {title} land on main?',
+    landTitle: 'projects.scheduleEnvelopeCardLandTitle',
     titles: {
-      ACCESS_LEVEL: 'Let {title} open PRs?',
-      RUNS_PER_WEEK: 'Let {title} run more often?',
-      WORKSPACE: 'Let {title} run in {workspace}?',
-      PROBE_COMMAND: 'Let {title} check with a new command?',
+      ACCESS_LEVEL: 'projects.scheduleEnvelopeCardTitlesAccessLevel',
+      RUNS_PER_WEEK: 'projects.scheduleEnvelopeCardTitlesRunsPerWeek',
+      WORKSPACE: 'projects.scheduleEnvelopeCardTitlesWorkspace',
+      PROBE_COMMAND: 'projects.scheduleEnvelopeCardTitlesProbeCommand',
     },
-    now: 'Now',
-    asked: 'Asked',
-    accessJoin: ' — ',
-    appliesFromNextRun: 'Applies from the next run.',
-    checkedEachRun: 'Each run checks this again before it starts.',
+    now: 'projects.scheduleEnvelopeCardNow',
+    asked: 'projects.scheduleEnvelopeCardAsked',
+    accessSide: 'projects.scheduleEnvelopeCardAccessSide',
+    appliesFromNextRun: 'projects.scheduleEnvelopeCardAppliesFromNextRun',
+    checkedEachRun: 'projects.scheduleEnvelopeCardCheckedEachRun',
   },
   sessionPreview: {
-    create: 'Waiting for you to confirm',
-    envelope: 'Waiting for you to allow',
+    create: 'projects.scheduleSessionPreviewCreate',
+    envelope: 'projects.scheduleSessionPreviewEnvelope',
   },
   waiting: {
-    title: 'Waiting on you',
-    kinds: { schedule: 'Scheduled', run: 'Scheduled run' },
+    title: 'projects.scheduleWaitingTitle',
+    kinds: { schedule: 'projects.scheduleWaitingKindsSchedule', run: 'projects.scheduleWaitingKindsRun' },
     failed: {
-      title: '{title} failed',
-      titleInARow: '{title} failed {count} runs in a row',
-      body:
-        'The last run {reason} ({when}). It keeps running on schedule until you pause it. Open the run to see where '
-        + 'it stopped, or ask a session to fix the prompt.',
+      title: 'projects.scheduleWaitingFailedTitle',
+      titleInARow: 'projects.scheduleWaitingFailedTitleInARow',
+      body: 'projects.scheduleWaitingFailedBody',
     },
     held: {
-      title: '{title} is held',
-      body: 'It could not start on {when}: {reason}. Nothing runs until {until} and you resume.',
+      title: 'projects.scheduleWaitingHeldTitle',
+      body: 'projects.scheduleWaitingHeldBody',
     },
     approval: {
-      title: '{title} wants to run a command',
-      body: 'If nobody answers by {deadline} this run fails; the next one starts {next}.',
-      alwaysAllow: "Always allow covers {pattern} in {workspace}: later runs won't ask for this.",
+      title: 'projects.scheduleWaitingApprovalTitle',
+      body: 'projects.scheduleWaitingApprovalBody',
+      alwaysAllow: 'projects.scheduleWaitingApprovalAlwaysAllow',
     },
     widen: {
-      body: '{reason} Now: {now}. Asked: {asked}',
+      body: 'projects.scheduleWaitingWidenBody',
     },
   },
   /** A push's banner where it is not the Waiting on you card's own words (board 1/2 ⑤, 2/2 ④). */
   push: {
-    failedBody: 'The last run {reason}. It keeps running until you pause it.',
-    goalReachedTitle: '{title} ended itself',
+    failedBody: 'projects.schedulePushFailedBody',
+    goalReachedTitle: 'projects.schedulePushGoalReachedTitle',
     /**
      * §7.1: a run failed NO_REPORT or ENGINE_CRASHED that reported after the owner wrote to its session; replaces the
      * failure banner.
      */
-    reportedLateTitle: '{title} reported after all',
+    reportedLateTitle: 'projects.schedulePushReportedLateTitle',
     /** §8.5: a planned end (endAt or maxRuns) reached; also the ENDED row's read. */
-    stoppedAsPlanned: 'Stopped as planned after {runs}',
+    stoppedAsPlanned: 'projects.schedulePushStoppedAsPlanned',
   },
   empty: {
-    lead: 'Nothing scheduled. Say what should happen and when; an agent sets it up and asks you once.',
+    lead: 'projects.scheduleEmptyLead',
     examples: [
-      'Every day at 10:00, check the Codex stable release against our pinned version',
-      'Every Monday at 9, list dependencies with known vulnerabilities',
-      'At 18:00 today, check that the deploy is healthy and tell me',
+      'projects.scheduleEmptyExamples1',
+      'projects.scheduleEmptyExamples2',
+      'projects.scheduleEmptyExamples3',
     ],
   },
   quickAdd: {
-    placeholder: 'Describe a scheduled task…',
-    hint: '↵ to ask',
+    placeholder: 'projects.scheduleQuickAddPlaceholder',
+    hint: 'projects.scheduleQuickAddHint',
   },
   runSession: {
-    crumb: 'Scheduled',
-    runOf: 'run of {date}',
-    strip: 'Scheduled run · planned {planned}, started {started} · access {access}',
-    reported: 'Reported: {state}',
-    agent: '{engine} agent',
-    duration: '{minutes} min',
+    crumb: 'projects.scheduleRunSessionCrumb',
+    runOf: 'projects.scheduleRunSessionRunOf',
+    strip: 'projects.scheduleRunSessionStrip',
+    reported: 'projects.scheduleRunSessionReported',
+    agent: 'projects.scheduleRunSessionAgent',
+    duration: 'projects.scheduleRunSessionDuration',
   },
 } as const;
-
-/** Fill `{name}` placeholders; a placeholder with no value is left as it is, so a missing value shows. */
-export function scheduleFill(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
-}
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -572,6 +606,19 @@ function lowerFirst(text: string): string {
 
 const C = SCHEDULE_COPY;
 
+/** The key a closed set's table holds for a value read off the wire; undefined for one this build does not know. */
+function keyOf<T extends object>(table: T, key: string | null | undefined): T[keyof T] | undefined {
+  return key && Object.hasOwn(table, key) ? table[key as keyof T] : undefined;
+}
+
+/** "Today" as a sentence says it inside a line ("today"), and "Tomorrow"; any other text as it is. */
+function lowerDay(text: string, t: TranslateFn): string {
+  for (const [day, lower] of [[C.dates.today, C.dates.todayLower], [C.dates.tomorrow, C.dates.tomorrowLower]] as const) {
+    if (text.startsWith(t(day))) return t(lower) + text.slice(t(day).length);
+  }
+  return text;
+}
+
 /**
  * A WHEN rule's words (docs/condition-triggers-design.md §6.1; condition-triggers board ③ ⑥): the rule as a row and a
  * card say it, the create card's When lines, and what an envelope card for a new probe command says beside its title
@@ -581,47 +628,50 @@ const C = SCHEDULE_COPY;
 export const SCHEDULE_CONDITION_COPY = {
   rules: {
     /** "Raw used above 90%": the condition in the agent's words. */
-    short: '{condition}',
-    long: 'When {condition}',
+    short: 'projects.scheduleConditionRulesShort',
+    long: 'projects.scheduleConditionRulesLong',
   },
   /** "Raw used above 90% for 10 min". */
-  held: '{condition} for {duration}',
-  rearm: 'Fires again only after it {rearm}.',
-  rearmWhenFalse: 'Fires again once it no longer holds.',
+  held: 'projects.scheduleConditionHeld',
+  rearm: 'projects.scheduleConditionRearm',
+  rearmWhenFalse: 'projects.scheduleConditionRearmWhenFalse',
   rearmOps: {
-    GT: 'goes above {value}',
-    GTE: 'reaches {value}',
-    LT: 'drops below {value}',
-    LTE: 'drops to {value}',
-    EQ: 'reads {value}',
-    EXIT_ZERO: 'succeeds again',
+    GT: 'projects.scheduleConditionRearmOpsGt',
+    GTE: 'projects.scheduleConditionRearmOpsGte',
+    LT: 'projects.scheduleConditionRearmOpsLt',
+    LTE: 'projects.scheduleConditionRearmOpsLte',
+    EQ: 'projects.scheduleConditionRearmOpsEq',
+    EXIT_ZERO: 'projects.scheduleConditionRearmOpsExitZero',
   },
   /** A repeat (§5.1): one more line under When, and the inspector's Condition block, in words. */
-  repeat: 'And again every {interval} while it stays that way.',
-  repeatUnits: { hour: 'hour', hours: '{count} hours', minute: 'minute', minutes: '{count} minutes' },
-  checked: 'Checked every {interval} on {runner}, no model.',
-  checkedNoRunner: 'Checked every {interval}, no model.',
+  repeat: 'projects.scheduleConditionRepeat',
+  repeatUnits: {
+    hours: 'projects.scheduleConditionRepeatUnitsHours',
+    minutes: 'projects.scheduleConditionRepeatUnitsMinutes',
+  },
+  checked: 'projects.scheduleConditionChecked',
+  checkedNoRunner: 'projects.scheduleConditionCheckedNoRunner',
   /** Under the check line, when the workspace is on Orbit Cloud (§4.2): it stays awake while the condition waits. */
-  keepsAwake: CONDITION_KEEPS_AWAKE_LINE,
-  seconds: '{count} s',
-  minutes: '{count} min',
-  hours: '{count} h',
+  keepsAwake: 'projects.scheduleConditionKeepsAwake',
+  seconds: 'projects.scheduleConditionSeconds',
+  minutes: 'projects.scheduleConditionMinutes',
+  hours: 'projects.scheduleConditionHours',
   /**
    * The create card's line under the probe command (§7): the exact read-only commands the condition's runs may run
    * with nobody asked, approved by the same press. Shown only when there are any.
    */
-  mayRun: 'Its runs may run',
+  mayRun: 'projects.scheduleConditionMayRun',
   /** An envelope card for diagnostic commands the owner has not approved: its title, decline button and note. */
-  diagnosticsTitle: 'Let {title} run new diagnostic commands?',
-  diagnosticsKeep: 'Keep the approved commands',
-  diagnosticsNote: 'Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them.',
-  diagnosticsNone: 'No diagnostic commands',
+  diagnosticsTitle: 'projects.scheduleConditionDiagnosticsTitle',
+  diagnosticsKeep: 'projects.scheduleConditionDiagnosticsKeep',
+  diagnosticsNote: 'projects.scheduleConditionDiagnosticsNote',
+  diagnosticsNone: 'projects.scheduleConditionDiagnosticsNone',
   /** A condition run's record, when its door refused commands (§7): one line, the commands verbatim. */
-  refused: 'Refused · {commands}',
+  refused: 'projects.scheduleConditionRefused',
   /** The decline button of a card for a new probe command. */
-  keep: 'Keep the approved command',
+  keep: 'projects.scheduleConditionKeep',
   /** Under a card for a new probe command: changing the command is changing what was approved (board ⑥). */
-  commandNote: 'It runs on its own, without a model, every time the condition is checked. Read it before you allow it.',
+  commandNote: 'projects.scheduleConditionCommandNote',
 } as const;
 
 const CC = SCHEDULE_CONDITION_COPY;
@@ -873,55 +923,56 @@ export interface ScheduleChangeConversationResponse {
   opening: ScheduleChangeOpening;
 }
 
-/** The opening's rows, in order, as label and text. */
-export function scheduleChangeOpeningRows(opening: ScheduleChangeOpening): Array<{ label: string; text: string }> {
+/** The opening's rows, in order, as label and text: the server's own lines, each it can read in the reader's language. */
+export function scheduleChangeOpeningRows(
+  opening: ScheduleChangeOpening,
+  t: TranslateFn = englishT,
+): Array<{ label: string; text: string }> {
   const T = C.changeConversation;
   return [
-    { label: T.does, text: opening.does },
-    { label: T.when, text: opening.when },
-    { label: T.runsIn, text: opening.runsIn },
-    { label: T.may, text: opening.may },
-    { label: T.costs, text: opening.costs },
+    { label: t(T.does), text: opening.does },
+    { label: t(T.when), text: scheduleWhenWords(opening.when, t) },
+    { label: t(T.runsIn), text: scheduleRunsInWords(opening.runsIn, t) },
+    { label: t(T.may), text: scheduleMayWords(opening.may, t) },
+    { label: t(T.costs), text: scheduleCostsWords(opening.costs, t) },
   ];
 }
 
 /**
  * The Scheduled page's chat (docs/scheduled-chat-design.md §4.1, board scheduled-chat 01): Orbit's opening, static
- * words around the account's live counts, and the tag its session carries in a session list. Its own constant, not a
- * group of SCHEDULE_COPY: that copy is contracts/schedule.contract.json's, generated into each native client.
+ * words around the account's live counts, and the tag its session carries in a session list. Its own table, not a group
+ * of SCHEDULE_COPY; the contract holds it as `pageChatCopy`.
  */
 export const SCHEDULE_PAGE_CHAT_COPY = {
-  fromScheduled: 'From Scheduled',
-  summary: 'You have {count} scheduled {tasks}: {counts}.',
-  task: 'task',
-  tasks: 'tasks',
-  active: '{count} active',
-  paused: '{count} paused',
-  held: '{count} held',
-  failing: '{count} failing',
-  none: 'none',
-  next: 'Next: {title}, {when} on {workspace}.',
-  nextAt: '{day} at {time}',
+  fromScheduled: 'projects.schedulePageChatFromScheduled',
+  summary: 'projects.schedulePageChatSummary',
+  countsSeparator: 'projects.schedulePageChatCountsSeparator',
+  active: 'projects.schedulePageChatActive',
+  noneActive: 'projects.schedulePageChatNoneActive',
+  paused: 'projects.schedulePageChatPaused',
+  held: 'projects.schedulePageChatHeld',
+  failing: 'projects.schedulePageChatFailing',
+  noneFailing: 'projects.schedulePageChatNoneFailing',
+  next: 'projects.schedulePageChatNext',
+  nextAt: 'projects.schedulePageChatNextAt',
   /** The next run in its schedule's zone, when that zone's clock differs from the viewer's or the viewer's is unknown. */
-  nextAtZone: '{day} at {time} {zone}',
-  deletedWorkspace: 'a deleted workspace',
-  examplesLead: 'Ask about them, or tell me what to change. For example:',
+  nextAtZone: 'projects.schedulePageChatNextAtZone',
+  deletedWorkspace: 'projects.schedulePageChatDeletedWorkspace',
+  examplesLead: 'projects.schedulePageChatExamplesLead',
   examples: [
-    'Pause everything on my laptop until Monday',
-    'Why did the last run take so long?',
-    "Every weekday at 09:00, check a changelog and tell me what's new",
+    'projects.schedulePageChatExamples1',
+    'projects.schedulePageChatExamples2',
+    'projects.schedulePageChatExamples3',
   ],
-  envelope:
-    'Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it. More runs, '
-    + 'more access or another workspace need your Allow.',
+  envelope: 'projects.schedulePageChatEnvelope',
   empty: {
-    summary: 'You have no scheduled tasks yet.',
-    examplesLead: "Say what should happen and when, and I'll set it up. For example:",
+    summary: 'projects.schedulePageChatEmptySummary',
+    examplesLead: 'projects.schedulePageChatEmptyExamplesLead',
     examples: [
-      "Every weekday at 09:00, check a changelog and tell me what's new",
-      'Every hour until 18:00, watch the deploy and tell me if it fails',
+      'projects.schedulePageChatEmptyExamples1',
+      'projects.schedulePageChatEmptyExamples2',
     ],
-    closing: 'Nothing runs until you say something.',
+    closing: 'projects.schedulePageChatEmptyClosing',
   },
 } as const;
 
@@ -990,43 +1041,39 @@ export function schedulePageChatOpening(input: {
   next: SchedulePageChatNext | null;
   now: Date;
   viewerTimezone?: string | null;
-}): SchedulePageChatOpening {
+}, t: TranslateFn = englishT): SchedulePageChatOpening {
   const T = SCHEDULE_PAGE_CHAT_COPY;
   const { counts, next } = input;
   if (counts.total === 0) {
     return {
-      counts, next: null, summary: T.empty.summary, nextText: null,
-      examplesLead: T.empty.examplesLead, examples: [...T.empty.examples], closing: T.empty.closing,
+      counts, next: null, summary: t(T.empty.summary), nextText: null,
+      examplesLead: t(T.empty.examplesLead), examples: T.empty.examples.map((key) => t(key)), closing: t(T.empty.closing),
     };
   }
-  const n = (count: number) => (count === 0 ? T.none : String(count));
-  const parts = [scheduleFill(T.active, { count: n(counts.active) })];
-  if (counts.paused > 0) parts.push(scheduleFill(T.paused, { count: counts.paused }));
-  if (counts.held > 0) parts.push(scheduleFill(T.held, { count: counts.held }));
-  parts.push(scheduleFill(T.failing, { count: n(counts.failing) }));
-  const summary = scheduleFill(T.summary, {
-    count: counts.total,
-    tasks: counts.total === 1 ? T.task : T.tasks,
-    counts: parts.join(', '),
-  });
+  const parts = [counts.active === 0 ? t(T.noneActive) : t(T.active, { count: String(counts.active) })];
+  if (counts.paused > 0) parts.push(t(T.paused, { count: String(counts.paused) }));
+  if (counts.held > 0) parts.push(t(T.held, { count: String(counts.held) }));
+  parts.push(counts.failing === 0 ? t(T.noneFailing) : t(T.failing, { count: String(counts.failing) }));
+  const summary = t(T.summary, { count: counts.total, counts: parts.join(t(T.countsSeparator)) });
   let nextText: string | null = null;
   if (next) {
     const at = new Date(next.at);
-    const day = scheduleDayText(at, input.now, next.timezone);
+    const day = lowerDay(scheduleDayText(at, input.now, next.timezone, t), t);
     const here = localParts(at, next.timezone);
     const viewer = input.viewerTimezone ? localParts(at, input.viewerTimezone) : null;
     const sameClock = viewer !== null && viewer.dayNumber === here.dayNumber && viewer.time === here.time;
-    nextText = scheduleFill(T.next, {
+    nextText = t(T.next, {
       title: next.title,
-      when: scheduleFill(sameClock ? T.nextAt : T.nextAtZone, {
-        day: day === C.dates.today ? C.dates.todayLower : day === C.dates.tomorrow ? C.dates.tomorrowLower : day,
-        time: here.time,
-        zone: next.timezone,
-      }),
-      workspace: next.workspaceName ?? T.deletedWorkspace,
+      when: sameClock
+        ? t(T.nextAt, { day, time: here.time })
+        : t(T.nextAtZone, { day, time: here.time, zone: next.timezone }),
+      workspace: next.workspaceName ?? t(T.deletedWorkspace),
     });
   }
-  return { counts, next, summary, nextText, examplesLead: T.examplesLead, examples: [...T.examples], closing: T.envelope };
+  return {
+    counts, next, summary, nextText,
+    examplesLead: t(T.examplesLead), examples: T.examples.map((key) => t(key)), closing: t(T.envelope),
+  };
 }
 
 export interface ScheduleCardDecision {
@@ -1305,61 +1352,69 @@ function localParts(at: Date, timezone: string): LocalParts {
   };
 }
 
+function monthDayText(p: Pick<LocalParts, 'month' | 'day'>, t: TranslateFn): string {
+  return t(C.dates.day, { month: t(C.months[p.month - 1]!), day: String(p.day) });
+}
+
 /** "Nov 14". */
-export function scheduleDateText(at: Date, timezone: string): string {
-  const p = localParts(at, timezone);
-  return scheduleFill(C.dates.day, { month: C.months[p.month - 1]!, day: p.day });
+export function scheduleDateText(at: Date, timezone: string, t: TranslateFn = englishT): string {
+  return monthDayText(localParts(at, timezone), t);
 }
 
 /** "Fri, Nov 14". */
-export function scheduleDayWithWeekdayText(at: Date, timezone: string): string {
+export function scheduleDayWithWeekdayText(at: Date, timezone: string, t: TranslateFn = englishT): string {
   const p = localParts(at, timezone);
-  return scheduleFill(C.dates.dayWithWeekday, {
-    weekday: C.weekdaysShort[p.weekday],
-    month: C.months[p.month - 1]!,
-    day: p.day,
+  return t(C.dates.dayWithWeekday, {
+    weekday: t(C.weekdaysShort[p.weekday]),
+    month: t(C.months[p.month - 1]!),
+    day: String(p.day),
   });
 }
 
 /** "Today", "Tomorrow", "Monday" within the coming week, else "Nov 24". */
-export function scheduleDayText(at: Date, now: Date, timezone: string): string {
+export function scheduleDayText(at: Date, now: Date, timezone: string, t: TranslateFn = englishT): string {
   const p = localParts(at, timezone);
   const offset = p.dayNumber - localParts(now, timezone).dayNumber;
-  if (offset === 0) return C.dates.today;
-  if (offset === 1) return C.dates.tomorrow;
-  if (offset > 1 && offset < 7) return C.weekdays[p.weekday];
-  return scheduleFill(C.dates.day, { month: C.months[p.month - 1]!, day: p.day });
+  if (offset === 0) return t(C.dates.today);
+  if (offset === 1) return t(C.dates.tomorrow);
+  if (offset > 1 && offset < 7) return t(C.weekdays[p.weekday]);
+  return monthDayText(p, t);
 }
 
 /** "Today 02:00", "Tomorrow 09:00", "Monday 09:00", "Nov 24 09:00": the inspector's next run. */
-export function scheduleWhenText(at: Date, now: Date, timezone: string): string {
-  return scheduleFill(C.dates.at, { day: scheduleDayText(at, now, timezone), time: localParts(at, timezone).time });
+export function scheduleWhenText(at: Date, now: Date, timezone: string, t: TranslateFn = englishT): string {
+  return t(C.dates.at, { day: scheduleDayText(at, now, timezone, t), time: localParts(at, timezone).time });
 }
 
 /** How long until a run, for the not-started card: "35 min", "20 h 40 min", "3 days". */
-export function scheduleLeftText(ms: number): string {
+export function scheduleLeftText(ms: number, t: TranslateFn = englishT): string {
   const L = C.notStarted.left;
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
-  if (minutes < 60) return scheduleFill(L.minutes, { minutes });
+  if (minutes < 60) return t(L.minutes, { minutes: String(minutes) });
   const hours = Math.floor(minutes / 60);
-  if (hours >= 48) return scheduleFill(L.days, { days: Math.round(hours / 24) });
+  if (hours >= 48) return t(L.days, { days: String(Math.round(hours / 24)) });
   const rest = minutes % 60;
-  return rest ? scheduleFill(L.hours, { hours, minutes: rest }) : scheduleFill(L.wholeHours, { hours });
+  return rest ? t(L.hours, { hours: String(hours), minutes: String(rest) }) : t(L.wholeHours, { hours: String(hours) });
 }
 
 /** A slot that has passed, inside a sentence: "Monday 09:00" within the last week, else "Nov 10, 09:00". */
-export function schedulePastWhenText(at: Date, now: Date, timezone: string): string {
+export function schedulePastWhenText(at: Date, now: Date, timezone: string, t: TranslateFn = englishT): string {
   const p = localParts(at, timezone);
   const back = localParts(now, timezone).dayNumber - p.dayNumber;
-  if (back >= 0 && back < 7) return scheduleFill(C.dates.at, { day: C.weekdays[p.weekday], time: p.time });
-  return `${scheduleDateText(at, timezone)}, ${p.time}`;
+  if (back >= 0 && back < 7) return t(C.dates.at, { day: t(C.weekdays[p.weekday]), time: p.time });
+  return t(C.dates.dateAt, { date: monthDayText(p, t), time: p.time });
 }
 
 /** "First run tomorrow" / "First run Monday". */
-export function scheduleFirstRunText(at: Date, now: Date, timezone: string, inline = false): string {
-  const day = scheduleDayText(at, now, timezone);
-  const lowered = day === C.dates.today ? C.dates.todayLower : day === C.dates.tomorrow ? C.dates.tomorrowLower : day;
-  return scheduleFill(inline ? C.createCard.firstRunInline : C.createCard.firstRun, { day: lowered });
+export function scheduleFirstRunText(
+  at: Date,
+  now: Date,
+  timezone: string,
+  inline = false,
+  t: TranslateFn = englishT,
+): string {
+  const day = lowerDay(scheduleDayText(at, now, timezone, t), t);
+  return t(inline ? C.createCard.firstRunInline : C.createCard.firstRun, { day });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1368,48 +1423,51 @@ export function scheduleFirstRunText(at: Date, now: Date, timezone: string, inli
 
 const WORKWEEK: readonly ScheduleWeekday[] = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
 
+const daysText = (days: readonly ScheduleWeekday[], t: TranslateFn): string =>
+  days.map((d) => t(C.weekdaysShort[d])).join(t(C.rules.daysSeparator));
+
 /**
  * A rule in words. `short`: "Daily 10:00", "Mondays 10:00", "Weekdays at 09:00", "Mon, Thu 10:00", "Once".
  * `long`: "Every day at 02:00", "Every Monday at 09:00", "Weekdays at 09:00", "Every Mon, Thu at 10:00", "Once".
  * A ONCE rule's day and time are the row's time column and the card's first run, not the rule's words.
  */
-export function scheduleRuleText(rule: ScheduleRule, form: 'short' | 'long' = 'short'): string {
-  const t = C.rules[form];
-  if (rule.kind === 'ONCE') return t.once;
+export function scheduleRuleText(rule: ScheduleRule, form: 'short' | 'long' = 'short', t: TranslateFn = englishT): string {
+  const R = C.rules[form];
+  if (rule.kind === 'ONCE') return t(R.once);
   if (rule.kind === 'WHEN') {
-    return scheduleFill(CC.rules[form], { condition: form === 'long' ? lowerFirst(rule.condition.text) : rule.condition.text });
+    return t(CC.rules[form], { condition: form === 'long' ? lowerFirst(rule.condition.text) : rule.condition.text });
   }
-  if (rule.kind === 'DAILY') return scheduleFill(t.daily, { time: rule.time });
-  if (rule.kind === 'EVERY') return everyRuleText(rule);
+  if (rule.kind === 'DAILY') return t(R.daily, { time: rule.time });
+  if (rule.kind === 'EVERY') return everyRuleText(rule, t);
   const days = SCHEDULE_WEEKDAYS.filter((d) => rule.weekdays.includes(d));
-  if (days.length === 7) return scheduleFill(t.daily, { time: rule.time });
-  if (days.length === 5 && WORKWEEK.every((d) => days.includes(d))) return scheduleFill(t.weekdays, { time: rule.time });
+  if (days.length === 7) return t(R.daily, { time: rule.time });
+  if (days.length === 5 && WORKWEEK.every((d) => days.includes(d))) return t(R.weekdays, { time: rule.time });
   if (days.length === 1) {
     const d = days[0]!;
     return form === 'short'
-      ? scheduleFill(C.rules.short.weekday, { weekdays: C.weekdaysPlural[d], time: rule.time })
-      : scheduleFill(C.rules.long.weekday, { weekday: C.weekdays[d], time: rule.time });
+      ? t(C.rules.short.weekday, { weekdays: t(C.weekdaysPlural[d]), time: rule.time })
+      : t(C.rules.long.weekday, { weekday: t(C.weekdays[d]), time: rule.time });
   }
-  return scheduleFill(t.days, { days: days.map((d) => C.weekdaysShort[d]).join(C.rules.daysSeparator), time: rule.time });
+  return t(R.days, { days: daysText(days, t), time: rule.time });
 }
 
 /** An EVERY rule's sentence, the same in both forms (design §9.2): "Every 30 min, 09:00–18:00, Mon–Fri", "Every hour". */
-function everyRuleText(rule: Extract<ScheduleRule, { kind: 'EVERY' }>): string {
+function everyRuleText(rule: Extract<ScheduleRule, { kind: 'EVERY' }>, t: TranslateFn): string {
   const e = C.every;
   const interval = rule.minutes < 60
-    ? scheduleFill(e.minutes, { count: rule.minutes })
-    : rule.minutes === 60 ? e.hour : scheduleFill(e.hours, { count: rule.minutes / 60 });
+    ? t(e.minutes, { count: String(rule.minutes) })
+    : rule.minutes === 60 ? t(e.hour) : t(e.hours, { count: String(rule.minutes / 60) });
   const text = rule.until
-    ? scheduleFill(e.window, { interval, time: rule.time, until: rule.until })
-    : rule.time === '00:00' ? interval : scheduleFill(e.from, { interval, time: rule.time });
+    ? t(e.window, { interval, time: rule.time, until: rule.until })
+    : rule.time === '00:00' ? interval : t(e.from, { interval, time: rule.time });
   const days = SCHEDULE_WEEKDAYS.filter((d) => rule.weekdays.includes(d));
   if (days.length === 7) return text;
   const named = days.length === 5 && WORKWEEK.every((d) => days.includes(d))
-    ? e.workweek
+    ? t(e.workweek)
     : days.length === 2 && days.includes('SAT') && days.includes('SUN')
-      ? e.weekend
-      : days.map((d) => C.weekdaysShort[d]).join(C.rules.daysSeparator);
-  return scheduleFill(e.days, { rule: text, days: named });
+      ? t(e.weekend)
+      : daysText(days, t);
+  return t(e.days, { rule: text, days: named });
 }
 
 /**
@@ -1420,36 +1478,38 @@ export function scheduleEndText(
   schedule: Pick<ScheduleView, 'endAt' | 'maxRuns' | 'runsLeft'>,
   now: Date,
   timezone: string,
+  t: TranslateFn = englishT,
 ): string | null {
   const e = C.end;
   const parts: string[] = [];
   if (schedule.endAt) {
     const at = new Date(schedule.endAt);
-    const day = scheduleDayText(at, now, timezone);
-    const time = localParts(at, timezone).time;
-    const when = day === C.dates.today ? scheduleFill(e.today, { time })
-      : day === C.dates.tomorrow ? scheduleFill(e.tomorrow, { time })
-        : scheduleDateText(at, timezone);
-    parts.push(scheduleFill(e.until, { when }));
+    const { dayNumber, time } = localParts(at, timezone);
+    const offset = dayNumber - localParts(now, timezone).dayNumber;
+    const when = offset === 0 ? t(e.today, { time })
+      : offset === 1 ? t(e.tomorrow, { time })
+        : scheduleDateText(at, timezone, t);
+    parts.push(t(e.until, { when }));
   }
-  if (schedule.maxRuns != null) {
-    const left = schedule.runsLeft ?? schedule.maxRuns;
-    parts.push(left === 1 ? e.runLeft : scheduleFill(e.runsLeft, { count: left }));
-  }
-  return parts.length ? parts.join(C.separator) : null;
+  if (schedule.maxRuns != null) parts.push(t(e.runsLeft, { count: schedule.runsLeft ?? schedule.maxRuns }));
+  return parts.length ? parts.join(SCHEDULE_SEPARATOR) : null;
 }
 
 /** "16 slots missed, 01:00–08:30", or with dates when the range spans days: "…, Nov 19, 22:00–Nov 20, 06:30". */
-export function scheduleMissedText(runs: readonly Pick<ScheduleRunView, 'plannedAt'>[], timezone: string): string {
+export function scheduleMissedText(
+  runs: readonly Pick<ScheduleRunView, 'plannedAt'>[],
+  timezone: string,
+  t: TranslateFn = englishT,
+): string {
   const times = runs.map((r) => Date.parse(r.plannedAt));
   const first = localParts(new Date(Math.min(...times)), timezone);
   const last = localParts(new Date(Math.max(...times)), timezone);
+  const count = String(runs.length);
   if (first.month === last.month && first.day === last.day) {
-    return scheduleFill(C.end.missed, { count: runs.length, from: first.time, to: last.time });
+    return t(C.end.missed, { count, from: first.time, to: last.time });
   }
-  const date = (p: typeof first) => scheduleFill(C.dates.day, { month: C.months[p.month - 1]!, day: p.day });
-  return scheduleFill(C.end.missedDated, {
-    count: runs.length, fromDate: date(first), from: first.time, toDate: date(last), to: last.time,
+  return t(C.end.missedDated, {
+    count, fromDate: monthDayText(first, t), from: first.time, toDate: monthDayText(last, t), to: last.time,
   });
 }
 
@@ -1507,10 +1567,10 @@ export function scheduleRuleRepeats(rule: ScheduleRule): boolean {
 }
 
 /** "10 min", "45 s", "2 h": a hold or an interval as the card says it. */
-export function scheduleDurationText(seconds: number): string {
-  if (seconds < 60) return scheduleFill(CC.seconds, { count: seconds });
-  if (seconds < 7200 || seconds % 3600 !== 0) return scheduleFill(CC.minutes, { count: Math.round(seconds / 60) });
-  return scheduleFill(CC.hours, { count: seconds / 3600 });
+export function scheduleDurationText(seconds: number, t: TranslateFn = englishT): string {
+  if (seconds < 60) return t(CC.seconds, { count: String(seconds) });
+  if (seconds < 7200 || seconds % 3600 !== 0) return t(CC.minutes, { count: String(Math.round(seconds / 60)) });
+  return t(CC.hours, { count: String(seconds / 3600) });
 }
 
 /** A reading with its unit: "85%", "3 in", "2.0 GiB". */
@@ -1540,19 +1600,18 @@ export interface ScheduleWhenLines {
 }
 
 /** "2 hours", "hour", "90 minutes": a repeat's interval as the sentence says it. */
-function repeatIntervalText(seconds: number): string {
-  if (seconds % 3600 === 0) return seconds === 3600 ? CC.repeatUnits.hour : scheduleFill(CC.repeatUnits.hours, { count: seconds / 3600 });
-  const minutes = Math.round(seconds / 60);
-  return minutes === 1 ? CC.repeatUnits.minute : scheduleFill(CC.repeatUnits.minutes, { count: minutes });
+function repeatIntervalText(seconds: number, t: TranslateFn): string {
+  if (seconds % 3600 === 0) return t(CC.repeatUnits.hours, { count: seconds / 3600 });
+  return t(CC.repeatUnits.minutes, { count: Math.round(seconds / 60) });
 }
 
 /**
  * A WHEN condition's repeat in words, for the create card's When block and the inspector's Condition block:
  * "And again every 2 hours while it stays that way."; null with no repeat.
  */
-export function scheduleRepeatText(repeatSeconds: number | null | undefined): string | null {
+export function scheduleRepeatText(repeatSeconds: number | null | undefined, t: TranslateFn = englishT): string | null {
   if (repeatSeconds === null || repeatSeconds === undefined) return null;
-  return scheduleFill(CC.repeat, { interval: repeatIntervalText(repeatSeconds) });
+  return t(CC.repeat, { interval: repeatIntervalText(repeatSeconds, t) });
 }
 
 export function scheduleWhenLines(
@@ -1560,71 +1619,73 @@ export function scheduleWhenLines(
   runner: string | null,
   keepsWorkspaceAwake = false,
   diagnosticCommands: readonly string[] = [],
+  t: TranslateFn = englishT,
 ): ScheduleWhenLines {
   const text = condition.holdSeconds > 0
-    ? scheduleFill(CC.held, { condition: condition.text, duration: scheduleDurationText(condition.holdSeconds) })
+    ? t(CC.held, { condition: condition.text, duration: scheduleDurationText(condition.holdSeconds, t) })
     : condition.text;
   const rearm = condition.rearm
-    ? scheduleFill(CC.rearm, {
-        rearm: scheduleFill(CC.rearmOps[condition.rearm.op], {
+    ? t(CC.rearm, {
+        rearm: t(CC.rearmOps[condition.rearm.op], {
           value: condition.rearm.value === null ? '' : scheduleReadingText(condition.rearm.value, condition.unit),
         }),
       })
-    : CC.rearmWhenFalse;
-  const interval = scheduleDurationText(condition.intervalSeconds);
-  const checked = runner
-    ? scheduleFill(CC.checked, { interval, runner })
-    : scheduleFill(CC.checkedNoRunner, { interval });
+    : t(CC.rearmWhenFalse);
+  const interval = scheduleDurationText(condition.intervalSeconds, t);
+  const checked = runner ? t(CC.checked, { interval, runner }) : t(CC.checkedNoRunner, { interval });
   return {
     text,
-    detail: `${rearm} ${checked}`,
+    detail: t(C.sentences, { first: rearm, second: checked }),
     command: condition.command,
-    repeat: scheduleRepeatText(condition.repeatSeconds),
-    awake: keepsWorkspaceAwake ? CC.keepsAwake : null,
-    diagnostics: diagnosticCommands.length > 0 ? { label: CC.mayRun, commands: [...diagnosticCommands] } : null,
+    repeat: scheduleRepeatText(condition.repeatSeconds, t),
+    awake: keepsWorkspaceAwake ? t(CC.keepsAwake) : null,
+    diagnostics: diagnosticCommands.length > 0 ? { label: t(CC.mayRun), commands: [...diagnosticCommands] } : null,
   };
 }
 
 /** "7 runs a week", "1 run a week". */
-export function scheduleRunsPerWeekText(runsPerWeek: number): string {
-  return scheduleFill(runsPerWeek === 1 ? C.costs.runs.one : C.costs.runs.other, { count: runsPerWeek });
+export function scheduleRunsPerWeekText(runsPerWeek: number, t: TranslateFn = englishT): string {
+  return t(C.costs.runs, { count: runsPerWeek });
 }
 
 /**
  * The Costs line, "Up to 7 runs a week". `emphasis` is the part the card sets in bold. The apiserver's
  * card lines read this same function (schedule-views.ts).
  */
-export function scheduleCostsParts(runsPerWeek: number): {
+export function scheduleCostsParts(runsPerWeek: number, t: TranslateFn = englishT): {
   text: string;
   before: string;
   emphasis: string;
   after: string;
 } {
-  const emphasis = scheduleRunsPerWeekText(runsPerWeek);
-  const text = scheduleFill(C.costs.upTo, { runs: emphasis });
+  const emphasis = scheduleRunsPerWeekText(runsPerWeek, t);
+  const text = t(C.costs.upTo, { runs: emphasis });
   const at = text.indexOf(emphasis);
   return { text, before: text.slice(0, at), emphasis, after: text.slice(at + emphasis.length) };
 }
 
-export function scheduleCostsText(runsPerWeek: number): string {
-  return scheduleCostsParts(runsPerWeek).text;
+export function scheduleCostsText(runsPerWeek: number, t: TranslateFn = englishT): string {
+  return scheduleCostsParts(runsPerWeek, t).text;
+}
+
+/** "up to 7 runs a week", inside a line. */
+function runsOnlyText(runsPerWeek: number, t: TranslateFn): string {
+  return t(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(runsPerWeek, t) });
 }
 
 /** "Allowed: up to 7 runs a week", under This month. */
-export function scheduleAllowedText(envelope: Pick<ScheduleEnvelope, 'runsPerWeek'>): string {
-  return scheduleFill(C.costs.allowed, {
-    costs: scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(envelope.runsPerWeek) }),
-  });
+export function scheduleAllowedText(envelope: Pick<ScheduleEnvelope, 'runsPerWeek'>, t: TranslateFn = englishT): string {
+  return t(C.costs.allowed, { costs: runsOnlyText(envelope.runsPerWeek, t) });
 }
 
 /** "14 runs · 41 min". */
-export function scheduleUsageText(usage: Pick<ScheduleUsageView, 'runs' | 'minutes'>): string {
-  return scheduleFill(usage.runs === 1 ? C.inspector.usage.one : C.inspector.usage.other, usage);
+export function scheduleUsageText(usage: Pick<ScheduleUsageView, 'runs' | 'minutes'>, t: TranslateFn = englishT): string {
+  return t(C.inspector.usage, { runs: usage.runs, minutes: String(usage.minutes) });
 }
 
 /** "Check only · reads and reports, edits nothing": the create card's May line. */
-export function scheduleMayText(level: ScheduleAccessLevel): string {
-  return `${C.access[level].label}${C.separator}${C.access[level].detail}`;
+export function scheduleMayText(level: ScheduleAccessLevel, t: TranslateFn = englishT): string {
+  return `${t(C.access[level].label)}${SCHEDULE_SEPARATOR}${t(C.access[level].detail)}`;
 }
 
 /** "Claude", "Codex": an engine id as the card names it. */
@@ -1633,32 +1694,132 @@ export function scheduleEngineName(engine: string): string {
 }
 
 /** "apiserver · Codex agent". */
-export function scheduleRunsInText(workspaceName: string, engine: string | null): string {
+export function scheduleRunsInText(workspaceName: string, engine: string | null, t: TranslateFn = englishT): string {
   return engine
-    ? scheduleFill(C.createCard.runsInEngine, { workspace: workspaceName, engine: scheduleEngineName(engine) })
+    ? t(C.createCard.runsInEngine, { workspace: workspaceName, engine: scheduleEngineName(engine) })
     : workspaceName;
 }
 
 /** The create card's last line: "You'll hear about new versions and failures only." `findings` defaults to findings. */
-export function scheduleCreateNotice(findings?: string | null): string {
+export function scheduleCreateNotice(findings?: string | null, t: TranslateFn = englishT): string {
   const what = findings?.trim();
-  return what ? scheduleFill(C.createCard.noticeAbout, { findings: what }) : C.createCard.notice;
+  return what ? t(C.createCard.noticeAbout, { findings: what }) : t(C.createCard.notice);
 }
 
 /** The create card's When: "Daily 10:00 · Asia/Shanghai · first run tomorrow", with its parts. */
-export function scheduleCreateWhen(card: Pick<ScheduleCreateCard, 'when'>, now: Date, viewerTimezone: string): {
+export function scheduleCreateWhen(
+  card: Pick<ScheduleCreateCard, 'when'>,
+  now: Date,
+  viewerTimezone: string,
+  t: TranslateFn = englishT,
+): {
   text: string;
   rule: string;
   zone: string;
   firstRun: string | null;
 } {
-  const zone = card.when.timezone ?? C.createCard.zoneFromDevice;
-  const rule = scheduleRuleText(card.when.rule, 'short');
+  const zone = card.when.timezone ?? t(C.createCard.zoneFromDevice);
+  const rule = scheduleRuleText(card.when.rule, 'short', t);
   const at = card.when.firstRunAt ? new Date(card.when.firstRunAt) : null;
   const tz = card.when.timezone ?? viewerTimezone;
-  const firstRun = at ? scheduleFirstRunText(at, now, tz) : null;
-  const inline = at ? scheduleFirstRunText(at, now, tz, true) : null;
-  return { text: [rule, zone, inline].filter(Boolean).join(C.separator), rule, zone, firstRun };
+  const firstRun = at ? scheduleFirstRunText(at, now, tz, false, t) : null;
+  const inline = at ? scheduleFirstRunText(at, now, tz, true, t) : null;
+  return { text: [rule, zone, inline].filter(Boolean).join(SCHEDULE_SEPARATOR), rule, zone, firstRun };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The server's own lines, in the reader's language
+//
+// A card, an opening and a run carry some lines the server wrote in English with the functions above. A client that
+// draws another language reads each back into what it was written from and words it again. A line that does not read
+// back (another build's wording, a person's own words) is drawn as it came.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The rule an English long-form rule text says ("Every Monday at 09:00"), or null when it does not read back exactly. */
+function ruleOfText(text: string): ScheduleRule | null {
+  const daysOf = (words: string): ScheduleWeekday[] | null => {
+    if (words === englishT(C.every.workweek)) return [...WORKWEEK];
+    if (words === englishT(C.every.weekend)) return ['SAT', 'SUN'];
+    const days = words.split(', ').map((word) =>
+      SCHEDULE_WEEKDAYS.find((d) => word === englishT(C.weekdays[d]) || word === englishT(C.weekdaysShort[d])));
+    return days.every((d) => d !== undefined) ? (days as ScheduleWeekday[]) : null;
+  };
+  const read = (): ScheduleRule | null => {
+    if (text === englishT(C.rules.long.once)) return { kind: 'ONCE', at: '' };
+    const timed = /^(?:Every (.+)|(Weekdays)) at (\d\d:\d\d)$/.exec(text);
+    if (timed) {
+      if (timed[1] === 'day') return { kind: 'DAILY', time: timed[3]! };
+      const weekdays = timed[2] ? [...WORKWEEK] : daysOf(timed[1]!);
+      return weekdays && { kind: 'WEEKLY', time: timed[3]!, weekdays };
+    }
+    const every = /^Every (?:(\d+) (min|hours)|hour)(?:, (\d\d:\d\d)–(\d\d:\d\d)| from (\d\d:\d\d))?(?:, (\D+))?$/.exec(text);
+    if (!every) return null;
+    const weekdays = every[6] ? daysOf(every[6]) : [...SCHEDULE_WEEKDAYS];
+    return weekdays && {
+      kind: 'EVERY',
+      minutes: every[1] ? Number(every[1]) * (every[2] === 'hours' ? 60 : 1) : 60,
+      time: every[3] ?? every[5] ?? '00:00',
+      weekdays,
+      ...(every[4] ? { until: every[4] } : {}),
+    };
+  };
+  const rule = read();
+  return rule && scheduleRuleText(rule, 'long') === text ? rule : null;
+}
+
+/** An opening's When: "Every day at 09:00 · Asia/Shanghai", or a condition's "When raw used above 90%". */
+export function scheduleWhenWords(when: string, t: TranslateFn = englishT): string {
+  const [first = '', ...rest] = when.split(SCHEDULE_SEPARATOR);
+  const rule = ruleOfText(first);
+  if (rule) return [scheduleRuleText(rule, 'long', t), ...rest].join(SCHEDULE_SEPARATOR);
+  const condition = /^When ([\s\S]+)$/.exec(when)?.[1];
+  return condition ? t(CC.rules.long, { condition }) : when;
+}
+
+/** An opening's Runs in: "apiserver · Codex agent". */
+export function scheduleRunsInWords(runsIn: string, t: TranslateFn = englishT): string {
+  const [, name = runsIn, engine = null] = /^([\s\S]+) · (\S+) agent$/.exec(runsIn) ?? [];
+  const deleted = SCHEDULE_PAGE_CHAT_COPY.deletedWorkspace;
+  return scheduleRunsInText(name === englishT(deleted) ? t(deleted) : name, engine, t);
+}
+
+/** An opening's May: "Check only · reads and reports, edits nothing". */
+export function scheduleMayWords(may: string, t: TranslateFn = englishT): string {
+  const level = SCHEDULE_ACCESS_LEVELS.find((l) => scheduleMayText(l) === may);
+  return level ? scheduleMayText(level, t) : may;
+}
+
+/** An opening's Costs: "Up to 7 runs a week". */
+export function scheduleCostsWords(costs: string, t: TranslateFn = englishT): string {
+  const runs = /^Up to (\d+) runs? a week$/.exec(costs)?.[1];
+  return runs ? scheduleCostsText(Number(runs), t) : costs;
+}
+
+/** A create card's notice: "You'll hear about new versions and failures only." */
+export function scheduleNoticeWords(notice: string, t: TranslateFn = englishT): string {
+  if (notice === scheduleCreateNotice()) return scheduleCreateNotice(null, t);
+  const findings = /^You'll hear about new ([\s\S]+) and failures only\.$/.exec(notice)?.[1];
+  return findings ? scheduleCreateNotice(findings, t) : notice;
+}
+
+/** A create card's When lines, worded again from the rule's condition and the runner the server named. */
+export function scheduleWhenLinesWords(
+  lines: ScheduleWhenLines,
+  condition: ScheduleWhenCondition,
+  t: TranslateFn = englishT,
+): ScheduleWhenLines {
+  const runner = / on ([^\n]+), no model\.$/.exec(lines.detail)?.[1] ?? null;
+  const commands = lines.diagnostics?.commands ?? [];
+  const same = scheduleWhenLines(condition, runner, lines.awake !== null, commands);
+  return same.detail === lines.detail && same.text === lines.text
+    ? scheduleWhenLines(condition, runner, lines.awake !== null, commands, t)
+    : lines;
+}
+
+/** A run's reasonText: one of the shared sentences (SCHEDULE_COPY.runReasonTexts). */
+export function scheduleReasonWords(reasonText: string, t: TranslateFn = englishT): string {
+  const key = Object.values(C.runReasonTexts).find((k) => englishT(k) === reasonText);
+  return key ? t(key) : reasonText;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1690,11 +1851,12 @@ export interface ScheduleCircleView {
 export function scheduleRunCircle(
   run: Pick<ScheduleRunView, 'state'>,
   opts: { newFinding?: boolean; behind?: boolean } = {},
+  t: TranslateFn = englishT,
 ): ScheduleCircleView {
-  const label = C.runStates[run.state];
+  const label = t(C.runStates[run.state]);
   switch (run.state) {
     case 'QUEUED':
-      return { circle: 'open', mark: 'clock', tag: opts.behind ? { tone: 'mute', text: C.tags.waiting } : null };
+      return { circle: 'open', mark: 'clock', tag: opts.behind ? { tone: 'mute', text: t(C.tags.waiting) } : null };
     case 'RUNNING':
       return { circle: 'running', mark: null, tag: null };
     case 'AWAITING_APPROVAL':
@@ -1703,12 +1865,12 @@ export function scheduleRunCircle(
       return { circle: 'new', mark: 'check', tag: { tone: 'new', text: label } };
     case 'CHANGED':
       return opts.newFinding
-        ? { circle: 'new', mark: 'check', tag: { tone: 'new', text: C.tags.new } }
-        : { circle: 'new', mark: 'check', tag: { tone: 'mute', text: C.tags.known } };
+        ? { circle: 'new', mark: 'check', tag: { tone: 'new', text: t(C.tags.new) } }
+        : { circle: 'new', mark: 'check', tag: { tone: 'mute', text: t(C.tags.known) } };
     case 'FAILED':
-      return { circle: 'failed', mark: 'alert', tag: { tone: 'fail', text: C.tags.failed } };
+      return { circle: 'failed', mark: 'alert', tag: { tone: 'fail', text: t(C.tags.failed) } };
     case 'HELD':
-      return { circle: 'held', mark: 'alert', tag: { tone: 'held', text: C.tags.held } };
+      return { circle: 'held', mark: 'alert', tag: { tone: 'held', text: t(C.tags.held) } };
     case 'SKIPPED':
     case 'MISSED':
     case 'CANCELLED':
@@ -1720,13 +1882,14 @@ export function scheduleRunCircle(
 export function scheduleCircle(
   schedule: Pick<ScheduleView, 'state' | 'consecutiveFailures'>,
   opts: { draft?: boolean } = {},
+  t: TranslateFn = englishT,
 ): ScheduleCircleView {
   if (opts.draft) return { circle: 'draft', mark: null, tag: null };
   switch (schedule.state) {
     case 'PAUSED':
       return { circle: 'paused', mark: null, tag: null };
     case 'HELD':
-      return { circle: 'held', mark: 'alert', tag: { tone: 'held', text: C.tags.held } };
+      return { circle: 'held', mark: 'alert', tag: { tone: 'held', text: t(C.tags.held) } };
     case 'ENDED':
       return { circle: 'muted', mark: null, tag: null };
     case 'ACTIVE':
@@ -1737,8 +1900,8 @@ export function scheduleCircle(
           tag: {
             tone: 'fail',
             text: schedule.consecutiveFailures > 1
-              ? scheduleFill(C.tags.failedInARow, { count: schedule.consecutiveFailures })
-              : C.tags.failed,
+              ? t(C.tags.failedInARow, { count: String(schedule.consecutiveFailures) })
+              : t(C.tags.failed),
           },
         };
       }
@@ -1795,9 +1958,10 @@ export function scheduleRunning(list: Pick<ScheduleListResponse, 'runs'> | null 
 export function scheduleRowCircle(
   schedule: Pick<ScheduleView, 'id' | 'state' | 'consecutiveFailures'>,
   runs: readonly Pick<ScheduleRunView, 'scheduleId' | 'state'>[],
+  t: TranslateFn = englishT,
 ): ScheduleCircleView {
   if (schedule.state === 'ACTIVE' && !scheduleNeedsYou(schedule, runs)) return { circle: 'open', mark: null, tag: null };
-  return scheduleCircle(schedule);
+  return scheduleCircle(schedule, {}, t);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1805,27 +1969,29 @@ export function scheduleRowCircle(
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Why a run failed, as a clause: the server's reasonText (S2d) when it has one. */
-export function scheduleFailureClause(run: Pick<ScheduleRunView, 'failureReason' | 'reasonText'>): string | null {
-  if (run.reasonText) return run.reasonText;
-  if (!run.failureReason) return null;
-  return (C.failureReasons as Record<string, string>)[run.failureReason] ?? null;
+export function scheduleFailureClause(
+  run: Pick<ScheduleRunView, 'failureReason' | 'reasonText'>,
+  t: TranslateFn = englishT,
+): string | null {
+  if (run.reasonText) return scheduleReasonWords(run.reasonText, t);
+  const key = keyOf(C.failureReasons, run.failureReason);
+  return key ? t(key) : null;
 }
 
 /** Why a schedule is held, as a clause: 'the agent "auditor" is disabled'. */
 export function scheduleHeldClause(
   reason: string | null,
   names: { agent?: string | null; workspace?: string | null } = {},
+  t: TranslateFn = englishT,
 ): { clause: string; until: string } | null {
-  const entry = reason ? (C.heldReasons as Record<string, { clause: string; until: string }>)[reason] : undefined;
+  const entry = keyOf(C.heldReasons, reason);
   if (!entry) return null;
+  const named = 'inWorkspace' in entry ? names.agent : names.workspace;
   return {
-    clause: scheduleFill(entry.clause, {
-      ...(names.agent ? { agent: names.agent } : {}),
-      ...(names.workspace ? { workspace: names.workspace } : {}),
-    })
-      .replace('the agent "{agent}"', 'its agent')
-      .replace('the workspace {workspace}', 'its workspace'),
-    until: entry.until,
+    clause: 'unnamed' in entry && !named
+      ? t(entry.unnamed)
+      : t(entry.clause, { agent: names.agent ?? '', workspace: names.workspace ?? '', arrow: '>' }),
+    until: t(entry.until),
   };
 }
 
@@ -1842,20 +2008,21 @@ export function scheduleRowLine(
     runningMinutes?: number | null;
     draft?: boolean;
   } = {},
+  t: TranslateFn = englishT,
 ): string {
-  const parts: string[] = [scheduleRuleText(schedule.rule, 'long')];
+  const parts: string[] = [scheduleRuleText(schedule.rule, 'long', t)];
   if (schedule.workspaceName) parts.push(schedule.workspaceName);
   if (schedule.state === 'HELD') {
-    const held = scheduleHeldClause(schedule.heldReason, { agent: opts.agentName });
-    parts.push(held?.clause ?? C.access[schedule.accessLevel].label);
+    const held = scheduleHeldClause(schedule.heldReason, { agent: opts.agentName }, t);
+    parts.push(held?.clause ?? t(C.access[schedule.accessLevel].label));
   } else if (schedule.state === 'PAUSED' && opts.pausedAt && opts.timezone) {
-    parts.push(scheduleFill(C.row.pausedOn, { date: scheduleDateText(opts.pausedAt, opts.timezone) }));
+    parts.push(t(C.row.pausedOn, { date: scheduleDateText(opts.pausedAt, opts.timezone, t) }));
   } else {
-    parts.push(C.access[schedule.accessLevel].label);
+    parts.push(t(C.access[schedule.accessLevel].label));
   }
-  if (opts.runningMinutes != null) parts.push(scheduleFill(C.row.runningFor, { minutes: opts.runningMinutes }));
-  if (opts.draft) parts.push(C.row.draft);
-  return parts.join(C.separator);
+  if (opts.runningMinutes != null) parts.push(t(C.row.runningFor, { minutes: String(opts.runningMinutes) }));
+  if (opts.draft) parts.push(t(C.row.draft));
+  return parts.join(SCHEDULE_SEPARATOR);
 }
 
 /**
@@ -1867,21 +2034,21 @@ export function scheduleRowLine(
 export function schedulePhoneRowLine(
   schedule: Pick<ScheduleView, 'rule' | 'workspaceName' | 'accessLevel' | 'state' | 'heldReason'>,
   opts: { pausedAt?: Date | null; timezone?: string; runningMinutes?: number | null; draft?: boolean } = {},
+  t: TranslateFn = englishT,
 ): string {
-  const parts: string[] = [scheduleRuleText(schedule.rule, 'short')];
+  const parts: string[] = [scheduleRuleText(schedule.rule, 'short', t)];
   if (schedule.state === 'HELD') {
-    const short = schedule.heldReason ? (C.heldShort as Record<string, string>)[schedule.heldReason] : undefined;
-    parts.push(short ?? C.tags.held);
+    parts.push(t(keyOf(C.heldShort, schedule.heldReason) ?? C.tags.held));
   } else {
     if (schedule.workspaceName) parts.push(schedule.workspaceName);
-    if (schedule.accessLevel !== 'CHECK_ONLY') parts.push(C.access[schedule.accessLevel].label);
+    if (schedule.accessLevel !== 'CHECK_ONLY') parts.push(t(C.access[schedule.accessLevel].label));
     if (schedule.state === 'PAUSED' && opts.pausedAt && opts.timezone) {
-      parts.push(scheduleFill(C.row.pausedOn, { date: scheduleDateText(opts.pausedAt, opts.timezone) }));
+      parts.push(t(C.row.pausedOn, { date: scheduleDateText(opts.pausedAt, opts.timezone, t) }));
     }
   }
-  if (opts.runningMinutes != null) parts.push(scheduleFill(C.row.runningShort, { minutes: opts.runningMinutes }));
-  if (opts.draft) parts.push(C.row.draftShort);
-  return parts.join(C.separator);
+  if (opts.runningMinutes != null) parts.push(t(C.row.runningShort, { minutes: String(opts.runningMinutes) }));
+  if (opts.draft) parts.push(t(C.row.draftShort));
+  return parts.join(SCHEDULE_SEPARATOR);
 }
 
 /**
@@ -1891,15 +2058,16 @@ export function schedulePhoneRowLine(
 export function scheduleRunLine(
   run: Pick<ScheduleRunView, 'state' | 'summary' | 'failureReason' | 'reasonText'>,
   opts: { notified?: boolean } = {},
+  t: TranslateFn = englishT,
 ): string {
   if (run.state === 'FAILED' || run.state === 'MISSED' || run.state === 'HELD') {
-    const clause = reportedFailureClause(run) ?? scheduleFailureClause(run);
+    const clause = reportedFailureClause(run, t) ?? scheduleFailureClause(run, t);
     if (clause) return capitalize(clause);
-    return C.runStates[run.state];
+    return t(C.runStates[run.state]);
   }
-  const parts: string[] = [run.summary ?? C.runStates[run.state]];
-  if (run.state === 'CHANGED' || run.state === 'NO_CHANGE') parts.push(opts.notified ? C.row.notified : C.row.notNotified);
-  return parts.join(C.separator);
+  const parts: string[] = [run.summary ?? t(C.runStates[run.state])];
+  if (run.state === 'CHANGED' || run.state === 'NO_CHANGE') parts.push(t(opts.notified ? C.row.notified : C.row.notNotified));
+  return parts.join(SCHEDULE_SEPARATOR);
 }
 
 /**
@@ -1921,29 +2089,30 @@ export function scheduleRunRowLine(
     notified?: boolean;
     phone?: boolean;
   },
+  t: TranslateFn = englishT,
 ): string {
   const slot = run.coversSlotAt ? localParts(new Date(run.coversSlotAt), opts.timezone).time : null;
   if (!IN_PROGRESS.includes(run.state)) {
-    const line = scheduleRunLine(run, { notified: opts.notified });
+    const line = scheduleRunLine(run, { notified: opts.notified }, t);
     const ranEarly = slot && (run.state === 'NO_CHANGE' || run.state === 'CHANGED');
-    return ranEarly ? [scheduleFill(C.row.ranEarly, { time: slot }), line].join(C.separator) : line;
+    return ranEarly ? [t(C.row.ranEarly, { time: slot }), line].join(SCHEDULE_SEPARATOR) : line;
   }
   if (run.trigger === 'MANUAL') {
     const parts = [slot
-      ? scheduleFill(opts.phone ? C.row.inPlaceOfShort : C.row.inPlaceOf, { time: slot })
-      : C.row.extraRun];
+      ? t(opts.phone ? C.row.inPlaceOfShort : C.row.inPlaceOf, { time: slot })
+      : t(C.row.extraRun)];
     if (!opts.phone && schedule.workspaceName) parts.push(schedule.workspaceName);
     if (opts.runningMinutes != null) {
-      parts.push(scheduleFill(opts.phone ? C.row.runningShort : C.row.runningFor, { minutes: opts.runningMinutes }));
+      parts.push(t(opts.phone ? C.row.runningShort : C.row.runningFor, { minutes: String(opts.runningMinutes) }));
     }
-    return parts.join(C.separator);
+    return parts.join(SCHEDULE_SEPARATOR);
   }
   const line = opts.phone
-    ? schedulePhoneRowLine(schedule, { runningMinutes: opts.runningMinutes })
-    : scheduleRowLine(schedule, { agentName: opts.agentName, runningMinutes: opts.runningMinutes });
+    ? schedulePhoneRowLine(schedule, { runningMinutes: opts.runningMinutes }, t)
+    : scheduleRowLine(schedule, { agentName: opts.agentName, runningMinutes: opts.runningMinutes }, t);
   if (run.state !== 'QUEUED' || !opts.ahead) return line;
-  const behind = scheduleFill(C.row.waitingBehind, { time: localParts(new Date(opts.ahead.plannedAt), opts.timezone).time });
-  return [line, behind].join(C.separator);
+  const behind = t(C.row.waitingBehind, { time: localParts(new Date(opts.ahead.plannedAt), opts.timezone).time });
+  return [line, behind].join(SCHEDULE_SEPARATOR);
 }
 
 /** A schedule row's last-run line (docs/mocks/schedule-last-run ②): the dot's tone, then its parts. */
@@ -1971,22 +2140,23 @@ const LAST_RUN_TONES: Record<ScheduleRunState, ScheduleTagTone> = {
 export function scheduleLastRunLine(
   schedule: Pick<ScheduleListRow, 'lastRun'>,
   opts: { now: Date; timezone: string; phone?: boolean },
+  t: TranslateFn = englishT,
 ): ScheduleLastRunLine | null {
   const run = schedule.lastRun;
   if (!run) return null;
   const at = localParts(new Date(run.plannedAt), opts.timezone);
   const back = localParts(opts.now, opts.timezone).dayNumber - at.dayNumber;
   if (back <= 0) return null;
-  const day = back === 1 ? (opts.phone ? C.dates.yesterday : C.dates.yesterdayLower)
-    : back < 7 ? C.weekdays[at.weekday]
-      : scheduleFill(C.dates.day, { month: C.months[at.month - 1]!, day: at.day });
-  const dayAt = scheduleFill(C.dates.at, { day, time: at.time });
-  const when = opts.phone ? dayAt : scheduleFill(C.row.lastRun, { when: dayAt });
+  const day = back === 1 ? t(opts.phone ? C.dates.yesterday : C.dates.yesterdayLower)
+    : back < 7 ? t(C.weekdays[at.weekday])
+      : monthDayText(at, t);
+  const dayAt = t(C.dates.at, { day, time: at.time });
+  const when = opts.phone ? dayAt : t(C.row.lastRun, { when: dayAt });
   const failed = run.state === 'FAILED' || run.state === 'MISSED' || run.state === 'HELD';
-  const clause = failed ? reportedFailureClause(run) ?? scheduleFailureClause(run) : null;
+  const clause = failed ? reportedFailureClause(run, t) ?? scheduleFailureClause(run, t) : null;
   const detail = failed ? (clause ? capitalize(clause) : null) : run.summary?.replace(/\s+/g, ' ').trim() || null;
-  const state = C.runStates[run.state];
-  return { tone: LAST_RUN_TONES[run.state], when, state, detail, text: [when, state, detail].filter(Boolean).join(C.separator) };
+  const state = t(C.runStates[run.state]);
+  return { tone: LAST_RUN_TONES[run.state], when, state, detail, text: [when, state, detail].filter(Boolean).join(SCHEDULE_SEPARATOR) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2082,7 +2252,7 @@ export function scheduleTimeline(input: {
   drafts?: ScheduleCreateCard[];
   now: Date;
   timezone: string;
-}): ScheduleTimelineGroup[] {
+}, t: TranslateFn = englishT): ScheduleTimelineGroup[] {
   const { now, timezone } = input;
   const today = localParts(now, timezone).dayNumber;
   const byId = new Map(input.schedules.map((s) => [s.id, s]));
@@ -2120,19 +2290,19 @@ export function scheduleTimeline(input: {
     if (offset === 0 || offset === 1) {
       groups.push({
         key: offset === 0 ? 'TODAY' : 'TOMORROW',
-        title: offset === 0 ? C.groups.TODAY : C.groups.TOMORROW,
-        subtitle: scheduleDayWithWeekdayText(at, timezone),
+        title: t(offset === 0 ? C.groups.TODAY : C.groups.TOMORROW),
+        subtitle: scheduleDayWithWeekdayText(at, timezone, t),
         items,
       });
     } else {
-      groups.push({ key: 'DAY', title: C.weekdays[p.weekday], subtitle: scheduleDateText(at, timezone), items });
+      groups.push({ key: 'DAY', title: t(C.weekdays[p.weekday]), subtitle: scheduleDateText(at, timezone, t), items });
     }
   }
-  if (later.length) groups.push({ key: 'LATER', title: C.groups.LATER, subtitle: null, items: later.sort(byTime) });
+  if (later.length) groups.push({ key: 'LATER', title: t(C.groups.LATER), subtitle: null, items: later.sort(byTime) });
   if (paused.length) {
     groups.push({
       key: 'PAUSED',
-      title: C.groups.PAUSED,
+      title: t(C.groups.PAUSED),
       subtitle: String(paused.length),
       items: paused.map((s) => ({ kind: 'SCHEDULE' as const, schedule: s, at: null })),
     });
@@ -2173,7 +2343,7 @@ export function schedulePastDays(input: {
   runs: ScheduleRunView[];
   now: Date;
   timezone: string;
-}): SchedulePastDay[] {
+}, t: TranslateFn = englishT): SchedulePastDay[] {
   const { now, timezone } = input;
   const today = localParts(now, timezone).dayNumber;
   const byId = new Map(input.schedules.map((s) => [s.id, s]));
@@ -2192,9 +2362,9 @@ export function schedulePastDays(input: {
   return listed.map((day, i) => {
     const items = days.get(day)!.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const back = today - day;
-    const dated = scheduleDayWithWeekdayText(dateOf(day), 'UTC');
-    const [title, subtitle] = back === 1 ? [C.dates.yesterday, dated]
-      : back < 7 ? [C.weekdays[localParts(dateOf(day), 'UTC').weekday], scheduleDateText(dateOf(day), 'UTC')]
+    const dated = scheduleDayWithWeekdayText(dateOf(day), 'UTC', t);
+    const [title, subtitle] = back === 1 ? [t(C.dates.yesterday), dated]
+      : back < 7 ? [t(C.weekdays[localParts(dateOf(day), 'UTC').weekday]), scheduleDateText(dateOf(day), 'UTC', t)]
         : [dated, null];
     const until = (listed[i + 1] ?? today) - 1;
     const failed = failures.get(day) ?? 0;
@@ -2204,11 +2374,11 @@ export function schedulePastDays(input: {
       subtitle,
       items,
       name: [title, subtitle].filter(Boolean).join(', '),
-      runs: scheduleFill(items.length === 1 ? C.page.dayRuns.one : C.page.dayRuns.other, { count: items.length }),
-      failed: failed ? scheduleFill(C.page.dayFailed, { count: failed }) : null,
+      runs: t(items.length === 1 ? C.page.dayRuns.one : C.page.dayRuns.other, { count: String(items.length) }),
+      failed: failed ? t(C.page.dayFailed, { count: String(failed) }) : null,
       gap: until === day ? null
-        : until === day + 1 ? scheduleFill(C.page.noRunsOn, { day: scheduleDayWithWeekdayText(dateOf(until), 'UTC') })
-          : scheduleFill(C.page.noRunsBetween, { from: scheduleDateText(dateOf(day + 1), 'UTC'), to: scheduleDateText(dateOf(until), 'UTC') }),
+        : until === day + 1 ? t(C.page.noRunsOn, { day: scheduleDayWithWeekdayText(dateOf(until), 'UTC', t) })
+          : t(C.page.noRunsBetween, { from: scheduleDateText(dateOf(day + 1), 'UTC', t), to: scheduleDateText(dateOf(until), 'UTC', t) }),
     };
   });
 }
@@ -2261,13 +2431,14 @@ export function scheduleEnvelopeSides(input: {
   ruleNow?: ScheduleRule | null;
   ruleAsked?: ScheduleRule | null;
   workspaceNames?: Record<string, string>;
-}): { now: ScheduleEnvelopeSide | null; asked: ScheduleEnvelopeSide } {
+}, t: TranslateFn = englishT): { now: ScheduleEnvelopeSide | null; asked: ScheduleEnvelopeSide } {
   const part = headPart(input.widens);
   const side = (e: ScheduleEnvelope, rule: ScheduleRule | null | undefined, isNow: boolean): ScheduleEnvelopeSide => {
     if (part === 'ACCESS_LEVEL') {
       const a = C.access[e.accessLevel];
-      const detail = isNow ? a.brief : a.detail;
-      return { lead: a.label, detail, text: `${a.label}${C.envelopeCard.accessJoin}${detail}` };
+      const label = t(a.label);
+      const detail = t(isNow ? a.brief : a.detail);
+      return { lead: label, detail, text: t(C.envelopeCard.accessSide, { label, detail }) };
     }
     if (part === 'PROBE_COMMAND') {
       // The command verbatim on both sides: what was approved, and what Allow would approve (board ⑥).
@@ -2277,14 +2448,14 @@ export function scheduleEnvelopeSides(input: {
     if (part === 'DIAGNOSTIC_COMMANDS') {
       // The commands verbatim on both sides: what was approved, and what Allow would approve.
       const commands = isNow ? (e.diagnosticCommands ?? []) : (rule?.kind === 'WHEN' ? rule.diagnosticCommands ?? [] : e.diagnosticCommands ?? []);
-      const text = commands.length > 0 ? commands.join('; ') : CC.diagnosticsNone;
+      const text = commands.length > 0 ? commands.join('; ') : t(CC.diagnosticsNone);
       return { lead: text, detail: '', text };
     }
-    const costs = scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(e.runsPerWeek) });
+    const costs = runsOnlyText(e.runsPerWeek, t);
     const lead = part === 'WORKSPACE'
       ? (input.workspaceNames?.[e.workspaceId] ?? e.workspaceId)
-      : rule ? scheduleRuleText(rule, 'short') : '';
-    return { lead, detail: costs, text: lead ? `${lead}${C.separator}${costs}` : capitalize(costs) };
+      : rule ? scheduleRuleText(rule, 'short', t) : '';
+    return { lead, detail: costs, text: lead ? `${lead}${SCHEDULE_SEPARATOR}${costs}` : capitalize(costs) };
   };
   return {
     now: input.now ? side(input.now, input.ruleNow, true) : null,
@@ -2293,10 +2464,17 @@ export function scheduleEnvelopeSides(input: {
 }
 
 /** "Let Codex stable check open PRs?" */
-export function scheduleEnvelopeTitle(title: string, widens: readonly ScheduleEnvelopePart[], workspaceName?: string, accessLevel?: ScheduleAccessLevel): string {
+export function scheduleEnvelopeTitle(
+  title: string,
+  widens: readonly ScheduleEnvelopePart[],
+  workspaceName?: string,
+  accessLevel?: ScheduleAccessLevel,
+  t: TranslateFn = englishT,
+): string {
   const part = headPart(widens) ?? 'RUNS_PER_WEEK';
-  if (part === 'DIAGNOSTIC_COMMANDS') return scheduleFill(CC.diagnosticsTitle, { title });
-  return scheduleFill(part === 'ACCESS_LEVEL' && accessLevel === 'LAND' ? C.envelopeCard.landTitle : C.envelopeCard.titles[part], { title, ...(workspaceName ? { workspace: workspaceName } : {}) });
+  if (part === 'DIAGNOSTIC_COMMANDS') return t(CC.diagnosticsTitle, { title });
+  if (part === 'ACCESS_LEVEL' && accessLevel === 'LAND') return t(C.envelopeCard.landTitle, { title });
+  return t(C.envelopeCard.titles[part], { title, workspace: workspaceName ?? '{workspace}' });
 }
 
 /** The card's decline button: "Keep check only", "Keep weekly", else "Keep as it is". */
@@ -2304,23 +2482,25 @@ export function scheduleKeepLabel(
   widens: readonly ScheduleEnvelopePart[],
   now: ScheduleEnvelope | null,
   workspaceName?: string,
+  t: TranslateFn = englishT,
 ): string {
   const part = headPart(widens);
-  if (part === 'ACCESS_LEVEL' && now?.accessLevel === 'CHECK_ONLY') return C.keep.ACCESS_LEVEL;
-  if (part === 'RUNS_PER_WEEK' && now?.runsPerWeek === 1) return C.keep.RUNS_PER_WEEK;
-  if (part === 'WORKSPACE' && workspaceName) return scheduleFill(C.keep.WORKSPACE, { workspace: workspaceName });
-  if (part === 'PROBE_COMMAND') return CC.keep;
-  if (part === 'DIAGNOSTIC_COMMANDS') return CC.diagnosticsKeep;
-  return C.keep.other;
+  if (part === 'ACCESS_LEVEL' && now?.accessLevel === 'CHECK_ONLY') return t(C.keep.ACCESS_LEVEL);
+  if (part === 'RUNS_PER_WEEK' && now?.runsPerWeek === 1) return t(C.keep.RUNS_PER_WEEK);
+  if (part === 'WORKSPACE' && workspaceName) return t(C.keep.WORKSPACE, { workspace: workspaceName });
+  if (part === 'PROBE_COMMAND') return t(CC.keep);
+  if (part === 'DIAGNOSTIC_COMMANDS') return t(CC.diagnosticsKeep);
+  return t(C.keep.other);
 }
 
 /** The note under an envelope card. */
-export function scheduleEnvelopeNote(widens: readonly ScheduleEnvelopePart[]): string {
-  if (widens.includes('PROBE_COMMAND')) return CC.commandNote;
-  if (widens.includes('DIAGNOSTIC_COMMANDS')) return CC.diagnosticsNote;
+export function scheduleEnvelopeNote(widens: readonly ScheduleEnvelopePart[], t: TranslateFn = englishT): string {
+  if (widens.includes('PROBE_COMMAND')) return t(CC.commandNote);
+  if (widens.includes('DIAGNOSTIC_COMMANDS')) return t(CC.diagnosticsNote);
+  const applies = t(C.envelopeCard.appliesFromNextRun);
   return widens.includes('ACCESS_LEVEL')
-    ? `${C.envelopeCard.appliesFromNextRun} ${C.envelopeCard.checkedEachRun}`
-    : C.envelopeCard.appliesFromNextRun;
+    ? t(C.sentences, { first: applies, second: t(C.envelopeCard.checkedEachRun) })
+    : applies;
 }
 
 /**
@@ -2335,12 +2515,12 @@ export function scheduleWidenWaitingText(input: {
   ruleNow?: ScheduleRule | null;
   ruleAsked?: ScheduleRule | null;
   workspaceNames?: Record<string, string>;
-}): string {
-  const sides = scheduleEnvelopeSides(input);
+}, t: TranslateFn = englishT): string {
+  const sides = scheduleEnvelopeSides(input, t);
   const access = headPart(input.widens) === 'ACCESS_LEVEL';
   const now = sides.now ? (access ? sides.now.lead : sides.now.text) : '';
-  const asked = access ? `${sides.asked.lead}${C.separator}${sides.asked.detail}` : sides.asked.text;
-  return scheduleFill(C.waiting.widen.body, { reason: input.reason, now, asked }).trim();
+  const asked = access ? `${sides.asked.lead}${SCHEDULE_SEPARATOR}${sides.asked.detail}` : sides.asked.text;
+  return t(C.waiting.widen.body, { reason: input.reason, now, asked }).trim();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2353,7 +2533,10 @@ export type ScheduleHistoryWho = 'USER' | 'SESSION' | 'RUN' | 'ALLOWED';
  * Who a history entry names: You, Session or Run — and You allowed for a change a session or a run asked for that
  * grew the envelope, which only the owner's Allow can apply (§4).
  */
-export function scheduleHistoryWho(record: Pick<ScheduleChangeRecord, 'changedBy' | 'before' | 'after'>): {
+export function scheduleHistoryWho(
+  record: Pick<ScheduleChangeRecord, 'changedBy' | 'before' | 'after'>,
+  t: TranslateFn = englishT,
+): {
   who: ScheduleHistoryWho;
   text: string;
 } {
@@ -2361,15 +2544,18 @@ export function scheduleHistoryWho(record: Pick<ScheduleChangeRecord, 'changedBy
     const before = record.before?.envelope as ScheduleEnvelope | undefined;
     const after = record.after?.envelope as ScheduleEnvelope | undefined;
     if (before && after && scheduleWidenedParts(before, after).length > 0) {
-      return { who: 'ALLOWED', text: C.history.who.ALLOWED };
+      return { who: 'ALLOWED', text: t(C.history.who.ALLOWED) };
     }
   }
-  return { who: record.changedBy, text: C.history.who[record.changedBy] };
+  return { who: record.changedBy, text: t(C.history.who[record.changedBy]) };
 }
 
-function fieldValueText(field: string, value: unknown, names: Record<string, string>): string {
-  if (value === null || value === undefined) return field === 'endAt' || field === 'maxRuns' ? C.history.noEnd : '';
-  if (field === 'accessLevel') return C.access[value as ScheduleAccessLevel]?.label ?? String(value);
+function fieldValueText(field: string, value: unknown, names: Record<string, string>, t: TranslateFn): string {
+  if (value === null || value === undefined) return field === 'endAt' || field === 'maxRuns' ? t(C.history.noEnd) : '';
+  if (field === 'accessLevel') {
+    const access = keyOf(C.access, String(value));
+    return access ? t(access.label) : String(value);
+  }
   if (field === 'workspaceId') return names[String(value)] ?? String(value);
   return String(value);
 }
@@ -2382,7 +2568,11 @@ function promptChangeText(text: string): string {
   return flat.length <= PROMPT_CHANGE_MAX ? flat : `${flat.slice(0, PROMPT_CHANGE_MAX - 1).trimEnd()}…`;
 }
 
-function ruleChangeText(before: ScheduleRule | undefined, after: ScheduleRule): { field: string | null; text: string } {
+function ruleChangeText(
+  before: ScheduleRule | undefined,
+  after: ScheduleRule,
+  t: TranslateFn,
+): { field: string | null; text: string } {
   if (
     before && before.kind !== 'ONCE' && after.kind !== 'ONCE' && before.kind !== 'WHEN' && after.kind !== 'WHEN'
     && before.kind !== 'EVERY' && after.kind !== 'EVERY'
@@ -2390,24 +2580,28 @@ function ruleChangeText(before: ScheduleRule | undefined, after: ScheduleRule): 
     const sameShape = before.kind === after.kind
       && (before.kind !== 'WEEKLY' || after.kind !== 'WEEKLY' || before.weekdays.join() === after.weekdays.join());
     if (sameShape && before.time !== after.time) {
-      return {
-        field: C.history.fields.rule,
-        text: scheduleFill(C.history.change, { field: C.history.fields.rule, before: before.time, after: after.time }),
-      };
+      const field = t(C.history.fields.rule);
+      return { field, text: t(C.history.change, { field, before: before.time, after: after.time }) };
     }
     if (before.time === after.time) {
-      // "Daily → Mondays 10:00": the time is said once, after the arrow.
-      const was = scheduleRuleText(before, 'short').slice(0, -before.time.length).trimEnd().replace(/ at$/, '');
-      return { field: null, text: scheduleFill(C.history.ruleChange, { before: was, after: scheduleRuleText(after, 'short') }) };
+      // "Daily → Mondays 10:00": the time is said once, after the arrow. Every language's short rule ends in its time.
+      const was = scheduleRuleText(before, 'short', t).slice(0, -before.time.length).trimEnd().replace(/ at$/, '');
+      return { field: null, text: t(C.history.ruleChange, { before: was, after: scheduleRuleText(after, 'short', t) }) };
     }
   }
   return {
     field: null,
-    text: scheduleFill(C.history.ruleChange, {
-      before: before ? scheduleRuleText(before, 'short') : '',
-      after: scheduleRuleText(after, 'short'),
+    text: t(C.history.ruleChange, {
+      before: before ? scheduleRuleText(before, 'short', t) : '',
+      after: scheduleRuleText(after, 'short', t),
     }),
   };
+}
+
+/** "goal reached": why a schedule ended, or nothing for a reason this build does not know. */
+function endedReasonText(reason: unknown, t: TranslateFn): string {
+  const key = keyOf(C.endedReasons, String(reason));
+  return key ? t(key) : '';
 }
 
 /**
@@ -2418,6 +2612,7 @@ function ruleChangeText(before: ScheduleRule | undefined, after: ScheduleRule): 
 export function scheduleRecordParts(
   record: Pick<ScheduleChangeRecord, 'before' | 'after' | 'revision'>,
   names: Record<string, string> = {},
+  t: TranslateFn = englishT,
 ): { field: string | null; text: string } {
   const after = record.after ?? {};
   const before = record.before ?? {};
@@ -2426,53 +2621,57 @@ export function scheduleRecordParts(
     const access = (after.accessLevel ?? envelope?.accessLevel) as ScheduleAccessLevel | undefined;
     return {
       field: null,
-      text: scheduleFill(C.history.created, {
-        access: access ? C.access[access].label : '',
-        runs: envelope ? scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(envelope.runsPerWeek) }) : '',
+      text: t(C.history.created, {
+        access: access ? t(C.access[access].label) : '',
+        runs: envelope ? runsOnlyText(envelope.runsPerWeek, t) : '',
       }),
     };
   }
   if ('state' in after) {
-    if (after.state === 'PAUSED') return { field: null, text: C.history.paused };
+    if (after.state === 'PAUSED') return { field: null, text: t(C.history.paused) };
     if (after.state === 'ENDED') {
-      const reason = (C.endedReasons as Record<string, string>)[String(after.endedReason)] ?? '';
-      return { field: null, text: scheduleFill(C.history.ended, { reason }) };
+      return { field: null, text: t(C.history.ended, { reason: endedReasonText(after.endedReason, t) }) };
     }
-    if (after.state === 'ACTIVE') return { field: null, text: C.history.resumed };
+    if (after.state === 'ACTIVE') return { field: null, text: t(C.history.resumed) };
   }
   const fields = Object.keys(after).filter((k) => k !== 'envelope' && k !== 'endedReason');
   const key = fields.find((k) => k === 'rule')
     ?? fields.find((k) => k === 'accessLevel')
     ?? fields[0];
   if (!key) return { field: null, text: '' };
-  if (key === 'rule') return ruleChangeText(before.rule as ScheduleRule | undefined, after.rule as ScheduleRule);
-  const label = (C.history.fields as Record<string, string>)[key] ?? key;
-  const a = fieldValueText(key, after[key], names);
+  if (key === 'rule') return ruleChangeText(before.rule as ScheduleRule | undefined, after.rule as ScheduleRule, t);
+  const labelKey = keyOf(C.history.fields, key);
+  const label = labelKey ? t(labelKey) : key;
+  const a = fieldValueText(key, after[key], names, t);
   if (key === 'prompt' || key === 'intent') {
-    return { field: label, text: scheduleFill(C.history.changeText, { field: label, after: promptChangeText(a) }) };
+    return { field: label, text: t(C.history.changeText, { field: label, after: promptChangeText(a) }) };
   }
   if (key === 'title') {
-    return { field: label, text: scheduleFill(C.history.changeText, { field: label, after: `${fieldValueText(key, before[key], names)} → ${a}` }) };
+    return { field: label, text: t(C.history.changeText, { field: label, after: `${fieldValueText(key, before[key], names, t)} → ${a}` }) };
   }
-  if (key === 'accessLevel') return { field: label, text: scheduleFill(C.history.changeTo, { field: label, after: a }) };
-  return { field: label, text: scheduleFill(C.history.change, { field: label, before: fieldValueText(key, before[key], names), after: a }) };
+  if (key === 'accessLevel') return { field: label, text: t(C.history.changeTo, { field: label, after: a }) };
+  return { field: label, text: t(C.history.change, { field: label, before: fieldValueText(key, before[key], names, t), after: a }) };
 }
 
 /**
  * A person's rename as the history says it (§8.4 *Rename*): "Renamed from “Codex check”". Null for any other record,
  * an agent's new title included, which reads as every change does ("Name: Codex check → Codex stable check").
  */
-export function scheduleRenamedText(record: Pick<ScheduleChangeRecord, 'changedBy' | 'before' | 'after'>): string | null {
+export function scheduleRenamedText(
+  record: Pick<ScheduleChangeRecord, 'changedBy' | 'before' | 'after'>,
+  t: TranslateFn = englishT,
+): string | null {
   const keys = Object.keys(record.after ?? {});
   if (record.changedBy !== 'USER' || !record.before || keys.length !== 1 || keys[0] !== 'title') return null;
-  return scheduleFill(C.history.renamed, { title: String(record.before.title) });
+  return t(C.history.renamed, { title: String(record.before.title) });
 }
 
 export function scheduleRecordText(
   record: Pick<ScheduleChangeRecord, 'before' | 'after' | 'revision'>,
   names: Record<string, string> = {},
+  t: TranslateFn = englishT,
 ): string {
-  return scheduleRecordParts(record, names).text;
+  return scheduleRecordParts(record, names, t).text;
 }
 
 /**
@@ -2482,15 +2681,16 @@ export function scheduleRecordText(
 export function scheduleChangeLineText(
   record: Pick<ScheduleChangeRecord, 'title' | 'before' | 'after' | 'revision' | 'changedBy'>,
   names: Record<string, string> = {},
+  t: TranslateFn = englishT,
 ): string {
   if (record.after?.state === 'ENDED') {
-    const reason = (C.endedReasons as Record<string, string>)[String(record.after.endedReason)] ?? '';
-    const by = record.changedBy === 'RUN' ? C.record.byThisRun : record.changedBy === 'USER' ? C.record.byYou : C.record.byASession;
-    return scheduleFill(C.record.ended, { title: record.title, reason, by });
+    const reason = endedReasonText(record.after.endedReason, t);
+    const by = t(record.changedBy === 'RUN' ? C.record.byThisRun : record.changedBy === 'USER' ? C.record.byYou : C.record.byASession);
+    return t(C.record.ended, { title: record.title, reason, by });
   }
-  const parts = scheduleRecordParts(record, names);
+  const parts = scheduleRecordParts(record, names, t);
   const change = parts.field && parts.text.startsWith(parts.field) ? lowerFirst(parts.text) : parts.text;
-  return scheduleFill(C.record.changed, { title: record.title, change });
+  return t(C.record.changed, { title: record.title, change });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2510,18 +2710,22 @@ const SUMMARY_MAX = 120;
  * The failure clause a failure card and its push say: a REPORTED_FAILED run's own summary, one line of at most 120
  * characters with no closing full stop ("reported a failure: The releases page returned 503"), else the reason's.
  */
-function failedWaitingClause(run: Pick<ScheduleRunView, 'failureReason' | 'reasonText'> & { summary?: string | null }): string {
-  return reportedFailureClause(run) ?? scheduleFailureClause(run) ?? C.failureReasons.REPORTED_FAILED;
+function failedWaitingClause(
+  run: Pick<ScheduleRunView, 'failureReason' | 'reasonText'> & { summary?: string | null },
+  t: TranslateFn,
+): string {
+  return reportedFailureClause(run, t) ?? scheduleFailureClause(run, t) ?? t(C.failureReasons.REPORTED_FAILED);
 }
 
 /** A REPORTED_FAILED run's clause with its own summary, or null when the run has none (or the server's reasonText). */
-function reportedFailureClause(run: Pick<ScheduleRunView, 'failureReason' | 'reasonText'> & { summary?: string | null }): string | null {
-  const template = run.reasonText ? undefined
-    : (C.failureReasonsWithSummary as Record<string, string>)[String(run.failureReason)];
+function reportedFailureClause(
+  run: Pick<ScheduleRunView, 'failureReason' | 'reasonText'> & { summary?: string | null },
+  t: TranslateFn,
+): string | null {
+  const key = run.reasonText ? undefined : keyOf(C.failureReasonsWithSummary, run.failureReason);
   const flat = run.summary?.replace(/\s+/g, ' ').trim().replace(/[.。]+$/, '') ?? '';
-  if (!template || !flat) return null;
-  const summary = flat.length <= SUMMARY_MAX ? flat : `${flat.slice(0, SUMMARY_MAX - 1).trimEnd()}…`;
-  return scheduleFill(template, { summary });
+  if (!key || !flat) return null;
+  return t(key, { summary: flat.length <= SUMMARY_MAX ? flat : `${flat.slice(0, SUMMARY_MAX - 1).trimEnd()}…` });
 }
 
 /** A failed schedule's card: "Nightly pg spec sweep failed 3 runs in a row". */
@@ -2530,46 +2734,47 @@ export function scheduleFailedWaiting(input: {
   consecutiveFailures: number;
   run: Pick<ScheduleRunView, 'failureReason' | 'reasonText' | 'plannedAt'> & { summary?: string | null };
   timezone: string;
-}): ScheduleWaitingText {
+}, t: TranslateFn = englishT): ScheduleWaitingText {
   const at = new Date(input.run.plannedAt);
   return {
     title: input.consecutiveFailures > 1
-      ? scheduleFill(C.waiting.failed.titleInARow, { title: input.title, count: input.consecutiveFailures })
-      : scheduleFill(C.waiting.failed.title, { title: input.title }),
-    kind: C.waiting.kinds.schedule,
-    body: scheduleFill(C.waiting.failed.body, {
-      reason: failedWaitingClause(input.run),
-      when: `${scheduleDateText(at, input.timezone)}, ${localParts(at, input.timezone).time}`,
+      ? t(C.waiting.failed.titleInARow, { title: input.title, count: String(input.consecutiveFailures) })
+      : t(C.waiting.failed.title, { title: input.title }),
+    kind: t(C.waiting.kinds.schedule),
+    body: t(C.waiting.failed.body, {
+      reason: failedWaitingClause(input.run, t),
+      when: t(C.dates.dateAt, { date: scheduleDateText(at, input.timezone, t), time: localParts(at, input.timezone).time }),
     }),
-    actions: [C.actions.openRun, C.actions.pauseSchedule],
+    actions: [t(C.actions.openRun), t(C.actions.pauseSchedule)],
   };
 }
 
 /**
  * A failure's push: the card's title, and "The last run ended without a report. It keeps running until you pause it."
  */
-export function scheduleFailedPush(input: Parameters<typeof scheduleFailedWaiting>[0]): { title: string; body: string } {
+export function scheduleFailedPush(
+  input: Parameters<typeof scheduleFailedWaiting>[0],
+  t: TranslateFn = englishT,
+): { title: string; body: string } {
   return {
-    title: scheduleFailedWaiting(input).title,
-    body: scheduleFill(C.push.failedBody, {
-      reason: failedWaitingClause(input.run),
-    }),
+    title: scheduleFailedWaiting(input, t).title,
+    body: t(C.push.failedBody, { reason: failedWaitingClause(input.run, t) }),
   };
 }
 
 /** A run ending its own schedule: "Release 2.0 freeze watch ended itself". */
-export function scheduleGoalReachedPushTitle(title: string): string {
-  return scheduleFill(C.push.goalReachedTitle, { title });
+export function scheduleGoalReachedPushTitle(title: string, t: TranslateFn = englishT): string {
+  return t(C.push.goalReachedTitle, { title });
 }
 
 /** A run failed NO_REPORT or ENGINE_CRASHED that reported late, once the owner stepped in: "Nightly audit reported after all". */
-export function scheduleReportedLatePushTitle(title: string): string {
-  return scheduleFill(C.push.reportedLateTitle, { title });
+export function scheduleReportedLatePushTitle(title: string, t: TranslateFn = englishT): string {
+  return t(C.push.reportedLateTitle, { title });
 }
 
 /** §8.5: "Stopped as planned after 12 runs", "after 1 run": the planned-end push and an ENDED row's read. */
-export function scheduleStoppedAsPlannedText(runs: number): string {
-  return scheduleFill(C.push.stoppedAsPlanned, { runs: `${runs} ${runs === 1 ? 'run' : 'runs'}` });
+export function scheduleStoppedAsPlannedText(runs: number, t: TranslateFn = englishT): string {
+  return t(C.push.stoppedAsPlanned, { count: runs });
 }
 
 /** A held schedule's card: "Weekly dependency audit is held". */
@@ -2581,22 +2786,22 @@ export function scheduleHeldWaiting(input: {
   workspaceName?: string | null;
   now: Date;
   timezone: string;
-}): ScheduleWaitingText {
-  const held = scheduleHeldClause(input.heldReason, { agent: input.agentName, workspace: input.workspaceName });
-  const agent = input.heldReason === 'AGENT_DISABLED' || input.heldReason === 'AGENT_MISSING';
-  const where = agent && input.agentName && input.workspaceName
-    ? scheduleFill(C.heldWhere, { workspace: input.workspaceName })
-    : '';
-  const reason = held ? (where ? held.clause.replace(/ (is disabled|no longer exists)$/, `${where} $1`) : held.clause) : '';
+}, t: TranslateFn = englishT): ScheduleWaitingText {
+  const held = scheduleHeldClause(input.heldReason, { agent: input.agentName, workspace: input.workspaceName }, t);
+  const entry = keyOf(C.heldReasons, input.heldReason);
+  const agent = entry !== undefined && 'inWorkspace' in entry;
+  const reason = agent && input.agentName && input.workspaceName
+    ? t(entry.inWorkspace, { agent: input.agentName, workspace: input.workspaceName })
+    : held?.clause ?? '';
   return {
-    title: scheduleFill(C.waiting.held.title, { title: input.title }),
-    kind: C.waiting.kinds.schedule,
-    body: scheduleFill(C.waiting.held.body, {
-      when: schedulePastWhenText(new Date(input.plannedAt), input.now, input.timezone),
+    title: t(C.waiting.held.title, { title: input.title }),
+    kind: t(C.waiting.kinds.schedule),
+    body: t(C.waiting.held.body, {
+      when: schedulePastWhenText(new Date(input.plannedAt), input.now, input.timezone, t),
       reason,
-      until: held?.until ?? C.heldReasons.SESSION_REFUSED.until,
+      until: held?.until ?? t(C.heldReasons.SESSION_REFUSED.until),
     }),
-    actions: [agent ? C.actions.openAgentSettings : C.actions.openSchedule, C.actions.resume],
+    actions: [t(agent ? C.actions.openAgentSettings : C.actions.openSchedule), t(C.actions.resume)],
   };
 }
 
@@ -2609,16 +2814,15 @@ export function scheduleApprovalWaiting(input: {
   workspaceName: string;
   now: Date;
   timezone: string;
-}): ScheduleWaitingText & { alwaysAllow: string } {
+}, t: TranslateFn = englishT): ScheduleWaitingText & { alwaysAllow: string } {
   const deadline = localParts(new Date(input.deadline), input.timezone).time;
-  const nextDay = input.nextAt ? scheduleDayText(new Date(input.nextAt), input.now, input.timezone) : '';
-  const next = nextDay === C.dates.today ? C.dates.todayLower : nextDay === C.dates.tomorrow ? C.dates.tomorrowLower : nextDay;
+  const next = input.nextAt ? lowerDay(scheduleDayText(new Date(input.nextAt), input.now, input.timezone, t), t) : '';
   return {
-    title: scheduleFill(C.waiting.approval.title, { title: input.title }),
-    kind: C.waiting.kinds.run,
-    body: scheduleFill(C.waiting.approval.body, { deadline, next }),
-    alwaysAllow: scheduleFill(C.waiting.approval.alwaysAllow, { pattern: input.pattern, workspace: input.workspaceName }),
-    actions: [C.actions.alwaysAllow, C.actions.allowOnce, C.actions.deny],
+    title: t(C.waiting.approval.title, { title: input.title }),
+    kind: t(C.waiting.kinds.run),
+    body: t(C.waiting.approval.body, { deadline, next }),
+    alwaysAllow: t(C.waiting.approval.alwaysAllow, { pattern: input.pattern, workspace: input.workspaceName }),
+    actions: [t(C.actions.alwaysAllow), t(C.actions.allowOnce), t(C.actions.deny)],
   };
 }
 
@@ -2631,34 +2835,36 @@ export function scheduleRunStripText(
   run: Pick<ScheduleRunView, 'plannedAt' | 'startedAt'>,
   accessLevel: ScheduleAccessLevel,
   timezone: string,
+  t: TranslateFn = englishT,
 ): string {
-  return scheduleFill(C.runSession.strip, {
+  return t(C.runSession.strip, {
     planned: localParts(new Date(run.plannedAt), timezone).time,
     started: run.startedAt ? localParts(new Date(run.startedAt), timezone).time : '—',
-    access: C.access[accessLevel].label,
+    access: t(C.access[accessLevel].label),
   });
 }
 
 /** "Refused · ceph osd purge; rm -rf /tmp/x" for a run that asked to run commands its door refused; null for none. */
-export function scheduleRefusedText(run: Pick<ScheduleRunView, 'refusedCommands'>): string | null {
+export function scheduleRefusedText(run: Pick<ScheduleRunView, 'refusedCommands'>, t: TranslateFn = englishT): string | null {
   const commands = run.refusedCommands ?? [];
-  return commands.length > 0 ? scheduleFill(CC.refused, { commands: commands.join('; ') }) : null;
+  return commands.length > 0 ? t(CC.refused, { commands: commands.join('; ') }) : null;
 }
 
 /** "run of Nov 13". */
-export function scheduleRunOfText(run: Pick<ScheduleRunView, 'plannedAt'>, timezone: string): string {
-  return scheduleFill(C.runSession.runOf, { date: scheduleDateText(new Date(run.plannedAt), timezone) });
+export function scheduleRunOfText(run: Pick<ScheduleRunView, 'plannedAt'>, timezone: string, t: TranslateFn = englishT): string {
+  return t(C.runSession.runOf, { date: scheduleDateText(new Date(run.plannedAt), timezone, t) });
 }
 
 /** "Reported: Changed · codex@0.49.0 · you were notified". */
 export function scheduleReportedText(
   run: Pick<ScheduleRunView, 'state' | 'key'>,
   opts: { notified?: boolean } = {},
+  t: TranslateFn = englishT,
 ): string {
-  const parts = [scheduleFill(C.runSession.reported, { state: C.runStates[run.state] })];
+  const parts = [t(C.runSession.reported, { state: t(C.runStates[run.state]) })];
   if (run.key) parts.push(run.key);
-  if (opts.notified) parts.push(C.row.notified);
-  return parts.join(C.separator);
+  if (opts.notified) parts.push(t(C.row.notified));
+  return parts.join(SCHEDULE_SEPARATOR);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2672,40 +2878,42 @@ export function scheduleReportedText(
  */
 export const SCHEDULE_RUN_STATUS_COPY = {
   /** The strip of a run that did not start in this session: no start time to name. */
-  strip: 'Scheduled run · planned {planned} · access {access}',
+  strip: 'projects.scheduleRunStatusStrip',
   didntRun: {
-    title: "Didn't run",
+    title: 'projects.scheduleRunStatusDidntRunTitle',
     /** RUNNER_UNAVAILABLE: the runner was there and did not take it. */
-    notPickedUp: "{runner} didn't pick it up on any of {tries} tries, so the run never started.",
-    notPickedUpOnce: "{runner} didn't pick it up, so the run never started.",
+    notPickedUp: 'projects.scheduleRunStatusDidntRunNotPickedUp',
+    notPickedUpOnce: 'projects.scheduleRunStatusDidntRunNotPickedUpOnce',
     /** RUNNER_FULL: it waited in the runner's queue until its window closed. */
-    full: '{runner} was full the whole time, so the run never started.',
+    full: 'projects.scheduleRunStatusDidntRunFull',
     /** ENGINE_CRASHED_BEFORE_START. */
-    engineFailed: "{runner} couldn't start the engine on any of {tries} tries, so the run never started.",
-    engineFailedOnce: "{runner} couldn't start the engine, so the run never started.",
-    quota: "The engine's usage limit was reached, so the run never started.",
-    cancelled: 'You cancelled the run before it started.',
-    nothingChanged: 'Nothing was changed.',
-    gaveUp: 'gave up {time}',
-    nextRun: 'Next run: {when}',
+    engineFailed: 'projects.scheduleRunStatusDidntRunEngineFailed',
+    engineFailedOnce: 'projects.scheduleRunStatusDidntRunEngineFailedOnce',
+    quota: 'projects.scheduleRunStatusDidntRunQuota',
+    cancelled: 'projects.scheduleRunStatusDidntRunCancelled',
+    nothingChanged: 'projects.scheduleRunStatusDidntRunNothingChanged',
+    gaveUp: 'projects.scheduleRunStatusDidntRunGaveUp',
+    nextRun: 'projects.scheduleRunStatusDidntRunNextRun',
   },
   queued: {
     /** `Queued · runner full`; the gate's own tag for a full run or batch. */
-    title: 'Queued · {tag}',
-    waited: '{waited} · gives up at {deadline}',
-    givesUp: 'Gives up at {deadline}',
+    title: 'projects.scheduleRunStatusQueuedTitle',
+    waited: 'projects.scheduleRunStatusQueuedWaited',
+    givesUp: 'projects.scheduleRunStatusQueuedGivesUp',
+    /** A deadline that is not today's: "03:32 tomorrow". */
+    deadline: 'projects.scheduleRunStatusQueuedDeadline',
   },
   startedOn: {
-    title: 'Started on try {try}',
-    body: 'This try stopped before its engine started ({why}). Try {try} started at {time}.',
-    engineExited: '{engine} exited',
-    notPickedUp: "{runner} didn't pick it up",
+    title: 'projects.scheduleRunStatusStartedOnTitle',
+    body: 'projects.scheduleRunStatusStartedOnBody',
+    engineExited: 'projects.scheduleRunStatusStartedOnEngineExited',
+    notPickedUp: 'projects.scheduleRunStatusStartedOnNotPickedUp',
   },
   actions: {
-    runNow: 'Run now',
-    openSchedule: 'Open schedule',
-    cancelRun: 'Cancel run',
-    openRun: 'Open the run →',
+    runNow: 'projects.scheduleRunStatusActionsRunNow',
+    openSchedule: 'projects.scheduleRunStatusActionsOpenSchedule',
+    cancelRun: 'projects.scheduleRunStatusActionsCancelRun',
+    openRun: 'projects.scheduleRunStatusActionsOpenRun',
   },
 } as const;
 
@@ -2743,20 +2951,14 @@ export function scheduleRunNotStartedStripText(
   run: Pick<ScheduleRunView, 'plannedAt'>,
   accessLevel: ScheduleAccessLevel,
   timezone: string,
+  t: TranslateFn = englishT,
 ): string {
-  return scheduleFill(RS.strip, { planned: localParts(new Date(run.plannedAt), timezone).time, access: C.access[accessLevel].label });
+  return t(RS.strip, { planned: localParts(new Date(run.plannedAt), timezone).time, access: t(C.access[accessLevel].label) });
 }
 
 /** "tomorrow 06:00", "Monday 06:00", "Nov 24 06:00": a time inside a sentence. */
-function inlineWhenText(at: Date, now: Date, timezone: string): string {
-  return lowerDay(scheduleWhenText(at, now, timezone));
-}
-
-function lowerDay(text: string): string {
-  for (const [day, lower] of [[C.dates.today, C.dates.todayLower], [C.dates.tomorrow, C.dates.tomorrowLower]] as const) {
-    if (text.startsWith(day)) return lower + text.slice(day.length);
-  }
-  return text;
+function inlineWhenText(at: Date, now: Date, timezone: string, t: TranslateFn): string {
+  return lowerDay(scheduleWhenText(at, now, timezone, t), t);
 }
 
 /** ② The reason a run did not run, as one sentence, then "Nothing was changed.". */
@@ -2764,26 +2966,27 @@ export function scheduleDidntRunReasonText(
   run: Pick<ScheduleRunView, 'failureReason'>,
   tries: number,
   runner: string,
+  t: TranslateFn = englishT,
 ): string {
-  const n = { runner, tries };
+  const n = { runner, tries: String(tries) };
   let reason: string;
   switch (run.failureReason) {
     case 'RUNNER_FULL':
-      reason = scheduleFill(RS.didntRun.full, n);
+      reason = t(RS.didntRun.full, n);
       break;
     case 'CANCELLED_BY_OWNER':
-      reason = RS.didntRun.cancelled;
+      reason = t(RS.didntRun.cancelled);
       break;
     case 'QUOTA':
-      reason = RS.didntRun.quota;
+      reason = t(RS.didntRun.quota);
       break;
     case 'ENGINE_CRASHED_BEFORE_START':
-      reason = scheduleFill(tries > 1 ? RS.didntRun.engineFailed : RS.didntRun.engineFailedOnce, n);
+      reason = t(tries > 1 ? RS.didntRun.engineFailed : RS.didntRun.engineFailedOnce, n);
       break;
     default:
-      reason = scheduleFill(tries > 1 ? RS.didntRun.notPickedUp : RS.didntRun.notPickedUpOnce, n);
+      reason = t(tries > 1 ? RS.didntRun.notPickedUp : RS.didntRun.notPickedUpOnce, n);
   }
-  return `${reason} ${RS.didntRun.nothingChanged}`;
+  return t(C.sentences, { first: reason, second: t(RS.didntRun.nothingChanged) });
 }
 
 /** ② The card's words: its title, reason, each try's time, when it gave up and the next run. */
@@ -2793,17 +2996,17 @@ export function scheduleDidntRunText(input: {
   runner: string;
   now: Date;
   timezone: string;
-}): { title: string; reason: string; tries: string[]; gaveUp: string | null; next: string | null } {
+}, t: TranslateFn = englishT): { title: string; reason: string; tries: string[]; gaveUp: string | null; next: string | null } {
   const { status, timezone } = input;
   return {
-    title: RS.didntRun.title,
-    reason: scheduleDidntRunReasonText(input.run, status.tries.length, input.runner),
-    tries: status.tries.map((t) => localParts(new Date(t.startedAt), timezone).time),
+    title: t(RS.didntRun.title),
+    reason: scheduleDidntRunReasonText(input.run, status.tries.length, input.runner, t),
+    tries: status.tries.map((one) => localParts(new Date(one.startedAt), timezone).time),
     gaveUp: status.gaveUpAt
-      ? scheduleFill(RS.didntRun.gaveUp, { time: localParts(new Date(status.gaveUpAt), timezone).time })
+      ? t(RS.didntRun.gaveUp, { time: localParts(new Date(status.gaveUpAt), timezone).time })
       : null,
     next: status.nextDueAt
-      ? scheduleFill(RS.didntRun.nextRun, { when: inlineWhenText(new Date(status.nextDueAt), input.now, timezone) })
+      ? t(RS.didntRun.nextRun, { when: inlineWhenText(new Date(status.nextDueAt), input.now, timezone, t) })
       : null,
   };
 }
@@ -2818,14 +3021,14 @@ export function scheduleQueuedFullText(input: {
   deadline: string;
   now: Date;
   timezone: string;
-}): { title: string; waited: string } {
+}, t: TranslateFn = englishT): { title: string; waited: string } {
   const at = new Date(input.deadline);
   const time = localParts(at, input.timezone).time;
-  const day = scheduleDayText(at, input.now, input.timezone);
-  const deadline = day === C.dates.today ? time : `${time} ${lowerDay(day)}`;
+  const day = scheduleDayText(at, input.now, input.timezone, t);
+  const deadline = day === t(C.dates.today) ? time : t(RS.queued.deadline, { time, day: lowerDay(day, t) });
   return {
-    title: scheduleFill(RS.queued.title, { tag: input.tag }),
-    waited: scheduleFill(input.waited ? RS.queued.waited : RS.queued.givesUp, { waited: input.waited ?? '', deadline }),
+    title: t(RS.queued.title, { tag: input.tag }),
+    waited: input.waited ? t(RS.queued.waited, { waited: input.waited, deadline }) : t(RS.queued.givesUp, { deadline }),
   };
 }
 
@@ -2836,18 +3039,18 @@ export function scheduleStartedOnText(input: {
   engine: string;
   runner: string;
   timezone: string;
-}): { title: string; body: string } | null {
+}, t: TranslateFn = englishT): { title: string; body: string } | null {
   const { tries } = input.status;
-  const index = tries.findIndex((t) => t.sessionId === input.run.sessionId);
+  const index = tries.findIndex((one) => one.sessionId === input.run.sessionId);
   const mine = input.status.thisTry === null ? undefined : tries[input.status.thisTry - 1];
   if (index < 0 || !mine) return null;
-  const n = index + 1;
+  const n = String(index + 1);
   const why = mine.claimed
-    ? scheduleFill(RS.startedOn.engineExited, { engine: input.engine })
-    : scheduleFill(RS.startedOn.notPickedUp, { runner: input.runner });
+    ? t(RS.startedOn.engineExited, { engine: input.engine })
+    : t(RS.startedOn.notPickedUp, { runner: input.runner });
   return {
-    title: scheduleFill(RS.startedOn.title, { try: n }),
-    body: scheduleFill(RS.startedOn.body, { why, try: n, time: localParts(new Date(tries[index]!.startedAt), input.timezone).time }),
+    title: t(RS.startedOn.title, { try: n }),
+    body: t(RS.startedOn.body, { why, try: n, time: localParts(new Date(tries[index]!.startedAt), input.timezone).time }),
   };
 }
 

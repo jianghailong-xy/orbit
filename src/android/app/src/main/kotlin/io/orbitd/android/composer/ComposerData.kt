@@ -4,6 +4,9 @@ import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerState
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.ClaudeRegionCopy
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.realtime.ConnectionState
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.management.AccountCopy
@@ -139,35 +142,30 @@ data class EngineOption(val engine: String, val providers: List<ProviderOption>,
     val regionBlocked get() = unavailable != null && landing?.regionBlocked == true
 }
 
-/** The words the engine and provider pickers share across the composer and a task's pins (boards 4–6). */
+/** The words the engine and provider pickers share across the composer and a task's pins (boards 4–6), in English: a credential's name
+ * and state are judged by them. The composer draws them through [ComposerWords]. */
 object EngineCopy {
-    const val ENGINE = "Engine"
-    const val ENGINE_FOOTER = "Pick the provider and account in the composer's model menu."
-    const val CONNECT_DEEPSEEK_KEY = "Connect a DeepSeek key"
+    val ENGINE = ENGLISH.t(Sessions.listEngine)
+    val CONNECT_DEEPSEEK_KEY = ENGLISH.t(Sessions.pickerConnectDeepSeek)
     /** Where a DeepSeek key is connected: the web's connect page for the DeepSeek preset. */
     const val DEEPSEEK_CONNECT_PATH = "/providers/new/deepseek"
-    const val PROVIDER = "Provider"
-    const val ACCOUNT_POOLS = "Account pools"
+    val ACCOUNT_POOLS = ENGLISH.t(Settings.providersAccountPools)
     /** Under a Codex pool of one's own listed under Claude Code, which runs on its ChatGPT account through Orbit's gateway rather
      * than the Codex CLI (web `CODEX_POOL_ON_CLAUDE_NOTICE`, OrbitKit `SessionProviderChoices.codexPoolOnClaudeNotice`). */
-    const val CODEX_POOL_ON_CLAUDE_NOTICE =
-        "Runs Claude Code on your ChatGPT account outside the official Codex CLI. OpenAI may restrict the account."
-    const val API_KEYS = "API keys"
-    const val THIS_SESSIONS_KEY = "This session's key"
-    const val KEY_DELETED = "Key deleted"
-    const val TURNED_OFF = "Turned off"
-    const val AUTOMATIC = "Automatic"
-    const val AUTOMATIC_DETAIL = "Switches to soonest reset"
-    const val DEFAULT = "Default"
-    const val OPENCODE_OWN = "OpenCode's own sign-in"
+    val CODEX_POOL_ON_CLAUDE_NOTICE = ENGLISH.t(Sessions.pickerCodexPoolNotice)
+    val KEY_DELETED = ENGLISH.t(Sessions.pickerKeyDeleted)
+    val TURNED_OFF = ENGLISH.t(Settings.sharedLinksTurnedOffWord)
+    val AUTOMATIC = ENGLISH.t(Sessions.pickerAutomatic)
+    val DEFAULT = ENGLISH.t(Sessions.pickerEffortDefault)
+    val OPENCODE_OWN = ENGLISH.t(Sessions.pickerOpenCodeSignIn)
     const val OPENCODE_OWN_DETAIL = "opencode auth"
-    const val PI_OWN = "Pi's own config"
+    val PI_OWN = ENGLISH.t(Sessions.pickerPiConfig)
     const val PI_OWN_DETAIL = "~/.pi/agent"
     /** Why "Pi's own config" can't run: the runner's own Pi configuration holds no credential (web's same row). */
-    const val PI_NO_KEY = "No API key"
+    val PI_NO_KEY = ENGLISH.t(Sessions.pickerNoApiKey)
     /** The Provider row's value for OpenCode's own configuration (OrbitKit `SessionProviderChoices.providerValue`). */
-    const val OWN_SIGN_IN_VALUE = "Own sign-in"
-    const val WORKSPACE_KEY = "Workspace key"
+    val OWN_SIGN_IN_VALUE = ENGLISH.t(Sessions.pickerOwnSignIn)
+    val WORKSPACE_KEY = ENGLISH.t(Sessions.pickerWorkspaceKey)
     const val ASSIGNEES = "Assignee's"
     const val ENGINE_DEFAULT = "Engine default"
     const val YOUR_KEYS = "Your keys"
@@ -175,20 +173,15 @@ object EngineCopy {
     const val FIRST_DEEPSEEK_KEY = "first DeepSeek key"
     const val RUNNER_SIGN_IN = "runner sign-in"
     const val OWN_SIGN_IN = "own sign-in"
-    fun signedInOn(runner: String) = "Signed in on $runner"
-    fun on(runner: String) = "On $runner"
     fun signInOn(runner: String) = "sign-in on $runner"
-    /** A Claude subscription token is the one key on Anthropic's protocol OpenCode does not run: its absence there is said. */
-    fun subscriptionOnly(labels: List<String>) =
-        "${labels.joinToString(", ")} ${if (labels.size == 1) "isn’t" else "aren’t"} here: a subscription token runs on Claude Code only."
 
     /** What a provider picked for a session will do, and when (A07-19 (a); OrbitKit `TaskRunHandoff.providerSwitchNote`, web
      * `providerSwitchNote`): a run keeps its provider for its whole life, so over a session still going the pick lands on its next
      * turn. Said by the credentials' names, with "uses": the engine stays, only the credential moves. Null when nothing moves. */
-    fun switchNote(from: String, to: String, liveRun: Boolean): String? = when {
+    fun switchNote(from: String, to: String, liveRun: Boolean, l10n: OrbitL10n = ENGLISH): String? = when {
         from.isEmpty() || to.isEmpty() || from == to -> null
-        liveRun -> "The turn in flight finishes on $from. Your next one uses $to."
-        else -> "Your next message uses $to."
+        liveRun -> l10n.t(Sessions.composerSwitchInFlight, mapOf("from" to from, "to" to to))
+        else -> l10n.t(Sessions.composerSwitchNext, mapOf("to" to to))
     }
 }
 
@@ -206,8 +199,8 @@ data class AccountOn(val automatic: Boolean, val account: String)
  * session's own ([current]) or the one the next claim picks, and how many the pool holds. */
 data class PoolAccount(val pool: String, val label: String, val usage: JsonObject?, val current: Boolean, val accounts: Int, val shared: Boolean) {
     /** ProviderPools.accountHelp: what the account beside the quota says about itself when asked. */
-    val help get() = if (current) "$pool is running this session on $label"
-        else "A session on $pool starts on $label — " + if (shared) "the key it picks for you right now" else "the account whose quota resets soonest"
+    fun help(l10n: OrbitL10n) = l10n.t(if (current) Settings.poolAccountHelpRunning else if (shared) Settings.poolAccountHelpStartsKey
+        else Settings.poolAccountHelpStartsAccount, mapOf("pool" to pool, "member" to label))
 }
 
 /** Every permission mode in the order the board permission-mode-actual, the web and iOS (`AgentDefaults.permissionModes`) list them. */
@@ -470,11 +463,8 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             ?: if (CursorRuntime.onAuto(engine, model)) CursorRuntime.AUTO
             else if (engine == ProviderEngines.CLAUDE && model.isNotEmpty()) ProviderEngines.claudeModelName(model)
             else model.ifEmpty {
-                when (engine) {
-                    ProviderEngines.OPENCODE -> "Managed by OpenCode"
-                    ProviderEngines.PI -> "Managed by Pi"
-                    else -> "Runtime default"
-                }
+                if (engine != ProviderEngines.OPENCODE && engine != ProviderEngines.PI) ENGLISH.t(Sessions.pickerRuntimeDefault)
+                else ENGLISH.t(Sessions.pickerManagedBy, mapOf("engine" to ProviderEngines.cliName(engine)))
             }
 
     /** Whether this runner can start a Cursor CLI session, as the server admits one (web `cursorRunnerState`): null when it can, else why
@@ -484,11 +474,11 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     /** Whether this runner can start a DeepSeek Harness session, as the server admits one (web `dshRunnerState`): null when it can,
      * else why not, most fundamental first. A runner that has not reported Harness claims nothing. */
     fun dshBlocker(): String? {
-        if ("provider:dsh" !in runner.strings("capabilities")) return "Update runner"
+        if ("provider:dsh" !in runner.strings("capabilities")) return ProviderChoices.UPDATE_RUNNER
         val health = health(ProviderEngines.DSH) ?: return null
-        if (Regex("^DSH_(PLATFORM|NODE)_UNSUPPORTED").containsMatchIn(health.text("installationError").orEmpty())) return "Not supported here"
+        if (Regex("^DSH_(PLATFORM|NODE)_UNSUPPORTED").containsMatchIn(health.text("installationError").orEmpty())) return ENGLISH.t(Sessions.pickerCursorNotSupported)
         if (health.flag("installed") != true) return RunnerCopy.NOT_INSTALLED
-        if ((health["dsh"] as? JsonObject)?.let { it.flag("versionCompatible") != true } == true) return "Unsupported version"
+        if ((health["dsh"] as? JsonObject)?.let { it.flag("versionCompatible") != true } == true) return ENGLISH.t(Sessions.pickerCursorUnsupportedVersion)
         return null
     }
 
@@ -567,14 +557,14 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             val googleAccount = google && !(antigravityKey && state?.flag("envKeyAvailable") == false)
             val blocker = ProviderChoices.antigravityBlocker(state, health, login = !antigravityKey || googleAccount)
             return ProviderOption(engine, signInLabel(engine), CredentialKind.LOGIN, models(engine, engine), blocker,
-                if (googleAccount) "Google account" else AccountCopy.ENV_KEY, engine.takeIf { blocker != null })
+                if (googleAccount) ENGLISH.t(Sessions.pickerGoogleAccount) else AccountCopy.ENV_KEY, engine.takeIf { blocker != null })
         }
         val signedOut = health?.text("auth") == "no" && health.objects("accounts").none { it.text("auth") == "yes" }
         // Claude Code's own sign-in on a runner its Claude region blocks: the reason no install or sign-in here changes.
         val region = regionBlocked(engine, ClaudeRegion.Credential.Login(engine))
         // Cursor CLI's runner has to run the pinned build first (web `cursorBlocker`), then the sign-in is every engine's.
         val blocker = if (region) ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED else (if (engine == ProviderEngines.CURSOR) cursorBlocker() else null)
-            ?: if (health?.flag("installed") == false) RunnerCopy.NOT_INSTALLED else if (signedOut) "Not signed in" else null
+            ?: if (health?.flag("installed") == false) RunnerCopy.NOT_INSTALLED else if (signedOut) ProviderChoices.NOT_SIGNED_IN else null
         return ProviderOption(engine, signInLabel(engine), CredentialKind.LOGIN, models(engine, engine), blocker, fixEngine = engine.takeIf { blocker != null },
             regionBlocked = region)
     }
@@ -632,7 +622,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, fleet ?: listOf(runner)) }.mapNotNull { engine ->
             val options = credentials(engine, antigravityKey)
             if (options.isEmpty()) {
-                return@mapNotNull if (engine == ProviderEngines.DSH && dshBlocker() != "Update runner")
+                return@mapNotNull if (engine == ProviderEngines.DSH && dshBlocker() != ProviderChoices.UPDATE_RUNNER)
                     EngineOption(engine, emptyList(), null, EngineCopy.CONNECT_DEEPSEEK_KEY) else null
             }
             val ready = options.filter { it.unavailable == null }
@@ -750,9 +740,6 @@ internal fun retryIdentityOf(config: JsonObject) =
 internal fun terminal(detail: JsonObject) = detail.text("status") in setOf("ENDED", "FAILED", "CANCELLED", "COMPLETED") ||
     detail.text("runStatus") in setOf("ENDED", "FAILED", "CANCELLED", "COMPLETED")
 
-/** Completed-session resume notice above the composer (iOS `ComposerView`). */
-internal const val COMPLETED_RESUME_NOTICE = "Completed · Send a message to reopen this session."
-
 /** OPEN, COMPLETED or TRASH, matching OrbitKit `Session.effectiveLifecycleState`. */
 internal fun effectiveLifecycleState(detail: JsonObject): String {
     val explicit = (detail.text("lifecycleState") ?: detail.text("filingState"))?.uppercase()
@@ -790,36 +777,36 @@ private fun isReleasedOrTerminal(detail: JsonObject): Boolean =
     )
 
 /** User-facing explanation when capabilities prohibit sending (OrbitKit `ComposerLogic.blockedMessage`). */
-internal fun composerBlockedMessage(detail: JsonObject, capabilities: JsonObject?): String? {
+internal fun composerBlockedMessage(detail: JsonObject, capabilities: JsonObject?, l10n: OrbitL10n = ENGLISH): String? {
     if (capabilities == null || capabilities.flag("canSend") != false || capabilities.flag("canResume") == true) return null
     val reason = capabilities.text("resumeBlockedReason")?.uppercase()
     return if (isReleasedOrTerminal(detail)) {
-        resumeBlockedMessage(reason) ?: "This session cannot be resumed right now."
+        resumeBlockedMessage(reason, l10n)
     } else {
-        sendBlockedMessage(reason)
+        sendBlockedMessage(reason, l10n)
     }
 }
 
 /** Detailed explanation for why an existing runner context cannot be resumed (OrbitKit `ComposerLogic.resumeBlockedMessage`). */
-internal fun resumeBlockedMessage(reason: String?): String? = when (reason) {
-    "TRASHED" -> "Move this session to Open before resuming."
-    "ENDING" -> "This session is ending. Try again when it finishes."
-    "NOT_TERMINAL" -> "This session is still active and does not need to be resumed."
-    "NOT_STARTED" -> "This session never started, so there is no context to resume."
-    "MISSING_CONTEXT" -> "The previous session context is no longer available."
-    "NO_RUNNER" -> "No runner is assigned to this session."
-    "RUNNER_OFFLINE" -> "The assigned runner is offline."
-    else -> null
-}
+private fun resumeBlockedMessage(reason: String?, l10n: OrbitL10n): String = l10n.t(when (reason) {
+    "TRASHED" -> Sessions.composerBlockedResumeTrashed
+    "ENDING" -> Sessions.composerBlockedResumeEnding
+    "NOT_TERMINAL" -> Sessions.composerBlockedResumeActive
+    "NOT_STARTED" -> Sessions.composerBlockedResumeNotStarted
+    "MISSING_CONTEXT" -> Sessions.composerBlockedResumeNoContext
+    "NO_RUNNER" -> Sessions.composerBlockedResumeNoRunner
+    "RUNNER_OFFLINE" -> Sessions.composerBlockedResumeOffline
+    else -> Sessions.composerBlockedResume
+})
 
 /** Send-specific copy for a live session whose capability temporarily says no (OrbitKit `ComposerLogic.sendBlockedMessage`). */
-internal fun sendBlockedMessage(reason: String?): String = when (reason) {
-    "TRASHED" -> "Move this session to Open before sending a message."
-    "ENDING" -> "This session is ending and cannot accept messages right now."
-    "NO_RUNNER" -> "This session has no assigned runner and cannot accept messages."
-    "RUNNER_OFFLINE" -> "The assigned runner is offline, so this session cannot accept messages."
-    else -> "This session cannot accept messages right now."
-}
+private fun sendBlockedMessage(reason: String?, l10n: OrbitL10n): String = l10n.t(when (reason) {
+    "TRASHED" -> Sessions.composerBlockedSendTrashed
+    "ENDING" -> Sessions.composerBlockedSendEnding
+    "NO_RUNNER" -> Sessions.composerBlockedSendNoRunner
+    "RUNNER_OFFLINE" -> Sessions.composerBlockedSendOffline
+    else -> Sessions.composerBlockedSend
+})
 
 /** Heartbeat-derived denials that can clear without the transcript changing (OrbitKit `ConsoleModel.canRefreshBlockedSend`). */
 internal fun canRefreshBlockedSend(capabilities: JsonObject?): Boolean =
@@ -828,7 +815,7 @@ internal fun canRefreshBlockedSend(capabilities: JsonObject?): Boolean =
 /** The seven run status words this build knows (`RunStatus`). */
 private val KNOWN_RUN_STATUSES = setOf("PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "AWAITING_INPUT", "INTERRUPTED")
 
-internal fun sendEndpoint(detail: JsonObject): String {
+internal fun sendEndpoint(detail: JsonObject, l10n: OrbitL10n = ENGLISH): String {
     val caps = detail["capabilities"] as? JsonObject
     if (caps != null) {
         // The server sends canSend AND canResume for a released resumable session, so the release decides first (OrbitKit
@@ -836,14 +823,14 @@ internal fun sendEndpoint(detail: JsonObject): String {
         if (SessionFacts.released(detail) == true && caps.flag("canResume") == true && caps.flag("canSend") == true) return "resume"
         if (caps.flag("canSend") == true) return "turns"
         if (caps.flag("canResume") == true) return "resume"
-        error(caps.text("resumeBlockedReason") ?: "This session cannot receive messages.")
+        error(caps.text("resumeBlockedReason") ?: l10n.t(Sessions.composerCannotReceive))
     }
-    check(detail.text("lifecycleState") !in setOf("TRASHED", "COMPLETED")) { "Restore this session before sending." }
+    check(detail.text("lifecycleState") !in setOf("TRASHED", "COMPLETED")) { l10n.t(Sessions.composerRestoreFirst) }
     // The session facts decide when they are sent: a released session is resumed, any other takes a turn in place.
     SessionFacts.released(detail)?.let { return if (it) "resume" else "turns" }
     // A status outside the seven known words, or none at all, is never sent a turn in place: it is offered what an ended session is.
     if (detail.text("status") !in KNOWN_RUN_STATUSES) return "resume"
-    check(detail.text("status") in setOf("PENDING", "RUNNING", "AWAITING_INPUT", "ENDED", "FAILED", "CANCELLED")) { "Session state is unavailable." }
+    check(detail.text("status") in setOf("PENDING", "RUNNING", "AWAITING_INPUT", "ENDED", "FAILED", "CANCELLED")) { l10n.t(Sessions.composerStateUnavailable) }
     return if (terminal(detail)) "resume" else "turns"
 }
 
@@ -867,15 +854,13 @@ internal fun smartRoute(taskId: String?, route: JsonObject?, model: String, smar
     return route
 }
 
-/** A short paragraph's sentences, each with its full stop — what a phone's menu shows as items of their own (`ComposerLogic.sentences`). */
-internal fun sentences(text: String): List<String> {
-    val parts = text.split(". ")
-    return parts.mapIndexed { index, part -> if (index < parts.size - 1) "$part." else part }
-}
+/** A short paragraph's sentences, each with its full stop — what a phone's menu shows as items of their own (`ComposerLogic.sentences`).
+ * A Chinese one ends in "。", with no space after it. */
+internal fun sentences(text: String): List<String> = text.split(Regex("(?<=\\.) |(?<=。)")).filter(String::isNotEmpty)
 
 /** An effort as the chip's spoken name says it (OrbitKit `Effort.label`): "Default", "xHigh", else the word capitalised. */
 internal fun effortLabel(effort: String?) = when {
-    effort.isNullOrEmpty() -> "Default"
+    effort.isNullOrEmpty() -> EngineCopy.DEFAULT
     effort == "xhigh" -> "xHigh"
     else -> effort.replaceFirstChar { it.uppercase() }
 }

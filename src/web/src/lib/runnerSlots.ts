@@ -1,5 +1,5 @@
+import { createTranslator, englishMessages, t as englishT } from '@orbit/shared';
 import { capacityHeldTitle, isCapacityHeld } from './queuedCapacity';
-import { CLONE_STARTS_WHEN_DONE } from './machineSetupCopy';
 import {
   sessionIsStarting,
   sessionRunStateOf,
@@ -7,6 +7,10 @@ import {
   sessionSourceRefused,
   type SessionStateSource,
 } from './sessionState';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+const enT = createTranslator('en', englishMessages).t;
+const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : enT);
 
 export interface SlotSession {
   runStatus?: string | null;
@@ -39,14 +43,14 @@ export function runnerSlotUsage(
 
 /** Capacity-specific copy. Only correct when the server actually named a capacity gate — see
  *  queuedLabel/queuedTitle, which decide when this is the honest thing to say. */
-export const PENDING_SLOT_LABEL = 'Waiting for slot';
-export const PENDING_SLOT_TITLE = 'Waiting for a free slot';
+export const PENDING_SLOT_LABEL = englishT('projects.runnerWaitingForSlotShort');
+export const PENDING_SLOT_TITLE = englishT('sessions.subagentWaitingForSlot');
 
 /** What a queued session says when no gate is holding it: it is simply not claimed yet. On this
  *  deployment that is the overwhelming majority — and it lasts ~100ms, so it usually never
  *  paints at all. Saying "waiting for a free slot" here sent people to look at capacity for a
  *  wait that had nothing to do with capacity. */
-export const QUEUED_LABEL = 'Queued';
+export const QUEUED_LABEL = enT('settings.runnerUpdatingQueued');
 // The ordinary runner-pickup queue is normally a transport-sized wait. Giving it the same grace
 // period as startup prevents a status card from flashing before the accepted user message lands.
 // Explicit gates (offline/capacity/git) bypass this delay; they are actionable explanations.
@@ -69,10 +73,10 @@ export const QUEUED_NOTICE_DELAY_MS = 10_000;
  * sentence survives because it is the one thing true of all three, and waitElapsedLabel below
  * carries the rest — a line that cannot move cannot tell three seconds from thirty minutes.
  */
-export const STARTING_LABEL = 'Starting';
-export const STARTING_TITLE = 'Getting the session ready';
+export const STARTING_LABEL = englishT('settings.sandboxesStateStarting');
+export const STARTING_TITLE = englishT('projects.runnerStartingTitle');
 export const STARTING_DESCRIPTION =
-  'The runner has this session, but the engine has not started your message yet. Usually seconds — a long conversation can take several minutes to get going.';
+  englishT('projects.runnerStartingDetail');
 // Keep the first ten seconds quiet, then explain the wait only once the startup is long enough
 // for this large transcript notice to be useful rather than an immediate flash after Send.
 export const STARTING_NOTICE_DELAY_MS = 10_000;
@@ -90,10 +94,10 @@ export interface EnginePhase {
  * whole point — the runner said so. It is also the case the generic wording served worst: a cold
  * start is seconds, and this is minutes, so "starting" set an expectation that then broke.
  */
-export const COMPACTING_LABEL = 'Compacting';
-export const COMPACTING_TITLE = 'Compacting the conversation';
+export const COMPACTING_LABEL = englishT('projects.runnerCompacting');
+export const COMPACTING_TITLE = englishT('projects.runnerCompactingTitle');
 export const COMPACTING_DESCRIPTION =
-  'The conversation no longer fits, so the engine is summarizing it before it can read your message. This can take a few minutes.';
+  englishT('projects.runnerCompactingDetail');
 
 /**
  * What a starting session is doing, in the user's terms.
@@ -109,17 +113,17 @@ export const COMPACTING_DESCRIPTION =
 const isCompacting = (session?: EnginePhase | null): boolean =>
   session?.enginePhase === 'compacting';
 
-export function startingTitle(session?: EnginePhase | null): string {
-  return isCompacting(session) ? COMPACTING_TITLE : STARTING_TITLE;
+export function startingTitle(session?: EnginePhase | null, t: TranslateFn = englishT): string {
+  return isCompacting(session) ? t('projects.runnerCompactingTitle') : t('projects.runnerStartingTitle');
 }
 
 /** The short chip form of startingTitle, for the session list. */
-export function startingLabel(session?: EnginePhase | null): string {
-  return isCompacting(session) ? COMPACTING_LABEL : STARTING_LABEL;
+export function startingLabel(session?: EnginePhase | null, t: TranslateFn = englishT): string {
+  return isCompacting(session) ? t('projects.runnerCompacting') : t('settings.sandboxesStateStarting');
 }
 
-export function startingDescription(session?: EnginePhase | null): string {
-  return isCompacting(session) ? COMPACTING_DESCRIPTION : STARTING_DESCRIPTION;
+export function startingDescription(session?: EnginePhase | null, t: TranslateFn = englishT): string {
+  return isCompacting(session) ? t('projects.runnerCompactingDetail') : t('projects.runnerStartingDetail');
 }
 
 /** A session as the waiting notices read it. Every clock is optional: an older control plane sends
@@ -236,50 +240,50 @@ export interface QueuedRunnerUpdate {
   turns: Array<{ id: string; title: string | null }>;
 }
 
-export const RUNNER_UPDATING_TITLE = 'Runner updating';
+export const RUNNER_UPDATING_TITLE = enT('settings.runnerUpdatingTitle');
 
 /** A session held by its GitHub workspace's clone (queuedReason WORKSPACE_CLONING / WORKSPACE_CLONE_FAILED). */
-export const CLONE_WAIT_TITLE = 'Waiting for the clone';
-export const CLONE_FAILED_TITLE = 'Clone failed';
-export const CLONE_FAILED_WAIT = 'This session starts once the repository is cloned.';
+export const CLONE_WAIT_TITLE = englishT('projects.runnerCloneWaitTitle');
+export const CLONE_FAILED_TITLE = englishT('sessions.pickerMachineCloneFailed');
+export const CLONE_FAILED_WAIT = englishT('projects.runnerCloneFailedWait');
 /** The waiting card's title while a clone is under way or yet to start (board clone-progress-wait-card ②). */
-export function cloneWaitTitle(state: 'PENDING' | 'CLONING', repository: string): string {
-  return `${state === 'CLONING' ? 'Cloning' : 'Waiting to clone'} ${repository}`;
+export function cloneWaitTitle(state: 'PENDING' | 'CLONING', repository: string, t: TranslateFn = englishT): string {
+  return t(state === 'CLONING' ? 'projects.runnerCloneCloningRepository' : 'projects.runnerCloneWaitingRepository', { repository });
 }
 /**
  * The stage beside the waiting card's bar. Before git's first percentage the runner has not started (Queued) or
  * GitHub is still packing the repository; git's receiving is the bar's first nine tenths and resolving deltas the
  * last (runner-go cloneOutput).
  */
-export function cloneStage(state: 'PENDING' | 'CLONING', progress: number | null): string {
-  if (state === 'PENDING') return 'Queued';
-  if (progress === null) return 'Preparing on GitHub…';
-  return progress < 90 ? 'Downloading' : 'Unpacking';
+export function cloneStage(state: 'PENDING' | 'CLONING', progress: number | null, t: TranslateFn = englishT): string {
+  if (state === 'PENDING') return t('settings.runnerUpdatingQueued');
+  if (progress === null) return t('projects.runnerClonePreparing');
+  return progress < 90 ? t('projects.runnerCloneDownloading') : t('projects.runnerCloneUnpacking');
 }
 /** The waiting card's sentence under it: where, and when this session starts. */
-export const CLONE_WAIT_STARTS = 'This session starts when the clone is done.';
+export const CLONE_WAIT_STARTS = englishT('projects.runnerCloneStarts');
 /** A held session's list line once git has reported a percentage (board ④). */
-export function cloneRowLabel(progress: number): string {
-  return `Cloning · ${progress}%`;
+export function cloneRowLabel(progress: number, t: TranslateFn = englishT): string {
+  return t('projects.runnerCloneProgress', { progress: String(progress) });
 }
 /** A new session held by Keep Free (queuedReason disk_below_floor): its workspace's disk is below its runner's floor. */
-export const DISK_LOW_TITLE = 'Low disk space';
-export const DISK_LOW_WAIT = 'This runner has less free disk space than its Keep Free setting. This session starts once space is freed.';
+export const DISK_LOW_TITLE = englishT('projects.runnerDiskLow');
+export const DISK_LOW_WAIT = englishT('projects.runnerDiskLowWait');
 /** A session held by its Cloud Runner's memory (queuedReason runner_memory_low): the runner claims nothing while
  *  less than one more turn's memory is free (apiserver common/runner-memory-gate.ts). */
-export const MEMORY_LOW_TITLE = 'Runner low on memory';
-export const MEMORY_LOW_WAIT = 'This Cloud Runner has less than 1 GB of memory free for another session. This session starts once memory frees up.';
+export const MEMORY_LOW_TITLE = englishT('projects.runnerMemoryLow');
+export const MEMORY_LOW_WAIT = englishT('projects.runnerMemoryLowWait');
 /** The press on that hold that starts the session on the full disk regardless (POST /sessions/:id/start-anyway). */
-export const DISK_LOW_START_ANYWAY = 'Start anyway';
-export const DISK_LOW_START_ANYWAY_FAILED = "Couldn't start it";
+export const DISK_LOW_START_ANYWAY = englishT('projects.runnerStartAnyway');
+export const DISK_LOW_START_ANYWAY_FAILED = englishT('projects.runnerStartAnywayFailed');
 
 /** Whether this queued session is held by Keep Free alone, so Start anyway applies to it. */
 export function isDiskLowHeld(gate?: QueuedGate | null): boolean {
   return gate?.queuedReason === 'disk_below_floor';
 }
 /** A new session held while its machine's disk is saturated (queuedReason runner_disk_busy). */
-export const DISK_BUSY_TITLE = 'Runner disk busy';
-export const DISK_BUSY_WAIT = "This machine's disk is overloaded. This session starts when it recovers, or within 15 minutes.";
+export const DISK_BUSY_TITLE = englishT('projects.runnerDiskBusy');
+export const DISK_BUSY_WAIT = englishT('projects.runnerDiskBusyWait');
 export function isDiskBusyHeld(gate?: QueuedGate | null): boolean {
   return gate?.queuedReason === 'runner_disk_busy';
 }
@@ -287,11 +291,11 @@ export function isStartAnywayHeld(gate?: QueuedGate | null): boolean {
   return isDiskLowHeld(gate) || isDiskBusyHeld(gate);
 }
 /** The foot-row tag under a message the drain holds: `Queued · ` then this, underlined, to open why. */
-export const RUNNER_UPDATING_TAG = 'runner updating';
+export const RUNNER_UPDATING_TAG = enT('settings.runnerUpdatingTag');
 
-export const RUNNER_STOPPING_TITLE = 'Runner stopping';
+export const RUNNER_STOPPING_TITLE = enT('settings.runnerStoppingTitle');
 /** RUNNER_UPDATING_TAG's words for a runner that is stopping rather than updating. */
-export const RUNNER_STOPPING_TAG = 'runner stopping';
+export const RUNNER_STOPPING_TAG = enT('settings.runnerStoppingTag');
 
 export function isRunnerUpdating(gate?: QueuedGate | null): boolean {
   return gate?.queuedReason === 'runner_updating';
@@ -307,35 +311,38 @@ export function isRunnerStopping(gate?: QueuedGate | null): boolean {
 }
 
 /** `Runner updating`, or `Runner stopping` for a runner that is stopping. */
-export function runnerUpdatingTitle(gate?: QueuedGate | null): string {
-  return isRunnerStopping(gate) ? RUNNER_STOPPING_TITLE : RUNNER_UPDATING_TITLE;
+export function runnerUpdatingTitle(gate?: QueuedGate | null, t?: TranslateFn): string {
+  const tr = pickT(t);
+  return isRunnerStopping(gate) ? tr('settings.runnerStoppingTitle') : tr('settings.runnerUpdatingTitle');
 }
 
 /** The foot-row tag's words: `runner updating`, or `runner stopping`. */
-export function runnerUpdatingTag(gate?: QueuedGate | null): string {
-  return isRunnerStopping(gate) ? RUNNER_STOPPING_TAG : RUNNER_UPDATING_TAG;
+export function runnerUpdatingTag(gate?: QueuedGate | null, t?: TranslateFn): string {
+  const tr = pickT(t);
+  return isRunnerStopping(gate) ? tr('settings.runnerStoppingTag') : tr('settings.runnerUpdatingTag');
 }
 
 /** A run of the explanation: words, or a turn the reader can open. */
 export type RunnerUpdatingPart = string | { id: string; title: string };
 
-const turnTitle = (title: string | null) => title?.trim() || 'Untitled session';
+const turnTitle = (title: string | null, t?: TranslateFn) => title?.trim() || pickT(t)('settings.runnerAccountInUseUntitled');
 
 /** "2 turns finish" — the count is every turn in flight on the runner, the reader's or not. */
-function turnsFinish(count: number): string {
-  return count === 1 ? '1 turn finishes' : `${count} turns finish`;
+function turnsFinish(count: number, t?: TranslateFn): string {
+  return pickT(t)('settings.runnerUpdatingTurnsFinish', { count });
 }
 
 /** The turns, named, joined as a sentence lists them: "A", "A and B", "A, B and C", with
  *  "N more" for the turns that are not the reader's to name. */
-function namedTurns(gate: QueuedGate): RunnerUpdatingPart[] {
+function namedTurns(gate: QueuedGate, t?: TranslateFn): RunnerUpdatingPart[] {
+  const tr = pickT(t);
   const named = gate.queuedRunnerUpdate?.turns ?? [];
   const count = typeof gate.queuedActive === 'number' ? gate.queuedActive : named.length;
-  const items: RunnerUpdatingPart[] = named.map((t) => ({ id: t.id, title: turnTitle(t.title) }));
-  if (count > named.length) items.push(`${count - named.length} more`);
+  const items: RunnerUpdatingPart[] = named.map((turn) => ({ id: turn.id, title: turnTitle(turn.title, tr) }));
+  if (count > named.length) items.push(tr('settings.runnerUpdatingMoreTurns', { count: String(count - named.length) }));
   const parts: RunnerUpdatingPart[] = [];
   items.forEach((item, i) => {
-    if (i > 0) parts.push(i === items.length - 1 ? ' and ' : ', ');
+    if (i > 0) parts.push(i === items.length - 1 ? tr('settings.poolListLastSeparator') : tr('settings.poolListSeparator'));
     parts.push(item);
   });
   return parts;
@@ -355,19 +362,32 @@ function turnCount(gate: QueuedGate): number {
  * session starts once it is back (board runner-stopping ①): `HPC is stopping. It starts no new work
  * until 2 turns finish: A and B. This session starts once HPC is back.`
  */
-export function runnerUpdatingDescription(gate: QueuedGate, machine?: string | null): RunnerUpdatingPart[] {
+export function runnerUpdatingDescription(gate: QueuedGate, machine?: string | null, t?: TranslateFn): RunnerUpdatingPart[] {
+  const tr = pickT(t);
   const name = machine?.trim();
-  const who = name || 'The runner';
+  const who = name || tr('settings.runnerUpdatingTheRunner');
   const stopping = isRunnerStopping(gate);
   const version = gate.queuedRunnerUpdate?.targetVersion;
   const parts: RunnerUpdatingPart[] = [
-    stopping ? `${who} is stopping. ` : version ? `${who} is updating to ${version}. ` : `${who} is updating. `,
+    stopping
+      ? tr('settings.runnerUpdatingStoppingLead', { who })
+      : version
+        ? tr('settings.runnerUpdatingToVersionLead', { who, version })
+        : tr('settings.runnerUpdatingBareLead', { who }),
   ];
   const count = turnCount(gate);
   if (count > 0) {
-    parts.push(`It starts no new work until ${turnsFinish(count)}: `, ...namedTurns(gate), '. ');
+    parts.push(
+      tr('settings.runnerUpdatingStartsNoNewWork', { turns: turnsFinish(count, tr) }),
+      ...namedTurns(gate, tr),
+      tr('settings.runnerUpdatingTurnsEnd'),
+    );
   }
-  parts.push(stopping ? `This session starts once ${name || 'it'} is back.` : 'This session starts right after.');
+  parts.push(
+    stopping
+      ? tr('settings.runnerUpdatingSessionStartsOnceBack', { who: name || tr('settings.runnerUpdatingIt') })
+      : tr('settings.runnerUpdatingSessionStartsRightAfter'),
+  );
   return parts;
 }
 
@@ -376,35 +396,41 @@ export function runnerUpdatingDescription(gate: QueuedGate, machine?: string | n
  * turns until 2 turns finish, then updates to 0.1.254. This message is sent right after.` The wait
  * follows on its own line (runnerUpdatingWaited).
  */
-export function runnerUpdatingMessageText(gate: QueuedGate, machine?: string | null): string {
-  const who = machine?.trim() || 'The runner';
+export function runnerUpdatingMessageText(gate: QueuedGate, machine?: string | null, t?: TranslateFn): string {
+  const tr = pickT(t);
+  const who = machine?.trim() || tr('settings.runnerUpdatingTheRunner');
+  const count = turnCount(gate);
   if (isRunnerStopping(gate)) {
-    // Board runner-stopping ②: `HPC starts no new turns until 2 turns finish, then stops. This
-    // message is sent once it is back.`
-    const count = turnCount(gate);
-    const first = count > 0 ? `${who} starts no new turns until ${turnsFinish(count)}, then stops.` : `${who} stops now.`;
-    return `${first} This message is sent once it is back.`;
+    return count > 0
+      ? tr('settings.runnerUpdatingMessageStopsAfterTurns', { who, turns: turnsFinish(count, tr) })
+      : tr('settings.runnerUpdatingMessageStopsNow', { who });
   }
   const version = gate.queuedRunnerUpdate?.targetVersion;
-  const update = version ? `updates to ${version}` : 'updates';
-  const count = turnCount(gate);
-  const first = count > 0
-    ? `${who} starts no new turns until ${turnsFinish(count)}, then ${update}.`
-    : `${who} ${update} now.`;
-  return `${first} This message is sent right after.`;
+  if (count > 0) {
+    return version
+      ? tr('settings.runnerUpdatingMessageUpdatesToAfterTurns', { who, turns: turnsFinish(count, tr), version })
+      : tr('settings.runnerUpdatingMessageUpdatesAfterTurns', { who, turns: turnsFinish(count, tr) });
+  }
+  return version
+    ? tr('settings.runnerUpdatingMessageUpdatesToNow', { who, version })
+    : tr('settings.runnerUpdatingMessageUpdatesNow', { who });
 }
 
 /** `Waiting 38 min`, from the gate's clock; null when the server sent none it can be read from. */
-export function runnerUpdatingWaited(gate: QueuedGate, now: number): string | null {
+export function runnerUpdatingWaited(gate: QueuedGate, now: number, t?: TranslateFn): string | null {
+  const tr = pickT(t);
   const since = gate.queuedRunnerUpdate?.since;
   if (!since) return null;
   const at = Date.parse(since);
   if (!Number.isFinite(at) || at > now) return null;
   const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return 'Waiting less than a minute';
-  if (minutes < 60) return `Waiting ${minutes} min`;
+  if (minutes < 1) return tr('settings.runnerUpdatingWaitingLessThanMinute');
+  if (minutes < 60) return tr('settings.runnerUpdatingWaitingMinutes', { minutes: String(minutes) });
+  const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return `Waiting ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
+  return rest
+    ? tr('settings.runnerUpdatingWaitingHoursMinutes', { hours: String(hours), minutes: String(rest) })
+    : tr('settings.runnerUpdatingWaitingHours', { hours: String(hours) });
 }
 
 /** The parts as one plain line, for the places that draw no links (the one-line transcript note). */
@@ -436,54 +462,55 @@ export function pendingSlotDescription(
   gate?: QueuedGate | null,
   /** The runner's name, which the runner_updating sentence opens with. */
   machine?: string | null,
+  t: TranslateFn = englishT,
 ): string {
-  const starts = 'This session starts as soon as a slot frees up.';
+  const starts = t('projects.runnerSlotStarts');
   const counted =
     typeof gate?.queuedActive === 'number' && typeof gate?.queuedLimit === 'number'
-      ? ` (${gate.queuedActive}/${gate.queuedLimit})`
-      : '';
+      ? { active: String(gate.queuedActive), limit: String(gate.queuedLimit) }
+      : null;
   switch (gate?.queuedReason) {
     case 'tree_at_capacity':
       // Deliberately says "run", not "tree": the user started one piece of work that spawned
       // helpers, and that whole thing is what is full — not the machine.
-      return `This run is already using all its slots${counted}. The next sub-session starts as one finishes.`;
+      return counted ? t('projects.runnerSlotTreeFullCount', counted) : t('projects.runnerSlotTreeFull');
     case 'batch_at_capacity':
-      return `This batch is running its maximum${counted}. ${starts}`;
+      return counted ? t('projects.runnerSlotBatchFullCount', counted) : t('projects.runnerSlotBatchFull');
     case 'runner_at_capacity':
-      return `Runner at capacity${counted}. ${starts}`;
+      return counted ? t('projects.runnerSlotRunnerFullCount', counted) : t('projects.runnerSlotRunnerFull');
     case 'runner_offline':
       // Named first by the server because it subsumes the rest: no count explains anything
       // while nothing is polling for work. This is the one queued state with an action
       // attached, and it used to read as "waiting for a free slot" on an idle machine.
-      return 'The assigned runner is offline. This session starts when it comes back.';
+      return t('projects.runnerSlotOffline');
     case 'runner_updating':
       // Second only to offline, for the same reason: a draining runner claims nothing, so no count
       // explains the wait. The queued page draws the turns as links (runnerUpdatingDescription).
-      return runnerUpdatingPlain(runnerUpdatingDescription(gate!, machine));
+      return runnerUpdatingPlain(runnerUpdatingDescription(gate!, machine, t));
     case 'worktree_op_pending':
-      return 'A merge or commit is finishing on this session’s checkout. It starts as soon as that settles.';
+      return t('projects.runnerSlotGitWait');
     // A GitHub workspace's clone (docs/github-workspace-design.md §6): the claim's own gate, named before capacity.
     case 'WORKSPACE_CLONING':
-      return `${CLONE_STARTS_WHEN_DONE}.`;
+      return t('projects.runnerSlotCloneStarts');
     case 'WORKSPACE_CLONE_FAILED':
-      return CLONE_FAILED_WAIT;
+      return t('projects.runnerCloneFailedWait');
     // Keep Free (the claim's gate on a session that has never run): lifts when the runner reports space above its floor.
     case 'disk_below_floor':
-      return DISK_LOW_WAIT;
+      return t('projects.runnerDiskLowWait');
     case 'runner_memory_low':
-      return MEMORY_LOW_WAIT;
+      return t('projects.runnerMemoryLowWait');
     case 'runner_disk_busy':
-      return DISK_BUSY_WAIT;
+      return t('projects.runnerDiskBusyWait');
     // The server checked every gate and found none: nothing is contended, it simply has not been
     // picked up yet — normally one long-poll round trip. See queuedTitle for why this may not
     // collapse into the `undefined` case below.
     case null:
-      return 'Waiting for the runner to pick it up.';
+      return t('projects.runnerSlotPickup');
   }
   // Only a payload from a server that predates queuedReason reaches here, where the absence says
   // "not reported" rather than "not gated" and the old local capacity reading is all there is.
   return typeof maxConcurrent === 'number' && maxConcurrent > 0 && active >= maxConcurrent
-    ? `Runner at capacity (${active}/${maxConcurrent}). ${starts}`
+    ? t('projects.runnerSlotRunnerFullCount', { active: String(active), limit: String(maxConcurrent) })
     : starts;
 }
 
@@ -496,53 +523,53 @@ export function pendingSlotDescription(
  * been asked. Only the first can be reported as a plain queue; the second keeps the capacity
  * wording it has always had, because there is nothing better to say about it.
  */
-export function queuedTitle(gate?: QueuedGate | null, managedOfflineLabel?: string | null): string {
+export function queuedTitle(gate?: QueuedGate | null, managedOfflineLabel?: string | null, t: TranslateFn = englishT): string {
   switch (gate?.queuedReason) {
     case 'runner_offline':
-      return managedOfflineLabel || 'Runner offline';
+      return managedOfflineLabel || t('common.runnerOffline');
     case 'runner_updating':
-      return runnerUpdatingTitle(gate);
+      return runnerUpdatingTitle(gate, t);
     case 'worktree_op_pending':
-      return 'Waiting for a git operation';
+      return t('projects.runnerGitWaitTitle');
     case 'WORKSPACE_CLONING':
-      return CLONE_WAIT_TITLE;
+      return t('projects.runnerCloneWaitTitle');
     case 'WORKSPACE_CLONE_FAILED':
-      return CLONE_FAILED_TITLE;
+      return t('sessions.pickerMachineCloneFailed');
     case 'disk_below_floor':
-      return DISK_LOW_TITLE;
+      return t('projects.runnerDiskLow');
     case 'runner_memory_low':
-      return MEMORY_LOW_TITLE;
+      return t('projects.runnerMemoryLow');
     case 'runner_disk_busy':
-      return DISK_BUSY_TITLE;
+      return t('projects.runnerDiskBusy');
     case null:
-      return QUEUED_LABEL;
+      return t('settings.runnerUpdatingQueued');
     default:
       // A full runner, run or batch names itself (board queued-card-runner-full ②); only a server too
       // old to name the gate keeps the slot wording.
-      return isCapacityHeld(gate) ? capacityHeldTitle(gate!) : PENDING_SLOT_TITLE;
+      return isCapacityHeld(gate) ? capacityHeldTitle(gate!, t) : t('sessions.subagentWaitingForSlot');
   }
 }
 
 /** The short chip form of queuedTitle, for the session list. */
-export function queuedLabel(gate?: QueuedGate | null, managedOfflineLabel?: string | null): string {
+export function queuedLabel(gate?: QueuedGate | null, managedOfflineLabel?: string | null, t: TranslateFn = englishT): string {
   switch (gate?.queuedReason) {
     case 'runner_offline':
-      return managedOfflineLabel || 'Runner offline';
+      return managedOfflineLabel || t('common.runnerOffline');
     case 'runner_updating':
-      return runnerUpdatingTitle(gate);
+      return runnerUpdatingTitle(gate, t);
     case 'WORKSPACE_CLONING':
-      return CLONE_WAIT_TITLE;
+      return t('projects.runnerCloneWaitTitle');
     case 'WORKSPACE_CLONE_FAILED':
-      return CLONE_FAILED_TITLE;
+      return t('sessions.pickerMachineCloneFailed');
     case 'disk_below_floor':
-      return DISK_LOW_TITLE;
+      return t('projects.runnerDiskLow');
     case 'runner_memory_low':
-      return MEMORY_LOW_TITLE;
+      return t('projects.runnerMemoryLow');
     case 'runner_disk_busy':
-      return DISK_BUSY_TITLE;
+      return t('projects.runnerDiskBusy');
     case null:
-      return QUEUED_LABEL;
+      return t('settings.runnerUpdatingQueued');
     default:
-      return isCapacityHeld(gate) ? capacityHeldTitle(gate!) : PENDING_SLOT_LABEL;
+      return isCapacityHeld(gate) ? capacityHeldTitle(gate!, t) : t('projects.runnerWaitingForSlotShort');
   }
 }

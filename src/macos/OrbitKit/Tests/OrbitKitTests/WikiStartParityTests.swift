@@ -64,9 +64,19 @@ final class WikiStartParityTests: XCTestCase {
         XCTAssertTrue(text.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    private func assertDeclares(_ text: String, _ name: String, _ value: String, in file: String, line: UInt = #line) {
-        let single = "\(name) = '\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(text.contains(single), "\(name) drifted: \(file) no longer declares it as \(value.debugDescription)", line: line)
+    private func assertDeclares(_ text: String, _ name: String, _ fn: (OrbitL10n) -> String, in file: String, line: UInt = #line) {
+        let pattern = #"(?:export )?const "# + NSRegularExpression.escapedPattern(for: name) + #" = enT\('([a-zA-Z0-9_.]+)'\)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(m.range(at: 1), in: text) else {
+            return XCTFail("\(name) is no longer declared via enT(...) in \(file)", line: line)
+        }
+        let key = String(text[range])
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)", line: line)
+        XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)", line: line)
+        XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)", line: line)
     }
 
     private func slice(_ text: String, from start: String, to end: String) throws -> String {
@@ -674,7 +684,8 @@ final class WikiStartParityTests: XCTestCase {
 
     func testEveryWordIsDeclaredOnTheWeb() throws {
         let lib = try web(Self.lib)
-        let constants: [(String, String)] = [
+        let zh = OrbitL10n(.zhHans)
+        let constants: [(String, (OrbitL10n) -> String)] = [
             ("WIKI_START_TITLE", WikiStartCopy.title), ("WIKI_START_FIRST_TITLE", WikiStartCopy.firstTitle),
             ("WIKI_START_LEAD", WikiStartCopy.lead), ("WIKI_START_FIRST_LEAD", WikiStartCopy.firstLead),
             ("WIKI_START_CONNECT", WikiStartCopy.connect), ("WIKI_START_CONNECT_FIRST", WikiStartCopy.connectFirst),
@@ -689,42 +700,36 @@ final class WikiStartParityTests: XCTestCase {
             ("WIKI_CREATE_REPOSITORY", WikiStartCopy.cardRepository), ("WIKI_CREATE_READS_FROM", WikiStartCopy.cardReadsFrom),
             ("WIKI_CREATE_MAINTENANCE", WikiStartCopy.cardMaintenance), ("WIKI_CREATE_CHANGE_SETTINGS", WikiStartCopy.changeSettings),
             ("WIKI_CREATE_NOT_HERE", WikiStartCopy.notHere),
+            ("WIKI_START_CONFIRM_TODO", WikiStartCopy.confirmTodo), ("WIKI_CREATE_NOTE", WikiStartCopy.createNote),
         ]
-        for (name, value) in constants { assertDeclares(lib, name, value, in: Self.lib) }
+        for (name, fn) in constants { assertDeclares(lib, name, fn, in: Self.lib) }
 
-        // The two that name the drafter, each the same template at both ends.
-        let drafter = { (words: String) in words.replacingOccurrences(of: WikiPlanCopy.drafterServer, with: "${WIKI_PLAN_DRAFTER_SERVER}") }
-        assertSays(lib, "WIKI_START_CONFIRM_TODO = `\(drafter(WikiStartCopy.confirmTodo))`;", in: Self.lib)
-        assertSays(lib, "WIKI_CREATE_NOTE = `\(drafter(WikiStartCopy.createNote))`;", in: Self.lib)
-
-        // The sentences built around a value.
-        assertSays(lib, "(workspace ? `\(WikiStartCopy.readsFrom("${workspace}"))` : WIKI_START_CONNECTED)", in: Self.lib)
+        for key in [
+            OrbitL10n.Wiki.startReadsFrom, OrbitL10n.Wiki.startConnected,
+            OrbitL10n.Wiki.startConfirmed, OrbitL10n.Wiki.startConfirmedOn,
+            OrbitL10n.Wiki.createRepositoryNote, OrbitL10n.Wiki.startDraftQueued,
+            OrbitL10n.Wiki.startDraftingSoon, OrbitL10n.Wiki.startDraftingAttempt,
+        ] {
+            XCTAssertTrue(lib.contains("'\(key)'"), "\(Self.lib) no longer references \(key)")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
+        }
         XCTAssertEqual(WikiStartCopy.readsFrom(nil), WikiStartCopy.connected)
-        assertSays(lib, "`v${version} confirmed${day ? ` ${day}` : ''} · ${wikiCount(documents)} ${documents === 1 ? 'document' : 'documents'}`",
-                   in: Self.lib)
         XCTAssertEqual(WikiStartCopy.confirmed(version: 1, day: "Nov 2", documents: 34), "v1 confirmed Nov 2 · 34 documents")
         XCTAssertEqual(WikiStartCopy.confirmed(version: 2, day: nil, documents: 1), "v2 confirmed · 1 document")
         XCTAssertEqual(WikiStartCopy.confirmed(version: 3, day: "Nov 2", documents: 1_200), "v3 confirmed Nov 2 · 1,200 documents")
-        assertSays(lib, "`\(WikiStartCopy.createRepositoryNote("${repository}"))`", in: Self.lib)
-        assertSays(lib, "`Draft queued · ${WIKI_PLAN_QUEUED_TEXT}.`", in: Self.lib)
+        XCTAssertNotEqual(WikiStartCopy.confirmed(version: 1, day: "11月2日", documents: 34, l10n: zh),
+                          WikiStartCopy.confirmed(version: 1, day: "Nov 2", documents: 34))
         XCTAssertEqual(WikiStartCopy.draftQueued, "Draft queued · \(WikiPlanCopy.queuedText).")
-        assertSays(lib, "`Drafting the plan · ${WIKI_PLAN_WRITING_SOON}`", in: Self.lib)
         XCTAssertEqual(WikiStartCopy.draftingSoon, "Drafting the plan · \(WikiPlanCopy.writingSoon)")
-        assertSays(lib, "`\(WikiStartCopy.drafting(attempt: 7, of: 8, started: "${wikiAgo(open.startedAt, context.now)}").replacingOccurrences(of: "attempt 7 of 8", with: "attempt ${open.attempt ?? 1} of ${open.attemptsMax}"))`",
-                   in: Self.lib)
-
-        // The sheet's answer is the iOS frame's own word: the web's dialog says `Create wiki` on its button.
-        let board = try web(Self.board)
-        assertSays(board, "<b>\(WikiStartCopy.create)</b></div><span class=\"io-glass r io-sheetbtn go\">\(WikiStartCopy.createAnswer)</span>", in: Self.board)
 
         // What the Plan card's readings say, which the web's `wikiStart.ts` takes from `wikiPlanCard`.
         let plan = try web(Self.planLib)
         assertSays(lib, "if (look === 'draftFailed' || look === 'draftReady') {", in: Self.lib)
         assertSays(lib, "const card = wikiPlanCard(look, state,", in: Self.lib)
-        assertSays(plan, "text: `${state.confirmed || state.draft ? WIKI_PLAN_REDRAFT_FAILED : WIKI_PLAN_JOB_FAILED}. ${wikiPlanFailedText(job, state)}`,", in: Self.planLib)
-        assertSays(plan, "text: `Draft v${draft.version} ${toLook === 0 ? 'passed the plan check and waits for you' : `is ready for review, with ${wikiCount(toLook)} to look at`}. Documents are written once you confirm it.`,", in: Self.planLib)
-        assertSays(plan, "note: `${plural(draft.categories.length, 'category', 'categories')} · ${plural(draft.docs.length, 'document', 'documents')}`,",
-                   in: Self.planLib)
+        for key in [OrbitL10n.Wiki.planCardDraftPassed, OrbitL10n.Wiki.planCardDraftToLook,
+                    OrbitL10n.Wiki.categoryCount, OrbitL10n.Wiki.documentCount] {
+            XCTAssertTrue(plan.contains("'\(key)'"), "\(Self.planLib) no longer references \(key)")
+        }
         assertSays(plan, "job && job.kind === 'build' && job.state === 'failed' && state.confirmed && job.version === state.confirmed.version ? job : null;",
                    in: Self.planLib)
     }
@@ -738,7 +743,7 @@ final class WikiStartParityTests: XCTestCase {
         assertOrder(card, ["<b>{card.title}</b>", "<span>{card.lead}</span>",
                            "{step.state === 'done' ? <CheckOutlined className=\"ic\" /> : index + 1}",
                            "<span className=\"wk-start-t\">{step.title}</span>", "<div className=\"wk-start-d\">{step.text}</div>",
-                           "{step.progress && (", "{WIKI_PLAN_WRITING_NOW} <b>{step.progress.now}</b>", "{step.note && ", "{step.action && ("],
+                           "{step.progress && (", "{currentTranslator().t('wiki.planWritingNow')} <b>{step.progress.now}</b>", "{step.note && ", "{step.action && ("],
                     "the web's card")
         assertSays(card, "variant={step.action.primary ? 'primary' : 'default'}", in: Self.card)
 
@@ -746,7 +751,7 @@ final class WikiStartParityTests: XCTestCase {
         let section = try slice(view, from: "struct WikiStartSection: View {", to: "private struct WikiStartMark: View {")
         assertOrder(section, ["Text(card.title)", "Text(card.lead)", "WikiStartMark(state: step.state, number: number)", "Text(step.title)",
                               "Text(step.text)", "if let progress = step.progress {", "ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))",
-                              "Text(WikiPlanCopy.writingNow)", "if let note = step.note {", "if let action = step.action { button(action) }"],
+                              "Text(WikiPlanCopy.writingNow(l10n))", "if let note = step.note {", "if let action = step.action { button(action) }"],
                     "the native card")
         assertOrder(section, ["if action.primary {", ".buttonStyle(.borderedProminent)", "} else {", ".buttonStyle(.bordered)"],
                     "at most one prominent button")
@@ -767,8 +772,8 @@ final class WikiStartParityTests: XCTestCase {
         assertSays(card, "if (to === 'plan') return navigate(wikiPlanPath(space.slug));", in: Self.card)
         assertSays(card, "if (to === 'runners') return navigate(machinesHref);", in: Self.card)
         assertSays(card, "const answer = await draft.mutateAsync(undefined);", in: Self.card)
-        assertSays(card, "message.success(answer.created ? WIKI_PLAN_REDRAFT_ASKED : WIKI_PLAN_REDRAFT_ALREADY);", in: Self.card)
-        assertSays(card, "message.error(\"\(WikiCopy.planDraftFailed)\"", in: Self.card)
+        assertSays(card, "message.success(answer.created ? currentTranslator().t('wiki.planRedraftAsked') : currentTranslator().t('wiki.planRedraftAlready'));", in: Self.card)
+        assertSays(card, "message.error(currentTranslator().t('wiki.planDraftFailed')", in: Self.card)
 
         let screens = try native("Views/WikiScreens.swift")
         let home = try slice(screens, from: "struct WikiHomeView: View {", to: "struct WikiHomePlaceholder: View {")
@@ -785,8 +790,8 @@ final class WikiStartParityTests: XCTestCase {
         assertSays(home, "startAction: { to in act(to, wiki) })", in: "WikiScreens.swift")
         let draft = try slice(home, from: "private func draft(_ wiki: WikiModel) async {", to: "private func readShareLink(")
         assertOrder(draft, ["await wiki.redraftPlan(instructions: nil)", "draftRefusal = refusal",
-                            "model.showToast(answer.created ? WikiPlanCopy.redraftAsked : WikiPlanCopy.redraftAlready)"], "the card's Draft plan")
-        assertSays(home, ".alert(WikiCopy.planDraftFailed, isPresented:", in: "WikiScreens.swift")
+                            "model.showToast(answer.created ? WikiPlanCopy.redraftAsked(l10n) : WikiPlanCopy.redraftAlready(l10n))"], "the card's Draft plan")
+        assertSays(home, ".alert(WikiCopy.planDraftFailed(l10n), isPresented:", in: "WikiScreens.swift")
     }
 
     /// Set up maintenance is one sheet, opened from Wiki settings and from the card; Create wiki is the same form. A
@@ -798,18 +803,18 @@ final class WikiStartParityTests: XCTestCase {
                    in: Self.dialog)
         assertSays(dialog, "const chosen = picked ?? wikiWorkspaceDefault(offered, { current, from: fromWorkspace(offered) });", in: Self.dialog)
         assertSays(dialog, "const chosen = picked ?? wikiWorkspaceDefault(offered, { current: asked, from: fromWorkspace(offered) });", in: Self.dialog)
-        assertSays(dialog, "workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : WIKI_REPO_FROM_NOTE}", in: Self.dialog)
+        assertSays(dialog, "workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : currentTranslator().t('wiki.repoFromNote')}", in: Self.dialog)
         assertOrder(dialog, ["title: wikiRepositoryTitle(choice!.repository!),", "repoUrl: choice!.repoUrl!,", "maintenance,"], "what makes a wiki")
 
         let settings = try native("Views/WikiSettingsView.swift")
         assertSays(settings, ".sheet(isPresented: $settingUp) { WikiSetUpSheet(wiki: wiki, space: space) }", in: "WikiSettingsView.swift")
         let form = try slice(settings, from: "struct WikiMaintenanceForm: View {", to: "struct WikiSetUpSheet: View {")
-        assertOrder(form, ["private var chosen: String? { choice.workspaceID ?? opensOn }", "Text(WikiStartLogic.optionLabel(workspace)).tag(Optional(workspace.id))",
-                           "Picker(WikiModeCopy.repoFrom, selection: Binding(get: { chosen }, set: { id in",
+        assertOrder(form, ["private var chosen: String? { choice.workspaceID ?? opensOn }", "Text(WikiStartLogic.optionLabel(workspace, l10n: l10n)).tag(Optional(workspace.id))",
+                           "Picker(WikiModeCopy.repoFrom(l10n), selection: Binding(get: { chosen }, set: { id in",
                            "if let id, offeredIDs.contains(id) { choice.workspaceID = id }",
-                           "if chosen == nil { Text(WikiModeCopy.noWorkspace).tag(String?.none) }",
+                           "if chosen == nil { Text(WikiModeCopy.noWorkspace(l10n)).tag(String?.none) }",
                            "if let repository = group.repository, group.hasWiki {",
-                           "Section(\"\\(repository) · \\(WikiStartCopy.hasAWiki)\") { greyed(group.choices) }",
+                           "Section(\"\\(repository) · \\(WikiStartCopy.hasAWiki(l10n))\") { greyed(group.choices) }",
                            "} else if let repository = group.repository {",
                            "Section(repository) { options(group.choices) }"], "the form's picker")
         assertSays(form, "private var offeredIDs: Set<String> { Set(groups.filter { !$0.hasWiki }.flatMap(\\.choices).map(\\.id)) }",
@@ -825,18 +830,18 @@ final class WikiStartParityTests: XCTestCase {
                             "groups: [WikiStartLogic.WorkspaceGroup(repository: nil, choices: offered)],",
                             "opensOn: WikiStartLogic.opensOn(offered, current: current.workspaceId, from: wiki.fromWorkspaceID),",
                             "await wiki.updateSpace(space, WikiSpaceUpdate(maintenance: choice.maintenance))", "await wiki.loadPlan()",
-                            "model.showToast(WikiCopy.settingsSaved)", "await wiki.loadSpaceWorkspaces(space)"], "Set up maintenance")
+                            "model.showToast(WikiCopy.settingsSaved(l10n))", "await wiki.loadSpaceWorkspaces(space)"], "Set up maintenance")
         let create = try slice(settings, from: "struct WikiCreateSheet: View {", to: "struct WikiSettingsView: View {")
         assertSays(dialog, "const groups = wikiRepositoryGroups(choices, (spaces.data ?? []).map((space) => space.repoUrlNorm));", in: Self.dialog)
         assertSays(dialog, "const offered = wikiCreateOffered(groups);", in: Self.dialog)
         assertSays(dialog, "const asked = offered.find((row) => sameId(row.id, workspaceId))?.id ?? null;", in: Self.dialog)
         assertOrder(create, ["WikiStartLogic.repositoryGroups(model.wikiWorkspaceChoices, wikis: wiki.spaces.map(\\.repoUrlNorm))",
                              "let offered = WikiStartLogic.createOffered(groups)",
-                             "title: WikiStartCopy.create", "note: WikiStartCopy.createNote",
-                             "submitLabel: WikiStartCopy.createAnswer",
+                             "title: WikiStartCopy.create(l10n)", "note: WikiStartCopy.createNote(l10n)",
+                             "submitLabel: WikiStartCopy.createAnswer(l10n)",
                              "opensOn: WikiStartLogic.opensOn(offered, current: WikiStartLogic.asked(offered, workspaceId: workspaceID),",
                              "from: wiki.fromWorkspaceID),",
-                             "initial: WikiMaintenanceChoice(.default)", "workspaceNote: WikiStartLogic.createWorkspaceNote",
+                             "initial: WikiMaintenanceChoice(.default)", "workspaceNote: { WikiStartLogic.createWorkspaceNote($0, l10n: l10n) }",
                              "WikiStartLogic.createRequest($0, maintenance: choice.maintenance)", "await wiki.createSpace(request)",
                              "if refusal == nil { await created() }",
                              "await wiki.loadSystemModel()", "await wiki.loadSpaces()"], "Create wiki")
@@ -859,13 +864,13 @@ final class WikiStartParityTests: XCTestCase {
         let placeholder = try slice(screens, from: "struct WikiHomePlaceholder: View {", to: "struct WikiDetailPane: View {")
         assertOrder(placeholder, ["} else if wiki.spacesState.hasLoaded && wiki.spaces.isEmpty {", "WikiFirstStartScreen(wiki: wiki)",
                                   "model.wikiWorkspacesLoading || model.wikiWorkspaceChoices.contains { $0.repository != nil }",
-                                  "WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces), trashed: wiki.trash.count,",
+                                  "WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces, l10n: l10n), trashed: wiki.trash.count,",
                                   "openTrash: { model.push(.wikiTrash) }) { _ in creating = true }",
                                   ".sheet(isPresented: $creating) { WikiCreateSheet(wiki: wiki) }"], "the no-wiki page")
         XCTAssertFalse(screens.contains("WikiCopy.noSpaces"), "the no-wiki page says the card, not the sentence")
         let view = try native("Views/WikiView.swift")
         let page = try slice(view, from: "struct WikiFirstStartPage: View {", to: "struct WikiSpacePicker: View {")
-        assertOrder(page, ["Text(WikiCopy.title)", "WikiStartSection(card: card, act: act)"], "the no-wiki page")
+        assertOrder(page, ["Text(WikiCopy.title(l10n))", "WikiStartSection(card: card, act: act)"], "the no-wiki page")
         XCTAssertTrue(try native("WikiModel.swift").contains("WikiCopy.noSpaces"), "a write with no space on screen still says why")
     }
 
@@ -874,7 +879,7 @@ final class WikiStartParityTests: XCTestCase {
     func testNewWikiOpensTheCreateWikiForm() throws {
         XCTAssertFalse(try web("src/web/src/components/TasksSidePanel.tsx").contains("WIKI_NEW"), "the web's sidebar draws no New wiki… row")
         let page = try web("src/web/src/pages/WikiPage.tsx")
-        assertOrder(page, ["{ type: 'separator', key: 'rule' },", "{ key: 'new', label: WIKI_NEW, icon: <PlusOutlined />, onSelect: () => setCreating(true) },"],
+        assertOrder(page, ["{ type: 'separator', key: 'rule' },", "{ key: 'new', label: currentTranslator().t('wiki.newWiki'), icon: <PlusOutlined />, onSelect: () => setCreating(true) },"],
                     "the web's picker")
 
         let drawer = try native("Views/CompactShell.swift")
@@ -883,8 +888,8 @@ final class WikiStartParityTests: XCTestCase {
 
         let view = try native("Views/WikiView.swift")
         let picker = try slice(view, from: "struct WikiSpacePicker: View {", to: "private let wikiHomeHeadColor")
-        assertOrder(picker, ["ForEach(WikiSpaceLogic.menuRows(spaces, names: names)) { row in", "Divider()", "Button(action: create) {",
-                             "Label(WikiStartCopy.newWiki, systemImage: \"plus\")", "Button(action: manage) {"], "the head picker")
+        assertOrder(picker, ["ForEach(WikiSpaceLogic.menuRows(spaces, names: names, l10n: l10n)) { row in", "Divider()", "Button(action: create) {",
+                             "Label(WikiStartCopy.newWiki(l10n), systemImage: \"plus\")", "Button(action: manage) {"], "the head picker")
         assertSays(view, "create: actions.createWiki)", in: "WikiView.swift")
         assertSays(try native("Views/WikiScreens.swift"), "createWiki: { wiki.creating = true },", in: "WikiScreens.swift")
         assertSays(try native("Views/WikiContentsColumn.swift"), "create: { wiki.creating = true })", in: "WikiContentsColumn.swift")
@@ -900,9 +905,10 @@ final class WikiStartParityTests: XCTestCase {
     /// repository, as the web's `OwnerRequestCard` draws them.
     func testTheWikiCreateCardDrawsTheWebsFactsAndButtons() throws {
         let web = try self.web("src/web/src/components/OwnerRequestCard.tsx")
-        assertOrder(web, ["<Fact label={WIKI_CREATE_REPOSITORY}>", "<Fact label={WIKI_CREATE_READS_FROM}>", "{WIKI_WORKSPACE_OFFLINE}",
-                          "<Fact label={WIKI_CREATE_MAINTENANCE}>"], "the web's facts")
-        assertOrder(web, ["onClick={() => end.mutate({ to: 'create-wiki', body: {} })}", "{WIKI_CREATE_CHANGE_SETTINGS}",
+        assertOrder(web, ["<Fact label={t('sessions.ownerRequestWikiRepository')}>", "<Fact label={t('sessions.ownerRequestWikiReadsFrom')}>",
+                          "{t('sessions.ownerRequestWikiOffline')}", "<Fact label={t('sessions.ownerRequestWikiMaintenance')}>",
+                          "t('sessions.ownerRequestWikiMaintenanceOn'"], "the web's facts")
+        assertOrder(web, ["onClick={() => end.mutate({ to: 'create-wiki', body: {} })}", "{t('sessions.ownerRequestWikiChangeSettings')}",
                           "onClick={() => end.mutate({ to: 'decline', body: { reason: WIKI_CREATE_NOT_HERE } })}",
                           "<WikiCreateDialog workspaceId={request.workspaceId ?? null}"], "the web's buttons")
 
@@ -910,14 +916,16 @@ final class WikiStartParityTests: XCTestCase {
         assertSays(card, "case .wikiCreate:\n            OwnerRequestWikiCreateFacts(request: request)", in: "OwnerRequestViews.swift")
         let facts = try slice(card, from: "struct OwnerRequestWikiCreateFacts: View {", to: "struct OwnerRequestKindTag: View {")
         assertOrder(facts, ["WikiStartLogic.cardFacts(repoUrlNorm: request.repoUrlNorm, workspaceId: request.workspaceId,",
-                            "Text(WikiStartCopy.cardRepository)", "Text(WikiStartCopy.cardReadsFrom)", "if facts.offline {",
-                            "Text(WikiStartCopy.workspaceOffline)", "Text(WikiStartCopy.cardMaintenance)", "Text(facts.maintenance)"], "the native facts")
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiRepository))",
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiReadsFrom))", "if facts.offline {",
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiOffline))", "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiMaintenance))",
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiMaintenanceOn"], "the native facts")
         assertSays(card, "if request.kind == .wikiCreate { wikiCreateActions } else { kindActions }", in: "OwnerRequestViews.swift")
         let actions = try slice(card, from: "private var wikiCreateActions: some View {", to: "private var declineForm: some View {")
-        assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "Text(OwnerRequests.primaryLabel(request.kind)).bold()",
+        assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "Text(OwnerRequests.primaryLabel(request.kind, l10n: l10n)).bold()",
                               ".cardAction(.primary)", "Button { changingSettings = true } label: {",
-                              "Text(WikiStartCopy.changeSettings).approvalActionLabel()", "chat",
-                              "Button(WikiStartCopy.notHere) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }",
+                              "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiChangeSettings)).approvalActionLabel()", "chat",
+                              "Button(l10n.t(OrbitL10n.Sessions.ownerRequestWikiNotHere)) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }",
                               "WikiCreateSheet(wiki: wiki, workspaceID: request.workspaceId, created: { await model.load() })"], "the native buttons")
         let requests = try native("OwnerRequestsModel.swift")
         assertSays(requests, "adopt(try await api.createWikiFromOwnerRequest(request.id))", in: "OwnerRequestsModel.swift")

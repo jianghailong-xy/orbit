@@ -4,9 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { CONDITION_STILL_WAITING_KIND, CONDITION_STILL_WAITING_OPTIONS, CONDITION_WAITING_KIND } from '@orbit/shared';
 import { api } from '../api';
 import { CONDITION_COPY, conditionQuery } from '../lib/conditions';
-import { KIND_TAGS, WAITING_ON_YOU, type OwnerRequest } from '../lib/ownerRequests';
+import { kindTags, type OwnerRequest } from '../lib/ownerRequests';
 import { schedulePath } from '../lib/schedules';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import { CardActionButton, CardActions } from './CardAction';
 import { scheduleErrorText } from './ScheduleCards';
 import './OwnerRequest.css';
@@ -29,6 +30,7 @@ interface Door {
  * not held in 30 days, answered Keep waiting or Stop. The words are the server's own.
  */
 export function ConditionWaitingCard({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const condition = useQuery({ ...conditionQuery(request.conditionId ?? ''), enabled: Boolean(request.conditionId) }).data;
@@ -51,7 +53,7 @@ export function ConditionWaitingCard({ request, now = Date.now() }: { request: O
   const scheduleId = condition?.scheduleId ?? null;
   const taskId = condition?.taskId ?? null;
   const lookIntoIt: Door = {
-    label: CONDITION_COPY.actions.lookIntoIt,
+    label: t(CONDITION_COPY.actions.lookIntoIt),
     primary: true,
     navigates: true,
     run: () => {
@@ -59,16 +61,21 @@ export function ConditionWaitingCard({ request, now = Date.now() }: { request: O
       else if (taskId) navigate(`/tasks/${encodeURIComponent(taskId)}`);
     },
   };
+  // The question's own two answers are the client's words; any other label is the server's.
+  const optionLabel = (index: 0 | 1, key: 'projects.conditionActionsKeepWaiting' | 'projects.scheduleActionsStop') => {
+    const label = request.options?.[index]?.label ?? CONDITION_STILL_WAITING_OPTIONS[index];
+    return label === CONDITION_STILL_WAITING_OPTIONS[index] ? t(key) : label;
+  };
   const doors: Door[] = request.kind === CONDITION_STILL_WAITING_KIND
     ? [
-        { label: request.options?.[0]?.label ?? CONDITION_STILL_WAITING_OPTIONS[0], primary: true, run: () => finish({ option: 0 }) },
-        { label: request.options?.[1]?.label ?? CONDITION_STILL_WAITING_OPTIONS[1], run: () => finish({ option: 1 }) },
+        { label: optionLabel(0, CONDITION_COPY.actions.keepWaiting), primary: true, run: () => finish({ option: 0 }) },
+        { label: optionLabel(1, CONDITION_COPY.actions.stop), run: () => finish({ option: 1 }) },
       ]
     : [
         // Pausing a schedule settles the item: the owner chose to stop checking while it cannot be read.
         ...(scheduleId
           ? [{
-              label: CONDITION_COPY.actions.pause,
+              label: t(CONDITION_COPY.actions.pause),
               run: async () => {
                 await api(`/schedules/${encodeURIComponent(scheduleId)}/pause`, { method: 'POST' });
                 await finish();
@@ -82,13 +89,13 @@ export function ConditionWaitingCard({ request, now = Date.now() }: { request: O
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{WAITING_ON_YOU}</span>
-        <span className="owner-request-age">{ago(request.createdAt, now)}</span>
+        <span className="owner-request-waiting">{t('sessions.ownerRequestWaitingOnYou')}</span>
+        <span className="owner-request-age">{cardAgo(request.createdAt, now, t)}</span>
       </header>
       <div className="owner-request-body">
         <div className="owner-request-title-row">
           <h3 className="owner-request-title">{request.title}</h3>
-          <span className="owner-request-kind">{KIND_TAGS[request.kind]}</span>
+          <span className="owner-request-kind">{kindTags(t)[request.kind]}</span>
         </div>
         <div className="owner-request-why md"><p>{request.why}</p></div>
         {error ? <p className="sched-error" role="alert">{error}</p> : null}

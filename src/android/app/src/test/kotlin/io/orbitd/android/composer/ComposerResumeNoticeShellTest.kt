@@ -1,6 +1,7 @@
 package io.orbitd.android.composer
 
 import androidx.compose.ui.test.*
+import io.orbitd.android.core.i18n.generated.Sessions
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,7 +19,7 @@ class ComposerResumeNoticeShellTest : ComposerShellTest() {
         assertFalse(has(hasTestTag("composer-completed-resume-notice")))
         assertFalse(has(hasTestTag("composer-blocked-notice")))
         assertFalse(shows("Sending a message will resume this session in Open."))
-        assertFalse(shows(COMPLETED_RESUME_NOTICE))
+        assertFalse(shows(ENGLISH.t(Sessions.composerCompletedNotice)))
         compose.onNodeWithTag("composer-input").performTextInput("Continue")
         compose.onNodeWithTag("composer-send").assertIsEnabled()
     }
@@ -30,7 +31,7 @@ class ComposerResumeNoticeShellTest : ComposerShellTest() {
         )
         signIn(); openSession()
         await { has(hasTestTag("composer-completed-resume-notice") and hasAnyAncestor(hasTestTag("composer-card"))) }
-        assertTrue(shows(COMPLETED_RESUME_NOTICE))
+        assertTrue(shows(ENGLISH.t(Sessions.composerCompletedNotice)))
         assertFalse(shows("Sending a message will resume this session in Open."))
         assertFalse(has(hasTestTag("composer-blocked-notice")))
         compose.onNodeWithTag("composer-input").performTextInput("Reopen this")
@@ -45,7 +46,7 @@ class ComposerResumeNoticeShellTest : ComposerShellTest() {
         signIn(); openSession()
         await { has(hasTestTag("composer-blocked-notice") and hasAnyAncestor(hasTestTag("composer-card"))) }
         assertFalse(has(hasTestTag("composer-completed-resume-notice")))
-        assertFalse(shows(COMPLETED_RESUME_NOTICE))
+        assertFalse(shows(ENGLISH.t(Sessions.composerCompletedNotice)))
         assertTrue(shows("The previous session context is no longer available."))
         assertFalse(has(hasTestTag("composer-check-again")))
         compose.onNodeWithTag("composer-input").performTextInput("Cannot send")

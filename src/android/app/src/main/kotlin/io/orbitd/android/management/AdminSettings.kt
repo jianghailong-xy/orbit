@@ -17,6 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.orbitd.android.core.i18n.generated.Admin
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
@@ -34,6 +38,7 @@ internal suspend fun adminSnapshot(api: ManagementApi): JsonObject {
 /** AdminUsersView / AdminUserDetailView / NewUserSheet: every account, one account's role and removal, a new account. */
 @Composable
 fun AdminSettings(api: ManagementApi, revision: Long, userId: String?, open: (OrbitRoute) -> Unit, back: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { adminSnapshot(api) } }
     PersonalRecordLifecycle(record, revision)
     val scope = rememberCoroutineScope()
@@ -61,19 +66,19 @@ fun AdminSettings(api: ManagementApi, revision: Long, userId: String?, open: (Or
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (record.busy || record.error != null) PersonalRecordStatus(record)
         failure?.let { Text(it, color = Ink.red, style = MaterialTheme.typography.labelMedium) }
-        if (snapshot != null && !allowed) { Text("Administrator access is required.", color = Ink.muted); return@Column }
+        if (snapshot != null && !allowed) { Text(l10n.t(Admin.mobileAdminRequired), color = Ink.muted); return@Column }
         password?.let { secret ->
-            FormSection("Generated password — copy now, shown once") {
+            FormSection(l10n.t(Admin.mobileGeneratedPasswordHeader)) {
                 SelectionContainer { Text(secret, Modifier.padding(vertical = 8.dp), fontFamily = FontFamily.Monospace) }
-                TextButton(onClick = { password = null }) { Text("Dismiss") }
+                TextButton(onClick = { password = null }) { Text(l10n.t(Common.dismiss)) }
             }
         }
         if (userId == null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { creating = true }, enabled = allowed) { Text("New user") }
+                TextButton(onClick = { creating = true }, enabled = allowed) { Text(l10n.t(Admin.mobileNewUser)) }
             }
-            if (snapshot == null) Text("Loading…", color = Ink.muted)
-            else if (users.isEmpty()) Text("No users", color = Ink.muted)
+            if (snapshot == null) Text(l10n.t(Common.loading), color = Ink.muted)
+            else if (users.isEmpty()) Text(l10n.t(Admin.mobileNoUsers), color = Ink.muted)
             else FormSection {
                 users.forEachIndexed { index, user ->
                     if (index > 0) HorizontalDivider()
@@ -87,17 +92,20 @@ fun AdminSettings(api: ManagementApi, revision: Long, userId: String?, open: (Or
             }
         } else {
             val user = users.firstOrNull { ObjectId.same(it.text("id"), userId) }
-            if (user == null) { if (snapshot != null) Text("Select a user", color = Ink.muted); return@Column }
+            if (user == null) { if (snapshot != null) Text(l10n.t(Admin.mobileSelectUser), color = Ink.muted); return@Column }
             FormSection {
-                listOfNotNull("Email" to user.text("email"), user.str("name")?.takeIf { it.isNotEmpty() }?.let { "Name" to it },
-                    user.str("createdAt")?.let { "Created" to it }).forEachIndexed { index, (label, value) ->
+                listOfNotNull(
+                    l10n.t(Admin.usersFieldEmail) to user.text("email"),
+                    user.str("name")?.takeIf { it.isNotEmpty() }?.let { l10n.t(Admin.usersFieldName) to it },
+                    user.str("createdAt")?.let { l10n.t(Admin.usersColCreated) to it },
+                ).forEachIndexed { index, (label, value) ->
                     if (index > 0) HorizontalDivider()
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(label, Modifier.weight(1f)); SelectionContainer { Text(value, color = Ink.muted) } }
                 }
             }
-            FormSection("Role") {
+            FormSection(l10n.t(Admin.mobileRole)) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    listOf("MEMBER" to "Member", "ADMIN" to "Admin").forEachIndexed { index, (role, label) ->
+                    listOf("MEMBER" to l10n.t(Admin.usersBadgeMember), "ADMIN" to l10n.t(Admin.usersBadgeAdmin)).forEachIndexed { index, (role, label) ->
                         SegmentedButton(selected = (user.str("role") ?: "MEMBER") == role, shape = SegmentedButtonDefaults.itemShape(index, 2),
                             enabled = record.ready, onClick = {
                                 if (role != user.str("role")) write { api.patch("admin/users/${user.text("id")}/role", buildJsonObject { put("role", role) }) }
@@ -105,14 +113,14 @@ fun AdminSettings(api: ManagementApi, revision: Long, userId: String?, open: (Or
                     }
                 }
             }
-            FormSection(DANGER_ZONE, headerColor = Ink.red) { TextButton(onClick = { confirmingDelete = true }, enabled = record.ready) { Text("Delete user", color = Ink.red) } }
-            if (confirmingDelete) AlertDialog(onDismissRequest = { confirmingDelete = false }, title = { Text("Delete ${user.text("email")}?") },
-                text = { Text("This permanently removes the account if the server permits it.") },
+            FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red) { TextButton(onClick = { confirmingDelete = true }, enabled = record.ready) { Text(l10n.t(Admin.mobileDeleteUser), color = Ink.red) } }
+            if (confirmingDelete) AlertDialog(onDismissRequest = { confirmingDelete = false }, title = { Text(l10n.t(Admin.usersDeleteTitle, mapOf("email" to user.text("email")))) },
+                text = { Text(l10n.t(Admin.mobileDeleteUserDesc)) },
                 confirmButton = { TextButton(onClick = {
                     confirmingDelete = false
                     write(done = back) { api.delete("admin/users/${user.text("id")}") }
-                }) { Text("Delete user", color = Ink.red) } },
-                dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
+                }) { Text(l10n.t(Admin.mobileDeleteUser), color = Ink.red) } },
+                dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text(l10n.t(Common.cancel)) } })
         }
     }
     if (creating) NewUserDialog(onDismiss = { creating = false }) { email, name ->
@@ -126,15 +134,16 @@ fun AdminSettings(api: ManagementApi, revision: Long, userId: String?, open: (Or
 
 @Composable
 private fun NewUserDialog(onDismiss: () -> Unit, create: (String, String?) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var email by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("New user") }, text = {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(l10n.t(Admin.mobileNewUser)) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
+            OutlinedTextField(email, { email = it }, label = { Text(l10n.t(Admin.usersFieldEmail)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false))
-            OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
-            Text("A strong password is generated and shown once after creating.", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+            OutlinedTextField(name, { name = it }, label = { Text(l10n.t(Admin.usersFieldNameOptional)) }, singleLine = true)
+            Text(l10n.t(Admin.mobileStrongPasswordHint), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         }
-    }, confirmButton = { TextButton(onClick = { create(email, name.takeIf { it.isNotEmpty() }) }, enabled = email.isNotEmpty()) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton(onClick = { create(email, name.takeIf { it.isNotEmpty() }) }, enabled = email.isNotEmpty()) { Text(l10n.t(Admin.usersCreateButton)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(l10n.t(Common.cancel)) } })
 }

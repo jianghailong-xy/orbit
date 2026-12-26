@@ -80,7 +80,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(width.contains("chat.openByDefault(spaceID: space.id, settingsOnTop: model.nav.wikiSettingsOnTop)"),
                       "a change of width folds or brings back a panel the page opened")
         let panel = try slice(views, from: "struct WikiChatPanel: View {", to: "struct WikiChatHistoryList: View {")
-        XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close) { chat.closeByOwner() }"))
+        XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close(l10n)) { chat.closeByOwner() }"))
         let model = code(try appSource("WikiChatModel.swift"))
         assertOrder(model, ["func openFromButton(spaceID: String) {", "setHiddenByOwner(spaceID, false)",
                             "func closeByOwner() {", "setHiddenByOwner(spaceID, true)",
@@ -100,11 +100,11 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         assertOrder(panel, ["if chat.history != nil {", "WikiChatHistoryList(chat: chat)",
                             "if compact { historyMenu } else { historyTitle }", "chat.toggleHistory()"], "the title and the list")
         let list = try slice(views, from: "struct WikiChatHistoryList: View {", to: "private struct WikiChatNewBody: View {")
-        assertOrder(list, ["WikiChatLogic.historyGroups(read.rows)", "TextField(WikiChatCopy.search, text: $words)",
-                           "chat.searchHistory(value)", "WikiChatCopy.groupOpen", "WikiChatCopy.groupCompleted",
-                           "Button(WikiChatCopy.showMore) { chat.moreHistory() }", "Text(WikiChatCopy.trashNote)"], "the list")
-        assertOrder(list, ["Button(WikiChatCopy.rename) {", "Button(WikiChatCopy.openSession) {", "Button(WikiChatCopy.complete) { complete(row) }",
-                           "Button(WikiChatCopy.moveToTrash, role: .destructive) { trash(row) }"], "a row's actions")
+        assertOrder(list, ["WikiChatLogic.historyGroups(read.rows)", "TextField(WikiChatCopy.search(l10n), text: $words)",
+                           "chat.searchHistory(value)", "WikiChatCopy.groupOpen(l10n)", "WikiChatCopy.groupCompleted(l10n)",
+                           "Button(WikiChatCopy.showMore(l10n)) { chat.moreHistory() }", "Text(WikiChatCopy.trashNote(l10n))"], "the list")
+        assertOrder(list, ["Button(WikiChatCopy.rename(l10n)) {", "Button(WikiChatCopy.openSession(l10n)) {", "Button(WikiChatCopy.complete(l10n)) { complete(row) }",
+                           "Button(WikiChatCopy.moveToTrash(l10n), role: .destructive) { trash(row) }"], "a row's actions")
         XCTAssertTrue(list.contains(".contextMenu { actions(row) }"))
         XCTAssertTrue(list.contains("undo: { restore(row) }"))
     }
@@ -122,11 +122,11 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         let head = try slice(panel, from: "private var head: some View {", to: "private var historyTitle: some View {")
         let newChatBranch = try slice(head, from: "Spacer(minLength: 8)", to: "headButton(\"arrow.right\"")
         assertOrder(newChatBranch, ["if compact {",
-                                    "headButton(\"square.and.pencil\", WikiChatCopy.newChat,",
+                                    "headButton(\"square.and.pencil\", WikiChatCopy.newChat(l10n),",
                                     "disabled: chat.chat == WikiChatLogic.newChat && chat.history == nil) {",
                                     "chat.newChat()",
                                     "} else {",
-                                    "headButton(\"plus\", WikiChatCopy.newChat) { chat.newChat() }"],
+                                    "headButton(\"plus\", WikiChatCopy.newChat(l10n)) { chat.newChat() }"],
                     "compact expanded New Session button")
         let menu = try slice(panel, from: "private var historyMenu: some View {", to: "private func headButton(")
         XCTAssertTrue(menu.contains("Image(systemName: \"chevron.down\")"), "compact switcher displays its chevron")
@@ -214,7 +214,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         // The panel's chat streams while it shows: the console focus falls back to it.
         let model = code(try appSource("AppModel.swift"))
         XCTAssertTrue(model.contains("let id = focusedConsoleSessionID ?? (selectedSection == .wiki ? wikiChat?.focusedSessionID\n            : selectedSection == .drive ? driveChat?.focusedSessionID : nil)"))
-        XCTAssertTrue(model.contains("wikiChat = WikiChatModel(baseURL: url, tokenStore: tokenStore)"))
+        XCTAssertTrue(model.contains("let wikiChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore)"))
         let arm = try slice(model, from: "case .wiki:\n", to: "case .folders:")
         XCTAssertTrue(arm.contains("wikiChat?.nudge()"), "a card made, replaced or pressed is read again")
         let chat = code(try appSource("WikiChatModel.swift"))
@@ -245,8 +245,8 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
                           "await made.prepareDraft()", "if let text { chat.draftText = text }"], "a new chat's draft console")
         let chips = try slice(views, from: "private struct WikiChatChips: View {", to: "struct WikiChatAskSheet: View {")
         assertOrder(chips, ["if let page = shown.page { pageChip(page) }", "if let quote = shown.quote { quoteChip(quote) }",
-                            "chip(remove: WikiChatCopy.remove(page.label), cross: { chat.crossPage() })",
-                            "chip(remove: WikiChatCopy.remove(quote.first), cross: { chat.crossQuote() })",
+                            "chip(remove: WikiChatCopy.remove(page.label, l10n: l10n), cross: { chat.crossPage() })",
+                            "chip(remove: WikiChatCopy.remove(quote.first, l10n: l10n), cross: { chat.crossQuote() })",
                             ".accessibilityLabel(remove)"], "the page and the selection, each with its cross")
         // The chips lead the composer's own attachment row, above the words and the toolbar.
         let composerView = code(try appSource("Views/ComposerView.swift"))
@@ -297,7 +297,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         assertOrder(new, ["case .chosen(let workspace, _, let choices)?:",
                           "if chat.origin != .wiki { runsInLine(workspace, choices: choices) }",
                           "WikiChatNewComposer(chat: chat, spaceID: scope, workspaceID: workspace.id)",
-                          ".id(workspace.id)", "Text(WikiChatCopy.runsIn)", "WikiChatLogic.workspaceName(workspace)"],
+                          ".id(workspace.id)", "Text(WikiChatCopy.runsIn(l10n))", "WikiChatLogic.workspaceName(workspace)"],
                     "a new chat's Runs in")
         let line = try slice(new, from: "private func runsInLine(", to: "private func choose(")
         for other in ["model", "Model", "permission", "Mode"] {
@@ -320,13 +320,13 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         XCTAssertEqual(blocks.components(separatedBy: ".modifier(WikiDocAsk(request: askRequest(block, section: section), ask: actions.ask))").count - 1,
                        2, "a paragraph and a list item each offer Ask")
         let ask = try slice(page, from: "private struct WikiDocAsk: ViewModifier {", to: "struct WikiDocCode: View {")
-        assertOrder(ask, ["content.contextMenu {", "ask(request)", "Label(WikiChatCopy.ask, systemImage: \"ellipsis.bubble\")"],
+        assertOrder(ask, ["content.contextMenu {", "ask(request)", "Label(WikiChatCopy.ask(l10n), systemImage: \"ellipsis.bubble\")"],
                     "the paragraph's menu")
         let views = code(try appSource("Views/WikiChatViews.swift"))
         let sheet = try slice(views, from: "struct WikiChatAskSheet: View {", to: "struct WikiDraftCardSlot: View {")
         assertOrder(sheet, ["WikiChatLogic.quote(docSlug: request.docSlug, order: request.sentences, picked: picked)",
-                            "Button(WikiChatCopy.ask) {", "if let quote { chat.quote(quote) }",
-                            "Text(\"\\(request.place) · \\(WikiChatCopy.pickSentences)\")"], "the Ask sheet")
+                            "Button(WikiChatCopy.ask(l10n)) {", "if let quote { chat.quote(quote) }",
+                            "Text(\"\\(request.place) · \\(WikiChatCopy.pickSentences(l10n))\")"], "the Ask sheet")
         let panel = try slice(views, from: "struct WikiChatPanel: View {", to: "private var title: String {")
         XCTAssertTrue(panel.contains("if let asking = chat.asking {\n                WikiChatAskSheet(request: asking, chat: chat)"),
                       "drawn in the panel, so a phone's one sheet stays the chat's")
@@ -351,31 +351,31 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
     func testTheCardIsTheWebsCard() throws {
         let views = code(try appSource("Views/WikiChatViews.swift"))
         let card = try slice(views, from: "struct WikiDraftCardView: View {", to: "struct WikiDraftEditForm: View {")
-        assertOrder(card, ["let look = WikiChatLogic.cardLook(card)", "let face = WikiChatLogic.cardFace(card)",
+        assertOrder(card, ["let look = WikiChatLogic.cardLook(card, l10n: l10n)", "let face = WikiChatLogic.cardFace(card, l10n: l10n)",
                            "stateLine(look)", "if let note = look.note {", "if look.inReview {", "Button(note) { open(.review) }",
                            "Text(note)", "if card.tainted {", "if let heading = face.heading {", "if isOpen {", "fields(face)",
-                           "buttons(look)", "if let failed {", "if let result = WikiChatLogic.resultLook(card) {",
+                           "buttons(look)", "if let failed {", "if let result = WikiChatLogic.resultLook(card, l10n: l10n) {",
                            "resultLine(result, actions: look.rewriteActions)"], "the card's parts, board 42 ⑤")
         assertOrder(card, ["Text(look.title.uppercased())", "ForEach(Array(face.diff.enumerated()), id: \\.offset)",
                            "let similar = card.state == .draft ? Array(card.similar.prefix(3)) : []",
                            "ForEach(Array(face.rows.enumerated()), id: \\.offset)", "label(row.label)",
                            "Text(row.value)\n                            .fixedSize(horizontal: false, vertical: true)\n                            .frame(maxWidth: .infinity, alignment: .leading)",
-                           "label(WikiChatCopy.cardSources)",
-                           "label(WikiChatCopy.cardRewrites)",
+                           "label(WikiChatCopy.cardSources(l10n))",
+                           "label(WikiChatCopy.cardRewrites(l10n))",
                            "links(WikiChatLogic.rewriteLinks(kind: card.kind, rewrites: card.rewrites)",
                            ".map { ($0.label, WikiDraftCardTarget.section(doc: $0.doc, key: $0.key)) })",
-                           "label(WikiChatCopy.similar)", "WikiDraftCardTarget.entry($0.id)",
+                           "label(WikiChatCopy.similar(l10n))", "WikiDraftCardTarget.entry($0.id)",
                            "private func label(_ text: String) -> some View {\n        Text(text)\n            .foregroundStyle(.secondary)\n            .fixedSize()",
                            "let primary: WikiChatAction? = card.state == .draft ? look.actions.first : nil",
                            ".buttonStyle(.borderedProminent)", "HStack(spacing: 8) {", ".buttonStyle(.bordered)\n",
                            "Text(result.line)", "if action == .seeChanges {"], "the card's words and buttons, board 42 ⑤")
         let slot = try slice(views, from: "struct WikiDraftCardSlot: View {", to: "enum WikiDraftCardTarget: Equatable {")
         assertOrder(slot, ["failed: chat.pressFailed(card)", "} else if model.wikiChat?.isUnread(draftID) == true {",
-                           "Text(WikiChatCopy.cardUnread)"], "the card, or why it cannot be drawn")
+                           "Text(WikiChatCopy.cardUnread(l10n))"], "the card, or why it cannot be drawn")
         assertOrder(slot, ["case .apply, .rewrite, .applyRebuild:", "await chat.press(card, .apply)",
                            "case .discard:", "await chat.press(card, .discard)", "case .undo:", "await chat.press(card, .undo)",
                            "case .tryAgain:", "await chat.press(card, .retry)", "case .redo:",
-                           "console.send(overrideText: WikiChatCopy.cardRedoMessage, queueForNextTurn: true)",
+                           "console.send(overrideText: WikiChatCopy.cardRedoMessage(l10n), queueForNextTurn: true)",
                            "case .seeChanges:", "WikiChatSeeChanges.of(card, spaceID: space)",
                            "chat.seeChanges = target\n            chat.markSeen(card)"],
                     "a card's presses")
@@ -385,18 +385,18 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         // A press that did not go is said in its card, in the web's words — a plan card's change the plan's gate refused
         // with every error the gate found under the reason (C12).
         let model = code(try appSource("WikiChatModel.swift"))
-        XCTAssertTrue(model.contains("if press != .seen { pressFailures[key] = WikiChatLogic.pressRefusal(error) }"))
+        XCTAssertTrue(model.contains("if press != .seen { pressFailures[key] = WikiChatLogic.pressRefusal(error, l10n: l10n) }"))
         // A plan card opens its first document on the plan page (C12, C17), as the web's Open in Plan does.
         assertOrder(slot, ["case .openInPlan:",
                            "let node: NavNode = card.change?.docs.first.map { .wikiPlanDoc(slug: $0.slug, version: nil) } ?? .wikiPlan(version: nil)",
                            "leave { go(node) }"], "Open in Plan")
-        XCTAssertTrue(model.contains("return WikiChatLogic.pressError(error)"), "Edit's refusal")
+        XCTAssertTrue(model.contains("return WikiChatLogic.pressError(error, l10n: l10n)"), "Edit's refusal")
         XCTAssertTrue(model.contains("guard WikiChatLogic.needsSeen(card) else { return }"))
         // Edit sends only what changed, under the web's words.
         let edit = try slice(views, from: "struct WikiDraftEditForm: View {", to: "struct WikiSeeChangesSheet: View {")
-        assertOrder(edit, ["Text(WikiChatCopy.editNote)", "TextField(WikiChatCopy.editTitleField,", "TextField(WikiChatCopy.editLine,",
-                           ".navigationTitle(WikiChatCopy.editTitle)", "Button(WikiChatCopy.cancel) { dismiss() }",
-                           "Button(WikiChatCopy.actionApply) {", ".disabled(saving || edits.isEmpty || blank)"], "Edit")
+        assertOrder(edit, ["Text(WikiChatCopy.editNote(l10n))", "TextField(WikiChatCopy.editTitleField(l10n),", "TextField(WikiChatCopy.editLine(l10n),",
+                           ".navigationTitle(WikiChatCopy.editTitle(l10n))", "Button(WikiChatCopy.cancel(l10n)) { dismiss() }",
+                           "Button(WikiChatCopy.actionApply(l10n)) {", ".disabled(saving || edits.isEmpty || blank)"], "Edit")
         XCTAssertTrue(edit.contains("private var edits: [WikiChatEditRequest.Op] { WikiChatLogic.editOps(card, words: words) }"))
     }
 
@@ -419,11 +419,11 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         let heading = try slice(page, from: "private func sectionHeading(_ section: WikiDocSection) -> some View {", to: "private func blockView(")
         assertOrder(heading, ["Text(section.title)", "if WikiChatLogic.sectionUpdated(section.change, seen: seen) {",
                               "if let seeChanges = actions.seeChanges { present { seeChanges(section) } }",
-                              "Text(WikiChatCopy.sectionUpdated)", "if section.stale == true {"], "a section's heading")
+                              "Text(WikiChatCopy.sectionUpdated(l10n))", "if section.stale == true {"], "a section's heading")
         XCTAssertTrue(page.contains("if added[section.key]?.contains(WikiDocPage.sentenceKey(sentence.text)) == true {"))
         // The sections an open card would rewrite are marked before the press (board 42 ②).
         assertOrder(page, ["sectionHeading(section)", "if would.contains(WikiChatLogic.sectionID(doc: doc.slug, key: section.key)) {",
-                           "Label(WikiChatCopy.cardWouldRewrite, systemImage: \"pencil.line\")"], "a section an open card would rewrite")
+                           "Label(WikiChatCopy.cardWouldRewrite(l10n), systemImage: \"pencil.line\")"], "a section an open card would rewrite")
         let screens = code(try appSource("Views/WikiDocScreens.swift"))
         assertOrder(screens, ["let key = WikiChatLogic.seenKey(space: slug, doc: address.slug)",
                               "seen = stored > 0 ? stored : now", "UserDefaults.standard.set(now, forKey: key)"],
@@ -436,14 +436,14 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
                       "Updated opens the write it names")
         let views = code(try appSource("Views/WikiChatViews.swift"))
         let changes = try slice(views, from: "private struct WikiSeeChangesSection: View {", to: "private func sentence(")
-        assertOrder(changes, ["WikiChatLogic.seeChanges(", "case .same:", "nothing(WikiChatCopy.seeChangesSame)",
-                              "case .failed:", "nothing(WikiChatCopy.seeChangesFailed)", "case .none:",
-                              "nothing(WikiChatCopy.seeChangesNone)", "case .shown(let current, let earlier):",
-                              "WikiChatCopy.earlierChanges(earlier.count)", "await chat.loadVersions(",
-                              "Text(WikiChatLogic.seeChangesCause(version))", "let rows = WikiChatLogic.changedRows(version.rows)",
-                              "Text(WikiChatCopy.seeChangesSame)"], "See changes")
+        assertOrder(changes, ["WikiChatLogic.seeChanges(", "case .same:", "nothing(WikiChatCopy.seeChangesSame(l10n))",
+                              "case .failed:", "nothing(WikiChatCopy.seeChangesFailed(l10n))", "case .none:",
+                              "nothing(WikiChatCopy.seeChangesNone(l10n))", "case .shown(let current, let earlier):",
+                              "WikiChatCopy.earlierChanges(earlier.count, l10n: l10n)", "await chat.loadVersions(",
+                              "Text(WikiChatLogic.seeChangesCause(version, l10n: l10n))", "let rows = WikiChatLogic.changedRows(version.rows)",
+                              "Text(WikiChatCopy.seeChangesSame(l10n))"], "See changes")
         let sheet = try slice(views, from: "struct WikiSeeChangesSheet: View {", to: "private struct WikiSeeChangesSection: View {")
-        assertOrder(sheet, ["WikiChatCopy.seeChangesTitle(target.sections[0].place)", "chat.markSeen(card)"], "See changes' sheet")
+        assertOrder(sheet, ["WikiChatCopy.seeChangesTitle(target.sections[0].place, l10n: l10n)", "chat.markSeen(card)"], "See changes' sheet")
         let model = code(try appSource("WikiChatModel.swift"))
         XCTAssertTrue(model.contains("let sections = WikiChatLogic.seeChangesSections(rewrite).compactMap { section -> Section? in"))
     }
@@ -455,14 +455,14 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         let running = try slice(views, from: "private struct WikiChatRunningBody: View {", to: "private struct WikiChatEndedLine: View {")
         assertOrder(running, ["if let ended = endedLine(console) {", "WikiChatEndedLine(text: ended) { chat.newChat() }",
                               "WikiChatComposer(chat: chat, console: console)",
-                              "WikiChatLogic.endedLine(trashed: trashed, status: session.effectiveRunStatus, retryPending: session.retryPending())"],
+                              "WikiChatLogic.endedLine(trashed: trashed, status: session.effectiveRunStatus, retryPending: session.retryPending(), l10n: l10n)"],
                     "the composer, or the line once the chat ended")
     }
 
     /// This space's chat part of W is one amber line on Activity, after the proposals', opening this space's chat.
     func testActivityDrawsTheChatsLineOfW() throws {
         let activity = code(try appSource("Views/WikiActivityView.swift"))
-        XCTAssertTrue(activity.contains(".environment(\\.wikiChatBanner, WikiChatLogic.waitingBanner(max(0, space.chatWaiting ?? 0)))"))
+        XCTAssertTrue(activity.contains(".environment(\\.wikiChatBanner, WikiChatLogic.waitingBanner(max(0, space.chatWaiting ?? 0), l10n: l10n))"))
         let bands = try slice(activity, from: "case .reviewBanner, .planBanners:", to: "case .runs:")
         assertOrder(bands, ["WikiActivityBannerRow(banner: banner) { actions.openBanner(banner) }",
                             "if band == .reviewBanner, let chatBanner {",

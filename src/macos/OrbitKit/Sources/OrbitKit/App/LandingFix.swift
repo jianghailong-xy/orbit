@@ -11,39 +11,78 @@ import Foundation
 /// `FIXED_BY_SESSION`, `RETURNED_TO_COORDINATOR`), open items' `workSession` and the task row's `FIXING`.
 /// The words around them are this file's, in English.
 public enum LandingFixCopy {
-    // ② b — the card in the task's own session.
-    public static let provenance = "FROM ORBIT · LANDING"
-    public static let conflict = "Conflict"
-    public static let checkFailed = "Check failed"
-    public static let agentCheckFailed = "Agent check failed"
-    public static let theProjectBranch = "the project branch"
-    public static func heading(_ target: String) -> String { "Orbit could not land your work on \(target)" }
-    public static let nothingWasPushed = "Nothing was pushed."
-    public static func step1(_ into: String) -> String {
-        "Merge \(into) into your branch and resolve what conflicts."
-    }
-    public static let step2 = "Run what failed until it passes."
-    public static let step3 = "Commit, then end your turn."
-    public static func footer(_ target: String) -> String {
-        "Orbit lands the new commit and runs the checks again. Do not push \(target). "
-            + "Not yours to fix? End your turn without committing and say why."
-    }
-    /// ② b ③: the one line the session gains once its fix is queued to land.
-    public static func landingAgain(_ sha: String?) -> String {
-        sha.map { "Landing \($0) again" } ?? "Landing again"
+    /// The words in one UI language, read from the shared catalog; the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func w(_ key: String) -> String { l10n.t(key) }
+
+        // ② b — the card in the task's own session.
+        public var provenance: String { w(OrbitL10n.Projects.landingFixFromOrbitLanding) }
+        public var conflict: String { w(OrbitL10n.Projects.landingFixConflict) }
+        public var checkFailed: String { w(OrbitL10n.Projects.landingFixCheckFailed) }
+        public var agentCheckFailed: String { w(OrbitL10n.Projects.landingFixAgentCheckFailed) }
+        public var theProjectBranch: String { w(OrbitL10n.Projects.landingFixTheProjectBranch) }
+        public func heading(_ target: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingFixHeading, ["branch": .text(target)])
+        }
+        public var nothingWasPushed: String { w(OrbitL10n.Projects.landingFixNothingWasPushed) }
+        /// The full stop after the commit that ends the card's lead.
+        public var sentenceEnd: String { w(OrbitL10n.Projects.landingFixSentenceEnd) }
+        public func step1(_ into: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingFixStepMerge, ["branch": .text(into)])
+        }
+        public var step2: String { w(OrbitL10n.Projects.landingFixStepRun) }
+        public var step3: String { w(OrbitL10n.Projects.landingFixStepCommit) }
+        public func footer(_ target: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingFixFoot, ["branch": .text(target)])
+        }
+        /// ② b ③: the one line the session gains once its fix is queued to land.
+        public func landingAgain(_ sha: String?) -> String {
+            sha.map { l10n.t(OrbitL10n.Projects.landingFixLandingShaAgain, ["sha": .text($0)]) }
+                ?? w(OrbitL10n.Projects.landingFixLandingAgain)
+        }
+        /// A thumbnail's caption for a screenshot the fix turn carries.
+        public var evidenceAttached: String { w(OrbitL10n.Projects.landingFixEvidenceAttached) }
+
+        // Author-session fix status and Open items copy.
+        public func round(_ round: Int, of max: Int = OpenItemWorkSession.maxRounds) -> String {
+            l10n.t(OrbitL10n.Projects.landingFixRound, ["round": .number(round), "limit": .number(max)])
+        }
+        public var beingFixedByItsSession: String { w(OrbitL10n.Projects.landingFixGroup) }
+        public var isOnIt: String { w(OrbitL10n.Projects.landingFixIsOnIt) }
+        public var tasksSessionIsOnIt: String { w(OrbitL10n.Projects.landingFixTasksSessionOnIt) }
+        public var nothingWasPushedClause: String { w(OrbitL10n.Projects.landingFixNothingPushed) }
+        public var openSessionLink: String { w(OrbitL10n.Projects.landingFixOpenSessionLink) }
+        /// The task row's integration segment while its session has the failure.
+        public var landingFixing: String { w(OrbitL10n.Projects.landingFixTaskRow) }
     }
 
+    static let en = Words(OrbitL10n(.en))
+
+    // ② b — the card in the task's own session.
+    public static var provenance: String { en.provenance }
+    public static var conflict: String { en.conflict }
+    public static var checkFailed: String { en.checkFailed }
+    public static var agentCheckFailed: String { en.agentCheckFailed }
+    public static var theProjectBranch: String { en.theProjectBranch }
+    public static func heading(_ target: String) -> String { en.heading(target) }
+    public static var nothingWasPushed: String { en.nothingWasPushed }
+    public static func step1(_ into: String) -> String { en.step1(into) }
+    public static var step2: String { en.step2 }
+    public static var step3: String { en.step3 }
+    public static func footer(_ target: String) -> String { en.footer(target) }
+    /// ② b ③: the one line the session gains once its fix is queued to land.
+    public static func landingAgain(_ sha: String?) -> String { en.landingAgain(sha) }
+
     // Author-session fix status and Open items copy.
-    public static let theTasksSession = "The task's session"
-    public static func round(_ round: Int, of max: Int = OpenItemWorkSession.maxRounds) -> String {
-        "round \(round) of \(max)"
-    }
-    public static let beingFixedByItsSession = "Being fixed by its session"
-    public static let isOnIt = "is on it"
-    public static let nothingWasPushedClause = "nothing was pushed"
-    public static let openSessionLink = "Open session"
+    public static func round(_ round: Int, of max: Int = OpenItemWorkSession.maxRounds) -> String { en.round(round, of: max) }
+    public static var beingFixedByItsSession: String { en.beingFixedByItsSession }
+    public static var isOnIt: String { en.isOnIt }
+    public static var nothingWasPushedClause: String { en.nothingWasPushedClause }
+    public static var openSessionLink: String { en.openSessionLink }
     /// The task row's integration segment while its session has the failure.
-    public static let landingFixing = "Landing · fixing"
+    public static var landingFixing: String { en.landingFixing }
 }
 
 /// One copied verifier evidence attachment referenced in a candidate landing-fix turn (§8.1).
@@ -121,36 +160,58 @@ public struct LandingFixCard: Equatable, Sendable {
     }
 
     /// The target as the card speaks of it: `the project branch`, or `main` by its name.
-    public var targetWords: String {
-        target.hasPrefix("project/") ? LandingFixCopy.theProjectBranch : target
+    public var targetWords: String { targetWords(OrbitL10n(.en)) }
+    public func targetWords(_ l10n: OrbitL10n) -> String {
+        target.hasPrefix("project/") ? LandingFixCopy.Words(l10n).theProjectBranch : target
     }
 
-    public var badge: String {
+    public var badge: String { badge(OrbitL10n(.en)) }
+    public func badge(_ l10n: OrbitL10n) -> String {
+        let words = LandingFixCopy.Words(l10n)
         switch failure {
-        case .conflict: return LandingFixCopy.conflict
-        case .checkFailed: return LandingFixCopy.checkFailed
-        case .agentCheckFailed: return LandingFixCopy.agentCheckFailed
+        case .conflict: return words.conflict
+        case .checkFailed: return words.checkFailed
+        case .agentCheckFailed: return words.agentCheckFailed
         }
     }
 
-    public var heading: String { LandingFixCopy.heading(LandingFix.shortBranch(target)) }
+    public var heading: String { heading(OrbitL10n(.en)) }
+    public func heading(_ l10n: OrbitL10n) -> String { LandingFixCopy.Words(l10n).heading(LandingFix.shortBranch(target)) }
 
     /// The sentence before the commit: `Conflict while rebasing onto the project branch at`, or
     /// `The check "landing check" failed on the combined tree at` — the commit follows as code when
     /// there is one, then `Nothing was pushed.`
-    public var lead: String {
+    public var lead: String { lead(OrbitL10n(.en)) }
+    public func lead(_ l10n: OrbitL10n) -> String {
+        typealias P = OrbitL10n.Projects
+        let words = targetWords(l10n)
         switch failure {
         case .conflict:
-            let how = [verb, targetWords].compactMap { $0 }.joined(separator: " ")
-            return "Conflict while \(how)" + (sha == nil ? "." : " at")
+            let conflict: String
+            switch verb {
+            case "rebasing onto"?: conflict = l10n.t(P.landingFixConflictRebasing, ["branch": .text(words)])
+            case "merging into"?: conflict = l10n.t(P.landingFixConflictMerging, ["branch": .text(words)])
+            case "preparing the candidate on"?: conflict = l10n.t(P.landingFixConflictPreparing, ["branch": .text(words)])
+            case let verb? where verb.hasPrefix("syncing ") && verb.hasSuffix(" into"):
+                let source = String(verb.dropFirst("syncing ".count).dropLast(" into".count))
+                conflict = l10n.t(P.landingFixConflictSyncing, ["source": .text(source), "branch": .text(words)])
+            default:
+                // A verb this build does not know keeps the turn's own words.
+                conflict = "Conflict while " + [verb, words].compactMap { $0 }.joined(separator: " ")
+            }
+            return conflict + (sha == nil ? l10n.t(P.landingFixSentenceEnd)
+                : String(l10n.t(P.landingFixAt).reversed().drop(while: \.isWhitespace).reversed()))
         case .checkFailed:
-            let name = checkName.map { "The check \"\($0)\"" } ?? "A check"
-            let tail = exit.map { ", \($0)" } ?? ""
-            return sha == nil ? "\(name) failed on the combined tree\(tail)."
-                : "\(name) failed on the combined tree\(tail), at"
+            let check = checkName.map { l10n.t(P.landingFixCheckNamed, ["name": .text($0)]) } ?? l10n.t(P.landingFixCheckUnnamed)
+            switch (exit, sha) {
+            case let (exit?, nil): return l10n.t(P.landingFixLeadCheckExit, ["check": .text(check), "exit": .text(exit)])
+            case let (exit?, _?): return l10n.t(P.landingFixLeadCheckExitAt, ["check": .text(check), "exit": .text(exit)])
+            case (nil, nil): return l10n.t(P.landingFixLeadCheck, ["check": .text(check)])
+            case (nil, _?): return l10n.t(P.landingFixLeadCheckAt, ["check": .text(check)])
+            }
         case .agentCheckFailed:
-            let name = checkName.map { "The runtime check \"\($0)\"" } ?? "A runtime verifier check"
-            return "\(name) failed on the candidate tree."
+            return checkName.map { l10n.t(P.landingFixLeadRuntimeNamed, ["name": .text($0)]) }
+                ?? l10n.t(P.landingFixLeadRuntime)
         }
     }
 
@@ -159,18 +220,22 @@ public struct LandingFixCard: Equatable, Sendable {
         failure == .conflict ? files.map(LandingFix.shortPath) : failureLines
     }
 
-    public var steps: [String] {
+    public var steps: [String] { steps(OrbitL10n(.en)) }
+    public func steps(_ l10n: OrbitL10n) -> [String] {
+        let copy = LandingFixCopy.Words(l10n)
+        let words = targetWords(l10n)
         if candidateId != nil {
             let first = failure == .conflict
-                ? LandingFixCopy.step1(targetWords)
-                : "Address the failure above and verify your fix locally."
-            return [first, "Commit your fix, then end your turn."]
+                ? copy.step1(words)
+                : l10n.t(OrbitL10n.Projects.landingFixStepAddress)
+            return [first, l10n.t(OrbitL10n.Projects.landingFixStepCommitFix)]
         }
-        let into = upstream.map { "\(targetWords) and \($0)" } ?? targetWords
-        return [LandingFixCopy.step1(into), LandingFixCopy.step2, LandingFixCopy.step3]
+        let into = upstream.map { l10n.t(OrbitL10n.Projects.landingDiffAnd, ["first": .text(words), "last": .text($0)]) } ?? words
+        return [copy.step1(into), copy.step2, copy.step3]
     }
 
-    public var footer: String { LandingFixCopy.footer(targetWords) }
+    public var footer: String { footer(OrbitL10n(.en)) }
+    public func footer(_ l10n: OrbitL10n) -> String { LandingFixCopy.Words(l10n).footer(targetWords(l10n)) }
 }
 
 public enum LandingFix {
@@ -410,7 +475,8 @@ public enum LandingFix {
     /// The session's one line once its fix is queued to land (② b ③), `Landing 4be19c2 again`, the commit
     /// read off the landing's record; nil before any fix of its was queued.
     /// With `by`, only a fix that session asked for: the line is that session's own.
-    public static func againLine(_ landing: SessionLandingView?, by sessionID: String? = nil) -> String? {
+    public static func againLine(_ landing: SessionLandingView?, by sessionID: String? = nil,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let landing else { return nil }
         let fixed = (landing.timeline?.sections ?? []).flatMap { $0.entries }
             .last { entry in
@@ -421,31 +487,30 @@ public enum LandingFix {
                 } ?? false
             }
         guard let fixed else { return nil }
-        return LandingFixCopy.landingAgain(fixed.data?["sourceSha"]?.stringValue.map(shortSha))
+        return LandingFixCopy.Words(l10n).landingAgain(fixed.data?["sourceSha"]?.stringValue.map(shortSha))
     }
 
     // MARK: - the project page
 
     /// The Open items row's head for an item its session is fixing: `Landing conflict · <task>`.
-    public static func itemHead(_ row: ProjectOpenItemRow, taskTitle: String?) -> String {
-        let what: String
-        switch row.kind {
-        case .integrationCheckFailed: what = TaskLandingCopy.labels["CHECK_FAILED"]!
-        case .integrationError: what = TaskLandingCopy.labels["ERROR"]!
-        default: what = TaskLandingCopy.labels["CONFLICT"]!
-        }
+    public static func itemHead(_ row: ProjectOpenItemRow, taskTitle: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let task = (taskTitle?.isEmpty == false ? taskTitle : nil) ?? row.title
-        return "\(what) · \(task)"
+        switch row.kind {
+        case .integrationCheckFailed: return l10n.t(OrbitL10n.Projects.landingFixItemCheckFailed, ["task": .text(task)])
+        case .integrationError: return "\(TaskLandingCopy.Words(l10n).label("ERROR")) · \(task)"
+        default: return l10n.t(OrbitL10n.Projects.landingFixItemConflict, ["task": .text(task)])
+        }
     }
 
     /// Its second line: `The task's session is on it · 4m · round 1 of 2 · nothing was pushed`.
-    public static func itemDetail(_ row: ProjectOpenItemRow, now: Date) -> String {
+    public static func itemDetail(_ row: ProjectOpenItemRow, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let held = row.workSession else { return "" }
+        let words = LandingFixCopy.Words(l10n)
         return [
-            "\(LandingFixCopy.theTasksSession) \(LandingFixCopy.isOnIt)",
-            RelativeTime.elapsed(held.offeredAt, now: now),
-            LandingFixCopy.round(held.round),
-            LandingFixCopy.nothingWasPushedClause,
+            words.tasksSessionIsOnIt,
+            RelativeTime.elapsed(held.offeredAt, now: now).map(l10n.spanWords),
+            words.round(held.round),
+            words.nothingWasPushedClause,
         ].compactMap { $0 }.joined(separator: " · ")
     }
 

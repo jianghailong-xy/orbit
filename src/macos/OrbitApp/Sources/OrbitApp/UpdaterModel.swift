@@ -82,12 +82,14 @@ final class AppUpdateStatus {
         case ready
 
         /// The pill's copy; nil when there is no pill.
-        var title: String? {
+        var title: String? { title(OrbitL10n(.en)) }
+
+        func title(_ l10n: OrbitL10n) -> String? {
             switch self {
             case .none: nil
-            case .available: "Update Available"
-            case .downloading: "Downloading update"
-            case .ready: "Restart to Update"
+            case .available: l10n.t(OrbitL10n.Macos.updateAvailable)
+            case .downloading: l10n.t(OrbitL10n.Macos.downloadingUpdate)
+            case .ready: l10n.t(OrbitL10n.Macos.restartToUpdate)
             }
         }
     }

@@ -2,7 +2,10 @@ package io.orbitd.android.reader
 
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.HttpMethod
-import io.orbitd.android.core.net.NetworkException
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.toast.OrbitToasts
@@ -59,6 +62,9 @@ internal data class BranchCommit(
 internal class WorktreeModel(private val api: DirectoryApi, private val id: String, private val scope: CoroutineScope) {
     private val mutable = MutableStateFlow(WorktreeState())
     val state = mutable.asStateFlow()
+    /** The reader's language, for the toasts this model says; the worktree bar that draws it sets it. */
+    @Volatile var l10n: OrbitL10n = ENGLISH_WORDS
+    private val folder get() = SharedFolderWords(l10n)
     private var followed: String? = null
     private var accepts = 0
     private var diffGeneration = 0
@@ -81,7 +87,7 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
         val old = mutable.value.detail
         mutable.update { it.copy(detail = next) }
         surfaceRetry(old, next)
-        if (follow) followed?.let { kind -> resultNotice(kind, next)?.let { followed = null; say(it) } }
+        if (follow) followed?.let { kind -> resultNotice(kind, next, l10n)?.let { followed = null; say(it) } }
     }
 
     private var afterRepair = 0
@@ -108,14 +114,15 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
     fun commit() = act {
         try { api.mutate(listOf("sessions", id, "commit")) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { say(failure("Couldn't start the commit", error, "commit")); return@act }
+        catch (error: Exception) { say(failure(l10n.t(Sessions.consoleCommitStartFailed), error, "commit", l10n)); return@act }
         accepted("commit")
     }
 
     fun merge(target: String?) = act {
         try { api.mutate(listOf("sessions", id, "merge"), body = buildJsonObject { target?.let { put("targetBranch", it) } }) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { say(failure("Couldn't start the merge" + (target?.let { " into $it" } ?: ""), error, "merge")); return@act }
+        catch (error: Exception) { say(failure(target?.let { l10n.t(Sessions.consoleMergeStartFailedInto, mapOf("target" to it)) }
+            ?: l10n.t(Sessions.consoleMergeStartFailed), error, "merge", l10n)); return@act }
         accepted("merge")
     }
 
@@ -123,8 +130,8 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
     fun adoptBranch() = act {
         try { api.mutate(listOf("sessions", id, "adopt-branch")) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { say(failure("Couldn't update the tracked branch", error)); return@act }
-        say(WorktreeNotice("Now tracking this worktree's branch"))
+        catch (error: Exception) { say(failure(l10n.t(Sessions.consoleTrackFailed), error, l10n = l10n)); return@act }
+        say(WorktreeNotice(l10n.t(Projects.worktreeNowTracking)))
         loadDetail()
     }
 
@@ -137,7 +144,7 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
         catch (cancel: CancellationException) { throw cancel }
         catch (error: Exception) {
             before?.let { d -> mutable.update { it.copy(detail = d) } }
-            say(failure("Couldn't dismiss the merge failure", error)); return@act
+            say(failure(l10n.t(Sessions.consoleDismissMergeFailed), error, l10n = l10n)); return@act
         }
         loadDetail()
     }
@@ -149,7 +156,7 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
                 put("targetBranch", target); put("recoveryAction", action); previewId?.let { put("previewId", it) }
             })
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { say(failure("Couldn't start the recovery", error)); return@act }
+        catch (error: Exception) { say(failure(l10n.t(Projects.worktreeRecoveryStartFailed), error, l10n = l10n)); return@act }
         // A preview only checks again, and the review shows what it found; every other step is followed to its result.
         if (action != "preview") { followed = "merge"; accepts++ }
         loadDetail()
@@ -159,7 +166,7 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
     fun repairRecovery(preparePR: Boolean, opened: (String) -> Unit) = act {
         val created = try { api.mutate(listOf("sessions", id, "merge-repair"), body = buildJsonObject { put("preparePR", preparePR) }) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { say(failure("Couldn't start the repair session", error)); return@act }
+        catch (error: Exception) { say(failure(l10n.t(Sessions.consoleRepairFailed), error, l10n = l10n)); return@act }
         loadDetail()
         runCatching { io.orbitd.android.core.protocol.Wire.json.parseToJsonElement(created.decodeToString()).jsonObject.string("id") }.getOrNull()
             ?.let { withContext(Dispatchers.Main) { opened(it) } }
@@ -167,11 +174,11 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
 
     /** Hand a conflicted merge to the session's own agent, which has the context for its changes. */
     fun resolveInSession(branch: String, target: String) = resume(WorktreeBarLogic.resolveConflictPrompt(branch, target),
-        "Resuming the session to resolve the conflict…", "Couldn't start resolving the conflict")
+        Projects.worktreeResumingToResolve, Sessions.consoleConflictFailed)
 
     /** Hand a failed commit to the session: its agent can see what refused it and clear it. */
     fun resolveCommitInSession(branch: String, why: String) = resume(WorktreeBarLogic.resolveCommitPrompt(branch, why),
-        "Handed the commit to the session", "Couldn't hand the commit to the session")
+        Sessions.consoleCommitHanded, Sessions.consoleCommitHandFailed)
 
     private fun resume(content: String, done: String, failed: String) = act {
         try {
@@ -179,8 +186,8 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
                 put("clientTurnId", UUID.randomUUID().toString()); put("content", content); put("kind", "message")
             })
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { say(failure(failed, error)); return@act }
-        say(WorktreeNotice(done, tone = ToastTone.INFO))
+        catch (error: Exception) { say(failure(l10n.t(failed), error, l10n = l10n)); return@act }
+        say(WorktreeNotice(l10n.t(done), tone = ToastTone.INFO))
         loadDetail()
     }
 
@@ -196,8 +203,8 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
     fun initializeGit(workspaceId: String) = act {
         try { api.mutate(listOf("workspaces", workspaceId), HttpMethod.PATCH, buildJsonObject { put("autoInitGit", true) }) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { tell(workspaceId, failure(SharedFolderCopy.GIT_FAILED, error, "init-git")); return@act }
-        tell(workspaceId, WorktreeNotice(SharedFolderCopy.GIT_QUEUED, mutable.value.workspace?.string("workDir"), key = "init-git"))
+        catch (error: Exception) { tell(workspaceId, failure(folder.GIT_FAILED, error, "init-git", l10n)); return@act }
+        tell(workspaceId, WorktreeNotice(folder.GIT_QUEUED, mutable.value.workspace?.string("workDir"), key = "init-git"))
         loadWorkspace(workspaceId)
     }
 
@@ -209,12 +216,12 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
         try { api.mutate(listOf("workspaces", workspaceId), HttpMethod.PATCH, buildJsonObject { put("enableWorktree", on) }) }
         catch (cancel: CancellationException) { throw cancel }
         catch (error: Exception) {
-            tell(workspaceId, failure(if (on) SharedFolderCopy.ON_FAILED else SharedFolderCopy.OFF_FAILED, error, "keep-shared"))
+            tell(workspaceId, failure(if (on) folder.ON_FAILED else folder.OFF_FAILED, error, "keep-shared", l10n))
             return
         }
-        if (!on) tell(workspaceId, WorktreeNotice(SharedFolderCopy.isolationOff(mutable.value.workspace?.string("name")),
-            SharedFolderCopy.ISOLATION_OFF_DETAIL, ToastTone.NEUTRAL, key = "keep-shared"),
-            ToastUndo(SharedFolderCopy.UNDO) { scope.launch { setWorktree(workspaceId, on = true) } })
+        if (!on) tell(workspaceId, WorktreeNotice(folder.isolationOff(mutable.value.workspace?.string("name")),
+            folder.ISOLATION_OFF_DETAIL, ToastTone.NEUTRAL, key = "keep-shared"),
+            ToastUndo(folder.UNDO) { scope.launch { setWorktree(workspaceId, on = true) } })
         loadWorkspace(workspaceId)
     }
 
@@ -277,14 +284,16 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
     private fun surfaceRetry(old: JsonObject?, new: JsonObject) {
         old ?: return
         if (old.string("mergeStatus") in setOf("conflict", "error") && new.string("mergeStatus") == "pending")
-            say(WorktreeNotice("Merging into ${new.string("mergeTarget") ?: "main"}…", tone = ToastTone.INFO, key = "merge", inProgress = true))
+            say(WorktreeNotice(l10n.t(Projects.mergePageMerging, mapOf("branch" to (new.string("mergeTarget") ?: "main"))), tone = ToastTone.INFO, key = "merge", inProgress = true))
         else if (old.string("commitStatus") == "error" && new.string("commitStatus") == "pending")
-            say(WorktreeNotice("Committing changes…", tone = ToastTone.INFO, key = "commit", inProgress = true))
+            say(WorktreeNotice(l10n.t(Projects.worktreeCommittingChanges), tone = ToastTone.INFO, key = "commit", inProgress = true))
     }
 
     companion object {
+        private val ENGLISH_WORDS = OrbitL10n(UiLanguage.EN)
+
         /** What the runner answered a merge or commit with, as web's notices say it; null while there is nothing to report. */
-        fun resultNotice(kind: String, detail: JsonObject): WorktreeNotice? {
+        fun resultNotice(kind: String, detail: JsonObject, l10n: OrbitL10n = ENGLISH_WORDS): WorktreeNotice? {
             val trimmed = { key: String -> detail.string(key)?.trim()?.ifEmpty { null } }
             if (kind == "merge") {
                 (detail["mergeRecovery"] as? JsonObject)?.let { MergeRecovery.of(it) }?.let {
@@ -292,37 +301,36 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
                 }
                 val target = detail.string("mergeTarget") ?: "main"
                 return when (detail.string("mergeStatus")) {
-                    "merged" -> WorktreeNotice("Merged into $target", key = "merge")
+                    "merged" -> WorktreeNotice(l10n.t(Sessions.consoleMergedInto, mapOf("target" to target)), key = "merge")
                     // GitHub refused the push to the target, so the runner opened a pull request (design §4.6).
-                    "pull_request" -> WorktreeBarLogic.mergePullRequestNotice(detail["mergePullRequest"] as? JsonObject, target)
+                    "pull_request" -> WorktreeBarLogic.mergePullRequestNotice(detail["mergePullRequest"] as? JsonObject, target, l10n)
                         .let { (headline, why) -> WorktreeNotice(headline, why, ToastTone.NEUTRAL, key = "merge") }
                     "conflict" -> {
                         // The same branch and target the bar's Resolve in session hands the session.
                         val onto = WorktreeBarLogic.conflictTarget(detail.string("mergeTarget"),
                             (detail["mergeTargets"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
                             (detail["agent"] as? JsonObject)?.string("defaultMergeTarget"))
-                        WorktreeNotice("Couldn't merge into $onto", trimmed("mergeError"), ToastTone.ERROR, key = "merge",
+                        WorktreeNotice(l10n.t(Sessions.consoleMergeFailed, mapOf("target" to onto)), trimmed("mergeError"), ToastTone.ERROR, key = "merge",
                             mergeConflict = detail.string("branch")?.let { ToastMergeConflict(it, onto) })
                     }
-                    "error" -> WorktreeNotice("Couldn't merge into $target", trimmed("mergeError"), ToastTone.ERROR, key = "merge")
+                    "error" -> WorktreeNotice(l10n.t(Sessions.consoleMergeFailed, mapOf("target" to target)), trimmed("mergeError"), ToastTone.ERROR, key = "merge")
                     else -> null
                 }
             }
             return when (detail.string("commitStatus")) {
-                "error" -> WorktreeNotice("Couldn't commit", WorktreeBarLogic.commitFailure(detail.string("commitStatus"), detail.string("commitError"),
-                    detail.string("commitResultMessage"))?.why, ToastTone.ERROR, key = "commit")
-                "committed" -> WorktreeNotice("Changes committed", trimmed("commitResultMessage"), key = "commit")
-                "nochange" -> WorktreeNotice("No changes to commit", trimmed("commitResultMessage"), ToastTone.NEUTRAL, key = "commit")
+                "error" -> WorktreeNotice(l10n.t(Sessions.consoleCommitFailed), WorktreeBarLogic.commitFailure(detail.string("commitStatus"),
+                    detail.string("commitError"), detail.string("commitResultMessage"), l10n)?.why, ToastTone.ERROR, key = "commit")
+                "committed" -> WorktreeNotice(l10n.t(Sessions.consoleChangesCommitted), trimmed("commitResultMessage"), key = "commit")
+                "nochange" -> WorktreeNotice(l10n.t(Sessions.consoleNothingToCommit), trimmed("commitResultMessage"), ToastTone.NEUTRAL, key = "commit")
                 else -> null
             }
         }
 
         /** A failed action: the attempt as the headline, the server's own words under it. */
-        fun failure(headline: String, error: Throwable, key: String? = null) = WorktreeNotice(headline, when (error) {
-            is ApiError -> if (error.status == 401) "Session expired — sign in again." else error.messages.joinToString("\n").ifEmpty { null }
+        fun failure(headline: String, error: Throwable, key: String? = null, l10n: OrbitL10n = ENGLISH_WORDS) = WorktreeNotice(headline, when (error) {
+            is ApiError -> if (error.status == 401) l10n.t(Sessions.listSessionExpired) else error.messages.joinToString("\n").ifEmpty { null }
                 ?: ((error.body as? JsonObject)?.get("error") as? JsonPrimitive)?.contentOrNull
-            is NetworkException -> "Check your connection."
-            else -> "Check your connection."
+            else -> l10n.t(Projects.checkoutCheckConnection)
         }, ToastTone.ERROR, key = key)
     }
 }

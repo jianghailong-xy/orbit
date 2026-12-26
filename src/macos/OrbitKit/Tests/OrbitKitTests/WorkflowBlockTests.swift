@@ -71,6 +71,16 @@ final class WorkflowBlockTests: XCTestCase {
         XCTAssertNil(block.error)
     }
 
+    func testTheBlockSpeaksTheReadersLanguage() {
+        let (nested, runs) = boardState()
+        let block = WorkflowBlock.describe(card: workflowCard(), workflow: view(limit: 5), nested: nested,
+                                           run: { runs[$0] }, l10n: OrbitL10n(.zhHans))
+        XCTAssertEqual(block.progress, "Verify · 7/12 · $0.84 / $5.00")
+        XCTAssertEqual(block.sections[0].more, "其余 2 个")
+        XCTAssertFalse((block.live ?? "running").contains("running"))
+        XCTAssertFalse(block.sections[1].header.contains("done"))
+    }
+
     func testTheCostReadsAsOfTheLimitOnlyWhenTheCallSetOne() {
         let (nested, runs) = boardState()
         let limited = WorkflowBlock.describe(card: workflowCard(), workflow: view(limit: 5), nested: nested, run: { runs[$0] })

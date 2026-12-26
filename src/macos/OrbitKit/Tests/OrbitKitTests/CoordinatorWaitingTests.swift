@@ -72,15 +72,32 @@ final class CoordinatorWaitingTests: XCTestCase {
             "Stripe retry backfill (rev 2)",
             "Sidebar keyboard navigation",
         ])
-        XCTAssertEqual(CoordinatorWaitingCopy.failedTitle(count: 0, hasEvidence: false),
+        XCTAssertEqual(CoordinatorWaitingCopy().failedTitle(count: 0, hasEvidence: false),
                        "Coordinator failed")
-        XCTAssertEqual(CoordinatorWaitingCopy.failedTitle(count: 2, hasEvidence: false),
+        XCTAssertEqual(CoordinatorWaitingCopy().failedTitle(count: 2, hasEvidence: false),
                        "2 exceptions waiting for this coordinator")
-        XCTAssertEqual(CoordinatorWaitingCopy.failedTitle(count: 3, hasEvidence: true),
+        XCTAssertEqual(CoordinatorWaitingCopy().failedTitle(count: 3, hasEvidence: true),
                        "3 items waiting for this coordinator")
-        XCTAssertEqual(CoordinatorWaitingCopy.endedTitle(count: 2),
+        XCTAssertEqual(CoordinatorWaitingCopy().endedTitle(count: 2),
                        "Project paused — coordinator ended · 2 items waiting")
-        XCTAssertEqual(CoordinatorWaitingCopy.resumeCoordinator, "Resume coordinator")
-        XCTAssertEqual(CoordinatorWaitingCopy.replaceConfirmAction, "Complete and start new")
+        XCTAssertEqual(CoordinatorWaitingCopy().resumeCoordinator, "Resume coordinator")
+        XCTAssertEqual(CoordinatorWaitingCopy().replaceConfirmAction, "Complete and start new")
+
+        // The same strip in Chinese, with the server's own titles left as they came.
+        let zh = OrbitL10n(.zhHans)
+        let words = CoordinatorWaitingCopy(zh)
+        let read = CoordinatorWaiting.entries(openItems: openItems, evidenceDecisions: evidence, now: now, l10n: zh)
+        XCTAssertEqual(read.map(\.title), [
+            "Native window chrome parity",
+            "Stripe retry backfill（第 2 版）",
+            "Sidebar keyboard navigation",
+        ])
+        XCTAssertEqual(read[1].kindLabel, "证据待处理")
+        XCTAssertTrue(zip(read, entries).allSatisfy { $0.kindLabel != $1.kindLabel }, "\(read.map(\.kindLabel))")
+        XCTAssertEqual(words.failedTitle(count: 2, hasEvidence: false), "2 项异常正在等待此协调者")
+        XCTAssertEqual(words.failedTitle(count: 3, hasEvidence: true), "3 项正在等待此协调者")
+        XCTAssertEqual(words.endedTitle(count: 2), "项目已暂停 — 协调者已停止 · 2 项等待处理")
+        XCTAssertEqual(words.resumeCoordinator, "恢复协调者")
+        XCTAssertEqual(words.replaceConfirmAction, "完成并启动新的")
     }
 }

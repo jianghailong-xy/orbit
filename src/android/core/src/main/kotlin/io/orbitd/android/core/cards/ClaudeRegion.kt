@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -14,57 +17,71 @@ import java.util.Locale
  * place read out of a sentence.
  */
 object ClaudeRegionCopy {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     /** The code every region refusal carries (`CLAUDE_REGION_UNSUPPORTED`, src/shared/src/dto.ts): the start of a held session's
      * `error`, and the session card's subject. */
     const val CLAUDE_REGION_UNSUPPORTED = "CLAUDE_REGION_UNSUPPORTED"
 
     /** Anthropic's own page (`CLAUDE_REGIONS_SOURCE_URL`, src/shared/src/claude-regions.ts), linked wherever a sentence says Anthropic
      * doesn't offer Claude somewhere. */
-    const val CLAUDE_REGION_SUPPORTED_REGIONS = "Supported regions"
+    fun supportedRegions(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionSupportedRegions)
+    val CLAUDE_REGION_SUPPORTED_REGIONS: String = supportedRegions()
     const val CLAUDE_REGION_SUPPORTED_REGIONS_URL = "https://www.anthropic.com/legal/supported-regions"
 
     /** The session card's why. */
-    fun claudeRegionCantUseAnthropicOn(machine: String) = "Claude Code can’t use Anthropic on $machine"
+    fun claudeRegionCantUseAnthropicOn(machine: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.claudeRegionCantUseOn, mapOf("machine" to machine))
 
     /** The session card's body: the refusal sentence behind its code (contract §9, the shared `claudeRegionRefusedError`). */
-    fun claudeRegionConnectionIsIn(machine: String, region: String) =
-        "$machine’s connection to Anthropic is in $region, where Anthropic doesn’t offer Claude."
+    fun claudeRegionConnectionIsIn(machine: String, region: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.claudeRegionConnectionIsIn, mapOf("machine" to machine, "region" to region))
 
     /** The session card's subject line: the code and the place's ISO code. */
     fun claudeRegionSubject(code: String?) = code?.let { "$CLAUDE_REGION_UNSUPPORTED · $it" } ?: CLAUDE_REGION_UNSUPPORTED
 
     /** When the region was last checked, and where Claude's connection came out: the session card's machine words, and the second
      * line under the machine page's note. */
-    fun claudeRegionChecked(whenText: String, region: String, viaProxy: Boolean) =
-        "Checked $whenText · Claude’s connection: $region (${if (viaProxy) "through a proxy" else "no proxy"})"
+    fun claudeRegionChecked(whenText: String, region: String, viaProxy: Boolean, l10n: OrbitL10n = en) =
+        l10n.t(if (viaProxy) Settings.claudeRegionCheckedProxy else Settings.claudeRegionCheckedNoProxy,
+            mapOf("when" to whenText, "region" to region))
 
     /** The session card's three ways out. */
-    const val CLAUDE_REGION_USE_ANOTHER_PROVIDER = "Use another provider"
-    const val CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE = "Move to another machine"
-    const val CLAUDE_REGION_CHECK_AGAIN = "Check again"
+    fun useAnotherProvider(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionUseAnotherProvider)
+    fun moveToAnotherMachine(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionMoveToAnotherMachine)
+    fun checkAgain(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionCheckAgain)
+    val CLAUDE_REGION_USE_ANOTHER_PROVIDER: String = useAnotherProvider()
+    val CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE: String = moveToAnotherMachine()
+    val CLAUDE_REGION_CHECK_AGAIN: String = checkAgain()
 
     /** Check again where a runner page draws it: that page's presses are title case (Sign In, Update Engines Now), and board 03 draws
      * its capsule `Check Again` (OrbitKit's `CLAUDE_REGION_CHECK_AGAIN_TITLE`). */
-    const val CLAUDE_REGION_CHECK_AGAIN_TITLE = "Check Again"
+    fun checkAgainTitle(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionCheckAgainTitle)
+    val CLAUDE_REGION_CHECK_AGAIN_TITLE: String = checkAgainTitle()
 
     /** A held session's status words, in the session list. */
-    fun anthropicUnavailableOn(machine: String) = "Anthropic unavailable on $machine"
+    fun anthropicUnavailableOn(machine: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.claudeRegionAnthropicUnavailableOn, mapOf("machine" to machine))
 
     /** The machine page's attention line, and its Needs Attention item's title. */
-    const val CLAUDE_REGION_ATTENTION = "Claude Code can’t use Anthropic here"
+    fun attention(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionAttention)
+    val CLAUDE_REGION_ATTENTION: String = attention()
 
     /** The Claude Code row's state, and an Anthropic credential's reason in the pickers. */
-    const val CLAUDE_REGION_NOT_SUPPORTED = "Region not supported"
+    fun notSupported(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionNotSupported)
+    val CLAUDE_REGION_NOT_SUPPORTED: String = notSupported()
 
     /** The note under the machine page's engines. */
-    fun claudeRegionMachineNote(region: String) =
-        "Claude’s connection from this machine is in $region, where Anthropic doesn’t offer Claude, so Orbit won’t use Anthropic accounts or keys here, or start a Claude sign-in. Claude Code still runs with other providers’ keys."
+    fun claudeRegionMachineNote(region: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.claudeRegionMachineNote, mapOf("region" to region))
 
     /** The attention item's detail, as a machine page's Needs Attention item says it (board 03). */
-    fun claudeRegionAttentionDetail(region: String) = "Anthropic doesn’t offer Claude in $region."
+    fun claudeRegionAttentionDetail(region: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.claudeRegionAttentionDetail, mapOf("region" to region))
 
     /** Check again could not be asked for (the runner went offline, or is too old to check). */
-    const val CLAUDE_REGION_CHECK_FAILED = "Couldn’t check again"
+    fun checkFailed(l10n: OrbitL10n = en) = l10n.t(Settings.claudeRegionCheckFailed)
+    val CLAUDE_REGION_CHECK_FAILED: String = checkFailed()
 }
 
 /**
@@ -167,10 +184,10 @@ object ClaudeRegion {
 
     /** When a check was, as the session card says it: `14:30` today, `Thu 14:30` on any other day (the web's and OrbitKit's
      * `formatResetTime`, which the app's ProviderPools ports). */
-    fun checkTime(iso: String, nowMs: Long, zone: ZoneId): String? {
+    fun checkTime(iso: String, nowMs: Long, zone: ZoneId, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         val at = isoMs(iso) ?: return null
         val today = Instant.ofEpochMilli(at).atZone(zone).toLocalDate() == Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-        return DateTimeFormatter.ofPattern(if (today) "HH:mm" else "EEE HH:mm", Locale.US).withZone(zone).format(Instant.ofEpochMilli(at))
+        return DateTimeFormatter.ofPattern(if (today) "HH:mm" else "EEE HH:mm", Locale.forLanguageTag(l10n.language.tag)).withZone(zone).format(Instant.ofEpochMilli(at))
     }
 
     private fun isoMs(iso: String?): Long? {

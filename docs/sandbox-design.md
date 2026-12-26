@@ -68,7 +68,8 @@ what v1 then added; §2 onwards describes it.
   ([self-hosting: Isolation and its limits](self-hosting.md#isolation-and-its-limits), `runner-pod.yaml.example`).
   Nothing in that profile changes; this design adds Pods beside it.
 - **Production, on .3** ([deployment record](managed-runner-k3s-xfs-deployment.md)):
-  - single-node k3s v1.37;
+  - k3s v1.37, single-node when this was written; since 2026-12-23 the server is `hpc` (192.168.1.12) and .3 an agent
+    ([topology](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23));
   - Ceph Tentacle with two HDD OSDs, pool `kubernetes` at size 2. The OSDs run on **10.66.0.2** (LAN 192.168.1.12),
     not on .3. Since 2026-12-02 there are three monitors: on 192.168.1.12, on .3 itself (192.168.1.11:3300 and :6789)
     and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
@@ -446,8 +447,9 @@ brings more memory with it.
 1. It mounts, under `/.orbit/vol/rootfs`: `proc`; `sysfs`, read-only; `/dev`, bound from the container; a fresh
    `tmpfs` on `/run`; and the container's `/etc/resolv.conf` and `/etc/hosts`, bound over the image's.
 2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
-   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
-   (6443) on the node's private and public addresses, the Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
+   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) on each node's
+   addresses, the Kubernetes API (6443) on the server node's (in production `hpc`: 192.168.1.12 and 10.66.0.2), the
+   Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
    and on 192.168.1.12; their WireGuard address 10.66.0.2 is refused even unconfined, so it proves nothing) and the
    registry (10.66.0.3:30500). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the

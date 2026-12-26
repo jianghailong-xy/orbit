@@ -135,12 +135,16 @@ final class ProjectPageParityFixtureTests: XCTestCase {
                        .unreadable)
         XCTAssertEqual(ProjectPage.openItemsUnreadable, "Couldn't check what needs you.")
         XCTAssertEqual(ProjectPage.openItemsRetry, "Retry")
+        // The same keys at this end, and in Simplified Chinese.
+        let zh = ProjectPage.Words(OrbitL10n(.zhHans))
+        XCTAssertEqual(zh.openItemsUnreadable, OrbitL10n(.zhHans).t(OrbitL10n.Projects.projectNeedsYouUnread))
+        XCTAssertEqual(zh.nothingNeedsYou, OrbitL10n(.zhHans).t(OrbitL10n.Projects.projectNothingNeedsYou))
         let web = String(decoding: try repoFile("src/web/src/components/ProjectProgressStatus.tsx"), as: UTF8.self)
         for piece in ["if (sayWhenEmpty && items.isError) {",
-                      "<span>\(ProjectPage.openItemsUnreadable)</span>",
-                      "onClick={() => items.refetch()}>\(ProjectPage.openItemsRetry)</Button>",
+                      "<span>{t('projects.projectNeedsYouUnread')}</span>",
+                      "onClick={() => items.refetch()}>{t('common.retry')}</Button>",
                       "return sayWhenEmpty && items.isSuccess ? (",
-                      "<span>\(ProjectPage.nothingNeedsYou)</span>"] {
+                      "<span>{t('projects.projectNothingNeedsYou')}</span>"] {
             XCTAssertTrue(web.contains(piece), "web's Open items no longer reads \(piece)")
         }
         let page = String(decoding: try repoFile("src/web/src/pages/ProjectsPage.tsx"), as: UTF8.self)
@@ -187,10 +191,12 @@ final class ProjectPageParityFixtureTests: XCTestCase {
     func testTheHeaderDetailIsWebs() throws {
         let web = String(decoding: try repoFile("src/web/src/components/ProjectProgressStatus.tsx"), as: UTF8.self)
         XCTAssertTrue(web.contains(
-            "{`${needsYou.length + signIns.length + (accountWait ? 1 : 0)} need you · oldest first`}"))
+            "{t('projects.projectNeedYouOldest', { count: String(needsYou.length + signIns.length + (accountWait ? 1 : 0)) })}"))
         XCTAssertFalse(web.contains("with the coordinator · oldest first"))
         XCTAssertEqual(ProjectPage.openItemsHint(needsYou: 0), "0 need you · oldest first")
         XCTAssertEqual(ProjectPage.openItemsHint(needsYou: 2), "2 need you · oldest first")
+        XCTAssertEqual(ProjectPage.openItemsHint(needsYou: 2, l10n: OrbitL10n(.zhHans)),
+                       OrbitL10n(.zhHans).t(OrbitL10n.Projects.projectNeedYouOldest, ["count": .number(2)]))
     }
 
     // MARK: - How it runs' summary
@@ -222,10 +228,10 @@ final class ProjectPageParityFixtureTests: XCTestCase {
         // The line and the count are web's words, and so is the headline's rule.
         let web = String(decoding: try repoFile("src/web/src/components/ProjectRunSettings.tsx"), as: UTF8.self)
         for piece in ["<div className=\"project-run-settings-summary\">",
-                      "? view.repository === null ? RUN_NOT_CODE : START_NO_LINE",
-                      "? runLineMain(main)",
-                      ": `${RUN_LINE_PROJECT_BRANCH} · ${shortBranch(branch)}`}",
-                      "? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`"] {
+                      "? view.repository === null ? t('projects.startRunNotCode') : t('projects.startNoLine')",
+                      "? runLineMain(main, t)",
+                      ": `${t('projects.startRunLineProjectBranch')} · ${shortBranch(branch)}`}",
+                      "? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks, t)}`"] {
             XCTAssertTrue(web.contains(piece), "web's summary no longer reads \(piece)")
         }
         // Built from the start receipt's parts: the line and the count are the same words.
@@ -309,9 +315,9 @@ final class ProjectPageParityFixtureTests: XCTestCase {
         XCTAssertEqual(ProjectPage.workTag(ProjectTaskRow(id: "t", title: "t", workState: "BLOCKED"))?.text, "Blocked")
         // Web's words for the same two labels.
         let graph = String(decoding: try repoFile("src/web/src/lib/projectDependencyGraph.ts"), as: UTF8.self)
-        XCTAssertTrue(graph.contains("export const RUN_STALLED = '\(ProjectPage.runStalled)';"))
-        let start = String(decoding: try repoFile("src/web/src/lib/projectStart.ts"), as: UTF8.self)
-        XCTAssertTrue(start.contains("export const PROJECT_TASK_STARTS_BY_HAND = '\(ProjectPage.startsByHand)';"))
+        XCTAssertTrue(graph.contains("t('projects.projectRunStalled'); export const RUN_STALLED = runStalled();"))
+        XCTAssertEqual(ProjectPage.runStalled, OrbitL10n(.en).t(OrbitL10n.Projects.projectRunStalled))
+        XCTAssertEqual(ProjectPage.startsByHand, OrbitL10n(.en).t(OrbitL10n.Projects.startTaskByHand))
     }
 
     // MARK: - unmet-criteria-counts.fixtures.json (G1/G2)

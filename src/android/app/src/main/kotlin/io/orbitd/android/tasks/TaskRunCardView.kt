@@ -2,6 +2,7 @@
 
 package io.orbitd.android.tasks
 
+import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -63,6 +64,9 @@ internal fun TaskRunCardList(
     runsWithLine: String, actions: TaskRunCardActions, open: (OrbitRoute) -> Unit, link: (String) -> Unit, menu: @Composable () -> Unit,
     banners: @Composable () -> Unit, now: @Composable (JsonObject) -> Unit, activityRow: @Composable (TaskActivityItem) -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
+    val detailWords = TaskDetailWords(l10n)
+    val cardWords = TaskRunCardWords(l10n)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val hereId = here.text("id").orEmpty()
     var session by remember(hereId) { mutableStateOf<JsonObject?>(null) }
@@ -72,9 +76,9 @@ internal fun TaskRunCardList(
     var noteShown by rememberSaveable(hereId) { mutableStateOf(false) }
     var outputShown by rememberSaveable(hereId) { mutableStateOf<String?>(null) }
     val state = TaskRunCardLogic.state(task.text("status"), needsYou = owner != null, running = TaskDetailLogic.liveRun(task) != null)
-    val landing = TaskLandingLogic.status(TaskIntegrationView.of(task))?.badge
+    val landing = TaskLandingLogic.status(TaskIntegrationView.of(task), l10n = LocalOrbitL10n.current)?.badge
     val main = task.obj("integration")?.text("mainBranch") ?: "main"
-    val landingLine = TaskRunCardLogic.landingLine(landing?.label, session?.text("mergeStatus"), session?.text("mergeTarget"), main, state)
+    val landingLine = TaskRunCardLogic.landingLine(landing?.label, session?.text("mergeStatus"), session?.text("mergeTarget"), main, state, l10n)
     val activity = TaskDetailLogic.activity(task, data.evidence)
     val runs = task.objects("sessions")
 
@@ -85,17 +89,17 @@ internal fun TaskRunCardList(
                 TaskRunCardBlock.HEAD -> item(key = "card-head") {
                     Column(Modifier.testTag("task-run-card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(TaskRunCardCopy.KICKER, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = muted)
+                            Text(cardWords.KICKER, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = muted)
                             IconButton(onClick = actions.fullPage) {
-                                Icon(painterResource(R.drawable.ic_open_in_full), "Open the full task page", tint = MaterialTheme.colorScheme.primary)
+                                Icon(painterResource(R.drawable.ic_open_in_full), cardWords.OPEN_FULL_PAGE, tint = MaterialTheme.colorScheme.primary)
                             }
                             menu()
                         }
-                        Text(task.text("title") ?: "Untitled task", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        Text(task.text("title") ?: detailWords.untitledTask, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                             itemVerticalAlignment = Alignment.CenterVertically) {
-                            TaskStatusPill(TaskRunCardLogic.pill(task, state, here, data.evidence.lastOrNull()?.let(::evidenceRevision)),
+                            TaskStatusPill(TaskRunCardLogic.pill(task, state, here, data.evidence.lastOrNull()?.let(::evidenceRevision), l10n = l10n),
                                 Modifier.testTag("task-card-pill"))
                             if (state == TaskRunCardState.DONE && landing != null) {
                                 val tone = cardTone(landing.tone)
@@ -113,46 +117,46 @@ internal fun TaskRunCardList(
                     when (state) {
                         TaskRunCardState.RUNNING -> TaskDetailLogic.liveRun(task)?.let { now(it) }
                         TaskRunCardState.NEEDS_YOU -> Tinted(LocalOrbitColors.current.needsYou, "task-card-review") {
-                            Text(TaskRunCardCopy.REVIEW_THE_EVIDENCE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(cardWords.REVIEW_THE_EVIDENCE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             val evidence = data.evidence.lastOrNull()?.obj("evidence")
                             evidence?.text("claim")?.trim()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                             evidence?.objects("checks").orEmpty().forEach { check ->
                                 val failed = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
-                                CheckLine(if (failed) "✕" else "✓", if (failed) false else true, AnnotatedString(TaskDetailLogic.evidenceCheckText(check)))
+                                CheckLine(if (failed) "✕" else "✓", if (failed) false else true, AnnotatedString(TaskDetailLogic.evidenceCheckText(check, l10n)))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(onClick = actions.accept, enabled = enabled) { Text(TaskRunCardCopy.ACCEPT) }
-                                OutlinedButton(onClick = actions.openConfirmationCard) { Text(TaskRunCardCopy.SEND_BACK) }
+                                Button(onClick = actions.accept, enabled = enabled) { Text(cardWords.ACCEPT) }
+                                OutlinedButton(onClick = actions.openConfirmationCard) { Text(cardWords.SEND_BACK) }
                             }
                         }
                         TaskRunCardState.DONE -> Tinted(LocalOrbitColors.current.success, "task-card-delivered") {
-                            Text(TaskRunCardCopy.DELIVERED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(cardWords.DELIVERED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             val latest = data.evidence.lastOrNull()
                             val round = TaskRunCardLogic.newestRound(task, here)
                             val first = when {
                                 latest?.obj("decision")?.text("decision") == "CONFIRM" ->
-                                    TaskRunCardCopy.evidenceAccepted(evidenceRevision(latest), cardClock(latest.obj("decision")?.text("decidedAt")).orEmpty())
+                                    cardWords.evidenceAccepted(evidenceRevision(latest), cardClock(latest.obj("decision")?.text("decidedAt")).orEmpty())
                                 round != null && TaskRunCardLogic.roundPassed(round) && TaskRunCardLogic.roundExit(round) != null ->
-                                    TaskRunCardCopy.checkExited(TaskRunCardLogic.roundExit(round)!!, cardClock(round.text("finishedAt")).orEmpty())
-                                else -> TaskRunCardCopy.DONE
+                                    cardWords.checkExited(TaskRunCardLogic.roundExit(round)!!, cardClock(round.text("finishedAt")).orEmpty())
+                                else -> cardWords.DONE
                             }
                             CheckLine("✓", true, AnnotatedString(first))
                             val landed = landing?.tone == "green"
                             CheckLine(if (landed) "✓" else "○", if (landed) true else null, AnnotatedString(landingLine))
                         }
                         TaskRunCardState.FAILED -> Tinted(MaterialTheme.colorScheme.error, "task-card-why-it-failed") {
-                            Text(TaskRunCardCopy.WHY_IT_FAILED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(cardWords.WHY_IT_FAILED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             val rounds = here.objects("acceptanceRounds")
                             if (rounds.isNotEmpty()) rounds.forEach { round ->
                                 val roundId = round.text("id").orEmpty()
                                 val passed = TaskRunCardLogic.roundPassed(round)
                                 CheckLine(if (passed) "✓" else "✕", passed, AnnotatedString(
-                                    TaskRunCardCopy.round(TaskRunCardLogic.roundExit(round), TaskRunCardLogic.roundExpected(round), cardClock(round.text("finishedAt")).orEmpty())
+                                    cardWords.round(TaskRunCardLogic.roundExit(round), TaskRunCardLogic.roundExpected(round), cardClock(round.text("finishedAt")).orEmpty())
                                         + (round.text("branchSha")?.let { " on ${it.take(7)}" } ?: "")))
-                                Text(TaskRunCardCopy.OUTPUT, Modifier.padding(start = 21.dp).clickable(role = Role.Button) {
+                                Text(cardWords.OUTPUT, Modifier.padding(start = 21.dp).clickable(role = Role.Button) {
                                     outputShown = if (outputShown == roundId) null else roundId }, style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary)
-                                if (outputShown == roundId) Text(round.text("outputTail")?.takeIf { it.isNotEmpty() } ?: TaskRunCardCopy.PRINTED_NOTHING,
+                                if (outputShown == roundId) Text(round.text("outputTail")?.takeIf { it.isNotEmpty() } ?: cardWords.PRINTED_NOTHING,
                                     Modifier.fillMaxWidth().background(muted.copy(alpha = 0.1f), RoundedCornerShape(6.dp)).padding(6.dp),
                                     style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 12)
                             } else here.text("error")?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -161,9 +165,9 @@ internal fun TaskRunCardList(
                                     Text("↳", style = MaterialTheme.typography.labelMedium, color = muted)
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         val body = note.text("body").orEmpty()
-                                        Text(TaskRunCardCopy.latestNote(note.text("authorName") ?: "Unknown", cardDay(note.text("createdAt")).orEmpty()) +
+                                        Text(cardWords.latestNote(note.text("authorName") ?: detailWords.unknownAuthor, cardDay(note.text("createdAt")).orEmpty()) +
                                             (if (noteShown) body else TaskRunCardLogic.firstLine(body)), style = MaterialTheme.typography.labelMedium, color = muted)
-                                        Text(if (noteShown) TaskRunCardCopy.SHOW_LESS else TaskRunCardCopy.READ, Modifier.clickable(role = Role.Button) { noteShown = !noteShown },
+                                        Text(if (noteShown) cardWords.SHOW_LESS else cardWords.READ, Modifier.clickable(role = Role.Button) { noteShown = !noteShown },
                                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
@@ -172,11 +176,11 @@ internal fun TaskRunCardList(
                             val executable = task.text("completionCriterion") == "EXECUTABLE" && !task.text("acceptanceCommand").isNullOrBlank()
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (executable) {
-                                    Button(onClick = actions.rerunCheck, enabled = enabled, modifier = Modifier.testTag("task-card-rerun-check")) { Text(TaskRunCardCopy.RERUN_THE_CHECK) }
-                                    OutlinedButton(onClick = actions.retry, enabled = enabled && canStart) { Text(TaskRunCardCopy.RETRY_THE_TASK) }
-                                } else Button(onClick = actions.retry, enabled = enabled && canStart) { Text(TaskRunCardCopy.RETRY_THE_TASK) }
+                                    Button(onClick = actions.rerunCheck, enabled = enabled, modifier = Modifier.testTag("task-card-rerun-check")) { Text(cardWords.RERUN_THE_CHECK) }
+                                    OutlinedButton(onClick = actions.retry, enabled = enabled && canStart) { Text(cardWords.RETRY_THE_TASK) }
+                                } else Button(onClick = actions.retry, enabled = enabled && canStart) { Text(cardWords.RETRY_THE_TASK) }
                             }
-                            OutlinedButton(onClick = actions.closeNotNeeded, enabled = enabled) { Text(TaskRunCardCopy.CLOSE_AS_NOT_NEEDED) }
+                            OutlinedButton(onClick = actions.closeNotNeeded, enabled = enabled) { Text(cardWords.CLOSE_AS_NOT_NEEDED) }
                         }
                         null -> Unit
                     }
@@ -185,13 +189,13 @@ internal fun TaskRunCardList(
                     val current = session ?: return@item
                     val commits = current.objects("branchCommits")
                     val merged = (current["branchMerged"] as? JsonPrimitive)?.booleanOrNull == true
-                    TaskSectionHeader(TaskRunCardCopy.BRANCH)
+                    TaskSectionHeader(cardWords.BRANCH)
                     Column(Modifier.testTag("task-card-branch"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KeyValue(TaskRunCardCopy.BRANCH) { Text(current.text("branch").orEmpty(), fontFamily = FontFamily.Monospace,
+                        KeyValue(cardWords.BRANCH) { Text(current.text("branch").orEmpty(), fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        KeyValue(TaskRunCardCopy.versus(main)) { Text(if (merged) TaskRunCardCopy.inMain(main) else TaskRunCardCopy.ahead(commits.size),
+                        KeyValue(cardWords.versus(main)) { Text(if (merged) cardWords.inMain(main) else cardWords.ahead(commits.size),
                             style = MaterialTheme.typography.bodyMedium) }
-                        if (commits.isNotEmpty() && !merged) KeyValue(TaskRunCardCopy.LEFT) {
+                        if (commits.isNotEmpty() && !merged) KeyValue(cardWords.LEFT) {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 commits.take(3).forEach { commit ->
                                     Text(buildAnnotatedString {
@@ -199,14 +203,14 @@ internal fun TaskRunCardList(
                                         append(" ${commit.text("subject").orEmpty()}")
                                     }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                if (commits.size > 3) Text(TaskRunCardCopy.more(commits.size - 3), style = MaterialTheme.typography.bodyMedium, color = muted)
+                                if (commits.size > 3) Text(cardWords.more(commits.size - 3), style = MaterialTheme.typography.bodyMedium, color = muted)
                             }
                         }
-                        KeyValue(TaskRunCardCopy.LANDING) { Text(landingLine, style = MaterialTheme.typography.bodyMedium) }
+                        KeyValue(cardWords.LANDING) { Text(landingLine, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
                 TaskRunCardBlock.DONE_MEANS -> item(key = "card-done-means") {
-                    TaskSectionHeader(TaskRunCardCopy.DONE_MEANS)
+                    TaskSectionHeader(cardWords.DONE_MEANS)
                     val executable = task.text("completionCriterion") == "EXECUTABLE"
                     Column(Modifier.testTag("task-card-done-means"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         TaskRunCardLogic.doneMeans(task.text("acceptanceCriteria"), if (executable) task.text("acceptanceCommand") else null,
@@ -216,24 +220,24 @@ internal fun TaskRunCardList(
                             CheckLine(row.mark.glyph, passed, if (row.code) AnnotatedString(row.text) else inlineCode(row.text), code = row.code)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(TaskRunCardCopy.CRITERIA_TEXT_BRIEF, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = muted)
-                            Text(if (doneMeansShown) TaskRunCardCopy.HIDE else TaskRunCardCopy.SHOW, Modifier.clickable(role = Role.Button) { doneMeansShown = !doneMeansShown },
+                            Text(cardWords.CRITERIA_TEXT_BRIEF, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = muted)
+                            Text(if (doneMeansShown) cardWords.HIDE else cardWords.SHOW, Modifier.clickable(role = Role.Button) { doneMeansShown = !doneMeansShown },
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                         if (doneMeansShown) {
                             AcceptanceDraft.blankToNull(AcceptanceDraft(task).criteria)?.let {
-                                Text(TaskDetailCopy.acceptanceCriteriaLabel, style = MaterialTheme.typography.labelMedium, color = muted)
+                                Text(detailWords.acceptanceCriteriaLabel, style = MaterialTheme.typography.labelMedium, color = muted)
                                 FoldableMarkdown(it, link)
                             }
                             task.text("description")?.takeIf { it.isNotEmpty() }?.let {
-                                Text(TaskDetailCopy.briefHeading, style = MaterialTheme.typography.labelMedium, color = muted)
+                                Text(detailWords.briefHeading, style = MaterialTheme.typography.labelMedium, color = muted)
                                 FoldableMarkdown(it, link)
                             }
                         }
                     }
                 }
                 TaskRunCardBlock.RUNS -> item(key = "card-runs") {
-                    TaskSectionHeader(TaskRunCardCopy.RUNS)
+                    TaskSectionHeader(cardWords.RUNS)
                     Column(Modifier.testTag("task-card-runs"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         runs.forEachIndexed { index, run ->
                             val isHere = ObjectId.same(run.text("id"), hereId)
@@ -243,9 +247,9 @@ internal fun TaskRunCardList(
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(Modifier.size(8.dp).background(runColor(run), CircleShape))
                                 Text(buildAnnotatedString {
-                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(TaskRunCardCopy.run(runs.size - index)) }
+                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(cardWords.run(runs.size - index)) }
                                     sub?.let { append(" · $it") }
-                                    if (isHere) withStyle(SpanStyle(color = muted)) { append(" · ${TaskRunCardCopy.THIS_CONVERSATION}") }
+                                    if (isHere) withStyle(SpanStyle(color = muted)) { append(cardWords.HERE_SUFFIX) }
                                 }, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -255,7 +259,7 @@ internal fun TaskRunCardList(
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("task-runs-with"), verticalAlignment = Alignment.CenterVertically) {
                         Text(runsWithLine, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton(onClick = actions.editRunsWith, enabled = enabled) { Text(TaskRunCardCopy.EDIT) }
+                        TextButton(onClick = actions.editRunsWith, enabled = enabled) { Text(cardWords.EDIT) }
                     }
                 }
                 TaskRunCardBlock.ACTIVITY -> {
@@ -263,7 +267,7 @@ internal fun TaskRunCardList(
                         HorizontalDivider()
                         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { activityShown = !activityShown }.padding(vertical = 10.dp)
                             .testTag("task-card-activity"), verticalAlignment = Alignment.CenterVertically) {
-                            Text(TaskRunCardLogic.activityLine(activity.size, task.obj("creatorSession")), Modifier.weight(1f),
+                            Text(TaskRunCardLogic.activityLine(activity.size, task.obj("creatorSession"), l10n), Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("›", Modifier.rotate(if (activityShown) 90f else 0f), color = muted)
                         }

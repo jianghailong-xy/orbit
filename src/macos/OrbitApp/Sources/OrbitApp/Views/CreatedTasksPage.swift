@@ -7,6 +7,7 @@ import OrbitKit
 /// Tasks page itself, narrowed by the session — `AppModel.showTasksCreated`.)
 struct CreatedTasksPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let sessionID: String
 
     @State private var rows: [TaskItem] = []
@@ -38,13 +39,13 @@ struct CreatedTasksPage: View {
             if !loaded {
                 ProgressView()
             } else if rows.isEmpty, let errorText {
-                ContentUnavailableView("Couldn't load the tasks", systemImage: "exclamationmark.triangle",
+                ContentUnavailableView(l10n.t(OrbitL10n.Projects.taskCreatedLoadFailed), systemImage: "exclamationmark.triangle",
                                        description: Text(errorText))
             } else if rows.isEmpty {
-                ContentUnavailableView("No tasks", systemImage: "checkmark.square")
+                ContentUnavailableView(l10n.t(OrbitL10n.Projects.taskCreatedNone), systemImage: "checkmark.square")
             }
         }
-        .navigationTitle("Tasks created here")
+        .navigationTitle(l10n.t(OrbitL10n.Projects.taskCreatedHere))
         .task(id: sessionID) { await load(more: false) }
         .refreshable { await load(more: false) }
     }
@@ -57,7 +58,7 @@ struct CreatedTasksPage: View {
             HStack {
                 Spacer()
                 if loading { ProgressView().controlSize(.small) }
-                Text(loading ? "Loading…" : "Load more")
+                Text(l10n.t(loading ? OrbitL10n.Common.loading : OrbitL10n.Projects.listLoadMorePlain))
                 Spacer()
             }
         }

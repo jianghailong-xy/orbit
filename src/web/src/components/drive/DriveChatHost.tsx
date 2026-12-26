@@ -3,25 +3,22 @@ import { useQuery } from '@tanstack/react-query';
 import { useChatHost } from '../ChatHost';
 import type { ChatOrigin } from '../WikiChatPanel';
 import {
-  DRIVE_CHAT_EXAMPLES,
-  DRIVE_CHAT_HISTORY,
-  DRIVE_CHAT_NO_HISTORY,
   DRIVE_CHAT_PANEL_WIDTH,
-  DRIVE_CHAT_PLACEHOLDER,
   DRIVE_CHAT_STORE,
   createDriveChat,
   driveChatContext,
+  driveChatExamples,
   driveChatScope,
   driveChatsQuery,
   driveChatToOpen,
 } from '../../lib/driveChat';
+import { useLocale } from '../../lib/locale';
 import { meQuery } from '../../lib/queries';
 import { WIKI_CHAT_NO_ATTACHMENTS, wikiChatAttach, type WikiChatFiles, type WikiChatPage } from '../../lib/wikiChat';
 import { useDriveChanges } from '../../lib/useDriveChanges';
 import { syncRunning, useDriveSyncs } from '../../lib/driveSyncs';
 import { useDriveUploads } from '../../lib/driveUploads';
 import {
-  DRIVE_ACTIVITY_TITLE,
   readDrivePanelView,
   syncNeedsYou,
   writeDrivePanelView,
@@ -61,6 +58,7 @@ export function DriveChatHost({
   /** The page, given the Chat button state. */
   children: ReactNode | ((state: { agents: DriveAgents }) => ReactNode);
 }) {
+  const { t } = useLocale();
   const me = useQuery(meQuery());
   const list = useQuery(driveChatsQuery());
 
@@ -119,10 +117,10 @@ export function DriveChatHost({
   const origin = useMemo<ChatOrigin>(
     () => ({
       copy: {
-        history: DRIVE_CHAT_HISTORY,
-        noHistory: DRIVE_CHAT_NO_HISTORY,
-        placeholder: DRIVE_CHAT_PLACEHOLDER,
-        examples: DRIVE_CHAT_EXAMPLES,
+        history: t('drive.chatHistory'),
+        noHistory: t('drive.chatNoHistory'),
+        placeholder: t('drive.chatPlaceholder'),
+        examples: driveChatExamples(t),
       },
       listKey: driveChatsQuery().queryKey,
       create: (body, sent) => createDriveChat(body, sent),
@@ -131,20 +129,21 @@ export function DriveChatHost({
         return driveContext ? { driveContext } : undefined;
       },
       cards: true,
-      scopeFooter: driveChatScope,
+      scopeFooter: (sent) => driveChatScope(sent, t),
       exampleStyle: 'cards',
     }),
-    [],
+    [t],
   );
 
+  const activityTitle = t('drive.activityTitle');
   return host.render(typeof children === 'function' ? children({ agents }) : children, {
     origin,
     attachments,
     dispatch,
-    activity: { label: DRIVE_ACTIVITY_TITLE, count: agents.count, onOpen: () => showView('activity') },
+    activity: { label: activityTitle, count: agents.count, onOpen: () => showView('activity') },
     view: activityOpen
       ? {
-          title: DRIVE_ACTIVITY_TITLE,
+          title: activityTitle,
           onLeave: () => showView('chat'),
           body: (
             <DriveActivityView

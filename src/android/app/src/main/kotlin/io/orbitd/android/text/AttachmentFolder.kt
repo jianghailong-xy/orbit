@@ -23,8 +23,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.attachments.ImageViewer
 import io.orbitd.android.attachments.ImageViewerPage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.AttachmentFolder
 import io.orbitd.android.core.net.AttachmentFolderFile
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,18 +60,19 @@ internal fun AttachmentLinkRow(ref: MarkdownFileRef, open: (String) -> Unit) {
 /** The chip a file link draws: the document's name, a tap opening it (iOS's file card row). */
 @Composable
 internal fun AttachmentFileRow(label: String, onClick: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val accent = MaterialTheme.colorScheme.primary
     Row(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(9.dp))
         .background(MaterialTheme.colorScheme.surfaceContainerLow)
         .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(9.dp))
-        .clickable(onClickLabel = "Preview or open this file") { onClick() }
+        .clickable(onClickLabel = l10n.t(Sessions.attachmentPreviewOrOpen)) { onClick() }
         .padding(horizontal = 10.dp, vertical = 7.dp)
         .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("📄", Modifier.clip(RoundedCornerShape(8.dp)).background(accent.copy(alpha = 0.07f)).padding(5.dp), color = accent)
         Column(Modifier.weight(1f)) {
             Text(label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.labelLarge)
-            Text("Preview file", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Sessions.attachmentPreviewFile), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -83,6 +86,7 @@ internal fun AttachmentFileRow(label: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun AttachmentFolderCard(folder: AttachmentFolder, linkText: String, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val resources = LocalReaderResources.current
     var all by rememberSaveable(folder.id) { mutableStateOf(false) }
     val shown = folder.shownPictures(all)
@@ -93,13 +97,14 @@ internal fun AttachmentFolderCard(folder: AttachmentFolder, linkText: String, op
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("📁", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(folder.title(linkText.ifBlank { null }), Modifier.weight(1f), maxLines = 1,
+            Text(listOf(linkText, folder.label, folder.name).firstOrNull { !it.isNullOrBlank() } ?: l10n.t(Sessions.folderFolder), Modifier.weight(1f), maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-            Text(folder.countLine, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Sessions.trayFiles, mapOf("count" to folder.files.size)), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (shown.isNotEmpty()) FolderGrid(shown, folder, open)
         folder.showAllLine?.takeIf { !all }?.let {
-            Text(it, Modifier.clickable(onClickLabel = it) { all = true }.testTag("folder-show-all"),
+            val line = l10n.t(Sessions.transcriptShowAllPictures, mapOf("count" to "${folder.pictures.size}"))
+            Text(line, Modifier.clickable(onClickLabel = line) { all = true }.testTag("folder-show-all"),
                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
         }
         val others = folder.others
@@ -157,7 +162,7 @@ private fun FolderThumb(file: AttachmentFolderFile, folder: AttachmentFolder, mo
         Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-            .clickable(enabled = bitmap != null, onClickLabel = "Preview image") { viewer = true }
+            .clickable(enabled = bitmap != null, onClickLabel = LocalOrbitL10n.current.t(Sessions.composerPreviewImage)) { viewer = true }
             .testTag("folder-thumb")) {
             bitmap?.let { Image(it.asImageBitmap(), file.path, Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop, alignment = Alignment.TopCenter) }

@@ -1,12 +1,12 @@
 import type { RunnerSelfUpdatePostponeRequest, RunnerSelfUpdatePostponeResponse } from '@orbit/shared';
 import { api } from '../api';
 import {
-  RUNNER_UPDATE_LATER_HOUR,
-  RUNNER_UPDATE_LATER_TOMORROW,
-  RUNNER_UPDATE_LATER_TONIGHT,
   runnerUpdateLaterUntil,
 } from './runnerCopy';
 import { runnerUpdateClock } from './runnerUpdateCard';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The three Later choices (docs/runner-update-drain-design.md §2, D1), in the reader's own zone. */
 export type RunnerUpdateLaterKey = 'hour' | 'tonight' | 'tomorrow';
@@ -30,13 +30,13 @@ export function runnerUpdateLaterTimes(now: Date): Record<RunnerUpdateLaterKey, 
   };
 }
 
-export function runnerUpdateLaterOptions(now: Date): RunnerUpdateLaterOption[] {
+export function runnerUpdateLaterOptions(now: Date, t: TranslateFn = englishT): RunnerUpdateLaterOption[] {
   const at = runnerUpdateLaterTimes(now);
   const clock = (d: Date) => runnerUpdateClock(d.toISOString());
   return [
-    { key: 'hour', label: RUNNER_UPDATE_LATER_HOUR, detail: runnerUpdateLaterUntil(clock(at.hour)), until: at.hour },
-    { key: 'tonight', label: RUNNER_UPDATE_LATER_TONIGHT, detail: clock(at.tonight), until: at.tonight },
-    { key: 'tomorrow', label: RUNNER_UPDATE_LATER_TOMORROW, detail: clock(at.tomorrow), until: at.tomorrow },
+    { key: 'hour', label: t('settings.runnerUpdateLaterHour'), detail: runnerUpdateLaterUntil(clock(at.hour), t), until: at.hour },
+    { key: 'tonight', label: t('settings.runnerUpdateLaterTonight'), detail: clock(at.tonight), until: at.tonight },
+    { key: 'tomorrow', label: t('settings.runnerUpdateLaterTomorrow'), detail: clock(at.tomorrow), until: at.tomorrow },
   ];
 }
 

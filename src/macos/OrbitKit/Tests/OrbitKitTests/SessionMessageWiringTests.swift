@@ -73,7 +73,7 @@ final class SessionMessageWiringTests: XCTestCase {
         // The branch itself: the card, drawn from the turn's own words and note, and then on to the
         // readings every other turn has always had.
         XCTAssertEqual(Array(user[(first + 1)...].prefix(6)), [
-            "let narrower = SessionMessageCard.narrowerLine(b.note)",
+            "let narrower = SessionMessageCard.narrowerLine(b.note, l10n: l10n)",
             "SessionMessageCardView(card: card, text: b.text, ts: b.ts,",
             "undelivered: undelivered, narrower: narrower,",
             "onCancelQueued: cancel,",
@@ -133,7 +133,7 @@ final class SessionMessageWiringTests: XCTestCase {
         // environment action elsewhere.
         XCTAssertTrue(card.contains("private func openLink(_ url: URL) {"), "the link opens nowhere")
         XCTAssertTrue(card.contains("if app?.openOrbitLink(url, overConsole: overConsole, overPage: opensTasksOverPage) != true { openURL(url) }"))
-        XCTAssertTrue(card.contains { $0.contains("Text(SessionMessageCard.title(card))") })
+        XCTAssertTrue(card.contains { $0.contains("Text(SessionMessageCard.title(card, l10n: l10n))") })
         XCTAssertFalse(card.contains { $0.hasPrefix("#if os(") }, "the card differs by platform")
     }
 
@@ -162,7 +162,7 @@ final class SessionMessageWiringTests: XCTestCase {
                       "whether the message folds is no longer read off its measured height")
         XCTAssertTrue(card.contains(".frame(maxHeight: clamped ? lineHeight * CGFloat(SessionMessageCard.clampLines) : nil, alignment: .top)"),
                       "the folded message no longer shows its first clampLines lines")
-        XCTAssertTrue(card.contains("Button(expanded ? SessionMessageCard.showLess : SessionMessageCard.showMore)"),
+        XCTAssertTrue(card.contains("Button(expanded ? words.showLess : words.showMore)"),
                       "the fold's button no longer says the web's words")
         XCTAssertTrue(card.contains("private var clamped: Bool { tall && !expanded && !revealed }"),
                       "a revealed message stays folded")

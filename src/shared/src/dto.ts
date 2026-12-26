@@ -1386,6 +1386,44 @@ export interface RepoCleanupCommand {
   requestedAt?: string;
 }
 
+export const WORKTREE_RECLAIM_CAPABILITY = 'worktree-reclaim/v1';
+
+/** Control plane → runner: reclaim eligible checkouts inside the owning runner process. */
+export interface WorktreeReclaimCommand {
+  operationId: string;
+  includeIdle?: boolean;
+  requestedAt?: string;
+}
+
+export interface WorktreeReclaimSkip {
+  id: string;
+  reason: string;
+  detail?: string;
+}
+
+/** Runner → control plane and operation → caller: what a fenced reclaim actually did. */
+export interface WorktreeReclaimResult {
+  operationId: string;
+  status: 'done' | 'failed';
+  reclaimed: string[];
+  reclaimedCount: number;
+  skipped: WorktreeReclaimSkip[];
+  skippedCount: number;
+  freeBytesBefore: number | null;
+  freeBytesAfter: number | null;
+  queuedBytes: number;
+  error?: string;
+}
+
+/** POST/GET /runners/:id/worktree-reclaim and their orchestration equivalents. */
+export interface WorktreeReclaimAnswer {
+  operationId: string;
+  status: 'pending' | 'done' | 'failed';
+  includeIdle: boolean;
+  requestedAt: string;
+  result?: WorktreeReclaimResult;
+}
+
 /** Control plane → runner: what local Claude Code history sits under one working directory.
  *
  *  Answered only by the runner, because only the runner can see `~/.claude/projects` — the control
@@ -1916,6 +1954,9 @@ export interface RunnerHeartbeatResponse {
   /** A checkout repair the user started after seeing it reported wedged. Absent on older control
    *  planes, and whenever no repair is in flight for this runner. */
   repoCleanupRequest?: RepoCleanupCommand;
+  /** A fenced on-demand checkout reclaim, redelivered until the runner's result is accepted.
+   *  Sent only to a runner that declared worktree-reclaim/v1. */
+  worktreeReclaimRequest?: WorktreeReclaimCommand;
   /** Main checkout reads and actions for a runner that declared `main-checkout-git/v1`
    *  (docs/main-checkout-git-contract.md §10). Each is handed out once. Absent otherwise. */
   mainCheckoutRequests?: MainCheckoutRunnerRequest[];
@@ -2184,9 +2225,13 @@ export interface BackgroundJobTailResponse {
   /** Its exit code once it has exited; null while it runs, and for a job killed before it exited. */
   exitCode: number | null;
   /** The output's last lines, oldest first, without terminal colour codes: at most BG_JOB_TAIL_MAX_LINES of them and
-   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. */
+   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. Of three or more in a row that differ
+   *  only in their numbers, the older ones may be left out here and counted in `lineCounts`. */
   lines: string[];
-  /** Whether the output holds older lines than `lines`. */
+  /** How many of the output's lines each of `lines` stands for: itself, and those right before it that differ from it
+   *  only in their numbers and were not sent. Absent when each stands for itself, as from a runner that does not fold. */
+  lineCounts?: number[];
+  /** Whether the output holds older lines than `lines`, not counting those in `lineCounts`. */
   truncated: boolean;
   /** How long the output file was when it was read, in bytes. */
   outputBytes: number;
@@ -3258,6 +3303,9 @@ export interface MergeCommand {
    *  (the original behavior). Set when the user picked a non-default target from the
    *  status bar's branch dropdown. */
   targetBranch?: string;
+  /** The owner asked for a `targetBranch` the runner has not reported: when origin has no such
+   *  branch either, the runner creates it from main (else master) instead of refusing. */
+  createTarget?: true;
   /** The commit the session's branch forked from (`session.baseSha`), so the runner replays
    *  only the session's own commits onto the target instead of everything the branch carries
    *  ahead of it. The runner keeps this in a local ref while the checkout is alive, but drops
@@ -6108,10 +6156,22 @@ export interface SandboxCoreHours {
  * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
  * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
  */
+export interface ServiceCoreHours {
+  serviceId: string;
+  coreHours: number;
+}
+
 export interface SandboxUsageView {
   asOf: string;
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
+  months: Array<{
+    month: string;
+    coreHours: number;
+    sandboxes: SandboxCoreHours[];
+    services?: ServiceCoreHours[];
+    days?: SandboxDayUsage[];
+  }>;
   sandboxes: SandboxCoreHours[];
+  services?: ServiceCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
@@ -6134,6 +6194,7 @@ export interface SandboxDayUsage {
   day: string;
   coreHours: number;
   sandboxes: number;
+  services?: number;
 }
 
 /** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
@@ -6166,6 +6227,37 @@ export interface AdminPublicPreviewView {
   host: string;
   port: number;
   publicUntil: string;
+  userId: string;
+  ownerEmail: string;
+}
+
+/**
+ * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
+ * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
+ * per-account cap. Null on either is no limit beyond the namespace's ResourceQuota.
+ */
+export interface ServiceAdminSettings {
+  largestCpu: number | null;
+  maxServicesPerAccount: number | null;
+  memoryGiBPerCore: number;
+  diskGiBPerCore: number;
+  publicPreviews: boolean;
+}
+
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, or both. */
+export interface ServiceAdminChange {
+  largestCpu?: number | null;
+  maxServicesPerAccount?: number | null;
+}
+
+/** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */
+export interface AdminPublicServiceRouteView {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  host: string;
+  port: number;
+  publicUntil: string | null;
   userId: string;
   ownerEmail: string;
 }

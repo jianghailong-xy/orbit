@@ -1,8 +1,8 @@
 import Foundation
 
 // GENERATED from contracts/schedule.contract.json `copy` (the shared SCHEDULE_COPY, src/shared/src/schedule.ts) and
-// held to it word for word by ScheduleCopyParityTests: change the contract, then this file, never this file alone.
-// Placeholders are `{name}`, filled by `ScheduleDisplay.fill`.
+// held to it key for key by ScheduleCopyParityTests: change the contract, then this file, never this file alone.
+// Every value is a catalog key (src/shared/locales/<language>/projects.json), resolved with `OrbitL10n.t`.
 
 /// One access level's words: its label, the create card's May detail, and the envelope card's brief Now.
 public struct ScheduleAccessCopy: Equatable, Sendable {
@@ -12,435 +12,447 @@ public struct ScheduleAccessCopy: Equatable, Sendable {
 }
 
 /// Why a schedule is held, as a clause, and what has to change before Resume.
+/// `unnamed` says it without the agent's or workspace's name; `inWorkspace` says which workspace a named agent is in.
 public struct ScheduleHeldCopy: Equatable, Sendable {
     public let clause: String
+    public let unnamed: String?
+    public let inWorkspace: String?
     public let until: String
+
+    public init(clause: String, unnamed: String? = nil, inWorkspace: String? = nil, until: String) {
+        self.clause = clause
+        self.unnamed = unnamed
+        self.inWorkspace = inWorkspace
+        self.until = until
+    }
 }
 
 /// Every word the Scheduled page, its inspector, the cards and Waiting on you put on screen.
 public enum ScheduleCopy {
     public enum Nav {
-        public static let scheduled = "Scheduled"
+        public static let scheduled = OrbitL10n.Projects.scheduleNavScheduled
     }
     public enum Page {
-        public static let title = "Scheduled"
-        public static let allWorkspaces = "All workspaces"
-        public static let earlierDays = "Earlier days"
-        public static let loadingEarlier = "Loading the day before…"
-        public static let noEarlier = "No earlier runs"
-        public static let earlierFailed = "The day before could not be loaded. Try again"
-        public static let dayRunsOne = "{count} run"
-        public static let dayRunsOther = "{count} runs"
-        public static let dayFailed = "{count} failed"
-        public static let noRunsOn = "No runs on {day}"
-        public static let noRunsBetween = "No runs {from} to {to}"
-        public static let showingDay = "Showing {day}: {runs}"
-        public static let backToToday = "Back to Today"
+        public static let title = OrbitL10n.Projects.schedulePageTitle
+        public static let allWorkspaces = OrbitL10n.Projects.schedulePageAllWorkspaces
+        public static let earlierDays = OrbitL10n.Projects.schedulePageEarlierDays
+        public static let loadingEarlier = OrbitL10n.Projects.schedulePageLoadingEarlier
+        public static let noEarlier = OrbitL10n.Projects.schedulePageNoEarlier
+        public static let earlierFailed = OrbitL10n.Projects.schedulePageEarlierFailed
+        public static let dayRunsOne = OrbitL10n.Projects.schedulePageDayRunsOne
+        public static let dayRunsOther = OrbitL10n.Projects.schedulePageDayRunsOther
+        public static let dayFailed = OrbitL10n.Projects.schedulePageDayFailed
+        public static let noRunsOn = OrbitL10n.Projects.schedulePageNoRunsOn
+        public static let noRunsBetween = OrbitL10n.Projects.schedulePageNoRunsBetween
+        public static let showingDay = OrbitL10n.Projects.schedulePageShowingDay
+        public static let backToToday = OrbitL10n.Projects.schedulePageBackToToday
     }
     public static let groups: [String: String] = [
-        "TODAY": "Today",
-        "TOMORROW": "Tomorrow",
-        "LATER": "Later",
-        "PAUSED": "Paused",
+        "TODAY": OrbitL10n.Projects.scheduleGroupsToday,
+        "TOMORROW": OrbitL10n.Projects.scheduleGroupsTomorrow,
+        "LATER": OrbitL10n.Projects.scheduleGroupsLater,
+        "PAUSED": OrbitL10n.Projects.scheduleGroupsPaused,
     ]
     public static let weekdays: [String: String] = [
-        "MON": "Monday",
-        "TUE": "Tuesday",
-        "WED": "Wednesday",
-        "THU": "Thursday",
-        "FRI": "Friday",
-        "SAT": "Saturday",
-        "SUN": "Sunday",
+        "MON": OrbitL10n.Projects.scheduleWeekdaysMon,
+        "TUE": OrbitL10n.Projects.scheduleWeekdaysTue,
+        "WED": OrbitL10n.Projects.scheduleWeekdaysWed,
+        "THU": OrbitL10n.Projects.scheduleWeekdaysThu,
+        "FRI": OrbitL10n.Projects.scheduleWeekdaysFri,
+        "SAT": OrbitL10n.Projects.scheduleWeekdaysSat,
+        "SUN": OrbitL10n.Projects.scheduleWeekdaysSun,
     ]
     public static let weekdaysPlural: [String: String] = [
-        "MON": "Mondays",
-        "TUE": "Tuesdays",
-        "WED": "Wednesdays",
-        "THU": "Thursdays",
-        "FRI": "Fridays",
-        "SAT": "Saturdays",
-        "SUN": "Sundays",
+        "MON": OrbitL10n.Projects.scheduleWeekdaysPluralMon,
+        "TUE": OrbitL10n.Projects.scheduleWeekdaysPluralTue,
+        "WED": OrbitL10n.Projects.scheduleWeekdaysPluralWed,
+        "THU": OrbitL10n.Projects.scheduleWeekdaysPluralThu,
+        "FRI": OrbitL10n.Projects.scheduleWeekdaysPluralFri,
+        "SAT": OrbitL10n.Projects.scheduleWeekdaysPluralSat,
+        "SUN": OrbitL10n.Projects.scheduleWeekdaysPluralSun,
     ]
     public static let weekdaysShort: [String: String] = [
-        "MON": "Mon",
-        "TUE": "Tue",
-        "WED": "Wed",
-        "THU": "Thu",
-        "FRI": "Fri",
-        "SAT": "Sat",
-        "SUN": "Sun",
+        "MON": OrbitL10n.Projects.scheduleWeekdaysShortMon,
+        "TUE": OrbitL10n.Projects.scheduleWeekdaysShortTue,
+        "WED": OrbitL10n.Projects.scheduleWeekdaysShortWed,
+        "THU": OrbitL10n.Projects.scheduleWeekdaysShortThu,
+        "FRI": OrbitL10n.Projects.scheduleWeekdaysShortFri,
+        "SAT": OrbitL10n.Projects.scheduleWeekdaysShortSat,
+        "SUN": OrbitL10n.Projects.scheduleWeekdaysShortSun,
     ]
-    public static let months: [String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    public static let months: [String] = [OrbitL10n.Projects.scheduleMonths1, OrbitL10n.Projects.scheduleMonths2, OrbitL10n.Projects.scheduleMonths3, OrbitL10n.Projects.scheduleMonths4, OrbitL10n.Projects.scheduleMonths5, OrbitL10n.Projects.scheduleMonths6, OrbitL10n.Projects.scheduleMonths7, OrbitL10n.Projects.scheduleMonths8, OrbitL10n.Projects.scheduleMonths9, OrbitL10n.Projects.scheduleMonths10, OrbitL10n.Projects.scheduleMonths11, OrbitL10n.Projects.scheduleMonths12]
     public enum Dates {
-        public static let dayWithWeekday = "{weekday}, {month} {day}"
-        public static let day = "{month} {day}"
-        public static let today = "Today"
-        public static let tomorrow = "Tomorrow"
-        public static let todayLower = "today"
-        public static let tomorrowLower = "tomorrow"
-        public static let yesterday = "Yesterday"
-        public static let yesterdayLower = "yesterday"
-        public static let at = "{day} {time}"
+        public static let dayWithWeekday = OrbitL10n.Projects.scheduleDatesDayWithWeekday
+        public static let day = OrbitL10n.Projects.scheduleDatesDay
+        public static let today = OrbitL10n.Projects.scheduleDatesToday
+        public static let tomorrow = OrbitL10n.Projects.scheduleDatesTomorrow
+        public static let todayLower = OrbitL10n.Projects.scheduleDatesTodayLower
+        public static let tomorrowLower = OrbitL10n.Projects.scheduleDatesTomorrowLower
+        public static let yesterday = OrbitL10n.Projects.scheduleDatesYesterday
+        public static let yesterdayLower = OrbitL10n.Projects.scheduleDatesYesterdayLower
+        public static let at = OrbitL10n.Projects.scheduleDatesAt
+        public static let dateAt = OrbitL10n.Projects.scheduleDatesDateAt
     }
     public enum Rules {
-        public static let shortDaily = "Daily {time}"
-        public static let shortWeekday = "{weekdays} {time}"
-        public static let shortWeekdays = "Weekdays at {time}"
-        public static let shortDays = "{days} {time}"
-        public static let shortOnce = "Once"
-        public static let longDaily = "Every day at {time}"
-        public static let longWeekday = "Every {weekday} at {time}"
-        public static let longWeekdays = "Weekdays at {time}"
-        public static let longDays = "Every {days} at {time}"
-        public static let longOnce = "Once"
-        public static let daysSeparator = ", "
+        public static let shortDaily = OrbitL10n.Projects.scheduleRulesShortDaily
+        public static let shortWeekday = OrbitL10n.Projects.scheduleRulesShortWeekday
+        public static let shortWeekdays = OrbitL10n.Projects.scheduleRulesShortWeekdays
+        public static let shortDays = OrbitL10n.Projects.scheduleRulesShortDays
+        public static let shortOnce = OrbitL10n.Projects.scheduleRulesShortOnce
+        public static let longDaily = OrbitL10n.Projects.scheduleRulesLongDaily
+        public static let longWeekday = OrbitL10n.Projects.scheduleRulesLongWeekday
+        public static let longWeekdays = OrbitL10n.Projects.scheduleRulesLongWeekdays
+        public static let longDays = OrbitL10n.Projects.scheduleRulesLongDays
+        public static let longOnce = OrbitL10n.Projects.scheduleRulesLongOnce
+        public static let daysSeparator = OrbitL10n.Projects.scheduleRulesDaysSeparator
     }
+    /// Between two facts on one line, in every language (the contract's top-level `separator`, not a catalog key).
     public static let separator = " · "
+    /// Two sentences on one line: a space between them in English, nothing in Chinese.
+    public static let sentences = OrbitL10n.Projects.scheduleSentences
     public enum Every {
-        public static let minutes = "Every {count} min"
-        public static let hour = "Every hour"
-        public static let hours = "Every {count} hours"
-        public static let window = "{interval}, {time}–{until}"
-        public static let from = "{interval} from {time}"
-        public static let days = "{rule}, {days}"
-        public static let workweek = "Mon–Fri"
-        public static let weekend = "weekends"
+        public static let minutes = OrbitL10n.Projects.scheduleEveryMinutes
+        public static let hour = OrbitL10n.Projects.scheduleEveryHour
+        public static let hours = OrbitL10n.Projects.scheduleEveryHours
+        public static let window = OrbitL10n.Projects.scheduleEveryWindow
+        public static let from = OrbitL10n.Projects.scheduleEveryFrom
+        public static let days = OrbitL10n.Projects.scheduleEveryDays
+        public static let workweek = OrbitL10n.Projects.scheduleEveryWorkweek
+        public static let weekend = OrbitL10n.Projects.scheduleEveryWeekend
     }
     /// The planned end (§8.5) and the line a run of missed slots collapses into.
     public enum End {
-        public static let until = "until {when}"
-        public static let today = "{time} today"
-        public static let tomorrow = "{time} tomorrow"
-        public static let runLeft = "1 run left"
-        public static let runsLeft = "{count} runs left"
-        public static let missed = "{count} slots missed, {from}–{to}"
-        public static let missedDated = "{count} slots missed, {fromDate}, {from}–{toDate}, {to}"
-        public static let endLabel = "Ends"
-        public static let extend = "Extend the end"
-        public static let remove = "Remove the end"
-        public static let extendAsk = "{title}: extend the end"
-        public static let removeAsk = "{title}: remove the end"
+        public static let until = OrbitL10n.Projects.scheduleEndUntil
+        public static let today = OrbitL10n.Projects.scheduleEndToday
+        public static let tomorrow = OrbitL10n.Projects.scheduleEndTomorrow
+        public static let runsLeft = OrbitL10n.Projects.scheduleEndRunsLeft
+        public static let missed = OrbitL10n.Projects.scheduleEndMissed
+        public static let missedDated = OrbitL10n.Projects.scheduleEndMissedDated
+        public static let endLabel = OrbitL10n.Projects.scheduleEndEndLabel
+        public static let extend = OrbitL10n.Projects.scheduleEndExtend
+        public static let remove = OrbitL10n.Projects.scheduleEndRemove
+        public static let extendAsk = OrbitL10n.Projects.scheduleEndExtendAsk
+        public static let removeAsk = OrbitL10n.Projects.scheduleEndRemoveAsk
     }
     public enum Landing {
-        public static let landed = "Landed on main: {sha}."
-        public static let failed = "Could not land on main: {reason}"
+        public static let landed = OrbitL10n.Projects.scheduleLandingLanded
+        public static let failed = OrbitL10n.Projects.scheduleLandingFailed
     }
     public static let access: [String: ScheduleAccessCopy] = [
-        "CHECK_ONLY": ScheduleAccessCopy(label: "Check only", detail: "reads and reports, edits nothing", brief: "reads and reports"),
-        "LAND": ScheduleAccessCopy(label: "Edit and land on main", detail: "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy.", brief: "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy."),
-        "OPEN_PR": ScheduleAccessCopy(label: "Open a PR", detail: "edits in its own worktree and opens a PR. It can't merge or deploy.", brief: "edits in its own worktree and opens a PR. It can't merge or deploy."),
+        "CHECK_ONLY": ScheduleAccessCopy(label: OrbitL10n.Projects.scheduleAccessCheckOnlyLabel, detail: OrbitL10n.Projects.scheduleAccessCheckOnlyDetail, brief: OrbitL10n.Projects.scheduleAccessCheckOnlyBrief),
+        "LAND": ScheduleAccessCopy(label: OrbitL10n.Projects.scheduleAccessLandLabel, detail: OrbitL10n.Projects.scheduleAccessLandDetail, brief: OrbitL10n.Projects.scheduleAccessLandBrief),
+        "OPEN_PR": ScheduleAccessCopy(label: OrbitL10n.Projects.scheduleAccessOpenPrLabel, detail: OrbitL10n.Projects.scheduleAccessOpenPrDetail, brief: OrbitL10n.Projects.scheduleAccessOpenPrBrief),
     ]
     public enum Costs {
-        public static let upTo = "Up to {runs}"
-        public static let runsOnly = "up to {runs}"
-        public static let runsOne = "{count} run a week"
-        public static let runsOther = "{count} runs a week"
-        public static let allowed = "Allowed: {costs}"
+        public static let upTo = OrbitL10n.Projects.scheduleCostsUpTo
+        public static let runsOnly = OrbitL10n.Projects.scheduleCostsRunsOnly
+        /// Plural on `count`.
+        public static let runs = OrbitL10n.Projects.scheduleCostsRuns
+        public static let allowed = OrbitL10n.Projects.scheduleCostsAllowed
     }
     public enum Row {
-        public static let runningFor = "running for {minutes} min"
-        public static let pausedOn = "paused {date}"
-        public static let draft = "draft, waiting for you"
-        public static let notified = "you were notified"
-        public static let notNotified = "not notified"
-        public static let runningShort = "running {minutes} min"
-        public static let draftShort = "draft"
+        public static let runningFor = OrbitL10n.Projects.scheduleRowRunningFor
+        public static let pausedOn = OrbitL10n.Projects.scheduleRowPausedOn
+        public static let draft = OrbitL10n.Projects.scheduleRowDraft
+        public static let notified = OrbitL10n.Projects.scheduleRowNotified
+        public static let notNotified = OrbitL10n.Projects.scheduleRowNotNotified
+        public static let runningShort = OrbitL10n.Projects.scheduleRowRunningShort
+        public static let draftShort = OrbitL10n.Projects.scheduleRowDraftShort
         /// A schedule row's last-run line (`ScheduleDisplay.lastRunLine`).
-        public static let lastRun = "Last run {when}"
+        public static let lastRun = OrbitL10n.Projects.scheduleRowLastRun
         /// A Run now's row (`ScheduleDisplay.runRowLine`, §8.4): one that covers a slot names it, under way and once it
         /// ended well; any other is an extra run. A scheduled run waiting behind one under way says for which.
-        public static let inPlaceOf = "Run now, in place of {time}"
-        public static let inPlaceOfShort = "In place of {time}"
-        public static let ranEarly = "Ran early, in place of {time}"
-        public static let extraRun = "Extra run"
-        public static let waitingBehind = "waiting for the {time} run to end"
+        public static let inPlaceOf = OrbitL10n.Projects.scheduleRowInPlaceOf
+        public static let inPlaceOfShort = OrbitL10n.Projects.scheduleRowInPlaceOfShort
+        public static let ranEarly = OrbitL10n.Projects.scheduleRowRanEarly
+        public static let extraRun = OrbitL10n.Projects.scheduleRowExtraRun
+        public static let waitingBehind = OrbitL10n.Projects.scheduleRowWaitingBehind
     }
     public enum Tags {
-        public static let failedInARow = "Failed {count} in a row"
-        public static let held = "Held"
-        public static let failed = "Failed"
-        public static let known = "Known"
-        public static let `new` = "New"
-        public static let waiting = "Waiting"
+        public static let failedInARow = OrbitL10n.Projects.scheduleTagsFailedInARow
+        public static let held = OrbitL10n.Projects.scheduleTagsHeld
+        public static let failed = OrbitL10n.Projects.scheduleTagsFailed
+        public static let known = OrbitL10n.Projects.scheduleTagsKnown
+        public static let `new` = OrbitL10n.Projects.scheduleTagsNew
+        public static let waiting = OrbitL10n.Projects.scheduleTagsWaiting
     }
     public static let runStates: [String: String] = [
-        "QUEUED": "Queued",
-        "RUNNING": "Running",
-        "AWAITING_APPROVAL": "Waiting for you",
-        "NO_CHANGE": "Passed",
-        "CHANGED": "Changed",
-        "FAILED": "Failed",
-        "SKIPPED": "Skipped",
-        "MISSED": "Missed",
-        "HELD": "Held",
-        "CANCELLED": "Cancelled",
+        "QUEUED": OrbitL10n.Projects.scheduleRunStatesQueued,
+        "RUNNING": OrbitL10n.Projects.scheduleRunStatesRunning,
+        "AWAITING_APPROVAL": OrbitL10n.Projects.scheduleRunStatesAwaitingApproval,
+        "NO_CHANGE": OrbitL10n.Projects.scheduleRunStatesNoChange,
+        "CHANGED": OrbitL10n.Projects.scheduleRunStatesChanged,
+        "FAILED": OrbitL10n.Projects.scheduleRunStatesFailed,
+        "SKIPPED": OrbitL10n.Projects.scheduleRunStatesSkipped,
+        "MISSED": OrbitL10n.Projects.scheduleRunStatesMissed,
+        "HELD": OrbitL10n.Projects.scheduleRunStatesHeld,
+        "CANCELLED": OrbitL10n.Projects.scheduleRunStatesCancelled,
     ]
     public static let failureReasons: [String: String] = [
-        "RUNNER_UNAVAILABLE": "found no runner online",
-        "RUNNER_FULL": "waited for a full runner until its window closed",
-        "QUOTA": "hit the engine's usage limit",
-        "ENGINE_CRASHED_BEFORE_START": "stopped before its engine started",
-        "LANDING_FAILED": "could not land on main",
-        "REPORTED_FAILED": "reported a failure",
-        "NO_REPORT": "ended without a report",
-        "ENGINE_CRASHED": "ended when its engine stopped",
-        "APPROVAL_TIMEOUT": "waited 2 hours for an approval with no answer",
-        "RUN_LIMIT": "ran past its run limit",
-        "CANCELLED_BY_OWNER": "was stopped by you",
-        "OVER_BUDGET": "was over what you allowed this week",
-        "RAN_EARLY": "ran early by Run now",
+        "RUNNER_UNAVAILABLE": OrbitL10n.Projects.scheduleFailureReasonsRunnerUnavailable,
+        "RUNNER_FULL": OrbitL10n.Projects.scheduleFailureReasonsRunnerFull,
+        "QUOTA": OrbitL10n.Projects.scheduleFailureReasonsQuota,
+        "ENGINE_CRASHED_BEFORE_START": OrbitL10n.Projects.scheduleFailureReasonsEngineCrashedBeforeStart,
+        "LANDING_FAILED": OrbitL10n.Projects.scheduleFailureReasonsLandingFailed,
+        "REPORTED_FAILED": OrbitL10n.Projects.scheduleFailureReasonsReportedFailed,
+        "NO_REPORT": OrbitL10n.Projects.scheduleFailureReasonsNoReport,
+        "ENGINE_CRASHED": OrbitL10n.Projects.scheduleFailureReasonsEngineCrashed,
+        "APPROVAL_TIMEOUT": OrbitL10n.Projects.scheduleFailureReasonsApprovalTimeout,
+        "RUN_LIMIT": OrbitL10n.Projects.scheduleFailureReasonsRunLimit,
+        "CANCELLED_BY_OWNER": OrbitL10n.Projects.scheduleFailureReasonsCancelledByOwner,
+        "OVER_BUDGET": OrbitL10n.Projects.scheduleFailureReasonsOverBudget,
+        "RAN_EARLY": OrbitL10n.Projects.scheduleFailureReasonsRanEarly,
     ]
     public static let runReasonTexts: [String: String] = [
-        "OVER_BUDGET": "Not started: it had already started as many scheduled runs in the past 7 days as you allowed.",
-        "RAN_EARLY": "Ran early by Run now",
+        "OVER_BUDGET": OrbitL10n.Projects.scheduleRunReasonTextsOverBudget,
+        "RAN_EARLY": OrbitL10n.Projects.scheduleRunReasonTextsRanEarly,
     ]
     public static let failureReasonsWithSummary: [String: String] = [
-        "LANDING_FAILED": "could not land on main: {summary}",
-        "REPORTED_FAILED": "reported a failure: {summary}",
+        "LANDING_FAILED": OrbitL10n.Projects.scheduleFailureReasonsWithSummaryLandingFailed,
+        "REPORTED_FAILED": OrbitL10n.Projects.scheduleFailureReasonsWithSummaryReportedFailed,
     ]
     public static let heldReasons: [String: ScheduleHeldCopy] = [
-        "WORKSPACE_NOT_OWNED": ScheduleHeldCopy(clause: "the workspace {workspace} is no longer yours", until: "it is yours again"),
-        "WORKSPACE_DELETED": ScheduleHeldCopy(clause: "the workspace {workspace} was deleted", until: "it runs in another workspace"),
-        "WORKSPACE_DISABLED": ScheduleHeldCopy(clause: "the workspace {workspace} is disabled", until: "it is enabled"),
-        "AGENT_MISSING": ScheduleHeldCopy(clause: "the agent \"{agent}\" no longer exists", until: "it has an agent"),
-        "AGENT_DISABLED": ScheduleHeldCopy(clause: "the agent \"{agent}\" is disabled", until: "it is enabled"),
-        "OUTSIDE_ENVELOPE": ScheduleHeldCopy(clause: "it no longer fits what you allowed", until: "you allow it"),
-        "ACCESS_NOT_ENFORCEABLE": ScheduleHeldCopy(clause: "the engine it would run on cannot enforce its access level", until: "it runs on an engine that can"),
-        "MODE_WIDER_THAN_ACCOUNT_DEFAULT": ScheduleHeldCopy(clause: "your account's default permission mode is narrower than its runs use (set it to Default in Settings > General)", until: "your default mode allows it"),
-        "WORKTREE_DISABLED": ScheduleHeldCopy(clause: "the workspace {workspace} has worktrees disabled", until: "worktrees are enabled"),
-        "NO_REPOSITORY": ScheduleHeldCopy(clause: "the workspace {workspace} has no repository", until: "it has one"),
-        "SESSION_REFUSED": ScheduleHeldCopy(clause: "its run's session could not be opened", until: "that is fixed"),
+        "WORKSPACE_NOT_OWNED": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceNotOwnedClause, unnamed: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceNotOwnedUnnamed, until: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceNotOwnedUntil),
+        "WORKSPACE_DELETED": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceDeletedClause, unnamed: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceDeletedUnnamed, until: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceDeletedUntil),
+        "WORKSPACE_DISABLED": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceDisabledClause, unnamed: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceDisabledUnnamed, until: OrbitL10n.Projects.scheduleHeldReasonsWorkspaceDisabledUntil),
+        "AGENT_MISSING": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsAgentMissingClause, unnamed: OrbitL10n.Projects.scheduleHeldReasonsAgentMissingUnnamed, inWorkspace: OrbitL10n.Projects.scheduleHeldReasonsAgentMissingInWorkspace, until: OrbitL10n.Projects.scheduleHeldReasonsAgentMissingUntil),
+        "AGENT_DISABLED": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsAgentDisabledClause, unnamed: OrbitL10n.Projects.scheduleHeldReasonsAgentDisabledUnnamed, inWorkspace: OrbitL10n.Projects.scheduleHeldReasonsAgentDisabledInWorkspace, until: OrbitL10n.Projects.scheduleHeldReasonsAgentDisabledUntil),
+        "OUTSIDE_ENVELOPE": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsOutsideEnvelopeClause, until: OrbitL10n.Projects.scheduleHeldReasonsOutsideEnvelopeUntil),
+        "ACCESS_NOT_ENFORCEABLE": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsAccessNotEnforceableClause, until: OrbitL10n.Projects.scheduleHeldReasonsAccessNotEnforceableUntil),
+        "MODE_WIDER_THAN_ACCOUNT_DEFAULT": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsModeWiderThanAccountDefaultClause, until: OrbitL10n.Projects.scheduleHeldReasonsModeWiderThanAccountDefaultUntil),
+        "WORKTREE_DISABLED": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsWorktreeDisabledClause, unnamed: OrbitL10n.Projects.scheduleHeldReasonsWorktreeDisabledUnnamed, until: OrbitL10n.Projects.scheduleHeldReasonsWorktreeDisabledUntil),
+        "NO_REPOSITORY": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsNoRepositoryClause, unnamed: OrbitL10n.Projects.scheduleHeldReasonsNoRepositoryUnnamed, until: OrbitL10n.Projects.scheduleHeldReasonsNoRepositoryUntil),
+        "SESSION_REFUSED": ScheduleHeldCopy(clause: OrbitL10n.Projects.scheduleHeldReasonsSessionRefusedClause, until: OrbitL10n.Projects.scheduleHeldReasonsSessionRefusedUntil),
     ]
-    public static let heldWhere = " in workspace {workspace}"
     public static let heldShort: [String: String] = [
-        "WORKSPACE_NOT_OWNED": "workspace not yours",
-        "WORKSPACE_DELETED": "workspace deleted",
-        "WORKSPACE_DISABLED": "workspace disabled",
-        "AGENT_MISSING": "agent missing",
-        "AGENT_DISABLED": "agent disabled",
-        "OUTSIDE_ENVELOPE": "outside what you allowed",
-        "ACCESS_NOT_ENFORCEABLE": "access not enforceable",
-        "MODE_WIDER_THAN_ACCOUNT_DEFAULT": "wider than your default mode",
-        "WORKTREE_DISABLED": "worktrees disabled",
-        "NO_REPOSITORY": "no repository",
-        "SESSION_REFUSED": "session refused",
+        "WORKSPACE_NOT_OWNED": OrbitL10n.Projects.scheduleHeldShortWorkspaceNotOwned,
+        "WORKSPACE_DELETED": OrbitL10n.Projects.scheduleHeldShortWorkspaceDeleted,
+        "WORKSPACE_DISABLED": OrbitL10n.Projects.scheduleHeldShortWorkspaceDisabled,
+        "AGENT_MISSING": OrbitL10n.Projects.scheduleHeldShortAgentMissing,
+        "AGENT_DISABLED": OrbitL10n.Projects.scheduleHeldShortAgentDisabled,
+        "OUTSIDE_ENVELOPE": OrbitL10n.Projects.scheduleHeldShortOutsideEnvelope,
+        "ACCESS_NOT_ENFORCEABLE": OrbitL10n.Projects.scheduleHeldShortAccessNotEnforceable,
+        "MODE_WIDER_THAN_ACCOUNT_DEFAULT": OrbitL10n.Projects.scheduleHeldShortModeWiderThanAccountDefault,
+        "WORKTREE_DISABLED": OrbitL10n.Projects.scheduleHeldShortWorktreeDisabled,
+        "NO_REPOSITORY": OrbitL10n.Projects.scheduleHeldShortNoRepository,
+        "SESSION_REFUSED": OrbitL10n.Projects.scheduleHeldShortSessionRefused,
     ]
     public static let endedReasons: [String: String] = [
-        "DELETED": "deleted",
-        "END_REACHED": "its end time passed",
-        "GOAL_REACHED": "goal reached",
+        "DELETED": OrbitL10n.Projects.scheduleEndedReasonsDeleted,
+        "END_REACHED": OrbitL10n.Projects.scheduleEndedReasonsEndReached,
+        "GOAL_REACHED": OrbitL10n.Projects.scheduleEndedReasonsGoalReached,
     ]
     public enum Inspector {
-        public static let nextRun = "Next run"
-        public static let last = "Last"
-        public static let whatItDoes = "What it does"
-        public static let whatWasAsked = "What was asked"
-        public static let yourWordsIn = "Your words in {session}, {date}"
-        public static let notesForNextRun = "Notes for the next run"
-        public static let leftByRunOf = "Left by the run of {date}"
-        public static let thisMonth = "This month"
-        public static let usageOne = "{runs} run · {minutes} min"
-        public static let usageOther = "{runs} runs · {minutes} min"
-        public static let history = "History"
-        public static let session = "session"
-        public static let late = "late"
-        public static let draftMeta = "Draft · set up by the agent in {workspace} from what you typed"
-        public static let openRun = "Open run ›"
+        public static let nextRun = OrbitL10n.Projects.scheduleInspectorNextRun
+        public static let last = OrbitL10n.Projects.scheduleInspectorLast
+        public static let whatItDoes = OrbitL10n.Projects.scheduleInspectorWhatItDoes
+        public static let whatWasAsked = OrbitL10n.Projects.scheduleInspectorWhatWasAsked
+        public static let yourWordsIn = OrbitL10n.Projects.scheduleInspectorYourWordsIn
+        public static let notesForNextRun = OrbitL10n.Projects.scheduleInspectorNotesForNextRun
+        public static let leftByRunOf = OrbitL10n.Projects.scheduleInspectorLeftByRunOf
+        public static let thisMonth = OrbitL10n.Projects.scheduleInspectorThisMonth
+        /// Plural on `runs`; `minutes` is a string.
+        public static let usage = OrbitL10n.Projects.scheduleInspectorUsage
+        public static let history = OrbitL10n.Projects.scheduleInspectorHistory
+        public static let session = OrbitL10n.Projects.scheduleInspectorSession
+        public static let late = OrbitL10n.Projects.scheduleInspectorLate
+        public static let draftMeta = OrbitL10n.Projects.scheduleInspectorDraftMeta
+        public static let openRun = OrbitL10n.Projects.scheduleInspectorOpenRun
     }
     public enum RunPane {
-        public static let schedule = "Schedule ›"
+        public static let schedule = OrbitL10n.Projects.scheduleRunPaneSchedule
         /// A phone's run page: the bar's button that opens the schedule's sheet. No ›, which on a phone means a page.
-        public static let phoneSchedule = "Schedule"
-        public static let openSession = "Open ↗"
-        public static let took = "ran {minutes} min"
-        public static let placeholder = "Ask about this run…"
-        public static let sessionGone = "This run’s session was deleted."
-        public static let ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
+        public static let phoneSchedule = OrbitL10n.Projects.scheduleRunPanePhoneSchedule
+        public static let openSession = OrbitL10n.Projects.scheduleRunPaneOpenSession
+        public static let took = OrbitL10n.Projects.scheduleRunPaneTook
+        public static let placeholder = OrbitL10n.Projects.scheduleRunPanePlaceholder
+        public static let sessionGone = OrbitL10n.Projects.scheduleRunPaneSessionGone
+        public static let ended = OrbitL10n.Projects.scheduleRunPaneEnded
     }
     public enum NotStarted {
-        public static let state = "Not started"
-        public static let waiting = "Waiting"
-        public static let next = "Not started · next run {when}, in {left}"
-        public static let noNext = "Not started · no next run"
-        public static let waitingFor = "Not started · waiting for {condition}"
-        public static let paused = "Paused · no run until you resume it"
-        public static let held = "Held · {clause}"
-        public static let skipped = "{state} {when}"
-        public static let notes = "Notes"
-        public static let last = "Last"
-        public static let reading = "now {value}"
-        public static let checked = "checked {age}"
-        public static let leftMinutes = "{minutes} min"
-        public static let leftHours = "{hours} h {minutes} min"
-        public static let leftWholeHours = "{hours} h"
-        public static let leftDays = "{days} days"
+        public static let state = OrbitL10n.Projects.scheduleNotStartedState
+        public static let waiting = OrbitL10n.Projects.scheduleNotStartedWaiting
+        public static let next = OrbitL10n.Projects.scheduleNotStartedNext
+        public static let noNext = OrbitL10n.Projects.scheduleNotStartedNoNext
+        public static let waitingFor = OrbitL10n.Projects.scheduleNotStartedWaitingFor
+        public static let paused = OrbitL10n.Projects.scheduleNotStartedPaused
+        public static let held = OrbitL10n.Projects.scheduleNotStartedHeld
+        public static let skipped = OrbitL10n.Projects.scheduleNotStartedSkipped
+        public static let notes = OrbitL10n.Projects.scheduleNotStartedNotes
+        public static let last = OrbitL10n.Projects.scheduleNotStartedLast
+        public static let reading = OrbitL10n.Projects.scheduleNotStartedReading
+        public static let checked = OrbitL10n.Projects.scheduleNotStartedChecked
+        public static let leftMinutes = OrbitL10n.Projects.scheduleNotStartedLeftMinutes
+        public static let leftHours = OrbitL10n.Projects.scheduleNotStartedLeftHours
+        public static let leftWholeHours = OrbitL10n.Projects.scheduleNotStartedLeftWholeHours
+        public static let leftDays = OrbitL10n.Projects.scheduleNotStartedLeftDays
     }
     public enum Actions {
-        public static let runNow = "Run now"
-        public static let pause = "Pause"
-        public static let resume = "Resume"
-        public static let change = "Change…"
-        public static let rename = "Rename…"
-        public static let delete = "Delete"
-        public static let undo = "Undo"
-        public static let `open` = "Open"
-        public static let create = "Create"
-        public static let notNow = "Not now"
-        public static let openConversation = "Open conversation"
-        public static let allow = "Allow"
-        public static let openRun = "Open run"
-        public static let pauseSchedule = "Pause schedule"
-        public static let openSchedule = "Open schedule"
-        public static let openAgentSettings = "Open agent settings"
-        public static let alwaysAllow = "Always allow"
-        public static let allowOnce = "Allow once"
-        public static let deny = "Deny"
-        public static let stop = "Stop"
-        public static let openLastRun = "Open last run"
+        public static let runNow = OrbitL10n.Projects.scheduleActionsRunNow
+        public static let pause = OrbitL10n.Projects.scheduleActionsPause
+        public static let resume = OrbitL10n.Projects.scheduleActionsResume
+        public static let change = OrbitL10n.Projects.scheduleActionsChange
+        public static let rename = OrbitL10n.Projects.scheduleActionsRename
+        public static let delete = OrbitL10n.Common.delete
+        public static let undo = OrbitL10n.Common.undo
+        public static let `open` = OrbitL10n.Projects.scheduleActionsOpen
+        public static let create = OrbitL10n.Projects.scheduleActionsCreate
+        public static let notNow = OrbitL10n.Projects.scheduleActionsNotNow
+        public static let openConversation = OrbitL10n.Projects.scheduleActionsOpenConversation
+        public static let allow = OrbitL10n.Projects.scheduleActionsAllow
+        public static let openRun = OrbitL10n.Projects.scheduleActionsOpenRun
+        public static let pauseSchedule = OrbitL10n.Projects.scheduleActionsPauseSchedule
+        public static let openSchedule = OrbitL10n.Projects.scheduleActionsOpenSchedule
+        public static let openAgentSettings = OrbitL10n.Projects.scheduleActionsOpenAgentSettings
+        public static let alwaysAllow = OrbitL10n.Projects.scheduleActionsAlwaysAllow
+        public static let allowOnce = OrbitL10n.Projects.scheduleActionsAllowOnce
+        public static let deny = OrbitL10n.Projects.scheduleActionsDeny
+        public static let stop = OrbitL10n.Projects.scheduleActionsStop
+        public static let openLastRun = OrbitL10n.Projects.scheduleActionsOpenLastRun
     }
     public enum DeleteConfirm {
-        public static let title = "Delete “{title}”?"
-        public static let body = "It stops running: a run waiting to start is cancelled, and one under way finishes. Its runs and their sessions are kept, but the Scheduled page no longer shows it or its history, and you cannot undo this here."
-        public static let confirm = "Delete"
-        public static let cancel = "Cancel"
+        public static let title = OrbitL10n.Projects.scheduleDeleteConfirmTitle
+        public static let body = OrbitL10n.Projects.scheduleDeleteConfirmBody
+        public static let confirm = OrbitL10n.Common.delete
+        public static let cancel = OrbitL10n.Common.cancel
     }
     public enum RenameAlert {
-        public static let title = "Rename Schedule"
-        public static let body = "Only the name changes. When it runs and what it does stay the same."
-        public static let cancel = "Cancel"
-        public static let save = "Save"
+        public static let title = OrbitL10n.Projects.scheduleRenameAlertTitle
+        public static let body = OrbitL10n.Projects.scheduleRenameAlertBody
+        public static let cancel = OrbitL10n.Common.cancel
+        public static let save = OrbitL10n.Common.save
     }
     public enum StopConfirm {
-        public static let title = "Stop this run?"
-        public static let body = "It ends where it is and counts as stopped by you. Its session is kept, and the schedule runs again at its next time."
-        public static let confirm = "Stop"
-        public static let cancel = "Cancel"
+        public static let title = OrbitL10n.Projects.scheduleStopConfirmTitle
+        public static let body = OrbitL10n.Projects.scheduleStopConfirmBody
+        public static let confirm = OrbitL10n.Projects.scheduleStopConfirmConfirm
+        public static let cancel = OrbitL10n.Common.cancel
     }
     public static let keep: [String: String] = [
-        "ACCESS_LEVEL": "Keep check only",
-        "RUNS_PER_WEEK": "Keep weekly",
-        "WORKSPACE": "Keep in {workspace}",
-        "other": "Keep as it is",
+        "ACCESS_LEVEL": OrbitL10n.Projects.scheduleKeepAccessLevel,
+        "RUNS_PER_WEEK": OrbitL10n.Projects.scheduleKeepRunsPerWeek,
+        "WORKSPACE": OrbitL10n.Projects.scheduleKeepWorkspace,
+        "other": OrbitL10n.Projects.scheduleKeepOther,
     ]
     public enum History {
-        public static let change = "{field} {before} → {after}"
-        public static let changeTo = "{field} → {after}"
-        public static let changeText = "{field}: {after}"
-        public static let ruleChange = "{before} → {after}"
-        public static let created = "Created · {access} · {runs}"
-        public static let paused = "Paused"
-        public static let resumed = "Resumed"
-        public static let ended = "Ended: {reason}"
-        public static let noEnd = "no end"
-        public static let renamed = "Renamed from “{title}”"
+        public static let change = OrbitL10n.Projects.scheduleHistoryChange
+        public static let changeTo = OrbitL10n.Projects.scheduleHistoryChangeTo
+        public static let changeText = OrbitL10n.Projects.scheduleHistoryChangeText
+        public static let ruleChange = OrbitL10n.Projects.scheduleHistoryRuleChange
+        public static let created = OrbitL10n.Projects.scheduleHistoryCreated
+        public static let paused = OrbitL10n.Projects.scheduleHistoryPaused
+        public static let resumed = OrbitL10n.Projects.scheduleHistoryResumed
+        public static let ended = OrbitL10n.Projects.scheduleHistoryEnded
+        public static let noEnd = OrbitL10n.Projects.scheduleHistoryNoEnd
+        public static let renamed = OrbitL10n.Projects.scheduleHistoryRenamed
         public static let who: [String: String] = [
-            "USER": "You",
-            "SESSION": "Session",
-            "RUN": "Run",
-            "ALLOWED": "You allowed",
+            "USER": OrbitL10n.Projects.scheduleHistoryWhoUser,
+            "SESSION": OrbitL10n.Projects.scheduleHistoryWhoSession,
+            "RUN": OrbitL10n.Projects.scheduleHistoryWhoRun,
+            "ALLOWED": OrbitL10n.Projects.scheduleHistoryWhoAllowed,
         ]
         public static let fields: [String: String] = [
-            "title": "Name",
-            "prompt": "Prompt",
-            "readBack": "Read-back",
-            "intent": "What was asked",
-            "rule": "Time",
-            "timezone": "Time zone",
-            "endAt": "Ends",
-            "maxRuns": "Runs",
-            "accessLevel": "Access",
-            "workspaceId": "Workspace",
+            "title": OrbitL10n.Projects.scheduleHistoryFieldsTitle,
+            "prompt": OrbitL10n.Projects.scheduleHistoryFieldsPrompt,
+            "readBack": OrbitL10n.Projects.scheduleHistoryFieldsReadBack,
+            "intent": OrbitL10n.Projects.scheduleHistoryFieldsIntent,
+            "rule": OrbitL10n.Projects.scheduleHistoryFieldsRule,
+            "timezone": OrbitL10n.Projects.scheduleHistoryFieldsTimezone,
+            "endAt": OrbitL10n.Projects.scheduleHistoryFieldsEndAt,
+            "maxRuns": OrbitL10n.Projects.scheduleHistoryFieldsMaxRuns,
+            "accessLevel": OrbitL10n.Projects.scheduleHistoryFieldsAccessLevel,
+            "workspaceId": OrbitL10n.Projects.scheduleHistoryFieldsWorkspaceId,
         ]
     }
     /// A schedule's change conversation (§8.2, board 03-change): Orbit's opening, its strip, its input.
     public enum ChangeConversation {
-        public static let title = "Change {title}"
-        public static let lead = "What should change about {title}? This is what it does now:"
-        public static let does = "Does"
-        public static let when = "When"
-        public static let runsIn = "Runs in"
-        public static let may = "May"
-        public static let costs = "Costs"
-        public static let tail = "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow."
-        public static let placeholder = "Say what to change…"
-        public static let openSchedule = "Open"
-        public static let openInScheduled = "Open in Scheduled"
-        public static let conversation = "conversation"
+        public static let title = OrbitL10n.Projects.scheduleChangeConversationTitle
+        public static let lead = OrbitL10n.Projects.scheduleChangeConversationLead
+        public static let does = OrbitL10n.Projects.scheduleChangeConversationDoes
+        public static let when = OrbitL10n.Projects.scheduleChangeConversationWhen
+        public static let runsIn = OrbitL10n.Projects.scheduleChangeConversationRunsIn
+        public static let may = OrbitL10n.Projects.scheduleChangeConversationMay
+        public static let costs = OrbitL10n.Projects.scheduleChangeConversationCosts
+        public static let tail = OrbitL10n.Projects.scheduleChangeConversationTail
+        public static let placeholder = OrbitL10n.Projects.scheduleChangeConversationPlaceholder
+        public static let openSchedule = OrbitL10n.Projects.scheduleChangeConversationOpenSchedule
+        public static let openInScheduled = OrbitL10n.Projects.scheduleChangeConversationOpenInScheduled
+        public static let conversation = OrbitL10n.Projects.scheduleChangeConversationConversation
     }
     public enum Record {
-        public static let changed = "Changed {title}: {change}"
-        public static let ended = "Ended {title}: {reason} · {by}"
-        public static let byThisRun = "by this run"
-        public static let byYou = "by you"
-        public static let byASession = "by a session"
+        public static let changed = OrbitL10n.Projects.scheduleRecordChanged
+        public static let ended = OrbitL10n.Projects.scheduleRecordEnded
+        public static let byThisRun = OrbitL10n.Projects.scheduleRecordByThisRun
+        public static let byYou = OrbitL10n.Projects.scheduleRecordByYou
+        public static let byASession = OrbitL10n.Projects.scheduleRecordByASession
     }
     public enum CreateCard {
-        public static let title = "Create scheduled task?"
-        public static let when = "When"
-        public static let runsIn = "Runs in"
-        public static let may = "May"
-        public static let costs = "Costs"
-        public static let today = "Today"
-        public static let firstRun = "First run {day}"
-        public static let firstRunInline = "first run {day}"
-        public static let runsInEngine = "{workspace} · {engine} agent"
-        public static let zoneFromDevice = "your time zone"
-        public static let notice = "You'll hear about new findings and failures only."
-        public static let noticeAbout = "You'll hear about new {findings} and failures only."
+        public static let title = OrbitL10n.Projects.scheduleCreateCardTitle
+        public static let when = OrbitL10n.Projects.scheduleCreateCardWhen
+        public static let runsIn = OrbitL10n.Projects.scheduleCreateCardRunsIn
+        public static let may = OrbitL10n.Projects.scheduleCreateCardMay
+        public static let costs = OrbitL10n.Projects.scheduleCreateCardCosts
+        public static let today = OrbitL10n.Projects.scheduleCreateCardToday
+        public static let firstRun = OrbitL10n.Projects.scheduleCreateCardFirstRun
+        public static let firstRunInline = OrbitL10n.Projects.scheduleCreateCardFirstRunInline
+        public static let runsInEngine = OrbitL10n.Projects.scheduleCreateCardRunsInEngine
+        public static let zoneFromDevice = OrbitL10n.Projects.scheduleCreateCardZoneFromDevice
+        public static let notice = OrbitL10n.Projects.scheduleCreateCardNotice
+        public static let noticeAbout = OrbitL10n.Projects.scheduleCreateCardNoticeAbout
     }
     public enum EnvelopeCard {
-        public static let landTitle = "Let {title} land on main?"
-        public static let now = "Now"
-        public static let asked = "Asked"
-        public static let accessJoin = " — "
-        public static let appliesFromNextRun = "Applies from the next run."
-        public static let checkedEachRun = "Each run checks this again before it starts."
+        public static let landTitle = OrbitL10n.Projects.scheduleEnvelopeCardLandTitle
+        public static let now = OrbitL10n.Projects.scheduleEnvelopeCardNow
+        public static let asked = OrbitL10n.Projects.scheduleEnvelopeCardAsked
+        public static let accessSide = OrbitL10n.Projects.scheduleEnvelopeCardAccessSide
+        public static let appliesFromNextRun = OrbitL10n.Projects.scheduleEnvelopeCardAppliesFromNextRun
+        public static let checkedEachRun = OrbitL10n.Projects.scheduleEnvelopeCardCheckedEachRun
         public static let titles: [String: String] = [
-            "ACCESS_LEVEL": "Let {title} open PRs?",
-            "RUNS_PER_WEEK": "Let {title} run more often?",
-            "WORKSPACE": "Let {title} run in {workspace}?",
-            "PROBE_COMMAND": "Let {title} check with a new command?",
+            "ACCESS_LEVEL": OrbitL10n.Projects.scheduleEnvelopeCardTitlesAccessLevel,
+            "RUNS_PER_WEEK": OrbitL10n.Projects.scheduleEnvelopeCardTitlesRunsPerWeek,
+            "WORKSPACE": OrbitL10n.Projects.scheduleEnvelopeCardTitlesWorkspace,
+            "PROBE_COMMAND": OrbitL10n.Projects.scheduleEnvelopeCardTitlesProbeCommand,
         ]
     }
     public enum SessionPreview {
-        public static let create = "Waiting for you to confirm"
-        public static let envelope = "Waiting for you to allow"
+        public static let create = OrbitL10n.Projects.scheduleSessionPreviewCreate
+        public static let envelope = OrbitL10n.Projects.scheduleSessionPreviewEnvelope
     }
     public enum Waiting {
-        public static let title = "Waiting on you"
-        public static let kindsSchedule = "Scheduled"
-        public static let kindsRun = "Scheduled run"
-        public static let failedTitle = "{title} failed"
-        public static let failedTitleInARow = "{title} failed {count} runs in a row"
-        public static let failedBody = "The last run {reason} ({when}). It keeps running on schedule until you pause it. Open the run to see where it stopped, or ask a session to fix the prompt."
-        public static let heldTitle = "{title} is held"
-        public static let heldBody = "It could not start on {when}: {reason}. Nothing runs until {until} and you resume."
-        public static let approvalTitle = "{title} wants to run a command"
-        public static let approvalBody = "If nobody answers by {deadline} this run fails; the next one starts {next}."
-        public static let approvalAlwaysAllow = "Always allow covers {pattern} in {workspace}: later runs won't ask for this."
-        public static let widenBody = "{reason} Now: {now}. Asked: {asked}"
+        public static let title = OrbitL10n.Projects.scheduleWaitingTitle
+        public static let kindsSchedule = OrbitL10n.Projects.scheduleWaitingKindsSchedule
+        public static let kindsRun = OrbitL10n.Projects.scheduleWaitingKindsRun
+        public static let failedTitle = OrbitL10n.Projects.scheduleWaitingFailedTitle
+        public static let failedTitleInARow = OrbitL10n.Projects.scheduleWaitingFailedTitleInARow
+        public static let failedBody = OrbitL10n.Projects.scheduleWaitingFailedBody
+        public static let heldTitle = OrbitL10n.Projects.scheduleWaitingHeldTitle
+        public static let heldBody = OrbitL10n.Projects.scheduleWaitingHeldBody
+        public static let approvalTitle = OrbitL10n.Projects.scheduleWaitingApprovalTitle
+        public static let approvalBody = OrbitL10n.Projects.scheduleWaitingApprovalBody
+        public static let approvalAlwaysAllow = OrbitL10n.Projects.scheduleWaitingApprovalAlwaysAllow
+        public static let widenBody = OrbitL10n.Projects.scheduleWaitingWidenBody
     }
     public enum Push {
-        public static let failedBody = "The last run {reason}. It keeps running until you pause it."
-        public static let goalReachedTitle = "{title} ended itself"
-        public static let reportedLateTitle = "{title} reported after all"
-        public static let stoppedAsPlanned = "Stopped as planned after {runs}"
+        public static let failedBody = OrbitL10n.Projects.schedulePushFailedBody
+        public static let goalReachedTitle = OrbitL10n.Projects.schedulePushGoalReachedTitle
+        public static let reportedLateTitle = OrbitL10n.Projects.schedulePushReportedLateTitle
+        public static let stoppedAsPlanned = OrbitL10n.Projects.schedulePushStoppedAsPlanned
     }
     public enum Empty {
-        public static let lead = "Nothing scheduled. Say what should happen and when; an agent sets it up and asks you once."
-        public static let examples: [String] = ["Every day at 10:00, check the Codex stable release against our pinned version", "Every Monday at 9, list dependencies with known vulnerabilities", "At 18:00 today, check that the deploy is healthy and tell me"]
+        public static let lead = OrbitL10n.Projects.scheduleEmptyLead
+        public static let examples: [String] = [OrbitL10n.Projects.scheduleEmptyExamples1, OrbitL10n.Projects.scheduleEmptyExamples2, OrbitL10n.Projects.scheduleEmptyExamples3]
     }
     public enum QuickAdd {
-        public static let placeholder = "Describe a scheduled task…"
-        public static let hint = "↵ to ask"
+        public static let placeholder = OrbitL10n.Projects.scheduleQuickAddPlaceholder
+        public static let hint = OrbitL10n.Projects.scheduleQuickAddHint
     }
     public enum RunSession {
-        public static let crumb = "Scheduled"
-        public static let runOf = "run of {date}"
-        public static let strip = "Scheduled run · planned {planned}, started {started} · access {access}"
-        public static let reported = "Reported: {state}"
-        public static let agent = "{engine} agent"
-        public static let duration = "{minutes} min"
+        public static let crumb = OrbitL10n.Projects.scheduleRunSessionCrumb
+        public static let runOf = OrbitL10n.Projects.scheduleRunSessionRunOf
+        public static let strip = OrbitL10n.Projects.scheduleRunSessionStrip
+        public static let reported = OrbitL10n.Projects.scheduleRunSessionReported
+        public static let agent = OrbitL10n.Projects.scheduleRunSessionAgent
+        public static let duration = OrbitL10n.Projects.scheduleRunSessionDuration
     }
 
     /// Every sentence above under its contract path (`group.key`, arrays by index): what the parity test reads.
@@ -505,6 +517,7 @@ public enum ScheduleCopy {
         "dates.yesterday": ScheduleCopy.Dates.yesterday,
         "dates.yesterdayLower": ScheduleCopy.Dates.yesterdayLower,
         "dates.at": ScheduleCopy.Dates.at,
+        "dates.dateAt": ScheduleCopy.Dates.dateAt,
         "rules.short.daily": ScheduleCopy.Rules.shortDaily,
         "rules.short.weekday": ScheduleCopy.Rules.shortWeekday,
         "rules.short.weekdays": ScheduleCopy.Rules.shortWeekdays,
@@ -516,7 +529,7 @@ public enum ScheduleCopy {
         "rules.long.days": ScheduleCopy.Rules.longDays,
         "rules.long.once": ScheduleCopy.Rules.longOnce,
         "rules.daysSeparator": ScheduleCopy.Rules.daysSeparator,
-        "separator": ScheduleCopy.separator,
+        "sentences": ScheduleCopy.sentences,
         "access.CHECK_ONLY.label": ScheduleCopy.access["CHECK_ONLY"]!.label,
         "access.CHECK_ONLY.detail": ScheduleCopy.access["CHECK_ONLY"]!.detail,
         "access.CHECK_ONLY.brief": ScheduleCopy.access["CHECK_ONLY"]!.brief,
@@ -528,6 +541,7 @@ public enum ScheduleCopy {
         "failureReasons.LANDING_FAILED": ScheduleCopy.failureReasons["LANDING_FAILED"]!,
         "failureReasonsWithSummary.LANDING_FAILED": ScheduleCopy.failureReasonsWithSummary["LANDING_FAILED"]!,
         "heldReasons.WORKTREE_DISABLED.clause": ScheduleCopy.heldReasons["WORKTREE_DISABLED"]!.clause,
+        "heldReasons.WORKTREE_DISABLED.unnamed": ScheduleCopy.heldReasons["WORKTREE_DISABLED"]!.unnamed!,
         "heldReasons.WORKTREE_DISABLED.until": ScheduleCopy.heldReasons["WORKTREE_DISABLED"]!.until,
         "heldShort.WORKTREE_DISABLED": ScheduleCopy.heldShort["WORKTREE_DISABLED"]!,
         "history.fields.readBack": ScheduleCopy.History.fields["readBack"]!,
@@ -536,8 +550,7 @@ public enum ScheduleCopy {
         "access.OPEN_PR.brief": ScheduleCopy.access["OPEN_PR"]!.brief,
         "costs.upTo": ScheduleCopy.Costs.upTo,
         "costs.runsOnly": ScheduleCopy.Costs.runsOnly,
-        "costs.runs.one": ScheduleCopy.Costs.runsOne,
-        "costs.runs.other": ScheduleCopy.Costs.runsOther,
+        "costs.runs": ScheduleCopy.Costs.runs,
         "costs.allowed": ScheduleCopy.Costs.allowed,
         "row.runningFor": ScheduleCopy.Row.runningFor,
         "row.pausedOn": ScheduleCopy.Row.pausedOn,
@@ -584,14 +597,21 @@ public enum ScheduleCopy {
         "runReasonTexts.RAN_EARLY": ScheduleCopy.runReasonTexts["RAN_EARLY"]!,
         "failureReasonsWithSummary.REPORTED_FAILED": ScheduleCopy.failureReasonsWithSummary["REPORTED_FAILED"]!,
         "heldReasons.WORKSPACE_NOT_OWNED.clause": ScheduleCopy.heldReasons["WORKSPACE_NOT_OWNED"]!.clause,
+        "heldReasons.WORKSPACE_NOT_OWNED.unnamed": ScheduleCopy.heldReasons["WORKSPACE_NOT_OWNED"]!.unnamed!,
         "heldReasons.WORKSPACE_NOT_OWNED.until": ScheduleCopy.heldReasons["WORKSPACE_NOT_OWNED"]!.until,
         "heldReasons.WORKSPACE_DELETED.clause": ScheduleCopy.heldReasons["WORKSPACE_DELETED"]!.clause,
+        "heldReasons.WORKSPACE_DELETED.unnamed": ScheduleCopy.heldReasons["WORKSPACE_DELETED"]!.unnamed!,
         "heldReasons.WORKSPACE_DELETED.until": ScheduleCopy.heldReasons["WORKSPACE_DELETED"]!.until,
         "heldReasons.WORKSPACE_DISABLED.clause": ScheduleCopy.heldReasons["WORKSPACE_DISABLED"]!.clause,
+        "heldReasons.WORKSPACE_DISABLED.unnamed": ScheduleCopy.heldReasons["WORKSPACE_DISABLED"]!.unnamed!,
         "heldReasons.WORKSPACE_DISABLED.until": ScheduleCopy.heldReasons["WORKSPACE_DISABLED"]!.until,
         "heldReasons.AGENT_MISSING.clause": ScheduleCopy.heldReasons["AGENT_MISSING"]!.clause,
+        "heldReasons.AGENT_MISSING.unnamed": ScheduleCopy.heldReasons["AGENT_MISSING"]!.unnamed!,
+        "heldReasons.AGENT_MISSING.inWorkspace": ScheduleCopy.heldReasons["AGENT_MISSING"]!.inWorkspace!,
         "heldReasons.AGENT_MISSING.until": ScheduleCopy.heldReasons["AGENT_MISSING"]!.until,
         "heldReasons.AGENT_DISABLED.clause": ScheduleCopy.heldReasons["AGENT_DISABLED"]!.clause,
+        "heldReasons.AGENT_DISABLED.unnamed": ScheduleCopy.heldReasons["AGENT_DISABLED"]!.unnamed!,
+        "heldReasons.AGENT_DISABLED.inWorkspace": ScheduleCopy.heldReasons["AGENT_DISABLED"]!.inWorkspace!,
         "heldReasons.AGENT_DISABLED.until": ScheduleCopy.heldReasons["AGENT_DISABLED"]!.until,
         "heldReasons.OUTSIDE_ENVELOPE.clause": ScheduleCopy.heldReasons["OUTSIDE_ENVELOPE"]!.clause,
         "heldReasons.OUTSIDE_ENVELOPE.until": ScheduleCopy.heldReasons["OUTSIDE_ENVELOPE"]!.until,
@@ -600,10 +620,10 @@ public enum ScheduleCopy {
         "heldReasons.MODE_WIDER_THAN_ACCOUNT_DEFAULT.clause": ScheduleCopy.heldReasons["MODE_WIDER_THAN_ACCOUNT_DEFAULT"]!.clause,
         "heldReasons.MODE_WIDER_THAN_ACCOUNT_DEFAULT.until": ScheduleCopy.heldReasons["MODE_WIDER_THAN_ACCOUNT_DEFAULT"]!.until,
         "heldReasons.NO_REPOSITORY.clause": ScheduleCopy.heldReasons["NO_REPOSITORY"]!.clause,
+        "heldReasons.NO_REPOSITORY.unnamed": ScheduleCopy.heldReasons["NO_REPOSITORY"]!.unnamed!,
         "heldReasons.NO_REPOSITORY.until": ScheduleCopy.heldReasons["NO_REPOSITORY"]!.until,
         "heldReasons.SESSION_REFUSED.clause": ScheduleCopy.heldReasons["SESSION_REFUSED"]!.clause,
         "heldReasons.SESSION_REFUSED.until": ScheduleCopy.heldReasons["SESSION_REFUSED"]!.until,
-        "heldWhere": ScheduleCopy.heldWhere,
         "heldShort.WORKSPACE_NOT_OWNED": ScheduleCopy.heldShort["WORKSPACE_NOT_OWNED"]!,
         "heldShort.WORKSPACE_DELETED": ScheduleCopy.heldShort["WORKSPACE_DELETED"]!,
         "heldShort.WORKSPACE_DISABLED": ScheduleCopy.heldShort["WORKSPACE_DISABLED"]!,
@@ -625,8 +645,7 @@ public enum ScheduleCopy {
         "inspector.notesForNextRun": ScheduleCopy.Inspector.notesForNextRun,
         "inspector.leftByRunOf": ScheduleCopy.Inspector.leftByRunOf,
         "inspector.thisMonth": ScheduleCopy.Inspector.thisMonth,
-        "inspector.usage.one": ScheduleCopy.Inspector.usageOne,
-        "inspector.usage.other": ScheduleCopy.Inspector.usageOther,
+        "inspector.usage": ScheduleCopy.Inspector.usage,
         "inspector.history": ScheduleCopy.Inspector.history,
         "inspector.session": ScheduleCopy.Inspector.session,
         "inspector.late": ScheduleCopy.Inspector.late,
@@ -704,7 +723,6 @@ public enum ScheduleCopy {
         "end.until": ScheduleCopy.End.until,
         "end.today": ScheduleCopy.End.today,
         "end.tomorrow": ScheduleCopy.End.tomorrow,
-        "end.runLeft": ScheduleCopy.End.runLeft,
         "end.runsLeft": ScheduleCopy.End.runsLeft,
         "end.missed": ScheduleCopy.End.missed,
         "end.missedDated": ScheduleCopy.End.missedDated,
@@ -767,7 +785,7 @@ public enum ScheduleCopy {
         "envelopeCard.landTitle": ScheduleCopy.EnvelopeCard.landTitle,
         "envelopeCard.now": ScheduleCopy.EnvelopeCard.now,
         "envelopeCard.asked": ScheduleCopy.EnvelopeCard.asked,
-        "envelopeCard.accessJoin": ScheduleCopy.EnvelopeCard.accessJoin,
+        "envelopeCard.accessSide": ScheduleCopy.EnvelopeCard.accessSide,
         "envelopeCard.appliesFromNextRun": ScheduleCopy.EnvelopeCard.appliesFromNextRun,
         "envelopeCard.checkedEachRun": ScheduleCopy.EnvelopeCard.checkedEachRun,
         "envelopeCard.titles.ACCESS_LEVEL": ScheduleCopy.EnvelopeCard.titles["ACCESS_LEVEL"]!,

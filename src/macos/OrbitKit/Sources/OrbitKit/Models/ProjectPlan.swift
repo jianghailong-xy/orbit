@@ -67,6 +67,8 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
     public let criterionText: String?
     public let detail: Detail
     public let firstSeenAt: String?
+    /// When it became the owner's, if it was escalated to them; the Brief's wait starts here.
+    public let escalatedAt: String?
     public let resolvedAt: String?
     /// `AUTO`, `USER` or `COORDINATOR`, once it was resolved.
     public let resolvedBy: String?
@@ -76,7 +78,7 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
                 requiredAction: String = "", subjectTitle: String? = nil, subjectType: String? = nil,
                 subjectId: String? = nil, agentArgument: String? = nil,
                 criterionOrdinal: Int? = nil, criterionRevision: Int? = nil, criterionText: String? = nil,
-                detail: Detail = Detail(), firstSeenAt: String? = nil,
+                detail: Detail = Detail(), firstSeenAt: String? = nil, escalatedAt: String? = nil,
                 resolvedAt: String? = nil, resolvedBy: String? = nil, resolutionNote: String? = nil) {
         self.id = id
         self.kind = kind
@@ -92,6 +94,7 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
         self.criterionText = criterionText
         self.detail = detail
         self.firstSeenAt = firstSeenAt
+        self.escalatedAt = escalatedAt
         self.resolvedAt = resolvedAt
         self.resolvedBy = resolvedBy
         self.resolutionNote = resolutionNote
@@ -113,6 +116,7 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
         criterionText = try? c.decodeIfPresent(String.self, forKey: .criterionText)
         detail = (try? c.decodeIfPresent(Detail.self, forKey: .detail)) ?? Detail()
         firstSeenAt = try c.decodeIfPresent(String.self, forKey: .firstSeenAt)
+        escalatedAt = try? c.decodeIfPresent(String.self, forKey: .escalatedAt)
         resolvedAt = try c.decodeIfPresent(String.self, forKey: .resolvedAt)
         resolvedBy = try c.decodeIfPresent(String.self, forKey: .resolvedBy)
         resolutionNote = try c.decodeIfPresent(String.self, forKey: .resolutionNote)

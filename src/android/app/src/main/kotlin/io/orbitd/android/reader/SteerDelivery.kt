@@ -4,7 +4,11 @@ import androidx.compose.runtime.Immutable
 import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.SubagentFinished
 import io.orbitd.android.core.cards.queuedWake
+import io.orbitd.android.core.cards.BackgroundWakeCard
 import io.orbitd.android.core.cards.transcriptCards
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
@@ -28,14 +32,15 @@ internal data class SteerOutcome(val delivery: String?, val reason: String? = nu
 
 /** What a message sent into a running turn has come to, and where it is drawn meanwhile (OrbitKit `SteerDelivery`). */
 internal object SteerDelivery {
+    private val en = OrbitL10n(UiLanguage.EN)
     /** The runner's word that the engine dropped a steer unread at its sender's request: nothing will ever read it. */
     const val WITHDRAWN = "withdrawn"
     /** It missed the turn it was aimed at and was handed back to run as the next one. */
     const val REQUEUED = "requeued"
     /** Under a steer that never reached the engine: its words back in the composer, under any draft. Nothing is sent. */
-    const val PUT_BACK = "Put back in the composer"
+    val PUT_BACK = en.t(Sessions.trayPutBack)
     /** A Put back whose turn, known only from the server's receipt, the server would not discard: the words are in the composer even so. */
-    const val COULDNT_DISCARD = "Couldn't discard the message"
+    val COULDNT_DISCARD = en.t(Sessions.trayCouldNotDiscard)
 
     /** Whether this delivery ends a steer's wait: read into the turn, or provably or possibly never (web `SETTLED_STEER_DELIVERY`). */
     fun settles(delivery: String?) = delivery == "acknowledged" || delivery == "failed" || delivery == "unconfirmed"
@@ -43,26 +48,31 @@ internal object SteerDelivery {
     /** How a steer stands, in every client's words (web `steerDeliveryState`, OrbitKit `SteerDelivery.state(_:)`): nothing has taken it
      * yet, the engine has it, it was read, it was handed back to run as the next turn — or, in the warning tone ([undelivered]), it never
      * reached the engine, or nobody can say the engine read it. */
-    fun label(delivery: String?) = when (delivery) {
-        "written" -> "Waiting to be read"
-        "acknowledged" -> "Read in this turn"
-        REQUEUED -> "Queued for next turn instead"
-        "failed" -> "Not delivered"
-        "unconfirmed" -> "Couldn't confirm it was read"
-        else -> "Sending…"
-    }
+    fun label(delivery: String?, l10n: OrbitL10n = en): String = l10n.t(when (delivery) {
+        "written" -> Sessions.trayStateWaiting
+        "acknowledged" -> Sessions.trayStateRead
+        REQUEUED -> Sessions.trayStateRequeued
+        "failed" -> Sessions.trayStateNotDelivered
+        "unconfirmed" -> Sessions.trayStateUnconfirmed
+        else -> Sessions.trayStateSending
+    })
+
+    /** How far a turn Orbit wrote into the running turn has got, under its line: a steer's own words — none for one that waits on no
+     * steer or that never arrived (`BackgroundWakeCard.steerState`, `steerReceipt`). */
+    fun receipt(steer: Boolean, delivery: String?, undelivered: Boolean, l10n: OrbitL10n = en): String? =
+        BackgroundWakeCard.steerState(steer, delivery, undelivered)?.let { label(delivery, l10n) }
 
     /** Whether a steer's state is said in the warning tone (web's `failed` tone): it did not land, or nobody can say it did. */
     fun undelivered(delivery: String?) = delivery == "failed" || delivery == "unconfirmed"
 
     /** Why a steer did not land, in the sender's words rather than the protocol's (web `deliveryFailureExplanation`): what stopped reading
      * it. The server's own [reason] stands in for a [code] these words do not cover. */
-    fun failureExplanation(code: String?, reason: String?): String? = when (code) {
-        "CURRENT_WORK_TARGET_COMPLETED" -> "The turn finished before it was read."
-        "CURRENT_WORK_INTERRUPTED" -> "The turn was interrupted before it was read."
-        "CURRENT_WORK_SESSION_ENDED", "CURRENT_WORK_SESSION_FINALIZED" -> "The session ended before it was read."
-        "CURRENT_WORK_SESSION_REAPED" -> "The runner disappeared while it was being delivered."
-        "CURRENT_WORK_RUNTIME_REJECTED" -> "The engine rejected it."
+    fun failureExplanation(code: String?, reason: String?, l10n: OrbitL10n = en): String? = when (code) {
+        "CURRENT_WORK_TARGET_COMPLETED" -> l10n.t(Sessions.trayWhyTurnFinished)
+        "CURRENT_WORK_INTERRUPTED" -> l10n.t(Sessions.trayWhyInterrupted)
+        "CURRENT_WORK_SESSION_ENDED", "CURRENT_WORK_SESSION_FINALIZED" -> l10n.t(Sessions.trayWhySessionEnded)
+        "CURRENT_WORK_SESSION_REAPED" -> l10n.t(Sessions.trayWhyRunnerGone)
+        "CURRENT_WORK_RUNTIME_REJECTED" -> l10n.t(Sessions.trayWhyRejected)
         else -> reason
     }
 

@@ -46,15 +46,15 @@ private func capitalFirst(_ text: String) -> String { text.prefix(1).uppercased(
 private func lowerFirst(_ text: String) -> String { text.prefix(1).lowercased() + text.dropFirst() }
 
 /// How long until a run, for the Not started card: "35 min", "20 h 40 min", "3 days" (web `scheduleLeftText`).
-func scheduleLeftText(_ seconds: TimeInterval) -> String {
+func scheduleLeftText(_ seconds: TimeInterval, l10n: OrbitL10n) -> String {
     let minutes = max(1, Int((seconds / 60).rounded(.up)))
-    if minutes < 60 { return ScheduleDisplay.fill(SC.NotStarted.leftMinutes, ["minutes": "\(minutes)"]) }
+    if minutes < 60 { return l10n.say(SC.NotStarted.leftMinutes, ["minutes": "\(minutes)"]) }
     let hours = minutes / 60
-    if hours >= 48 { return ScheduleDisplay.fill(SC.NotStarted.leftDays, ["days": "\(Int((Double(hours) / 24).rounded()))"]) }
+    if hours >= 48 { return l10n.say(SC.NotStarted.leftDays, ["days": "\(Int((Double(hours) / 24).rounded()))"]) }
     let rest = minutes % 60
     return rest > 0
-        ? ScheduleDisplay.fill(SC.NotStarted.leftHours, ["hours": "\(hours)", "minutes": "\(rest)"])
-        : ScheduleDisplay.fill(SC.NotStarted.leftWholeHours, ["hours": "\(hours)"])
+        ? l10n.say(SC.NotStarted.leftHours, ["hours": "\(hours)", "minutes": "\(rest)"])
+        : l10n.say(SC.NotStarted.leftWholeHours, ["hours": "\(hours)"])
 }
 
 // MARK: - the head
@@ -94,6 +94,7 @@ extension View {
 #if os(iOS)
 /// A phone's run page bar (schedule-run-session-ios ①, dashed red): back, the title over the facts line, Schedule.
 private struct ScheduleColumnBar: ViewModifier {
+    @Environment(\.l10n) private var l10n
     let head: ScheduleColumnHeadFacts
 
     func body(content: Content) -> some View {
@@ -111,7 +112,7 @@ private struct ScheduleColumnBar: ViewModifier {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     // A sheet, so no › (a chevron on a phone means a page).
-                    Button(SC.RunPane.phoneSchedule, action: head.onSchedule)
+                    Button(l10n.t(SC.RunPane.phoneSchedule), action: head.onSchedule)
                         .accessibilityIdentifier("schedule-column-schedule")
                 }
             }
@@ -120,6 +121,7 @@ private struct ScheduleColumnBar: ViewModifier {
 #else
 /// Title, Schedule ›, Open ↗ and the facts line (01 ① and 02 ①, dashed red).
 private struct ScheduleColumnHead: View {
+    @Environment(\.l10n) private var l10n
     let head: ScheduleColumnHeadFacts
 
     var body: some View {
@@ -129,11 +131,11 @@ private struct ScheduleColumnHead: View {
                 Text(head.title).font(.orbitScheduleColumnTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
-                Button(SC.RunPane.schedule, action: head.onSchedule)
+                Button(l10n.t(SC.RunPane.schedule), action: head.onSchedule)
                     .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-column-schedule")
                 if let onOpen = head.onOpen {
-                    Button(SC.RunPane.openSession, action: onOpen)
+                    Button(l10n.t(SC.RunPane.openSession), action: onOpen)
                         .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                         .accessibilityIdentifier("schedule-column-open")
                 }
@@ -190,6 +192,7 @@ private struct ScheduleColumnSession: View {
 
 /// A run with a session: its head and the session. A run without one opens `ScheduleNotStartedPane` instead.
 struct ScheduleRunPane: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let schedule: ScheduleView
     let run: ScheduleRunView
@@ -211,21 +214,20 @@ struct ScheduleRunPane: View {
         let zone = scheduled?.timezone ?? TimeZone.current.identifier
         let underWay = underWayStates.contains(run.state)
         let facts = ScheduleDisplay.runFindingFacts(run, findings: scheduled?.detail(schedule.id)?.findings ?? [])
-        let view = ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding)
+        let view = ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding, l10n: l10n)
         let started = run.startedAt.flatMap(ScheduleDisplay.parse)
         let minutes = { (from: Date, to: Date) in max(0, Int((to.timeIntervalSince(from) / 60).rounded())) }
         // Whole minutes gone by, as the timeline's row counts them.
         let state: String = run.state == "RUNNING" && started != nil
-            ? capitalFirst(ScheduleDisplay.fill(
-                SC.Row.runningFor, ["minutes": "\(max(0, Int(now.timeIntervalSince(started!) / 60)))"]))
-            : view.tag?.text ?? SC.runStates[run.state] ?? run.state
+            ? capitalFirst(l10n.say(SC.Row.runningFor, ["minutes": "\(max(0, Int(now.timeIntervalSince(started!) / 60)))"]))
+            : view.tag?.text ?? ScheduleDisplay.runStateText(run.state, l10n)
         let took = !underWay ? started.flatMap { s in
             run.endedAt.flatMap(ScheduleDisplay.parse).map {
-                ScheduleDisplay.fill(SC.RunPane.took, ["minutes": "\(minutes(s, $0))"])
+                l10n.say(SC.RunPane.took, ["minutes": "\(minutes(s, $0))"])
             }
         } : nil
         let engine = (session?.engine ?? schedule.engine).map(ProviderEngines.cliName)
-        let at = (started ?? ScheduleDisplay.parse(run.plannedAt)).map { ScheduleDisplay.whenText($0, now: now, timezone: zone) }
+        let at = (started ?? ScheduleDisplay.parse(run.plannedAt)).map { ScheduleDisplay.whenText($0, now: now, timezone: zone, l10n: l10n) }
         let gone = session?.deletedAt != nil
         // As the web's `b[data-tone]`: a quiet state keeps the line's own colour, only bolder.
         let tone: Color? = underWay ? Optional(OrbitTokens.Palette.brand)
@@ -240,16 +242,16 @@ struct ScheduleRunPane: View {
         VStack(spacing: 0) {
             if gone {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(SC.RunPane.sessionGone).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(l10n.t(SC.RunPane.sessionGone)).font(.orbitLabel).foregroundStyle(.secondary)
                     Text(ScheduleDisplay.runLine(state: run.state, summary: run.summary, failureReason: run.failureReason,
-                                                 reasonText: run.reasonText))
+                                                 reasonText: run.reasonText, l10n: l10n))
                         .font(.orbitSubtext)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .accessibilityIdentifier("schedule-run-pane-gone")
             } else {
-                ScheduleColumnSession(sessionID: sessionID, placeholder: SC.RunPane.placeholder)
+                ScheduleColumnSession(sessionID: sessionID, placeholder: l10n.t(SC.RunPane.placeholder))
             }
         }
         .scheduleColumnHead(head)
@@ -263,6 +265,7 @@ struct ScheduleRunPane: View {
 /// is made by the click: the first message opens the conversation, as Change… does. `run` is a run that never had a
 /// session (skipped, missed, or queued and not started yet): the card says what it was.
 struct ScheduleNotStartedPane: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let schedule: ScheduleView
     let run: ScheduleRunView?
@@ -277,9 +280,9 @@ struct ScheduleNotStartedPane: View {
         let zone = scheduled?.timezone ?? TimeZone.current.identifier
         let isWhen = s.rule.condition != nil
         let at = (run?.plannedAt ?? (isWhen ? nil : s.nextDueAt)).flatMap(ScheduleDisplay.parse)
-            .map { ScheduleDisplay.whenText($0, now: now, timezone: zone) }
-        let state = run.map { SC.runStates[$0.state] ?? $0.state } ?? (isWhen ? SC.NotStarted.waiting : SC.NotStarted.state)
-        let tone: Color? = run.flatMap { ScheduleDisplay.runCircle(state: $0.state).tag?.tone.color }
+            .map { ScheduleDisplay.whenText($0, now: now, timezone: zone, l10n: l10n) }
+        let state = run.map { ScheduleDisplay.runStateText($0.state, l10n) } ?? (isWhen ? l10n.t(SC.NotStarted.waiting) : l10n.t(SC.NotStarted.state))
+        let tone: Color? = run.flatMap { ScheduleDisplay.runCircle(state: $0.state, l10n: l10n).tag?.tone.color }
             ?? (isWhen ? ScheduleDisplay.TagTone.held.color : nil)
         let engine = (session?.engine ?? s.engine).map(ProviderEngines.cliName)
         let card = AnyView(ScheduleNotStartedCard(schedule: s, opening: change?.opening, run: run))
@@ -293,7 +296,7 @@ struct ScheduleNotStartedPane: View {
             onOpen: open)
         VStack(spacing: 0) {
             if let sessionID {
-                ScheduleColumnSession(sessionID: sessionID, placeholder: SC.ChangeConversation.placeholder,
+                ScheduleColumnSession(sessionID: sessionID, placeholder: l10n.t(SC.ChangeConversation.placeholder),
                                       headCard: card)
             } else if change != nil {
                 ScheduleChangeStart(schedule: s, card: card) { scheduled?.noteChangeOpened(schedule.id, sessionID: $0) }
@@ -311,6 +314,7 @@ struct ScheduleNotStartedPane: View {
 /// 2026-12-04: the real composer, not a box of its own). Its first message, with the model, mode and files picked,
 /// opens the conversation (`POST /schedules/:id/change`), which the column then draws in place.
 private struct ScheduleChangeStart: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let schedule: ScheduleView
     let card: AnyView
@@ -327,7 +331,7 @@ private struct ScheduleChangeStart: View {
                 VStack(alignment: .leading, spacing: 0) {
                     card
                     // `.sched-not-started-tail`: 13.5 on 21, the second colour, 10 under the card.
-                    Text(SC.ChangeConversation.tail)
+                    Text(l10n.t(SC.ChangeConversation.tail))
                         .font(.orbitScheduleBody).lineSpacing(4).foregroundStyle(OrbitTokens.Palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10).padding(.horizontal, 4)
@@ -337,7 +341,7 @@ private struct ScheduleChangeStart: View {
             }
             if let draft {
                 ComposerBand {
-                    ComposerView(console: draft, emptyPlaceholder: SC.ChangeConversation.placeholder)
+                    ComposerView(console: draft, emptyPlaceholder: l10n.t(SC.ChangeConversation.placeholder))
                 }
                 .onAppear { draft.wikiChat = composing }
                 .onDisappear { draft.wikiChat = nil }
@@ -377,6 +381,7 @@ private struct ScheduleChangeStart: View {
 /// The card at the head of a schedule's column (02 ① – ④): what comes next, or what it waits for, and the schedule as
 /// it is now, with Run now and Pause. What was asked, this month and the history stay behind Schedule ›.
 struct ScheduleNotStartedCard: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let schedule: ScheduleView
     let opening: ScheduleChangeOpening?
@@ -391,10 +396,10 @@ struct ScheduleNotStartedCard: View {
         let zone = scheduled?.timezone ?? TimeZone.current.identifier
         let lastRun = detail?.lastRun ?? schedule.lastRun
         let condition = s.rule.condition
-        let reading = run == nil ? schedule.condition.flatMap { ConditionDisplay.rowReading($0, now: now) } : nil
-        let end = condition != nil && run == nil ? ScheduleDisplay.endText(s, now: now, timezone: zone) : nil
+        let reading = run == nil ? schedule.condition.flatMap { ConditionDisplay.rowReading($0, now: now, l10n: l10n) } : nil
+        let end = condition != nil && run == nil ? ScheduleDisplay.endText(s, now: now, timezone: zone, l10n: l10n) : nil
         let why = run.map { ScheduleDisplay.runLine(state: $0.state, summary: $0.summary, failureReason: $0.failureReason,
-                                                    reasonText: $0.reasonText) }
+                                                    reasonText: $0.reasonText, l10n: l10n) }
         // The web's `.sched-run-card`: 14 16 16 on `--bg-subtle`, corners 12; its title 15 semibold on 22.
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
@@ -405,41 +410,41 @@ struct ScheduleNotStartedCard: View {
                     .foregroundStyle(OrbitTokens.Palette.text1).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let why, let run, why != SC.runStates[run.state] {
+            if let why, let run, why != ScheduleDisplay.runStateText(run.state, l10n) {
                 Text(why).font(.orbitScheduleProse).lineSpacing(5).foregroundStyle(OrbitTokens.Palette.text1)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             }
             if reading != nil || end != nil {
                 HStack(spacing: 6) {
-                    if let value = reading?.value { chip(ScheduleDisplay.fill(SC.NotStarted.reading, ["value": value])) }
-                    if let age = reading?.age { chip(ScheduleDisplay.fill(SC.NotStarted.checked, ["age": age])) }
+                    if let value = reading?.value { chip(l10n.say(SC.NotStarted.reading, ["value": value])) }
+                    if let age = reading?.age { chip(l10n.say(SC.NotStarted.checked, ["age": age])) }
                     if let end { chip(end) }
                 }
                 .padding(.top, 10)
             }
             // `.sched-not-started-rows`: a grid whose label column is as wide as its longest label, 3 by 14 apart.
             Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
-                fact(SC.ChangeConversation.does, detail?.readBack ?? opening?.does ?? s.intent, clip: true)
+                fact(l10n.t(SC.ChangeConversation.does), detail?.readBack ?? opening?.does ?? s.intent, clip: true)
                 if let opening {
-                    if condition == nil { fact(SC.ChangeConversation.when, opening.when) }
-                    fact(SC.ChangeConversation.runsIn, opening.runsIn)
-                    fact(SC.ChangeConversation.may, opening.may)
+                    if condition == nil { fact(l10n.t(SC.ChangeConversation.when), ScheduleDisplay.whenWords(opening.when, l10n: l10n)) }
+                    fact(l10n.t(SC.ChangeConversation.runsIn), ScheduleDisplay.runsInWords(opening.runsIn, l10n: l10n))
+                    fact(l10n.t(SC.ChangeConversation.may), ScheduleDisplay.mayWords(opening.may, l10n: l10n))
                 }
-                if let note = s.note, !note.isEmpty { fact(SC.NotStarted.notes, note, clip: true) }
+                if let note = s.note, !note.isEmpty { fact(l10n.t(SC.NotStarted.notes), note, clip: true) }
                 if let lastRun, lastRun.id != run?.id { last(lastRun, now: now, zone: zone) }
             }
             .font(.orbitScheduleBody).lineSpacing(3)
             .padding(.top, 10)
             HStack(spacing: 10) {
-                door(SC.Actions.runNow, prominent: true) {
+                door(l10n.t(SC.Actions.runNow), prominent: true) {
                     let (_, started) = await scheduled?.runNowRun(s.id) ?? (nil, nil)
                     // The column becomes that run's session (02 ⑤).
                     if let started { model.showScheduleRun(s.id, runID: started.id) }
                 }
                 if s.state == "PAUSED" || s.state == "HELD" {
-                    door(SC.Actions.resume) { await scheduled?.resume(s.id) }
+                    door(l10n.t(SC.Actions.resume)) { await scheduled?.resume(s.id) }
                 } else {
-                    door(SC.Actions.pause) { await scheduled?.pause(s.id) }
+                    door(l10n.t(SC.Actions.pause)) { await scheduled?.pause(s.id) }
                 }
             }
             .disabled(busy)
@@ -459,24 +464,24 @@ struct ScheduleNotStartedCard: View {
 
     private func title(_ s: ScheduleView, now: Date, zone: String) -> String {
         if let run {
-            let when = ScheduleDisplay.parse(run.plannedAt).map { ScheduleDisplay.whenText($0, now: now, timezone: zone) } ?? ""
-            return ScheduleDisplay.fill(SC.NotStarted.skipped, ["state": SC.runStates[run.state] ?? run.state, "when": when])
+            let when = ScheduleDisplay.parse(run.plannedAt).map { ScheduleDisplay.whenText($0, now: now, timezone: zone, l10n: l10n) } ?? ""
+            return l10n.say(SC.NotStarted.skipped, ["state": ScheduleDisplay.runStateText(run.state, l10n), "when": when])
         }
-        if s.state == "PAUSED" { return SC.NotStarted.paused }
+        if s.state == "PAUSED" { return l10n.t(SC.NotStarted.paused) }
         if s.state == "HELD" {
-            let clause = ScheduleDisplay.heldClause(s.heldReason, workspace: s.workspaceName)?.clause ?? SC.runStates["HELD"] ?? ""
-            return ScheduleDisplay.fill(SC.NotStarted.held, ["clause": clause])
+            let clause = ScheduleDisplay.heldClause(s.heldReason, workspace: s.workspaceName, l10n: l10n)?.clause ?? ScheduleDisplay.runStateText("HELD", l10n)
+            return l10n.say(SC.NotStarted.held, ["clause": clause])
         }
         if let condition = s.rule.condition {
-            return ScheduleDisplay.fill(SC.NotStarted.waitingFor, ["condition": lowerFirst(condition.text)])
+            return l10n.say(SC.NotStarted.waitingFor, ["condition": lowerFirst(condition.text)])
         }
         if let next = s.nextDueAt.flatMap(ScheduleDisplay.parse) {
-            return ScheduleDisplay.fill(SC.NotStarted.next, [
-                "when": lowerFirst(ScheduleDisplay.whenText(next, now: now, timezone: zone)),
-                "left": scheduleLeftText(next.timeIntervalSince(now)),
+            return l10n.say(SC.NotStarted.next, [
+                "when": lowerFirst(ScheduleDisplay.whenText(next, now: now, timezone: zone, l10n: l10n)),
+                "left": scheduleLeftText(next.timeIntervalSince(now), l10n: l10n),
             ])
         }
-        return SC.NotStarted.noNext
+        return l10n.t(SC.NotStarted.noNext)
     }
 
     private func fact(_ label: String, _ text: String, clip: Bool = false) -> some View {
@@ -492,19 +497,19 @@ struct ScheduleNotStartedCard: View {
     /// "Last  Today 06:00 · New · Open run ›": Open run › shows that run's session in this column.
     private func last(_ lastRun: ScheduleRunView, now: Date, zone: String) -> some View {
         let facts = ScheduleDisplay.runFindingFacts(lastRun, findings: model.scheduled?.detail(schedule.id)?.findings ?? [])
-        let view = ScheduleDisplay.runCircle(state: lastRun.state, newFinding: facts.newFinding)
+        let view = ScheduleDisplay.runCircle(state: lastRun.state, newFinding: facts.newFinding, l10n: l10n)
         let at = ScheduleDisplay.parse(lastRun.startedAt ?? lastRun.plannedAt)
-            .map { ScheduleDisplay.whenText($0, now: now, timezone: zone) } ?? ""
-        let state = view.tag?.text ?? SC.runStates[lastRun.state] ?? lastRun.state
+            .map { ScheduleDisplay.whenText($0, now: now, timezone: zone, l10n: l10n) } ?? ""
+        let state = view.tag?.text ?? ScheduleDisplay.runStateText(lastRun.state, l10n)
         return GridRow {
-            Text(SC.NotStarted.last).foregroundStyle(OrbitTokens.Palette.text3)
+            Text(l10n.t(SC.NotStarted.last)).foregroundStyle(OrbitTokens.Palette.text3)
             HStack(spacing: 0) {
                 Text(at + SC.separator).foregroundStyle(OrbitTokens.Palette.text1)
                 Text(state).foregroundStyle(view.tag.map { $0.tone == .mute ? OrbitTokens.Palette.text1 : $0.tone.color }
                                             ?? OrbitTokens.Palette.text1)
                 if lastRun.sessionId != nil {
                     Text(" ")
-                    Button(SC.Inspector.openRun) { model.showScheduleRun(schedule.id, runID: lastRun.id) }
+                    Button(l10n.t(SC.Inspector.openRun)) { model.showScheduleRun(schedule.id, runID: lastRun.id) }
                     .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-card-open-run")
                 }

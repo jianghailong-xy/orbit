@@ -1,8 +1,15 @@
 import SwiftUI
 import OrbitKit
 
+/// A pause's end, in the reader's language.
+private func pauseTime(_ date: Date, _ l10n: OrbitL10n) -> String {
+    let style = Date.FormatStyle(date: .abbreviated, time: .shortened)
+    return date.formatted(l10n.language == .en ? style : style.locale(Locale(identifier: l10n.language.rawValue)))
+}
+
 /// The same pause controls on runner accounts and pool members. The owning model refreshes after writes.
 struct AccountPauseControls: View {
+    @Environment(\.l10n) private var l10n
     let name: String
     let pausedUntil: String?
     let scope: String
@@ -53,7 +60,7 @@ struct AccountPauseControls: View {
 
     @ViewBuilder private func buttons(paused: Bool) -> some View {
         if let signedInAction {
-            Button("Sign In Again", action: signedInAction).disabled(signInDisabled)
+            Button(l10n.t(OrbitL10n.Settings.accountCopySignInAgain), action: signedInAction).disabled(signInDisabled)
         }
         if canManage {
             if paused {
@@ -64,11 +71,11 @@ struct AccountPauseControls: View {
                         failure = await save(nil)
                         saving = false
                     }
-                } label: { Label("Resume Now", systemImage: "play.fill") }
-                Button("Change Duration…") { choosing = true }
+                } label: { Label(l10n.t(OrbitL10n.Settings.accountCopyResumeNow), systemImage: "play.fill") }
+                Button(l10n.t(OrbitL10n.Settings.accountCopyChangeDuration)) { choosing = true }
                     .buttonStyle(.borderless)
             } else {
-                Button { choosing = true } label: { Label("Pause…", systemImage: "pause.fill") }
+                Button { choosing = true } label: { Label(l10n.t(OrbitL10n.Settings.accountCopyPause), systemImage: "pause.fill") }
                     .tint(.secondary)
             }
         }
@@ -79,6 +86,7 @@ struct AccountPauseControls: View {
 /// not a control — what resumes the account or changes the pause is the row's to offer — and nothing
 /// at all once the pause has run out.
 struct AccountPauseLine: View {
+    @Environment(\.l10n) private var l10n
     let pausedUntil: String?
 
     var body: some View {
@@ -86,10 +94,10 @@ struct AccountPauseLine: View {
             TimelineView(.explicit([date])) { context in
                 if AccountPause.isPaused(pausedUntil, now: context.date) {
                     HStack(alignment: .firstTextBaseline) {
-                        Label("Paused", systemImage: "pause.fill")
+                        Label(l10n.t(OrbitL10n.Projects.projectPaused), systemImage: "pause.fill")
                             .font(.orbitLabel.weight(.semibold))
                         Spacer(minLength: 8)
-                        Text("Until \(date.formatted(date: .abbreviated, time: .shortened))")
+                        Text(l10n.t(OrbitL10n.Settings.shareUntilDate, ["date": .text(pauseTime(date, l10n))]))
                             .font(.orbitMeta)
                             .multilineTextAlignment(.trailing)
                     }
@@ -103,6 +111,7 @@ struct AccountPauseLine: View {
 /// How long to pause an account for, and the press that does it. Raised by the account's own
 /// Pause… — a row's press, its swipe, or its long-press menu.
 struct AccountPauseSheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     let name: String
     let scope: String
@@ -133,29 +142,29 @@ struct AccountPauseSheet: View {
     }
 
     private func when(_ date: Date, now: Date) -> String {
-        RunnerPageFormat.resetsWhen(ISO8601DateFormatter().string(from: date), now: now) ?? ""
+        RunnerPageFormat.resetsWhen(ISO8601DateFormatter().string(from: date), now: now, l10n: l10n) ?? ""
     }
 
     var body: some View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 30)) { context in form(now: context.date) }
             .formStyle(.grouped)
-            .navigationTitle("Pause Account")
+            .navigationTitle(l10n.t(OrbitL10n.Projects.runnerPauseConfirm))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(saving)
+                    Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }.disabled(saving)
                 }
                 // In the bar, not the form, whose last row can be below the fold.
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Saving…" : "Pause", action: pause)
+                    Button(saving ? l10n.t(OrbitL10n.Sessions.listSaving) : l10n.t(OrbitL10n.Projects.runnerPauseAction), action: pause)
                         .disabled(minutes(now: Date()) == nil || saving)
                 }
             }
-            .alert("Couldn’t Pause Account", isPresented: failed, presenting: failure) { _ in
-                Button("OK", role: .cancel) {}
+            .alert(l10n.t(OrbitL10n.Projects.runnerPauseCouldntTitle), isPresented: failed, presenting: failure) { _ in
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
             } message: { Text($0) }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
@@ -176,32 +185,32 @@ struct AccountPauseSheet: View {
                 }
             }
             Section {
-                Picker("Pause for", selection: $choice) {
+                Picker(l10n.t(OrbitL10n.Projects.runnerPauseFor), selection: $choice) {
                     if let reset {
-                        Text("Until quota resets\n\(Text("\(reset.label) · \(when(reset.at, now: now))").font(.orbitMeta).foregroundStyle(.secondary))")
+                        Text("\(l10n.t(OrbitL10n.Projects.runnerPauseUntilReset))\n\(Text("\(reset.label) · \(when(reset.at, now: now))").font(.orbitMeta).foregroundStyle(.secondary))")
                             .tag(AccountPause.Choice.reset)
                     }
-                    ForEach(AccountPause.presets, id: \.minutes) { preset in
+                    ForEach(AccountPause.presets(l10n), id: \.minutes) { preset in
                         Text(preset.title).tag(AccountPause.Choice.preset(minutes: preset.minutes))
                     }
-                    Text("Custom").tag(AccountPause.Choice.custom)
+                    Text(l10n.t(OrbitL10n.Settings.accessTokensPresetCustom)).tag(AccountPause.Choice.custom)
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
                 if choice == .custom {
-                    DatePicker("Resume at", selection: $customUntil,
+                    DatePicker(l10n.t(OrbitL10n.Projects.runnerPauseResumeAt), selection: $customUntil,
                                in: now...now.addingTimeInterval(Double(AccountPause.maxMinutes) * 60))
                 }
             } header: {
-                Text("Pause for")
+                Text(l10n.t(OrbitL10n.Projects.runnerPauseFor))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     if let minutes = minutes(now: now) {
-                        Text("Automatically resumes at \(when(now.addingTimeInterval(Double(minutes) * 60), now: now)).")
+                        Text(l10n.t(OrbitL10n.Projects.runnerPauseResumesAtPlain, ["time": .text(when(now.addingTimeInterval(Double(minutes) * 60), now: now))]))
                     } else {
-                        Text("Choose a time within the next 7 days.").foregroundStyle(Color.red)
+                        Text(l10n.t(OrbitL10n.Projects.runnerPauseWithin7Days)).foregroundStyle(Color.red)
                     }
-                    Text("Skip this account for new turns. Any running turn will finish normally.")
+                    Text(l10n.t(OrbitL10n.Projects.runnerPauseSkips))
                 }
             }
         }

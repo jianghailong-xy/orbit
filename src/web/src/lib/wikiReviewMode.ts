@@ -16,9 +16,12 @@
  * invent: how many sessions a run read.
  */
 import {
+  formatUiDate,
+  formatUiNumber,
   WIKI_DEFAULT_MAINTENANCE_SETTINGS,
   WIKI_LIMITS,
   WIKI_REVIEW_RULES,
+  type UiLanguage,
   type WikiAnchor,
   type WikiChangesetOp,
   type WikiChangesetView,
@@ -28,8 +31,14 @@ import {
   type WikiTrust,
 } from '@orbit/shared';
 import { encodeId } from './idCodec';
+import { currentLanguage, currentTranslator, englishTranslator, type Translator } from './localeState';
 import { WIKI_HISTORY_MAINTENANCE, shortSha } from './wiki';
 import { machineName } from './machineSetup';
+
+type WikiT = Translator['t'];
+const enT: WikiT = englishTranslator.t;
+const activeT = (): WikiT => currentTranslator().t;
+const activeLang = (): UiLanguage => currentLanguage();
 
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -41,107 +50,137 @@ export const wikiRunPath = (spaceSlug: string, changesetId: string): string =>
 // ── Wiki settings (mocks 19–20) ─────────────────────────────────────────────────────────────────
 
 /** The gear in the Wiki's head, and the crumb over the page it opens. */
-export const WIKI_SETTINGS = 'Settings';
-export const WIKI_SETTINGS_TITLE = 'Wiki settings';
+export const WIKI_SETTINGS = enT('wiki.settings');
+export const WIKI_SETTINGS_TITLE = enT('wiki.settingsTitle');
 
-export const WIKI_REVIEW_MODE = 'Review mode';
-export const WIKI_REVIEW_MODE_HINT = 'Only you can switch it';
-export const WIKI_REVIEW_MODE_LEAD = 'Who has to look at a change before agents get it.';
+export const WIKI_REVIEW_MODE = enT('wiki.reviewMode');
+export const WIKI_REVIEW_MODE_HINT = enT('wiki.reviewModeHint');
+export const WIKI_REVIEW_MODE_LEAD = enT('wiki.reviewModeLead');
 
 /** The Workspaces card (mock 38, contract `space.workspaces`): who is in this wiki, which the owner can change. */
-export const WIKI_WORKSPACES = 'Workspaces';
-export const WIKI_WORKSPACES_LEAD = 'Agents in these workspaces read this wiki, and maintenance learns from their sessions.';
-export const WIKI_WORKSPACE_LEFT_OUT = 'Left out. It stays out until you turn it back on.';
-export const WIKI_WORKSPACES_JOIN =
-  'New workspaces on this repository join by themselves. A workspace on another repository has its own wiki.';
-export const WIKI_WORKSPACES_JOIN_NO_REPOSITORY = 'This wiki has no repository behind it, so a workspace joins only when you add it.';
-export const WIKI_WORKSPACES_EMPTY = 'No workspace is in this wiki yet.';
-export const WIKI_ADD_WORKSPACE = 'Add workspace…';
-export const WIKI_ADD_WORKSPACE_GROUP = 'Workspaces with no repository';
+export const WIKI_WORKSPACES = enT('wiki.workspaces');
+export const WIKI_WORKSPACES_LEAD = enT('wiki.workspacesLead');
+export const WIKI_WORKSPACE_LEFT_OUT = enT('wiki.workspaceLeftOut');
+export const WIKI_WORKSPACES_JOIN = enT('wiki.workspacesJoin');
+export const WIKI_WORKSPACES_JOIN_NO_REPOSITORY = enT('wiki.workspacesJoinNoRepository');
+export const WIKI_WORKSPACES_EMPTY = enT('wiki.workspacesEmpty');
+export const WIKI_ADD_WORKSPACE = enT('wiki.addWorkspace');
+export const WIKI_ADD_WORKSPACE_GROUP = enT('wiki.addWorkspaceGroup');
 
 /**
  * The wiki's Trash (docs/mocks/wiki-trash, contract `space.trash`): the foot of Wiki settings, the question Move to Trash
  * asks, the ways to Trash, and Trash itself. Every client says these words; `wiki-review-mode.fixture.json` holds them.
  */
-export const WIKI_DANGER_ZONE = 'Danger Zone';
-export const WIKI_TRASH_TITLE = 'Move to Trash';
-export const WIKI_TRASH_OPEN = 'Move to Trash…';
-export const WIKI_TRASH_CONFIRM = 'Move to Trash';
-export const WIKI_TRASH_NOTE = 'It stays in Trash for 365 days and can be restored until then.';
-export const WIKI_TRASH_LEAVES = 'It leaves your wikis now, and sessions stop reading it.';
-export const WIKI_TRASH_KEPT = 'Workspaces and sessions are kept.';
-export const wikiTrashQuestion = (name: string): string => `Move wiki “${name}” to Trash?`;
-export const wikiMovedToTrash = (name: string): string => `Moved wiki “${name}” to Trash`;
+export const WIKI_DANGER_ZONE = enT('wiki.dangerZone');
+export const WIKI_TRASH_TITLE = enT('wiki.trashTitle');
+export const WIKI_TRASH_OPEN = enT('wiki.trashOpen');
+export const WIKI_TRASH_CONFIRM = enT('wiki.trashConfirm');
+export const WIKI_TRASH_NOTE = enT('wiki.trashNote');
+export const WIKI_TRASH_LEAVES = enT('wiki.trashLeaves');
+export const WIKI_TRASH_KEPT = enT('wiki.trashKept');
+export const wikiTrashQuestion = (name: string, t: WikiT = activeT()): string => t('wiki.trashQuestion', { name });
+export const wikiMovedToTrash = (name: string, t: WikiT = activeT()): string => t('wiki.movedToTrash', { name });
 /** What a wiki with a repository does while it is in Trash: `bindOnFirstUse` makes a new one. */
-export const wikiTrashComesBack = (repository: string): string =>
-  `Until you restore it, the next session on ${repository} to use the wiki starts a new, empty one.`;
+export const wikiTrashComesBack = (repository: string, t: WikiT = activeT()): string =>
+  t('wiki.trashComesBack', { repository });
 
-const counted = (count: number, one: string, many: string): string => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
+const fmtNum = (count: number, lang: UiLanguage = activeLang()): string => formatUiNumber(count, lang);
 
 /**
  * What the question says Trash keeps. `entries` is null until the health read answers, or when it fails: the sentence
  * still says what stays, with no number in it.
  */
-export function wikiTrashBody(entries: number | null, documents: number): string {
-  const things = [
-    ...(entries === null ? ['entries'] : entries > 0 ? [counted(entries, 'entry', 'entries')] : []),
-    ...(documents > 0 ? [counted(documents, 'document', 'documents')] : []),
-  ];
-  const one = things.length === 1 && ((entries === 1 && documents === 0) || (entries === 0 && documents === 1));
-  const subject = things.length === 0 ? 'It stays' : `Its ${things.join(' and ')} ${one ? 'stays' : 'stay'}`;
-  return `${subject} in Trash for 365 days: restore it any time until then. After that it is deleted for good.`;
+export function wikiTrashBody(entries: number | null, documents: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string {
+  const hasDocs = documents > 0;
+  const docs = hasDocs ? t('wiki.documentCount', { count: documents, formatted: fmtNum(documents, lang) }) : '';
+  if (entries === null) {
+    return hasDocs ? t('wiki.trashBodyUnknownEntriesAndDocs', { docs }) : t('wiki.trashBodyUnknownEntries');
+  }
+  if (entries > 0) {
+    if (hasDocs) {
+      return t('wiki.trashBodyEntriesAndDocs', {
+        entries: t('wiki.entryCount', { count: entries, formatted: fmtNum(entries, lang) }),
+        docs,
+      });
+    }
+    return t('wiki.trashBodyEntries', { count: entries, formatted: fmtNum(entries, lang) });
+  }
+  if (hasDocs) return t('wiki.trashBodyDocs', { count: documents, formatted: fmtNum(documents, lang) });
+  return t('wiki.trashBodyEmpty');
 }
 
 /** The ways to Trash: the line under Wiki settings' card, and the one on the first-wiki card when no wiki is left. */
-export const WIKI_TRASH_OPEN_TRASH = 'Open Trash';
-export const wikiTrashHolds = (wikis: number): string => `Trash holds ${counted(wikis, 'wiki', 'wikis')}.`;
-export const wikiTrashHoldsWhenEmpty = (wikis: number): string =>
-  `${counted(wikis, 'wiki', 'wikis')} ${wikis === 1 ? 'is' : 'are'} in Trash.`;
+export const WIKI_TRASH_OPEN_TRASH = enT('wiki.trashOpenTrash');
+export const wikiTrashHolds = (wikis: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.trashHolds', { count: wikis, formatted: fmtNum(wikis, lang) });
+export const wikiTrashHoldsWhenEmpty = (wikis: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.trashHoldsWhenEmpty', { count: wikis, formatted: fmtNum(wikis, lang) });
 /** The native clients' row for it, beside the word Trash. */
-export const wikiTrashRowCount = (wikis: number): string => counted(wikis, 'wiki', 'wikis');
+export const wikiTrashRowCount = (wikis: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.trashRowCount', { count: wikis, formatted: fmtNum(wikis, lang) });
 
 /** Trash itself. */
-export const WIKI_TRASH_PAGE_TITLE = 'Trash';
-export const WIKI_TRASH_PAGE_LEAD = 'A wiki stays here for 365 days after it was moved, then it is deleted for good.';
-export const WIKI_TRASH_PAGE_EMPTY = 'Trash is empty.';
-export const WIKI_TRASH_RESTORE = 'Restore';
-export const WIKI_TRASH_DELETE_PERMANENTLY = 'Delete permanently…';
-export const WIKI_TRASH_CLOSE = 'Close';
-export const wikiRestored = (name: string): string => `Restored wiki “${name}”`;
-const trashDate = (iso: string): string =>
-  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+export const WIKI_TRASH_PAGE_TITLE = enT('wiki.trashPageTitle');
+export const WIKI_TRASH_PAGE_LEAD = enT('wiki.trashPageLead');
+export const WIKI_TRASH_PAGE_EMPTY = enT('wiki.trashPageEmpty');
+export const WIKI_TRASH_RESTORE = enT('wiki.trashRestore');
+export const WIKI_TRASH_DELETE_PERMANENTLY = enT('wiki.trashDeletePermanently');
+export const WIKI_TRASH_CLOSE = enT('wiki.trashClose');
+export const wikiRestored = (name: string, t: WikiT = activeT()): string => t('wiki.restored', { name });
+const trashDate = (iso: string, lang: UiLanguage = activeLang()): string =>
+  formatUiDate(new Date(iso), lang, { month: 'short', day: 'numeric', year: 'numeric' });
 /** One wiki's line in Trash: when it was moved, what it holds, and when it goes. */
-export const wikiTrashRowLine = (row: { deletedAt: string; purgeAt: string; entries: number }): string =>
-  `Moved to Trash ${trashDate(row.deletedAt)} · ${counted(row.entries, 'entry', 'entries')} · deleted for good ${trashDate(row.purgeAt)}`;
-export const WIKI_TRASH_PURGE_QUESTION = 'Delete permanently?';
-export const WIKI_TRASH_PURGE_CONFIRM = 'Delete permanently';
+export const wikiTrashRowLine = (
+  row: { deletedAt: string; purgeAt: string; entries: number },
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string =>
+  t('wiki.trashRowLine', {
+    deleted: trashDate(row.deletedAt, lang),
+    entries: t('wiki.entryCount', { count: row.entries, formatted: fmtNum(row.entries, lang) }),
+    purge: trashDate(row.purgeAt, lang),
+  });
+export const WIKI_TRASH_PURGE_QUESTION = enT('wiki.trashPurgeQuestion');
+export const WIKI_TRASH_PURGE_CONFIRM = enT('wiki.trashPurgeConfirm');
 /** What Delete permanently says it takes, as the session Trash's own question does. */
-export function wikiTrashPurgeBody(entries: number): string {
-  const subject = entries === 0 ? 'Its history' : `Its ${counted(entries, 'entry', 'entries')} and ${entries === 1 ? 'its' : 'their'} history`;
-  return `${subject} will be permanently deleted. This cannot be undone.`;
+export function wikiTrashPurgeBody(entries: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string {
+  if (entries === 0) return t('wiki.trashPurgeBodyEmpty');
+  return t('wiki.trashPurgeBodyEntries', { count: entries, formatted: fmtNum(entries, lang) });
 }
-export const WIKI_MODE_DEFAULT = 'default';
+export const WIKI_MODE_DEFAULT = enT('wiki.modeDefault');
 
 /** The three modes, in the order both clients list them, each with its one sentence. */
 export const WIKI_MODE_LABELS: Record<WikiReviewMode, string> = {
-  manual: 'Manual',
-  tiered: 'Tiered',
-  automatic: 'Automatic',
+  manual: enT('wiki.modeManual'),
+  tiered: enT('wiki.modeTiered'),
+  automatic: enT('wiki.modeAutomatic'),
 };
 export const WIKI_MODE_NOTES: Record<WikiReviewMode, string> = {
-  manual: 'Every change from sessions, maintenance and imports waits for you in Review.',
-  tiered: 'Your own words and machine-checked entries apply at once; the rest show as Unreviewed and are not sent to agents.',
-  automatic:
-    'The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason.',
+  manual: enT('wiki.modeNoteManual'),
+  tiered: enT('wiki.modeNoteTiered'),
+  automatic: enT('wiki.modeNoteAutomatic'),
 };
+export function wikiModeLabel(mode: WikiReviewMode, t: WikiT = activeT()): string {
+  switch (mode) {
+    case 'manual': return t('wiki.modeManual');
+    case 'tiered': return t('wiki.modeTiered');
+    case 'automatic': return t('wiki.modeAutomatic');
+  }
+}
+export function wikiModeNote(mode: WikiReviewMode, t: WikiT = activeT()): string {
+  switch (mode) {
+    case 'manual': return t('wiki.modeNoteManual');
+    case 'tiered': return t('wiki.modeNoteTiered');
+    case 'automatic': return t('wiki.modeNoteAutomatic');
+  }
+}
 /** The mode a space is made with, which the list tags `default`. */
 export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';
 export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];
 
 /** The floors, said once under the three modes: what no mode lets through. */
-export const WIKI_FLOORS_LEAD = 'Always asks you, in any mode:';
-export const WIKI_FLOORS_NOTE =
-  'principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops.';
+export const WIKI_FLOORS_LEAD = enT('wiki.floorsLead');
+export const WIKI_FLOORS_NOTE = enT('wiki.floorsNote');
 
 /**
  * What the page says when the space changed its own mode: Automatic's verification sent it back to
@@ -150,50 +189,47 @@ export const WIKI_FLOORS_NOTE =
  */
 export function wikiModeFallback(
   settings: Pick<WikiSpaceSettings, 'reviewMode' | 'reviewModeChangedAt' | 'reviewModeChangedBy'>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): string | null {
-  const on = settings.reviewModeChangedAt ? wikiMonthDay(settings.reviewModeChangedAt) : null;
-  const when = on ? ` on ${on}` : '';
+  const on = settings.reviewModeChangedAt ? wikiMonthDay(settings.reviewModeChangedAt, lang) : null;
   if (settings.reviewModeChangedBy === 'verification' && settings.reviewMode === 'tiered') {
-    return `Automatic switched itself back to Tiered${when}: the check rejected more than 30% of the last 50 changes. Choose Automatic again when you want it back.`;
+    return on ? t('wiki.modeFallbackVerificationOn', { day: on }) : t('wiki.modeFallbackVerification');
   }
   if (settings.reviewModeChangedBy === 'spot_checks' && settings.reviewMode === 'manual') {
-    return `The spot checks switched this space back to Manual${when}: you rejected more than 30% of the last 10. Choose another mode when you want it back.`;
+    return on ? t('wiki.modeFallbackSpotChecksOn', { day: on }) : t('wiki.modeFallbackSpotChecks');
   }
   return null;
 }
 
-/** `Sep 27`: the day a thing happened, in the words the fallback sentence uses. */
-export function wikiMonthDay(iso: string): string | null {
+/** `Sep 27` (or localized month+day): the day a thing happened, in the words the fallback sentence uses. */
+export function wikiMonthDay(iso: string, lang: UiLanguage = activeLang()): string | null {
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime())) return null;
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+  return formatUiDate(at, lang, { month: 'short', day: 'numeric' });
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /** Maintenance: the card, its Set up form, and the rows it shows once it is on. */
-export const WIKI_MAINTENANCE = 'Maintenance';
+export const WIKI_MAINTENANCE = enT('wiki.maintenance');
 export const WIKI_MAINTENANCE_NAME = WIKI_HISTORY_MAINTENANCE;
-export const WIKI_OFF = 'Off';
-export const WIKI_ON = 'On';
-export const WIKI_SET_UP = 'Set up…';
-export const WIKI_SET_UP_TITLE = 'Set up maintenance';
-export const WIKI_STATUS = 'Status';
-export const WIKI_DAILY_LIMIT = 'Daily limit';
-export const WIKI_RUNS_A_DAY = 'runs a day';
-export const wikiRunsADay = (runs: number): string => (runs === 1 ? '1 run a day' : `${runs} ${WIKI_RUNS_A_DAY}`);
-export const WIKI_DAILY_LIMIT_NOTE =
-  'A run starts when 20 sessions have settled, or when the oldest waits a day. Each run writes at most 30 changes.';
+export const WIKI_OFF = enT('wiki.off');
+export const WIKI_ON = enT('wiki.on');
+export const WIKI_SET_UP = enT('wiki.setUp');
+export const WIKI_SET_UP_TITLE = enT('wiki.setUpTitle');
+export const WIKI_STATUS = enT('wiki.status');
+export const WIKI_DAILY_LIMIT = enT('wiki.dailyLimit');
+export const WIKI_RUNS_A_DAY = enT('wiki.runsADayUnit');
+export const wikiRunsADay = (runs: number, t: WikiT = activeT()): string => t('wiki.runsADay', { count: runs });
+export const WIKI_DAILY_LIMIT_NOTE = enT('wiki.dailyLimitNote');
 /** How far back maintenance starts reading when it is turned on (contract `space.settings.maintenance.lookbackDays`). */
-export const WIKI_LOOKBACK = 'Look back';
-export const WIKI_LOOKBACK_NOTE =
-  'How far back maintenance starts reading when you turn it on. Changing it later never moves maintenance back.';
-export const WIKI_LOOKBACK_NOW = 'From now on';
-export const WIKI_LOOKBACK_ALL = 'All history';
-export const WIKI_LOOKBACK_UNIT = 'days';
+export const WIKI_LOOKBACK = enT('wiki.lookback');
+export const WIKI_LOOKBACK_NOTE = enT('wiki.lookbackNote');
+export const WIKI_LOOKBACK_NOW = enT('wiki.lookbackNow');
+export const WIKI_LOOKBACK_ALL = enT('wiki.lookbackAll');
+export const WIKI_LOOKBACK_UNIT = enT('wiki.lookbackUnit');
 /** `Last 14 days`, `From now on`, `All history`: a look-back as its row and its picker say it. */
-export const wikiLookbackLabel = (days: number | null): string =>
-  days === null ? WIKI_LOOKBACK_ALL : days === 0 ? WIKI_LOOKBACK_NOW : days === 1 ? 'Last 1 day' : `Last ${days} ${WIKI_LOOKBACK_UNIT}`;
+export const wikiLookbackLabel = (days: number | null, t: WikiT = activeT()): string =>
+  days === null ? t('wiki.lookbackAll') : days === 0 ? t('wiki.lookbackNow') : t('wiki.lookbackDays', { count: days });
 /** The three ways a look-back is picked, in the order both clients list them: none, some days, all of history. */
 export const WIKI_LOOKBACK_CHOICES = ['now', 'days', 'all'] as const;
 export type WikiLookbackChoice = (typeof WIKI_LOOKBACK_CHOICES)[number];
@@ -205,27 +241,25 @@ export const wikiLookbackDays = (choice: WikiLookbackChoice, days: number): numb
 /** The days `Last … days` starts on: the setting's own when it looks back some days, else the default's. */
 export const wikiLookbackDaysOffered = (days: number | null): number =>
   days !== null && days > 0 ? days : WIKI_DEFAULT_MAINTENANCE_SETTINGS.lookbackDays!;
-export const WIKI_CANCEL = 'Cancel';
-export const WIKI_TURN_ON = 'Turn on';
-export const WIKI_TURN_OFF = 'Turn off';
-export const WIKI_MAINTENANCE_EDIT = 'Edit';
-export const WIKI_SAVE = 'Save';
+export const WIKI_CANCEL = enT('wiki.cancel');
+export const WIKI_TURN_ON = enT('wiki.turnOn');
+export const WIKI_TURN_OFF = enT('wiki.turnOff');
+export const WIKI_MAINTENANCE_EDIT = enT('wiki.maintenanceEdit');
+export const WIKI_SAVE = enT('wiki.save');
 /** What the workspace picker says before the owner has picked one. */
-export const WIKI_NO_WORKSPACE = 'Pick a workspace';
+export const WIKI_NO_WORKSPACE = enT('wiki.noWorkspace');
 
 /**
  * Maintenance as the server executes the wiki (design §2.2, mock 35 ①②; contract `jobs.executor.read`): there is no
  * provider — the model is the deployment's System model, said read-only with its state — the workspace is where the
  * repository is read from, and one sentence says where the material goes.
  */
-export const WIKI_REPO_FROM = 'Reads the repository from';
-export const WIKI_REPO_FROM_NOTE = 'The runner that checks out this codebase; the server reads the repository there.';
-export const WIKI_MODEL = 'Model';
-export const WIKI_MODEL_NOTE = 'Set by this deployment, the same for every space.';
-export const WIKI_MAINTENANCE_NOTE_SERVER =
-  'Keeps the wiki up to date from sessions, tasks and receipts as they settle. Runs on the server with this deployment’s System model.';
-export const WIKI_PRIVACY_NOTE =
-  'The wiki sends its material — session summaries, entries and repository excerpts — to this deployment’s System model.';
+export const WIKI_REPO_FROM = enT('wiki.repoFrom');
+export const WIKI_REPO_FROM_NOTE = enT('wiki.repoFromNote');
+export const WIKI_MODEL = enT('wiki.model');
+export const WIKI_MODEL_NOTE = enT('wiki.modelNote');
+export const WIKI_MAINTENANCE_NOTE_SERVER = enT('wiki.maintenanceNoteServer');
+export const WIKI_PRIVACY_NOTE = enT('wiki.privacyNote');
 
 /** A workspace as the picker lists it: its name, and the runner it lives on (Orbit Cloud for the managed one). */
 export function wikiWorkspaceLabel(
@@ -254,13 +288,13 @@ export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_M
 
 // ── The marks an entry wears, and the owner's two answers (mocks 17–18) ─────────────────────────
 
-export const WIKI_CONFIRM = 'Confirm';
-export const WIKI_CONFIRMED = 'Confirmed';
-export const WIKI_REJECTED = 'Rejected';
+export const WIKI_CONFIRM = enT('wiki.confirm');
+export const WIKI_CONFIRMED = enT('wiki.confirmed');
+export const WIKI_REJECTED = enT('wiki.rejected');
 /** Under the reason menu of an entry's Reject: there is no session to send it back to. */
-export const WIKI_REJECT_ON_RECORD = 'The reason goes on the record.';
+export const WIKI_REJECT_ON_RECORD = enT('wiki.rejectOnRecord');
 /** Where it's used, for an entry the push leaves out until the owner confirms it. */
-export const WIKI_NOT_SENT_UNREVIEWED = 'Not sent to agents while it is Unreviewed.';
+export const WIKI_NOT_SENT_UNREVIEWED = enT('wiki.notSentUnreviewed');
 
 export type WikiMarkTone = 'green' | 'muted' | 'amber';
 
@@ -271,10 +305,9 @@ export interface WikiMarkBanner {
   text: string;
 }
 
-export const WIKI_BANNER_AUTO = 'applied without asking you, and sent to agents. Reject takes it back.';
-export const WIKI_BANNER_UNREVIEWED = 'applied without review, and not sent to agents until you confirm it.';
-export const WIKI_BANNER_WEB_DERIVED =
-  'this session read web pages before proposing. Confirming shows it to agents.';
+export const WIKI_BANNER_AUTO = enT('wiki.bannerAuto');
+export const WIKI_BANNER_UNREVIEWED = enT('wiki.bannerUnreviewed');
+export const WIKI_BANNER_WEB_DERIVED = enT('wiki.bannerWebDerived');
 
 /**
  * Whether the owner's two answers apply to an entry: it is live, and it is what a review mode applied
@@ -291,21 +324,30 @@ export function wikiCanConfirm(entry: Pick<WikiEntry, 'status' | 'trust'>): bool
 }
 
 /** The bar an entry's page draws under its head, or none for an entry no mode applied. */
-export function wikiMarkBanner(entry: Pick<WikiEntry, 'status' | 'trust' | 'tainted'>): WikiMarkBanner | null {
+export function wikiMarkBanner(entry: Pick<WikiEntry, 'status' | 'trust' | 'tainted'>, t: WikiT = activeT()): WikiMarkBanner | null {
   if (!wikiEntryAnswerable(entry)) return null;
-  if (entry.tainted) return { tone: 'amber', lead: 'Web-derived', text: WIKI_BANNER_WEB_DERIVED };
-  if (entry.trust === 'auto') return { tone: 'green', lead: 'Auto', text: WIKI_BANNER_AUTO };
-  return { tone: 'muted', lead: 'Unreviewed', text: WIKI_BANNER_UNREVIEWED };
+  if (entry.tainted) return { tone: 'amber', lead: t('wiki.trustExternal'), text: t('wiki.bannerWebDerived') };
+  if (entry.trust === 'auto') return { tone: 'green', lead: t('wiki.trustAuto'), text: t('wiki.bannerAuto') };
+  return { tone: 'muted', lead: t('wiki.trustUnreviewed'), text: t('wiki.bannerUnreviewed') };
 }
 
 /** A verdict as the bar's second line says it. */
 export const WIKI_VERDICT_WORDS: Record<string, string> = {
-  supported: 'supported',
-  partial: 'partly supported',
-  unsupported: 'not supported',
-  duplicate: 'a duplicate',
+  supported: enT('wiki.verdictSupported'),
+  partial: enT('wiki.verdictPartial'),
+  unsupported: enT('wiki.verdictUnsupported'),
+  duplicate: enT('wiki.verdictDuplicate'),
 };
-export const WIKI_CAPPED_AT_UNREVIEWED = 'capped at Unreviewed';
+export function wikiVerdictWord(verdict: string, t: WikiT = activeT()): string {
+  switch (verdict) {
+    case 'supported': return t('wiki.verdictSupported');
+    case 'partial': return t('wiki.verdictPartial');
+    case 'unsupported': return t('wiki.verdictUnsupported');
+    case 'duplicate': return t('wiki.verdictDuplicate');
+    default: return verdict;
+  }
+}
+export const WIKI_CAPPED_AT_UNREVIEWED = enT('wiki.cappedAtUnreviewed');
 
 /** A verdict that what it could read held at Unreviewed, whatever it said (contract `reviewModes.verification.evidence`). */
 function wikiEvidenceCaps(evidence: string | null | undefined): boolean {
@@ -321,12 +363,12 @@ export function wikiCheckedLine(input: {
   tainted: boolean;
   who: string | null;
   when: string | null;
-}): string {
+}, t: WikiT = activeT()): string {
   const parts: string[] = [];
   if (input.verification) {
-    const verdict = WIKI_VERDICT_WORDS[input.verification.verdict] ?? input.verification.verdict;
-    parts.push(`Checked by ${input.verification.model}: ${verdict}`);
-    if (input.tainted || wikiEvidenceCaps(input.verification.evidence)) parts.push(WIKI_CAPPED_AT_UNREVIEWED);
+    const verdict = wikiVerdictWord(input.verification.verdict, t);
+    parts.push(t('wiki.checkedBy', { model: input.verification.model, verdict }));
+    if (input.tainted || wikiEvidenceCaps(input.verification.evidence)) parts.push(t('wiki.cappedAtUnreviewed'));
   }
   if (input.who) parts.push(input.when ? `${input.who}, ${input.when}` : input.who);
   return parts.join(' · ');
@@ -334,50 +376,60 @@ export function wikiCheckedLine(input: {
 
 // ── One run (mock 17 ⑧, 18 ④⑤) ──────────────────────────────────────────────────────────────────
 
-export const WIKI_RUN = 'run';
-export const WIKI_VIEW_RUN = 'View run';
-export const WIKI_REVERT_RUN = 'Revert run…';
-export const WIKI_REVERT_RUN_CONFIRM = 'Revert run';
-export const WIKI_REVERT_TITLE = 'Revert this run?';
-export const WIKI_REVERT_KEEPS = 'Changes you have confirmed, edited or rejected since are left as they are.';
-export const WIKI_REVERTED = 'Reverted';
-export const WIKI_OPEN_SESSION = 'Open session';
-export const WIKI_RUN_ADDED = 'Added';
-export const WIKI_RUN_AMENDED = 'Amended';
-export const WIKI_RUN_REINFORCED = 'Reinforced';
-/**
- * What a run settled about challenged entries (contract `reviewModes.challenge.triage.apply`), whoever wrote or confirmed
- * them: each with what was done, why, and what it said before; Undo takes one back alone (`reviewModes.revert.one`).
- */
-export const WIKI_RUN_SETTLED = 'Settled challenges';
-export const WIKI_SETTLED_RETIRED = 'Retired';
-export const WIKI_SETTLED_AMENDED = 'Amended';
-export const WIKI_SETTLED_REPAIRED = 'File reference updated';
-export const WIKI_SETTLED_BEFORE = 'Before';
-export const WIKI_SETTLED_UNDO = 'Undo';
-export const WIKI_SETTLED_UNDONE = 'Undone';
+export const WIKI_RUN = enT('wiki.runWord');
+export const WIKI_VIEW_RUN = enT('wiki.viewRun');
+export const WIKI_REVERT_RUN = enT('wiki.revertRun');
+export const WIKI_REVERT_RUN_CONFIRM = enT('wiki.revertRunConfirm');
+export const WIKI_REVERT_TITLE = enT('wiki.revertTitle');
+export const WIKI_REVERT_KEEPS = enT('wiki.revertKeeps');
+export const WIKI_REVERTED = enT('wiki.reverted');
+export const WIKI_OPEN_SESSION = enT('wiki.openSession');
+export const WIKI_RUN_ADDED = enT('wiki.runAdded');
+export const WIKI_RUN_AMENDED = enT('wiki.runAmended');
+export const WIKI_RUN_REINFORCED = enT('wiki.runReinforced');
+export const WIKI_RUN_SETTLED = enT('wiki.runSettled');
+export const WIKI_SETTLED_RETIRED = enT('wiki.settledRetired');
+export const WIKI_SETTLED_AMENDED = enT('wiki.settledAmended');
+export const WIKI_SETTLED_REPAIRED = enT('wiki.settledRepaired');
+export const WIKI_SETTLED_BEFORE = enT('wiki.settledBefore');
+export const WIKI_SETTLED_UNDO = enT('wiki.settledUndo');
+export const WIKI_SETTLED_UNDONE = enT('wiki.settledUndone');
 
 /** Who a run was, as its page's kicker and its Recently changed row name it. */
 export const WIKI_ORIGIN_WORDS: Record<string, string> = {
   maintenance: WIKI_HISTORY_MAINTENANCE,
-  import: 'Import',
-  agent: 'A session',
-  watch: 'A watch',
-  owner: 'You',
+  import: enT('wiki.originImport'),
+  agent: enT('wiki.originAgent'),
+  watch: enT('wiki.originWatch'),
+  owner: enT('wiki.originOwner'),
 };
 
-export const wikiRunKicker = (origin: string): string => `${WIKI_ORIGIN_WORDS[origin] ?? origin} · ${WIKI_RUN}`;
+export function wikiOriginWord(origin: string, t: WikiT = activeT()): string {
+  switch (origin) {
+    case 'maintenance': return t('wiki.historyMaintenance');
+    case 'import': return t('wiki.originImport');
+    case 'agent': return t('wiki.originAgent');
+    case 'watch': return t('wiki.originWatch');
+    case 'owner': return t('wiki.originOwner');
+    default: return origin;
+  }
+}
+
+export const wikiRunKicker = (origin: string, t: WikiT = activeT()): string =>
+  t('wiki.runKicker', { origin: wikiOriginWord(origin, t) });
 /** `Sep 28, 07:41`: when a run was recorded, as its page's meta line says it. */
-export function wikiRunWhen(iso: string): string {
+export function wikiRunWhen(iso: string, lang: UiLanguage = activeLang()): string {
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime())) return '';
   const pad = (value: number): string => String(value).padStart(2, '0');
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}, ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return `${wikiMonthDay(iso, lang)}, ${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
-export const wikiAppliedChanges = (count: number): string =>
-  `Applied ${count} change${count === 1 ? '' : 's'}`;
-export const wikiRejectedByCheck = (count: number): string => `${count} rejected by the check`;
-export const wikiToReview = (count: number): string => `${count} to review`;
+export const wikiAppliedChanges = (count: number, t: WikiT = activeT()): string =>
+  t('wiki.appliedChanges', { count });
+export const wikiRejectedByCheck = (count: number, t: WikiT = activeT()): string =>
+  t('wiki.rejectedByCheck', { count: String(count) });
+export const wikiToReview = (count: number, t: WikiT = activeT()): string =>
+  t('wiki.toReviewCount', { count: String(count) });
 
 /** One entry a run changed, as its page lists it. */
 export interface WikiRunRow {
@@ -474,7 +526,7 @@ export interface WikiSettledRow extends WikiRunRow {
 }
 
 function settledRow(
-  op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>, undoable: readonly string[], undone: readonly string[],
+  op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>, undoable: readonly string[], undone: readonly string[], t: WikiT = activeT(),
 ): WikiSettledRow {
   const payload = (op.payload ?? {}) as {
     reason?: unknown; changes?: Record<string, unknown>;
@@ -493,7 +545,7 @@ function settledRow(
   if (!wording && Array.isArray(before.anchors)) said.push(before.anchors.map((anchor) => String(anchor.path ?? '')).filter(Boolean).join(', '));
   return {
     ...runRow(op, entries),
-    did: op.op === 'retire' ? WIKI_SETTLED_RETIRED : wording ? WIKI_SETTLED_AMENDED : WIKI_SETTLED_REPAIRED,
+    did: op.op === 'retire' ? t('wiki.settledRetired') : wording ? t('wiki.settledAmended') : t('wiki.settledRepaired'),
     reason: typeof payload.reason === 'string' ? payload.reason : '',
     before: said.filter((line) => line !== ''),
     undoable: undoable.includes(op.id),
@@ -521,12 +573,15 @@ function runRow(op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>): W
 }
 
 /** The run's counts in a line, as its page's summary and its Recently changed row say them. */
-export function wikiRunCounts(summary: Pick<WikiRunSummary, 'auto' | 'unreviewed' | 'rejectedByCheck' | 'toReview'>): string[] {
+export function wikiRunCounts(
+  summary: Pick<WikiRunSummary, 'auto' | 'unreviewed' | 'rejectedByCheck' | 'toReview'>,
+  t: WikiT = activeT(),
+): string[] {
   const parts: string[] = [];
-  if (summary.auto > 0) parts.push(`${summary.auto} Auto`);
-  if (summary.unreviewed > 0) parts.push(`${summary.unreviewed} Unreviewed`);
-  if (summary.rejectedByCheck > 0) parts.push(wikiRejectedByCheck(summary.rejectedByCheck));
-  if (summary.toReview > 0) parts.push(wikiToReview(summary.toReview));
+  if (summary.auto > 0) parts.push(t('wiki.runCountAuto', { count: String(summary.auto) }));
+  if (summary.unreviewed > 0) parts.push(t('wiki.runCountUnreviewed', { count: String(summary.unreviewed) }));
+  if (summary.rejectedByCheck > 0) parts.push(wikiRejectedByCheck(summary.rejectedByCheck, t));
+  if (summary.toReview > 0) parts.push(wikiToReview(summary.toReview, t));
   return parts;
 }
 
@@ -537,34 +592,24 @@ export function wikiRunCounts(summary: Pick<WikiRunSummary, 'auto' | 'unreviewed
  */
 export function wikiRevertBody(
   summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends'> & Partial<Pick<WikiRunSummary, 'revertRetires' | 'revertSupersedes'>>,
+  t: WikiT = activeT(),
 ): string {
   const retires = summary.revertRetires ?? 0;
   const supersedes = summary.revertSupersedes ?? 0;
   const total = summary.revertAdds + summary.revertAmends + retires + supersedes;
   const clauses: string[] = [];
-  if (summary.revertAdds > 0) {
-    clauses.push(`${summary.revertAdds} added ${summary.revertAdds === 1 ? 'entry is' : 'entries are'} withdrawn`);
-  }
-  if (summary.revertAmends > 0) {
-    clauses.push(
-      `${summary.revertAmends} amended ${summary.revertAmends === 1 ? 'one goes back to its' : 'ones go back to their'} previous revision`,
-    );
-  }
-  if (retires > 0) {
-    clauses.push(`${retires} retired ${retires === 1 ? 'entry is' : 'entries are'} restored`);
-  }
-  if (supersedes > 0) {
-    clauses.push(`${supersedes} superseded ${supersedes === 1 ? 'entry is' : 'entries are'} restored`);
-  }
-  const head = `The ${total} change${total === 1 ? '' : 's'} it applied ${total === 1 ? 'is' : 'are'} undone`;
-  const joined = clauses.length <= 2
-    ? clauses.join(' and ')
-    : `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`;
-  const body = clauses.length > 0 ? `${head}: ${joined}` : head;
+  if (summary.revertAdds > 0) clauses.push(t('wiki.revertClauseAdded', { count: summary.revertAdds }));
+  if (summary.revertAmends > 0) clauses.push(t('wiki.revertClauseAmended', { count: summary.revertAmends }));
+  if (retires > 0) clauses.push(t('wiki.revertClauseRetired', { count: retires }));
+  if (supersedes > 0) clauses.push(t('wiki.revertClauseSuperseded', { count: supersedes }));
+  if (clauses.length === 0) return t('wiki.revertBodySimple', { count: total });
+  const joined = clauses.length === 1
+    ? clauses[0]!
+    : t('wiki.listJoinAnd', { head: clauses.slice(0, -1).join(', '), tail: clauses[clauses.length - 1]! });
   if ((retires > 0 || supersedes > 0) && summary.revertAdds === 0 && summary.revertAmends === 0) {
-    return `${body}. Restored ${total === 1 ? 'entry returns' : 'entries return'} as unreviewed.`;
+    return t('wiki.revertBodyRestored', { count: total, clauses: joined });
   }
-  return `${body}. Agents stop getting ${total === 1 ? 'it' : 'them'}.`;
+  return t('wiki.revertBodyStandard', { count: total, clauses: joined });
 }
 
 // ── Recently changed: one run is one row ────────────────────────────────────────────────────────
@@ -619,19 +664,20 @@ export function wikiRecentRows<T extends WikiRecentItem>(items: readonly T[]): A
 // in an ellipsis. None of them is the card's filled answer: Review's filled button means "do what this card
 // proposes", and a challenge has no such answer. WIKI_AMEND and WIKI_RETIRE stay the words of the form and the
 // dialog the two open.
-export const WIKI_RECONFIRM = 'Keep';
-export const WIKI_AMEND = 'Amend';
-export const WIKI_AMEND_ANSWER = 'Amend…';
-export const WIKI_RETIRE = 'Retire';
-export const WIKI_RETIRE_ANSWER = 'Retire…';
+export const WIKI_RECONFIRM = enT('wiki.reconfirm');
+export const WIKI_AMEND = enT('wiki.amend');
+export const WIKI_AMEND_ANSWER = enT('wiki.amendAnswer');
+export const WIKI_RETIRE = enT('wiki.retire');
+export const WIKI_RETIRE_ANSWER = enT('wiki.retireAnswer');
 /** The After row above the answers: what each one does to the entry, and that Retire cannot be undone. */
-export const WIKI_CHALLENGE_AFTER_KEEP = 'Clears the challenge and restores normal search visibility. You can still retire it later.';
-export const WIKI_CHALLENGE_AFTER_AMEND = 'Publishes your version, clears the challenge, and re-checks its anchors.';
-export const WIKI_CHALLENGE_AFTER_RETIRE = 'Removes it from search and active knowledge. It stays in History, struck through.';
-export const WIKI_CHALLENGE_WAITS = 'Quarantined in default search until you answer (confirmed entries remain visible with a warning).';
-export const WIKI_CHALLENGED = 'Challenged';
-export const WIKI_AMEND_NOTE = 'Your version replaces the entry, and its anchors are checked again.';
-export const wikiCheckedOnMain = (ref: string): string => `checked on main at ${shortSha(ref)}`;
+export const WIKI_CHALLENGE_AFTER_KEEP = enT('wiki.challengeAfterKeep');
+export const WIKI_CHALLENGE_AFTER_AMEND = enT('wiki.challengeAfterAmend');
+export const WIKI_CHALLENGE_AFTER_RETIRE = enT('wiki.challengeAfterRetire');
+export const WIKI_CHALLENGE_WAITS = enT('wiki.challengeWaits');
+export const WIKI_CHALLENGED = enT('wiki.challenged');
+export const WIKI_AMEND_NOTE = enT('wiki.amendNote');
+export const wikiCheckedOnMain = (ref: string, t: WikiT = activeT()): string =>
+  t('wiki.checkedOnMain', { ref: shortSha(ref) });
 
 /** One anchor that no longer holds, in the words the server's own challenge reason uses. */
 export interface WikiBrokenAnchor {
@@ -645,25 +691,25 @@ export interface WikiBrokenAnchor {
  * way `anchorChallengeReason` on the server says them. Empty for a challenge a session filed about
  * something else, which the card then explains with its own reason.
  */
-export function wikiBrokenAnchors(anchors: readonly WikiAnchor[] | null | undefined): WikiBrokenAnchor[] {
+export function wikiBrokenAnchors(anchors: readonly WikiAnchor[] | null | undefined, t: WikiT = activeT()): WikiBrokenAnchor[] {
   return (anchors ?? []).flatMap((anchor): WikiBrokenAnchor[] => {
     const state = anchor.check?.state;
     if (state !== 'changed' && state !== 'missing') return [];
-    return [{ state, label: wikiAnchorWords(anchor) }];
+    return [{ state, label: wikiAnchorWords(anchor, t) }];
   });
 }
 
-export function wikiAnchorWords(anchor: WikiAnchor): string {
+export function wikiAnchorWords(anchor: WikiAnchor, t: WikiT = activeT()): string {
   const row = anchor as unknown as { type?: string; path?: string; symbol?: string; sha?: string };
   switch (row.type) {
     case 'path':
-      return `path ${row.path ?? ''}`;
+      return t('wiki.anchorPath', { path: row.path ?? '' });
     case 'symbol':
-      return `symbol ${row.symbol ?? ''} in ${row.path ?? ''}`;
+      return t('wiki.anchorSymbolIn', { symbol: row.symbol ?? '', path: row.path ?? '' });
     case 'commit':
-      return `commit ${shortSha(row.sha ?? '')}`;
+      return t('wiki.anchorCommit', { sha: shortSha(row.sha ?? '') });
     default:
-      return `${row.type ?? 'unknown'} anchor`;
+      return t('wiki.anchorUnknown', { type: row.type ?? 'unknown' });
   }
 }
 

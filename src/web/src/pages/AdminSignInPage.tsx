@@ -10,6 +10,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
 import { copyText } from '../lib/clipboard';
 import { authMethodsQuery } from '../lib/googleLink';
+import { englishTranslator, useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 
 type SignupPolicy = 'EXISTING_ACCOUNTS' | 'OPEN';
@@ -26,18 +27,15 @@ export interface GoogleSignInSettings {
   redirectUri: string;
 }
 
-export const SIGN_IN_SETTINGS_TITLE = 'Google sign-in';
+export const SIGN_IN_SETTINGS_TITLE = englishTranslator.t('admin.signInGoogleTitle');
 /** Said wherever open sign-up is chosen (§5.6, §7.1). */
-export const OPEN_SIGNUP_WARNING =
-  'Any Google account can create an account on this server: its first sign-in opens a member account with no password.';
-export const INCOMPLETE_WARNING = 'Google sign-in stays off until both the client ID and the client secret are saved.';
+export const OPEN_SIGNUP_WARNING = englishTranslator.t('admin.signInOpenSignupWarning');
+export const INCOMPLETE_WARNING = englishTranslator.t('admin.signInIncompleteWarning');
 /**
  * Said when the saved secret no longer decrypts (§7.1): the switch may read on, but nobody can sign in
  * with Google until the secret is entered again. Entering the secret is the fix, so say so.
  */
-export const SECRET_UNREADABLE_WARNING =
-  'The saved client secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed. '
-  + 'Google sign-in is not working: paste the client secret again and save.';
+export const SECRET_UNREADABLE_WARNING = englishTranslator.t('admin.signInSecretUnreadableWarning');
 
 export const googleSignInSettingsQuery = () =>
   queryOptions({
@@ -55,6 +53,7 @@ export const googleSignInSettingsQuery = () =>
  * answers the setting as the server now holds it, which is what the page shows from then on.
  */
 export function AdminSignInPage() {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const saved = useQuery(googleSignInSettingsQuery());
@@ -71,14 +70,14 @@ export function AdminSignInPage() {
       void qc.invalidateQueries({ queryKey: authMethodsQuery().queryKey });
       setDraft({});
       setSecret('');
-      message.success('Sign-in settings saved');
+      message.success(t('admin.signInSaveSuccess'));
     },
-    onError: (e: Error) => message.error("Couldn't save the sign-in settings", e.message),
+    onError: (e: Error) => message.error(t('admin.signInSaveError'), e.message),
   });
 
   const copy = async (uri: string) => {
-    if (await copyText(uri)) message.success('Redirect URI copied');
-    else message.error("Couldn't copy the redirect URI", 'Select it and copy it by hand.');
+    if (await copyText(uri)) message.success(t('admin.signInRedirectCopied'));
+    else message.error(t('admin.signInRedirectCopyError'), t('admin.signInCopyManualHint'));
   };
 
   if (saved.isPending) {
@@ -91,9 +90,9 @@ export function AdminSignInPage() {
   if (saved.isError) {
     return (
       <div className="settings-page">
-        <SettingsHeader title="Sign-in" />
+        <SettingsHeader title={t('admin.navSignIn')} />
         <p className="admin-signin-error" role="alert">
-          Couldn’t load the sign-in settings: {saved.error.message}
+          {t('admin.signInLoadError', { error: saved.error.message })}
         </p>
       </div>
     );
@@ -125,22 +124,22 @@ export function AdminSignInPage() {
   return (
     <form className="settings-page admin-form" onSubmit={submit} aria-labelledby={ids.title}>
       <SettingsHeader
-        title="Sign-in"
-        description="How people sign in to this server. A password always works; Google is optional."
+        title={t('admin.navSignIn')}
+        description={t('admin.signInDesc')}
       />
       {settings.secretUnreadable && (
         <div className="admin-signin-warning" role="alert">
-          {SECRET_UNREADABLE_WARNING}
+          {t('admin.signInSecretUnreadableWarning')}
         </div>
       )}
       <SettingsSection
-        title={<span id={ids.title}>{SIGN_IN_SETTINGS_TITLE}</span>}
-        action={<Badge tone={on ? 'success' : 'default'}>{on ? 'On' : 'Off'}</Badge>}
+        title={<span id={ids.title}>{t('admin.signInGoogleTitle')}</span>}
+        action={<Badge tone={on ? 'success' : 'default'}>{on ? t('common.on') : t('common.off')}</Badge>}
       >
         <SettingsCard>
           <SettingsRow
-            title={<span id={ids.enabled}>Allow signing in with Google</span>}
-            description="The login page offers Continue with Google, on the web and in the apps."
+            title={<span id={ids.enabled}>{t('admin.signInAllowGoogle')}</span>}
+            description={t('admin.signInAllowGoogleDesc')}
             control={
               <Switch
                 aria-labelledby={ids.enabled}
@@ -150,8 +149,8 @@ export function AdminSignInPage() {
             }
           />
           <SettingsRow
-            title={<label htmlFor={ids.clientId}>Client ID</label>}
-            description="From the OAuth client in the Google Cloud console."
+            title={<label htmlFor={ids.clientId}>{t('admin.signInClientId')}</label>}
+            description={t('admin.signInClientIdDesc')}
             control={
               <Input
                 id={ids.clientId}
@@ -165,13 +164,13 @@ export function AdminSignInPage() {
             }
           />
           <SettingsRow
-            title={<label htmlFor={ids.secret}>Client secret</label>}
+            title={<label htmlFor={ids.secret}>{t('admin.signInClientSecret')}</label>}
             description={
               settings.secretUnreadable
-                ? 'The saved secret cannot be decrypted. Paste the client secret again to replace it.'
+                ? t('admin.signInSecretUnreadableDesc')
                 : settings.hasSecret
-                  ? 'A secret is saved. It is never shown again; leave this empty to keep it.'
-                  : 'No secret is saved yet. Once saved, it is never shown again.'
+                  ? t('admin.signInSecretSavedDesc')
+                  : t('admin.signInSecretEmptyDesc')
             }
             control={
               <Input
@@ -181,10 +180,10 @@ export function AdminSignInPage() {
                 value={secret}
                 placeholder={
                   settings.secretUnreadable
-                    ? 'Not readable — paste the client secret again'
+                    ? t('admin.signInSecretUnreadablePlaceholder')
                     : settings.hasSecret
-                      ? 'Saved — enter a new one to replace it'
-                      : 'Paste the client secret'
+                      ? t('admin.signInSecretSavedPlaceholder')
+                      : t('admin.signInSecretEmptyPlaceholder')
                 }
                 autoComplete="new-password"
                 spellCheck={false}
@@ -193,11 +192,11 @@ export function AdminSignInPage() {
             }
           />
           <SettingsRow
-            title={<span id={ids.policy}>Who can sign in with Google</span>}
+            title={<span id={ids.policy}>{t('admin.signInPolicyTitle')}</span>}
             description={
               signupPolicy === 'OPEN'
-                ? 'Open sign-up: any Google account opens a member account here.'
-                : 'People who already have an account. Add someone in Users.'
+                ? t('admin.signInPolicyOpenDesc')
+                : t('admin.signInPolicyExistingDesc')
             }
             control={
               <Select<SignupPolicy>
@@ -205,33 +204,33 @@ export function AdminSignInPage() {
                 style={{ width: 240 }}
                 value={signupPolicy}
                 options={[
-                  { value: 'EXISTING_ACCOUNTS', label: 'Existing accounts only' },
-                  { value: 'OPEN', label: 'Anyone with a Google account' },
+                  { value: 'EXISTING_ACCOUNTS', label: t('admin.signInPolicyExistingOption') },
+                  { value: 'OPEN', label: t('admin.signInPolicyOpenOption') },
                 ]}
                 onValueChange={(value) => value && setDraft((d) => ({ ...d, signupPolicy: value }))}
               />
             }
           />
           <SettingsRow
-            title="Authorized redirect URI"
+            title={t('admin.signInRedirectUri')}
             description={<code className="admin-row-code">{settings.redirectUri}</code>}
             control={
               <Button size="small" onClick={() => void copy(settings.redirectUri)}>
-                Copy
+                {t('admin.copy')}
               </Button>
             }
           />
         </SettingsCard>
         {signupPolicy === 'OPEN' && (
           <div className="admin-signin-warning admin-form-note" role="note">
-            {OPEN_SIGNUP_WARNING}
+            {t('admin.signInOpenSignupWarning')}
           </div>
         )}
-        {incomplete && <div className="admin-signin-note">{INCOMPLETE_WARNING}</div>}
+        {incomplete && <div className="admin-signin-note">{t('admin.signInIncompleteWarning')}</div>}
       </SettingsSection>
       <div className="admin-form-actions">
         <Button variant="primary" type="submit" disabled={!changed} loading={save.isPending}>
-          Save
+          {t('common.save')}
         </Button>
       </div>
     </form>

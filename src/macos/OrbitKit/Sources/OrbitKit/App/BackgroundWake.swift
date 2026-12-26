@@ -331,7 +331,7 @@ public enum BackgroundWakeCard {
     public static let tailLines = 8
 
     /// What happened, at a glance. Also what a folded exchange says (`OrbitExchangeFold`).
-    public static func title(_ wake: BackgroundWake) -> String { "Scheduled wakeup" }
+    public static func title(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Sessions.consoleHandoffWaitWakeup) }
 
     /// What the line names after its title: why the wakeup was asked for.
     public static func lineName(_ wake: BackgroundWake) -> String? {
@@ -344,22 +344,26 @@ public enum BackgroundWakeCard {
     /// The span is `WatchProjection.duration`, which is the browser's `formatSpan` at every span,
     /// not only over the [60, 86400] seconds the control plane clamps a delay to
     /// (`SCHEDULED_WAKEUP_MIN_DELAY_SECONDS`, `..._MAX_...`) — which is all of it this row reaches.
-    public static func wakeupMeta(_ wakeup: ScheduledWakeup, now: Date = Date()) -> String {
+    public static func wakeupMeta(_ wakeup: ScheduledWakeup, now: Date = Date(),
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var parts: [String] = []
         if let delay = wakeup.delaySeconds {
-            parts.append("Asked for \(WatchProjection.duration(TimeInterval(delay))) out")
+            let span = l10n.spanWords(WatchProjection.duration(TimeInterval(delay)))
+            parts.append(l10n.t(OrbitL10n.Projects.wakeAskedFor, ["span": .text(span)]))
         }
         if let dueAt = wakeup.dueAt, let relative = RelativeTime.format(dueAt, now: now) {
-            parts.append("came due \(relative)")
+            parts.append(l10n.t(OrbitL10n.Projects.wakeCameDue, ["ago": .text(l10n.agoWords(relative))]))
         }
         return parts.joined(separator: " · ")
     }
 
+    // Catalog keys, resolved with `OrbitL10n.t`.
+
     /// Who queued the turn, said in the fold. When is on the line itself.
-    public static let meta = "Queued by a scheduled wakeup, not typed by you"
+    public static let meta = OrbitL10n.Projects.wakeQueuedBy
 
     /// The runner never confirmed the engine received the turn.
-    public static let undelivered = "The session has not confirmed it received this."
+    public static let undelivered = OrbitL10n.Sessions.messageUndelivered
 
     /// How far a wake written into the running turn has got, in a steer's own words
     /// (`SteerDelivery.state`) — "Sending…" while it waits for the runner, then "Waiting to be read"
@@ -368,13 +372,14 @@ public enum BackgroundWakeCard {
     /// only account of it there is. Nil for every other wake, and for one that never arrived, which
     /// `undelivered` already says. Web parity: `Transcript.tsx` hands the line
     /// `node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined`.
-    public static func steerState(steer: Bool, delivery: String?, undelivered: Bool) -> String? {
+    public static func steerState(steer: Bool, delivery: String?, undelivered: Bool,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard steer, !undelivered, delivery != "failed", delivery != "unconfirmed" else { return nil }
-        return SteerDelivery.state(delivery).label
+        return SteerDelivery.state(delivery, l10n: l10n).label
     }
 
     /// The fold the original text stays behind.
-    public static let rawSummary = "What the agent received"
+    public static let rawSummary = OrbitL10n.Projects.watchWakeReceived
 
     /// Whether the turn this line draws is also somebody's message.
     ///

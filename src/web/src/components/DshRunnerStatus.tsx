@@ -7,13 +7,13 @@ import { DSH_KEY_ONLY_HINT, DSH_STATE_HINT, DSH_STATE_LABEL, dshRunnerState } fr
 import { encodeId } from '../lib/idCodec';
 import { runnersQuery } from '../lib/queries';
 import { engineVersionNumber, updateNoteOf } from '../lib/runnerEngines';
-import { RUNNER_ENGINE_USES_API_KEYS } from '../lib/runnerCopy';
 import { useToast } from '../lib/toast';
 import { EngineTile } from './ProviderGallery';
 import type { Runner } from './TasksSidePanel';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
 
 /**
  * DeepSeek Harness on one machine, as a row of its card in Infrastructure's Machines (and of the
@@ -27,6 +27,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * not be online.
  */
 export function DshRunnerStatus({ runner }: { runner: Runner }) {
+  const { t } = useLocale();
   const message = useToast();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -34,18 +35,18 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
     mutationFn: () =>
       api(`/runners/${encodeId(runner.id)}/install`, { method: 'POST', body: { engine: AgentProvider.DSH } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error("Couldn't install DeepSeek Harness", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerDshInstallFailed'), e.message),
   });
   const health = runner.engines?.find((engine) => engine.engine === AgentProvider.DSH);
   const state = dshRunnerState(runner);
   const relay = runner.install?.engine === AgentProvider.DSH ? runner.install : null;
   const installing = relay?.status === 'pending' || relay?.status === 'installing';
-  const note = health?.installed ? updateNoteOf(health.update) : null;
+  const note = health?.installed ? updateNoteOf(health.update, undefined, undefined, undefined, t) : null;
   const status = installing
-    ? { tone: 'blue' as const, label: 'Installing…' }
+    ? { tone: 'blue' as const, label: t('settings.machinesInstallingEllipsis') }
     : state === 'ready'
-      ? { tone: 'default' as const, label: RUNNER_ENGINE_USES_API_KEYS }
-      : { tone: state === 'updateRunner' || state === 'unsupportedVersion' ? ('orange' as const) : ('default' as const), label: DSH_STATE_LABEL[state] };
+      ? { tone: 'default' as const, label: t('settings.runnerEngineUsesApiKeys') }
+      : { tone: state === 'updateRunner' || state === 'unsupportedVersion' ? ('orange' as const) : ('default' as const), label: t(DSH_STATE_LABEL[state]) };
   return (
     <div className="re-row" data-engine={AgentProvider.DSH}>
       <div className="re-id">
@@ -53,10 +54,10 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
         <div style={{ minWidth: 0 }}>
           <div className="re-name">{ENGINE_CLI_NAMES[AgentProvider.DSH]}</div>
           {installing ? (
-            <div className="re-meta">{health?.installed ? 'Reinstalling' : 'Not installed yet'}</div>
+            <div className="re-meta">{health?.installed ? t('projects.runnerEngineReinstalling') : t('projects.runnerEngineNotInstalledYet')}</div>
           ) : health?.installed ? (
             <div className="re-meta">
-              {health.version ? engineVersionNumber(health.version) : 'version not reported'}
+              {health.version ? engineVersionNumber(health.version) : t('projects.runnerVersionNotReported')}
               {note && (
                 <Tooltip content={health.update?.message} delay={TEXT_TOOLTIP_DELAY_MS}>
                   <span className={`re-upd${note.tone === 'warn' && runner.online ? ' warn' : ''}`}>
@@ -67,7 +68,7 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
               )}
             </div>
           ) : (
-            state === 'notInstalled' && <div className="re-meta">Not installed — Orbit can install it here</div>
+            state === 'notInstalled' && <div className="re-meta">{t('projects.runnerEngineOfferInstall')}</div>
           )}
         </div>
       </div>
@@ -87,7 +88,7 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
             loading={install.isPending}
             onClick={() => install.mutate()}
           >
-            Install
+            {t('sessions.transcriptInstall')}
           </Button>
         )}
         {!installing && state === 'ready' && (
@@ -98,19 +99,19 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
             icon={<PlusOutlined aria-hidden />}
             onClick={() => navigate('/settings/providers/new/deepseek')}
           >
-            Add key
+            {t('settings.runnerAddKey')}
           </Button>
         )}
       </div>
       {!installing && state !== 'ready' && state !== 'notInstalled' && (
-        <div className="re-panel-hint re-login-note">{DSH_STATE_HINT[state]}</div>
+        <div className="re-panel-hint re-login-note">{t(DSH_STATE_HINT[state])}</div>
       )}
       {/* Why it says Uses API keys, apart from the keys footer under the card that runs every engine. */}
-      {!installing && state === 'ready' && <div className="re-panel-hint re-login-note">{DSH_KEY_ONLY_HINT}</div>}
+      {!installing && state === 'ready' && <div className="re-panel-hint re-login-note">{t(DSH_KEY_ONLY_HINT)}</div>}
       {/* The machine's own words for an install that failed, which nothing here can guess. */}
       {relay?.status === 'failed' && !health?.installed && (
         <div className="re-panel bad">
-          <div className="re-panel-row">{relay.message || 'The installer failed.'}</div>
+          <div className="re-panel-row">{relay.message || t('projects.runnerInstallerFailed')}</div>
         </div>
       )}
     </div>

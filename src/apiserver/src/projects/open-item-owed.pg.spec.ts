@@ -737,9 +737,10 @@ test('(3) every reader leaves out an item nobody owes, and counts the owed one b
       // A device for the owner, and the APNs round trip replaced by a record of what was sent.
       const pushed: string[] = [];
       (push as unknown as { authToken: () => string }).authToken = () => 'auth-token';
-      (push as unknown as { deliver: (tokens: unknown, body: string) => Promise<number> }).deliver =
+      (push as unknown as { deliver: (tokens: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string)) => Promise<number> }).deliver =
         async (_tokens, body) => {
-          pushed.push((JSON.parse(body) as { openItemID?: string }).openItemID ?? 'badge');
+          const raw = typeof body === 'function' ? body('en') : body;
+          pushed.push((JSON.parse(raw) as { openItemID?: string }).openItemID ?? 'badge');
           return 1;
         };
       await stack.db.deviceToken.create({

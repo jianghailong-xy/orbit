@@ -6,6 +6,7 @@ import OrbitKit
 /// owner has direct Resume / Start-new controls) or paused for `COORDINATOR_ENDED`
 /// (web `CoordinatorWaitingStrip.tsx`).
 struct CoordinatorWaitingStripView: View {
+    @Environment(\.l10n) private var l10n
     let mode: CoordinatorWaitingMode
     let entries: [CoordinatorWaitingEntry]
     let onOpenTask: (String) -> Void
@@ -20,6 +21,7 @@ struct CoordinatorWaitingStripView: View {
     @State private var expanded = true
     @State private var confirmingReplace = false
 
+    private var copy: CoordinatorWaitingCopy { CoordinatorWaitingCopy(l10n) }
     private var isEnded: Bool { mode == .ended }
     private var hasEntries: Bool { !entries.isEmpty }
     private var busy: Bool { resumingCoordinator || startingCoordinator }
@@ -27,11 +29,11 @@ struct CoordinatorWaitingStripView: View {
     var body: some View {
         let hasEvidence = entries.contains { $0.isEvidence }
         let title = isEnded
-            ? CoordinatorWaitingCopy.endedTitle(count: entries.count)
-            : CoordinatorWaitingCopy.failedTitle(count: entries.count, hasEvidence: hasEvidence)
+            ? copy.endedTitle(count: entries.count)
+            : copy.failedTitle(count: entries.count, hasEvidence: hasEvidence)
         let hint = isEnded
-            ? CoordinatorWaitingCopy.endedHint(count: entries.count)
-            : CoordinatorWaitingCopy.failedHint(count: entries.count)
+            ? copy.endedHint(count: entries.count)
+            : copy.failedHint(count: entries.count)
         let borderColor: Color = isEnded ? Color.orange.opacity(0.45) : Color.secondary.opacity(0.25)
         let bgColor: Color = isEnded ? Color.orange.opacity(0.09) : Color.secondary.opacity(0.07)
 
@@ -70,14 +72,14 @@ struct CoordinatorWaitingStripView: View {
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                    if let age = CoordinatorWaiting.elapsedLabel(entry.waitingSince) {
+                                    if let age = CoordinatorWaiting.elapsedLabel(entry.waitingSince, l10n: l10n) {
                                         Text(age)
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                             .monospacedDigit()
                                     }
                                     if let taskID = entry.taskId {
-                                        Button(CoordinatorWaitingCopy.taskLink) {
+                                        Button(copy.taskLink) {
                                             onOpenTask(taskID)
                                         }
                                         .buttonStyle(.plain)
@@ -95,11 +97,11 @@ struct CoordinatorWaitingStripView: View {
 
                     if confirmingReplace, !isEnded, let onStartNewCoordinator {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(CoordinatorWaitingCopy.replaceConfirmText)
+                            Text(copy.replaceConfirmText)
                                 .font(.orbitMeta)
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 8) {
-                                Button(startingCoordinator ? CoordinatorWaitingCopy.startingCoordinator : CoordinatorWaitingCopy.replaceConfirmAction) {
+                                Button(startingCoordinator ? copy.startingCoordinator : copy.replaceConfirmAction) {
                                     confirmingReplace = false
                                     onStartNewCoordinator()
                                 }
@@ -107,7 +109,7 @@ struct CoordinatorWaitingStripView: View {
                                 .controlSize(.small)
                                 .disabled(busy)
 
-                                Button(CoordinatorWaitingCopy.cancel) {
+                                Button(copy.cancel) {
                                     confirmingReplace = false
                                 }
                                 .buttonStyle(.plain)
@@ -124,7 +126,7 @@ struct CoordinatorWaitingStripView: View {
                     } else if onResumeCoordinator != nil || onStartNewCoordinator != nil {
                         HStack(spacing: 8) {
                             if let onResumeCoordinator {
-                                Button(resumingCoordinator ? CoordinatorWaitingCopy.resumingCoordinator : CoordinatorWaitingCopy.resumeCoordinator) {
+                                Button(resumingCoordinator ? copy.resumingCoordinator : copy.resumeCoordinator) {
                                     onResumeCoordinator()
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -132,7 +134,7 @@ struct CoordinatorWaitingStripView: View {
                                 .disabled(busy)
                             }
                             if let onStartNewCoordinator {
-                                Button(startingCoordinator ? CoordinatorWaitingCopy.startingCoordinator : CoordinatorWaitingCopy.startNewCoordinator) {
+                                Button(startingCoordinator ? copy.startingCoordinator : copy.startNewCoordinator) {
                                     if isEnded || !confirmReplace {
                                         onStartNewCoordinator()
                                     } else {
@@ -166,7 +168,7 @@ struct CoordinatorWaitingStripView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if showToggle {
-                Text(expanded ? "\(CoordinatorWaitingCopy.hide) ▴" : "\(CoordinatorWaitingCopy.show) ▾")
+                Text(expanded ? "\(copy.hide) ▴" : "\(copy.show) ▾")
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
             }

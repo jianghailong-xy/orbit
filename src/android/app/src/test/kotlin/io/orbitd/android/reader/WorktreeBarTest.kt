@@ -142,7 +142,8 @@ class WorktreeBarTest {
         assertEquals(3_000L, model.inFlightMs())
     }
 
-    @Test fun aCleanTreeMergesToTheTargetThePersonPickedAndTheBarFollowsTheRunnersAnswer() {
+    // The Merge into picker is a dialog with a text field, which never settles in Robolectric on this class's taller screen.
+    @Test @Config(qualifiers = "w320dp-h470dp") fun aCleanTreeMergesToTheTargetThePersonPickedAndTheBarFollowsTheRunnersAnswer() {
         show()
         // A clean tree ready to merge reads as committed (iOS statView).
         compose.onNodeWithText("+12 −3 · 4 files · committed", useUnmergedTree = true).assertIsDisplayed()
@@ -157,6 +158,18 @@ class WorktreeBarTest {
         settle(JsonObject(detail + ("mergeStatus" to JsonPrimitive("merged")) + ("mergeTarget" to JsonPrimitive("develop"))))
         compose.onNodeWithText("✓ Merged → develop").assertIsDisplayed()
         compose.onNodeWithText("Merged into develop").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h470dp") fun aTypedBranchThatDoesNotExistYetIsOfferedAndMergedInto() {
+        show()
+        compose.onNodeWithContentDescription("Choose a branch to merge into").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("release/3.0")
+        compose.onNodeWithText("If it doesn’t exist yet, merging creates it from main.").assertIsDisplayed()
+        compose.onNodeWithText("Use “release/3.0”").performClick()
+        assertTrue("a pick only re-points the button", sent("sessions", id, "merge").isEmpty())
+        compose.onNodeWithText("Merge to release/3.0").performClick()
+        compose.waitUntil(5_000) { sent("sessions", id, "merge").isNotEmpty() }
+        assertEquals("release/3.0", body(sent("sessions", id, "merge").single()).string("targetBranch"))
     }
 
     /** On a phone the branch and its summary share what Merge leaves (iOS's HStack): both truncate, neither vanishes. */

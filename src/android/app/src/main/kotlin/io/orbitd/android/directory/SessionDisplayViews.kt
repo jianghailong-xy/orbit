@@ -29,6 +29,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.BackgroundTrayLogic
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +95,7 @@ private val SessionMark.icon: Int get() = when (this) {
  * are the glyphs the row drew for the same facts before the session facts. */
 @Composable
 internal fun SessionRowIcons(icons: List<SessionRowIcon>) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     icons.forEach { icon ->
         val drawable = when (icon) {
@@ -103,7 +105,7 @@ internal fun SessionRowIcons(icons: List<SessionRowIcon>) {
             SessionRowIcon.BACKGROUND -> R.drawable.ic_terminal
             SessionRowIcon.WILL_RESUME -> R.drawable.ic_eye
         }
-        Icon(painterResource(drawable), icon.tip, Modifier.size(14.dp).testTag("session-row-icon:${icon.name}"),
+        Icon(painterResource(drawable), icon.localizedTip(l10n), Modifier.size(14.dp).testTag("session-row-icon:${icon.name}"),
             tint = if (icon.red) MaterialTheme.colorScheme.error else muted)
     }
 }
@@ -185,10 +187,11 @@ private fun CreatedTasksRing(progress: SessionCreatedTasksProgress, flow: Boolea
 @Composable
 internal fun SessionMarkChips(marks: List<SessionMark>?, modifier: Modifier = Modifier, max: Int? = null) {
     if (marks.isNullOrEmpty()) return
+    val l10n = LocalOrbitL10n.current
     val shown = if (max != null) marks.take(max) else marks
     val more = if (max != null && marks.size > max) marks.size - max else 0
     Row(modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        shown.forEach { mark -> MarkChip(mark.word, mark.color(), mark.tone != SessionMark.Tone.GREY, mark.icon, Modifier.testTag("session-mark:${mark.name}")) }
+        shown.forEach { mark -> MarkChip(mark.localizedWord(l10n), mark.color(), mark.tone != SessionMark.Tone.GREY, mark.icon, Modifier.testTag("session-mark:${mark.name}")) }
         if (more > 0) Text("+$more", Modifier.testTag("session-mark-more"), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
     }

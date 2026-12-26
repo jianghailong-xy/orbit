@@ -1,5 +1,9 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,8 +24,10 @@ import kotlinx.serialization.json.JsonObject
  * runnerBetaHeldTitle and RUNNER_BETA_HELD_ACTION (runnerCopy.ts).
  */
 internal object RunnerBetaHeld {
-    const val ACTION = "Beta updates…"
-    fun title(latest: String) = "Beta $latest available${RunnerCopy.SEP}Beta updates are off"
+    private val en = OrbitL10n(UiLanguage.EN)
+    fun action(l10n: OrbitL10n = en) = l10n.t(Settings.runnerBetaHeldAction)
+    val ACTION get() = action()
+    fun title(latest: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerBetaHeldTitle, mapOf("latest" to latest))
 
     /** A self-managed runner's hold, from its GET /runners row; null when it is not held. */
     fun latest(runner: JsonObject): String? = runner.obj("betaHeld")?.str("latest")?.takeIf { it.isNotEmpty() }
@@ -35,9 +41,10 @@ internal object RunnerBetaHeld {
 internal fun BetaHeldCardView(latest: String, open: (OrbitRoute) -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("runner-beta-held-card"), shape = RoundedCornerShape(12.dp),
         color = Ink.amber.copy(alpha = 0.08f), border = BorderStroke(1.dp, Ink.amber.copy(alpha = 0.3f))) {
+        val l10n = LocalOrbitL10n.current
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(RunnerBetaHeld.title(latest), Modifier.testTag("runner-beta-held:title"))
-            OutlinedButton({ open(RunnerBetaHeld.route()) }, Modifier.testTag("runner-beta-held:open")) { Text(RunnerBetaHeld.ACTION) }
+            Text(RunnerBetaHeld.title(latest, l10n), Modifier.testTag("runner-beta-held:title"))
+            OutlinedButton({ open(RunnerBetaHeld.route()) }, Modifier.testTag("runner-beta-held:open")) { Text(RunnerBetaHeld.action(l10n)) }
         }
     }
 }

@@ -1,7 +1,12 @@
 package io.orbitd.android.watch
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.SessionDisplayState
 import io.orbitd.android.directory.SessionMark
+import io.orbitd.android.directory.localizedWord
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -64,20 +69,20 @@ internal data class WatchTaskPill(val kind: Kind, val label: String) {
 
     companion object {
         /** A run going or queued outranks the lifecycle (`TaskListLogic.overlayPill`). */
-        fun overlay(running: Boolean, queued: Boolean): WatchTaskPill? = when {
-            running -> WatchTaskPill(Kind.RUNNING, "Running")
-            queued -> WatchTaskPill(Kind.QUEUED, "Queued")
+        fun overlay(running: Boolean, queued: Boolean, l10n: OrbitL10n = WATCH_EN): WatchTaskPill? = when {
+            running -> WatchTaskPill(Kind.RUNNING, l10n.t(Common.running))
+            queued -> WatchTaskPill(Kind.QUEUED, l10n.t(Sessions.displayQueued))
             else -> null
         }
 
         /** The lifecycle pill in the browser's words; a status neither knows is drawn under its own name
          * (`ReferencedTaskNote.pill(status:)`). */
-        fun of(status: String): WatchTaskPill = when (status) {
-            "DONE" -> WatchTaskPill(Kind.DONE, "Done")
-            "IN_PROGRESS" -> WatchTaskPill(Kind.IN_PROGRESS, "In progress")
-            "OPEN" -> WatchTaskPill(Kind.OPEN, "Open")
-            "FAILED" -> WatchTaskPill(Kind.FAILED, "Failed")
-            "CANCELLED" -> WatchTaskPill(Kind.CANCELLED, "Cancelled")
+        fun of(status: String, l10n: OrbitL10n = WATCH_EN): WatchTaskPill = when (status) {
+            "DONE" -> WatchTaskPill(Kind.DONE, l10n.t(Common.statusDone))
+            "IN_PROGRESS" -> WatchTaskPill(Kind.IN_PROGRESS, l10n.t(Common.statusInProgress))
+            "OPEN" -> WatchTaskPill(Kind.OPEN, l10n.t(Common.statusOpen))
+            "FAILED" -> WatchTaskPill(Kind.FAILED, l10n.t(Common.statusFailed))
+            "CANCELLED" -> WatchTaskPill(Kind.CANCELLED, l10n.t(Common.statusCancelled))
             else -> WatchTaskPill(Kind.OPEN, status)
         }
     }
@@ -89,26 +94,26 @@ internal data class WatchSessionGlyph(val symbol: String?, val tone: Tone, val l
     enum class Tone { BRAND, SUCCESS, WARNING, ERROR, NEUTRAL }
 
     companion object {
-        fun of(runState: String): WatchSessionGlyph = when (runState) {
-            "QUEUED" -> WatchSessionGlyph("clock", Tone.NEUTRAL, "Queued")
-            "RUNNING" -> WatchSessionGlyph(null, Tone.BRAND, "Running")
-            "AWAITING_INPUT" -> WatchSessionGlyph("message", Tone.NEUTRAL, "Waiting for your reply")
-            "SUCCEEDED" -> WatchSessionGlyph("checkmark.circle.fill", Tone.SUCCESS, "Finished")
-            "FAILED" -> WatchSessionGlyph("xmark.circle.fill", Tone.ERROR, "Failed")
-            "INTERRUPTED" -> WatchSessionGlyph("minus.circle", Tone.NEUTRAL, "Interrupted")
+        fun of(runState: String, l10n: OrbitL10n = WATCH_EN): WatchSessionGlyph = when (runState) {
+            "QUEUED" -> WatchSessionGlyph("clock", Tone.NEUTRAL, l10n.t(Sessions.displayQueued))
+            "RUNNING" -> WatchSessionGlyph(null, Tone.BRAND, l10n.t(Sessions.displayRunning))
+            "AWAITING_INPUT" -> WatchSessionGlyph("message", Tone.NEUTRAL, l10n.t(Sessions.lineWaitingForReply))
+            "SUCCEEDED" -> WatchSessionGlyph("checkmark.circle.fill", Tone.SUCCESS, l10n.t(Sessions.displayFinished))
+            "FAILED" -> WatchSessionGlyph("xmark.circle.fill", Tone.ERROR, l10n.t(Sessions.displayFailed))
+            "INTERRUPTED" -> WatchSessionGlyph("minus.circle", Tone.NEUTRAL, l10n.t(Sessions.displayInterrupted))
             // ENDED, and a run state this build doesn't know: the safe terminal glyph.
-            else -> WatchSessionGlyph("checkmark.circle", Tone.NEUTRAL, "Ended")
+            else -> WatchSessionGlyph("checkmark.circle", Tone.NEUTRAL, l10n.t(Sessions.displayEnded))
         }
 
         /** A session's state as its own row draws it (OrbitKit `SessionDisplayState.glyph`). */
-        fun of(state: SessionDisplayState): WatchSessionGlyph = when (state.icon) {
-            SessionDisplayState.Icon.SPINNER -> WatchSessionGlyph(null, Tone.BRAND, state.word)
-            SessionDisplayState.Icon.CLOCK -> WatchSessionGlyph("clock", Tone.NEUTRAL, state.word)
-            SessionDisplayState.Icon.MESSAGE -> WatchSessionGlyph("message", Tone.NEUTRAL, state.word)
+        fun of(state: SessionDisplayState, l10n: OrbitL10n = WATCH_EN): WatchSessionGlyph = when (state.icon) {
+            SessionDisplayState.Icon.SPINNER -> WatchSessionGlyph(null, Tone.BRAND, state.localizedWord(l10n))
+            SessionDisplayState.Icon.CLOCK -> WatchSessionGlyph("clock", Tone.NEUTRAL, state.localizedWord(l10n))
+            SessionDisplayState.Icon.MESSAGE -> WatchSessionGlyph("message", Tone.NEUTRAL, state.localizedWord(l10n))
         }
 
         /** A session's mark in its own colour, under OrbitKit's symbol for it (`SessionMark.symbol`). */
-        fun of(mark: SessionMark): WatchSessionGlyph = WatchSessionGlyph(
+        fun of(mark: SessionMark, l10n: OrbitL10n = WATCH_EN): WatchSessionGlyph = WatchSessionGlyph(
             when (mark) {
                 SessionMark.NEEDS_YOU, SessionMark.SIGN_IN_NEEDED, SessionMark.SETUP_NEEDED, SessionMark.MESSAGE_REFUSED -> "hand.raised.fill"
                 SessionMark.FAILED, SessionMark.ORBIT_ERROR, SessionMark.CHECK_FAILED -> "xmark"
@@ -123,7 +128,7 @@ internal data class WatchSessionGlyph(val symbol: String?, val tone: Tone, val l
                 SessionMark.Tone.RED -> Tone.ERROR
                 SessionMark.Tone.GREY -> Tone.NEUTRAL
             },
-            mark.word,
+            mark.localizedWord(l10n),
         )
     }
 }
@@ -136,9 +141,12 @@ internal object WatchCountCopy {
     data class Part(val text: String, val failed: Boolean)
 
     /** `N running`, `N failed` and `done/total done`: a zero running or failed is left out. */
-    fun parts(running: Int, failed: Int, done: Int, total: Int): List<Part> = buildList {
-        if (running > 0) add(Part("$running running", false))
-        if (failed > 0) add(Part("$failed failed", true))
-        add(Part("$done/$total done", false))
+    fun parts(running: Int, failed: Int, done: Int, total: Int, l10n: OrbitL10n = WATCH_EN): List<Part> = buildList {
+        if (running > 0) add(Part(l10n.t(Sessions.displayCountRunning, mapOf("count" to running.toString())), false))
+        if (failed > 0) add(Part(l10n.t(Sessions.displayCountFailed, mapOf("count" to failed.toString())), true))
+        add(Part(l10n.t(Sessions.transcriptTasksDone, mapOf("done" to done.toString(), "total" to total.toString())), false))
     }
 }
+
+/** The English the watch words default to, as the shared contract and its fixtures read them. */
+internal val WATCH_EN = OrbitL10n(UiLanguage.EN)

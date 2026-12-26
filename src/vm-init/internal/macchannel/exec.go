@@ -139,7 +139,7 @@ func runVerb(ctx context.Context, vm *macvm.Machine, argv []string, stdio macvm.
 	}
 	switch argv[0] {
 	case "screenshot":
-		png, err := vm.Screenshot(ctx)
+		png, err := vm.Screenshot(ctx, stdio.Err)
 		var fenced macvm.Fenced
 		switch {
 		case errors.As(err, &fenced):

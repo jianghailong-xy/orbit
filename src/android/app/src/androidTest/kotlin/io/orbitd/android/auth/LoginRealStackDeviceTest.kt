@@ -25,8 +25,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.orbitd.android.BuildConfig
 import io.orbitd.android.MainActivity
 import io.orbitd.android.OrbitApplication
-import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Auth
 import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.storage.AndroidEmailStore
 import io.orbitd.android.storage.AndroidInstanceStore
@@ -73,23 +75,23 @@ class LoginRealStackDeviceTest {
         // The stack's own auth/methods: Google on, and open to new accounts.
         compose.chooseServer(server)
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Continue with Google").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(text(R.string.google_signup_hint)).assertExists()
+        compose.onNodeWithText(text(Auth.signupGoogleOnly)).assertExists()
         capture("stack-methods")
 
         // A03-2. An email the server cannot read is its 400, which reads as a wrong email or password (iOS 40a70be24) —
         // before, as a server error.
         signIn("not-an-email", "a03c-any-password")
-        awaitText(text(R.string.auth_credentials_error))
+        awaitText(text(Auth.errorInvalidCredentials))
         capture("stack-400")
         // A server out of reach (nothing listens on the device's port 9) says so.
         compose.chooseServer("http://127.0.0.1:9")
         signIn(email, "a03c-any-password")
-        awaitText(text(R.string.auth_network_error))
+        awaitText(text(Auth.errorNetwork))
         capture("stack-unreachable")
         // The stack's 401 for a wrong password; and none of these attempts is remembered (A03-1).
         compose.chooseServer(server)
         signIn(email, "a03c-wrong-password")
-        awaitText(text(R.string.auth_credentials_error))
+        awaitText(text(Auth.errorInvalidCredentials))
         runBlocking {
             assertNotEquals(canonical, AndroidInstanceStore(context).load())
             assertNull(AndroidEmailStore(context).load(canonical))
@@ -112,7 +114,7 @@ class LoginRealStackDeviceTest {
             auth.continueWithGoogle(server) { opened++; true }
         }
         assertEquals(1, opened)
-        awaitText(text(R.string.auth_google_bad_request))
+        awaitText(text(Auth.errorGoogleBadRequest))
         assertEquals(false, auth.googleBusy.value)
         capture("stack-google-bad-request")
 
@@ -135,7 +137,8 @@ class LoginRealStackDeviceTest {
         capture("stack-remembered")
     }
 
-    private fun text(id: Int) = compose.activity.getString(id)
+    private val l10n = OrbitL10n(UiLanguage.EN)
+    private fun text(key: String) = l10n.t(key)
 
     private fun signIn(email: String, password: String) {
         compose.onNodeWithText("Email").performTextReplacement(email)

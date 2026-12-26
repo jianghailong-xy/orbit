@@ -63,8 +63,8 @@ class SessionMessageBubbleTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("orbit-session:s-2"), opened)
         // Gone from the visible text, still read out over the bubble.
-        compose.onAllNodesWithText(SessionMessageCopy.NOT_YOU, substring = true, useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithContentDescription(SessionMessageCopy.NOT_YOU).assertExists()
+        compose.onAllNodesWithText("Sent by another Orbit session, not by you", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Sent by another Orbit session, not by you").assertExists()
         compose.onAllNodesWithText("Open sender session", useUnmergedTree = true).assertCountEquals(0)
     }
 

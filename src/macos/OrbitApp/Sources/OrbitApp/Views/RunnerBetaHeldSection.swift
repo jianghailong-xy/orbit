@@ -6,12 +6,13 @@ import OrbitKit
 /// from, and a button that opens Settings › General at the Beta updates row. No Update Now: the hold is the account's
 /// choice, not something to override here. The web's `BetaHeldCard`.
 struct RunnerBetaHeldSection: View {
+    @Environment(\.l10n) private var l10n
     let latest: String
     @Environment(AppModel.self) private var model
 
     var body: some View {
         Section {
-            Text(RunnerPageCopy.runnerBetaHeldTitle(latest: latest))
+            Text(RunnerPageCopy.runnerBetaHeldTitle(latest: latest, l10n: l10n))
                 .fontWeight(.semibold)
                 .padding(.vertical, 4)
                 .listRowBackground(Color.orange.opacity(0.08))
@@ -20,9 +21,9 @@ struct RunnerBetaHeldSection: View {
                 if let place = SettingsFromConversation.place("acceptBetaUpdates") { model.openSettings(at: place) }
             } label: {
                 #if os(iOS)
-                Text(RunnerPageCopy.RUNNER_BETA_HELD_ACTION).frame(maxWidth: .infinity)
+                Text(RunnerPageCopy.betaHeldAction(l10n)).frame(maxWidth: .infinity)
                 #else
-                Text(RunnerPageCopy.RUNNER_BETA_HELD_ACTION)
+                Text(RunnerPageCopy.betaHeldAction(l10n))
                 #endif
             }
             .buttonStyle(.bordered)

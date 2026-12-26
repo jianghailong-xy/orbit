@@ -1,5 +1,10 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.composer.ComposerWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
@@ -8,6 +13,9 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val EN_POOL_L10N = OrbitL10n(UiLanguage.EN)
+private fun poolLocale(l10n: OrbitL10n): Locale = Locale.forLanguageTag(l10n.language.tag)
 
 /**
  * The account pools' rules and words, on Machines & models and on each pool's page: a port of OrbitKit ProvidersOverview,
@@ -32,18 +40,26 @@ private fun earliest(resets: List<String>) = resets.minByOrNull { isoMs(it) ?: L
 private fun JsonObject.objects(name: String) = (this[name] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
 
 internal object CodexLogins {
-    const val notSignedIn = "Not signed in"
-    const val signedOutWords = "Signed out"
-    const val noQuota = "No quota reported"
-    const val signedOutReason = "OpenAI signed this account out — sign in again to put it back in the pool."
-    fun signedOutReasonNotYours(contributor: String?) =
-        "OpenAI signed this account out — only ${contributor ?: "the person who signed it in"} can sign it in again."
-    const val signedOutReasonNoRule = "OpenAI signed this account out — the pool doesn’t let members sign accounts in; one of its admins can turn that on."
-    const val noAccount = "No account yet — no session can start on this pool until you sign in with ChatGPT."
-    const val noAccountOwner = "No account yet — no session can start on this pool until its owner signs in with ChatGPT."
+    fun notSignedIn(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolNotSignedIn)
+    fun signedOutWords(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolStatusSignedOut)
+    fun noQuota(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolNoQuotaReported)
+    fun signedOutReason(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolSignedOutReason)
+    fun signedOutReasonNotYours(contributor: String?, l10n: OrbitL10n = EN_POOL_L10N) =
+        l10n.t(Settings.poolSignedOutReasonNotYours, mapOf("name" to (contributor ?: l10n.t(Settings.poolPersonWhoSignedIn))))
+    fun signedOutReasonNoRule(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolSignedOutReasonNoRule)
+    fun noAccount(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolNoAccountYetYou)
+    fun noAccountOwner(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolNoAccountYetOwner)
+
+    val notSignedIn get() = notSignedIn()
+    val signedOutWords get() = signedOutWords()
+    val noQuota get() = noQuota()
+    val signedOutReason get() = signedOutReason()
+    val signedOutReasonNoRule get() = signedOutReasonNoRule()
+    val noAccount get() = noAccount()
+    val noAccountOwner get() = noAccountOwner()
 
     fun active(login: JsonObject) = login.str("state") == "ACTIVE"
-    fun name(login: JsonObject) = login.str("email") ?: "ChatGPT account"
+    fun name(login: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = login.str("email") ?: l10n.t(Settings.codexSignInChatGptAccount)
     fun isLoginPool(pool: Pool) = pool.engine == "codex" && pool.shared?.bool("shared") != true
     fun logins(pool: Pool) = pool.logins ?: listOfNotNull(pool.login)
 
@@ -68,32 +84,37 @@ internal object CodexLogins {
     }
     /** Each window the account reports, as it stands at [nowMs] (currentUsageRows). */
     fun windows(login: JsonObject, nowMs: Long) = login.obj("usage")?.let { currentUsageRows(it, nowMs) }.orEmpty()
-    fun resets(row: UsageRow, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()) =
-        row.window.str("resetsAt")?.let { ProviderPools.formatResetTime(it, nowMs, zone) }?.let { "resets $it" }
+    fun resets(row: UsageRow, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = EN_POOL_L10N) =
+        row.window.str("resetsAt")?.let { ProviderPools.formatResetTime(it, nowMs, zone, l10n) }?.let { l10n.t(Settings.poolResetsWhen, mapOf("when" to it)) }
     fun showsNext(member: PoolMember, pool: Pool) = member.next && pool.members.size > 1
-    fun signOutTitle(login: JsonObject) = "Sign out ${name(login)}?"
-    fun signOutNote(pool: Pool): String {
+    fun signOutTitle(login: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolSignOutTitle, mapOf("label" to name(login, l10n)))
+    fun signOutNote(pool: Pool, l10n: OrbitL10n = EN_POOL_L10N): String {
         val others = pool.members.size - 1
-        if (others <= 0) return "Its sign-in is deleted from the Orbit server, and no session runs on this pool until you sign in again."
-        return "Its sign-in is deleted from the Orbit server, and no session runs on it until you sign in again — " +
-            "${pool.label} keeps running on its other account${if (others == 1) "" else "s"}."
+        if (others <= 0) return l10n.t(Settings.poolSignOutNoteAlone)
+        return l10n.t(Settings.poolSignOutNoteOthers, mapOf("pool" to pool.label, "count" to others))
     }
-    fun signedOut(login: JsonObject) = "${name(login)} is signed out"
+    fun signedOut(login: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolSignedOutToast, mapOf("label" to name(login, l10n)))
 
-    fun member(login: JsonObject, first: Boolean, nowMs: Long): PoolMember {
+    fun member(login: JsonObject, first: Boolean, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): PoolMember {
         val state = state(login, nowMs)
-        return PoolMember("login:${login.text("fingerprint")}", name(login), state,
+        return PoolMember("login:${login.text("fingerprint")}", name(login, l10n), state,
             next = first && state == "AVAILABLE" && !paused(login.str("pausedUntil"), nowMs), pausedUntil = login.str("pausedUntil"),
             resetsAt = if (state == "SPENT") spentUntil(login, nowMs)?.until else null, planUsage = login.obj("usage"), login = login)
     }
 }
 
 internal object PoolPage { // SharedPoolPage
-    const val allAtCapWords = "All at cap"
-    const val allOutOfBudgetWords = "All out of budget"
-    const val noKeys = "No keys yet — no session can start on this pool until one is added."
-    const val removeKeyNote = "It is deleted from the Orbit server, and no session runs on it again."
-    const val removePersonNote = "Their keys leave with them."
+    fun allAtCapWords(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAllAtCap)
+    fun allOutOfBudgetWords(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAllOutOfBudget)
+    fun noKeys(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolNoKeysYet)
+    fun removeKeyNote(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolRemoveKeyNote)
+    fun removePersonNote(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolRemovePersonNote)
+
+    val allAtCapWords get() = allAtCapWords()
+    val allOutOfBudgetWords get() = allOutOfBudgetWords()
+    val noKeys get() = noKeys()
+    val removeKeyNote get() = removeKeyNote()
+    val removePersonNote get() = removePersonNote()
 
     fun people(pool: JsonObject) = pool.objects("people")
     fun keys(pool: JsonObject) = pool.objects("keys")
@@ -106,18 +127,22 @@ internal object PoolPage { // SharedPoolPage
         key.bool("running") == true -> "running"
         else -> "available"
     }
-    fun status(key: JsonObject, pool: JsonObject): PoolStatus = when (keyState(key)) {
-        "invalid" -> PoolStatus("Invalid", "danger")
-        "disabled" -> PoolStatus("Disabled", "neutral")
-        "spent" -> key.str("spentUntil")?.let { until -> capReset(until)?.let { PoolStatus("Out of budget · resets $it", "warning") } ?: PoolStatus("Out of budget", "warning") }
-            ?: pool.obj("window")?.str("end")?.let(::capReset)?.let { PoolStatus("At cap · resets $it", "warning") } ?: PoolStatus("At cap", "warning")
-        "running" -> PoolStatus("Running now", "brand")
-        else -> PoolStatus("Available", "success")
+    fun status(key: JsonObject, pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N): PoolStatus = when (keyState(key)) {
+        "invalid" -> PoolStatus(l10n.t(Settings.poolStatusInvalid), "danger")
+        "disabled" -> PoolStatus(l10n.t(Settings.providersDisabled), "neutral")
+        "spent" -> key.str("spentUntil")?.let { until ->
+            capReset(until, l10n)?.let { PoolStatus(l10n.t(Settings.poolStatusOutOfBudgetResets, mapOf("when" to it)), "warning") }
+                ?: PoolStatus(l10n.t(Settings.poolStatusOutOfBudget), "warning")
+        } ?: pool.obj("window")?.str("end")?.let { capReset(it, l10n) }?.let {
+            PoolStatus(l10n.t(Settings.poolStatusAtCapResets, mapOf("when" to it)), "warning")
+        } ?: PoolStatus(l10n.t(Settings.poolStatusAtCap), "warning")
+        "running" -> PoolStatus(l10n.t(Settings.poolStatusRunningNow), "brand")
+        else -> PoolStatus(l10n.t(Settings.poolStatusAvailable), "success")
     }
-    fun invalidReason(key: JsonObject, pool: JsonObject): String? {
+    fun invalidReason(key: JsonObject, pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N): String? {
         if (key.str("state") != "INVALID") return null
-        return if (canReplace(key, pool)) "Rejected by OpenAI — replace it with a working key to put it back in the pool."
-        else "Rejected by OpenAI — only ${contributor(key).text("name")} or the pool’s admins can replace it."
+        return if (canReplace(key, pool)) l10n.t(Settings.poolKeyRejectedReplace)
+        else l10n.t(Settings.poolKeyRejectedAdmins, mapOf("name" to contributor(key).text("name")))
     }
     fun othersCost(key: JsonObject) = key.obj("usage")?.dbl("othersCostUsd") ?: 0.0
     fun atCap(key: JsonObject): Boolean {
@@ -129,18 +154,20 @@ internal object PoolPage { // SharedPoolPage
         val stopped = keys(pool).filter { keyState(it) == "spent" }
         return stopped.isNotEmpty() && stopped.all { it.str("spentUntil") != null }
     }
-    fun money(key: JsonObject): String {
+    fun money(key: JsonObject, l10n: OrbitL10n = EN_POOL_L10N): String {
         val spent = String.format(Locale.US, "$%.2f", othersCost(key))
-        return key.int("shareCap")?.let { "$spent of $$it" } ?: spent
+        return key.int("shareCap")?.let { l10n.t(Settings.poolSpentOfCap, mapOf("spent" to spent, "cap" to "$it")) } ?: spent
     }
     fun capPercent(key: JsonObject): Int? {
         val cap = key.int("shareCap") ?: return null
         if (cap <= 0) return 100
         return Math.round(othersCost(key) / cap * 100).toInt().coerceIn(0, 100)
     }
-    fun personLine(person: JsonObject): String {
+    fun personLine(person: JsonObject, l10n: OrbitL10n = EN_POOL_L10N): String {
         val keys = person.int("keys") ?: 0
-        return "${if (keys == 0) "No key" else plural(keys, "key")} · ${plural(person.int("sessions") ?: 0, "session")}"
+        val keysPart = if (keys == 0) l10n.t(Settings.poolNoKey) else l10n.t(Settings.poolCountKeys, mapOf("count" to keys))
+        val sessionsPart = l10n.t(Settings.poolCountSessions, mapOf("count" to (person.int("sessions") ?: 0)))
+        return "$keysPart · $sessionsPart"
     }
     fun share(person: JsonObject, pool: JsonObject): Int {
         val total = people(pool).sumOf { it.obj("usage")?.dbl("costUsd") ?: 0.0 }
@@ -173,9 +200,15 @@ internal object PoolPage { // SharedPoolPage
     }
     fun initial(name: String) = name.trim().firstOrNull()?.uppercase() ?: "?"
     /** A month's reset, as a day in UTC: `Nov 1`. */
-    fun capReset(iso: String): String? = isoMs(iso)?.let { DateTimeFormatter.ofPattern("MMM d", Locale.US).withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(it)) }
+    fun capReset(iso: String, l10n: OrbitL10n = EN_POOL_L10N): String? = isoMs(iso)?.let {
+        val pattern = l10n.t(Settings.poolCapResetDatePattern)
+        DateTimeFormatter.ofPattern(pattern, poolLocale(l10n)).withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(it))
+    }
     fun plural(n: Int, one: String, many: String? = null) = "$n ${if (n == 1) one else many ?: "${one}s"}"
-    fun listOf(items: List<String>): String = if (items.size > 1) "${items.dropLast(1).joinToString(", ")} and ${items.last()}" else items.firstOrNull().orEmpty()
+    fun listOf(items: List<String>, l10n: OrbitL10n = EN_POOL_L10N): String = when {
+        items.size <= 1 -> items.firstOrNull().orEmpty()
+        else -> "${items.dropLast(1).joinToString(l10n.t(Settings.poolListSeparator))}${l10n.t(Settings.poolListLastSeparator)}${items.last()}"
+    }
 
     fun keyWindow(key: JsonObject, pool: JsonObject): JsonObject? {
         val percent = capPercent(key) ?: return null
@@ -199,20 +232,22 @@ internal object PoolPage { // SharedPoolPage
 }
 
 internal object ProviderPools {
-    const val accountsFooter = "Each session starts on the account whose quota resets soonest, so none of it goes unused, and stays on it until that one runs out."
-    const val noLimit = "No limit"
+    fun accountsFooter(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAccountsFooter)
+    fun noLimit(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolNoLimit)
+    val accountsFooter get() = accountsFooter()
+    val noLimit get() = noLimit()
 
     /** A Codex pool of one's own: each ChatGPT account it holds is one of its members. */
-    fun own(json: JsonObject, nowMs: Long): Pool {
+    fun own(json: JsonObject, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): Pool {
         val id = json.text("id"); val slug = json.text("slug"); val label = json.str("label") ?: slug
         val engine = json.str("engine") ?: "claude"
         val logins = (json["logins"] as? JsonArray)?.filterIsInstance<JsonObject>()
         val login = json.obj("login")
         if (engine == "codex") {
             val all = logins ?: listOfNotNull(login)
-            if (all.isEmpty()) return Pool(id, slug, label, engine, emptyList(), CodexLogins.notSignedIn, null, logins = logins, login = login)
-            val members = all.mapIndexed { index, it -> CodexLogins.member(it, index == 0, nowMs) }
-            return Pool(id, slug, label, engine, members, if (members[0].state == "SIGNED_OUT") CodexLogins.signedOutWords else null,
+            if (all.isEmpty()) return Pool(id, slug, label, engine, emptyList(), CodexLogins.notSignedIn(l10n), null, logins = logins, login = login)
+            val members = all.mapIndexed { index, it -> CodexLogins.member(it, index == 0, nowMs, l10n) }
+            return Pool(id, slug, label, engine, members, if (members[0].state == "SIGNED_OUT") CodexLogins.signedOutWords(l10n) else null,
                 earliest(members.mapNotNull { it.resetsAt }), logins = logins, login = login)
         }
         val members = json.objects("members").map { member ->
@@ -223,11 +258,11 @@ internal object ProviderPools {
     }
 
     /** SharedPools.asProviderPool: a pool read from GET /providers/shared-pools. */
-    fun shared(pool: JsonObject, nowMs: Long): Pool {
+    fun shared(pool: JsonObject, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): Pool {
         val logins = pool.objects("logins")
         val members = logins.map { login ->
             val state = CodexLogins.state(login, nowMs)
-            PoolMember("login:${login.text("fingerprint")}", CodexLogins.name(login), state,
+            PoolMember("login:${login.text("fingerprint")}", CodexLogins.name(login, l10n), state,
                 next = login.bool("next") == true && !paused(login.str("pausedUntil"), nowMs), pausedUntil = login.str("pausedUntil"),
                 resetsAt = if (state == "SPENT") CodexLogins.spentUntil(login, nowMs)?.until else null, planUsage = login.obj("usage"), login = login)
         } + PoolPage.keyMembers(pool, nowMs)
@@ -235,13 +270,14 @@ internal object ProviderPools {
         val revives = logins.any { it.str("state") != "SIGNED_OUT" } || PoolPage.keys(pool).any { it.bool("enabled") == true && it.str("state") == "ACTIVE" }
         val stops = members.filter { it.state == "SPENT" }.mapNotNull { it.resetsAt }
         return Pool(pool.text("id"), pool.text("slug"), pool.text("label"), pool.str("engine") ?: "codex", members,
-            when { revives -> null; logins.isNotEmpty() -> CodexLogins.signedOutWords
-                PoolPage.keys(pool).isEmpty() -> if (pool.bool("shared") == true) "No keys" else CodexLogins.notSignedIn; else -> "No key can run" },
+            when { revives -> null; logins.isNotEmpty() -> CodexLogins.signedOutWords(l10n)
+                PoolPage.keys(pool).isEmpty() -> if (pool.bool("shared") == true) l10n.t(Settings.poolNoKeysShort) else CodexLogins.notSignedIn(l10n)
+                else -> l10n.t(Settings.poolNoKeyCanRun) },
             if (free || stops.isEmpty()) null else earliest(stops), shared = pool)
     }
 
     /** SharedPools.ownPoolWithAccess: one's own Codex pool, its people and keys read beside its accounts. */
-    fun withAccess(own: Pool, access: JsonObject, nowMs: Long): Pool {
+    fun withAccess(own: Pool, access: JsonObject, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): Pool {
         val accounts = own.members
         val anyPaused = accounts.any { paused(it.pausedUntil, nowMs) }
         val serverNext = access.objects("logins").firstOrNull { it.bool("next") == true }
@@ -253,8 +289,8 @@ internal object ProviderPools {
         val stops = members.filter { it.state == "SPENT" }.mapNotNull { it.resetsAt }
         val revives = accounts.any { it.state != "SIGNED_OUT" } || PoolPage.keys(access).any { it.bool("enabled") == true && it.str("state") == "ACTIVE" }
         return own.copy(members = members, shared = access, resetsAt = if (!working && stops.isNotEmpty()) earliest(stops) else null,
-            unavailable = when { revives -> null; accounts.isNotEmpty() -> CodexLogins.signedOutWords
-                PoolPage.keys(access).isNotEmpty() -> "No key can run"; else -> CodexLogins.notSignedIn })
+            unavailable = when { revives -> null; accounts.isNotEmpty() -> CodexLogins.signedOutWords(l10n)
+                PoolPage.keys(access).isNotEmpty() -> l10n.t(Settings.poolNoKeyCanRun); else -> CodexLogins.notSignedIn(l10n) })
     }
 
     fun runsCodex(pool: Pool) = pool.shared != null || pool.engine == "codex"
@@ -263,47 +299,58 @@ internal object ProviderPools {
     fun readyCount(pool: Pool, nowMs: Long) = pool.members.count {
         !paused(it.pausedUntil, nowMs) && it.state in setOf("AVAILABLE", "RUNNING", "NO_QUOTA", "USAGE_UNKNOWN")
     }
-    fun memberNoun(pool: Pool, n: Int): String {
-        val s = if (n == 1) "" else "s"
-        if (!readByMember(pool)) return "account$s"
+    fun memberNoun(pool: Pool, n: Int, l10n: OrbitL10n = EN_POOL_L10N): String {
+        if (!readByMember(pool)) return l10n.t(Settings.poolNounAccounts, mapOf("count" to n))
         val accounts = pool.members.any { it.login != null }
         val keys = pool.members.any { it.key != null }
-        if (accounts && keys) return "account$s and key$s you can run on"
-        return (if (keys) "key$s" else "account$s") + " you can run on"
+        if (accounts && keys) return l10n.t(Settings.poolNounAccountsAndKeysYouCanRunOn, mapOf("count" to n))
+        return l10n.t(if (keys) Settings.poolNounKeysYouCanRunOn else Settings.poolNounAccountsYouCanRunOn, mapOf("count" to n))
     }
-    fun availability(pool: Pool, nowMs: Long) = "${readyCount(pool, nowMs)} of ${pool.members.size} ${memberNoun(pool, pool.members.size)} available"
+    fun availability(pool: Pool, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): String {
+        val available = readyCount(pool, nowMs)
+        val total = pool.members.size
+        val args = mapOf("available" to available, "total" to total)
+        if (!readByMember(pool)) return l10n.t(Settings.poolAvailableAccounts, args)
+        val accounts = pool.members.any { it.login != null }
+        val keys = pool.members.any { it.key != null }
+        if (accounts && keys) return l10n.t(Settings.poolAvailableAccountsAndKeysYouCanRunOn, args)
+        return l10n.t(if (keys) Settings.poolAvailableKeysYouCanRunOn else Settings.poolAvailableAccountsYouCanRunOn, args)
+    }
 
-    private fun spentHead(pool: Pool): String {
+    private fun spentHead(pool: Pool, l10n: OrbitL10n = EN_POOL_L10N): String {
         val shared = pool.shared
-        if (!keysOnly(pool) || shared == null) return "All spent"
-        return if (PoolPage.allOutOfBudget(shared)) PoolPage.allOutOfBudgetWords else PoolPage.allAtCapWords
+        if (!keysOnly(pool) || shared == null) return l10n.t(Settings.poolAllSpent)
+        return if (PoolPage.allOutOfBudget(shared)) PoolPage.allOutOfBudgetWords(l10n) else PoolPage.allAtCapWords(l10n)
     }
-    fun spentNote(pool: Pool, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun spentNote(pool: Pool, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = EN_POOL_L10N): String? {
         if (pool.members.any { it.next } || pool.unavailable != null || pool.members.none { it.state == "SPENT" }) return null
-        val resetsAt = pool.resetsAt ?: return spentHead(pool)
-        if (keysOnly(pool)) return PoolPage.capReset(resetsAt)?.let { "${spentHead(pool)} · resets $it" } ?: spentHead(pool)
-        return formatResetTime(resetsAt, nowMs, zone)?.let { "${spentHead(pool)} · resets $it" } ?: spentHead(pool)
+        val head = spentHead(pool, l10n)
+        val resetsAt = pool.resetsAt ?: return head
+        val when_ = if (keysOnly(pool)) PoolPage.capReset(resetsAt, l10n) else formatResetTime(resetsAt, nowMs, zone, l10n)
+        return when_?.let { l10n.t(Settings.poolSpentResets, mapOf("head" to head, "when" to it)) } ?: head
     }
-    fun headline(pool: Pool, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun headline(pool: Pool, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = EN_POOL_L10N): String {
         pool.members.firstOrNull { it.next && !paused(it.pausedUntil, nowMs) }?.let { next ->
-            if (pool.shared?.let(PoolPage::hasPeople) == true) return "Next for you: ${next.label}"
-            return if (next.login != null && pool.members.size == 1) next.label else "Next: ${next.label}"
+            if (pool.shared?.let(PoolPage::hasPeople) == true) return l10n.t(Settings.poolNextForYou, mapOf("label" to next.label))
+            return if (next.login != null && pool.members.size == 1) next.label else l10n.t(Settings.poolNext, mapOf("label" to next.label))
         }
         pool.unavailable?.let { return it }
         val pausedCount = pool.members.count { paused(it.pausedUntil, nowMs) }
-        if (pausedCount > 0) return "$pausedCount paused"
-        if (pool.members.any { it.state == "SPENT" }) return spentNote(pool, nowMs, zone) ?: "All spent"
-        return if (keysOnly(pool)) "No key can run" else "No account can run"
+        if (pausedCount > 0) return l10n.t(Settings.poolStatusPausedCount, mapOf("count" to pausedCount))
+        if (pool.members.any { it.state == "SPENT" }) return spentNote(pool, nowMs, zone, l10n) ?: l10n.t(Settings.poolAllSpent)
+        return l10n.t(if (keysOnly(pool)) Settings.poolNoKeyCanRun else Settings.poolNoAccountCanRun)
     }
-    fun memberStatus(member: PoolMember, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): PoolStatus = when (member.state) {
-        "RUNNING" -> PoolStatus("Running now", "brand")
-        "AVAILABLE" -> PoolStatus("Available", "success")
-        "SPENT" -> member.resetsAt?.let { formatResetTime(it, nowMs, zone) }?.let { PoolStatus("Spent · resets $it", "warning") } ?: PoolStatus("Spent", "warning")
-        "REFUSED" -> PoolStatus("Unavailable · key refused", "danger")
-        "SIGNED_OUT" -> PoolStatus("Signed out", "danger")
-        "USAGE_UNKNOWN" -> PoolStatus("Unavailable · usage unreadable", "neutral")
-        "DISABLED" -> PoolStatus("Disabled", "neutral")
-        else -> PoolStatus("No quota reported", "neutral")
+    fun memberStatus(member: PoolMember, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = EN_POOL_L10N): PoolStatus = when (member.state) {
+        "RUNNING" -> PoolStatus(l10n.t(Settings.poolStatusRunningNow), "brand")
+        "AVAILABLE" -> PoolStatus(l10n.t(Settings.poolStatusAvailable), "success")
+        "SPENT" -> member.resetsAt?.let { formatResetTime(it, nowMs, zone, l10n) }?.let {
+            PoolStatus(l10n.t(Settings.poolStatusSpentResets, mapOf("when" to it)), "warning")
+        } ?: PoolStatus(l10n.t(Settings.poolStatusSpent), "warning")
+        "REFUSED" -> PoolStatus(l10n.t(Settings.poolStatusKeyRefused), "danger")
+        "SIGNED_OUT" -> PoolStatus(l10n.t(Settings.poolStatusSignedOut), "danger")
+        "USAGE_UNKNOWN" -> PoolStatus(l10n.t(Settings.poolStatusUsageUnreadable), "neutral")
+        "DISABLED" -> PoolStatus(l10n.t(Settings.providersDisabled), "neutral")
+        else -> PoolStatus(l10n.t(Settings.poolNoQuotaReported), "neutral")
     }
     /** The window that stopped a spent member, else its tightest; one past its reset at [nowMs] reads fresh (currentUsageRows). */
     fun memberQuota(member: PoolMember, nowMs: Long): UsageRow? {
@@ -311,10 +358,10 @@ internal object ProviderPools {
         if (member.state == "SPENT") rows.firstOrNull { it.utilization >= 100 }?.let { return it }
         return rows.reduce { tightest, row -> if (row.utilization > tightest.utilization) row else tightest }
     }
-    fun headGauge(pool: Pool, nowMs: Long): PoolStatus? {
+    fun headGauge(pool: Pool, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): PoolStatus? {
         val next = pool.members.firstOrNull { it.next } ?: return null
-        val quota = memberQuota(next, nowMs) ?: return PoolStatus(if (next.key != null) noLimit else CodexLogins.noQuota, "neutral")
-        return PoolStatus(quotaReading(quota), if (quota.nearLimit) "warning" else "neutral")
+        val quota = memberQuota(next, nowMs) ?: return PoolStatus(if (next.key != null) noLimit(l10n) else CodexLogins.noQuota(l10n), "neutral")
+        return PoolStatus(quotaReading(quota, l10n), if (quota.nearLimit) "warning" else "neutral")
     }
     fun compactWindowLabel(label: String): String {
         var short = if (label.endsWith(" limit")) label.removeSuffix(" limit") else label
@@ -322,53 +369,60 @@ internal object ProviderPools {
         if (short.endsWith(" · all models")) short = short.removeSuffix(" · all models")
         return short.replace(" · ", " ")
     }
-    fun quotaReading(row: UsageRow) = "${compactWindowLabel(row.label)} ${row.headline ?: "${row.percent}%"}"
+    fun quotaReading(row: UsageRow, l10n: OrbitL10n = EN_POOL_L10N): String = ComposerWords(l10n).let { words ->
+        "${words.window(compactWindowLabel(row.label))} ${if (row.headline != null) words.reading(row) else "${row.percent}%"}"
+    }
     /** `14:30` today, `Thu 14:30` on any other day — even tomorrow's bare time would read as today's. */
-    fun formatResetTime(iso: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun formatResetTime(iso: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = EN_POOL_L10N): String? {
         val at = isoMs(iso) ?: return null
         val resetsToday = Instant.ofEpochMilli(at).atZone(zone).toLocalDate() ==
             Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val pattern = if (resetsToday) "HH:mm" else "EEE HH:mm"
-        return DateTimeFormatter.ofPattern(pattern, Locale.US).withZone(zone).format(Instant.ofEpochMilli(at))
+        return DateTimeFormatter.ofPattern(pattern, poolLocale(l10n)).withZone(zone).format(Instant.ofEpochMilli(at))
     }
 
     // ProvidersOverview
-    fun poolSummary(pool: Pool, nowMs: Long) = pool.unavailable ?: "${readyCount(pool, nowMs)} of ${pool.members.size} available"
+    fun poolSummary(pool: Pool, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N) =
+        pool.unavailable ?: l10n.t(Settings.poolAvailableCompact, mapOf("available" to readyCount(pool, nowMs), "total" to pool.members.size))
     fun isShared(pool: Pool) = pool.shared?.let(PoolPage::hasPeople) ?: false
-    fun codexPoolLine(pool: Pool, nowMs: Long): String {
+    fun codexPoolLine(pool: Pool, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): String {
         if (readByMember(pool)) {
             val owner = pool.shared?.let(PoolPage::owner)?.text("name").orEmpty()
-            return "${CodexPoolView.whose(owner)} · ${pool.members.size} ${memberNoun(pool, pool.members.size)}"
+            return "${CodexPoolView.whose(owner, l10n)} · ${pool.members.size} ${memberNoun(pool, pool.members.size, l10n)}"
         }
-        if (isShared(pool)) return availability(pool, nowMs)
-        return "${CodexPoolView.justMe} · ${availability(pool, nowMs)}"
+        if (isShared(pool)) return availability(pool, nowMs, l10n)
+        return "${CodexPoolView.justMe(l10n)} · ${availability(pool, nowMs, l10n)}"
     }
-    fun codexPoolValue(pool: Pool, nowMs: Long): PoolStatus? =
-        if (readByMember(pool)) null else headGauge(pool, nowMs) ?: PoolStatus(headline(pool, nowMs), "neutral")
+    fun codexPoolValue(pool: Pool, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N): PoolStatus? =
+        if (readByMember(pool)) null else headGauge(pool, nowMs, l10n) ?: PoolStatus(headline(pool, nowMs, l10n = l10n), "neutral")
 }
 
 /** CodexPoolPage: what a Codex pool's page says and offers, for its owner or for one of its people. */
-internal class CodexPoolView(val own: Pool?, val access: JsonObject?, nowMs: Long, val peopleUnread: Boolean = false) {
-    val pool: Pool = own?.let { o -> access?.let { ProviderPools.withAccess(o, it, nowMs) } ?: o }
-        ?: access?.let { ProviderPools.shared(it, nowMs) } ?: error("A Codex pool needs its own row or its access")
+internal class CodexPoolView(val own: Pool?, val access: JsonObject?, nowMs: Long, val peopleUnread: Boolean = false, private val l10n: OrbitL10n = EN_POOL_L10N) {
+    val pool: Pool = own?.let { o -> access?.let { ProviderPools.withAccess(o, it, nowMs, l10n) } ?: o }
+        ?: access?.let { ProviderPools.shared(it, nowMs, l10n) } ?: error("A Codex pool needs its own row or its access")
     val mine = access?.let(PoolPage::ownsPool) ?: true
     val people = access?.let(PoolPage::hasPeople) ?: false
     val logins: List<JsonObject> = own?.let(CodexLogins::logins) ?: access?.objects("logins").orEmpty()
     val accounts: Int? = if (pool.engine == "codex") logins.size else null
     val owner = access?.let(PoolPage::owner)
     /** Null while the people of an own pool could not be read: then it is not called just the owner's. */
-    val who: String? = when { !mine -> whose(owner?.text("name").orEmpty()); access != null && people -> "Me and ${PoolPage.plural(PoolPage.people(access).size - 1, "person", "people")}"
-        peopleUnread -> null; else -> justMe }
-    fun subtitleRest(nowMs: Long) = (if (mine) "" else " · " + PoolPage.plural(access?.let { PoolPage.people(it).size } ?: 0, "person", "people")) +
-        " · ${ProviderPools.availability(pool, nowMs)}"
-    private val how = when {
-        !mine -> if ((accounts ?: 0) > 0) "each session starts on its ChatGPT accounts; the API keys when none of them can run."
-            else "your sessions run on the API keys" + (if (access?.bool("ownKeyFirst") == true) ", your own first" else "") + "."
-        own == null -> "each session starts on the key with the most room, and stays on it until that one runs out."
-        people -> "each session starts on your ChatGPT accounts; the API keys when none of them can run."
-        else -> "each session starts on the account whose quota resets soonest, and stays on it until that one runs out."
+    val who: String? = when {
+        !mine -> whose(owner?.text("name").orEmpty(), l10n)
+        access != null && people -> l10n.t(Settings.poolMeAndOthers, mapOf("count" to (PoolPage.people(access).size - 1)))
+        peopleUnread -> null
+        else -> justMe(l10n)
     }
-    val howSentence = how.replaceFirstChar { it.uppercase() }
+    fun subtitleRest(nowMs: Long) = (if (mine) "" else " · " + l10n.t(Settings.poolCountPeople, mapOf("count" to (access?.let { PoolPage.people(it).size } ?: 0)))) +
+        " · ${ProviderPools.availability(pool, nowMs, l10n)}"
+    val howSentence = when {
+        !mine -> if ((accounts ?: 0) > 0) l10n.t(Settings.poolHowMemberAccountsSentence)
+            else if (access?.bool("ownKeyFirst") == true) l10n.t(Settings.poolHowMemberKeysOwnFirstSentence)
+            else l10n.t(Settings.poolHowMemberKeysSentence)
+        own == null -> l10n.t(Settings.poolHowKeysSentence)
+        people -> l10n.t(Settings.poolHowSharedSentence)
+        else -> l10n.t(Settings.poolHowJustMeSentence)
+    }
     val mayAddAccount = mine || (access?.let(PoolPage::canAddAccount) ?: false)
     val mayAddKey = mine || (access?.let(PoolPage::canAddKey) ?: false)
     /** choose · signIn · key, or null when this viewer can add nothing. */
@@ -379,66 +433,74 @@ internal class CodexPoolView(val own: Pool?, val access: JsonObject?, nowMs: Lon
         !mayAddKey || access == null -> "signIn"
         else -> "choose"
     }
-    val addLabel = if (mayAddAccount) "Add account" else "Add a key"
+    val addLabel = l10n.t(if (mayAddAccount) Settings.poolAddAccount else Settings.poolAddAKey)
     val accountsCount = if (mine) pool.members.size else null
     val tagged = mine && people
     val emptyNote: String? = when {
         pool.members.isNotEmpty() -> null
-        !CodexLogins.isLoginPool(pool) -> PoolPage.noKeys
-        mayAddAccount -> CodexLogins.noAccount
-        else -> CodexLogins.noAccountOwner
+        !CodexLogins.isLoginPool(pool) -> PoolPage.noKeys(l10n)
+        mayAddAccount -> CodexLogins.noAccount(l10n)
+        else -> CodexLogins.noAccountOwner(l10n)
     }
-    val exitLabel = if (mine) "Delete pool" else "Leave pool"
+    val exitLabel = l10n.t(if (mine) Settings.poolDeletePool else Settings.poolLeavePool)
     /** Why the exit is off, or null. The server keeps an admin in (shared-pools.service leave), and an own pool whose
      *  people were never read cannot say what deleting it takes with it. iOS offers both (CodexPoolPage.exitLabel). */
     val exitBlocked: String? = when {
-        !mine && access?.let(PoolPage::isAdmin) == true -> "An admin leaves by being made a member first — another admin can do that, or delete the pool."
-        mine && peopleUnread -> "Who can use this pool couldn’t be read, so deleting it is off until it is."
+        !mine && access?.let(PoolPage::isAdmin) == true -> l10n.t(Settings.poolExitBlockedAdmin)
+        mine && peopleUnread -> l10n.t(Settings.poolExitBlockedUnread)
         else -> null
     }
-    val exitConfirm = if (mine) "Delete" else "Leave"
-    val exitTitle = if (mine) "Delete ${pool.label}?" else "Leave ${pool.label}?"
-    val outNote: String = if (!mine) "Your keys leave with you." else {
+    val exitConfirm = l10n.t(if (mine) Common.delete else Settings.poolLeave)
+    val exitTitle = l10n.t(if (mine) Settings.poolDeleteTitle else Settings.poolLeaveTitle, mapOf("label" to pool.label))
+    val outNote: String = if (!mine) l10n.t(Settings.poolLeaveNote) else {
         val keys = access?.let(PoolPage::keys).orEmpty()
-        val gone = buildList {
-            if (own != null && (logins.isNotEmpty() || keys.isEmpty())) add(if (logins.size == 1) "ChatGPT sign-in" else "ChatGPT sign-ins")
-            if (own == null || keys.isNotEmpty()) add("API keys")
+        val hasLogins = own != null && (logins.isNotEmpty() || keys.isEmpty())
+        val hasKeys = own == null || keys.isNotEmpty()
+        val oneLogin = logins.size == 1
+        when {
+            hasLogins && hasKeys && oneLogin -> l10n.t(if (people) Settings.poolDeleteNoteSignInAndKeysShared else Settings.poolDeleteNoteSignInAndKeysAlone)
+            hasLogins && hasKeys -> l10n.t(if (people) Settings.poolDeleteNoteSignInsAndKeysShared else Settings.poolDeleteNoteSignInsAndKeysAlone)
+            hasLogins && oneLogin -> l10n.t(if (people) Settings.poolDeleteNoteSignInShared else Settings.poolDeleteNoteSignInAlone)
+            hasLogins -> l10n.t(if (people) Settings.poolDeleteNoteSignInsShared else Settings.poolDeleteNoteSignInsAlone)
+            else -> l10n.t(if (people) Settings.poolDeleteNoteKeysShared else Settings.poolDeleteNoteKeysAlone)
         }
-        "Its ${gone.joinToString(" and ")} ${if (gone == listOf("ChatGPT sign-in")) "is" else "are"} deleted from the Orbit server" +
-            if (people) ", and nobody can run on it." else " with it."
     }
     companion object {
-        const val justMe = "Just me"
-        fun whose(owner: String) = "$owner’s"
+        fun justMe(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolJustMe)
+        val justMe get() = justMe()
+        fun whose(owner: String, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolWhose, mapOf("owner" to owner))
         data class Kind(val id: String, val title: String, val lead: String, val bold: String, val rest: String)
-        fun kinds(accounts: Int, mine: Boolean) = listOf(
-            Kind("chatGPT", CodexSignInText.title, if (accounts > 0) "Another ChatGPT account of yours." else "A ChatGPT account of yours.",
-                "Everyone in the pool runs on it", if (mine) " once you share the pool — until then, your sessions alone." else ", you included."),
-            Kind("key", "Paste an OpenAI API key", "An organization or project key.", "Everyone who can use this pool runs on it", ", up to a monthly limit you set."))
+        fun kinds(accounts: Int, mine: Boolean, l10n: OrbitL10n = EN_POOL_L10N) = listOf(
+            Kind("chatGPT", CodexSignInText.title(l10n),
+                l10n.t(if (accounts > 0) Settings.poolKindChatGptAnother else Settings.poolKindChatGptFirst),
+                l10n.t(Settings.poolKindChatGptBold),
+                l10n.t(if (mine) Settings.poolKindChatGptMineRest else Settings.poolKindChatGptMemberRest)),
+            Kind("key", l10n.t(Settings.poolKindKeyTitle), l10n.t(Settings.poolKindKeyLead),
+                l10n.t(Settings.poolKindKeyBold), l10n.t(Settings.poolKindKeyRest)))
     }
 }
 
 internal data class Fact(val lead: String, val rest: String)
 
 /** WhoCanUseIt, SharePool and JustMine: the people card, the share sheet and making a pool just yours. */
-internal class WhoCanUseIt(val pool: JsonObject, val accounts: Int?) {
+internal class WhoCanUseIt(val pool: JsonObject, val accounts: Int?, private val l10n: OrbitL10n = EN_POOL_L10N) {
     val mine = PoolPage.ownsPool(pool)
     val people = PoolPage.hasPeople(pool)
     private val added = PoolPage.people(pool).filter { it.bool("creator") != true }
     val count = if (people) PoolPage.people(pool).size else null
-    val note = if (!people) null else if (mine) "Share of this month’s API key use"
-        else "Set by ${PoolPage.owner(pool)?.text("name").orEmpty()} · share of this month’s API key use"
+    val note = if (!people) null else if (mine) l10n.t(Settings.poolShareNote)
+        else l10n.t(Settings.poolSetByShareNote, mapOf("owner" to PoolPage.owner(pool)?.text("name").orEmpty()))
     val addsPeople = mine && people
     val showsMode = mine
-    val modeHint = if (people) "They see ${pool.text("label")} on their Machines & models page and in the session picker." else "Nobody else in Orbit sees this pool or its accounts."
+    val modeHint = if (people) l10n.t(Settings.poolTheySeeNative, mapOf("label" to pool.text("label"))) else l10n.t(Settings.poolNobodyElse)
     val rows = if (people) PoolPage.people(pool) else emptyList()
     data class PersonLine(val runs: String?, val everything: Boolean, val rest: String)
     fun line(person: JsonObject): PersonLine {
-        val sessions = PoolPage.plural(person.int("sessions") ?: 0, "session")
-        if (!mine) return PersonLine(null, false, PoolPage.personLine(person))
-        if ((accounts ?: 0) > 0) return PersonLine("Runs on everything — your ChatGPT accounts first", true, sessions)
-        val keys = (person.int("keys") ?: 0).let { if (it == 0) "no key" else PoolPage.plural(it, "key") }
-        return PersonLine("Runs on the API keys", false, "$keys · $sessions")
+        val sessions = l10n.t(Settings.poolCountSessions, mapOf("count" to (person.int("sessions") ?: 0)))
+        if (!mine) return PersonLine(null, false, PoolPage.personLine(person, l10n))
+        if ((accounts ?: 0) > 0) return PersonLine(l10n.t(Settings.poolRunsOnEverything), true, sessions)
+        val keys = (person.int("keys") ?: 0).let { if (it == 0) l10n.t(Settings.poolNoKeyLower) else l10n.t(Settings.poolCountKeys, mapOf("count" to it)) }
+        return PersonLine(l10n.t(Settings.poolRunsOnKeys), false, "$keys · $sessions")
     }
     val ran = PoolPage.people(pool).any { (it.obj("usage")?.dbl("costUsd") ?: 0.0) > 0 }
     fun manages(person: JsonObject) = mine && person.bool("creator") != true
@@ -446,93 +508,129 @@ internal class WhoCanUseIt(val pool: JsonObject, val accounts: Int?) {
     val showsRule = mine && people
     val showsFoot = mine && people && (accounts ?: 0) > 0
     val warning: Fact? = if (!mine || !people || PoolPage.keys(pool).isNotEmpty() || (accounts ?: 0) != 0) null else
-        Fact("${PoolPage.listOf(added.map { it.text("name") })} can’t start a session here yet.",
-            " ${pool.text("label")} has no API key${if (accounts == null) "" else " and no ChatGPT account signed in"}.")
+        Fact(l10n.t(Settings.poolWhoWarnLead, mapOf("names" to PoolPage.listOf(added.map { it.text("name") }, l10n))),
+            l10n.t(if (accounts == null) Settings.poolWhoWarnNoKey else Settings.poolWhoWarnNoKeyNoAccount, mapOf("label" to pool.text("label"))))
     companion object {
-        const val header = "Who can use it"
-        const val addPeople = "Add people"
-        const val withPeopleLabel = "Me and people I add"
-        const val ruleTitle = "They can add their own API keys"
-        const val ruleHint = "Off: only you put keys in. A key they add runs everyone’s sessions here, theirs first."
-        const val ruleAccountsTitle = "They can add their own ChatGPT accounts"
-        const val ruleAccountsHint = "Off: only you sign ChatGPT accounts in. An account they sign in runs everyone’s sessions here too, and only they can sign it in again."
-        const val footLead = "Your ChatGPT accounts run everyone’s sessions here."
-        const val footRest = " The people you add start on them, and fall to the API keys when none can run. OpenAI’s terms treat account sharing as a violation — an account used that way can be suspended."
-        const val addAPIKey = "Add an API key"
+        fun header(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolWhoCanUseIt)
+        fun addPeople(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddPeople)
+        fun withPeopleLabel(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolMeAndPeople)
+        fun ruleTitle(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolRuleKeysTitle)
+        fun ruleHint(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolRuleKeysHint)
+        fun ruleAccountsTitle(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolRuleAccountsTitle)
+        fun ruleAccountsHint(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolRuleAccountsHint)
+        fun footLead(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolWhoFootLead)
+        fun footRest(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolWhoFootRest)
+        fun addAPIKey(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddApiKey)
+
+        val header get() = header()
+        val addPeople get() = addPeople()
+        val withPeopleLabel get() = withPeopleLabel()
+        val ruleTitle get() = ruleTitle()
+        val ruleHint get() = ruleHint()
+        val ruleAccountsTitle get() = ruleAccountsTitle()
+        val ruleAccountsHint get() = ruleAccountsHint()
+        val footLead get() = footLead()
+        val footRest get() = footRest()
+        val addAPIKey get() = addAPIKey()
     }
 }
 
 internal object SharePool {
-    fun title(pool: JsonObject) = "Share ${pool.text("label")}"
-    const val emailsLabel = "Emails of their Orbit accounts"
+    fun title(pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolShareTitle, mapOf("label" to pool.text("label")))
+    fun emailsLabel(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolEmailsPlaceholder)
+    val emailsLabel get() = emailsLabel()
     fun noKey(pool: JsonObject) = PoolPage.keys(pool).isEmpty()
     fun empty(pool: JsonObject, accounts: Int?) = noKey(pool) && (accounts ?: 0) == 0
-    fun risk(pool: JsonObject, accounts: Int?) = Fact("${pool.text("label")} has no API key yet.",
-        " They’ll see it but can’t start a session until it has one${if (accounts == null) "" else ", and no ChatGPT account is signed in either"}.")
-    fun facts(pool: JsonObject, accounts: Int?): List<Fact> {
+    fun risk(pool: JsonObject, accounts: Int?, l10n: OrbitL10n = EN_POOL_L10N) = Fact(
+        l10n.t(Settings.poolShareRiskLead, mapOf("label" to pool.text("label"))),
+        l10n.t(if (accounts == null) Settings.poolShareRiskRest else Settings.poolShareRiskRestWithAccounts))
+    fun facts(pool: JsonObject, accounts: Int?, l10n: OrbitL10n = EN_POOL_L10N): List<Fact> {
         val keys = PoolPage.keys(pool).map { it.text("label") }
         val run = when {
-            keys.isEmpty() -> Fact("Their sessions start on your ChatGPT accounts", ", and wait when none of them can run — the pool has no API key to fall to yet.")
-            (accounts ?: 0) > 0 -> Fact("Their sessions start on your ChatGPT accounts", ", and fall to the pool’s API keys — ${PoolPage.listOf(keys)} — when none of them can run.")
-            else -> Fact("Their sessions run on the pool’s API keys", ", which ${if (keys.size == 1) "is" else "are"} ${PoolPage.listOf(keys)} now.")
+            keys.isEmpty() -> Fact(l10n.t(Settings.poolShareFactStartAccountsLead), l10n.t(Settings.poolShareFactStartAccountsWaitRest))
+            (accounts ?: 0) > 0 -> Fact(l10n.t(Settings.poolShareFactStartAccountsLead),
+                l10n.t(Settings.poolShareFactStartAccountsFallRest, mapOf("keys" to PoolPage.listOf(keys, l10n))))
+            else -> Fact(l10n.t(Settings.poolShareFactRunKeysLead),
+                l10n.t(Settings.poolShareFactRunKeysRest, mapOf("count" to keys.size, "keys" to PoolPage.listOf(keys, l10n))))
         }
         return buildList {
-            add(Fact("They see ${pool.text("label")}", " on their Machines & models page and in the session picker, and can start sessions on it."))
+            add(Fact(l10n.t(Settings.poolShareFactSeeLead, mapOf("label" to pool.text("label"))), l10n.t(Settings.poolShareFactSeeRestNative)))
             add(run)
-            if (pool.bool("membersCanAddAccounts") == true) add(Fact("They can sign in ChatGPT accounts of their own",
-                ", which then run everyone’s sessions here too — theirs and yours — until they take them out again."))
-            add(Fact("Everyone sees each person’s share", " of this month’s API key use."))
+            if (pool.bool("membersCanAddAccounts") == true) add(Fact(l10n.t(Settings.poolShareFactAddAccountsLead), l10n.t(Settings.poolShareFactAddAccountsRest)))
+            add(Fact(l10n.t(Settings.poolShareFactShareLead), l10n.t(Settings.poolShareFactShareRest)))
         }
     }
     fun emails(typed: String): List<String> = typed.split(',', ' ', '\n', '\t').filter { it.isNotBlank() }.distinct()
-    fun outcome(pool: JsonObject, missed: List<String>) = if (missed.isEmpty()) "Added to ${pool.text("label")}" else "Not added: ${missed.joinToString(", ")}"
+    fun outcome(pool: JsonObject, missed: List<String>, l10n: OrbitL10n = EN_POOL_L10N) =
+        if (missed.isEmpty()) l10n.t(Settings.poolAddedTo, mapOf("label" to pool.text("label")))
+        else l10n.t(Settings.poolShareNotAdded, mapOf("missed" to missed.joinToString(", ")))
 }
 
 internal object JustMine {
-    fun title(pool: JsonObject) = "Make ${pool.text("label")} just yours?"
-    const val confirm = "Make it just mine"
-    fun cost(pool: JsonObject, accounts: Int?): String {
+    fun title(pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolJustMineTitle, mapOf("label" to pool.text("label")))
+    fun confirm(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolJustMineConfirm)
+    val confirm get() = confirm()
+    fun cost(pool: JsonObject, accounts: Int?, l10n: OrbitL10n = EN_POOL_L10N): String {
         val others = PoolPage.people(pool).filter { it.bool("creator") != true }
         fun keysOf(userId: String?) = PoolPage.keys(pool).filter { ObjectId.same(PoolPage.contributor(it).str("userId"), userId) }.map { it.text("label") }
         val leaving = others.mapNotNull { person -> keysOf(person.str("userId")).takeIf { it.isNotEmpty() }?.let { person to it } }
         val staying = buildList {
-            if ((accounts ?: 0) > 0) add(if (accounts == 1) "Your ChatGPT account" else "Your ChatGPT accounts")
+            if ((accounts ?: 0) > 0) add(l10n.t(Settings.poolJustMineYourAccounts, mapOf("count" to (accounts ?: 0))))
             PoolPage.owner(pool)?.let { addAll(keysOf(it.str("userId"))) }
         }
-        var text = "${PoolPage.listOf(others.map { it.text("name") })} ${if (others.size == 1) "loses" else "lose"} it at once, and their sessions on it stop."
+        var text = l10n.t(Settings.poolJustMineLose, mapOf("names" to PoolPage.listOf(others.map { it.text("name") }, l10n), "count" to others.size))
         if (leaving.isNotEmpty()) {
-            text += " " + leaving.mapIndexed { at, (person, keys) ->
-                (if (at == 0) "" else if (at == leaving.lastIndex) " and " else ", ") +
-                    "${PoolPage.listOf(keys)} ${if (keys.size == 1) "leaves" else "leave"} with ${person.text("name")}"
-            }.joinToString("") + ", because a key goes with whoever added it."
+            val clauses = leaving.map { (person, keys) ->
+                l10n.t(Settings.poolJustMineLeaves, mapOf("keys" to PoolPage.listOf(keys, l10n), "count" to keys.size, "name" to person.text("name")))
+            }
+            text += " " + l10n.t(Settings.poolJustMineLeavesBecause, mapOf("clauses" to PoolPage.listOf(clauses, l10n)))
         }
-        if (staying.isNotEmpty()) text += " ${PoolPage.listOf(staying)} ${if (staying.size > 1 || (accounts ?: 0) > 1) "stay" else "stays"}."
+        if (staying.isNotEmpty()) {
+            val stayCount = if (staying.size > 1 || (accounts ?: 0) > 1) 2 else 1
+            text += " " + l10n.t(Settings.poolJustMineStay, mapOf("items" to PoolPage.listOf(staying, l10n), "count" to stayCount))
+        }
         return text
     }
 }
 
 internal object AddPoolKeyText {
-    const val title = "Add a key"
-    fun facts(pool: JsonObject): List<Fact> {
+    fun title(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddAKey)
+    fun consentNext(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddKeyConsentNext)
+    fun formLead(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddKeyFormLead)
+    fun doneDetail(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddKeyDoneDetail)
+    fun risk(l10n: OrbitL10n = EN_POOL_L10N) = Fact(l10n.t(Settings.poolAddKeyRiskLead), l10n.t(Settings.poolAddKeyRiskRest))
+
+    val title get() = title()
+    val risk get() = risk()
+    val consentNext get() = consentNext()
+    val formLead get() = formLead()
+    val doneDetail get() = doneDetail()
+
+    fun facts(pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N): List<Fact> {
         val n = PoolPage.people(pool).size
         return listOf(
-            Fact("Everyone in ${pool.text("label")} can run sessions on it", " — $n ${if (n == 1) "person" else "people"}. Their sessions spend this key’s budget."),
-            Fact("The key stays on the Orbit server.", " It never goes to a runner — runners get a session token, not the key — and nobody in the pool sees it or its full value."),
-            Fact("Take it out, or replace it, any time.", " Its usage shows on the pool’s page for everyone in it."))
+            Fact(l10n.t(Settings.poolAddKeyFactEveryoneLead, mapOf("label" to pool.text("label"))),
+                l10n.t(Settings.poolAddKeyFactEveryoneRest, mapOf("count" to n))),
+            Fact(l10n.t(Settings.poolAddKeyFactServerLead), l10n.t(Settings.poolAddKeyFactServerRest)),
+            Fact(l10n.t(Settings.poolAddKeyFactTakeOutLead), l10n.t(Settings.poolAddKeyFactTakeOutRestNative)))
     }
-    val risk = Fact("Keys can’t be resold.", " Everything run with this key is billed to its account, and the person who adds it is responsible for it.")
-    const val consentNext = "Next: name it, paste it, and set what the others may spend on it."
-    const val formLead = "Name it, paste it, and set what the others may spend on it."
-    fun limitHint(pool: JsonObject) = "Others in ${pool.text("label")} can spend up to this on the key each month. Your own sessions aren’t limited by it."
+    fun limitHint(pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolLimitHint, mapOf("label" to pool.text("label")))
     fun fingerprint(typed: String) = "sk-…" + typed.trim().takeLast(4)
-    fun doneTitle(label: String, pool: JsonObject) = "$label is in ${pool.text("label")}"
-    const val doneDetail = " · ready for the next session. Only you and the pool’s admins can replace it."
-    fun duplicateTitle(pool: JsonObject) = "This key is already in ${pool.text("label")}"
-    fun duplicateDetail(name: String?, you: Boolean) = "${if (you) "You" else name ?: "Someone"} added it. The same key twice doesn’t add budget — add a different one."
-    fun replaceTitle(key: JsonObject) = "Replace ${key.text("label")}"
-    fun replaceLead(key: JsonObject) = "OpenAI rejected ${key.text("fingerprint")}. Paste a working key to put ${key.text("label")} back in the pool."
-    fun replaced(key: JsonObject, pool: JsonObject) = "${key.text("label")} is back in ${pool.text("label")}"
-    fun replaceDuplicate(name: String?, you: Boolean, pool: JsonObject) = "This key is already in ${pool.text("label")} — ${if (you) "you" else name ?: "Someone"} added it."
+    fun doneTitle(label: String, pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) =
+        l10n.t(Settings.poolAddKeyDoneTitle, mapOf("label" to label, "pool" to pool.text("label")))
+    fun duplicateTitle(pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddKeyDupTitle, mapOf("pool" to pool.text("label")))
+    fun duplicateDetail(name: String?, you: Boolean, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolAddKeyDupDetail, mapOf(
+        "who" to if (you) l10n.t(Settings.poolYouCap) else (name ?: l10n.t(Settings.poolSomeone)),
+    ))
+    fun replaceTitle(key: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolReplaceKeyTitle, mapOf("label" to key.text("label")))
+    fun replaceLead(key: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) =
+        l10n.t(Settings.poolReplaceKeyLead, mapOf("fingerprint" to key.text("fingerprint"), "label" to key.text("label")))
+    fun replaced(key: JsonObject, pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) =
+        l10n.t(Settings.poolReplaceKeyDone, mapOf("label" to key.text("label"), "pool" to pool.text("label")))
+    fun replaceDuplicate(name: String?, you: Boolean, pool: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.poolReplaceKeyDup, mapOf(
+        "pool" to pool.text("label"),
+        "who" to if (you) l10n.t(Settings.poolYou) else (name ?: l10n.t(Settings.poolSomeone)),
+    ))
     /** POOL_KEY_DUPLICATE carries who added it; anything else is refused in the server's words. */
     fun duplicateBy(error: Throwable): Pair<String?, Boolean>? {
         val api = error as? ApiError ?: return null
@@ -543,33 +641,43 @@ internal object AddPoolKeyText {
 }
 
 internal object CodexSignInText {
-    const val title = "Sign in with ChatGPT"
-    fun lead(pool: Pool, again: JsonObject?): Triple<String, String, String> = when {
-        again != null -> Triple("OpenAI signed ${again.str("email") ?: "this account"} out. Sign in with it again to put it back in ", pool.label, ".")
-        CodexLogins.logins(pool).isNotEmpty() -> Triple("Sign in with another ChatGPT account of yours to add it to ", pool.label,
-            CodexLogins.logins(pool).size.let { ". It runs on $it account${if (it == 1) "" else "s"} now." })
-        else -> Triple("Sign in with your own ChatGPT account to run ", pool.label, " on it.")
+    fun title(l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.codexSignInTitle)
+    val title get() = title()
+    fun lead(pool: Pool, again: JsonObject?, l10n: OrbitL10n = EN_POOL_L10N): Triple<String, String, String> = when {
+        again != null -> Triple(
+            l10n.t(Settings.codexSignInLeadAgainPrefix, mapOf("account" to (again.str("email") ?: l10n.t(Settings.codexSignInThisAccount)))),
+            pool.label, ".")
+        CodexLogins.logins(pool).isNotEmpty() -> Triple(
+            l10n.t(Settings.codexSignInLeadAnotherPrefix), pool.label,
+            l10n.t(Settings.codexSignInLeadAnotherSuffix, mapOf("count" to CodexLogins.logins(pool).size)))
+        else -> Triple(l10n.t(Settings.codexSignInLeadFirstPrefix), pool.label, l10n.t(Settings.codexSignInLeadFirstSuffix))
     }
-    fun facts(pool: Pool, mine: Boolean, another: Boolean): List<Fact> = if (another) listOf(
-        Fact("Everyone in the pool runs on it.", if (mine) " Once ${pool.label} is shared, the people you add run their sessions on this account too — and see it, with its usage, on the pool’s page."
-            else " Everyone here runs their sessions on this account too — you included — and sees it, with its usage, on the pool’s page."),
-        Fact("The sign-in stays on the Orbit server.", " It never goes to a runner. Runners get a session token, not your login."),
-        Fact("Sign out any time.", " ${pool.label} keeps running on its other accounts.")) else listOf(
-        if (mine) Fact("Yours, and whoever you add.", " A pool that is just yours runs your sessions alone; add people and their sessions start on this account too.")
-        else Fact("Everyone in this pool runs on it.", " Add it, and everyone here — you included — runs their sessions on this account."),
-        Fact("The sign-in stays on the Orbit server.", " It never goes to a runner — runners get a session token, not your login — and nobody sees its tokens."),
-        Fact("Sign out any time.", " Its usage, and when it resets, show on this pool’s page."))
-    fun risk(mine: Boolean, another: Boolean) = if (another) Fact("Only your own accounts.",
-        " Signing in with someone else’s ChatGPT account is sharing it, and so is putting yours in a pool others run on: OpenAI’s terms treat both as a violation, and an account used that way can be suspended.")
-        else Fact(if (mine) "Adding people shares your account." else "Everyone here runs on your account.",
-        " Their sessions run on it — OpenAI’s terms treat account sharing as a violation, and an account used that way can be suspended.")
-    fun expiry(iso: String, nowMs: Long) = ProviderPools.formatResetTime(iso, nowMs)?.let { "The code works until $it." }
-    fun doneTitle(account: JsonObject?, pool: Pool) = "${account?.let(CodexLogins::name) ?: "Your ChatGPT account"} is in ${pool.label}"
-    fun doneDetail(pool: Pool, logins: Int) = "${pool.label} has $logins account${if (logins == 1) "" else "s"} now. A session moves to this one when the account it’s on runs out."
-    fun doneRow(account: JsonObject) = "${CodexLogins.line(account)} · its sign-in stays on the Orbit server"
-    fun duplicateTitle(pool: Pool) = "This ChatGPT account is already in ${pool.label}"
-    fun duplicateDetail(email: String?) = if (email == null) "It’s one of its accounts, and signing it in twice adds no quota. Sign in with a different account."
-        else "$email is one of its accounts, and signing it in twice adds no quota. Sign in with a different account."
+    fun facts(pool: Pool, mine: Boolean, another: Boolean, l10n: OrbitL10n = EN_POOL_L10N): List<Fact> = if (another) listOf(
+        Fact(l10n.t(Settings.codexSignInAnotherEveryoneLead),
+            if (mine) l10n.t(Settings.codexSignInAnotherEveryoneMineRest, mapOf("pool" to pool.label))
+            else l10n.t(Settings.codexSignInAnotherEveryoneMemberRest)),
+        Fact(l10n.t(Settings.codexSignInFactServerLead), l10n.t(Settings.codexSignInAnotherServerRest)),
+        Fact(l10n.t(Settings.codexSignInFactSignOutLead), l10n.t(Settings.codexSignInAnotherSignOutRest, mapOf("pool" to pool.label)))) else listOf(
+        if (mine) Fact(l10n.t(Settings.codexSignInFactYoursLead), l10n.t(Settings.codexSignInFactYoursRest))
+        else Fact(l10n.t(Settings.codexSignInFactEveryoneThisLead), l10n.t(Settings.codexSignInFactEveryoneThisRest)),
+        Fact(l10n.t(Settings.codexSignInFactServerLead), l10n.t(Settings.codexSignInFactServerRest)),
+        Fact(l10n.t(Settings.codexSignInFactSignOutLead), l10n.t(Settings.codexSignInFactSignOutRest)))
+    fun risk(mine: Boolean, another: Boolean, l10n: OrbitL10n = EN_POOL_L10N) = if (another)
+        Fact(l10n.t(Settings.codexSignInAnotherRiskLead), l10n.t(Settings.codexSignInAnotherRiskRest))
+        else Fact(l10n.t(if (mine) Settings.codexSignInRiskMineLead else Settings.codexSignInRiskMemberLead), l10n.t(Settings.codexSignInRiskRest))
+    fun expiry(iso: String, nowMs: Long, l10n: OrbitL10n = EN_POOL_L10N) =
+        ProviderPools.formatResetTime(iso, nowMs, l10n = l10n)?.let { l10n.t(Settings.codexSignInExpiry, mapOf("time" to it)) }
+    fun doneTitle(account: JsonObject?, pool: Pool, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.codexSignInDoneTitle, mapOf(
+        "account" to (account?.let { CodexLogins.name(it, l10n) } ?: l10n.t(Settings.codexSignInYourChatGptAccount)),
+        "pool" to pool.label,
+    ))
+    fun doneDetail(pool: Pool, logins: Int, l10n: OrbitL10n = EN_POOL_L10N) =
+        l10n.t(Settings.codexSignInDoneDetail, mapOf("pool" to pool.label, "count" to logins))
+    fun doneRow(account: JsonObject, l10n: OrbitL10n = EN_POOL_L10N) =
+        l10n.t(Settings.codexSignInDoneRow, mapOf("line" to CodexLogins.line(account)))
+    fun duplicateTitle(pool: Pool, l10n: OrbitL10n = EN_POOL_L10N) = l10n.t(Settings.codexSignInDupTitle, mapOf("pool" to pool.label))
+    fun duplicateDetail(email: String?, l10n: OrbitL10n = EN_POOL_L10N) = if (email == null) l10n.t(Settings.codexSignInDupDetailGeneric)
+        else l10n.t(Settings.codexSignInDupDetailEmail, mapOf("email" to email))
     fun sentence(reason: String): String {
         val capital = reason.trim().replaceFirstChar { it.uppercase() }
         return if (capital.isEmpty() || capital.last() in ".!?…") capital else "$capital."
@@ -584,19 +692,19 @@ internal object CodexSignInText {
         data class Failed(val reason: String) : Step
         data class Duplicate(val email: String?) : Step
     }
-    fun after(poll: JsonObject): Step? = when (poll.str("status")) {
+    fun after(poll: JsonObject, l10n: OrbitL10n = EN_POOL_L10N): Step? = when (poll.str("status")) {
         "PENDING" -> null
         "CONFIRMED" -> Step.Done(poll.obj("account"), ((poll["logins"] as? JsonArray)?.size ?: if (poll.obj("account") != null) 1 else 0))
         "EXPIRED" -> Step.Expired
-        "CANCELLED" -> Step.Failed("it was cancelled")
-        "FAILED" -> Step.Failed(poll.str("error") ?: "the codex CLI stopped without a sign-in")
+        "CANCELLED" -> Step.Failed(l10n.t(Settings.codexSignInReasonCancelled))
+        "FAILED" -> Step.Failed(poll.str("error") ?: l10n.t(Settings.codexSignInReasonCliStopped))
         else -> poll.obj("account")?.takeIf(CodexLogins::active)?.let { Step.Done(it, (poll["logins"] as? JsonArray)?.size ?: 1) }
-            ?: Step.Failed("the Orbit server has no sign-in in progress for this pool")
+            ?: Step.Failed(l10n.t(Settings.codexSignInReasonNoSignIn))
     }
-    fun afterPollFailure(error: Throwable): Step? {
+    fun afterPollFailure(error: Throwable, l10n: OrbitL10n = EN_POOL_L10N): Step? {
         val api = error as? ApiError ?: return null
         if (api.code == "POOL_CODEX_ACCOUNT_DUPLICATE") return Step.Duplicate((api.body as? JsonObject)?.str("email"))
-        if (api.status == 404) return Step.Failed("this pool no longer exists")
+        if (api.status == 404) return Step.Failed(l10n.t(Settings.codexSignInReasonPoolGone))
         return null
     }
 }

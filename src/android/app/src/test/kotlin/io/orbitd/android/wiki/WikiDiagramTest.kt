@@ -72,9 +72,9 @@ class WikiDiagramTest {
         }
         // Its page font is the page's, as the web's is.
         assertTrue(web.contains("getComputedStyle(document.body).fontFamily") && WikiDiagramPage.DRAW.contains("getComputedStyle(document.body).fontFamily"))
-        // The figure's name is the web's.
+        // The figure's name is the web's (shared catalog key wiki.docDiagram).
         assertEquals("Diagram", WikiDocCopy.diagram)
-        assertTrue(wikiShared("src/web/src/lib/wikiDocs.ts").readText().contains("export const WIKI_DOC_DIAGRAM = '${WikiDocCopy.diagram}';"))
+        assertTrue(wikiShared("src/web/src/lib/wikiDocs.ts").readText().contains("'wiki.docDiagram'"))
     }
 
     @Test fun theBundledMermaidIsTheOneTheWebsLockfilePins() {

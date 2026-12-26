@@ -35,6 +35,10 @@ final class RepliedToTests: XCTestCase {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<6 { root.deleteLastPathComponent() }
         let web = try String(contentsOf: root.appendingPathComponent("src/web/src/components/Transcript.tsx"), encoding: .utf8)
-        XCTAssertTrue(web.contains(">\(RepliedTo.heading)</span>"))
+        XCTAssertTrue(web.contains("t('sessions.repliedToHeading')"))
+        for language in UiLanguage.allCases {
+            let l10n = OrbitL10n(language)
+            XCTAssertEqual(RepliedTo.heading(l10n), l10n.t(OrbitL10n.Sessions.repliedToHeading))
+        }
     }
 }

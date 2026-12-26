@@ -358,66 +358,111 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
 
 public enum StartProject {
 
-    /// The card's question, and the heading of the open item that asks it.
-    public static let title = "Start this project?"
-    /// What a session row, its header and the pinned strip say while the card is waiting.
-    public static let readyToStart = "Ready to start"
-    public static let doneWhen = "Done when"
-    public static let plan = "Plan"
-    public static let howItRuns = "How it runs"
-    /// How it runs for a request that named no line (P-M2, board D1): this one sentence in place of
-    /// the line and its checks; the line is decided when the first task with commits is done.
-    public static let landsWhenCommits = "Lands on the project’s branch when a task commits"
-    /// The link under the plan, to the tasks it names.
-    public static let viewTasks = "View tasks ›"
-    /// Beside it, while the plan is drawn as levels: the project page's task graph, full screen.
-    public static let taskGraph = "Task graph"
+    /// The start card's words in one UI language, read from the shared catalog (`projects.start…`,
+    /// the keys web's `lib/projectStart.ts` and `StartProjectCard.tsx` draw from); the static members
+    /// below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func w(_ key: String) -> String { l10n.t(key) }
+
+        /// The card's question, and the heading of the open item that asks it.
+        public var title: String { w(OrbitL10n.Projects.startProjectTitle) }
+        /// What a session row, its header and the pinned strip say while the card is waiting.
+        public var readyToStart: String { w(OrbitL10n.Projects.startReadyToStart) }
+        public var doneWhen: String { w(OrbitL10n.Projects.startDoneWhen) }
+        public var plan: String { w(OrbitL10n.Projects.startPlan) }
+        public var howItRuns: String { w(OrbitL10n.Projects.startHowItRuns) }
+        /// How it runs for a request that named no line (P-M2, board D1): this one sentence in place
+        /// of the line and its checks; the line is decided when the first task with commits is done.
+        public var landsWhenCommits: String { w(OrbitL10n.Projects.startNoLine) }
+        /// The link under the plan, to the tasks it names.
+        public var viewTasks: String { w(OrbitL10n.Projects.startViewTasks) }
+        /// Beside it, while the plan is drawn as levels: the project page's task graph, full screen.
+        public var taskGraph: String { w(OrbitL10n.Projects.startTaskGraph) }
+        /// The pannable graph's chip ends with this, after the graph's own tally.
+        public var zoomOutForWholePlan: String { w(OrbitL10n.Projects.startZoomOutForWholePlan) }
+        /// What the control that opens the full-screen graph says to a screen reader.
+        public var openGraphLabel: String { w(OrbitL10n.Projects.startOpenWholeGraphLabel) }
+        public var action: String { w(OrbitL10n.Projects.startProjectAction) }
+        /// What the armed composer asks for, once "Chat about this" has handed the reply to it.
+        public var chatPlaceholder: String { w(OrbitL10n.Projects.startChatPlaceholder) }
+        /// The card's header when nobody asked — the owner's own Start… — and, after it, when the
+        /// project has no coordinator either.
+        public var nobodyAsked: String { w(OrbitL10n.Projects.startNobodyAsked) }
+        public var noCoordinatorYet: String { w(OrbitL10n.Projects.startNoCoordinatorYet) }
+        /// What the coordinator's own words are headed with, and the press that shows all of them.
+        public var coordinator: String { w(OrbitL10n.Projects.startCoordinator) }
+        public var more: String { w(OrbitL10n.Projects.startMore) }
+        public var less: String { w(OrbitL10n.Projects.startLess) }
+        /// What a press the door did not take says, over the door's own message.
+        public var notRecorded: String { w(OrbitL10n.Projects.startNotRecorded) }
+        /// Why Start is dead on a card whose request no longer stands.
+        public var requestGone: String { w(OrbitL10n.Projects.startRequestGone) }
+        /// Said under the card's opening sentence when the project has no coordinator to run it yet:
+        /// the start opens one (`POST /projects/:id/start`).
+        public var opensCoordinator: String { w(OrbitL10n.Projects.startOpensCoordinator) }
+        public var now: String { w(OrbitL10n.Projects.startNow) }
+        public var you: String { w(OrbitL10n.Projects.startYou) }
+        /// The conversation's preview of the card (docs/design/start-card-system.md, 1.1): the press
+        /// that opens the review, and the same press, only to look, once Start is dead.
+        public var viewDetailsAndAct: String { w(OrbitL10n.Projects.startViewDetailsAndAct) }
+        public var viewDetails: String { w(OrbitL10n.Projects.startViewDetails) }
+        /// The badge beside the review's one heading.
+        public var provenance: String { w(OrbitL10n.Projects.doneFromOrbit) }
+        /// Along the foot of the one-column preview of a plan too big to draw whole, which is one press.
+        public var openWholeGraph: String { w(OrbitL10n.Projects.startOpenWholeGraph) }
+        public var coordinatorAsked: String { w(OrbitL10n.Projects.startCoordinatorAsked) }
+        public var changeLater: String { w(OrbitL10n.Projects.startChangeLater) }
+        /// The footnote of the approved board (docs/mocks/all-projects-automatic ③).
+        public var settingsSuggested: String { w(OrbitL10n.Projects.startSettingsSuggested) }
+        public var changeThemLater: String { w(OrbitL10n.Projects.startChangeThemLater) }
+        public var comesToYou: String { w(OrbitL10n.Projects.startComesToYou) }
+        public var youConfirm: String { w(OrbitL10n.Projects.startYouConfirm) }
+        public var criteriaChanges: String { w(OrbitL10n.Projects.startCriteriaChanges) }
+    }
+
+    static let en = Words(OrbitL10n(.en))
+
+    public static var title: String { en.title }
+    public static var readyToStart: String { en.readyToStart }
+    public static var doneWhen: String { en.doneWhen }
+    public static var plan: String { en.plan }
+    public static var howItRuns: String { en.howItRuns }
+    public static var landsWhenCommits: String { en.landsWhenCommits }
+    public static var viewTasks: String { en.viewTasks }
+    public static var taskGraph: String { en.taskGraph }
     // The review's words (docs/design/start-card-system.md, sections 4 and 6), declared here with
     // Android's `StartProjectCopy`, whose parity test holds every one of its words to this file. Its
     // badge and the plan preview's foot are `provenance` and `openWholeGraph` below.
-    /// The pannable graph's chip ends with this, after the graph's own tally.
-    public static let zoomOutForWholePlan = "zoom out for the whole plan"
-    /// The control that opens the full-screen graph, and what it says to a screen reader.
+    public static var zoomOutForWholePlan: String { en.zoomOutForWholePlan }
+    /// The control that opens the full-screen graph.
     public static let openGraph = "⤢"
-    public static let openGraphLabel = "Open the whole graph"
+    public static var openGraphLabel: String { en.openGraphLabel }
     /// The key hint the primary button carries where the buttons are not stretched.
     public static let enterHint = "⏎"
-    public static let action = "Start the project"
-    /// What the armed composer asks for, once "Chat about this" has handed the reply to it.
-    public static let chatPlaceholder = "What should change before it starts?"
-    /// The card's header when nobody asked — the owner's own Start… — and, after it, when the project
-    /// has no coordinator either.
-    public static let nobodyAsked = "Nobody asked yet"
-    public static let noCoordinatorYet = "no coordinator yet"
-    /// What the coordinator's own words are headed with, and the press that shows all of them.
-    public static let coordinator = "Coordinator"
-    public static let more = "More"
-    public static let less = "Less"
-    /// What a press the door did not take says, over the door's own message.
-    public static let notRecorded = "That start was not recorded"
-    /// Why Start is dead on a card whose request no longer stands.
-    public static let requestGone =
-        "The plan changed after the coordinator asked, so this request no longer stands. Orbit "
-        + "shows the card again when the coordinator asks to start the new plan."
-    /// Said under the card's opening sentence when the project has no coordinator to run it yet:
-    /// the start opens one (`POST /projects/:id/start`).
-    public static let opensCoordinator =
-        "This project has no coordinator yet. Orbit opens one where its tasks run when it starts."
-    public static let now = "Now"
-    public static let you = "You"
-    /// The conversation's preview of the card (docs/design/start-card-system.md, 1.1): the press that
-    /// opens the review, and the same press, only to look, once Start is dead.
-    public static let viewDetailsAndAct = "View details & act"
-    public static let viewDetails = "View details"
-    /// The badge beside the review's one heading.
-    public static let provenance = "FROM ORBIT"
-    /// Along the foot of the one-column preview of a plan too big to draw whole, which is one press
-    /// (web's `START_OPEN_WHOLE_GRAPH`).
-    public static let openWholeGraph = "Open the whole graph ⤢"
+    public static var action: String { en.action }
+    public static var chatPlaceholder: String { en.chatPlaceholder }
+    public static var nobodyAsked: String { en.nobodyAsked }
+    public static var noCoordinatorYet: String { en.noCoordinatorYet }
+    public static var coordinator: String { en.coordinator }
+    public static var more: String { en.more }
+    public static var less: String { en.less }
+    public static var notRecorded: String { en.notRecorded }
+    public static var requestGone: String { en.requestGone }
+    public static var opensCoordinator: String { en.opensCoordinator }
+    public static var now: String { en.now }
+    public static var you: String { en.you }
+    public static var viewDetailsAndAct: String { en.viewDetailsAndAct }
+    public static var viewDetails: String { en.viewDetails }
+    public static var provenance: String { en.provenance }
+    public static var openWholeGraph: String { en.openWholeGraph }
 
     /// The preview's one line under its heading: "Orbit Cloud sandboxes v1 · 10 criteria · 21 tasks".
-    public static func previewSummary(_ title: String, criteria: Int, tasks: Int) -> String {
-        "\(title) · \(criteria) criteria · \(tasks) tasks"
+    public static func previewSummary(_ title: String, criteria: Int, tasks: Int,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startPreviewSummary,
+               ["title": .text(title), "criteria": .number(criteria), "tasks": .number(tasks)])
     }
 
     /// The most tasks a project may run at once, as the door bounds it
@@ -425,83 +470,87 @@ public enum StartProject {
     public static let maxConcurrentTasks = 100
 
     /// The sections' own heads, with how many there are: "Done when · 4 criteria".
-    public static func doneWhenHead(_ count: Int) -> String {
-        "\(doneWhen) · \(count) \(count == 1 ? "criterion" : "criteria")"
+    public static func doneWhenHead(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startDoneWhenHead, ["count": .number(count)])
     }
 
     /// "Plan · 12 tasks in 7 levels" — the levels said only when there are more than one, and only
     /// when the plan was drawn in them (a folded graph is just "Plan · N tasks").
-    public static func planHead(_ count: Int, levels: Int = 1) -> String {
-        let head = "\(plan) · \(count) \(count == 1 ? "task" : "tasks")"
-        return levels > 1 ? "\(head) in \(levels) levels" : head
+    public static func planHead(_ count: Int, levels: Int = 1, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        levels > 1
+            ? l10n.t(OrbitL10n.Projects.startPlanHeadLevels, ["count": .number(count), "levels": .number(levels)])
+            : l10n.t(OrbitL10n.Projects.startPlanHead, ["count": .number(count)])
     }
 
     /// Who asked, under the project's name: "The coordinator asked 56m ago". `ago` is each end's own
     /// clock words (`RelativeTime.format` here); a time the clock cannot say is the words alone.
-    public static let coordinatorAsked = "The coordinator asked"
-    public static func askedLine(_ ago: String?) -> String {
-        ago.map { "\(coordinatorAsked) \($0)" } ?? coordinatorAsked
+    public static var coordinatorAsked: String { en.coordinatorAsked }
+    public static func askedLine(_ ago: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ago.map { l10n.t(OrbitL10n.Projects.startAskedLine, ["ago": .text($0)]) } ?? Words(l10n).coordinatorAsked
     }
 
     /// The header line of a card nobody asked for: "Nobody asked yet", and "· no coordinator yet"
     /// when there is not one to ask.
-    public static func nobodyAskedLine(hasCoordinator: Bool) -> String {
-        hasCoordinator ? nobodyAsked : "\(nobodyAsked) · \(noCoordinatorYet)"
+    public static func nobodyAskedLine(hasCoordinator: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        return hasCoordinator ? words.nobodyAsked : "\(words.nobodyAsked) · \(words.noCoordinatorYet)"
     }
 
     /// The one paragraph under the criteria: what starting binds the project to, and what happens
     /// when the criteria move later — it asks again, and nothing stops.
-    public static func explanation(_ count: Int) -> String {
-        "Orbit derives done from these \(count) criteria and nothing else. If they change later, it "
-            + "asks you to confirm the new version — the project keeps running."
+    public static func explanation(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startExplanation, ["count": .number(count)])
     }
 
     /// What pressing Start does, said under the button: who it opens, what starts at once, and what
     /// it confirms — "Starts P1a now · confirms these 7 criteria · seal 3f2a…". A start that opens the
     /// project's first coordinator says that first and leaves the seal out, so the line still fits.
     public static func barCaption(opensCoordinator: Bool, startsNow: [String], criteria: Int,
-                                  seal: String, sealsPolicy: Bool = false) -> String {
+                                  seal: String, sealsPolicy: Bool = false,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if sealsPolicy {
             return StartPolicyCopy.barCaption(opensCoordinator: opensCoordinator, startsNow: startsNow,
-                                              criteria: criteria, seal: seal, sealsPolicy: true)
+                                              criteria: criteria, seal: seal, sealsPolicy: true, l10n: l10n)
         }
         var parts: [String] = []
-        if opensCoordinator { parts.append("opens a coordinator") }
-        if !startsNow.isEmpty { parts.append("starts \(joinAnd(startsNow)) now") }
-        parts.append(criteria == 1 ? "confirms this criterion" : "confirms these \(criteria) criteria")
-        if !opensCoordinator { parts.append("seal \(seal)") }
+        if opensCoordinator { parts.append(l10n.t(OrbitL10n.Projects.startBarOpensCoordinator)) }
+        if !startsNow.isEmpty {
+            parts.append(l10n.t(OrbitL10n.Projects.startBarStartsNow, ["tasks": .text(joinAnd(startsNow, l10n: l10n))]))
+        }
+        parts.append(l10n.t(OrbitL10n.Projects.startBarConfirms, ["count": .number(criteria)]))
+        if !opensCoordinator { parts.append(l10n.t(OrbitL10n.Projects.startBarSeal, ["seal": .text(seal)])) }
         let line = parts.joined(separator: " · ")
         return line.prefix(1).uppercased() + line.dropFirst()
     }
 
     // MARK: the footnote under How it runs
 
-    public static let changeLater = "You can change any of these later on the project page."
+    public static var changeLater: String { en.changeLater }
     /// The footnote of the approved board (docs/mocks/all-projects-automatic ③), web's
-    /// `START_SETTINGS_SUGGESTED` and `START_CHANGE_THEM_LATER`.
-    public static let settingsSuggested = "These settings are the coordinator’s suggestion."
-    public static let changeThemLater = "You can change any of them later on the project page."
+    /// `startSettingsSuggestedNote`, which says these two as one sentence.
+    public static var settingsSuggested: String { en.settingsSuggested }
+    public static var changeThemLater: String { en.changeThemLater }
 
     /// Whose settings these are, and that they can change: the coordinator's suggestion when one
     /// asked. Every project is Automatic, so the footnote no longer names it, whatever was suggested.
-    public static func howItRunsNote(asked: Bool) -> String {
-        asked ? "\(settingsSuggested) \(changeThemLater)" : changeLater
+    public static func howItRunsNote(asked: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(asked ? OrbitL10n.Projects.startSettingsSuggestedNote : OrbitL10n.Projects.startChangeLater)
     }
 
     // MARK: what still comes to the owner
 
-    public static let comesToYou = "Comes to you"
-    public static let youConfirm = "you confirm it"
-    public static let eachMergeIntoMain = "Each merge into main"
+    public static var comesToYou: String { en.comesToYou }
+    public static var youConfirm: String { en.youConfirm }
+    public static var eachMergeIntoMain: String { eachMergeInto(RunSettings.defaultMainBranch) }
     /// The one above, said of the project's main branch — at `main`, word for word the constant.
-    public static func eachMergeInto(_ main: String) -> String {
-        "Each merge into \(main)"
+    public static func eachMergeInto(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startEachMergeInto, ["main": .text(main)])
     }
-    public static let criteriaChanges = "Any change to the criteria"
+    public static var criteriaChanges: String { en.criteriaChanges }
 
     /// More tasks the owner confirms than one list should name.
-    public static func tasksYouConfirm(_ count: Int) -> String {
-        "\(count) tasks you confirm"
+    public static func tasksYouConfirm(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startTasksYouConfirm, ["count": .number(count)])
     }
 
     /// One line of the list: what comes to the owner, and a few words after it.
@@ -527,14 +576,16 @@ public enum StartProject {
                                   ownerConfirmed: [StartPlanNamedTask],
                                   main: String = RunSettings.defaultMainBranch,
                                   deliveryMode: DeliveryMode = .platform,
-                                  linePending: Bool = false) -> [ComesToYouItem] {
+                                  linePending: Bool = false,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> [ComesToYouItem] {
+        let words = Words(l10n)
         let confirms: [ComesToYouItem] = ownerConfirmed.count > 3
-            ? [ComesToYouItem(text: tasksYouConfirm(ownerConfirmed.count))]
-            : ownerConfirmed.map { ComesToYouItem(text: "\($0.label) · \($0.title)", detail: youConfirm) }
+            ? [ComesToYouItem(text: tasksYouConfirm(ownerConfirmed.count, l10n: l10n))]
+            : ownerConfirmed.map { ComesToYouItem(text: "\($0.label) · \($0.title)", detail: words.youConfirm) }
         // Only a main line's merges ask the owner, and not while the agent pushes its own work.
         let merges: [ComesToYouItem] = !linePending && line == .main && deliveryMode != .agentPush
-            ? [ComesToYouItem(text: eachMergeInto(main))] : []
-        return confirms + merges + [ComesToYouItem(text: criteriaChanges)]
+            ? [ComesToYouItem(text: eachMergeInto(main, l10n: l10n))] : []
+        return confirms + merges + [ComesToYouItem(text: words.criteriaChanges)]
     }
 
     // MARK: the plan, by level
@@ -607,10 +658,11 @@ public enum StartProject {
         return q + 1 == s.count || s[q + 1].properties.isWhitespace
     }
 
-    /// "A, B and C".
-    static func joinAnd(_ words: [String]) -> String {
+    /// "A, B and C", with the list words of the UI language (`sessions.ownerRequestList…`).
+    static func joinAnd(_ words: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard words.count > 1 else { return words.first ?? "" }
-        return "\(words.dropLast().joined(separator: ", ")) and \(words[words.count - 1])"
+        return words.dropLast().joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))
+            + l10n.t(OrbitL10n.Sessions.ownerRequestListLast) + words[words.count - 1]
     }
 
     /// A task's title without the label the plan already calls it by: "P1a · wiki-worker …" is
@@ -626,8 +678,8 @@ public enum StartProject {
     }
 
     /// "5 in parallel": a level of more than one task.
-    public static func inParallel(_ count: Int) -> String {
-        "\(count) in parallel"
+    public static func inParallel(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startInParallel, ["count": .number(count)])
     }
 
     /// The plan in levels — the batch-create review's rule (`batchLevels`, web's `planLevels`): a task
@@ -752,8 +804,8 @@ public enum StartProject {
 
     /// The pannable plan's chip: the graph's own summary, and while the plan is opened at a scale
     /// the fit scale would not show whole, how to see it whole (web's `ProjectCanvas` panel).
-    public static func pannableChip(_ summary: String, zoom: Double) -> String {
-        zoom >= planGraphMinFit ? "\(summary) · \(zoomOutForWholePlan)" : summary
+    public static func pannableChip(_ summary: String, zoom: Double, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        zoom >= planGraphMinFit ? "\(summary) · \(Words(l10n).zoomOutForWholePlan)" : summary
     }
 
     /// How far below the preview's top edge its frontier sits.
@@ -807,33 +859,36 @@ public enum StartProject {
     /// landing check; Delivery is a row only on a main line, where the read offers the choice;
     /// Main branch only for a project with a branch to name; the landing check reads Not used
     /// directly on main, where it is not run, and its editor says why (web's `landingValue`).
-    public static func settingRows(_ draft: StartSettingsDraft) -> [StartSettingRow] {
+    public static func settingRows(_ draft: StartSettingsDraft, l10n: OrbitL10n = OrbitL10n(.en)) -> [StartSettingRow] {
+        let run = RunSettings.Words(l10n)
+        let atMost = StartSettingRow(key: .atMost, name: run.atMost,
+                                     value: RunSettings.countAtATime(draft.maxConcurrentTasks, l10n: l10n))
         if draft.usesLandingPolicy {
+            let policy = StartPolicyCopy.Words(l10n)
             return [
-                StartSettingRow(key: .mainBranch, name: StartPolicyCopy.landsInto, value: draft.main),
-                StartSettingRow(key: .intoMain, name: StartPolicyCopy.intoTarget(draft.main),
-                                value: StartPolicyCopy.authorityValue(draft.landingAuthority)),
-                StartSettingRow(key: .landingPolicy, name: StartPolicyCopy.landingPolicy,
-                                value: draft.landingPolicyRowValue),
-                StartSettingRow(key: .atMost, name: RunSettings.atMost,
-                                value: "\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))"),
+                StartSettingRow(key: .mainBranch, name: policy.landsInto, value: draft.main),
+                StartSettingRow(key: .intoMain, name: policy.intoTarget(draft.main),
+                                value: policy.authorityValue(draft.landingAuthority)),
+                StartSettingRow(key: .landingPolicy, name: policy.landingPolicy,
+                                value: draft.landingPolicyRowValue(l10n)),
+                atMost,
             ]
         }
         var rows: [StartSettingRow] = []
         if !draft.linePending {
-            rows.append(StartSettingRow(key: .line, name: RunSettings.tasksLandOn,
-                                        value: draft.line == .main ? RunSettings.lineMain(draft.main)
-                                                                   : RunSettings.lineProjectBranch))
+            rows.append(StartSettingRow(key: .line, name: run.tasksLandOn,
+                                        value: draft.line == .main ? RunSettings.lineMain(draft.main, l10n: l10n)
+                                                                   : run.lineProjectBranch))
             if draft.deliveryMode != nil, draft.line == .main {
-                rows.append(StartSettingRow(key: .delivery, name: RunSettings.delivery,
-                                            value: RunSettings.deliveryLabel(draft.agentPushes ? .agentPush : .platform)))
+                rows.append(StartSettingRow(key: .delivery, name: run.delivery,
+                                            value: RunSettings.deliveryLabel(draft.agentPushes ? .agentPush : .platform,
+                                                                             l10n: l10n)))
             }
             if let upstream = draft.upstream {
-                rows.append(StartSettingRow(key: .mainBranch, name: RunSettings.mainBranch, value: upstream))
+                rows.append(StartSettingRow(key: .mainBranch, name: run.mainBranch, value: upstream))
             }
         }
-        rows.append(StartSettingRow(key: .atMost, name: RunSettings.atMost,
-                                    value: "\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))"))
+        rows.append(atMost)
         return rows
     }
 
@@ -939,10 +994,10 @@ public enum StartProject {
 
     /// Why Start is dead, or nil while it is live — web's `SessionStartProjectCard` says the same
     /// two sentences for the same two facts.
-    public static func staleExplanation(_ standing: Standing) -> String? {
+    public static func staleExplanation(_ standing: Standing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch standing {
         case .live:   return nil
-        case .gone:   return requestGone
+        case .gone:   return Words(l10n).requestGone
         case .unread: return AcceptanceConfirmations.staleExplanation(nil)
         }
     }
@@ -1124,10 +1179,12 @@ public struct StartSettingsDraft: Equatable, Sendable {
             != proposed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public var landingPolicyRowValue: String {
+    public var landingPolicyRowValue: String { landingPolicyRowValue(OrbitL10n(.en)) }
+    public func landingPolicyRowValue(_ l10n: OrbitL10n) -> String {
+        let words = StartPolicyCopy.Words(l10n)
         let trimmed = landingPolicyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return StartPolicyCopy.none }
-        return landingPolicyIsCustom ? StartPolicyCopy.custom : StartPolicyCopy.proposed
+        if trimmed.isEmpty { return words.none }
+        return landingPolicyIsCustom ? words.custom : words.proposed
     }
 
     public init(line: IntegrationLine, upstream: String? = nil, maxConcurrentTasks: Int,
@@ -1202,15 +1259,17 @@ public struct StartSettingsDraft: Equatable, Sendable {
 
     /// The sentence How it runs opens with: who decides what, for the line, merge check and delivery
     /// chosen.
-    public var automaticSays: String {
-        if linePending { return RunSettings.automaticSaysNoLine }
-        return agentPushes ? RunSettings.automaticSaysAgentPush(main: main)
-                    : RunSettings.automaticSays(line: line, hasMergeCheck: hasMergeCheck, main: main)
+    public var automaticSays: String { automaticSays(OrbitL10n(.en)) }
+    public func automaticSays(_ l10n: OrbitL10n) -> String {
+        if linePending { return RunSettings.Words(l10n).automaticSaysNoLine }
+        return agentPushes ? RunSettings.automaticSaysAgentPush(main: main, l10n: l10n)
+                    : RunSettings.automaticSays(line: line, hasMergeCheck: hasMergeCheck, main: main, l10n: l10n)
     }
 
     /// The line under Delivery: why the agent may not push here, or what the chosen way means.
-    public var deliveryHint: String {
-        RunSettings.deliveryHint(line: line, mode: deliveryMode, main: main)
+    public var deliveryHint: String { deliveryHint(OrbitL10n(.en)) }
+    public func deliveryHint(_ l10n: OrbitL10n) -> String {
+        RunSettings.deliveryHint(line: line, mode: deliveryMode, main: main, l10n: l10n)
     }
 
     /// The branch every sentence about where work goes names: the one on the card, or main for a
@@ -1239,10 +1298,40 @@ public struct StartSettingsDraft: Equatable, Sendable {
 /// start's settings are said in afterwards, on its receipt and on the "Project started" card.
 /// Web's `RUN_*` declarations in `lib/projectStart.ts`.
 public enum RunSettings {
-    public static let tasksLandOn = "Tasks land on"
-    public static let lineProjectBranch = "A project branch"
-    public static let lineProjectBranchHint =
-        "Recommended when tasks depend on each other: they land here first and are checked together."
+
+    /// How it runs' words in one UI language, read from the shared catalog (`projects.startRun…`);
+    /// the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func w(_ key: String) -> String { l10n.t(key) }
+
+        public var tasksLandOn: String { w(OrbitL10n.Projects.startRunTasksLandOn) }
+        public var lineProjectBranch: String { w(OrbitL10n.Projects.startRunLineProjectBranch) }
+        public var lineProjectBranchHint: String { w(OrbitL10n.Projects.startRunLineProjectBranchHint) }
+        public var mainBranch: String { w(OrbitL10n.Projects.startRunMainBranch) }
+        public var mainBranchHint: String { w(OrbitL10n.Projects.startRunMainBranchHint) }
+        public var lastChosen: String { w(OrbitL10n.Projects.startRunLastChosen) }
+        public var typeABranch: String { w(OrbitL10n.Projects.startRunTypeABranch) }
+        public var delivery: String { w(OrbitL10n.Projects.startRunDelivery) }
+        public var deliveryPlatform: String { w(OrbitL10n.Projects.startRunDeliveryPlatform) }
+        public var deliveryAgentPush: String { w(OrbitL10n.Projects.startRunDeliveryAgentPush) }
+        public var agentPushConfirm: String { w(OrbitL10n.Projects.startRunAgentPushConfirm) }
+        public var agentPushCancel: String { w(OrbitL10n.Common.cancel) }
+        public var coordinator: String { w(OrbitL10n.Projects.startRunCoordinator) }
+        public var notCode: String { w(OrbitL10n.Projects.startRunNotCode) }
+        public var atMost: String { w(OrbitL10n.Projects.startRunAtMost) }
+        public var summaryMergeCheckSet: String { w(OrbitL10n.Projects.startRunSummaryMergeCheckSet) }
+        public var summaryNoMergeCheck: String { w(OrbitL10n.Projects.startRunSummaryNoMergeCheck) }
+        public var settingDiffers: String { w(OrbitL10n.Projects.startRunSettingDiffers) }
+        public var automaticSaysNoLine: String { w(OrbitL10n.Projects.startRunAutomaticOnNoLine) }
+    }
+
+    static let en = Words(OrbitL10n(.en))
+
+    public static var tasksLandOn: String { en.tasksLandOn }
+    public static var lineProjectBranch: String { en.lineProjectBranch }
+    public static var lineProjectBranchHint: String { en.lineProjectBranchHint }
 
     /// The main branch: the branch a project's tasks start from and its finished work ends up on
     /// (`project_codebase.upstream_ref`). `main` until the owner chooses another — never probed, never
@@ -1252,26 +1341,26 @@ public enum RunSettings {
     /// that says it of main: the constants are the words the copy-parity tests read (here and on
     /// Android), and `StartProjectTests` holds every function, at main, to its constant word for word.
     public static let defaultMainBranch = "main"
-    public static let mainBranch = "Main branch"
-    public static let mainBranchHint = "Tasks start from it, and the project’s work ends up on it."
+    public static var mainBranch: String { en.mainBranch }
+    public static var mainBranchHint: String { en.mainBranchHint }
     /// Under the start card's row while it shows the branch remembered for this repository.
-    public static func lastChoiceFor(_ repository: String) -> String {
-        "Your last choice for \(repository)"
+    public static func lastChoiceFor(_ repository: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunLastChoiceFor, ["repository": .text(repository)])
     }
     /// How it runs: what choosing a main branch there also decides.
-    public static func mainBranchRemembers(_ repository: String) -> String {
-        "New projects in \(repository) start with your last choice."
+    public static func mainBranchRemembers(_ repository: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunMainBranchRemembers, ["repository": .text(repository)])
     }
     /// The remembered branch's tag in the picker.
-    public static let lastChosen = "last chosen"
+    public static var lastChosen: String { en.lastChosen }
     /// The picker's head: whose branches it lists, or that there is no list to pick from.
-    public static func branchesIn(_ workspace: String) -> String {
-        "Branches in \(workspace)"
+    public static func branchesIn(_ workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunBranchesIn, ["workspace": .text(workspace)])
     }
-    public static let typeABranch = "Type a branch name"
+    public static var typeABranch: String { en.typeABranch }
     /// A typed name the runner never reported, offered as itself.
-    public static func useBranch(_ name: String) -> String {
-        "Use “\(name)”"
+    public static func useBranch(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunUseBranch, ["name": .text(name)])
     }
     /// A main branch as the doors take it, and as a sentence names it: a read's short name or a full
     /// ref, `main` for none.
@@ -1283,15 +1372,14 @@ public enum RunSettings {
         return ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
     }
 
-    public static let lineMain = "Directly into main"
-    public static let lineMainHint =
-        "For a single task or an urgent fix. Every merge into main asks you."
+    public static var lineMain: String { lineMain(defaultMainBranch) }
+    public static var lineMainHint: String { lineMainHint(defaultMainBranch) }
     /// The two above, said of the project's main branch.
-    public static func lineMain(_ main: String) -> String {
-        "Directly into \(main)"
+    public static func lineMain(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunLineMain, ["main": .text(main)])
     }
-    public static func lineMainHint(_ main: String) -> String {
-        "For a single task or an urgent fix. Every merge into \(main) asks you."
+    public static func lineMainHint(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunLineMainHint, ["main": .text(main)])
     }
 
     /// How a finished task's work reaches main (§10.5 O-L1, A-Q21) — web's `RUN_DELIVERY*`: Orbit
@@ -1299,35 +1387,39 @@ public enum RunSettings {
     /// pushes it there itself, which only a project that lands directly into its main branch can
     /// choose (409 `DELIVERY_MODE_NEEDS_MAIN_LINE` otherwise). Each hint is the owner's half of the
     /// sentence the task prompt tells the agent (O-L3).
-    public static let delivery = "Delivery"
-    public static let deliveryPlatform = "Orbit lands it"
-    public static let deliveryAgentPush = "The agent pushes it"
-    public static func deliveryPlatformHint(_ main: String = defaultMainBranch) -> String {
-        "The agent doesn’t push to \(main): Orbit lands its branch once the work is accepted."
+    public static var delivery: String { en.delivery }
+    public static var deliveryPlatform: String { en.deliveryPlatform }
+    public static var deliveryAgentPush: String { en.deliveryAgentPush }
+    public static func deliveryPlatformHint(_ main: String = defaultMainBranch,
+                                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunDeliveryPlatformHint, ["main": .text(main)])
     }
-    public static func deliveryAgentPushHint(_ main: String = defaultMainBranch) -> String {
-        "No merge card. The agent pushes to \(main) itself, and Orbit records each commit once it sees it there."
+    public static func deliveryAgentPushHint(_ main: String = defaultMainBranch,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunDeliveryAgentPushHint, ["main": .text(main)])
     }
     /// What How it runs asks before the agent takes over a project with a merge into main still live
     /// (owner decision 2026-11-10): the switch changes what later tasks do, and the waiting card
     /// stays. Web's `runAgentPushConfirm*` / `RUN_AGENT_PUSH_*`.
-    public static func agentPushConfirmTitle(_ main: String = defaultMainBranch) -> String {
-        "Let the agent push to \(main)?"
+    public static func agentPushConfirmTitle(_ main: String = defaultMainBranch,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunAgentPushConfirmTitle, ["main": .text(main)])
     }
-    public static func agentPushConfirmBody(_ main: String = defaultMainBranch) -> String {
-        "Tasks finished from now on are pushed by their agent: no merge card, and Orbit merges nothing into "
-            + "\(main). Merges already waiting for you stay until you answer them."
+    public static func agentPushConfirmBody(_ main: String = defaultMainBranch,
+                                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunAgentPushConfirmBody, ["main": .text(main)])
     }
-    public static let agentPushConfirm = "Let the agent push"
-    public static let agentPushCancel = "Cancel"
+    public static var agentPushConfirm: String { en.agentPushConfirm }
+    public static var agentPushCancel: String { en.agentPushCancel }
     /// Why the agent may not push here: the project lands on a project branch, or no line is decided.
-    public static func deliveryNeedsMainLine(_ main: String = defaultMainBranch) -> String {
-        "The agent can push only on a project that lands directly into \(main). On a project branch, "
-            + "Orbit lands the work."
+    public static func deliveryNeedsMainLine(_ main: String = defaultMainBranch,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunDeliveryNeedsMainLine, ["main": .text(main)])
     }
     /// Directly into main's hint once the agent pushes there: no merge into main asks anybody (O-L2).
-    public static func lineMainHintAgentPush(_ main: String = defaultMainBranch) -> String {
-        "For a single task or an urgent fix. The agent pushes each task’s work to \(main) itself."
+    public static func lineMainHintAgentPush(_ main: String = defaultMainBranch,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunLineMainHintAgentPush, ["main": .text(main)])
     }
 
     /// The way a project's work reaches main on a line: the agent's only on a main line, and Orbit's
@@ -1339,10 +1431,11 @@ public enum RunSettings {
 
     /// The line under Delivery: why the agent may not push here, or what the way it stands on means.
     public static func deliveryHint(line: IntegrationLine?, mode: DeliveryMode?,
-                                    main: String = defaultMainBranch) -> String {
-        guard line == .main else { return deliveryNeedsMainLine(main) }
-        return delivery(line: line, mode: mode) == .agentPush ? deliveryAgentPushHint(main)
-                                                              : deliveryPlatformHint(main)
+                                    main: String = defaultMainBranch,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard line == .main else { return deliveryNeedsMainLine(main, l10n: l10n) }
+        return delivery(line: line, mode: mode) == .agentPush ? deliveryAgentPushHint(main, l10n: l10n)
+                                                              : deliveryPlatformHint(main, l10n: l10n)
     }
 
     /// One of Delivery's two ways, as a row or a menu offers it: its words, what it means, and
@@ -1365,108 +1458,96 @@ public enum RunSettings {
 
     /// Both ways, Orbit's first, for a project on `line`.
     public static func deliveryChoices(line: IntegrationLine?,
-                                       main: String = defaultMainBranch) -> [DeliveryChoice] {
-        [
-            DeliveryChoice(mode: .platform, label: deliveryPlatform, hint: deliveryPlatformHint(main),
-                           offered: true),
-            DeliveryChoice(mode: .agentPush, label: deliveryAgentPush,
-                           hint: line == .main ? deliveryAgentPushHint(main) : deliveryNeedsMainLine(main),
+                                       main: String = defaultMainBranch,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [DeliveryChoice] {
+        let words = Words(l10n)
+        return [
+            DeliveryChoice(mode: .platform, label: words.deliveryPlatform,
+                           hint: deliveryPlatformHint(main, l10n: l10n), offered: true),
+            DeliveryChoice(mode: .agentPush, label: words.deliveryAgentPush,
+                           hint: line == .main ? deliveryAgentPushHint(main, l10n: l10n)
+                                               : deliveryNeedsMainLine(main, l10n: l10n),
                            offered: line == .main),
         ]
     }
 
     /// A way's words alone: what a menu's title shows.
-    public static func deliveryLabel(_ mode: DeliveryMode) -> String {
-        mode == .agentPush ? deliveryAgentPush : deliveryPlatform
+    public static func deliveryLabel(_ mode: DeliveryMode, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        mode == .agentPush ? Words(l10n).deliveryAgentPush : Words(l10n).deliveryPlatform
     }
 
     /// How it runs' row for the coordinator: every project is Automatic, so the row has no switch,
     /// only the sentence under it (docs/mocks/all-projects-automatic ①) — web's `RUN_COORDINATOR`.
-    public static let coordinator = "Coordinator"
+    public static var coordinator: String { en.coordinator }
     /// How it runs' summary headline for a project with no repository — web's `RUN_NOT_CODE`.
-    public static let notCode = "Not code"
+    public static var notCode: String { en.notCode }
     /// What the coordinator does, on a project branch: it runs the project, merges included.
-    public static let automaticHintProjectBranch =
-        "The coordinator runs it for you: it decides when each task is done, handles conflicts and "
-        + "failed checks, and merges the branch into main once the merge check passes — with a "
-        + "receipt you can revert. The criteria and anything irreversible stay yours."
+    public static var automaticHintProjectBranch: String { automaticHint(.projectBranch) }
     /// …and directly into main, where the merging half is the one thing it never does by itself —
     /// and the way to skip that card is Delivery (owner decision 2026-11-10).
-    public static let automaticHintMain =
-        "The coordinator runs it for you: it decides when each task is done and handles conflicts "
-        + "and failed checks. Merging into main always asks you — to skip that card, choose “The agent "
-        + "pushes it” under Delivery. The criteria and anything irreversible stay yours."
-    public static let atMost = "At most"
+    public static var automaticHintMain: String { automaticHint(.main) }
+    public static var atMost: String { en.atMost }
 
-    public static let summaryMergeCheckSet = "merge check set"
-    public static let summaryNoMergeCheck = "no merge check"
+    public static var summaryMergeCheckSet: String { en.summaryMergeCheckSet }
+    public static var summaryNoMergeCheck: String { en.summaryNoMergeCheck }
     /// What a setting that is not what the coordinator suggested says when it is pointed at.
-    public static let settingDiffers = "Not what the coordinator suggested"
+    public static var settingDiffers: String { en.settingDiffers }
 
     /// The coordinator's sentence for the line chosen: the merge half follows the line, and names the
     /// project's main branch — the two constants above, for a project on main.
-    public static func automaticHint(_ line: IntegrationLine, main: String = defaultMainBranch) -> String {
-        if line == .main {
-            return "The coordinator runs it for you: it decides when each task is done and handles conflicts "
-                + "and failed checks. Merging into \(main) always asks you — to skip that card, choose “The "
-                + "agent pushes it” under Delivery. The criteria and anything irreversible stay yours."
-        }
-        return "The coordinator runs it for you: it decides when each task is done, handles conflicts and "
-            + "failed checks, and merges the branch into \(main) once the merge check passes — with a "
-            + "receipt you can revert. The criteria and anything irreversible stay yours."
+    public static func automaticHint(_ line: IntegrationLine, main: String = defaultMainBranch,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(line == .main ? OrbitL10n.Projects.startRunAutomaticHintMain
+                             : OrbitL10n.Projects.startRunAutomaticHintProjectBranch, ["main": .text(main)])
     }
 
     /// The main-line sentence as it read before Delivery, for a server that reports no delivery mode:
     /// there is no Delivery row to point to.
-    public static func automaticHintMainNoDelivery(_ main: String = defaultMainBranch) -> String {
-        "The coordinator runs it for you: it decides when each task is done and handles conflicts "
-            + "and failed checks. Merging into \(main) always asks you — a project that lands directly on "
-            + "\(main) never merges by itself. The criteria and anything irreversible stay yours."
+    public static func automaticHintMainNoDelivery(_ main: String = defaultMainBranch,
+                                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunAutomaticHintMainNoDelivery, ["main": .text(main)])
     }
 
     /// The start card's sentence its How it runs opens with: who decides what, for the line and merge
     /// check chosen. What still comes to the owner is the list beneath it (`StartProject.comesToYou`).
-    public static let automaticOnChecked =
-        "The coordinator decides when each task is done and merges into main once the merge check "
-        + "passes — with a receipt you can revert."
-    public static let automaticOnUnchecked =
-        "The coordinator decides when each task is done and merges into main by itself — with a "
-        + "receipt you can revert."
-    public static let automaticOnMain =
-        "The coordinator decides when each task is done. Each merge into main still asks you."
+    public static var automaticOnChecked: String { automaticSays(line: .projectBranch, hasMergeCheck: true) }
+    public static var automaticOnUnchecked: String { automaticSays(line: .projectBranch, hasMergeCheck: false) }
+    public static var automaticOnMain: String { automaticSays(line: .main, hasMergeCheck: false) }
     /// The same sentence for a request that named no line (P-M2): nothing is decided about where
     /// work lands, so it names no branch — web's `RUN_AUTOMATIC_ON_NO_LINE`.
-    public static let automaticSaysNoLine = "The coordinator decides when each task is done."
+    public static var automaticSaysNoLine: String { en.automaticSaysNoLine }
 
     /// The three above, said of the project's main branch.
     public static func automaticSays(line: IntegrationLine, hasMergeCheck: Bool,
-                                     main: String = defaultMainBranch) -> String {
-        if line == .main {
-            return "The coordinator decides when each task is done. Each merge into \(main) still asks you."
-        }
-        return hasMergeCheck
-            ? "The coordinator decides when each task is done and merges into \(main) once the merge check "
-                + "passes — with a receipt you can revert."
-            : "The coordinator decides when each task is done and merges into \(main) by itself — with a "
-                + "receipt you can revert."
+                                     main: String = defaultMainBranch,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key = line == .main ? OrbitL10n.Projects.startRunAutomaticOnMain
+            : hasMergeCheck ? OrbitL10n.Projects.startRunAutomaticOnChecked
+            : OrbitL10n.Projects.startRunAutomaticOnUnchecked
+        return l10n.t(key, ["main": .text(main)])
     }
 
     /// The start card's sentence for a project whose agent pushes its own work (§10.5 O-L2): no
     /// merge into main asks anybody, because Orbit merges nothing there.
-    public static func automaticSaysAgentPush(main: String = defaultMainBranch) -> String {
-        "The coordinator decides when each task is done. The agent pushes each task’s work to \(main) itself."
+    public static func automaticSaysAgentPush(main: String = defaultMainBranch,
+                                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunAutomaticOnAgentPush, ["main": .text(main)])
     }
 
     /// How it runs' Coordinator sentence for the same project: the merging half is the agent's.
-    public static func automaticHintAgentPush(_ main: String = defaultMainBranch) -> String {
-        "The coordinator runs it for you: it decides when each task is done and handles failed tasks "
-            + "and work not seen on \(main). The agent pushes each task’s work to \(main) itself. The criteria "
-            + "and anything irreversible stay yours."
+    public static func automaticHintAgentPush(_ main: String = defaultMainBranch,
+                                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunAutomaticHintAgentPush, ["main": .text(main)])
     }
 
     /// The words after the number: "At most 3 tasks at a time".
-    public static func tasksAtATime(_ count: Int?) -> String {
-        "\(count == 1 ? "task" : "tasks") at a time"
+    public static func tasksAtATime(_ count: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunTasksAtATime, ["count": .number(count ?? 0)])
+    }
+
+    /// The number with the words after it: "3 tasks at a time".
+    public static func countAtATime(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunCountAtATime, ["count": .number(count)])
     }
 
     /// A project branch as a line names it: without `refs/heads/`. Only the old bare-id form,
@@ -1505,38 +1586,42 @@ public enum RunSettings {
     /// main branch the start recorded, main when it recorded none. Every project is Automatic, so the
     /// line says nothing of `automatic`, as web's `runSettingsParts` does not.
     public static func parts(_ settings: ProjectStartSettings,
-                             differs: [ProjectStartSettingKey] = []) -> [Part] {
+                             differs: [ProjectStartSettingKey] = [],
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> [Part] {
+        let words = Words(l10n)
         let tasks = settings.maxConcurrentTasks
         let line: String
         if settings.line == nil {
-            line = StartProject.landsWhenCommits
+            line = StartProject.Words(l10n).landsWhenCommits
         } else if settings.line == .main {
-            line = lineMain(mainBranchName(settings.upstreamRef))
+            line = lineMain(mainBranchName(settings.upstreamRef), l10n: l10n)
         } else if let branch = settings.projectBranchName, !branch.isEmpty {
             line = shortBranch(branch)
         } else {
-            line = lineProjectBranch
+            line = words.lineProjectBranch
         }
-        let check = (settings.mergeCheckCommand ?? "").isEmpty ? summaryNoMergeCheck
-                                                               : summaryMergeCheckSet
+        let check = (settings.mergeCheckCommand ?? "").isEmpty ? words.summaryNoMergeCheck
+                                                               : words.summaryMergeCheckSet
         return [
             Part(key: .line, text: line, differs: differs.contains(.line)),
-            Part(key: .maxConcurrentTasks, text: "\(tasks) \(tasksAtATime(tasks))",
+            Part(key: .maxConcurrentTasks, text: countAtATime(tasks, l10n: l10n),
                  differs: differs.contains(.maxConcurrentTasks)),
             Part(key: .mergeCheckCommand, text: check, differs: differs.contains(.mergeCheckCommand)),
         ]
     }
 
-    public static func line(_ settings: ProjectStartSettings) -> String {
-        parts(settings).map(\.text).joined(separator: " · ")
+    public static func line(_ settings: ProjectStartSettings, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        parts(settings, l10n: l10n).map(\.text).joined(separator: " · ")
     }
 
     /// The same line for a reader who cannot see which parts are bold: every setting the owner
     /// changed is followed by what that means, as the browser's screen-reader text says it.
     public static func spokenLine(_ settings: ProjectStartSettings,
-                                  differs: [ProjectStartSettingKey]) -> String {
-        parts(settings, differs: differs)
-            .map { $0.differs ? "\($0.text) (\(settingDiffers))" : $0.text }
+                                  differs: [ProjectStartSettingKey],
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let differ = Words(l10n).settingDiffers
+        return parts(settings, differs: differs, l10n: l10n)
+            .map { $0.differs ? "\($0.text) (\(differ))" : $0.text }
             .joined(separator: " · ")
     }
 }

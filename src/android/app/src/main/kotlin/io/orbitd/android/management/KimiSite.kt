@@ -1,5 +1,9 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -7,26 +11,38 @@ import kotlinx.serialization.json.JsonObject
  * left to itself the CLI signs in on the site its installer came from — so a Kimi sign-in starts by naming the site the account
  * is on, and each step of it says which site it is on. KimiAccountsTest holds the words to the web's.
  */
-internal enum class KimiSite(val region: String, val domain: String, val place: String) {
-    MAINLAND_CN("mainland-cn", "kimi.com", "Mainland China"),
-    GLOBAL("global", "kimi.ai", "International");
+internal enum class KimiSite(val region: String, val domain: String, private val placeKey: String) {
+    MAINLAND_CN("mainland-cn", "kimi.com", Projects.runnerSignInMainlandChina),
+    GLOBAL("global", "kimi.ai", Projects.runnerSignInInternational);
 
+    private val domainArg get() = mapOf("domain" to domain)
     val other get() = if (this == GLOBAL) MAINLAND_CN else GLOBAL
-    val openPage get() = "Open the $domain sign-in page"
+    fun place(l10n: OrbitL10n = EN) = l10n.t(placeKey)
+    val place get() = place()
+    fun openPage(l10n: OrbitL10n = EN) = l10n.t(Projects.runnerSignInOpenDomain, domainArg)
+    val openPage get() = openPage()
     /** The device code's one press — copy it, open the page it goes into — naming the site. */
-    val copyCodeAndOpen get() = "Copy Code & Open $domain"
-    val enterCode get() = "Sign in with your $domain account there, then enter this one-time code:"
+    fun copyCodeAndOpen(l10n: OrbitL10n = EN) = l10n.t(Projects.runnerSignInCopyAndOpen, domainArg)
+    val copyCodeAndOpen get() = copyCodeAndOpen()
+    fun enterCode(l10n: OrbitL10n = EN) = l10n.t(Projects.runnerSignInKimiYours, domainArg)
+    val enterCode get() = enterCode()
     /** The same step on a card adding an account: the account wanted is the new one, on this site. */
-    val enterCodeAdding get() = "Sign in with the $domain account you are adding, then enter this one-time code:"
-    val useInstead get() = "Use $domain instead"
+    fun enterCodeAdding(l10n: OrbitL10n = EN) = l10n.t(Projects.runnerSignInKimiAdding, domainArg)
+    val enterCodeAdding get() = enterCodeAdding()
+    fun useInstead(l10n: OrbitL10n = EN) = l10n.t(Projects.runnerSignInUseOther, domainArg)
+    val useInstead get() = useInstead()
 
     companion object {
+        private val EN = OrbitL10n(UiLanguage.EN)
         /** What a runner declares when it signs Kimi in on the site a start names (shared KIMI_LOGIN_REGION_V1). One that
          * doesn't runs a bare `kimi login`. */
         const val LOGIN_REGION = "kimi-login-region/v1"
-        const val QUESTION = "Which Kimi account are you signing in with?"
-        const val SEPARATE_ACCOUNTS = "The two sites keep separate accounts — pick the one you signed up on."
-        const val CURRENT = "Current"
+        fun question(l10n: OrbitL10n = EN) = l10n.t(Projects.runnerSignInWhichKimi)
+        fun separateAccounts(l10n: OrbitL10n = EN) = l10n.t(Projects.runnerSignInKimiSites)
+        fun current(l10n: OrbitL10n = EN) = l10n.t(Sessions.pickerCurrent)
+        val QUESTION get() = question()
+        val SEPARATE_ACCOUNTS get() = separateAccounts()
+        val CURRENT get() = current()
 
         /** The site a `kimiRegion` names: `mainland-cn` is kimi.com, `global` kimi.ai; null for anything else. */
         fun of(region: String?) = entries.firstOrNull { it.region == region }

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import OrbitKit
 
 /// The macOS host of the share picker (docs/share-to-orbit-design.md §3.3): the Share menu's
 /// "Orbit" item shows `ShareView` over the shared item providers. Its model and view are the iOS
@@ -13,7 +14,9 @@ final class ShareViewController: NSViewController {
         let host = NSHostingView(rootView: ShareView(
             model: model,
             onCancel: { [weak self] in self?.cancel() },
-            onDone: { [weak self] in self?.finish() }))
+            onDone: { [weak self] in self?.finish() })
+            .environment(\.l10n, model.l10n)
+            .environment(\.locale, Locale(identifier: model.l10n.language.rawValue)))
         host.frame = NSRect(x: 0, y: 0, width: 420, height: 480)
         view = host
         preferredContentSize = host.frame.size

@@ -2,6 +2,8 @@ package io.orbitd.android.composer
 
 import io.orbitd.android.attachments.AttachmentLimits
 import io.orbitd.android.core.auth.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.coroutines.*
@@ -331,6 +333,9 @@ class ComposerModelTest {
         assertNull(AttachmentLimits.rejection("file", "application/pdf", AttachmentLimits.MAX_FILE))
         assertNotNull(AttachmentLimits.rejection("file", "text/plain", AttachmentLimits.MAX_FILE + 1))
         assertNotNull(AttachmentLimits.rejection("file", "text/plain", 0))
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        for ((mime, size) in listOf("text/plain" to 0, "image/png" to AttachmentLimits.MAX_IMAGE + 1, "text/plain" to AttachmentLimits.MAX_FILE + 1))
+            assertNotEquals(AttachmentLimits.rejection("file", mime, size), AttachmentLimits.rejection("file", mime, size, zh))
     }
 
     @Test fun localStatusCreatesNoTurnAndCatalogPreservesRuntimeAgentAndRootRestrictions() = runTest {

@@ -4,13 +4,15 @@ import { useNavigate } from 'react-router-dom';
 import {
   SCHEDULE_COPY,
   SCHEDULE_RUN_STATUS_COPY,
+  SCHEDULE_SEPARATOR,
   scheduleChangeLineText,
   scheduleChangeOpeningRows,
   scheduleCostsParts,
   scheduleCreateNotice,
   scheduleCreateWhen,
   scheduleDurationText,
-  scheduleFill,
+  scheduleNoticeWords,
+  scheduleWhenLinesWords,
   scheduleEnvelopeNote,
   scheduleEnvelopeSides,
   scheduleEnvelopeTitle,
@@ -24,6 +26,7 @@ import {
   scheduleRunStripText,
   scheduleRefusedText,
   scheduleRunsInText,
+  scheduleRunsInWords,
   scheduleStartedOnText,
   type ScheduleCard,
   type ScheduleChangeOpening,
@@ -41,6 +44,8 @@ import {
   type SessionScheduleCardsResponse,
   type ScheduleView,
   type ScheduleWhenLines,
+  t as englishT,
+  type createTranslator,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
 import {
@@ -65,8 +70,11 @@ import { sameResourceId } from '../lib/watches';
 import { Button } from './ui/Button';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { useScheduleChatHost } from '../lib/scheduleChatHost';
+import { useLocale } from '../lib/locale';
 import type { TranscriptInsert } from './Transcript';
 import './Scheduled.css';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 const C = SCHEDULE_COPY;
 
@@ -144,8 +152,9 @@ function useCardDecision(card: ScheduleCard) {
 
 /** "Check only · reads and reports, edits nothing", the label in bold. */
 function MayText({ level }: { level: ScheduleCreateCard['may']['accessLevel'] }): JSX.Element {
+  const { t } = useLocale();
   const access = C.access[level];
-  return <><b>{access.label}</b>{C.separator}{access.detail}</>;
+  return <><b>{t(access.label)}</b>{SCHEDULE_SEPARATOR}{t(access.detail)}</>;
 }
 
 /**
@@ -173,7 +182,8 @@ function WhenConditionText({ lines, condition }: { lines: ScheduleWhenLines; con
 
 /** "Up to 7 runs a week", the runs in bold. */
 function CostsText({ runsPerWeek }: { runsPerWeek: number }): JSX.Element {
-  const parts = scheduleCostsParts(runsPerWeek);
+  const { t } = useLocale();
+  const parts = scheduleCostsParts(runsPerWeek, t);
   return <>{parts.before}<b>{parts.emphasis}</b>{parts.after}</>;
 }
 
@@ -186,13 +196,14 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
   layout?: 'chat' | 'panel';
   onOpenConversation?: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const decide = useCardDecision(card);
   const now = new Date();
-  const when = scheduleCreateWhen(card, now, viewerTimezone());
+  const when = scheduleCreateWhen(card, now, viewerTimezone(), t);
   const pending = card.state === 'PENDING' && !decide.isSuccess;
   const error = scheduleErrorText(decide.error);
   const condition = card.when.rule.kind === 'WHEN' && card.when.condition
-    ? { lines: card.when.condition, text: card.when.rule.condition.text }
+    ? { lines: scheduleWhenLinesWords(card.when.condition, card.when.rule.condition, t), text: card.when.rule.condition.text }
     : null;
   // Enter creates, as on every decision card in the chat (`CardHotkey.ts`); the inspector's copy holds no keys.
   const anchor = useRef<HTMLElement>(null);
@@ -209,44 +220,44 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
       data-state={card.state}
       id={layout === 'chat' ? scheduleCardElementId(card.id) : undefined}
     >
-      <div className="sched-card-head">{condition ? <GaugeIcon /> : <CalendarIcon />}{C.createCard.title}</div>
+      <div className="sched-card-head">{condition ? <GaugeIcon /> : <CalendarIcon />}{t(C.createCard.title)}</div>
       {layout === 'chat' ? <div className="sched-card-title">{card.title}</div> : null}
       <div className="sched-card-readback">{card.readBack}</div>
       <dl className="sched-card-facts">
-        <dt>{C.createCard.when}</dt>
+        <dt>{t(C.createCard.when)}</dt>
         <dd data-fact="when">
           {condition ? <WhenConditionText lines={condition.lines} condition={condition.text} /> : layout === 'panel' ? (
             <>
-              {[when.rule, when.zone].join(C.separator)}
+              {[when.rule, when.zone].join(SCHEDULE_SEPARATOR)}
               {when.firstRun ? <><br /><span className="sched-card-sub">{when.firstRun}</span></> : null}
             </>
           ) : when.text}
         </dd>
-        <dt>{C.createCard.runsIn}</dt>
-        <dd>{scheduleRunsInText(card.runsIn.workspaceName ?? card.runsIn.text, card.runsIn.engine)}</dd>
-        <dt>{C.createCard.may}</dt>
+        <dt>{t(C.createCard.runsIn)}</dt>
+        <dd>{scheduleRunsInText(card.runsIn.workspaceName ?? card.runsIn.text, card.runsIn.engine, t)}</dd>
+        <dt>{t(C.createCard.may)}</dt>
         <dd data-fact="may"><MayText level={card.may.accessLevel} /></dd>
-        <dt>{C.createCard.costs}</dt>
+        <dt>{t(C.createCard.costs)}</dt>
         <dd data-fact="costs"><CostsText runsPerWeek={card.costs.runsPerWeek} /></dd>
         {card.today ? (
           <>
-            <dt>{C.createCard.today}</dt>
+            <dt>{t(C.createCard.today)}</dt>
             <dd data-fact="today">{card.today.text}</dd>
           </>
         ) : null}
       </dl>
-      <div className="sched-card-note">{card.notice || scheduleCreateNotice(null)}</div>
+      <div className="sched-card-note">{card.notice ? scheduleNoticeWords(card.notice, t) : scheduleCreateNotice(null, t)}</div>
       {error ? <div className="sched-card-error" role="alert">{error}</div> : null}
       {pending || onOpenConversation ? (
         <div className="sched-card-foot">
           {onOpenConversation ? (
-            <button type="button" className="sched-link" onClick={onOpenConversation}>{C.actions.openConversation}</button>
+            <button type="button" className="sched-link" onClick={onOpenConversation}>{t(C.actions.openConversation)}</button>
           ) : null}
           {pending && !isStale(decide.error) ? (
             <>
-              <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>{C.actions.notNow}</Button>
+              <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>{t(C.actions.notNow)}</Button>
               <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
-                {C.actions.create}
+                {t(C.actions.create)}
                 {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
               </Button>
             </>
@@ -276,6 +287,7 @@ function SideText({ lead, detail, text, bold }: { lead: string; detail: string; 
  * Keep … declines.
  */
 export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard }): JSX.Element {
+  const { t } = useLocale();
   const decide = useCardDecision(card);
   const detail = useQuery({ ...scheduleDetailQuery(card.scheduleId ?? ''), enabled: Boolean(card.scheduleId) });
   const schedule = detail.data?.schedule;
@@ -297,7 +309,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
     ruleNow: schedule?.rule ?? null,
     ruleAsked: proposedRule,
     workspaceNames: names,
-  });
+  }, t);
   const title = card.title ?? schedule?.title ?? '';
   const askedName = names[asked.workspaceId];
   const nowName = now ? names[now.workspaceId] : undefined;
@@ -316,26 +328,26 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
   });
   return (
     <section ref={anchor} className="sched-card is-widen" data-schedule-card="envelope" data-state={card.state} id={scheduleCardElementId(card.id)}>
-      <div className="sched-card-head"><WarnIcon />{scheduleEnvelopeTitle(title, widens, askedName, asked.accessLevel)}</div>
+      <div className="sched-card-head"><WarnIcon />{scheduleEnvelopeTitle(title, widens, askedName, asked.accessLevel, t)}</div>
       <dl className="sched-card-facts">
         {sides.now ? (
           <>
-            <dt>{C.envelopeCard.now}</dt>
+            <dt>{t(C.envelopeCard.now)}</dt>
             <dd data-fact="now">{side(sides.now, false)}</dd>
           </>
         ) : null}
-        <dt>{C.envelopeCard.asked}</dt>
+        <dt>{t(C.envelopeCard.asked)}</dt>
         <dd data-fact="asked">{side(sides.asked, true)}</dd>
       </dl>
-      <div className="sched-card-note">{scheduleEnvelopeNote(widens)}</div>
+      <div className="sched-card-note">{scheduleEnvelopeNote(widens, t)}</div>
       {error ? <div className="sched-card-error" role="alert">{error}</div> : null}
       {pending && !isStale(decide.error) ? (
         <div className="sched-card-foot">
           <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>
-            {scheduleKeepLabel(widens, now, nowName)}
+            {scheduleKeepLabel(widens, now, nowName, t)}
           </Button>
           <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
-            {C.actions.allow}
+            {t(C.actions.allow)}
             {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </Button>
         </div>
@@ -370,6 +382,7 @@ function withTitleBold(text: string, title: string, onOpen?: () => void): ReactN
  * the door the record names; one already undone keeps its line without the door.
  */
 export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const host = useScheduleChatHost();
@@ -386,15 +399,15 @@ export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord })
   return (
     <div className={`sched-record${undoable ? '' : ' is-undone'}`} data-schedule-record={record.revision}>
       <CalendarIcon />
-      <span>{withTitleBold(scheduleChangeLineText(record), record.title, host ? open : undefined)}</span>
+      <span>{withTitleBold(scheduleChangeLineText(record, {}, t), record.title, host ? open : undefined)}</span>
       <span className="sched-record-doors">
         {record.undo ? (
           <button type="button" className="sched-link" disabled={!undoable || undo.isPending} onClick={() => undo.mutate()}>
-            {C.actions.undo}
+            {t(C.actions.undo)}
           </button>
         ) : null}
         <button type="button" className="sched-link" onClick={open}>
-          {C.actions.open}
+          {t(C.actions.open)}
         </button>
       </span>
       {error ? <span className="sched-error" role="alert">{error}</span> : null}
@@ -422,9 +435,9 @@ export function scheduleCardElementId(requestId: string): string {
 }
 
 /** What the pinned strip says for a create card, then which schedule it is (`Create scheduled task · <title>`). */
-export const SCHEDULE_CREATE_POINTER = 'Create scheduled task';
+export const SCHEDULE_CREATE_POINTER = 'projects.schedulePointerCreate';
 /** And for a card asking to let a schedule do more. */
-export const SCHEDULE_CHANGE_POINTER = 'Allow a scheduled task change';
+export const SCHEDULE_CHANGE_POINTER = 'projects.schedulePointerChange';
 
 /** One of this conversation's schedule cards still waiting on its press, for the pinned strip. */
 export interface ScheduleCardPointer {
@@ -441,13 +454,14 @@ export interface ScheduleCardPointer {
 export function scheduleCardPointers(
   cards: SessionScheduleCardsResponse | undefined,
   now: number = Date.now(),
+  t: TranslateFn = englishT,
 ): ScheduleCardPointer[] {
   return (cards?.cards ?? [])
     .filter((card) => card.state === 'PENDING' && Number.isFinite(Date.parse(card.createdAt)))
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
     .map((card) => {
       const title = card.title ?? '';
-      const lead = card.kind === 'CREATE' ? SCHEDULE_CREATE_POINTER : SCHEDULE_CHANGE_POINTER;
+      const lead = t(card.kind === 'CREATE' ? SCHEDULE_CREATE_POINTER : SCHEDULE_CHANGE_POINTER);
       return {
         id: card.id,
         label: title ? `${lead} · ${title}` : lead,
@@ -493,23 +507,24 @@ export function scheduleRunFiringText(input: {
   holdSeconds: number;
   accessLevel: ScheduleView['accessLevel'];
   timezone: string;
-}): string {
+}, t: TranslateFn = englishT): string {
   const time = scheduleClock(input.run.plannedAt, input.timezone);
-  const parts = [scheduleFill(input.repeat ? CONDITION_COPY.firedAgainAt : CONDITION_COPY.firedAt, { time })];
+  const parts = [t(input.repeat ? CONDITION_COPY.firedAgainAt : CONDITION_COPY.firedAt, { time })];
   if (input.value !== null) {
     parts.push(readingText(input.value, input.unit)
-      + (input.holdSeconds > 0 ? scheduleFill(CONDITION_COPY.held, { duration: scheduleDurationText(input.holdSeconds) }) : ''));
+      + (input.holdSeconds > 0 ? t(CONDITION_COPY.held, { duration: scheduleDurationText(input.holdSeconds, t) }) : ''));
   }
-  parts.push(C.access[input.accessLevel].label);
-  return parts.join(C.separator);
+  parts.push(t(C.access[input.accessLevel].label));
+  return parts.join(SCHEDULE_SEPARATOR);
 }
 
 function ScheduleRunFiringStrip({ of }: { of: ScheduleRunOfSession }): JSX.Element {
+  const { t } = useLocale();
   const rule = of.schedule.rule.kind === 'WHEN' ? of.schedule.rule : null;
   const id = rule?.conditionId ?? of.schedule.condition?.id ?? '';
   const condition = useQuery({ ...conditionQuery(id), enabled: Boolean(id) }).data;
   const firing = firingOfRun(condition, of.run.id);
-  const refused = scheduleRefusedText(of.run);
+  const refused = scheduleRefusedText(of.run, t);
   return (
     <div className="sched-strip is-condition" data-schedule-strip="condition">
       <GaugeIcon />
@@ -522,7 +537,7 @@ function ScheduleRunFiringStrip({ of }: { of: ScheduleRunOfSession }): JSX.Eleme
           holdSeconds: condition?.holdSeconds ?? rule?.condition.holdSeconds ?? 0,
           accessLevel: of.schedule.accessLevel,
           timezone: viewerTimezone(),
-        })}
+        }, t)}
       </span>
       {refused ? <span className="sched-card-sub" data-run-refused="">{refused}</span> : null}
     </div>
@@ -535,37 +550,39 @@ function ScheduleRunFiringStrip({ of }: { of: ScheduleRunOfSession }): JSX.Eleme
  * opening — the schedule as it was when the conversation was opened, and what can change at once or needs Allow.
  */
 export function ScheduleChangeOpeningView({ opening }: { opening: ScheduleChangeOpening }): JSX.Element {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const T = C.changeConversation;
   return (
     <div className="sched-change-opening" data-schedule-change-opening="">
       <div className="sched-strip">
         <CalendarIcon />
-        <span><b>{opening.title}</b>{C.separator}{opening.runsIn}</span>
+        <span><b>{opening.title}</b>{SCHEDULE_SEPARATOR}{scheduleRunsInWords(opening.runsIn, t)}</span>
         <button type="button" className="sched-link sched-strip-door" onClick={() => navigate(schedulePath(opening.scheduleId))}>
-          {T.openInScheduled}
+          {t(T.openInScheduled)}
         </button>
       </div>
-      <p>{withTitleBold(scheduleFill(T.lead, { title: opening.title }), opening.title)}</p>
+      <p>{withTitleBold(t(T.lead, { title: opening.title }), opening.title)}</p>
       <dl className="sched-change-rows">
-        {scheduleChangeOpeningRows(opening).map((row) => (
+        {scheduleChangeOpeningRows(opening, t).map((row) => (
           <div key={row.label}><dt>{row.label}</dt><dd>{row.text}</dd></div>
         ))}
       </dl>
-      <p>{T.tail}</p>
+      <p>{t(T.tail)}</p>
     </div>
   );
 }
 
 export function ScheduleRunStrip({ of }: { of: ScheduleRunOfSession }): JSX.Element {
+  const { t } = useLocale();
   if (of.run.trigger === 'CONDITION') return <ScheduleRunFiringStrip of={of} />;
   return (
     <div className="sched-strip" data-schedule-strip="">
       <CalendarIcon />
       <span>
         {of.card
-          ? scheduleRunNotStartedStripText(of.run, of.schedule.accessLevel, viewerTimezone())
-          : scheduleRunStripText(of.run, of.schedule.accessLevel, viewerTimezone())}
+          ? scheduleRunNotStartedStripText(of.run, of.schedule.accessLevel, viewerTimezone(), t)
+          : scheduleRunStripText(of.run, of.schedule.accessLevel, viewerTimezone(), t)}
       </span>
     </div>
   );
@@ -599,6 +616,7 @@ export interface ScheduleRunStatusNames {
  *   * ④ Started on try N: why this try stopped; Open the run, to the session the run went on in.
  */
 export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession; names: ScheduleRunStatusNames }): JSX.Element | null {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const now = useMinuteNow();
@@ -619,13 +637,13 @@ export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession;
   if (!status || !card) return null;
   const timezone = viewerTimezone();
   const openSchedule = (
-    <Button className="sched-run-door" onClick={() => navigate(schedulePath(run.scheduleId))}>{RS.actions.openSchedule}</Button>
+    <Button className="sched-run-door" onClick={() => navigate(schedulePath(run.scheduleId))}>{t(RS.actions.openSchedule)}</Button>
   );
   const error = scheduleErrorText(runNow.error) ?? scheduleErrorText(cancel.error);
   const errorLine = error ? <div className="sched-run-error" role="alert">{error}</div> : null;
 
   if (card === 'DIDNT_RUN') {
-    const text = scheduleDidntRunText({ run, status, runner: names.runner, now: new Date(now), timezone });
+    const text = scheduleDidntRunText({ run, status, runner: names.runner, now: new Date(now), timezone }, t);
     return (
       <div className="sched-run-card" data-schedule-run-card="DIDNT_RUN">
         <div className="sched-run-title"><span className="sched-run-dot" data-tone="muted" />{text.title}</div>
@@ -637,7 +655,7 @@ export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession;
         {text.next ? <div className="sched-run-meta">{text.next}</div> : null}
         <div className="sched-run-doors">
           <Button className="sched-run-door" variant="primary" disabled={runNow.isPending} onClick={() => runNow.mutate()}>
-            {RS.actions.runNow}
+            {t(RS.actions.runNow)}
           </Button>
           {openSchedule}
         </div>
@@ -649,20 +667,20 @@ export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession;
   if (card === 'QUEUED_FULL' && status.queue) {
     const gate = { ...status.queue, lastTurnAt: status.queue.since };
     const text = scheduleQueuedFullText({
-      tag: capacityHeldTag(gate),
-      waited: capacityHeldWaited(gate, now),
+      tag: capacityHeldTag(gate, t),
+      waited: capacityHeldWaited(gate, now, t),
       deadline: status.queue.deadline,
       now: new Date(now),
       timezone,
-    });
+    }, t);
     return (
       <div className="sched-run-card" data-schedule-run-card="QUEUED_FULL">
         <div className="sched-run-title"><span className="sched-run-dot" data-tone="waiting" />{text.title}</div>
-        <p className="sched-run-body">{capacityHeldRunText(gate, names.runner)}</p>
+        <p className="sched-run-body">{capacityHeldRunText(gate, names.runner, t)}</p>
         <div className="sched-run-meta">{text.waited}</div>
         <div className="sched-run-doors">
           <Button className="sched-run-door" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
-            {RS.actions.cancelRun}
+            {t(RS.actions.cancelRun)}
           </Button>
           {openSchedule}
         </div>
@@ -672,7 +690,7 @@ export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession;
   }
 
   if (card === 'STARTED_ON') {
-    const text = scheduleStartedOnText({ run, status, engine: names.engine, runner: names.runner, timezone });
+    const text = scheduleStartedOnText({ run, status, engine: names.engine, runner: names.runner, timezone }, t);
     const path = scheduleRunSessionPath(run);
     if (!text || !path) return null;
     return (
@@ -681,7 +699,7 @@ export function ScheduleRunStatusCard({ of, names }: { of: ScheduleRunOfSession;
         <p className="sched-run-body">{text.body}</p>
         <div className="sched-run-doors">
           <Button className="sched-run-door is-wide" variant="primary" onClick={() => navigate(path)}>
-            {RS.actions.openRun}
+            {t(RS.actions.openRun)}
           </Button>
         </div>
       </div>
@@ -712,11 +730,12 @@ const ENDED_STATES: readonly string[] = ['NO_CHANGE', 'CHANGED', 'FAILED', 'MISS
 
 /** What the run reported (board 2/2 ⑤ ⑥): its state, key and whether you were told, then its summary and links. */
 export function ScheduleRunReport({ of }: { of: ScheduleRunOfSession }): JSX.Element | null {
+  const { t } = useLocale();
   const { run } = of;
   if (!ENDED_STATES.includes(run.state)) return null;
   const failed = run.state !== 'NO_CHANGE' && run.state !== 'CHANGED';
   const facts = runFindingFacts(of.detail, run);
-  const head = failed ? scheduleRunLine(run) : scheduleReportedText(run, { notified: facts.notified });
+  const head = failed ? scheduleRunLine(run, {}, t) : scheduleReportedText(run, { notified: facts.notified }, t);
   const links = runLinks(run.links);
   return (
     <div className={`sched-report${failed ? ' is-failed' : ''}`} data-schedule-report="">

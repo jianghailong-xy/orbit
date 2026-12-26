@@ -5,20 +5,9 @@ import type { DriveChatChangeGroup, DriveChatQuestion } from '@orbit/shared';
 import { Button } from '../ui/Button';
 import type { TranscriptInsert } from '../Transcript';
 import { messageOf } from '../../lib/drive';
+import { useLocale } from '../../lib/locale';
 import {
-  DRIVE_CHANGES_APPLY,
-  DRIVE_CHANGES_APPLYING,
-  DRIVE_CHANGES_NEEDS_YOU,
   DRIVE_CHANGES_PREVIEW,
-  DRIVE_CHANGES_SHOW_ALL,
-  DRIVE_CHANGES_SHOW_LESS,
-  DRIVE_CHANGES_TITLE,
-  DRIVE_CHANGES_UNDO,
-  DRIVE_CHANGES_UNDOING,
-  DRIVE_CHANGES_UNDONE,
-  DRIVE_REPLACE_KEEP_BOTH,
-  DRIVE_REPLACE_REPLACE,
-  DRIVE_REPLACE_TITLE,
   answerDriveChatQuestion,
   applyDriveChatGroup,
   driveChangesDone,
@@ -35,6 +24,7 @@ import {
 
 /** One turn's changes (board drive-chat 01 ③): the result first, the first few items, Show all, Undo. */
 export function DriveChangesCard({ group }: { group: DriveChatChangeGroup }) {
+  const { t } = useLocale();
   const client = useQueryClient();
   const [all, setAll] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -42,18 +32,27 @@ export function DriveChangesCard({ group }: { group: DriveChatChangeGroup }) {
   const undo = useMutation({ mutationFn: () => undoDriveChatGroup(group.sessionId, group.id), onSuccess: done, onError: (e) => setFailed(messageOf(e)) });
   const apply = useMutation({ mutationFn: () => applyDriveChatGroup(group.sessionId, group.id), onSuccess: done, onError: (e) => setFailed(messageOf(e)) });
 
-  const lines = driveGroupLines(group);
+  const lines = driveGroupLines(group, t);
   const shown = all ? lines : lines.slice(0, DRIVE_CHANGES_PREVIEW);
   const pending = group.status === 'PENDING';
   const working = group.status === 'APPLYING' || group.status === 'UNDOING' || undo.isPending || apply.isPending;
-  const state = group.status === 'UNDONE' ? DRIVE_CHANGES_UNDONE : pending ? DRIVE_CHANGES_NEEDS_YOU : group.status === 'APPLYING' ? DRIVE_CHANGES_APPLYING : group.status === 'UNDOING' ? DRIVE_CHANGES_UNDOING : driveChangesDone(group.total);
+  const state =
+    group.status === 'UNDONE'
+      ? t('drive.changesUndone')
+      : pending
+        ? t('drive.changesNeedsYou')
+        : group.status === 'APPLYING'
+          ? t('drive.changesApplying')
+          : group.status === 'UNDOING'
+            ? t('drive.changesUndoing')
+            : driveChangesDone(group.total, t);
   return (
     <div className={`drive-card drive-changes${pending ? ' needs-you' : ''}${group.status === 'UNDONE' ? ' undone' : ''}`} data-group={group.id} data-status={group.status}>
       <div className="drive-card-head">
-        <span className="drive-card-title">{DRIVE_CHANGES_TITLE}</span>
+        <span className="drive-card-title">{t('drive.changesTitle')}</span>
         <span className="drive-card-state">{state}</span>
       </div>
-      {pending && <div className="drive-card-note">{driveChangesPending(group.heldItems.length)}</div>}
+      {pending && <div className="drive-card-note">{driveChangesPending(group.heldItems.length, t)}</div>}
       <ul className="drive-card-items">
         {shown.map((line) => (
           <li key={line.id}>
@@ -61,23 +60,23 @@ export function DriveChangesCard({ group }: { group: DriveChatChangeGroup }) {
           </li>
         ))}
       </ul>
-      {!all && lines.length > shown.length && <div className="drive-card-more">{driveChangesMore(lines.length - shown.length)}</div>}
-      {group.skipped > 0 && <div className="drive-card-note">{driveChangesSkipped(group.skipped)}</div>}
+      {!all && lines.length > shown.length && <div className="drive-card-more">{driveChangesMore(lines.length - shown.length, t)}</div>}
+      {group.skipped > 0 && <div className="drive-card-note">{driveChangesSkipped(group.skipped, t)}</div>}
       {failed && <div className="drive-card-error" role="alert">{failed}</div>}
       <div className="drive-card-actions">
         {lines.length > DRIVE_CHANGES_PREVIEW && (
           <Button size="small" onClick={() => setAll(!all)}>
-            {all ? DRIVE_CHANGES_SHOW_LESS : DRIVE_CHANGES_SHOW_ALL}
+            {all ? t('drive.changesShowLess') : t('drive.changesShowAll')}
           </Button>
         )}
         {pending && (
           <Button size="small" variant="primary" disabled={working} onClick={() => { setFailed(null); apply.mutate(); }}>
-            {DRIVE_CHANGES_APPLY}
+            {t('drive.changesApply')}
           </Button>
         )}
         {group.status === 'DONE' && (
           <Button size="small" disabled={working} onClick={() => { setFailed(null); undo.mutate(); }}>
-            {DRIVE_CHANGES_UNDO}
+            {t('drive.changesUndo')}
           </Button>
         )}
       </div>
@@ -86,7 +85,8 @@ export function DriveChangesCard({ group }: { group: DriveChatChangeGroup }) {
 }
 
 function QuestionFile({ label, file }: { label: string; file: DriveChatQuestion['moving'] }) {
-  const facts = driveQuestionFacts(file);
+  const { t, resolved } = useLocale();
+  const facts = driveQuestionFacts(file, t, resolved);
   return (
     <div className="drive-card-file">
       <b>{label}</b>
@@ -98,6 +98,7 @@ function QuestionFile({ label, file }: { label: string; file: DriveChatQuestion[
 
 /** An overwrite the chat would not make on its own (board drive-chat 01 ④): both files, the recommendation, two buttons. */
 export function DriveReplaceCard({ question }: { question: DriveChatQuestion }) {
+  const { t } = useLocale();
   const client = useQueryClient();
   const [failed, setFailed] = useState<string | null>(null);
   const answer = useMutation({
@@ -110,25 +111,29 @@ export function DriveReplaceCard({ question }: { question: DriveChatQuestion }) 
   return (
     <div className={`drive-card drive-replace${open ? ' needs-you' : ''}`} data-question={question.id} data-status={question.status}>
       <div className="drive-card-head">
-        <span className="drive-card-title">{DRIVE_REPLACE_TITLE}</span>
-        {open && <span className="drive-card-state">{DRIVE_CHANGES_NEEDS_YOU}</span>}
+        <span className="drive-card-title">{t('drive.replaceTitle')}</span>
+        {open && <span className="drive-card-state">{t('drive.changesNeedsYou')}</span>}
       </div>
-      <QuestionFile label="Already there" file={question.existing} />
-      <QuestionFile label="Incoming" file={question.moving} />
+      <QuestionFile label={t('drive.replaceAlreadyThere')} file={question.existing} />
+      <QuestionFile label={t('drive.replaceIncoming')} file={question.moving} />
       {question.status === 'ANSWERED' && (
         <div className="drive-card-note">
-          {question.choice === 'REPLACE' ? 'Replaced. The old file is in its versions.' : `Kept both${question.outcome ? ` · saved as ${question.outcome.name}` : ''}.`}
+          {question.choice === 'REPLACE'
+            ? t('drive.replaceReplaced')
+            : question.outcome
+              ? t('drive.replaceKeptBothSavedAs', { name: question.outcome.name })
+              : t('drive.replaceKeptBoth')}
         </div>
       )}
-      {question.status === 'STALE' && <div className="drive-card-note">{question.reason ?? 'This question is no longer open.'}</div>}
+      {question.status === 'STALE' && <div className="drive-card-note">{question.reason ?? t('drive.replaceStale')}</div>}
       {failed && <div className="drive-card-error" role="alert">{failed}</div>}
       {open && (
         <div className="drive-card-actions">
           <Button size="small" variant="primary" disabled={busy} onClick={() => { setFailed(null); answer.mutate('KEEP_BOTH'); }}>
-            {DRIVE_REPLACE_KEEP_BOTH}
+            {t('drive.replaceKeepBoth')}
           </Button>
           <Button size="small" disabled={busy} onClick={() => { setFailed(null); answer.mutate('REPLACE'); }}>
-            {DRIVE_REPLACE_REPLACE}
+            {t('drive.replaceReplace')}
           </Button>
         </div>
       )}

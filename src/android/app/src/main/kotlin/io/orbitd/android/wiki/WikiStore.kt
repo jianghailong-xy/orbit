@@ -4,6 +4,7 @@ import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.DataKind
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.net.ApiError
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -114,7 +115,9 @@ internal data class WikiState(
  * only while it is the newest one asked for its part, and the owner's writes run on the store's own scope to their
  * answer, whatever happens to the page that asked. */
 internal class WikiStore(private val auth: AuthSession, val handle: SessionHandle, private val scope: CoroutineScope,
-    val client: WikiClient = WikiClient(auth, handle)) {
+    val client: WikiClient = WikiClient(auth, handle),
+    private val l10nProvider: () -> OrbitL10n = { wikiEnL10n }) {
+    val l10n: OrbitL10n get() = l10nProvider()
     private val mutable = MutableStateFlow(WikiState())
     val state: StateFlow<WikiState> = mutable.asStateFlow()
     private var articlesSpaceId: String? = null
@@ -573,23 +576,23 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
 
     /** Draft plan, or Redraft… with the owner's words. Nil refusal on success, with whether a job was made. */
     suspend fun redraftPlan(instructions: String?): Pair<Boolean, String?> {
-        val space = current.currentSpace ?: return false to WikiCopy.noSpaces
-        return owned({ (created, refusal) -> notice(refusal, if (created) WikiPlanCopy.redraftAsked else WikiPlanCopy.redraftAlready, WikiPlanCopy.title) }) {
+        val space = current.currentSpace ?: return false to WikiCopy.noSpaces(l10n)
+        return owned({ (created, refusal) -> notice(refusal, if (created) WikiPlanCopy.redraftAsked(l10n) else WikiPlanCopy.redraftAlready(l10n), WikiPlanCopy.title(l10n)) }) {
             try { val created = client.redraftPlan(space.id, instructions); outdate(PLAN); loadPlan(); created to null }
             catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { loadPlan(); false to wikiRefusal(error) }
         }
     }
-    suspend fun confirmPlan(version: Int) = planWrite(WikiPlanCopy::confirmed) { client.confirmPlan(it.id, version) }
-    suspend fun editPlan(body: JsonObject) = planWrite(WikiPlanCopy::draftSaved) { client.editPlan(it.id, body) }
-    suspend fun rejectPlanProposal(id: String): String? = owned({ refusal -> notice(refusal, WikiPlanCopy.changeRejected, WikiPlanCopy.title) }) {
+    suspend fun confirmPlan(version: Int) = planWrite({ WikiPlanCopy.confirmed(it, l10n) }) { client.confirmPlan(it.id, version) }
+    suspend fun editPlan(body: JsonObject) = planWrite({ WikiPlanCopy.draftSaved(it, l10n) }) { client.editPlan(it.id, body) }
+    suspend fun rejectPlanProposal(id: String): String? = owned({ refusal -> notice(refusal, WikiPlanCopy.changeRejected(l10n), WikiPlanCopy.title(l10n)) }) {
         try { client.decidePlanProposal(id, accept = false); outdate(PLAN); loadPlan(); null }
         catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { loadPlan(); wikiRefusal(error) }
     }
     /** Accept: a new draft over the newest version; with no other draft waiting it is confirmed at once. Both writes
      * run to their answers together, so a page that goes between them never leaves the draft half done unsaid. */
     suspend fun acceptPlanProposal(id: String, confirm: Boolean): Pair<PlanWrite, Boolean> {
-        val space = current.currentSpace ?: return PlanWrite.Failed(WikiCopy.noSpaces) to false
-        return owned({ (write, confirmed) -> planNotice(write, if (confirmed) WikiPlanCopy::confirmed else WikiPlanCopy::changeAdded) }) {
+        val space = current.currentSpace ?: return PlanWrite.Failed(WikiCopy.noSpaces(l10n)) to false
+        return owned({ (write, confirmed) -> planNotice(write, if (confirmed) ({ WikiPlanCopy.confirmed(it, l10n) }) else ({ WikiPlanCopy.changeAdded(it, l10n) })) }) {
             val draft = try {
                 // An accept answered with no draft (iOS: `APIClient.failureReason(APIError.invalidResponse)`).
                 client.decidePlanProposal(id, accept = true) ?: run { loadPlan(); return@owned PlanWrite.Failed("the server's reply couldn't be read") to false }
@@ -611,7 +614,7 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         }
     }
     private suspend fun planWrite(done: (Int) -> String, write: suspend (WikiSpace) -> WikiPlanVersion): PlanWrite {
-        val space = current.currentSpace ?: return PlanWrite.Failed(WikiCopy.noSpaces)
+        val space = current.currentSpace ?: return PlanWrite.Failed(WikiCopy.noSpaces(l10n))
         return owned({ answer: PlanWrite -> planNotice(answer, done) }) {
             try { val version = write(space); outdate(PLAN, DOCS); loadPlan(); loadDocsDirectory(); PlanWrite.Done(version.version) }
             catch (cancel: CancellationException) { throw cancel } catch (error: Exception) {
@@ -620,10 +623,10 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         }
     }
     private fun planNotice(write: PlanWrite, done: (Int) -> String): WikiNotice = when (write) {
-        is PlanWrite.Done -> notice(null, done(write.version), WikiPlanCopy.title)
-        is PlanWrite.Refused -> notice(write.errors.joinToString("\n") { "${it.path} ${it.message}" }, "", WikiPlanCopy.title)
-        is PlanWrite.Failed -> notice(write.message, "", WikiPlanCopy.title)
-        is PlanWrite.AcceptedNotConfirmed -> notice(WikiPlanCopy.acceptedNotConfirmed(write.version, write.why), "", WikiPlanCopy.title)
+        is PlanWrite.Done -> notice(null, done(write.version), WikiPlanCopy.title(l10n))
+        is PlanWrite.Refused -> notice(write.errors.joinToString("\n") { "${it.path} ${it.message}" }, "", WikiPlanCopy.title(l10n))
+        is PlanWrite.Failed -> notice(write.message, "", WikiPlanCopy.title(l10n))
+        is PlanWrite.AcceptedNotConfirmed -> notice(WikiPlanCopy.acceptedNotConfirmed(write.version, write.why, l10n), "", WikiPlanCopy.title(l10n))
     }
 
     // MARK: Review
@@ -637,11 +640,11 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
     suspend fun decide(card: WikiLogic.ReviewCard, action: String, reason: String? = null,
         edited: JsonObject? = null, note: String? = null): String? {
         val subject = WikiLogic.knownTitle(card, card.op.entryId?.let { current.detail(it)?.entry })
-        return owned({ refusal -> notice(refusal, WikiLogic.decidedToast(card.op.op, action), subject) }) {
+        return owned({ refusal -> notice(refusal, WikiLogic.decidedToast(card.op.op, action, l10n), subject) }) {
             val refusal = try {
                 val answer = client.decide(card.changeset.id, card.op.id, action, edited, reason, note)
                 outdate(REVIEW, SPACES, HOME, ACTIVITY)
-                WikiLogic.decisionRefusal(WikiLogic.recordedDecision(answer, card.op.id), card.op.op, action)
+                WikiLogic.decisionRefusal(WikiLogic.recordedDecision(answer, card.op.id), card.op.op, action, l10n)
             } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { reloadAfterWrite(); return@owned wikiRefusal(error) }
             if (refusal != null) { reloadAfterWrite(); return@owned refusal }
             set { it.copy(answered = it.answered + card.op.id) }
@@ -665,7 +668,7 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
 
     // MARK: Wiki settings
 
-    suspend fun updateSpace(space: WikiSpace, update: JsonObject): String? = owned({ refusal -> notice(refusal, WikiCopy.settingsSaved, space.slug) }) {
+    suspend fun updateSpace(space: WikiSpace, update: JsonObject): String? = owned({ refusal -> notice(refusal, WikiCopy.settingsSaved(l10n), space.slug) }) {
         try {
             client.updateSpace(space.id, update); outdate(SPACES, HOME, ACTIVITY); reloadAfterWrite()
             // A held draft goes on once maintenance has a workspace, and the home's setup card says so from this read.
@@ -689,7 +692,7 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
     }
 
     /** Bring a workspace into a space or leave it out, written at once. Null on success, else the sentence to show. */
-    suspend fun setWorkspace(space: WikiSpace, workspaceId: String, inWiki: Boolean): String? = owned({ refusal -> notice(refusal, WikiCopy.settingsSaved, space.slug) }) {
+    suspend fun setWorkspace(space: WikiSpace, workspaceId: String, inWiki: Boolean): String? = owned({ refusal -> notice(refusal, WikiCopy.settingsSaved(l10n), space.slug) }) {
         try {
             if (inWiki) client.addWorkspace(space.id, workspaceId) else client.leaveWorkspaceOut(space.id, workspaceId)
             outdate(SPACES, HOME, ACTIVITY); reloadAfterWrite(); null
@@ -699,7 +702,7 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
     /** Move a wiki to Trash (contract `space.trash`), where what it holds is kept 365 days. [leave] runs the moment it is
      * gone, before the wikis are read again, so the page that asked never draws the next wiki's settings. Null on success,
      * else the sentence to show. */
-    suspend fun moveToTrash(space: WikiSpace, leave: () -> Unit): String? = owned({ refusal -> refusal?.let { notice(it, WikiModeCopy.trashTitle, space.slug) } }) work@{
+    suspend fun moveToTrash(space: WikiSpace, leave: () -> Unit): String? = owned({ refusal -> refusal?.let { notice(it, WikiModeCopy.trashTitle(l10n), space.slug) } }) work@{
         try { client.moveToTrash(space.id) }
         catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { return@work wikiRefusal(error) }
         leave()
@@ -711,7 +714,7 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
     /** Bring a wiki back from Trash (contract `space.trash.restore`): it leaves Trash and is one of the wikis again. Null
      * on success, else the sentence to show — the server's own when a newer wiki holds its repository. */
     suspend fun restore(row: WikiTrashRow): String? =
-        owned({ refusal -> if (refusal == null) notice(null, WikiModeCopy.restored(row.name), null) else notice(refusal, "", row.name) }) {
+        owned({ refusal -> if (refusal == null) notice(null, WikiModeCopy.restored(row.name, l10n), null) else notice(refusal, "", row.name) }) {
             try { client.restoreSpace(row.id); outdate(SPACES, HOME, ACTIVITY, TRASH); reloadAfterWrite(); null }
             catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { loadTrash(); wikiRefusal(error) }
         }
@@ -725,10 +728,10 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
 
     // MARK: an entry a review mode applied
 
-    suspend fun confirm(entry: WikiEntry): String? = answer(entry.id, WikiModeCopy.confirmed, entry.displayTitle) { client.confirmEntry(entry.id) }
+    suspend fun confirm(entry: WikiEntry): String? = answer(entry.id, WikiModeCopy.confirmed(l10n), entry.displayTitle) { client.confirmEntry(entry.id) }
     suspend fun reject(entryId: String, reason: String): String? {
         require(reason in WikiCopy.rejectReasons)
-        return answer(entryId, WikiModeCopy.rejected, current.detail(entryId)?.entry?.displayTitle) { client.rejectEntry(entryId, reason) }
+        return answer(entryId, WikiModeCopy.rejected(l10n), current.detail(entryId)?.entry?.displayTitle) { client.rejectEntry(entryId, reason) }
     }
     private suspend fun answer(entryId: String, done: String, subject: String?, write: suspend () -> Unit): String? =
         owned({ refusal -> notice(refusal, done, subject) }) {
@@ -748,7 +751,7 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
             if (error is ApiError && error.status == 404 && newest("$RUN$key", ticket)) set { it.copy(missingRuns = it.missingRuns + key) }
         }
     }
-    suspend fun revert(run: WikiChangesetView): String? = owned({ refusal -> notice(refusal, WikiModeCopy.reverted, WikiModeCopy.maintenanceName) }) {
+    suspend fun revert(run: WikiChangesetView): String? = owned({ refusal -> notice(refusal, WikiModeCopy.reverted(l10n), WikiModeCopy.maintenanceName(l10n)) }) {
         try { client.revert(run.id); outdate("$RUN${wikiKey(run.id)}", SPACES, HOME, ACTIVITY, REVIEW); reloadAfterWrite(); loadRun(run.id); null }
         catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { wikiRefusal(error) }
     }
@@ -760,20 +763,20 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         put("baseRevision", JsonPrimitive(entry.currentRevision ?: 1))
         put("changes", buildJsonObject {
             put("title", JsonPrimitive(title)); put("summary", JsonPrimitive(summary)) })
-    }, WikiCopy.editedRationale(entry.displayTitle), "wiki-edit", WikiCopy.saved)
+    }, WikiCopy.editedRationale(entry.displayTitle), "wiki-edit", WikiCopy.saved(l10n))
 
     /** A replacement with the entry's kind, fields, topics, aliases and anchors, under a new title and summary. */
     suspend fun supersede(entry: WikiEntry, title: String, summary: String) = write(entry, wikiSupersedeOp(entry, title, summary),
-        WikiCopy.replacedRationale(entry.displayTitle), "wiki-supersede", WikiCopy.superseded)
+        WikiCopy.replacedRationale(entry.displayTitle), "wiki-supersede", WikiCopy.superseded(l10n))
 
     suspend fun retire(entry: WikiEntry, reason: String) = write(entry, buildJsonObject {
         put("op", JsonPrimitive("retire")); put("entryId", JsonPrimitive(entry.id))
         put("baseRevision", JsonPrimitive(entry.currentRevision ?: 1)); put("reason", JsonPrimitive(reason))
-    }, WikiCopy.retiredRationale(entry.displayTitle), "wiki-retire", WikiCopy.retired)
+    }, WikiCopy.retiredRationale(entry.displayTitle), "wiki-retire", WikiCopy.retired(l10n))
 
     /** One owner write with an idempotency key of its own, so a resend of the same press is one write. */
     private suspend fun write(entry: WikiEntry, op: JsonObject, rationale: String, key: String, done: String): String? {
-        val spaceId = entry.spaceId ?: current.currentSpace?.id ?: return WikiCopy.noSpaces
+        val spaceId = entry.spaceId ?: current.currentSpace?.id ?: return WikiCopy.noSpaces(l10n)
         return owned({ refusal -> notice(refusal, done, entry.displayTitle) }) {
             try {
                 val result = client.submit(spaceId, op, rationale, "$key:${UUID.randomUUID().toString().lowercase()}")
@@ -829,9 +832,10 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         private const val RUN = "run:"
         private var shared: WikiStore? = null
         /** One store per signed-in handle; another account's store is dropped with its handle. */
-        fun of(auth: AuthSession, handle: SessionHandle, scope: CoroutineScope): WikiStore {
+        fun of(auth: AuthSession, handle: SessionHandle, scope: CoroutineScope,
+            l10nProvider: () -> OrbitL10n = { wikiEnL10n }): WikiStore {
             shared?.takeIf { it.handle === handle }?.let { return it }
-            return WikiStore(auth, handle, scope).also { shared = it }
+            return WikiStore(auth, handle, scope, l10nProvider = l10nProvider).also { shared = it }
         }
     }
 }

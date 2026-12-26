@@ -8,8 +8,9 @@ export function modeChangeInserts(
   changes: readonly SessionPermissionModeChange[],
   facts: Parameters<typeof modeChangeLines>[1],
   placement: TimelinePlacementInput,
+  translator?: Parameters<typeof modeChangeLines>[2],
 ): TranscriptInsert[] {
-  return modeChangeLines(changes, facts).flatMap((line) => {
+  return modeChangeLines(changes, facts, translator).flatMap((line) => {
     const anchor = line.seq !== undefined
       ? placeTimelineMarker(placement, 'permission_mode_refusal', String(line.seq), {
           at: line.at,

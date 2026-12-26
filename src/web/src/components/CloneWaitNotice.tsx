@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { renderSegments, useLocale } from '../lib/locale';
 import { sessionQuery } from '../lib/queries';
-import { CLONE_WAIT_STARTS, cloneStage, cloneWaitTitle } from '../lib/runnerSlots';
+import { cloneStage, cloneWaitTitle } from '../lib/runnerSlots';
 import { cloneNow, githubRepositoryOf, useCloneHeard } from '../lib/workspaceClone';
 import './MachineSetupCard.css';
 
@@ -33,17 +34,20 @@ export function useCloneWait(sessionId: string | null | undefined, workspace: Cl
  * draw it.
  */
 export function CloneWaitNotice({ clone, machine }: { clone: NonNullable<ReturnType<typeof useCloneWait>>; machine: string }) {
-  const title = cloneWaitTitle(clone.state, clone.repository);
+  const { t, segments } = useLocale();
+  const title = cloneWaitTitle(clone.state, clone.repository, t);
   const known = clone.progress !== null;
   return (
     <>
       <div className="chat-queued-title">{title}</div>
       <div className="chat-queued-desc chat-clone-desc">
-        On <b>{machine}</b>. {CLONE_WAIT_STARTS}
+        {renderSegments(segments('projects.runnerCloneOn', { machine, starts: t('projects.runnerCloneStarts') }), {
+          0: (name) => <b>{name}</b>,
+        })}
       </div>
       <div className="chat-clone-meter" aria-live="polite">
         <div className="chat-clone-labels">
-          <span className="chat-clone-stage">{cloneStage(clone.state, clone.progress)}</span>
+          <span className="chat-clone-stage">{cloneStage(clone.state, clone.progress, t)}</span>
           <span className="msc-clone-pct">{known ? `${clone.progress}%` : ''}</span>
         </div>
         <span

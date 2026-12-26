@@ -1,0 +1,7 @@
+Fix the flaky login test
+
+Alex Rivera 邀请你加入 Orbit 上的一个对话。你可以查看内容并发送消息；消息会发送给 Alex Rivera 的智能体并在 Alex Rivera 的机器上运行。
+
+打开对话：https://orbit.example.com/sessions/343dlzsYWKo5z8l2M8tsB
+
+使用 maya@example.com 登录即可打开。

@@ -1,17 +1,18 @@
 import { useEffect, useRef } from 'react';
 import {
   MAX_PASTE_BYTES,
-  RUNNER_BROWSER_COPY as COPY,
   loadVnc,
+  runnerBrowserCopy,
   runnerBrowserVncUrl,
   type ViewerAnswer,
   type ViewerMessage,
   type VncClient,
 } from '../lib/runnerBrowser';
+import { useLocale } from '../lib/locale';
 
 export type Link = 'connecting' | 'live' | 'disconnected';
 
-/** How a paste went: sent and waiting, done, or refused with the reason (in English, for the bar). */
+/** How a paste went: sent and waiting, done, or refused with the reason (in the interface's language, for the bar). */
 export type PasteState = { state: 'pasting' } | { state: 'done' } | { state: 'failed'; error: string };
 
 /**
@@ -45,6 +46,9 @@ export function VncCanvas({
   onScale?: (percent: number | null) => void;
   onPaste?: (paste: PasteState) => void;
 }) {
+  const { t } = useLocale();
+  const copyNow = useRef(runnerBrowserCopy(t));
+  copyNow.current = runnerBrowserCopy(t);
   const screen = useRef<HTMLDivElement>(null);
   const sink = useRef<HTMLTextAreaElement>(null);
   const client = useRef<VncClient | null>(null);
@@ -110,7 +114,7 @@ export function VncCanvas({
           measure();
         });
         rfb.addEventListener('disconnect', () => {
-          if (pending.current !== null) onPasteNow.current?.({ state: 'failed', error: COPY.pasteNoAnswer });
+          if (pending.current !== null) onPasteNow.current?.({ state: 'failed', error: copyNow.current.pasteNoAnswer });
           pending.current = null;
           onLinkNow.current('disconnected');
         });
@@ -202,11 +206,11 @@ export function VncCanvas({
       const text = e.clipboardData?.getData('text/plain') ?? '';
       if (!text) return;
       if (new TextEncoder().encode(text).length > MAX_PASTE_BYTES) {
-        onPasteNow.current?.({ state: 'failed', error: COPY.pasteTooLarge });
+        onPasteNow.current?.({ state: 'failed', error: copyNow.current.pasteTooLarge });
         return;
       }
       if (!socket.current || socket.current.readyState !== WebSocket.OPEN) {
-        onPasteNow.current?.({ state: 'failed', error: COPY.pasteNoAnswer });
+        onPasteNow.current?.({ state: 'failed', error: copyNow.current.pasteNoAnswer });
         return;
       }
       const id = ++pasteSeq.current;

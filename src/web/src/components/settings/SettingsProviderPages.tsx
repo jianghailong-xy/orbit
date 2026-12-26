@@ -5,6 +5,7 @@ import { PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { api } from '../../api';
 import { isLoginPool } from '../../lib/codexLogin';
 import { routeId } from '../../lib/idCodec';
+import { useLocale } from '../../lib/locale';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
 import { poolEligibleCount, poolRefusals, providerPoolsQuery } from '../../lib/providerPools';
 import { providersQuery } from '../../lib/queries';
@@ -55,6 +56,7 @@ export function SettingsProvidersHome() {
  * between them. Then the account pools using the keys shown.
  */
 export function SettingsKeysPage() {
+  const { t } = useLocale();
   const vendor = useParams().vendor;
   const message = useToast();
   const qc = useQueryClient();
@@ -84,15 +86,15 @@ export function SettingsKeysPage() {
       // must refresh on any change.
       void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY });
       void qc.invalidateQueries({ queryKey: providersQuery().queryKey });
-      message.success('Provider deleted');
+      message.success(t('settings.providersDeleted'));
     },
     // A delete that fails says so in the dialog that asked for it (deleteKey).
   });
   const deleteKey = (p: ProviderRow) =>
     void confirm({
-      title: `Delete ${p.label}?`,
+      title: t('settings.providersDeleteTitle', { label: p.label }),
       description: <KeyImpact row={p} action="delete" />,
-      confirmText: 'Delete key',
+      confirmText: t('settings.providersDeleteKey'),
       danger: true,
       width: 440,
       onConfirm: async () => {
@@ -107,18 +109,18 @@ export function SettingsKeysPage() {
   return (
     <>
       <div className="sp-vendor-head">
-        <h1 className="sp-vendor-title">API keys</h1>
+        <h1 className="sp-vendor-title">{t('settings.providersApiKeys')}</h1>
         {/* The page's one solid button, as tall as the title beside it (settings-buttons board 03, A). */}
         <Button variant="primary" icon={<PlusOutlined />} onClick={() => navigate('/settings/providers/new')}>
-          Add key
+          {t('settings.providersAddKey')}
         </Button>
       </div>
-      <p className="sp-vendor-sub">Keys on your account, usable from every machine and billed per token.</p>
+      <p className="sp-vendor-sub">{t('settings.providersApiKeysWebSubtitle')}</p>
 
       {vendors.size >= 2 && (
-        <nav className="sp-chips" aria-label="Vendors">
+        <nav className="sp-chips" aria-label={t('settings.providersVendorsAria')}>
           <Link className={vendor ? 'sp-chip' : 'sp-chip on'} to="/settings/providers" replace>
-            All <span className="sp-chip-count">{all.length}</span>
+            {t('settings.providersAllChip')} <span className="sp-chip-count">{all.length}</span>
           </Link>
           {[...vendors].map(([slug, list]) => (
             <Link
@@ -142,7 +144,7 @@ export function SettingsKeysPage() {
             title={
               <span className="sp-vendor-name">
                 <ProviderTile slug={slug} label={name} size={20} />
-                {name} <span className="sp-count">{list.length === 1 ? '1 key' : `${list.length} keys`}</span>
+                {name} <span className="sp-count">{t('settings.providersKeysCount', { count: list.length })}</span>
               </span>
             }
             action={
@@ -151,16 +153,19 @@ export function SettingsKeysPage() {
                 size="small"
                 variant="text"
                 icon={<PlusOutlined />}
-                aria-label={`Add ${name} key`}
+                aria-label={t('settings.providersAddVendorKeyAria', { vendor: name })}
                 onClick={() => navigate(`/settings/providers/new/${slug}`)}
               >
-                Add
+                {t('settings.providersAdd')}
               </Button>
             }
           >
             {list.length === 0 ? (
               <SettingsCard>
-                <SettingsRow title={`No ${name} keys`} description="Add one, and it's usable from every machine." />
+                <SettingsRow
+                  title={t('settings.providersNoVendorKeys', { vendor: name })}
+                  description={t('settings.providersNoVendorKeysDesc')}
+                />
               </SettingsCard>
             ) : (
               <ProviderKeyRows
@@ -175,16 +180,16 @@ export function SettingsKeysPage() {
       })}
 
       {using.length > 0 && (
-        <SettingsSection title="Account pools using these keys">
+        <SettingsSection title={t('settings.providersPoolsUsingKeys')}>
           <SettingsCard>
             {using.map((pool) => (
               <SettingsRow
                 key={pool.id}
                 title={pool.label}
-                description={`${pool.members.length} ${pool.members.length === 1 ? 'account' : 'accounts'} · dispatches to whichever has quota left`}
+                description={t('settings.providersPoolAccountsDispatch', { count: pool.members.length })}
                 control={
                   <Link className="sp-pools-link" to="/settings/providers/pools">
-                    Account pools <RightOutlined />
+                    {t('settings.providersAccountPools')} <RightOutlined />
                   </Link>
                 }
               />
@@ -204,6 +209,7 @@ export function SettingsKeysPage() {
  * offer to make one while there is something to pool and no pool yet (PoolHint).
  */
 export function SettingsPoolsPage() {
+  const { t } = useLocale();
   const keys = useKeys();
   // Which account is busy moves with sessions, not with provider edits, so nothing pushes it: read
   // again while the page is open.
@@ -236,7 +242,7 @@ export function SettingsPoolsPage() {
           action={
             // The page's one solid button (settings-buttons board 03, A); the page's title says what kind of pool.
             <Button variant="primary" icon={<PlusOutlined />} onClick={() => setCreatingPool(true)}>
-              New pool
+              {t('settings.providersNewPool')}
             </Button>
           }
         />

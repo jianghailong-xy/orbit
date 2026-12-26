@@ -25,12 +25,14 @@ struct ReviewRequestedCardView: View {
     private var queued: Bool { onCancelQueued != nil }
     private var tone: Color { .accentColor }
 
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "checklist")
                     .font(.orbitMeta).foregroundStyle(tone)
-                Text(OwnerConfirmations.reviewRequested)
+                Text(OwnerConfirmations.Words(l10n).reviewRequested)
                     .font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -49,12 +51,12 @@ struct ReviewRequestedCardView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let dueAt = card.dueAt, let due = OwnerConfirmations.receiptTime(dueAt) {
-                Text(OwnerConfirmations.reviewDue(due))
+                Text(OwnerConfirmations.reviewDue(due, l10n: l10n))
                     .font(.orbitSubtext).foregroundStyle(.secondary)
             }
             if let url = ConfirmationReviewTurnLinks.session(card.runSessionId) {
                 Button { openURL(url) } label: {
-                    Text(OwnerConfirmations.openTaskSession)
+                    Text(OwnerConfirmations.Words(l10n).openTaskSession)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -90,12 +92,14 @@ struct SentBackByReviewerCardView: View {
     /// Something is wrong with the work: the amber of a thing to fix, not the brand of a notice.
     private var tone: Color { .orange }
 
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.uturn.backward")
                     .font(.orbitMeta).foregroundStyle(tone)
-                Text(OwnerConfirmations.sentBackByReviewer)
+                Text(OwnerConfirmations.Words(l10n).sentBackByReviewer)
                     .font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -103,7 +107,7 @@ struct SentBackByReviewerCardView: View {
                     Text(time).font(.orbitMeta).foregroundStyle(.secondary)
                 }
             }
-            let reviewer = OwnerConfirmations.reviewerName(card.reviewerTitle)
+            let reviewer = OwnerConfirmations.reviewerName(card.reviewerTitle, l10n: l10n)
             if let url = ConfirmationReviewTurnLinks.session(card.reviewerSessionId) {
                 Button { openURL(url) } label: {
                     Text(reviewer)
@@ -124,7 +128,7 @@ struct SentBackByReviewerCardView: View {
             }
             ForEach(Array(card.problems.enumerated()), id: \.offset) { _, problem in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(OwnerConfirmations.reviewProblem)
+                    Text(OwnerConfirmations.Words(l10n).reviewProblem)
                         .font(.orbitLabel).foregroundStyle(tone)
                         .frame(width: 64, alignment: .leading)
                     Text(problem.text)
@@ -166,12 +170,14 @@ struct YouConfirmedCardView: View {
     /// The owner confirmed the work: the green of a thing done.
     private var tone: Color { .green }
 
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.orbitMeta).foregroundStyle(tone)
-                Text(OwnerConfirmations.youConfirmed)
+                Text(OwnerConfirmations.Words(l10n).youConfirmed)
                     .font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -192,7 +198,7 @@ struct YouConfirmedCardView: View {
                     .font(.orbitProse.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(OwnerConfirmations.answersSentToReviewer)
+            Text(OwnerConfirmations.Words(l10n).answersSentToReviewer)
                 .font(.orbitMeta).foregroundStyle(.secondary)
             ForEach(Array(card.answers.enumerated()), id: \.offset) { _, answer in
                 VStack(alignment: .leading, spacing: 1) {
@@ -203,7 +209,7 @@ struct YouConfirmedCardView: View {
                         .font(.orbitSubtext.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                     if answer.notShown {
-                        Text(OwnerConfirmations.answerNotShown)
+                        Text(OwnerConfirmations.Words(l10n).answerNotShown)
                             .font(.orbitMeta).foregroundStyle(.orange)
                     }
                 }
@@ -222,7 +228,7 @@ struct YouConfirmedCardView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 4)
                 } label: {
-                    Text(OwnerConfirmations.reviewerWasTold)
+                    Text(OwnerConfirmations.Words(l10n).reviewerWasTold)
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                 }
@@ -246,10 +252,12 @@ struct YouConfirmedCardView: View {
 struct ReviewTurnQueuedFoot: View {
     let cancel: () -> Void
 
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         HStack(spacing: 8) {
             QueuedWord()
-            Button("Cancel") { cancel() }
+            Button(l10n.t(OrbitL10n.Common.cancel)) { cancel() }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)

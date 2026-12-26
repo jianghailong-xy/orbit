@@ -23,16 +23,19 @@ export function parseTailLines(raw: string | undefined): number {
 /**
  * The runner's text as the route answers it: split into lines (a final newline ends the last line), without colour
  * codes or NUL bytes, the last maxLines of them, and as many of those as fit in maxBytes of UTF-8 (a last line longer
- * than that keeps its end). `cut` says lines or bytes were left out here.
+ * than that keeps its end). `cut` says lines or bytes were left out here. `lineCounts` is the runner's, for the lines
+ * kept; absent when it sent none, or not one whole count of at least 1 for each line.
  */
 export function boundTailLines(
   text: string,
   maxLines: number,
   maxBytes: number = BG_JOB_TAIL_MAX_BYTES,
-): { lines: string[]; cut: boolean } {
+  runnerCounts: readonly unknown[] = [],
+): { lines: string[]; lineCounts?: number[]; cut: boolean } {
   const clean = text.replace(ANSI_CSI, '').replace(/\0/g, '').replace(/\r\n/g, '\n').replace(/\n$/, '');
   if (clean === '') return { lines: [], cut: false };
   let lines = clean.split('\n');
+  const counted = runnerCounts.length === lines.length && runnerCounts.every((n) => Number.isSafeInteger(n) && (n as number) >= 1);
   let cut = false;
   if (lines.length > maxLines) {
     lines = lines.slice(-maxLines);
@@ -51,5 +54,6 @@ export function boundTailLines(
     lines = [buf.subarray(buf.length - maxBytes).toString('utf8').replace(/^\uFFFD+/, '')];
     cut = true;
   }
-  return { lines, cut };
+  // Lines are only ever left out from the front.
+  return { lines, ...(counted ? { lineCounts: runnerCounts.slice(-lines.length) as number[] } : {}), cut };
 }

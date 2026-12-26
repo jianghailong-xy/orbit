@@ -419,4 +419,88 @@ final class MergeRecoveryTests: XCTestCase {
         XCTAssertFalse(try decode(value).confirmable, "Done is fenced on the stored check's previewId")
         XCTAssertFalse(try decode(payload(["code": "ALREADY_LANDED", "sourceSha": "short"])).confirmable)
     }
+
+    // MARK: - in the reader's language
+
+    private let zh = OrbitL10n(.zhHans)
+
+    /// The review's sentences come from the shared catalog: English stays the words above, and Chinese is
+    /// the catalog's, never the English again.
+    func testTheReviewSpeaksTheReadersLanguage() throws {
+        typealias K = OrbitL10n.Projects
+        let branch: [String: OrbitL10n.Argument] = ["branch": "develop"]
+        let r = try decode(payload())
+        XCTAssertEqual(r.title(OrbitL10n(.en)), "Review synchronization into develop")
+        XCTAssertEqual(r.title(zh), zh.t(K.mergeRecoveryReviewSync, branch))
+        XCTAssertEqual(r.targetRelation(zh), zh.t(K.mergeRecoveryAhead, ["branch": "develop", "ahead": "1"]))
+        XCTAssertEqual(r.landingNote(zh), zh.t(K.mergeRecoveryFastForward, branch) + zh.t(K.mergeRecoveryIncludesLocal, ["count": .number(1)]))
+        XCTAssertEqual(r.reviewNote(zh), zh.t(K.mergeRecoveryCheckUnconfigured) + zh.t(K.mergeRecoveryPushesLocalOnly)
+                       + zh.t(K.mergeRecoveryLinearHistoryNote))
+        XCTAssertEqual(r.conflictsTitle(zh), zh.t(K.mergeRecoveryConflicts))
+        XCTAssertEqual(MergeRecoveryCommitOrigin.localOnly.label(zh), zh.t(K.mergeRecoveryOriginLocal))
+        let buttons = r.buttons(supported: true, l10n: zh)
+        XCTAssertEqual(buttons.primary?.title, zh.t(K.mergeRecoverySyncAndMerge, branch))
+        XCTAssertEqual(buttons.headerCheck?.title, zh.t(K.mergeRecoveryCheckAgain))
+        XCTAssertEqual(buttons.secondary.map(\.title), [zh.t(K.mergeRecoveryPreparePr)])
+
+        let carried = try decode(payload(["code": "CONFLICT", "previewId": "second", "repairBranch": "orbit/recovery/first",
+                                          "conflicts": ["a", "b"]]))
+        XCTAssertEqual(carried.title(zh), zh.t(K.mergeRecoverySyncConflicts, branch))
+        XCTAssertEqual(carried.targetMovedNote(zh), zh.t(K.mergeRecoveryMovedAfterRepair, ["branch": "develop", "count": .number(2)]))
+        XCTAssertEqual(try decode(payload(["code": "REPAIR_IN_PROGRESS"])).conflictsTitle(zh), zh.t(K.mergeRecoveryStillUnresolved))
+        XCTAssertEqual(try decode(payload(["code": "FUTURE_REASON"])).title(zh), zh.t(K.mergeRecoveryNeedsSync, branch))
+        XCTAssertEqual(try decode(payload(["code": "LOCAL_SYNC_PENDING"])).buttons(supported: true, l10n: zh).primary?.title,
+                       zh.t(K.mergeRecoverySyncLocal))
+
+        for (english, chinese) in [(r.title, r.title(zh)), (r.targetRelation, r.targetRelation(zh)),
+                                   (r.landingNote, r.landingNote(zh)), (r.reviewNote, r.reviewNote(zh)),
+                                   (carried.targetMovedNote, carried.targetMovedNote(zh)),
+                                   (r.buttons(supported: true).primary?.title, buttons.primary?.title)] {
+            XCTAssertNotNil(chinese)
+            XCTAssertNotEqual(chinese, english)
+        }
+    }
+
+    func testTheRepairRowAndALandedSessionSpeakTheReadersLanguage() throws {
+        typealias K = OrbitL10n.Projects
+        let running = try row(["code": "CONFLICT"], repair: repairSession("RUNNING"))
+        XCTAssertEqual(running.headline(zh), zh.t(K.mergeRecoveryRepairRunning))
+        XCTAssertEqual(running.status(now: now, l10n: zh), zh.t(K.mergeRecoveryRepairRunningNote))
+        let working = try detail(repair: repairSession("RUNNING"))
+        let steps = try XCTUnwrap(working.mergeRecovery).buttons(supported: true, repair: MergeRepairRow(detail: working), l10n: zh)
+        XCTAssertEqual(steps.primary?.title, zh.t(K.mergeRecoveryOpenRepair))
+        XCTAssertEqual(steps.note, zh.t(K.mergeRecoveryChecksAgain))
+
+        let conflicts = try row(["code": "CONFLICT", "conflicts": ["a", "b"]], repair: repairSession("CANCELLED"))
+        let agoZh = zh.agoWords("just now")
+        XCTAssertNotEqual(agoZh, "just now")
+        XCTAssertEqual(conflicts.status(now: now, l10n: zh),
+                       zh.t(K.mergeRecoveryCheckedConflicts, ["ago": .text(agoZh), "count": .number(2)]))
+        let reply = try row(["code": "REPAIR_IN_PROGRESS"],
+                            repair: repairSession("AWAITING_INPUT", lastTurnAt: "2026-10-11T11:18:00Z", said: "Keep it?"))
+        XCTAssertEqual(reply.headline(zh), zh.t(K.mergeRecoveryRepairNeedsReply))
+        XCTAssertEqual(reply.status(now: now, l10n: zh),
+                       zh.t(K.mergeRecoveryAsked, ["text": "Keep it?", "ago": .text(zh.agoWords("2m ago"))]))
+        XCTAssertNotEqual(reply.status(now: now, l10n: zh), reply.status(now: now))
+
+        func sha(_ c: String) -> String { String(repeating: c, count: 40) }
+        let later = ISO8601DateFormatter().date(from: "2026-10-19T03:00:30Z")!
+        let landed = try decode([
+            "code": "ALREADY_LANDED", "targetBranch": "main", "previewId": "stored", "sourceSha": sha("0"),
+            "localCommits": [commit("8", "Its own")],
+            "landedCommits": [["sha": sha("e"), "subject": "A copy", "author": "coordinator",
+                               "date": "2026-10-11T10:00:00Z", "sourceSha": sha("1")]],
+        ])
+        XCTAssertEqual(landed.title(zh), zh.t(K.mergeRecoveryAlreadyOn, ["branch": "main"]))
+        XCTAssertEqual(landed.buttons(supported: true, l10n: zh).primary?.title, zh.t(OrbitL10n.Common.done))
+        XCTAssertEqual(landed.landedByContentNote(zh), zh.t(K.mergeRecoveryMatchedByContent, ["count": .number(1)]))
+        XCTAssertEqual(landed.landedLocalNote(zh), zh.t(K.mergeRecoveryLocalOwn, ["branch": "main", "count": .number(1)]))
+        let summary = landed.landedSummary(now: later, timeZone: utc, l10n: zh)
+        XCTAssertTrue(summary.hasSuffix(zh.t(K.mergeRecoveryNothingLeft)))
+        XCTAssertNotEqual(summary, landed.landedSummary(now: later, timeZone: utc))
+        XCTAssertFalse(summary.contains("Oct"), "the day is dated the reader's way")
+        let merged = MergeRecovery.mergedDay(try XCTUnwrap(landed.landedCommits?.first), now: later, timeZone: utc, l10n: zh)
+        XCTAssertFalse(merged.contains("Merged") || merged.contains("Oct"))
+        XCTAssertTrue(merged.contains("11"))
+    }
 }

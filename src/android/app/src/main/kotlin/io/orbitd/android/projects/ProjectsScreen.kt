@@ -21,8 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -30,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -51,6 +58,12 @@ import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.cards.ProjectReopenCard
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.core.cards.*
+import androidx.compose.foundation.gestures.scrollBy
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.landing.LandingPolicyCopy
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectLandingPolicy
@@ -91,7 +104,7 @@ fun ProjectsScreen(app: OrbitApplication, handle: SessionHandle, route: OrbitRou
     val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     CompositionLocalProvider(LocalReaderResources provides resources) {
         val id = route.id
-        if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back)
+        if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back, anchor = route.recordId)
     }
 }
 
@@ -156,32 +169,99 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
     var query by rememberSaveable { mutableStateOf("") }
     var showsCompleted by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
+    // The Brief (contract §13) is the default view; All projects keeps the six lanes. The Brief keeps what its last whole read said
+    // and when, so a refresh that fails says so over those rows rather than emptying them.
+    var showsBrief by rememberSaveable { mutableStateOf(true) }
+    var brief by remember(handle) { mutableStateOf<Pair<List<ProjectsBrief.Project>, Instant>?>(null) }
+    var briefFailed by remember(handle) { mutableStateOf(false) }
+    var briefNow by remember { mutableStateOf(Instant.now()) }
+    var restFilter by rememberSaveable { mutableStateOf<ProjectsBriefData.RestFilter?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    /** The Brief's own reads: open items where the list says something asks, the document where a USER blocker does (§13.8). */
+    suspend fun readBrief(rows: List<JsonObject>): List<ProjectsBrief.Project> = coroutineScope {
+        val openItems = rows.filter(ProjectsBriefData::asksThroughOpenItems).mapNotNull { it.text("id") }.map { id -> async { id to api.openItems(id) } }
+        val documents = rows.filter(ProjectsBriefData::asksThroughBlockers).mapNotNull { it.text("id") }.map { id -> async { id to api.document(id) } }
+        ProjectsBriefData.projects(rows, openItems.associate { it.await() }, documents.associate { it.await() })
+    }
     suspend fun load() {
         loading = true
-        try { projects = api.index(); failed = false }
+        try {
+            val rows = api.index()
+            projects = rows; failed = false
+            brief = readBrief(rows) to Instant.now(); briefFailed = false
+        }
         catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { failed = true }
-        finally { loading = false }
+        catch (_: Exception) { if (projects == null) failed = true; briefFailed = true }
+        finally { loading = false; briefNow = Instant.now() }
     }
     // The index follows the account stream (docs/list-freshness-design.md R6): read as it opens, on a project's or its tasks' events —
     // one read two seconds after the first of a burst, as iOS `ProjectsModel.nudge` — and on each connect, once a minute without one, on
     // a backoff while the stream is down, and not at all while the Activity is stopped.
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS) { if (!loading) load() }
     LaunchedEffect(Unit) { while (true) { delay(60_000); now = Instant.now() } }
-    val matching = projects.orEmpty().filter { ProjectAttention.matches(it, query) }
+    val l10n = LocalOrbitL10n.current
+    // "Checked 40s ago" counts seconds while the Brief is shown.
+    LaunchedEffect(showsBrief) { while (showsBrief) { delay(1_000); briefNow = Instant.now() } }
+    /** A Brief row's press: the project page at the card it names, or the project's coordinator conversation — onto the start card
+     * for a start request (the same door as the Open items sheet's Review). */
+    fun openTarget(target: ProjectsBrief.Target, row: ProjectsBrief.Row) {
+        when (target) {
+            is ProjectsBrief.Target.ProjectPage -> open(OrbitRoute(Destination.PROJECT, target.projectId, recordId = target.anchor))
+            is ProjectsBrief.Target.Coordinator -> scope.launch {
+                try {
+                    api.openCoordinator(target.projectId).text("sessionId")?.let { session ->
+                        if (target.intent == "start-project") CardFocus.request(session, "start:${row.itemId}")
+                        open(OrbitRoute(Destination.SESSION, session))
+                    }
+                }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (failure: Exception) {
+                    notice = l10n.t(Projects.projectNativeCoordinatorOpenFailed, mapOf("reason" to failureReason(failure, l10n)))
+                }
+            }
+        }
+    }
+    val openCount = projects.orEmpty().count(ProjectAttention::open)
+    val briefById = brief?.first.orEmpty().associateBy { it.id }
+    val matching = projects.orEmpty().filter { ProjectAttention.matches(it, query) }.filter { row ->
+        val filter = restFilter ?: return@filter true
+        briefById[row.text("id")]?.let { ProjectsBriefData.matches(it, filter, now) } == true
+    }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-search"),
-            label = { Text(ProjectPage.searchProjects) }, singleLine = true)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            SegmentedButton(showsBrief, { showsBrief = true }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("projects-tab-brief")) {
+                Text(l10n.t(Projects.briefTab)) }
+            SegmentedButton(!showsBrief, { showsBrief = false }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("projects-tab-all")) {
+                val allLabel = l10n.t(Projects.briefAllProjectsTab)
+                Text(if (projects == null) allLabel else "$allLabel $openCount") }
+        }
+        notice?.let { Text(it, Modifier.fillMaxWidth().clickable { notice = null }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("projects-notice"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        val read = brief
+        if (showsBrief && read != null) {
+            val clock = remember(read.second) { java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(read.second) }
+            ProjectsBriefPage(ProjectsBrief.Input(read.first, briefNow.toString(), read.second.toString(), briefFailed, clock),
+                open = ::openTarget, rest = { filter -> restFilter = filter; query = ""; showsBrief = false },
+                retry = { scope.launch { if (!loading) load() } }, retrying = loading, modifier = Modifier.weight(1f))
+        } else {
+        if (!showsBrief) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-search"),
+            label = { Text(l10n.t(Projects.projectSearchLabel)) }, singleLine = true)
+        restFilter?.takeIf { !showsBrief }?.let { filter ->
+            InputChip(selected = true, onClick = { restFilter = null }, modifier = Modifier.padding(horizontal = 16.dp).testTag("projects-rest-filter"),
+                label = { Text(l10n.t(if (filter == ProjectsBriefData.RestFilter.MOVED_TODAY) Projects.briefRestMovedChip else Projects.briefRestQuietChip)) },
+                trailingIcon = { Text("✕") })
+        }
         Box(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            if (!showsBrief) LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                 ProjectAttention.lanes(matching, now).filter { it.second.isNotEmpty() }.forEach { (lane, rows) ->
                     item(key = "lane:${lane.name}") {
                         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(lane.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(lane.title(l10n), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text("${rows.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.weight(1f))
-                            if (lane.defaultCollapsed && query.isEmpty()) TextButton(onClick = { showsCompleted = !showsCompleted }) { Text(if (showsCompleted) "Hide" else "Show") }
+                            if (lane.defaultCollapsed && query.isEmpty()) TextButton(onClick = { showsCompleted = !showsCompleted }) {
+                                Text(l10n.t(if (showsCompleted) Projects.projectNativeLaneHide else Projects.projectNativeLaneShow)) }
                         }
                     }
                     if (!lane.defaultCollapsed || showsCompleted || query.isNotEmpty()) items(rows, key = { "project:${it.text("id")}" }) { project ->
@@ -190,19 +270,22 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
                 }
             }
             when {
+                // The Brief's first read is still out, or failed before it had anything to show.
+                showsBrief && !failed && !briefFailed -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 projects == null && !failed -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                projects == null && failed -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-failed"), horizontalAlignment = Alignment.CenterHorizontally,
+                (projects == null && failed) || showsBrief -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-failed"), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(ProjectPage.listLoadFailed, style = MaterialTheme.typography.titleMedium)
-                    Text(ProjectPage.listLoadFailedDetail, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { scope.launch { load() } }, enabled = !loading) { Text("Retry") }
+                    Text(l10n.t(Projects.projectNativeListLoadFailed), style = MaterialTheme.typography.titleMedium)
+                    Text(l10n.t(Projects.projectNativeListLoadFailedDetail), style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { scope.launch { load() } }, enabled = !loading) { Text(l10n.t(Common.retry)) }
                 }
                 projects?.isEmpty() == true -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(ProjectPage.noProjects, style = MaterialTheme.typography.titleMedium)
-                    Text(ProjectPage.noProjectsDetail, style = MaterialTheme.typography.bodySmall)
+                    Text(l10n.t(Projects.projectNativeNoProjects), style = MaterialTheme.typography.titleMedium)
+                    Text(l10n.t(Projects.projectNativeNoProjectsDetail), style = MaterialTheme.typography.bodySmall)
                 }
-                query.isNotEmpty() && matching.isEmpty() -> Text("No results for “${query.trim()}”", Modifier.align(Alignment.Center))
+                query.isNotEmpty() && matching.isEmpty() -> Text(l10n.t(Projects.projectNativeNoResults, mapOf("query" to query.trim())), Modifier.align(Alignment.Center))
             }
+        }
         }
     }
 }
@@ -213,14 +296,15 @@ private fun ProjectRow(project: JsonObject, now: Instant, open: () -> Unit) {
     val b = project.obj("buckets") ?: JsonObject(emptyMap())
     fun n(key: String) = b.number(key) ?: 0
     val failed = ProjectAttention.failedTaskCount(project)
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(vertical = 8.dp).testTag("project:${project.text("id")}"),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(project.text("title").orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (ProjectAttention.open(project)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            ProjectTime.elapsed(project.text("lastActivityAt"), now)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            ProjectTime.elapsed(project.text("lastActivityAt"), now, l10n)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        ProjectAttention.chip(project, now)?.let { Chip(it.text, if (it.warning) TagTone.WARNING else TagTone.BRAND, Modifier.testTag("project-chip")) }
+        ProjectAttention.chip(project, now, l10n)?.let { Chip(it.text, if (it.warning) TagTone.WARNING else TagTone.BRAND, Modifier.testTag("project-chip")) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Meter(listOf(n("running") to glyphColor(Glyph.DISC), n("ready") to glyphColor(Glyph.TRIANGLE), (n("blocked") + n("awaitingVerification")) to glyphColor(Glyph.SQUARE),
                 failed to glyphColor(Glyph.CROSS), n("done") to glyphColor(Glyph.CHECK), n("cancelled") to glyphColor(Glyph.SLASH)), Modifier.widthIn(max = 110.dp))
@@ -289,11 +373,12 @@ private sealed interface ProjectDialog {
     data object Start : ProjectDialog
     data object Share : ProjectDialog
     data object Done : ProjectDialog
-    data object OpenItems : ProjectDialog
+    /** Open items; [anchor] is the item a Brief row's press named, which the sheet opens at. */
+    data class OpenItems(val anchor: String? = null) : ProjectDialog
 }
 
 @Composable
-private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: String, open: (OrbitRoute) -> Unit, back: () -> Unit) {
+private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: String, open: (OrbitRoute) -> Unit, back: () -> Unit, anchor: String? = null) {
     val api = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     val state = remember(handle, id) { ProjectPageState() }
     DisposableEffect(state) { state.attached = true; onDispose { state.attached = false } }
@@ -302,6 +387,11 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     val auth by app.session.state.collectAsState()
     val connected = writable(live, handle, (auth as? AuthState.SignedIn)?.handle)
     val clipboard = LocalClipboardManager.current
+    val l10n = LocalOrbitL10n.current
+    /** A refusal said as "<what failed>: <reason>." — one catalog sentence with the server's reason in it. */
+    fun failed(key: String): (String) -> String = { reason -> l10n.t(key, mapOf("reason" to reason)) }
+    /** …and as "<what was not done> — <reason>.", for the sentences that say what did not happen. */
+    fun notDone(what: String): (String) -> String = { reason -> l10n.t(Projects.projectNativeNotDone, mapOf("what" to what, "reason" to reason)) }
     val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     val link = rememberReaderLinkHandler(resources, open)
     var dialog by remember { mutableStateOf<ProjectDialog?>(null) }
@@ -386,13 +476,13 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
      * the page read before the write — At most under the revision the write has just moved on, refused as stale
      * (A15 F-22). The write belongs to the app, not to the page (iOS's model-owned Task): whoever waits on it may go away — the
      * page, a sheet — and it still finishes. */
-    suspend fun attempt(refusal: String, body: suspend () -> Unit): String? {
+    suspend fun attempt(refusal: (String) -> String, body: suspend () -> Unit): String? {
         if (state.busy) return null
         state.busy = true
         return app.processScope.async {
             try { body(); null }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { "$refusal${failureReason(failure)}." }
+            catch (failure: Exception) { refusal(failureReason(failure, l10n)) }
             finally {
                 try {
                     app.realtime.refreshDirectory()
@@ -401,6 +491,9 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             }
         }.await()
     }
+    /** A refusal written by another page's words, as the prefix they end in (" — "). */
+    suspend fun attempt(refusal: String, body: suspend () -> Unit): String? = attempt({ "$refusal$it." }, body)
+    fun write(refusal: (String) -> String, body: suspend () -> Unit) { app.processScope.launch { attempt(refusal, body)?.let { state.notice = it } } }
     fun write(refusal: String, body: suspend () -> Unit) { app.processScope.launch { attempt(refusal, body)?.let { state.notice = it } } }
     var concurrencyWrite by remember { mutableStateOf<Job?>(null) }
     /** One press of At most: the number moves now, and one write goes once the presses stop (`stepConcurrency`),
@@ -416,7 +509,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             val doc = state.document
             if (doc != null && count != doc.number("maxConcurrentTasks")) {
                 val body = RunSettings.authorization(doc, maxConcurrentTasks = count)
-                (if (body == null) "${RunSettings.notSaved} — reload the project and try again." else attempt("${RunSettings.notSaved} — ") { api.authorize(id, body) })
+                (if (body == null) l10n.t(Projects.projectNativeNotSavedReload, mapOf("what" to l10n.t(Projects.startRunNotSaved)))
+                    else attempt(notDone(l10n.t(Projects.startRunNotSaved))) { api.authorize(id, body) })
                     ?.let { state.notice = it }
             }
             if (state.pendingConcurrency == count) state.pendingConcurrency = null
@@ -435,7 +529,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 }
             }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { state.notice = "Couldn't open the coordinator: ${failureReason(failure)}." }
+            catch (failure: Exception) { state.notice = failed(Projects.projectNativeCoordinatorOpenFailed)(failureReason(failure, l10n)) }
         }
     }
     /** A write at one of the criteria's doors: thrown back to the sheet or row that pressed it, and the page read again either way. */
@@ -452,9 +546,23 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         withdraw = { criterion -> criteriaWrite { api.withdrawConfirmation(id, criterion) } },
         check = { criterion -> criteriaWrite { api.startCheck(id, criterion) } },
         setMode = { body -> criteriaWrite { api.setCriteria(id, body)?.obj("acceptanceCriteriaHold")?.text("notice") } }) }
-    fun replaceCoordinator(workspaceId: String? = null) = write("Couldn't start a new coordinator: ") {
+    fun replaceCoordinator(workspaceId: String? = null) = write(failed(Projects.projectNativeCoordinatorReplaceFailed)) {
         api.replaceCoordinator(id, "replace:${state.coordinator?.obj("coordination")?.text("sessionId")}", workspaceId)?.text("sessionId")
             ?.let { if (state.attached) open(OrbitRoute(Destination.SESSION, it)) }
+    }
+
+    // A Brief row's press arrives with the card it is about (contract §13.5): a blocker is scrolled to on the page, a request to record
+    // the project done opens its sheet, and every other owner item opens the Open items sheet at its row, where its doors are.
+    var anchored by rememberSaveable(id, anchor) { mutableStateOf(false) }
+    LaunchedEffect(anchor, state.document != null) {
+        val page = state.document ?: return@LaunchedEffect
+        if (anchor == null || anchored) return@LaunchedEffect
+        anchored = true
+        when {
+            anchor.startsWith("blocker-") -> { delay(300); listState.scrollToKey("blocker:${anchor.removePrefix("blocker-")}") }
+            anchor == "done-request" -> dialog = if (ProjectDone.hasDoneDoor(page)) ProjectDialog.Done else ProjectDialog.OpenItems()
+            else -> dialog = ProjectDialog.OpenItems(anchor)
+        }
     }
 
     val doc = state.document
@@ -462,12 +570,13 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         Box(Modifier.fillMaxSize().testTag("project-detail"), contentAlignment = Alignment.Center) {
             when {
                 state.missing -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(ProjectPage.gone, style = MaterialTheme.typography.titleMedium); Text(ProjectPage.goneDetail, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = back) { Text("Back") }
+                    Text(l10n.t(Projects.projectNativeGone), style = MaterialTheme.typography.titleMedium)
+                    Text(l10n.t(Projects.projectNativeGoneDetail), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = back) { Text(l10n.t(Common.back)) }
                 }
                 state.loadFailed -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(ProjectPage.loadFailed, style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { scope.launch { load() } }) { Text("Retry") }
+                    Text(l10n.t(Projects.projectNativeLoadFailed), style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { scope.launch { load() } }) { Text(l10n.t(Common.retry)) }
                 }
                 else -> CircularProgressIndicator()
             }
@@ -490,7 +599,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             else -> row.text("itemId")?.let { "item:$it" }
         }
         when (action) {
-            "RESUME" -> row.text("fuseEpisodeId")?.let { episode -> write("Couldn't resume the coordinator: ") { api.resumeFuse(id, episode) } }
+            "RESUME" -> row.text("fuseEpisodeId")?.let { episode -> write(failed(Projects.projectNativeFuseResumeFailed)) { api.resumeFuse(id, episode) } }
             "OPEN_TASK_SESSION" -> row.text("sessionId")?.let { open(OrbitRoute(Destination.SESSION, it)) } ?: row.text("taskId")?.let(openTask)
             "OPEN_COORDINATOR" -> row.obj("delivery")?.text("sessionId")?.let { session ->
                 card?.let { CardFocus.request(session, it) }; open(OrbitRoute(Destination.SESSION, session))
@@ -498,10 +607,18 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             // J-T10's owner end of a timed-out attempt, through the same door the landing page's menu presses: it ends, and nothing
             // is queued again. The page reads everything again when it answers (iOS `abandonIntegration`).
             "ABANDON" -> row.text("integrationJobId")?.takeIf { it.isNotEmpty() }?.let { jobId ->
-                write("${ExceptionCards.notAbandoned} — ") { api.abandonJob(id, jobId) }
+                write(notDone(ExceptionCardWords(l10n).notAbandoned)) { api.abandonJob(id, jobId) }
             }
             else -> openCoordinator(card)
         }
+    }
+    // Accept on a landed item (iOS `acceptOpenItem`): Open items stays up, and the read after the write drops the item. A refusal is said
+    // over the sheet, in the conversation card's headline and the server's words. A second tap that runs after that read finds the item
+    // gone and sends nothing.
+    val accept: (JsonObject) -> Unit = { row ->
+        row.text("itemId")?.let { item -> write(notDone(ExceptionCardWords(l10n).notAccepted)) {
+            if (state.openItems?.let(ProjectPage::needsYouRows)?.any { it.text("itemId") == item } == true) api.acceptOpenItem(id, item)
+        } }
     }
     // Agents' requests to reopen this project (docs/project-reopen-request-design.md §6.2), above the header while it is settled.
     val ownerRequests = remember(handle) { OwnerRequestStore.of(app.session, handle, app.processScope) }
@@ -535,7 +652,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 onDecline = { cand, kind, reason ->
                     try {
@@ -544,7 +661,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 onClearInjection = { cand ->
                     try {
@@ -553,7 +670,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 onCancel = { cand ->
                     try {
@@ -562,14 +679,14 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 now = now,
                 hasCoordinator = doc.text("coordinatorSessionId") != null,
                 loadEvidence = api::evidencePicture,
                 compact = true,
                 callLabel = false,
-                review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
+                review = landingReviewContext(api, id, doc, state.openItems, l10n) { load(refreshGraph = false) },
             )
         }
     } }
@@ -590,55 +707,55 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         val statusActions = ProjectPage.menuStatusActions(status, started)
         ProjectPageListLogic.rows.forEach { block -> when (block) {
             ProjectPageRow.HEADER -> tracked.add("header") { Header(state, doc, connected,
-                openItems = { OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems } },
+                openItems = { OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems() } },
                 menu = {
                 Box {
-                    TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = ProjectPage.MenuAction.moreLabel }) {
+                    TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = l10n.t(Projects.projectMoreActions) }) {
                         Text("⋯", style = MaterialTheme.typography.titleLarge) }
                     OrbitDropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied })
-                        DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(state.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
+                        DropdownMenuItem(text = { Text(SharePanelCopy.copyLink(l10n)) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied(l10n) })
+                        DropdownMenuItem(text = { Column { Text(SharePanelCopy.share(l10n)); SharePanel.menuStatus(state.share, l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
                             onClick = { menu = false; dialog = ProjectDialog.Share })
-                        DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
-                            menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks)))
-                            state.copied = SharePanelCopy.markdownCopied
+                        DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown(l10n)) }, onClick = {
+                            menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks, l10n)))
+                            state.copied = SharePanelCopy.markdownCopied(l10n)
                         })
                         OrbitMenuDivider()
                         statusActions.forEach { action ->
                             when (action) {
-                                ProjectPage.MenuAction.START -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Start })
-                                ProjectPage.MenuAction.DONE -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = {
+                                ProjectPage.MenuAction.START -> DropdownMenuItem(text = { Text(action.label(l10n)) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Start })
+                                ProjectPage.MenuAction.DONE -> DropdownMenuItem(text = { Text(action.label(l10n)) }, enabled = enabled, onClick = {
                                     menu = false; dialog = if (ProjectDone.hasDoneDoor(doc)) ProjectDialog.Done else ProjectDialog.Status("DONE")
                                 })
-                                ProjectPage.MenuAction.CANCELLED -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("CANCELLED") })
-                                ProjectPage.MenuAction.REOPEN -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("OPEN") })
+                                ProjectPage.MenuAction.CANCELLED -> DropdownMenuItem(text = { Text(action.label(l10n)) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("CANCELLED") })
+                                ProjectPage.MenuAction.REOPEN -> DropdownMenuItem(text = { Text(action.label(l10n)) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("OPEN") })
                                 ProjectPage.MenuAction.DELETE -> Unit
                             }
                         }
                         if (ProjectPage.menuOffersDelete(ProjectDoc.taskCount(doc))) {
                             OrbitMenuDivider()
-                            DropdownMenuItem(text = { Text(ProjectPage.MenuAction.DELETE.label, color = MaterialTheme.colorScheme.error) }, enabled = enabled,
+                            DropdownMenuItem(text = { Text(ProjectPage.MenuAction.DELETE.label(l10n), color = MaterialTheme.colorScheme.error) }, enabled = enabled,
                                 onClick = { menu = false; dialog = ProjectDialog.Delete })
                         }
                     }
                 }
             }) }
             ProjectPageRow.GOAL -> tracked.add("goal") { GoalCard(doc.text("goal"), link) }
-            ProjectPageRow.OVERVIEW -> tracked.overviewSection(state, doc, openTask)
+            ProjectPageRow.OVERVIEW -> tracked.overviewSection(state, doc, openTask, l10n)
             ProjectPageRow.COORDINATOR -> tracked.coordinatorSection(state, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
                 // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦): what the next one runs on and its
                 // first instruction are picked there, and its Send replaces it. A project bound to no workspace keeps the replace here.
                 val workspace = state.coordinator?.obj("coordination")?.text("workspaceId")
                 if (workspace != null) open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, coordinatorFor = id))
                 else if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace
-            }, change = { dialog = ProjectDialog.Change })
+            }, change = { dialog = ProjectDialog.Change }, l10n = l10n)
             ProjectPageRow.OPEN_ITEMS -> tracked.openItemsPageSection(state, doc, now, enabled,
                 reviewStart = { row -> openCoordinator(row.text("itemId")?.let { "start:$it" }) },
                 reviewDone = { dialog = ProjectDialog.Done },
-                perform = perform, openTask = openTask, openSession = { open(OrbitRoute(Destination.SESSION, it)) },
-                retry = { scope.launch { load(refreshGraph = false) } })
+                perform = perform, accept = accept, openTask = openTask, openSession = { open(OrbitRoute(Destination.SESSION, it)) },
+                retry = { scope.launch { load(refreshGraph = false) } }, l10n = l10n)
             ProjectPageRow.PROMOTION -> if (landing != null) tracked.add("promotion") { Box(Modifier.padding(top = 10.dp)) { landing() } }
-            ProjectPageRow.BLOCKERS -> tracked.blockersSection(doc, now, enabled, titleFor = { tid -> state.tasks.firstOrNull { ObjectId.same(it.text("id"), tid) }?.text("title") }) {
+            ProjectPageRow.BLOCKERS -> tracked.blockersSection(doc, now, enabled, l10n, titleFor = { tid -> state.tasks.firstOrNull { ObjectId.same(it.text("id"), tid) }?.text("title") }) {
                 dialog = ProjectDialog.Resolve(it)
             }
             ProjectPageRow.CROSSINGS -> tracked.crossingsSection(state, connected, crossingAsk, crossingRefusal,
@@ -663,19 +780,19 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             }
             ProjectPageRow.GRAPH -> state.graph?.let { graph ->
                 tracked.add("graph") {
-                    SectionHead("Task graph", "Prerequisite → dependent")
+                    SectionHead(l10n.t(Projects.projectTaskGraph), l10n.t(Projects.depGraphDirection))
                     val linked = remember(graph) { ProjectGraphLayout.linked(DependencyGraph.of(graph)) }
                     if (linked.marks.isNotEmpty()) ProjectGraph(linked, openTask)
-                    else Text(ProjectGraphLayout.empty, Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-graph-empty"), textAlign = TextAlign.Center,
+                    else Text(l10n.t(Projects.projectGraphEmpty), Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-graph-empty"), textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             ProjectPageRow.CRITERIA -> tracked.criteriaSectionTracked(doc, openTask, criteriaActions.takeIf { enabled }, now)
-            ProjectPageRow.RUN_QUEUE -> tracked.queueSection(state, enabled, open, run = { item ->
+            ProjectPageRow.RUN_QUEUE -> tracked.queueSection(state, enabled, open, l10n, run = { item ->
                 val taskId = item.text("taskId") ?: return@queueSection
                 val trigger = UUID.randomUUID().toString()
                 state.starting = state.starting + taskId
-                write("Couldn't start the task: ") {
+                write(failed(Projects.projectNativeTaskStartFailed)) {
                     try { api.run(taskId, trigger, "${taskId}:${item.text("status")}:${item.text("runState")}") } finally { state.starting = state.starting - taskId }
                 }
             }, resume = { dialog = ProjectDialog.ResumeList(it) })
@@ -686,12 +803,12 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                     ProjectPage.DetailsLink.INSTRUCTIONS -> "instructions"
                 })
             } }
-            ProjectPageRow.INTEGRATION_LINE -> tracked.integrationLineSection(state, doc, now)
+            ProjectPageRow.INTEGRATION_LINE -> tracked.integrationLineSection(state, doc, now, l10n)
             ProjectPageRow.RUN_SETTINGS -> if (RunSettings.shown(started)) tracked.add("runs") {
                 RunSettingsSection(state, doc, now, enabled,
-                    integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
+                    integration = { body -> if (body != null && body.isNotEmpty()) write(notDone(l10n.t(Projects.startRunNotSaved))) { api.updateIntegration(id, body, revision(doc) + body) } },
                     stepConcurrency = { stepConcurrency(it) },
-                    pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
+                    pause = { next -> write(notDone(l10n.t(if (next) Projects.startRunNotPaused else Projects.startRunNotResumed))) { api.pause(id, next, revision(doc)) } },
                     mergeLive = {
                         if (ProjectMergeTakeover.skipLegacyMergePolling(state.landingPolicy)) state.activeCandidate != null
                         else try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
@@ -703,11 +820,11 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                     })
             }
             ProjectPageRow.INSTRUCTIONS -> tracked.add("instructions") {
-                SectionHead(ProjectPage.instructionsHeading)
+                SectionHead(l10n.t(Projects.projectInstructions))
                 doc.text("instructions")?.trim()?.takeIf { it.isNotEmpty() }?.let { Folded(it, 180, link) }
-                    ?: Text(ProjectPage.noInstructions, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ?: Text(l10n.t(Projects.projectNoInstructions), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            ProjectPageRow.TASKS -> tracked.tasksSection(state, doc, openTask, open, openSession = { open(OrbitRoute(Destination.SESSION, it)) }, loadMore = {
+            ProjectPageRow.TASKS -> tracked.tasksSection(state, doc, openTask, open, l10n, openSession = { open(OrbitRoute(Destination.SESSION, it)) }, loadMore = {
                 val cursor = state.cursor ?: return@tasksSection
                 if (state.loadingMore || state.refreshing) return@tasksSection
                 state.loadingMore = true
@@ -723,69 +840,71 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         } }
     }
 
-    state.notice?.let { message -> AlertDialog(onDismissRequest = { state.notice = null }, title = { Text("Couldn't do that") }, text = { Text(message) },
-        confirmButton = { TextButton(onClick = { state.notice = null }, modifier = Modifier.testTag("project-notice-ok")) { Text("OK") } }, modifier = Modifier.testTag("project-notice")) }
+    state.notice?.let { message -> AlertDialog(onDismissRequest = { state.notice = null }, title = { Text(l10n.t(Projects.projectNativeNoticeTitle)) }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = { state.notice = null }, modifier = Modifier.testTag("project-notice-ok")) { Text(l10n.t(Common.ok)) } }, modifier = Modifier.testTag("project-notice")) }
     CriteriaDialogs(criteriaActions)
     when (val current = dialog) {
         null -> Unit
-        is ProjectDialog.Status -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.confirmTitle(current.status, doc.text("title") ?: "this project")) },
-            text = { Text(ProjectPage.confirmMessage(current.status, doc, state.panorama?.obj("buckets"))) },
-            confirmButton = { TextButton(onClick = { dialog = null; write("Couldn't change the project's status: ") { api.setStatus(id, current.status, revision(doc)) } },
+        is ProjectDialog.Status -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.confirmTitle(current.status, doc.text("title") ?: l10n.t(Projects.projectNativeThisProject), l10n)) },
+            text = { Text(ProjectPage.confirmMessage(current.status, doc, state.panorama?.obj("buckets"), l10n)) },
+            confirmButton = { TextButton(onClick = { dialog = null; write(failed(Projects.projectNativeStatusChangeFailed)) { api.setStatus(id, current.status, revision(doc)) } },
                 enabled = enabled, modifier = Modifier.testTag("project-status-confirm")) {
-                Text(ProjectPage.confirmButton(current.status), color = if (current.status == "CANCELLED") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
-        ProjectDialog.Delete -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.deleteTitle(doc.text("title") ?: "this project")) }, text = { Text(ProjectPage.deleteMessage) },
-            confirmButton = { TextButton(onClick = { dialog = null; write("Couldn't delete the project: ") { api.delete(id); state.missing = true; state.document = null } },
+                Text(ProjectPage.confirmButton(current.status, l10n), color = if (current.status == "CANCELLED") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(l10n.t(Common.cancel)) } })
+        ProjectDialog.Delete -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.deleteTitle(doc.text("title") ?: l10n.t(Projects.projectNativeThisProject), l10n)) }, text = { Text(l10n.t(Projects.projectDeleteBody)) },
+            confirmButton = { TextButton(onClick = { dialog = null; write(failed(Projects.projectNativeDeleteFailed)) { api.delete(id); state.missing = true; state.document = null } },
                 enabled = enabled, modifier = Modifier.testTag("project-delete-confirm")) {
-                Text(ProjectPage.deleteConfirm, color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
-        ProjectDialog.Replace -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.replaceCoordinatorQuestion) }, text = { Text(ProjectPage.replaceCoordinatorDetail) },
+                Text(l10n.t(Common.delete), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(l10n.t(Common.cancel)) } })
+        ProjectDialog.Replace -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(l10n.t(Projects.projectReplaceTitleOpen)) },
+            text = { Text(l10n.t(Projects.projectReplaceBodyOpen)) },
             confirmButton = { TextButton(onClick = { dialog = null; replaceCoordinator() }, enabled = enabled, modifier = Modifier.testTag("project-replace-confirm")) {
-                Text(ProjectPage.replaceCoordinatorConfirm, color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text(ProjectPage.replaceCoordinatorKeep) } })
+                Text(l10n.t(Projects.projectReplaceConfirmOpen), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(l10n.t(Projects.projectReplaceCancel)) } })
         ProjectDialog.Change -> CoordinatorChangeSheet(api, state.coordinator?.obj("coordination")?.text("workspaceId"), close = { dialog = null }) { row ->
             dialog = ProjectDialog.ChangeConfirm(row.workspaceId, row.name)
         }
         is ProjectDialog.ChangeConfirm -> {
             val outgoing = CoordinatorChange.outgoing(state.coordinator)
-            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(CoordinatorChange.title(doc.text("title") ?: "this project", current.name)) },
+            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(CoordinatorChange.title(doc.text("title") ?: l10n.t(Projects.projectNativeThisProject), current.name, l10n)) },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CoordinatorChange.paragraphs(current.name, state.coordinator?.obj("coordination")?.text("workspaceName"), outgoing).forEach { Text(it) }
+                    CoordinatorChange.paragraphs(current.name, state.coordinator?.obj("coordination")?.text("workspaceName"), outgoing, l10n).forEach { Text(it) }
                 } },
                 confirmButton = { TextButton(onClick = { dialog = null; replaceCoordinator(current.workspaceId) }, enabled = enabled,
                     modifier = Modifier.testTag("project-change-confirm")) {
-                    Text(CoordinatorChange.action(current.name, outgoing),
+                    Text(CoordinatorChange.action(current.name, outgoing, l10n),
                         color = if (outgoing == CoordinatorChange.Outgoing.OPEN) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text(CoordinatorChange.cancel) } })
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text(l10n.t(Common.cancel)) } })
         }
         is ProjectDialog.Resolve -> {
             var reason by remember(current.blocker.text("id")) { mutableStateOf("") }
-            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.resolveBlockerTitle(current.blocker)) },
+            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.resolveBlockerTitle(current.blocker, l10n)) },
                 text = { ResolveBlockerText(current.blocker, reason) { reason = it.take(ProjectPage.blockerReasonLimit) } },
                 confirmButton = { TextButton(onClick = {
                     dialog = null
                     val blockerId = current.blocker.text("id") ?: return@TextButton
-                    write("Couldn't resolve the blocker: ") { api.resolveBlocker(id, blockerId, reason.trim()) }
-                }, enabled = enabled && reason.isNotBlank(), modifier = Modifier.testTag("blocker-resolve-confirm")) { Text(ProjectPage.resolveBlockerConfirm(current.blocker)) } },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text(ProjectPage.resolveBlockerKeep(current.blocker)) } })
+                    write(failed(Projects.projectNativeBlockerResolveFailed)) { api.resolveBlocker(id, blockerId, reason.trim()) }
+                }, enabled = enabled && reason.isNotBlank(), modifier = Modifier.testTag("blocker-resolve-confirm")) { Text(ProjectPage.resolveBlockerConfirm(current.blocker, l10n)) } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text(ProjectPage.resolveBlockerKeep(current.blocker, l10n)) } })
         }
         is ProjectDialog.ResumeList -> AlertDialog(onDismissRequest = { dialog = null },
-            title = { Text(current.item.obj("pausedList")?.let(ProjectPage::resumeListQuestion).orEmpty()) }, text = { Text(ProjectPage.resumeListDetail(current.item)) },
+            title = { Text(current.item.obj("pausedList")?.let { ProjectPage.resumeListQuestion(it, l10n) }.orEmpty()) },
+            text = { Text(ProjectPage.resumeListDetail(current.item, l10n)) },
             confirmButton = { TextButton(onClick = {
                 dialog = null
                 val listId = current.item.obj("pausedList")?.text("id") ?: return@TextButton
-                write("Couldn't resume the task list: ") { api.resumeList(listId) }
-            }, enabled = enabled) { Text(ProjectPage.resumeListPress) } },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
+                write(failed(Projects.projectNativeListResumeFailed)) { api.resumeList(listId) }
+            }, enabled = enabled) { Text(l10n.t(Projects.projectResumeList)) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(l10n.t(Common.cancel)) } })
         ProjectDialog.Start -> OwnerStartSheet(api, id, state, enabled, viewTasks = {
             dialog = null
             scope.launch { delay(300); scrollToKey("tasks-head") }
-        }, close = { dialog = null }) { body -> attempt("${StartProjectCopy.notRecorded} — ") { api.start(id, body) } }
+        }, close = { dialog = null }) { body -> attempt(notDone(l10n.t(Projects.startNotRecorded))) { api.start(id, body) } }
         ProjectDialog.Share -> ShareSheet(app, handle, ShareRootKind.PROJECT, id, close = { dialog = null }) { state.share = it }
         ProjectDialog.Done -> ProjectDoneSheet(api, id, state, now, enabled, close = { dialog = null }, actions = criteriaActions) { refusal, body -> attempt(refusal, body) }
-        ProjectDialog.OpenItems -> OpenItemsSheet(state, doc, now, enabled, recordDone = { dialog = ProjectDialog.Done },
+        is ProjectDialog.OpenItems -> OpenItemsSheet(state, doc, now, enabled, current.anchor, recordDone = { dialog = ProjectDialog.Done },
             // Review on the coordinator's request to start: into its conversation, onto the start card.
-            reviewStart = { row -> dialog = null; openCoordinator(row.text("itemId")?.let { "start:$it" }) }, perform = perform,
+            reviewStart = { row -> dialog = null; openCoordinator(row.text("itemId")?.let { "start:$it" }) }, perform = perform, accept = accept,
             openTask = { taskId -> dialog = null; openTask(taskId) },
             openSession = { session -> dialog = null; open(OrbitRoute(Destination.SESSION, session)) },
             retry = { scope.launch { load(refreshGraph = false) } }, close = { dialog = null })
@@ -800,9 +919,10 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
  */
 @Composable
 internal fun ResolveBlockerText(blocker: JsonObject, reason: String, onReason: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(ProjectPage.resolveBlockerMessage(blocker), style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(reason, onReason, Modifier.fillMaxWidth().testTag("blocker-reason"), label = { Text(ProjectPage.resolveBlockerQuestion(blocker)) })
+        Text(ProjectPage.resolveBlockerMessage(blocker, l10n), style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(reason, onReason, Modifier.fillMaxWidth().testTag("blocker-reason"), label = { Text(ProjectPage.resolveBlockerQuestion(blocker, l10n)) })
     }
 }
 
@@ -826,12 +946,12 @@ private fun Header(state: ProjectPageState, doc: JsonObject, connected: Boolean,
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val running = ProjectDoc.status(doc) == "OPEN" && ProjectDoc.started(doc) != false
-            Chip(ProjectDoc.statusLabel(doc), if (running) TagTone.BRAND else TagTone.NEUTRAL, Modifier.testTag("project-status"))
-            if (ProjectDone.readyToClose(ProjectDoc.status(doc), state.openItems)) Chip(ProjectDone.readyToClose, TagTone.WARNING, Modifier.testTag("project-ready-to-close"))
+            Chip(ProjectDoc.statusLabel(doc, LocalOrbitL10n.current), if (running) TagTone.BRAND else TagTone.NEUTRAL, Modifier.testTag("project-status"))
+            if (ProjectDone.readyToClose(ProjectDoc.status(doc), state.openItems)) Chip(ProjectDoneWords(LocalOrbitL10n.current).readyToClose, TagTone.WARNING, Modifier.testTag("project-ready-to-close"))
             Spacer(Modifier.weight(1f))
             openItems()
         }
-        if (ProjectDoc.status(doc) == "DONE") Text(ProjectDone.provenance(doc.text("doneBy"), doc.objects("acceptedGaps").size), Modifier.testTag("project-done-by"),
+        if (ProjectDoc.status(doc) == "DONE") Text(ProjectDoneWords(LocalOrbitL10n.current).provenance(doc.text("doneBy"), doc.objects("acceptedGaps").size), Modifier.testTag("project-done-by"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!connected) OfflineNote()
         state.copied?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.success) }
@@ -842,6 +962,7 @@ private fun Header(state: ProjectPageState, doc: JsonObject, connected: Boolean,
  * its first two lines, with "Show full goal" / "Show less" for the rest. */
 @Composable
 private fun GoalCard(goal: String?, link: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val body = goal?.trim().orEmpty()
     val surface = MaterialTheme.colorScheme.surface
     Column(Modifier.fillMaxWidth().padding(top = 10.dp).background(surface, RoundedCornerShape(10.dp))
@@ -850,10 +971,10 @@ private fun GoalCard(goal: String?, link: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("◎", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text(ProjectPage.goalHeading, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(l10n.t(Projects.projectGoal), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
         if (body.isEmpty()) {
-            Text(ProjectPage.noGoal, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Projects.projectNoGoal), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             var expanded by rememberSaveable(body) { mutableStateOf(false) }
             val bodyStyle = MaterialTheme.typography.bodyMedium
@@ -863,7 +984,7 @@ private fun GoalCard(goal: String?, link: (String) -> Unit) {
                 if (!expanded) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, surface))))
             }
-            Text(ProjectPage.goalToggle(expanded), Modifier.clickable(role = Role.Button) { expanded = !expanded }
+            Text(ProjectPage.goalToggle(expanded, l10n), Modifier.clickable(role = Role.Button) { expanded = !expanded }
                 .padding(top = 2.dp).testTag("project-goal-toggle"),
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
         }
@@ -874,15 +995,16 @@ private fun GoalCard(goal: String?, link: (String) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailsNav(started: Boolean?, jump: (ProjectPage.DetailsLink) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(top = 18.dp).testTag("project-details-nav"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HorizontalDivider()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(ProjectPage.detailsTitle, Modifier.align(Alignment.CenterVertically).padding(end = 4.dp),
+            Text(l10n.t(Projects.projectDetails), Modifier.align(Alignment.CenterVertically).padding(end = 4.dp),
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ProjectPage.detailsLinks(started).forEach { link ->
                 OutlinedButton(onClick = { jump(link) }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.heightIn(min = 32.dp).testTag("details-link:${link.name.lowercase()}")) {
-                    Text(link.label, style = MaterialTheme.typography.labelMedium)
+                    Text(link.label(l10n), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -890,14 +1012,14 @@ private fun DetailsNav(started: Boolean?, jump: (ProjectPage.DetailsLink) -> Uni
 }
 
 /** Where this project's finished work goes (web's `ProjectIntegrationLine`), under Details and above How it runs. */
-private fun TrackedListScope.integrationLineSection(state: ProjectPageState, doc: JsonObject, now: Instant) {
+private fun TrackedListScope.integrationLineSection(state: ProjectPageState, doc: JsonObject, now: Instant, l10n: OrbitL10n) {
     val view = state.integration ?: return
-    val facts = ProjectPage.integrationFacts(view, now)
+    val facts = ProjectPage.integrationFacts(view, now, l10n)
     val lineText = when {
         facts != null -> "${if (view.text("line") == "PROJECT_BRANCH") "⎇" else "↓"} ${facts.joinToString(" · ")}"
         view["line"].let { it == null || it is JsonNull } && ProjectDoc.started(doc) == false -> {
             val suggestion = state.openItems?.obj("startRequest")?.obj("startRequest")?.obj("settings")
-            "⎇ ${RunSettings.undecidedLine(suggestion?.text("line"), StartProjectCopy.startMainBranch(suggestion?.text("upstreamRef"), view))}"
+            "⎇ ${RunSettings.undecidedLine(suggestion?.text("line"), StartProjectCopy.startMainBranch(suggestion?.text("upstreamRef"), view), l10n)}"
         }
         else -> null
     } ?: return
@@ -916,11 +1038,13 @@ private fun TrackedListScope.integrationLineSection(state: ProjectPageState, doc
 @Composable
 private fun OpenItemsEntry(summary: ProjectPage.OpenItemsSummary?, unread: Boolean, open: () -> Unit) {
     val warning = LocalOrbitColors.current.needsYou
+    val l10n = LocalOrbitL10n.current
     TextButton(onClick = open, modifier = Modifier.testTag("project-open-items").semantics {
-        contentDescription = ProjectPage.openItemsHeading
-        stateDescription = summary?.subtitle ?: if (unread) ProjectPage.openItemsCantLoad else ProjectPage.openItemsLoading
+        contentDescription = l10n.t(Projects.projectOpenItems)
+        stateDescription = summary?.subtitle(l10n)
+            ?: l10n.t(if (unread) Projects.projectNativeOpenItemsCantLoad else Projects.projectNativeOpenItemsLoading)
     }) {
-        Text(ProjectPage.openItemsHeading, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Text(l10n.t(Projects.projectOpenItems), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         if (summary != null && summary.count > 0) {
             Spacer(Modifier.width(6.dp))
             Text("${summary.count}", Modifier.background(if (summary.needsYou > 0) warning else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
@@ -936,9 +1060,9 @@ private fun OpenItemsEntry(summary: ProjectPage.OpenItemsSummary?, unread: Boole
  * "Couldn't check what needs you." with Retry; while items exist, the Needs you and Being fixed rows. */
 private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean,
     reviewStart: (JsonObject) -> Unit, reviewDone: () -> Unit, perform: (String, JsonObject) -> Unit,
-    openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit) {
+    accept: (JsonObject) -> Unit, openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit, l10n: OrbitL10n) {
     val main = RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef"))
-    when (val block = ProjectPage.openItemsBlock(doc, state.openItems, state.openItemsReadFailed)) {
+    when (val block = ProjectPage.openItemsBlock(doc, state.openItems, state.openItemsReadFailed, l10n)) {
         null -> Unit
         ProjectPage.OpenItemsBlock.Unreadable -> add("open-items-unreadable") {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp)
@@ -946,8 +1070,8 @@ private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: 
                 .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp, vertical = 8.dp).testTag("project-open-items-unreadable"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(ProjectPage.openItemsUnreadable, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = retry, enabled = !state.busy, modifier = Modifier.testTag("project-open-items-retry")) { Text(ProjectPage.openItemsRetry) }
+                Text(l10n.t(Projects.projectNeedsYouUnread), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = retry, enabled = !state.busy, modifier = Modifier.testTag("project-open-items-retry")) { Text(l10n.t(Common.retry)) }
             }
         }
         ProjectPage.OpenItemsBlock.NothingNeedsYou -> add("open-items-calm") {
@@ -957,27 +1081,27 @@ private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: 
                 .padding(horizontal = 12.dp, vertical = 10.dp).testTag("project-open-items-calm"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("✓", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = LocalOrbitColors.current.success)
-                Text(ProjectPage.nothingNeedsYou, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(l10n.t(Projects.projectNothingNeedsYou), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         is ProjectPage.OpenItemsBlock.Items -> {
             val section = block.section
-            add("open-items-head") { SectionHead(ProjectPage.openItemsHeading, section.hint, Modifier.testTag("project-open-items-section")) }
+            add("open-items-head") { SectionHead(l10n.t(Projects.projectOpenItems), section.hint, Modifier.testTag("project-open-items-section")) }
             if (section.drawsNeedsYou) {
-                add("open-items-needs-you") { GroupLabel(ProjectPage.needsYouGroup) }
+                add("open-items-needs-you") { GroupLabel(l10n.t(Projects.projectNeedsYouGroup)) }
                 section.start?.let { startRow -> add("open-items-start") {
-                    AskedRow(StartProjectCopy.title, null,
+                    AskedRow(StartProjectWords(l10n).title, null,
                         startRow.obj("startRequest")?.obj("settings")?.let {
-                            StartProjectCopy.requestSummary(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), state.integration))
+                            StartProjectWords(l10n).requestSummary(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), state.integration))
                         } ?: startRow.text("detailLine").orEmpty(),
-                        "${ProjectPage.who(startRow)} · ${ProjectPage.waitingLabel(startRow, now)}", enabled, "page-start-request") { reviewStart(startRow) }
+                        "${ProjectPage.who(startRow, l10n)} · ${ProjectPage.waitingLabel(startRow, now, l10n)}", enabled, "page-start-request") { reviewStart(startRow) }
                 } }
                 section.done?.let { doneRow -> add("open-items-done") {
-                    AskedRow(ProjectDone.heading, ProjectDone.readyToClose, ProjectDone.requestRowDetail(doneRow),
-                        "${ProjectPage.who(doneRow)} · ${ProjectPage.waitingLabel(doneRow, now)}", enabled, "page-done-request", reviewDone)
+                    AskedRow(ProjectDoneWords(l10n).heading, ProjectDoneWords(l10n).readyToClose, ProjectDoneWords(l10n).requestRowDetail(doneRow),
+                        "${ProjectPage.who(doneRow, l10n)} · ${ProjectPage.waitingLabel(doneRow, now, l10n)}", enabled, "page-done-request", reviewDone)
                 } }
                 addAll(section.needsYou, { "page-open-item:${it.text("itemId")}" }) { row ->
-                    OpenItemRow(row, now, main, enabled, perform, openTask, tagPrefix = "page-open-item") { perform("REVIEW", row) }
+                    OpenItem(row, now, main, enabled, perform, accept, openTask, tagPrefix = "page-open-item")
                 }
             }
             if (section.beingFixed.isNotEmpty()) {
@@ -991,27 +1115,43 @@ private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: 
 }
 
 /** Open items, over the page (iOS `openItemsSheet`): what needs the owner — the coordinator's requests to start and close,
- * the owner's items, and work being fixed by its session. A first read that failed says so with Retry, rather than spinning or claiming there is nothing. */
+ * the owner's items, and work being fixed by its session. A first read that failed says so with Retry, rather than spinning or claiming there is nothing.
+ * Opened with an [anchor], it stands at the item that names, marked; one no longer here leaves it at its top. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, recordDone: () -> Unit,
-    reviewStart: (JsonObject) -> Unit, perform: (String, JsonObject) -> Unit, openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit,
-    close: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close, modifier = Modifier.testTag("project-open-items-sheet")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 12.dp, bottom = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(ProjectPage.openItemsHeading, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = close, modifier = Modifier.testTag("project-open-items-close")) {
-                    Icon(painterResource(R.drawable.ic_close), ProjectPage.closeOpenItems, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, anchor: String?, recordDone: () -> Unit,
+    reviewStart: (JsonObject) -> Unit, perform: (String, JsonObject) -> Unit, accept: (JsonObject) -> Unit,
+    openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit, close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val scroll = rememberScrollState()
+    val named = anchor?.let { name -> state.openItems?.let(ProjectPage::needsYouRows)?.firstOrNull { ProjectsBriefData.named(name, it) } }
+    val namedInk = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+    var content by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var namedAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Once, when the item the press named is first drawn: its row goes to the top, or as near it as the list's end lets it.
+    LaunchedEffect(content != null && namedAt != null) {
+        val list = content ?: return@LaunchedEffect
+        val row = namedAt ?: return@LaunchedEffect
+        if (list.isAttached && row.isAttached) scroll.scrollTo(list.localPositionOf(row, Offset.Zero).y.toInt())
+    }
+    // Opened at an item the sheet stands at its full height: half open, the end of its list is below the screen.
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = anchor != null),
+        modifier = Modifier.testTag("project-open-items-sheet")) {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(l10n.t(Projects.projectOpenItems), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            IconButton(onClick = close, modifier = Modifier.testTag("project-open-items-close")) {
+                Icon(painterResource(R.drawable.ic_close), l10n.t(Projects.projectNativeCloseOpenItems), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll).onGloballyPositioned { content = it }
+            .padding(start = 20.dp, end = 12.dp, bottom = 24.dp)) {
             val items = state.openItems
             val summary = ProjectPage.openItemsSummary(doc, items)
             when {
                 items != null && summary != null -> {
                     // Revision 42 (board ④ d): what its own session is fixing is open, though none of it waits on the owner.
                     val fixingCount = LandingFix.beingFixed(items).size
-                    Text(if (summary.needsYou == 0 && fixingCount > 0) LandingFixWindowCopy.noneWaitingOnYou(fixingCount) else summary.subtitle,
+                    Text(if (summary.needsYou == 0 && fixingCount > 0) LandingFixWindowCopy.noneWaitingOnYou(fixingCount) else summary.subtitle(l10n),
                         Modifier.padding(end = 8.dp).testTag("project-open-items-subtitle"), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val start = (StartProjectCopy.pageRow(ProjectDoc.status(doc), ProjectDoc.started(doc), items) as? StartProjectCopy.PageRow.Asked)?.row
@@ -1021,16 +1161,23 @@ private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instan
                     val main = RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef"))
                     Column(Modifier.padding(end = 8.dp)) {
                         if (needsYou.isNotEmpty() || start != null || done != null) {
-                            GroupLabel(ProjectPage.needsYouGroup)
-                            start?.let { startRow -> AskedRow(StartProjectCopy.title, null,
+                            GroupLabel(l10n.t(Projects.projectNeedsYouGroup))
+                            start?.let { startRow -> AskedRow(StartProjectWords(l10n).title, null,
                                 // Directly into the main branch the start card opens with.
                                 startRow.obj("startRequest")?.obj("settings")?.let {
-                                    StartProjectCopy.requestSummary(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), state.integration))
+                                    StartProjectWords(l10n).requestSummary(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), state.integration))
                                 } ?: startRow.text("detailLine").orEmpty(),
-                                "${ProjectPage.who(startRow)} · ${ProjectPage.waitingLabel(startRow, now)}", enabled, "start-request") { reviewStart(startRow) } }
-                            done?.let { doneRow -> AskedRow(ProjectDone.heading, ProjectDone.readyToClose, ProjectDone.requestRowDetail(doneRow),
-                                "${ProjectPage.who(doneRow)} · ${ProjectPage.waitingLabel(doneRow, now)}", enabled, "project-done-request", recordDone) }
-                            needsYou.forEach { row -> OpenItemRow(row, now, main, enabled, perform, openTask) { perform("REVIEW", row) } }
+                                "${ProjectPage.who(startRow, l10n)} · ${ProjectPage.waitingLabel(startRow, now, l10n)}", enabled, "start-request") { reviewStart(startRow) } }
+                            done?.let { doneRow -> AskedRow(ProjectDoneWords(l10n).heading, ProjectDoneWords(l10n).readyToClose, ProjectDoneWords(l10n).requestRowDetail(doneRow),
+                                "${ProjectPage.who(doneRow, l10n)} · ${ProjectPage.waitingLabel(doneRow, now, l10n)}", enabled, "project-done-request", recordDone) }
+                            needsYou.forEach { row ->
+                                if (row === named) Box(Modifier.fillMaxWidth().onGloballyPositioned { namedAt = it }.semantics { selected = true }
+                                    .drawBehind {
+                                        val out = 8.dp.toPx()
+                                        drawRoundRect(namedInk, Offset(-out, 0f), Size(size.width + 2 * out, size.height), CornerRadius(out))
+                                    }) { OpenItem(row, now, main, enabled, perform, accept, openTask) }
+                                else OpenItem(row, now, main, enabled, perform, accept, openTask)
+                            }
                         }
                         // Revision 42 (board ④ d ①): the landing failures their task's own session is fixing — nobody's Needs you.
                         val beingFixed = LandingFix.beingFixed(items)
@@ -1042,8 +1189,8 @@ private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instan
                 }
                 state.openItemsUnread -> Column(Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-open-items-failed"),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(ProjectPage.openItemsUnread, style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = retry) { Text("Retry") }
+                    Text(l10n.t(Projects.projectNativeOpenItemsUnread), style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = retry) { Text(l10n.t(Common.retry)) }
                 }
                 else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(24.dp))
             }
@@ -1059,16 +1206,17 @@ private fun GroupLabel(text: String, ink: Color = MaterialTheme.colorScheme.onSu
  *  of 2 · nothing was pushed`, and `Open session ›` — the whole row opens that session. No Review: nothing is asked of the owner. */
 @Composable
 private fun BeingFixedRow(row: JsonObject, now: Instant, enabled: Boolean, tagPrefix: String = "open-item", openSession: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val tag = "$tagPrefix:${row.text("itemId")}"
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = openSession).padding(vertical = 10.dp).testTag(tag),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Icon(painterResource(R.drawable.ic_person), null, Modifier.padding(top = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(row.text("title").orEmpty(), Modifier.testTag("$tag:title"), fontWeight = FontWeight.SemiBold)
-            Text(LandingFix.beingFixedLine(row, now), Modifier.testTag("$tag:being-fixed"), style = MaterialTheme.typography.labelMedium,
+            Text(LandingFix.beingFixedLine(row, now, l10n), Modifier.testTag("$tag:being-fixed"), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(LandingFixWindowCopy.OPEN_SESSION_LINK, Modifier.testTag("$tag:open-session"), style = MaterialTheme.typography.labelMedium,
+        Text(l10n.t(Projects.watchStripOpenSession), Modifier.testTag("$tag:open-session"), style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
     }
     HorizontalDivider()
@@ -1091,9 +1239,59 @@ private fun AskedRow(title: String, flag: String?, detail: String, meta: String,
             Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Button(onClick = review, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("$tag:action")) { Text(ProjectPage.actionLabel("REVIEW").orEmpty()) }
+        Button(onClick = review, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("$tag:action")) { Text(LocalOrbitL10n.current.t(Projects.projectActionReview)) }
     }
     HorizontalDivider()
+}
+
+/** One of the owner's open items (iOS `openItem`): work that landed without their confirmation on the card it is accepted on, anything
+ * else as its row. */
+@Composable
+private fun OpenItem(row: JsonObject, now: Instant, main: String, enabled: Boolean, perform: (String, JsonObject) -> Unit, accept: (JsonObject) -> Unit,
+    openTask: (String) -> Unit, tagPrefix: String = "open-item") {
+    if (ExceptionCards.landedCardHere(row)) LandedItemCard(row, now, enabled, "$tagPrefix:${row.text("itemId")}", accept = { accept(row) },
+        openSession = { perform("OPEN_TASK_SESSION", row) }, chat = { perform("OPEN_COORDINATOR", row) })
+    else OpenItemRow(row, now, main, enabled, perform, openTask, tagPrefix) { perform("REVIEW", row) }
+}
+
+/** Work that reached the branch without the owner's confirmation, while it waits on them (iOS `LandedItemCard`). Nothing failed, so it is
+ * a neutral card: a small amber status over the work's name, the commit and the way into its session, then the decision — Accept beside
+ * Chat about this, which is how a revert is asked for — and whose it is and for how long. */
+@Composable
+private fun LandedItemCard(row: JsonObject, now: Instant, enabled: Boolean, tag: String, accept: () -> Unit, openSession: () -> Unit, chat: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = ExceptionCardWords(l10n)
+    val (status, subject) = words.landedTitleParts(row.text("title").orEmpty())
+    val amber = LocalOrbitColors.current.needsYou
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(MaterialTheme.colorScheme.surface, shape)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(16.dp).testTag(tag)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.ic_merge), null, Modifier.size(16.dp), tint = amber)
+            Text(status, Modifier.weight(1f).testTag("$tag:status"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = amber)
+            Text(words.provenance, Modifier.background(muted.copy(alpha = 0.1f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = muted)
+        }
+        Text(subject, Modifier.padding(top = 10.dp).testTag("$tag:subject"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        row.text("detailLine")?.takeIf { it.isNotEmpty() }?.let {
+            Text(it, Modifier.padding(top = 6.dp).testTag("$tag:detail"), style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        if (words.landedSession(row)) TextButton(onClick = openSession, modifier = Modifier.testTag("$tag:session"),
+            contentPadding = PaddingValues(horizontal = 0.dp)) { Text("${words.openTaskSession} →") }
+        HorizontalDivider(Modifier.padding(vertical = 14.dp))
+        Text(words.requiredAction(row), Modifier.testTag("$tag:required"), style = MaterialTheme.typography.bodyMedium)
+        FlowRow(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (words.landedAcceptable(row)) Button(onClick = accept, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:accept")) {
+                Text(words.accept)
+            }
+            OutlinedButton(onClick = chat, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:chat")) {
+                Icon(painterResource(R.drawable.ic_chat), null, Modifier.padding(end = 6.dp).size(16.dp))
+                Text(l10n.t(Projects.landingChangeChat))
+            }
+        }
+        Text(words.ownerLine(row, now), Modifier.padding(top = 12.dp).testTag("$tag:owner"), style = MaterialTheme.typography.labelMedium, color = muted)
+    }
 }
 
 /** One open item (iOS `openItem`): whose it is, the item's own words — and what is handling it while that runs (§4.7 H1), a rerun or
@@ -1104,38 +1302,40 @@ private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Bo
     tagPrefix: String = "open-item", tap: () -> Unit) {
     val owner = row.text("assignee") != "COORDINATOR"
     val action = ProjectPage.primaryAction(row)
+    val l10n = LocalOrbitL10n.current
+    val words = ExceptionCardWords(l10n)
     val tag = "$tagPrefix:${row.text("itemId")}"
     Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = tap).padding(vertical = 10.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(8.dp).background(if (owner) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.primary, CircleShape))
-            Text(ProjectPage.who(row), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(ProjectPage.who(row, l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // In the owner's language while a usable translation exists; the card it opens offers Show original.
             val language = LocalTranslation.current.cardLanguage
-            Text(if (row.obj("baseline") == null) OwnerCardTranslation.listTitle(row, language) else ExceptionCards.headingLine(row), fontWeight = FontWeight.SemiBold)
+            Text(if (row.obj("baseline") == null) OwnerCardTranslation.listTitle(row, language) else words.headingLine(row), fontWeight = FontWeight.SemiBold)
             if (row.obj("baseline") != null) {
                 var heldOpen by remember { mutableStateOf(false) }
-                TextButton(onClick = { heldOpen = !heldOpen }, enabled = enabled) { Text(LandingCheckCopy.viewHeld) }
+                TextButton(onClick = { heldOpen = !heldOpen }, enabled = enabled) { Text(LandingCheckWords(l10n).viewHeld) }
                 if (heldOpen) row.strings("heldTaskIds").forEach { taskId ->
                     TextButton(onClick = { openTask(taskId) }, enabled = enabled) { Text(taskId) }
                 }
-                (ExceptionCards.facts(row) as? ExceptionCards.Facts.Rows)?.rows?.forEach { fact ->
+                (words.facts(row) as? ExceptionCards.Facts.Rows)?.rows?.forEach { fact ->
                     Text(if (fact.label.isEmpty()) fact.value else "${fact.label}: ${fact.value}", style = MaterialTheme.typography.labelMedium)
                 }
             }
             OwnerCardTranslation.listDetailLine(row, language).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            ExceptionCards.handlingLine(row, now, main)?.let { line ->
+            words.handlingLine(row, now, main)?.let { line ->
                 Row(Modifier.testTag("$tag:handling"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ExceptionCards.handlingLabel, Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                    Text(words.handlingLabel, Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 5.dp, vertical = 1.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        Text(ProjectPage.waitingLabel(row, now), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        action?.let { verb -> ProjectPage.actionLabel(verb)?.let { label ->
+        Text(ProjectPage.waitingLabel(row, now, l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        action?.let { verb -> ProjectPage.actionLabel(verb, l10n)?.let { label ->
             Button(onClick = { perform(verb, row) }, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("$tag:action")) { Text(label, textAlign = TextAlign.Center) }
         } }
     }
@@ -1143,7 +1343,7 @@ private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Bo
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-private fun TrackedListScope.overviewSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit) {
+private fun TrackedListScope.overviewSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit, l10n: OrbitL10n) {
     val panorama = state.panorama ?: return
     val buckets = panorama.obj("buckets") ?: JsonObject(emptyMap())
     val status = ProjectDoc.status(doc)
@@ -1153,8 +1353,8 @@ private fun TrackedListScope.overviewSection(state: ProjectPageState, doc: JsonO
     val manual = if ((buckets.number("ready") ?: 0) > 0) ProjectPage.manualReady(if (state.queueUnread) null else state.queue, status, started, paused) else null
     val cells = ProjectPage.overviewCells(buckets, taskCount, doc.obj("integration")?.text("line"),
         started, paused, manual?.number("count") ?: 0, RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef")),
-        noLine = ProjectLine.none(state.integration, started))
-    val line = ProjectPage.statusLine(cells, taskCount, started, paused)
+        noLine = ProjectLine.none(state.integration, started), l10n = l10n)
+    val line = ProjectPage.statusLine(cells, taskCount, started, paused, l10n)
     add("overview") {
         Column(Modifier.fillMaxWidth().padding(top = 10.dp)
             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
@@ -1178,15 +1378,15 @@ private fun TrackedListScope.overviewSection(state: ProjectPageState, doc: JsonO
             Meter(cells.map { it.value to (if (it.key == "ready" || it.key == "integrating") MaterialTheme.colorScheme.outline else glyphColor(it.glyph)) }, height = 6)
             manual?.let { ready -> Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(10.dp).testTag("manual-ready"),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("▶ ${ProjectPage.manualReadyTitle}", fontWeight = FontWeight.SemiBold)
-                Text(ProjectPage.manualReadySentence(ready.number("count") ?: 0), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("▶ ${l10n.t(Projects.projectManualReadyTitle)}", fontWeight = FontWeight.SemiBold)
+                Text(ProjectPage.manualReadySentence(ready.number("count") ?: 0, l10n), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${ready.text("title").orEmpty()} ›", Modifier.clickable { ready.text("taskId")?.let(openTask) }, style = MaterialTheme.typography.labelMedium)
-                OutlinedButton(onClick = { ready.text("taskId")?.let(openTask) }) { Text(ProjectPage.manualReadyPress) }
+                OutlinedButton(onClick = { ready.text("taskId")?.let(openTask) }) { Text(l10n.t(Projects.projectOpenTask)) }
             } }
             if (ProjectPage.wrappingUp(status, buckets, state.integration?.obj("inFlight"))) Column(Modifier.fillMaxWidth()
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(10.dp).testTag("wrap-up")) {
-                Text("✓ ${ProjectPage.wrapUpTitle}", fontWeight = FontWeight.SemiBold)
-                Text(ProjectPage.wrapUpSentence((buckets.number("done") ?: 0) + (buckets.number("cancelled") ?: 0)), style = MaterialTheme.typography.labelMedium,
+                Text("✓ ${l10n.t(Projects.projectWrapUpTitle)}", fontWeight = FontWeight.SemiBold)
+                Text(ProjectPage.wrapUpSentence((buckets.number("done") ?: 0) + (buckets.number("cancelled") ?: 0), l10n), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1195,9 +1395,9 @@ private fun TrackedListScope.overviewSection(state: ProjectPageState, doc: JsonO
 
 @OptIn(ExperimentalLayoutApi::class)
 private fun TrackedListScope.coordinatorSection(state: ProjectPageState, now: Instant, enabled: Boolean, openCoordinator: () -> Unit, replace: (Boolean) -> Unit,
-    change: () -> Unit) {
+    change: () -> Unit, l10n: OrbitL10n) {
     val status = state.coordinator ?: return
-    val pill = ProjectPage.coordinatorPill(status)
+    val pill = ProjectPage.coordinatorPill(status, l10n)
     val coordination = status.obj("coordination") ?: JsonObject(emptyMap())
     val finished = ProjectPage.coordinatorFinished(status)
     if (ProjectPage.coordinatorRow(status)) {
@@ -1215,7 +1415,7 @@ private fun TrackedListScope.coordinatorSection(state: ProjectPageState, now: In
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp).testTag("project-coordinator-row"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(ProjectPage.coordinatorRowLabel, Modifier.align(Alignment.CenterVertically),
+                        Text(l10n.t(Projects.projectCoordinator), Modifier.align(Alignment.CenterVertically),
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         coordination.text("workspaceName")?.let { workspace ->
                             Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically,
@@ -1227,25 +1427,25 @@ private fun TrackedListScope.coordinatorSection(state: ProjectPageState, now: In
                         Chip(pill.label, pill.tone, Modifier.align(Alignment.CenterVertically).testTag("coordinator-pill"))
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(session.text("title") ?: ProjectPage.coordinatorRowLabel, Modifier.weight(1f).testTag("project-coordinator-title"),
+                        Text(session.text("title") ?: l10n.t(Projects.projectCoordinator), Modifier.weight(1f).testTag("project-coordinator-title"),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         var more by remember { mutableStateOf(false) }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Button(onClick = openCoordinator, enabled = enabled, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp).testTag("project-coordinator")) {
-                                Text(ProjectPage.coordinatorPress(finished, waiting), maxLines = 1)
+                                Text(ProjectPage.coordinatorPress(finished, waiting, l10n), maxLines = 1)
                             }
                             Box {
                                 FilledTonalButton(onClick = { more = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 36.dp).testTag("project-coordinator-more").semantics { contentDescription = "More coordinator actions" }) { Text("▾") }
+                                    modifier = Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 36.dp).testTag("project-coordinator-more").semantics { contentDescription = l10n.t(Projects.projectMoreCoordinatorActions) }) { Text("▾") }
                                 OrbitDropdownMenu(more, { more = false }) {
                                     DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {
-                                        Text(CoordinatorChange.button)
-                                        Text(CoordinatorChange.foot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(l10n.t(Projects.projectChangeButton))
+                                        Text(l10n.t(Projects.projectChangeFoot), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     } }, onClick = { more = false; change() }, modifier = Modifier.testTag("project-coordinator-change"))
                                     DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {
-                                        Text(ProjectPage.startNewCoordinator)
-                                        Text(ProjectPage.startNewCoordinatorDetail(finished), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(l10n.t(Sessions.composerNewCoordinator))
+                                        Text(ProjectPage.startNewCoordinatorDetail(finished, l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     } }, onClick = { more = false; replace(finished) }, modifier = Modifier.testTag("project-coordinator-replace"))
                                 }
                             }
@@ -1264,46 +1464,46 @@ private fun TrackedListScope.coordinatorSection(state: ProjectPageState, now: In
             .padding(horizontal = 14.dp, vertical = 12.dp).testTag("project-coordinator-section"),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(ProjectPage.coordinatorRowLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(l10n.t(Projects.projectCoordinator), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Chip(pill.label, pill.tone, Modifier.testTag("coordinator-pill"))
             }
             if (status.text("state") == "NEVER_OPENED") {
                 val landingName = status.obj("openability")?.obj("landing")?.text("workspaceName") ?: coordination.text("workspaceName")
                 val noLanding = status.obj("openability")?.text("refusalCode") == "NO_LANDING_WORKSPACE" || landingName == null
-                Text("This conversation is where you and it decide what runs next — and where every judgment this project needs is answered.",
+                Text(l10n.t(Projects.projectCoordinatorPurpose),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (noLanding) {
                     val prompt = if (status.obj("openability")?.text("refusalDetail") == "NO_TASK_ASSIGNEE")
-                        "No task here is assigned to a workspace yet, so there is none to borrow. Name the one this conversation runs in."
-                    else status.obj("openability")?.text("requiredAction") ?: "There is no workspace to open in yet — name the one this conversation runs in."
+                        l10n.t(Projects.projectCoordinatorNoAssignee)
+                    else status.obj("openability")?.text("requiredAction") ?: l10n.t(Projects.projectCoordinatorNoWorkspace)
                     Text(prompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = change, Modifier.fillMaxWidth().testTag("project-coordinator"), enabled = enabled) { Text("Choose a workspace…") }
+                    Button(onClick = change, Modifier.fillMaxWidth().testTag("project-coordinator"), enabled = enabled) { Text(l10n.t(Projects.projectChooseWorkspace)) }
                 } else {
                     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Opens in $landingName", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                            TextButton(onClick = change, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Change") }
+                            Text("${l10n.t(Projects.projectCoordinatorOpensIn)} $landingName", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = change, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text(l10n.t(Projects.projectChangeLink)) }
                         }
-                        Text("You can move it to another workspace later.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(l10n.t(Projects.projectCoordinatorMoveLater), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Button(onClick = openCoordinator, Modifier.fillMaxWidth().testTag("project-coordinator"), enabled = enabled) { Text("Start coordinator") }
+                    Button(onClick = openCoordinator, Modifier.fillMaxWidth().testTag("project-coordinator"), enabled = enabled) { Text(l10n.t(Projects.projectStartCoordinator)) }
                 }
             } else {
                 coordination.obj("session")?.text("title")?.let { Text(it, fontWeight = FontWeight.SemiBold) }
-                coordination.text("workspaceName")?.let { Labeled("Workspace", it) }
-                coordination.obj("wakeups")?.let { Labeled("Wake-ups", ProjectPage.wakeupsLine(it, now)) }
+                coordination.text("workspaceName")?.let { Labeled(l10n.t(Common.workspace), it) }
+                coordination.obj("wakeups")?.let { Labeled(l10n.t(Projects.projectWakeups), ProjectPage.wakeupsLine(it, now, l10n)) }
                 coordination.obj("fuse")?.let { fuse -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Labeled("Self-started today", ProjectPage.selfStartedLine(fuse))
+                    Labeled(l10n.t(Projects.projectSelfStarted), ProjectPage.selfStartedLine(fuse, l10n))
                     ProjectPage.selfStartedFraction(fuse)?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth(),
                         color = if (fuse.flag("paused")) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.primary) }
                 } }
                 if (unavailable) status.obj("openability")?.text("requiredAction")?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (status.obj("openability")?.flag("canOpen") == true) {
-                        Button(onClick = openCoordinator, Modifier.weight(1f).testTag("project-coordinator"), enabled = enabled) { Text(ProjectPage.startNewCoordinator) }
+                        Button(onClick = openCoordinator, Modifier.weight(1f).testTag("project-coordinator"), enabled = enabled) { Text(l10n.t(Sessions.composerNewCoordinator)) }
                     }
-                    OutlinedButton(onClick = change, enabled = enabled, modifier = Modifier.testTag("project-coordinator-change")) { Text(CoordinatorChange.button) }
+                    OutlinedButton(onClick = change, enabled = enabled, modifier = Modifier.testTag("project-coordinator-change")) { Text(l10n.t(Projects.projectChangeButton)) }
                 }
             }
         }
@@ -1323,28 +1523,28 @@ private fun Folded(source: String, height: Int, link: (String) -> Unit) {
     var expanded by rememberSaveable(source) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.then(if (expanded) Modifier else Modifier.heightIn(max = height.dp))) { MarkdownText(source, open = link) }
-        TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Less" else "More") }
+        TextButton(onClick = { expanded = !expanded }) { Text(LocalOrbitL10n.current.t(if (expanded) Projects.startLess else Projects.startMore)) }
     }
 }
 
-private fun TrackedListScope.blockersSection(doc: JsonObject, now: Instant, enabled: Boolean, titleFor: (String) -> String? = { null },
+private fun TrackedListScope.blockersSection(doc: JsonObject, now: Instant, enabled: Boolean, l10n: OrbitL10n, titleFor: (String) -> String? = { null },
     resolve: (JsonObject) -> Unit) {
     val blockers = doc.obj("blockers") ?: return
     val open = blockers.objects("open")
     if (open.isEmpty()) return
-    add("blockers-head") { SectionHead("Blockers", ProjectPage.blockersOpen(open.size)) }
+    add("blockers-head") { SectionHead(l10n.t(Projects.projectBlockers), ProjectPage.blockersOpen(open.size, l10n)) }
     addAll(open, { "blocker:${it.text("id")}" }) { blocker ->
-        val headline = ProjectPage.blockerHeadline(blocker)
+        val headline = ProjectPage.blockerHeadline(blocker, l10n)
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("blocker:${blocker.text("id")}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip(headline.tag, headline.tone)
                 Text(headline.title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(ProjectPage.blockerSince(blocker.text("firstSeenAt"), now), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(ProjectPage.blockerSince(blocker.text("firstSeenAt"), now, l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ProjectPage.blockerSubjectLine(blocker)?.let { Text(it, maxLines = 2) }
-                    ProjectPage.blockerDecision(blocker)?.let { Text(it.question, fontWeight = FontWeight.SemiBold) }
+                    ProjectPage.blockerSubjectLine(blocker, l10n)?.let { Text(it, maxLines = 2) }
+                    ProjectPage.blockerDecision(blocker, l10n)?.let { Text(it.question, fontWeight = FontWeight.SemiBold) }
                     Text(blocker.text("requiredAction").orEmpty(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ProjectPage.blockerPathsLine(blocker.obj("detail")?.strings("paths").orEmpty())?.let {
                         Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
@@ -1355,47 +1555,48 @@ private fun TrackedListScope.blockersSection(doc: JsonObject, now: Instant, enab
                     }
                 }
                 OutlinedButton(onClick = { resolve(blocker) }, enabled = enabled, modifier = Modifier.testTag("blocker:${blocker.text("id")}:resolve")) {
-                    Text(ProjectPage.resolveBlockerPress(blocker)) }
+                    Text(ProjectPage.resolveBlockerPress(blocker, l10n)) }
             }
         }
     }
-    ProjectPage.blockersResolvedSummary(blockers)?.let { summary -> add("blockers-resolved") {
+    ProjectPage.blockersResolvedSummary(blockers, l10n = l10n)?.let { summary -> add("blockers-resolved") {
         var open by rememberSaveable { mutableStateOf(false) }
         Column {
             Text("${if (open) "▾" else "▸"} $summary", Modifier.clickable { open = !open }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (open) blockers.objects("resolved").forEach { Text(ProjectPage.blockerResolvedLine(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (open) blockers.objects("resolved").forEach { Text(ProjectPage.blockerResolvedLine(it, l10n = l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     } }
 }
 
-private fun TrackedListScope.queueSection(state: ProjectPageState, enabled: Boolean, open: (OrbitRoute) -> Unit, run: (JsonObject) -> Unit, resume: (JsonObject) -> Unit) {
+private fun TrackedListScope.queueSection(state: ProjectPageState, enabled: Boolean, open: (OrbitRoute) -> Unit, l10n: OrbitL10n,
+    run: (JsonObject) -> Unit, resume: (JsonObject) -> Unit) {
     val queue = state.queue ?: return
-    add("queue-head") { SectionHead("Run queue", ProjectPage.queueSummary(queue)) }
+    add("queue-head") { SectionHead(l10n.t(Projects.projectRunQueue), ProjectPage.queueSummary(queue, l10n)) }
     queue.obj("impactTruncated")?.number("maxTasks")?.let { max -> add("queue-truncated") {
-        val (title, detail) = ProjectPage.queueImpactTruncated(max)
+        val (title, detail) = ProjectPage.queueImpactTruncated(max, l10n)
         Text("⚠ $title. $detail", style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou)
     } }
-    if (queue.objects("items").isEmpty()) add("queue-empty") { Text(ProjectPage.queueEmpty, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (queue.objects("items").isEmpty()) add("queue-empty") { Text(l10n.t(Projects.projectRunQueueEmpty), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     addAll(queue.objects("items"), { "queue:${it.text("taskId")}" }) { item ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("queue:${item.text("taskId")}"), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(item.text("title").orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { item.text("taskId")?.let { open(OrbitRoute(Destination.TASK, it)) } })
                 val mark = when (item.text("runState")) { "READY" -> "✓"; "RUNNING" -> "◌"; "QUEUED" -> "◷"; else -> "⏸" }
-                Text("$mark ${ProjectPage.queueRowState(item)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(ProjectPage.queueImpact(item), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$mark ${ProjectPage.queueRowState(item, l10n)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(ProjectPage.queueImpact(item, l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             when {
-                item.text("runState") == "READY" -> RunPress(if (item.text("taskId") in state.starting) ProjectPage.runPressStarting else ProjectPage.runPress,
-                    enabled, "queue:${item.text("taskId")}:run", "Run ${item.text("title").orEmpty()}") { run(item) }
-                item.text("runState") == "PAUSED" && item.obj("pausedList") != null -> OutlinedButton(onClick = { resume(item) }, enabled = enabled) { Text(ProjectPage.resumeListPress) }
+                item.text("runState") == "READY" -> RunPress(l10n.t(if (item.text("taskId") in state.starting) Projects.projectRunStarting else Projects.projectRun),
+                    enabled, "queue:${item.text("taskId")}:run", l10n.t(Projects.projectRunTask, mapOf("title" to item.text("title").orEmpty()))) { run(item) }
+                item.text("runState") == "PAUSED" && item.obj("pausedList") != null -> OutlinedButton(onClick = { resume(item) }, enabled = enabled) { Text(l10n.t(Projects.projectResumeList)) }
                 item.text("runState") in setOf("RUNNING", "QUEUED") && item.text("sessionId") != null -> TextButton(onClick = {
-                    item.text("sessionId")?.let { open(OrbitRoute(Destination.SESSION, it)) } }) { Text(ProjectPage.openRunSession) }
-                else -> Chip(ProjectPage.queueRowTag(item.text("runState")), TagTone.NEUTRAL)
+                    item.text("sessionId")?.let { open(OrbitRoute(Destination.SESSION, it)) } }) { Text(l10n.t(Projects.projectOpenSession)) }
+                else -> Chip(ProjectPage.queueRowTag(item.text("runState"), l10n), TagTone.NEUTRAL)
             }
         }
     }
-    if (queue.objects("items").isNotEmpty()) add("queue-help") { Text(ProjectPage.queueHelp(queue), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (queue.objects("items").isNotEmpty()) add("queue-help") { Text(ProjectPage.queueHelp(queue, l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** The run queue's Run (iOS 6f2a10f9f): the play mark and the word in the tint on a light tint of it, a 48dp press however
@@ -1419,13 +1620,14 @@ internal fun LazyListScope.criteriaSection(doc: JsonObject, openTask: (String) -
 
 private fun TrackedListScope.criteriaSectionTracked(doc: JsonObject, openTask: (String) -> Unit, actions: CriteriaActions?, now: Instant) {
     val criteria = ProjectPage.withLandingReasons(doc.objects("acceptanceCriteriaItems"), doc.obj("derivedDone")).sortedBy { it.number("ordinal") ?: 0 }
-    add("criteria-head") { SectionHead("Acceptance criteria") }
+    add("criteria-head") { SectionHead(LocalOrbitL10n.current.t(Projects.acceptTitle)) }
     val movedOut = doc.objects("criteriaMovedOut")
     if (criteria.isEmpty()) { add("criteria-empty") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(ProjectPage.noCriteria, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(LocalOrbitL10n.current.t(Projects.acceptNone), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         MovedOutLines(movedOut, "criteria-moved-out", actions?.openProject)
     } }; return }
     add("criteria") {
+        val l10n = LocalOrbitL10n.current
         var expanded by rememberSaveable { mutableStateOf(false) }
         val limit = ProjectPage.criteriaPreviewCompact
         // The criteria's words in the owner's language (Settings › Translation), flipped to the agent's by the foot. Only the words:
@@ -1435,20 +1637,20 @@ private fun TrackedListScope.criteriaSectionTracked(doc: JsonObject, openTask: (
             ?.takeIf { it != doc.objects("acceptanceCriteriaItems") }
         val words = translated?.takeUnless { showOriginal }?.associate { it.text("id") to it.text("text") }.orEmpty()
         Column(Modifier.testTag("project-criteria"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val mixed = DoneFollowUps.standingMixed(criteria)
-            Text(mixed ?: ProjectPage.criteriaStanding(criteria.size), Modifier.testTag("criteria-standing"), style = MaterialTheme.typography.labelMedium,
+            val mixed = DoneFollowUpsWords(l10n).standingMixed(criteria)
+            Text(mixed ?: ProjectPage.criteriaStanding(criteria.size, l10n), Modifier.testTag("criteria-standing"), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val main = RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef"))
             (if (expanded) criteria else criteria.take(limit)).forEach { criterion ->
                 CriterionRow(criterion, words[criterion.text("id")] ?: criterion.text("text").orEmpty(), doc.obj("integration")?.text("ref"), main,
                     openTask, criteria, actions, now) }
-            ProjectPage.criteriaDisclosure(criteria.size, limit, expanded)?.let { (press, meta) ->
+            ProjectPage.criteriaDisclosure(criteria.size, limit, expanded, l10n)?.let { (press, meta) ->
                 OutlinedButton(onClick = { expanded = !expanded }, Modifier.fillMaxWidth()) { Text(press) }
                 Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             if (translated != null) io.orbitd.android.translation.CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
             MovedOutLines(movedOut, "criteria-moved-out", actions?.openProject)
-            Text(if (mixed != null) DoneCopy.ACCEPTANCE_NOTE_MIXED else ProjectPage.criteriaOutcomeNote, style = MaterialTheme.typography.labelSmall,
+            Text(if (mixed != null) l10n.t(DoneCopy.ACCEPTANCE_NOTE_MIXED) else l10n.t(Projects.acceptNoteCompact), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -1458,6 +1660,7 @@ private fun TrackedListScope.criteriaSectionTracked(doc: JsonObject, openTask: (
 private fun CriterionRow(criterion: JsonObject, text: String, ref: String?, main: String, openTask: (String) -> Unit, all: List<JsonObject>, actions: CriteriaActions?, now: Instant) {
     var method by rememberSaveable(criterion.text("id")) { mutableStateOf(false) }
     val satisfied = ProjectDoc.satisfied(criterion)
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().testTag("criterion:${criterion.number("ordinal")}"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val success = LocalOrbitColors.current.success
         Box(Modifier.size(22.dp).then(when (satisfied) {
@@ -1472,7 +1675,7 @@ private fun CriterionRow(criterion: JsonObject, text: String, ref: String?, main
             Text(text)
             criterion.obj("movedFrom")?.let { MovedFromLine(it, actions?.openProject) }
             if (DoneFollowUps.byConfirmation(criterion)) ConfirmationWorkView(criterion, actions, now, "criterion-confirmation:${criterion.number("ordinal")}")
-            else ProjectPage.criterionWork(criterion, ref, main)?.let { work ->
+            else ProjectPage.criterionWork(criterion, ref, main, l10n)?.let { work ->
                 Text(buildString {
                     append(work.state); work.landing?.let { append(" · $it") }; work.landingWarning?.let { append(" · $it") }
                 }, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
@@ -1484,7 +1687,7 @@ private fun CriterionRow(criterion: JsonObject, text: String, ref: String?, main
                 }
             }
             criterion.text("verificationMethod")?.takeIf { it.isNotEmpty() }?.let { text ->
-                Text("${if (method) "▾" else "▸"} ${ProjectPage.howItsChecked}", Modifier.clickable { method = !method }, style = MaterialTheme.typography.labelMedium,
+                Text("${if (method) "▾" else "▸"} ${l10n.t(Projects.acceptHowChecked)}", Modifier.clickable { method = !method }, style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary)
                 if (method) Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1493,15 +1696,16 @@ private fun CriterionRow(criterion: JsonObject, text: String, ref: String?, main
     }
 }
 
-private fun TrackedListScope.tasksSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit, open: (OrbitRoute) -> Unit, openSession: (String) -> Unit, loadMore: () -> Unit) {
-    val groups = ProjectPage.taskGroups(state.tasks)
-    add("tasks-head") { SectionHead("Tasks", "${ProjectDoc.taskCount(doc)}") }
-    if (groups.isEmpty()) add("tasks-empty") { Text("No tasks yet.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+private fun TrackedListScope.tasksSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit, open: (OrbitRoute) -> Unit, l10n: OrbitL10n,
+    openSession: (String) -> Unit, loadMore: () -> Unit) {
+    val groups = ProjectPage.taskGroups(state.tasks, l10n)
+    add("tasks-head") { SectionHead(l10n.t(Projects.projectTasks), "${ProjectDoc.taskCount(doc)}") }
+    if (groups.isEmpty()) add("tasks-empty") { Text(l10n.t(Projects.listEmpty), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     groups.forEach { group ->
         add("group:${group.key}") { GroupLabel(group.heading) }
         addAll(group.tasks, { "task:${group.key}:${it.text("id")}" }) { task ->
             val tags = ProjectPage.rowTags(task, group.heading, doc.obj("integration")?.text("ref"), doc.obj("integration")?.text("upstreamRef"),
-                noLine = ProjectLine.none(state.integration, ProjectDoc.started(doc)))
+                noLine = ProjectLine.none(state.integration, ProjectDoc.started(doc)), l10n = l10n)
             // Revision 42 (board ④ e): while its own session fixes the task's landing, the row goes into that session.
             val fixingIn = ProjectPage.fixingSession(task)
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { fixingIn?.let(openSession) ?: task.text("id")?.let(openTask) }
@@ -1516,8 +1720,8 @@ private fun TrackedListScope.tasksSection(state: ProjectPageState, doc: JsonObje
                     val unmet = task.number("unmetCount") ?: 0; val blocks = task.number("blocksCount") ?: 0
                     if (tags.isNotEmpty() || unmet > 0 || blocks > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         tags.forEach { Chip(it.text, it.tone) }
-                        if (unmet > 0) Text("waits $unmet", style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
-                        if (blocks > 0) Text("blocks $blocks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        if (unmet > 0) Text(l10n.t(Projects.projectRowWaits, mapOf("count" to unmet.toString())), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+                        if (blocks > 0) Text(l10n.t(Projects.projectRowBlocks, mapOf("count" to blocks.toString())), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1525,7 +1729,7 @@ private fun TrackedListScope.tasksSection(state: ProjectPageState, doc: JsonObje
         }
     }
     if (state.cursor != null) add("tasks-more") {
-        TextButton(onClick = loadMore, enabled = !state.loadingMore, modifier = Modifier.fillMaxWidth()) { if (state.loadingMore) CircularProgressIndicator(Modifier.size(16.dp)) else Text("Load more tasks") }
+        TextButton(onClick = loadMore, enabled = !state.loadingMore, modifier = Modifier.fillMaxWidth()) { if (state.loadingMore) CircularProgressIndicator(Modifier.size(16.dp)) else Text(l10n.t(Projects.projectNativeLoadMoreTasks)) }
     }
 }
 
@@ -1537,7 +1741,7 @@ private fun TrackedListScope.crossingsSection(state: ProjectPageState, connected
     answer: (JsonObject, Boolean) -> Unit) {
     val rows = state.crossings?.let(ProjectCrossings::pageRows)
     if (!rows.isNullOrEmpty()) {
-        add("crossings-head") { SectionHead(ProjectCrossings.title, ProjectCrossings.waiting(ProjectCrossings.waitingCount(rows)), Modifier.testTag("crossings-head")) }
+        add("crossings-head") { SectionHead(ProjectCrossingsWords(LocalOrbitL10n.current).title, ProjectCrossingsWords(LocalOrbitL10n.current).waiting(ProjectCrossings.waitingCount(rows)), Modifier.testTag("crossings-head")) }
         addAll(ProjectCrossings.ordered(rows), { "crossing:${it.text("id")}" }) { row ->
             val id = row.text("id")
             val mine = asking?.first == id
@@ -1546,8 +1750,8 @@ private fun TrackedListScope.crossingsSection(state: ProjectPageState, connected
                 refusal = if (mine && refused?.first == id) refused?.second else null, ask = { ask(row, it) }, cancel = cancel, answer = { answer(row, it) })
         }
     } else if (state.crossingsUnread) add("crossings-unread") {
-        SectionHead(ProjectCrossings.title)
-        Text("⚠ ${ProjectCrossings.unreadable}", Modifier.testTag("crossings-unread"), style = MaterialTheme.typography.labelMedium,
+        SectionHead(ProjectCrossingsWords(LocalOrbitL10n.current).title)
+        Text("⚠ ${ProjectCrossingsWords(LocalOrbitL10n.current).unreadable}", Modifier.testTag("crossings-unread"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -1559,6 +1763,7 @@ private fun TrackedListScope.crossingsSection(state: ProjectPageState, connected
 @Composable
 private fun CrossingRow(asked: JsonObject, confirming: Boolean?, busy: Boolean, locked: Boolean, connected: Boolean, refusal: ProjectCrossings.Refusal?,
     ask: (Boolean) -> Unit, cancel: () -> Unit, answer: (Boolean) -> Unit) {
+    val crossings = ProjectCrossingsWords(LocalOrbitL10n.current)
     // Its title and reason in the owner's language (Settings › Translation), flipped whole to the agent's words by the foot; the
     // answer is pressed with the row as it came.
     var showOriginal by remember(asked.text("id")) { mutableStateOf(false) }
@@ -1571,39 +1776,39 @@ private fun CrossingRow(asked: JsonObject, confirming: Boolean?, busy: Boolean, 
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("crossing:$id"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CodeTag(row.text("state").orEmpty())
-            Text(ProjectCrossings.label(row.text("state").orEmpty()), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(crossings.label(row.text("state").orEmpty()), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             CodeTag(row.text("kind").orEmpty())
         }
         if (ProjectCrossings.isMove(row)) Text(buildAnnotatedString {
-            withStyle(SpanStyle(color = secondary)) { append("${ProjectCrossings.moveSubjectLabel}: ") }
+            withStyle(SpanStyle(color = secondary)) { append("${crossings.moveSubjectLabel}: ") }
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(ProjectCrossings.subjectTitle(row)) }
             ProjectCrossings.subjectId(row)?.let { withStyle(mono) { append(" $it") } }
         }, Modifier.testTag("crossing:$id:subject"))
         else Text(row.text("title").orEmpty())
         Text(buildAnnotatedString {
             fun end(project: JsonObject?, code: String) {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(project?.text("title") ?: ProjectCrossings.unnamedProject) }
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(project?.text("title") ?: crossings.unnamedProject) }
                 withStyle(mono) { append(" $code") }
                 project?.text("status")?.let { withStyle(SpanStyle(color = secondary)) { append(" · $it") } }
             }
             end(row.obj("fromProject"), ProjectCrossings.fromId(row))
             withStyle(SpanStyle(color = secondary)) { append(ProjectCrossings.arrow) }
-            if (ProjectCrossings.hasNoTarget(row)) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(ProjectCrossings.noProject) }
+            if (ProjectCrossings.hasNoTarget(row)) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(crossings.noProject) }
             else end(row.obj("toProject"), ProjectCrossings.toId(row))
         }, style = MaterialTheme.typography.labelMedium)
-        Text(ProjectCrossings.meaning(row), Modifier.testTag("crossing:$id:meaning"), style = MaterialTheme.typography.labelMedium, color = secondary)
+        Text(crossings.meaning(row), Modifier.testTag("crossing:$id:meaning"), style = MaterialTheme.typography.labelMedium, color = secondary)
         if (ProjectCrossings.isMove(row)) {
-            row.obj("requestedCriterion")?.let { CrossingCriterion(ProjectCrossings.moveRequestedCriterionLabel, it.text("text") ?: ProjectCrossings.moveCriterionGone, it.text("key").orEmpty()) }
-            row.obj("withdrawnCriterion")?.let { CrossingCriterion(ProjectCrossings.moveWithdrawnCriterionLabel, it.text("text").orEmpty(), it.text("key").orEmpty(),
-                ProjectCrossings.moveWithdrawnCriterionNote) }
+            row.obj("requestedCriterion")?.let { CrossingCriterion(crossings.moveRequestedCriterionLabel, it.text("text") ?: crossings.moveCriterionGone, it.text("key").orEmpty()) }
+            row.obj("withdrawnCriterion")?.let { CrossingCriterion(crossings.moveWithdrawnCriterionLabel, it.text("text").orEmpty(), it.text("key").orEmpty(),
+                crossings.moveWithdrawnCriterionNote) }
         }
-        row.text("reason")?.let { Text(ProjectCrossings.reasonGiven(it), style = MaterialTheme.typography.labelMedium, color = secondary) }
+        row.text("reason")?.let { Text(crossings.reasonGiven(it), style = MaterialTheme.typography.labelMedium, color = secondary) }
         if (translated != null) io.orbitd.android.translation.CardTranslationFoot(showOriginal, { showOriginal = !showOriginal },
             Modifier.testTag("crossing:$id:translation-foot"))
         refusal?.let { refused ->
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(8.dp)
                 .testTag("crossing:$id:refusal"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("⚠ ${ProjectCrossings.notRecorded}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                Text("⚠ ${crossings.notRecorded}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                 Text(buildAnnotatedString {
                     refused.code?.let { withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append("$it ") } }
                     append(refused.message)
@@ -1612,29 +1817,29 @@ private fun CrossingRow(asked: JsonObject, confirming: Boolean?, busy: Boolean, 
         }
         if (ProjectCrossings.isAnswerable(row.text("state"))) {
             if (confirming != null) {
-                val prompt = ProjectCrossings.prompt(row, confirming)
+                val prompt = crossings.prompt(row, confirming)
                 val tint = if (confirming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 Column(Modifier.fillMaxWidth().background(tint.copy(alpha = 0.07f), RoundedCornerShape(8.dp)).padding(10.dp).testTag("crossing:$id:confirm"),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ProjectCrossings.question(prompt), fontWeight = FontWeight.SemiBold)
+                    Text(crossings.question(prompt), fontWeight = FontWeight.SemiBold)
                     Text(prompt.consequence, style = MaterialTheme.typography.labelMedium, color = secondary)
                     Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = secondary)) { append("${ProjectCrossings.crossingKeyLabel} ") }
+                        withStyle(SpanStyle(color = secondary)) { append("${crossings.crossingKeyLabel} ") }
                         withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(ProjectCrossings.shortKey(row.text("crossingKey").orEmpty())) }
                     }, style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { answer(confirming) }, enabled = !busy && !locked && connected, modifier = Modifier.testTag("crossing:$id:answer"),
                             colors = ButtonDefaults.buttonColors(containerColor = tint)) {
                             if (busy) { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(6.dp)) }
-                            Text(ProjectCrossings.confirmLabel(prompt))
+                            Text(crossings.confirmLabel(prompt))
                         }
-                        OutlinedButton(onClick = cancel, enabled = !busy, modifier = Modifier.testTag("crossing:$id:cancel")) { Text(ProjectCrossings.cancel) }
+                        OutlinedButton(onClick = cancel, enabled = !busy, modifier = Modifier.testTag("crossing:$id:cancel")) { Text(crossings.cancel) }
                     }
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { ask(true) }, enabled = !locked, modifier = Modifier.testTag("crossing:$id:approve")) { Text(ProjectCrossings.approveAsk) }
+                OutlinedButton(onClick = { ask(true) }, enabled = !locked, modifier = Modifier.testTag("crossing:$id:approve")) { Text(crossings.approveAsk) }
                 OutlinedButton(onClick = { ask(false) }, enabled = !locked, modifier = Modifier.testTag("crossing:$id:refuse")) {
-                    Text(ProjectCrossings.refuseAsk, color = if (locked) Color.Unspecified else MaterialTheme.colorScheme.error) }
+                    Text(crossings.refuseAsk, color = if (locked) Color.Unspecified else MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -1657,4 +1862,14 @@ private fun CrossingCriterion(label: String, text: String, key: String, note: St
         withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = secondary)) { append(" $key") }
         note?.let { withStyle(SpanStyle(color = secondary)) { append(" $it") } }
     }, style = MaterialTheme.typography.labelMedium)
+}
+
+/** Scrolls until the item under [key] is on screen, then brings it to the top; false when the list ends first. */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToKey(key: Any): Boolean {
+    repeat(100) {
+        layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { animateScrollToItem(it.index); return true }
+        if (!canScrollForward) return false
+        scrollBy(layoutInfo.viewportSize.height * 0.8f)
+    }
+    return false
 }

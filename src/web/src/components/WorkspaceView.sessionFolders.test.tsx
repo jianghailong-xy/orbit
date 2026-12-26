@@ -746,6 +746,67 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(location).toBe(`/sessions/${from === 'open menu' ? LOOSE.id : BUILD.id}`));
   });
 
+  it('marks a project in an expanded folder whose member waits on you, as the folder’s page does', async () => {
+    const membership = (role: string) => ({
+      projectId: pid(970), projectTitle: 'DingTalk bot integration', projectStatus: 'OPEN', role,
+    });
+    const coordinator = row(971, 'DingTalk bot integration', {
+      folderId: RELEASE.id, projectId: pid(970), projectMembership: membership('COORDINATOR'),
+    });
+    const member = row(972, 'S3', {
+      projectId: pid(970), pendingApprovals: 1, projectMembership: membership('WORKER'),
+    });
+    rows = [LOOSE, coordinator, member, CURSOR];
+    // As the server: a project is placed only when the read names it.
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (!path.startsWith('/sessions/project-placement?')) return (base as (...args: unknown[]) => unknown)(path, ...rest);
+      const asked = new URLSearchParams(path.split('?')[1]).get('projectIds')!.split(',');
+      return Promise.resolve({ projects: asked.includes(pid(970))
+        ? [{ projectId: pid(970), coordinator, waiting: [member], sessionCount: 2 }] : [] });
+    }) as unknown as typeof apiModule.api);
+
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['DingTalk bot integration']));
+    await until(() => expect(
+      mounted().querySelector('.session-folder-preview .session-row .session-project-status.needs-you'),
+    ).toBeTruthy());
+  });
+
+  it('says what a project’s coordinator watches for in an expanded folder, as the folder’s page does', async () => {
+    const coordinator = row(981, 'Release train', {
+      folderId: RELEASE.id,
+      lastAssistantText: 'Coordinator’s last reply',
+      projectId: pid(980),
+      projectMembership: { projectId: pid(980), projectTitle: 'Release train', projectStatus: 'OPEN', role: 'COORDINATOR' },
+    });
+    rows = [LOOSE, coordinator, CURSOR];
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (!path.startsWith('/watches')) return (base as (...args: unknown[]) => unknown)(path, ...rest);
+      const now = new Date().toISOString();
+      const later = new Date(Date.now() + 3_600_000).toISOString();
+      return Promise.resolve([{
+        id: pid(982), observerType: 'SESSION', observerSessionId: coordinator.id, predicateVersion: 1,
+        predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_TERMINAL' }, mode: 'ONE_SHOT', action: 'RESUME_SESSION',
+        state: 'ACTIVE', generation: 0, expiresAt: later, nextEvaluateAt: later, lastEvaluatedAt: now, idempotencyKey: null,
+        createdAt: now, updatedAt: now, matches: [], expiryDeliveries: [],
+        targets: [{ targetKind: 'TASK', targetResourceId: pid(983), state: 'OBSERVED', targetEpoch: 0, lastEvaluatedAt: now }],
+      }]);
+    }) as unknown as typeof apiModule.api);
+    const line = () => [...mounted().querySelectorAll('.session-row')]
+      .find((el) => el.querySelector('.session-title')?.textContent === 'Release train')?.querySelector('.session-preview')?.textContent;
+
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(line()).toMatch(/^Watching/));
+    const inPlace = line();
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+    await until(() => expect(line()).toBe(inPlace));
+  });
+
   it('keeps project row order and needs-you indicator stable while switching to another session in an expanded folder', async () => {
     const DEPLOY_PROJECT_ID = pid(960);
     const VM_PROJECT_ID = pid(961);

@@ -99,6 +99,8 @@ private struct PromptOptimizerActionButtonStyle: ButtonStyle {
 struct PromptOptimizeButton: View {
     let busy: Bool
     let action: () -> Void
+    @Environment(\.l10n) private var l10n
+    private var words: PromptOptimizerCopy.Words { .init(l10n) }
     #if os(macOS)
     @FocusState private var isFocused: Bool
     #endif
@@ -116,9 +118,9 @@ struct PromptOptimizeButton: View {
         #if os(macOS)
         .focused($isFocused)
         #endif
-        .help(busy ? PromptOptimizerCopy.cancelHelp : PromptOptimizerCopy.optimizeHelpWithKeys)
+        .help(busy ? words.cancelHelp : words.optimizeHelpWithKeys)
         .accessibilityIdentifier(PromptOptimizerCopy.buttonIdentifier)
-        .accessibilityLabel(busy ? PromptOptimizerCopy.optimizing : PromptOptimizerCopy.optimize)
+        .accessibilityLabel(busy ? words.optimizing : words.optimize)
     }
 
     private func pill(compact: Bool) -> some View {
@@ -130,10 +132,10 @@ struct PromptOptimizeButton: View {
         return HStack(spacing: 4) {
             if busy {
                 ProgressView().controlSize(.mini)
-                if !compact { Text(PromptOptimizerCopy.optimizing) }
+                if !compact { Text(words.optimizing) }
             } else {
                 Text("✦")
-                if !compact { Text(PromptOptimizerCopy.optimize) }
+                if !compact { Text(words.optimize) }
             }
         }
         .font(.orbitLabel.weight(.medium))
@@ -164,6 +166,8 @@ struct PromptOptimizationCard: View {
     let editThenUse: () -> Void
     let tryAgain: () -> Void
     let dismiss: () -> Void
+    @Environment(\.l10n) private var l10n
+    private var words: PromptOptimizerCopy.Words { .init(l10n) }
 
     @State private var textHeight: CGFloat = 0
     @State private var hoveringFlip = false
@@ -205,7 +209,7 @@ struct PromptOptimizationCard: View {
                     .padding(.bottom, 10)
             }
             if optimization.gloss != nil {
-                Text(PromptOptimizerCopy.agentReceives(optimization.promptLanguage))
+                Text(words.agentReceives(optimization.promptLanguage))
                     .font(.orbitLabel)
                     .foregroundStyle(cardText2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -332,20 +336,20 @@ struct PromptOptimizationCard: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("✦ \(PromptOptimizerCopy.cardTitle)")
+            Text("✦ \(words.cardTitle)")
                 .font(.orbitSubtext.weight(.medium))
                 .foregroundStyle(brandInk)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if basedOnEarlierDraft {
-                Text(PromptOptimizerCopy.basedOnEarlierDraft)
+                Text(words.basedOnEarlierDraft)
                     .font(.orbitLabel)
                     .foregroundStyle(warningInk)
                     .lineLimit(1)
             }
             if optimization.gloss != nil {
-                Button(showingPrompt ? PromptOptimizerCopy.showIn(glossLanguage)
-                                     : PromptOptimizerCopy.showPrompt(optimization.promptLanguage)) {
+                Button(showingPrompt ? words.showIn(glossLanguage)
+                                     : words.showPrompt(optimization.promptLanguage)) {
                     showingPrompt.toggle()
                 }
                 .buttonStyle(.plain)
@@ -366,8 +370,8 @@ struct PromptOptimizationCard: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringClose = $0 }
-            .help(PromptOptimizerCopy.dismiss)
-            .accessibilityLabel(PromptOptimizerCopy.dismiss)
+            .help(words.dismiss)
+            .accessibilityLabel(words.dismiss)
             #if os(macOS)
             // Esc dismisses wherever focus is; in the box the field's own Esc does the same.
             .keyboardShortcut(.cancelAction)
@@ -392,11 +396,11 @@ struct PromptOptimizationCard: View {
 
     private var chips: some View {
         FlowLayout(spacing: 6) {
-            Text(PromptOptimizerCopy.used)
+            Text(words.used)
                 .font(.orbitLabel)
                 .foregroundStyle(cardText3)
                 .frame(height: 22)
-            ForEach(optimization.chips, id: \.self) { chip in
+            ForEach(optimization.chipWords(l10n), id: \.self) { chip in
                 Text(chip)
                     .font(.orbitLabel)
                     .foregroundStyle(cardText2)
@@ -414,29 +418,29 @@ struct PromptOptimizationCard: View {
             Button(action: use) {
                 // The key inside the button, as the web draws it; the box's Tab presses it.
                 HStack(spacing: 8) {
-                    Text(PromptOptimizerCopy.use)
+                    Text(words.use)
                     Text(PromptOptimizerCopy.useKey).font(.orbitBadge).opacity(0.75)
                 }
             }
             .buttonStyle(PromptOptimizerActionButtonStyle(kind: .primary))
-            .accessibilityLabel(PromptOptimizerCopy.use)
-            Button(PromptOptimizerCopy.editThenUse, action: editThenUse)
+            .accessibilityLabel(words.use)
+            Button(words.editThenUse, action: editThenUse)
                 .buttonStyle(PromptOptimizerActionButtonStyle(kind: .secondary))
-            Button(PromptOptimizerCopy.tryAgain, action: tryAgain)
+            Button(words.tryAgain, action: tryAgain)
                 .buttonStyle(PromptOptimizerActionButtonStyle(kind: .ghost))
             Spacer(minLength: 8)
-            Text(PromptOptimizerCopy.keysHint)
+            Text(words.keysHint)
                 .font(.orbitFine)
                 .foregroundStyle(cardText3)
                 .lineLimit(1)
                 .truncationMode(.tail)
             #else
-            Button(action: use) { Text(PromptOptimizerCopy.use) }
+            Button(action: use) { Text(words.use) }
                 .buttonStyle(.borderedProminent)
-                .accessibilityLabel(PromptOptimizerCopy.use)
-            Button(PromptOptimizerCopy.editThenUse, action: editThenUse)
+                .accessibilityLabel(words.use)
+            Button(words.editThenUse, action: editThenUse)
                 .buttonStyle(.bordered)
-            Button(PromptOptimizerCopy.tryAgain, action: tryAgain)
+            Button(words.tryAgain, action: tryAgain)
                 .buttonStyle(.borderless)
             Spacer(minLength: 4)
             #endif
@@ -481,6 +485,8 @@ struct PromptOptimizationSheet: View {
     let edit: () -> Void
     let tryAgain: () -> Void
     let dismiss: () -> Void
+    @Environment(\.l10n) private var l10n
+    private var words: PromptOptimizerCopy.Words { .init(l10n) }
 
     @State private var headerHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
@@ -516,13 +522,13 @@ struct PromptOptimizationSheet: View {
 
     private var header: some View {
         ZStack {
-            Label { Text(PromptOptimizerCopy.cardTitle) } icon: { Image(systemName: "sparkles") }
+            Label { Text(words.cardTitle) } icon: { Image(systemName: "sparkles") }
                 .font(.headline)
                 .labelStyle(.titleAndIcon)
             HStack {
-                circleButton("xmark", PromptOptimizerCopy.dismiss, action: dismiss)
+                circleButton("xmark", words.dismiss, action: dismiss)
                 Spacer()
-                circleButton("arrow.clockwise", PromptOptimizerCopy.tryAgain, action: tryAgain)
+                circleButton("arrow.clockwise", words.tryAgain, action: tryAgain)
             }
         }
         .padding(.horizontal, 16)
@@ -543,7 +549,7 @@ struct PromptOptimizationSheet: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
             if basedOnEarlierDraft {
-                Text(PromptOptimizerCopy.basedOnEarlierDraft)
+                Text(words.basedOnEarlierDraft)
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Group {
@@ -554,8 +560,8 @@ struct PromptOptimizationSheet: View {
             if optimization.gloss != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "globe")
-                    Text(PromptOptimizerCopy.sentToAgent(optimization.promptLanguage) + " ·")
-                    Button(showingPrompt ? PromptOptimizerCopy.hide : PromptOptimizerCopy.show) {
+                    Text(words.sentToAgent(optimization.promptLanguage) + " ·")
+                    Button(showingPrompt ? words.hide : words.show) {
                         showingPrompt.toggle()
                     }
                     .buttonStyle(.plain)
@@ -575,7 +581,7 @@ struct PromptOptimizationSheet: View {
                 }
             }
             if !optimization.chips.isEmpty {
-                Text(PromptOptimizerCopy.usedLine(optimization.chips))
+                Text(words.usedLine(optimization.chipWords(l10n)))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -587,11 +593,11 @@ struct PromptOptimizationSheet: View {
     private var actions: some View {
         VStack(spacing: 10) {
             Button(action: use) {
-                Text(PromptOptimizerCopy.use).fontWeight(.semibold).frame(maxWidth: .infinity)
+                Text(words.use).fontWeight(.semibold).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             Button(action: edit) {
-                Text(PromptOptimizerCopy.edit).fontWeight(.semibold).frame(maxWidth: .infinity)
+                Text(words.edit).fontWeight(.semibold).frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .tint(.primary)
@@ -610,14 +616,16 @@ struct PromptOptimizationSheet: View {
 struct PromptOptimizationFailureLine: View {
     let retry: () -> Void
     let dismiss: () -> Void
+    @Environment(\.l10n) private var l10n
+    private var words: PromptOptimizerCopy.Words { .init(l10n) }
 
     @State private var hoveringClose = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(PromptOptimizerCopy.failed)
+            Text(words.failed)
                 .foregroundStyle(errorInk)
-            Button(PromptOptimizerCopy.tryAgain, action: retry)
+            Button(words.tryAgain, action: retry)
                 .buttonStyle(.plain)
                 .underline()
                 .foregroundStyle(errorInk)
@@ -633,7 +641,7 @@ struct PromptOptimizationFailureLine: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringClose = $0 }
-            .accessibilityLabel(PromptOptimizerCopy.dismiss)
+            .accessibilityLabel(words.dismiss)
         }
         #if os(macOS)
         .font(.orbitSubtext)
@@ -672,12 +680,14 @@ struct PromptOptimizationFailureLine: View {
 struct PromptOptimizationLimitLine: View {
     let message: String
     let dismiss: () -> Void
+    @Environment(\.l10n) private var l10n
+    private var words: PromptOptimizerCopy.Words { .init(l10n) }
 
     @State private var hoveringClose = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(message)
+            Text(words.dailyLimit(message))
                 .foregroundStyle(errorInk)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -691,7 +701,7 @@ struct PromptOptimizationLimitLine: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringClose = $0 }
-            .accessibilityLabel(PromptOptimizerCopy.dismiss)
+            .accessibilityLabel(words.dismiss)
         }
         #if os(macOS)
         .font(.orbitSubtext)
@@ -730,13 +740,15 @@ struct PromptOptimizationLimitLine: View {
 /// ⌘Z presses it while it shows.
 struct PromptOptimizationUndoToast: View {
     let undo: () -> Void
+    @Environment(\.l10n) private var l10n
+    private var words: PromptOptimizerCopy.Words { .init(l10n) }
 
     var body: some View {
         #if os(iOS)
         // A phone's: a centred capsule, Undo in bold accent rather than an underlined link.
         HStack(spacing: 14) {
-            Text(PromptOptimizerCopy.replaced)
-            Button(PromptOptimizerCopy.undo, action: undo)
+            Text(words.replaced)
+            Button(words.undo, action: undo)
                 .buttonStyle(.plain)
                 .fontWeight(.semibold)
                 .foregroundStyle(Color.accentColor)
@@ -748,9 +760,9 @@ struct PromptOptimizationUndoToast: View {
         .frame(maxWidth: .infinity)
         #else
         HStack(spacing: 10) {
-            Text(PromptOptimizerCopy.replaced)
+            Text(words.replaced)
                 .foregroundStyle(Color.white)
-            Button(PromptOptimizerCopy.undo, action: undo)
+            Button(words.undo, action: undo)
                 .buttonStyle(.plain)
                 .underline()
                 .foregroundStyle(Color(red: 0.55, green: 0.70, blue: 1.0))

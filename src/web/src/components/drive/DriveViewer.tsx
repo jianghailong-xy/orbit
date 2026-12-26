@@ -27,6 +27,7 @@ import {
   TEXT_PREVIEW_BYTES,
   type DriveEntry,
 } from '../../lib/drive';
+import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { useToast } from '../../lib/toast';
 import { userFileUrl } from '../../lib/userFile';
 import { DriveWriterName } from './DriveWriterName';
@@ -55,11 +56,12 @@ export async function downloadDriveEntry(
   fileId: string,
   name: string,
   versionId?: string,
+  t: Translator['t'] = englishTranslator.t,
 ): Promise<void> {
   try {
     await downloadDriveFile(fileId, versionId);
   } catch (error) {
-    toast.error(`Couldn't download ${name}`, messageOf(error));
+    toast.error(t('drive.failedDownload', { name }), messageOf(error));
   }
 }
 
@@ -137,6 +139,7 @@ export function DriveViewer({
   onShare?: () => void;
   onShowInDrive?: () => void;
 }) {
+  const { t, resolved } = useLocale();
   const toast = useToast();
   const client = useQueryClient();
   const current = Math.max(0, files.indexOf(file));
@@ -152,16 +155,16 @@ export function DriveViewer({
   const actions: ImagePreviewAction[] = [
     {
       key: 'download',
-      label: 'Download',
+      label: t('drive.download'),
       icon: <DownloadOutlined aria-hidden />,
-      onClick: () => void downloadDriveEntry(toast, file.id, file.name),
+      onClick: () => void downloadDriveEntry(toast, file.id, file.name, undefined, t),
     },
-    ...(onShare ? [{ key: 'share', label: 'Share link…', icon: <LinkOutlined aria-hidden />, onClick: onShare }] : []),
+    ...(onShare ? [{ key: 'share', label: t('drive.shareLink'), icon: <LinkOutlined aria-hidden />, onClick: onShare }] : []),
     ...(onShowInDrive
       ? [
           {
             key: 'show-in-drive',
-            label: 'Show in Drive',
+            label: t('drive.showInDrive'),
             icon: <FolderOutlined aria-hidden />,
             onClick: onShowInDrive,
           },
@@ -200,14 +203,14 @@ export function DriveViewer({
                 {' · '}
                 <DriveWriterName writer={file.lastWriter} />
                 {' · '}
-                {formatWhen(file.lastWriter.at)}
+                {formatWhen(file.lastWriter.at, new Date(), t, resolved)}
               </>
             ) : null}
           </div>
           {tooLarge ? (
-            <div>Too large to preview ({formatSize(file.sizeBytes)}). Download it to open.</div>
+            <div>{t('drive.viewerTooLarge', { size: formatSize(file.sizeBytes) })}</div>
           ) : picture && failed.has(pictureKey(file)) ? (
-            <div>Couldn't load the picture.</div>
+            <div>{t('drive.viewerPictureFailed')}</div>
           ) : null}
         </div>
       }
@@ -231,12 +234,13 @@ function DocumentPage({
   pdfFailed: boolean;
   onShare?: () => void;
 }) {
+  const { t } = useLocale();
   if (!hasPreview(file.name)) return <NoPreviewPage file={file} onShare={onShare} />;
   if (isVideo(file.name)) return <VideoPage file={file} />;
   if (isMarkdown(file.name)) return <MarkdownPage file={file} />;
   if (isPdf(file.name)) {
     if (file.sizeBytes > PDF_PREVIEW_BYTES) {
-      return <DocumentMessage>Too large to preview ({formatSize(file.sizeBytes)}). Download it to open.</DocumentMessage>;
+      return <DocumentMessage>{t('drive.viewerTooLarge', { size: formatSize(file.sizeBytes) })}</DocumentMessage>;
     }
     return <PdfPage file={file} url={pdfUrl} failed={pdfFailed} />;
   }
@@ -251,19 +255,20 @@ function DocumentMessage({ children }: { children: ReactNode }) {
 
 /** A file of a kind Drive can't show (board drive-file-details 02, C): its name, and what can be done with it. */
 function NoPreviewPage({ file, onShare }: { file: DriveEntry; onShare?: () => void }) {
+  const { t } = useLocale();
   const toast = useToast();
   return (
     <div className="files-no-preview">
       <FileOutlined className="files-no-preview-icon" aria-hidden />
       <h3>{file.name}</h3>
-      <p>{formatSize(file.sizeBytes)} · No preview for this kind of file</p>
+      <p>{t('drive.viewerNoPreviewLine', { size: formatSize(file.sizeBytes) })}</p>
       <div className="files-no-preview-actions">
-        <Button icon={<DownloadOutlined />} onClick={() => void downloadDriveEntry(toast, file.id, file.name)}>
-          Download
+        <Button icon={<DownloadOutlined />} onClick={() => void downloadDriveEntry(toast, file.id, file.name, undefined, t)}>
+          {t('drive.download')}
         </Button>
         {onShare && (
           <Button variant="primary" icon={<LinkOutlined />} onClick={onShare}>
-            Share link…
+            {t('drive.shareLink')}
           </Button>
         )}
       </div>
@@ -278,6 +283,7 @@ function NoPreviewPage({ file, onShare }: { file: DriveEntry; onShare?: () => vo
  * with Download (③).
  */
 function VideoPage({ file }: { file: DriveEntry }) {
+  const { t } = useLocale();
   const toast = useToast();
   // Kept out of ['drive']: a refresh of Drive after any change would mint a new URL and restart the video.
   const url = useQuery({
@@ -316,23 +322,23 @@ function VideoPage({ file }: { file: DriveEntry }) {
       window.removeEventListener('keyup', up, true);
     };
   }, []);
-  if (url.isError) return <DocumentMessage>Couldn't load the video.</DocumentMessage>;
-  if (!url.data) return <DocumentMessage>Loading video…</DocumentMessage>;
+  if (url.isError) return <DocumentMessage>{t('drive.videoFailedPeriod')}</DocumentMessage>;
+  if (!url.data) return <DocumentMessage>{t('drive.viewerLoadingVideo')}</DocumentMessage>;
   if (failure) {
     return (
       <div className="files-doc-video">
         <div className="files-video-card" role="alert">
-          <h3>{failure === 'unplayable' ? "This browser can't play this video" : "Couldn't load the video"}</h3>
+          <h3>{failure === 'unplayable' ? t('drive.videoUnplayableBrowser') : t('drive.videoFailed')}</h3>
           <p>
             {failure === 'unplayable'
-              ? 'Download it to watch it in a player such as VLC or IINA.'
-              : 'Try again, or download it to watch it in a player of your own.'}
+              ? t('drive.videoUnplayableBrowserNote')
+              : t('drive.videoFailedBrowserNote')}
           </p>
           <div className="files-video-card-actions">
-            <Button variant="primary" icon={<DownloadOutlined />} onClick={() => void downloadDriveEntry(toast, file.id, file.name)}>
-              Download ({formatSize(file.sizeBytes)})
+            <Button variant="primary" icon={<DownloadOutlined />} onClick={() => void downloadDriveEntry(toast, file.id, file.name, undefined, t)}>
+              {t('drive.downloadSized', { size: formatSize(file.sizeBytes) })}
             </Button>
-            {failure === 'failed' && <Button onClick={() => setFailure(null)}>Try again</Button>}
+            {failure === 'failed' && <Button onClick={() => setFailure(null)}>{t('drive.tryAgain')}</Button>}
           </div>
         </div>
       </div>
@@ -364,17 +370,19 @@ function VideoPage({ file }: { file: DriveEntry }) {
  * (still toggleable from the PDF viewer's own menu).
  */
 function PdfPage({ file, url, failed }: { file: DriveEntry; url: string | undefined; failed: boolean }) {
-  if (failed) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (!url) return <DocumentMessage>Loading preview…</DocumentMessage>;
+  const { t } = useLocale();
+  if (failed) return <DocumentMessage>{t('drive.viewerPreviewFailed')}</DocumentMessage>;
+  if (!url) return <DocumentMessage>{t('drive.viewerLoadingPreview')}</DocumentMessage>;
   return <iframe className="files-doc files-doc-pdf" src={`${url}#navpanes=0`} title={file.name} />;
 }
 
 /** What a page cut at `TEXT_PREVIEW_BYTES` says at its foot. */
 function CutNote({ file }: { file: DriveEntry }) {
+  const { t } = useLocale();
   if (file.sizeBytes <= TEXT_PREVIEW_BYTES) return null;
   return (
     <div className="files-doc-note">
-      Showing the first {formatSize(TEXT_PREVIEW_BYTES)} of {formatSize(file.sizeBytes)}. Download it to read all of it.
+      {t('drive.viewerCutNote', { shown: formatSize(TEXT_PREVIEW_BYTES), total: formatSize(file.sizeBytes) })}
     </div>
   );
 }
@@ -387,6 +395,7 @@ const COLOUR_CHARS = 200_000;
  * type with the highlight.js the transcript's code blocks use; plain text, logs and tables are not.
  */
 function TextPage({ file }: { file: DriveEntry }) {
+  const { t } = useLocale();
   const read = useFileText(file);
   const words = useMemo(() => (read.data === undefined ? undefined : previewText(file.name, read.data)), [read.data, file.name]);
   const language = codeLanguage(file.name);
@@ -397,8 +406,8 @@ function TextPage({ file }: { file: DriveEntry }) {
         : null,
     [words, language],
   );
-  if (read.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (words === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
+  if (read.isError) return <DocumentMessage>{t('drive.viewerPreviewFailed')}</DocumentMessage>;
+  if (words === undefined) return <DocumentMessage>{t('drive.viewerLoadingPreview')}</DocumentMessage>;
   const lines = words.replace(/\n$/, '').split('\n').length;
   return (
     <div className="files-doc files-doc-text">
@@ -425,9 +434,10 @@ function TextPage({ file }: { file: DriveEntry }) {
  * neither the login nor this page), submits no form and navigates nowhere.
  */
 function HtmlPage({ file }: { file: DriveEntry }) {
+  const { t } = useLocale();
   const text = useFileText(file);
-  if (text.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (text.data === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
+  if (text.isError) return <DocumentMessage>{t('drive.viewerPreviewFailed')}</DocumentMessage>;
+  if (text.data === undefined) return <DocumentMessage>{t('drive.viewerLoadingPreview')}</DocumentMessage>;
   return (
     <div className="files-doc files-doc-html">
       <iframe sandbox="" srcDoc={text.data} title={file.name} />
@@ -445,9 +455,10 @@ const fileTextQuery = (file: DriveEntry) => ({
 const useFileText = (file: DriveEntry) => useQuery(fileTextQuery(file));
 
 function MarkdownPage({ file }: { file: DriveEntry }) {
+  const { t } = useLocale();
   const text = useFileText(file);
-  if (text.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (text.data === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
+  if (text.isError) return <DocumentMessage>{t('drive.viewerPreviewFailed')}</DocumentMessage>;
+  if (text.data === undefined) return <DocumentMessage>{t('drive.viewerLoadingPreview')}</DocumentMessage>;
   return (
     <div className="files-doc files-doc-markdown">
       <div className="markdown-body">

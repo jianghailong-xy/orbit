@@ -60,7 +60,7 @@ runners' policy does for runner Pods ([../network/README.md](../network/README.m
 - cluster DNS, and public IPv4 minus the same blocked list: how the daemons reach the server;
 - the Kubernetes API server, by its one address and port: the plugin reads each runner's mount credential from it
   (rbac.yaml). The rule names the endpoint behind the `kubernetes` Service, since the policy is judged after the
-  Service's DNAT. On k3s that is the node's address and port 6443.
+  Service's DNAT. On k3s that is the server node's address and port 6443.
 
 Everything else private is refused. The plugin container is privileged and `hostPID`, so this is no boundary for
 the plugin itself. It is one for the daemons, which hold no capability and parse what agents write.
@@ -75,6 +75,11 @@ sed -e "s/__KUBE_APISERVER_ADDRESS__/$address/" -e "s/__KUBE_APISERVER_PORT__/$p
       { print }' > network-policy.yaml
 kubectl apply -f network-policy.yaml
 ```
+
+**Before the API server moves to another address**, allow the new address beside the old one: the plugin stops
+reading credentials the moment the endpoint changes to an address the policy refuses. The template renders only the
+current endpoint, so add the new one to the live policy's API server rule as a second `ipBlock` (same port), which
+keeps the named exceptions the template does not have. Take the old address out after the move.
 
 **With an internal route** (the profile's `runner.hostAliases`,
 [docs/self-hosting.md](../../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)), the

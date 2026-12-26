@@ -1,5 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { TranslationLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -21,10 +22,10 @@ export const DINGTALK_DIRECT_REPLIES = {
   newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
   /** Rule 2: the quote names nothing Orbit sent here with an id. */
   unknownQuote:
-    "I can't tell which session the quoted message belongs to, so nothing was sent. Quote a session's reply, or use /new followed by your message to start a new session.",
+    "I can't tell which session the quoted message belongs to, so nothing was sent. Quote one of this bot's replies, not a message of your own, or use /new followed by your message to start a new session.",
   /** Rule 6. */
   whichSession:
-    "I can't tell which session this is for, so nothing was sent. Quote the message you're answering, or use /new followed by your message to start a new session.",
+    "I can't tell which session this is for, so nothing was sent. Quote the bot's reply you're answering, not a message of your own, or use /new followed by your message to start a new session.",
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
     'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
@@ -222,7 +223,10 @@ export class DingTalkDirectService {
         await this.sessions.create(
           app.ownerId,
           { workspaceId: workspace.id, prompt },
-          { id: sessionId, credential: message.credential, openedBy: 'DINGTALK', openingSenderClient: { client: 'dingtalk' } },
+          {
+            id: sessionId, credential: message.credential, openedBy: 'DINGTALK', openingSenderClient: { client: 'dingtalk' },
+            ...(await this.translated(app, prompt)),
+          },
         );
         session = { workspaceId: workspace.id };
       } catch (error) {
@@ -244,6 +248,17 @@ export class DingTalkDirectService {
     return null;
   }
 
+  /**
+   * Settings › Translation, for an opening and a later message alike: the words as the agent is to read them, or nothing
+   * when they go as written. Throws the refusal when they cannot be translated, before anything is written: a message
+   * held as the App's is shows its hold and its Retry only in Orbit, and whoever wrote it is in DingTalk.
+   */
+  private async translated(app: DingTalkDirectApp, words: string): Promise<{ translated?: { content: string; from: TranslationLanguage } }> {
+    const langs = await translationLanguages(this.prisma, app.ownerId);
+    const translation = isSlashCommand(words) ? null : await ownerWordsForAgent(words, langs);
+    return translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {};
+  }
+
   /** Where a new session starts: the workspace chosen in Settings, or the account's only one. */
   private async workspaceFor(app: DingTalkDirectApp): Promise<{ id: string } | { refusal: string }> {
     const chosen = app.defaultWorkspaceId === null
@@ -262,12 +277,9 @@ export class DingTalkDirectService {
     // Written by an earlier handling, with everything onTurnWritten adds. Looked for before the words are translated again.
     if ((await this.prisma.conversationTurn.count({ where: { sessionId, clientTurnId } })) > 0) return null;
     try {
-      // Settings › Translation, as at Feishu's door: words that cannot be translated are refused and nothing is written.
-      const langs = await translationLanguages(this.prisma, app.ownerId);
-      const translation = isSlashCommand(content) ? null : await ownerWordsForAgent(content, langs);
       const turn = { clientTurnId, content };
       const opts: NonNullable<Parameters<SessionsService['resume']>[3]> = {
-        ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
+        ...(await this.translated(app, content)),
         senderClient: { client: 'dingtalk' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,

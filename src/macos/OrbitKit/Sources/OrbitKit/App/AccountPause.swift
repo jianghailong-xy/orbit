@@ -15,9 +15,16 @@ public enum AccountPause {
         case custom
     }
 
-    public static let presets: [(minutes: Int, title: String)] = [
-        (60, "1 hour"), (8 * 60, "8 hours"), (24 * 60, "1 day"), (3 * 24 * 60, "3 days"),
-    ]
+    public static func presets(_ l10n: OrbitL10n = OrbitL10n(.en)) -> [(minutes: Int, title: String)] {
+        [
+            (60, l10n.t(OrbitL10n.Projects.runnerPausePreset1h)),
+            (8 * 60, l10n.t(OrbitL10n.Projects.runnerPausePreset8h)),
+            (24 * 60, l10n.t(OrbitL10n.Projects.runnerPausePreset1d)),
+            (3 * 24 * 60, l10n.t(OrbitL10n.Projects.runnerPausePreset3d)),
+        ]
+    }
+
+    public static let presets: [(minutes: Int, title: String)] = presets()
 
     /// The longest pause the server takes: 7 days.
     public static let maxMinutes = 7 * 24 * 60

@@ -1,12 +1,13 @@
 import { CheckCircleFilled, ClockCircleFilled, CloseCircleFilled, WarningFilled } from '@ant-design/icons';
 import {
-  SESSION_FAILURE_ACTION_LABELS,
-  SESSION_FAILURE_DETAILS,
+  sessionFailureActionLabel,
+  sessionFailureDetails,
   type SessionFailureAction,
   type SessionFailureCard as FailureCardCopy,
 } from '@orbit/shared';
 import { createContext, type ReactNode } from 'react';
 import { copyText } from '../lib/clipboard';
+import { useLocale } from '../lib/locale';
 
 /**
  * The chrome every failure card shares (docs/mocks/session-failure-cards): the icon and title in the class's colour,
@@ -39,25 +40,27 @@ export const FailureCardShownCtx = createContext<{ error: string; after: number 
 const ICON = { red: CloseCircleFilled, amber: WarningFilled, grey: ClockCircleFilled } as const;
 
 function Details({ facts }: { facts: FailureCardFacts }) {
+  const { t } = useLocale();
+  const details = sessionFailureDetails(t);
   const { error, code, sessionId } = facts;
   return (
     <details className="failure-details">
-      <summary>{SESSION_FAILURE_DETAILS.summary}</summary>
+      <summary>{details.summary}</summary>
       {error && <div className="failure-raw">{error}</div>}
       {code && (
         <div>
-          {SESSION_FAILURE_DETAILS.code} <code>{code}</code>
+          {details.code} <code>{code}</code>
         </div>
       )}
       <div>
-        {SESSION_FAILURE_DETAILS.sessionId} <code>{sessionId}</code>
+        {details.sessionId} <code>{sessionId}</code>
       </div>
       <button
         type="button"
         className="chat-quota-retry"
         onClick={() => void copyText([error, code, sessionId].filter(Boolean).join('\n'))}
       >
-        {SESSION_FAILURE_DETAILS.copy}
+        {details.copy}
       </button>
     </details>
   );
@@ -78,11 +81,13 @@ export function FailureCardFrame({
   /** Said in place of the presses (the task has moved on to another run). */
   instead?: ReactNode;
 }) {
+  const { t } = useLocale();
   const { copy } = facts;
   const Icon = facts.signedIn ? CheckCircleFilled : ICON[copy.tone];
   const drawn = copy.actions.filter((id) => id === 'SHOW_DETAILS' || (id !== 'AUTO_RETRY' && presses[id]));
   const detailsInline = drawn.includes('SHOW_DETAILS');
   const primary = autoRetry ? undefined : drawn[0];
+  const autoRetryLabel = sessionFailureActionLabel('AUTO_RETRY', t);
   return (
     <div
       className={neverStarted ? 'chat-authfix failure-card' : 'chat-quota failure-card'}
@@ -98,14 +103,14 @@ export function FailureCardFrame({
       {autoRetry && !instead && (
         <div className="chat-quota-auto">
           <div className="chat-quota-auto-txt">
-            <div className="chat-quota-auto-l">{SESSION_FAILURE_ACTION_LABELS.AUTO_RETRY}</div>
+            <div className="chat-quota-auto-l">{autoRetryLabel}</div>
             {copy.autoRetryNote && <div className="chat-quota-auto-d">{copy.autoRetryNote}</div>}
           </div>
           <button
             type="button"
             className="sw"
             role="switch"
-            aria-label={SESSION_FAILURE_ACTION_LABELS.AUTO_RETRY}
+            aria-label={autoRetryLabel}
             aria-checked={autoRetry.on}
             data-on={autoRetry.on}
             disabled={!autoRetry.onToggle}
@@ -128,7 +133,7 @@ export function FailureCardFrame({
                 disabled={!!presses.busy}
                 onClick={presses[id]}
               >
-                {SESSION_FAILURE_ACTION_LABELS[id].replace('{model}', presses.modelLabel ?? '')}
+                {sessionFailureActionLabel(id, t, presses.modelLabel ?? '')}
               </button>
             ),
           )}

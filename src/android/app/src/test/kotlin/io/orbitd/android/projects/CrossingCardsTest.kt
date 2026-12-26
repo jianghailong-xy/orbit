@@ -103,8 +103,11 @@ class CrossingCardsTest {
         assertEquals(listOf("moved", "approved", "approved"), listOf("MOVE_TASK", "FILE_TASK", "DEPEND_ON_TASK").map { CrossingCards.badge(of(it, 1, "APPLIED")) })
         assertEquals(listOf("refused", "refused", "refused"), listOf("MOVE_TASK", "FILE_TASK", "DEPEND_ON_TASK").map { CrossingCards.badge(of(it, 1, "DENIED")) })
         assertEquals("answered", CrossingCards.badge(batch(row("a", state = "DENIED", decidedAt = at(1)), row("b", state = "APPLIED", decidedAt = at(2)))))
-        assertEquals(listOf("task", "tasks", "dependency", "dependencies"),
-            listOf(of("FILE_TASK", 1), of("MOVE_TASK", 2), of("DEPEND_ON_TASK", 1), of("DEPEND_ON_TASK", 2)).map(CrossingCards::noun))
+        // The same words in Chinese, off the catalog keys the web draws them with.
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.crossingsTitle), ProjectCrossingsWords(zh).title)
+        assertNotEquals(CrossingCards.title(of("DEPEND_ON_TASK", 2)), CrossingCardsWords(zh).title(of("DEPEND_ON_TASK", 2)))
+        assertNotEquals(CrossingCards.listHead(of("MOVE_TASK", 1)), CrossingCardsWords(zh).listHead(of("MOVE_TASK", 1)))
         assertEquals(listOf("Tasks to move", "Tasks to file", "Tasks waited on"),
             listOf("MOVE_TASK", "FILE_TASK", "DEPEND_ON_TASK").map { CrossingCards.listHead(of(it, 1)) })
         assertEquals("move · 2 waiting", CrossingCards.waitingLine(of("MOVE_TASK", 2)))

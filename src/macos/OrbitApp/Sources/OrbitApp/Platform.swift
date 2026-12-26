@@ -59,6 +59,18 @@ func orbitPhotoUpload(_ data: Data, name: String = "photo",
     return (out as Data, "image/jpeg", "\(name).jpg")
 }
 
+#if os(macOS)
+extension NSPasteboard {
+    /// The files a ⌘V carries (copied in Finder, WeChat…), which a text field would paste as their
+    /// paths. Empty when there are none, or when one is a folder, which can't be uploaded.
+    func orbitPastedFiles() -> [URL] {
+        let urls = readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let hasFolder = urls.contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        return hasFolder ? [] : urls
+    }
+}
+#endif
+
 extension PlatformImage {
     /// Re-encode to PNG. The clipboard/screenshot bytes commonly arrive as TIFF or JPEG, neither of
     /// which the server accepts as an inline image; PNG is in `Attachments.allowedImageTypes`.

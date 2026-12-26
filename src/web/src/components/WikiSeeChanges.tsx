@@ -5,13 +5,12 @@ import type { WikiDocSectionVersionView, WikiDocSentenceRow } from '@orbit/share
 import { wikiDocVersionsQuery } from '../lib/queries';
 import { wikiMonthDayTime } from '../lib/wikiDocs';
 import {
-  WIKI_SEE_CHANGES_FAILED,
-  WIKI_SEE_CHANGES_NONE,
-  WIKI_SEE_CHANGES_SAME,
   wikiEarlierChanges,
   wikiSeeChangesCause,
   wikiSeeChangesTitle,
 } from '../lib/wikiChat';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /** The versions See changes shows after the one it opens on (comment design §12.2: at most four more). */
 const EARLIER_SHOWN = 4;
@@ -58,13 +57,13 @@ export function WikiSeeChanges({
     <div className="wk-see" data-section={`${doc}#${sectionKey}`}>
       {title && <div className="wk-see-h">{wikiSeeChangesTitle(where)}</div>}
       {!kept ? (
-        <div className="wk-see-none">{WIKI_SEE_CHANGES_SAME}</div>
+        <div className="wk-see-none">{currentTranslator().t('wiki.chatSeeChangesSame')}</div>
       ) : read.isError ? (
-        <div className="wk-see-none">{WIKI_SEE_CHANGES_FAILED}</div>
+        <div className="wk-see-none">{currentTranslator().t('wiki.chatSeeChangesFailed')}</div>
       ) : !read.data ? (
         <div className="wk-see-none" aria-busy="true" />
       ) : !current ? (
-        <div className="wk-see-none">{WIKI_SEE_CHANGES_NONE}</div>
+        <div className="wk-see-none">{currentTranslator().t('wiki.chatSeeChangesNone')}</div>
       ) : (
         <>
           <WikiSeeChangesVersion version={current} />
@@ -82,6 +81,7 @@ export function WikiSeeChanges({
 }
 
 function WikiSeeChangesVersion({ version, earlier = false }: { version: WikiDocSectionVersionView; earlier?: boolean }) {
+  useLocale();
   // When it was written, as the document page says when a section was: `Nov 6, 10:47`, in the reader's zone.
   const when = wikiMonthDayTime(version.at);
   return (
@@ -97,8 +97,9 @@ function WikiSeeChangesVersion({ version, earlier = false }: { version: WikiDocS
 
 /** The rows a write changed: removed struck through, added shaded, in the comparison's order; the rest left out. */
 export function WikiSentenceRows({ rows }: { rows: readonly WikiDocSentenceRow[] }) {
+  useLocale();
   const changed = rows.filter((row) => row.op !== 'same');
-  if (changed.length === 0) return <div className="wk-see-none">{WIKI_SEE_CHANGES_SAME}</div>;
+  if (changed.length === 0) return <div className="wk-see-none">{currentTranslator().t('wiki.chatSeeChangesSame')}</div>;
   return (
     <div className="wk-see-rows">
       {changed.map((row, index) => (

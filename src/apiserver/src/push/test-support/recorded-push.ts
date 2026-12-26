@@ -1,7 +1,9 @@
 import type { ConfigService } from '@nestjs/config';
+import type { UiLanguage } from '@orbit/shared';
 
+import { resolveDevicePushLocale } from '../../common/server-locale';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { PushService } from '../push.service';
+import { PushService, type PushPayloadBuilder } from '../push.service';
 
 /** APNs configured, so a decision card is refused for no want of a channel; delivery itself is recorded. */
 const APNS_CONFIG = {
@@ -32,9 +34,20 @@ export function recordedPush(db: unknown) {
   const sent: RecordedPush[] = [];
   const push = new PushService(db as PrismaService, APNS_CONFIG);
   (push as unknown as {
-    deliver: (tokens: Array<{ userId: string }>, body: string, type: string, priority: string, collapseId?: string) => Promise<number>;
-  }).deliver = async (tokens, body, _type, _priority, collapseId) => {
-    for (const token of tokens) sent.push({ userId: token.userId, collapseId, payload: JSON.parse(body) as RecordedPush['payload'] });
+    deliver: (
+      tokens: Array<{ userId: string; locale?: string | null }>,
+      body: PushPayloadBuilder,
+      type: string,
+      priority: string,
+      collapseId?: string,
+      ownerPreferences?: unknown,
+    ) => Promise<number>;
+  }).deliver = async (tokens, body, _type, _priority, collapseId, ownerPreferences) => {
+    for (const token of tokens) {
+      const locale: UiLanguage = resolveDevicePushLocale(ownerPreferences, token.locale);
+      const raw = typeof body === 'function' ? body(locale) : body;
+      sent.push({ userId: token.userId, collapseId, payload: JSON.parse(raw) as RecordedPush['payload'] });
+    }
     return tokens.length;
   };
   return {

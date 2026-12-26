@@ -127,8 +127,9 @@ public enum AutoRetryLogic {
     }
 
     /// The other-model button: "Retry on Gemini 3.1 Pro", or "Continue on …" on a card that continues.
-    public static func retryOnModelTitle(_ label: String, continues: Bool) -> String {
-        "\(continues ? "Continue" : "Retry") on \(label)"
+    public static func retryOnModelTitle(_ label: String, continues: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(continues ? OrbitL10n.Sessions.transcriptContinueOn : OrbitL10n.Sessions.transcriptRetryOn,
+               ["model": .text(label)])
     }
 
     /// - Parameters:
@@ -153,6 +154,7 @@ public enum AutoRetryLogic {
                              takenOver: TaskRunHandoff.Conflict? = nil,
                              cursor: CursorQuota? = nil,
                              timeZone: TimeZone = .current,
+                             l10n: OrbitL10n = OrbitL10n(.en),
                              rand: () -> Double = { .random(in: 0..<1) }) -> State {
         let quota = notice.variant == .quota
         // Cursor CLI's card names the account and quotes Cursor (web parity: only a live quota card).
@@ -171,7 +173,7 @@ public enum AutoRetryLogic {
         let firing = at != nil && secondsLeft <= 0 && takenOver == nil
         let gaveUp = live && at == nil && attempts >= maxAttempts(notice.variant)
         let needsYou = live && !armed && !firing
-        let window = quotaWindow(notice.message)
+        let window = quotaWindow(notice.message, l10n: l10n)
         let rearmAt: Date? = quota
             ? EngineErrors.parseQuotaResetAt(notice.message, now: notice.ts ?? now).flatMap { $0 > now ? $0 : nil }
             : EngineErrors.apiErrorRetryAt(attempts: attempts, now: now, rand: rand)
@@ -190,13 +192,13 @@ public enum AutoRetryLogic {
         let runner = runnerName.flatMap { $0.isEmpty ? nil : "“\($0)”" }
 
         let title: String
-        if gaveUp { title = "Auto-retry gave up" }
+        if gaveUp { title = l10n.t(OrbitL10n.Sessions.transcriptGaveUpTitle) }
         else if quota { title = window.title }
-        else if dropped { title = "Connection dropped" }
-        else if unreachable { title = "Can’t reach Google" }
-        else if exited { title = "Antigravity exited unexpectedly" }
-        else if checkoutInspect { title = "Couldn’t read the checkout" }
-        else { title = "Provider unavailable" }
+        else if dropped { title = l10n.t(OrbitL10n.Sessions.transcriptDroppedTitle) }
+        else if unreachable { title = l10n.t(OrbitL10n.Sessions.transcriptUnreachableTitle) }
+        else if exited { title = l10n.t(OrbitL10n.Sessions.transcriptExitedTitle) }
+        else if checkoutInspect { title = l10n.t(OrbitL10n.Sessions.transcriptCheckoutTitle) }
+        else { title = l10n.t(OrbitL10n.Sessions.transcriptProviderUnavailableTitle) }
 
         // An unarmed card cannot tell WHY it is unarmed: "the user switched it off" and "no moment
         // to retry at could be determined" are both spelled `retryAt == nil`, and guessing wrong
@@ -206,46 +208,37 @@ public enum AutoRetryLogic {
         // Why there is no Retry, said where the button would have been. Nothing of the reader's is
         // waiting to go out — the failure landed on a turn nobody sent — and that, not a switch
         // position, is the fact that decides what this card offers.
-        let nothingToSend = quota
-            ? "Nothing to re-send — the limit landed on a turn that wasn’t yours."
-            : "Nothing to re-send — the failure landed on a turn that wasn’t yours."
+        let nothingToSend = l10n.t(quota ? OrbitL10n.Sessions.transcriptNothingToResendQuota
+                                         : OrbitL10n.Sessions.transcriptNothingToResendFailure)
+        let retryOff = l10n.t(OrbitL10n.Sessions.transcriptAutoRetryOff)
         if gaveUp {
-            body = quota
-                ? "Tried \(attempts) times — the quota still reports as spent. Over to you."
-                : dropped
-                    ? "Tried \(attempts) times — the connection to Google still drops. Check "
-                        + (runner.map { "\($0)’s" } ?? "the runner’s") + " network, then retry."
-                    : unreachable
-                    ? "Tried \(attempts) times — \(runner ?? "the runner") still can’t reach Google. Check its network, then retry."
-                    : exited
-                    ? "Tried \(attempts) times — Antigravity keeps exiting on \(runner ?? "the runner"). Check its memory and disk space, then retry."
-                    : checkoutInspect
-                    ? "Tried \(attempts) times — \(runner ?? "the runner") still can’t read the checkout. Check its disk, then retry."
-                    : "Tried \(attempts) times — the API is still failing. Over to you."
+            body = l10n.t(quota ? OrbitL10n.Sessions.transcriptGaveUpQuota
+                            : dropped ? OrbitL10n.Sessions.transcriptGaveUpDropped
+                            : unreachable ? OrbitL10n.Sessions.transcriptGaveUpUnreachable
+                            : exited ? OrbitL10n.Sessions.transcriptGaveUpExited
+                            : checkoutInspect ? OrbitL10n.Sessions.transcriptGaveUpCheckout
+                                              : OrbitL10n.Sessions.transcriptGaveUpApi,
+                          ["attempts": .number(attempts),
+                           "runner": .text(runner ?? l10n.t(OrbitL10n.Sessions.transcriptTheRunner))])
         } else if quota {
-            let on = runnerName.map { $0.isEmpty ? "" : " on “\($0)”" } ?? ""
             let whose = cursor.map { "\($0.account) (\(CursorRuntime.name))" } ?? provider
             // A model's own limit is answered by switching model, so its switch starts off and saying so is noise.
             let model = EngineErrors.quotaLimitModel(notice.message) != nil
-            body = "\(window.what) for \(whose)\(on) is used up."
-                + (model ? " Other models still have quota." : "")
-                + (continues ? " \(nothingToSend)" : needsYou && !model ? " Auto-retry is off." : "")
+            var usedUp: [String: OrbitL10n.Argument] = ["what": .text(window.what), "who": .text(whose)]
+            if runner != nil { usedUp["machine"] = .text(runnerName ?? "") }
+            body = l10n.t(runner == nil ? OrbitL10n.Sessions.transcriptQuotaUsedUp : OrbitL10n.Sessions.transcriptQuotaUsedUpOn,
+                          usedUp)
+                + (model ? l10n.t(OrbitL10n.Sessions.transcriptOtherModelsHaveQuota) : "")
+                + (continues ? nothingToSend : needsYou && !model ? retryOff : "")
         } else {
-            body = (dropped
-                ? "The connection from \(runner ?? "this runner") to Google broke before the model answered — "
-                    + "nothing about your message caused it, and nothing ran. If this keeps happening, "
-                    + "check that machine’s proxy or VPN."
-                : unreachable
-                ? "\(runner ?? "This runner") couldn’t reach Google’s server — nothing about your message caused it. "
-                    + "If this keeps happening, check that machine’s proxy or VPN."
-                : exited
-                ? "Antigravity stopped on \(runner ?? "this runner") before finishing the turn — nothing about your message caused it. "
-                    + "If this keeps happening, check that machine’s memory and disk space."
-                : checkoutInspect
-                ? "\(runner ?? "This runner") hit a filesystem error while checking the checkout before starting — "
-                    + "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk."
-                : "The \(provider) API could not answer — nothing about your message caused it.")
-                + (continues ? " \(nothingToSend)" : needsYou ? " Auto-retry is off." : "")
+            let this = OrbitL10n.Argument.text(runner ?? l10n.t(OrbitL10n.Sessions.transcriptThisRunner))
+            let thisAtStart = OrbitL10n.Argument.text(runner ?? l10n.t(OrbitL10n.Sessions.transcriptThisRunnerCap))
+            body = (dropped ? l10n.t(OrbitL10n.Sessions.transcriptDroppedDesc, ["runner": this])
+                : unreachable ? l10n.t(OrbitL10n.Sessions.transcriptUnreachableDesc, ["runner": thisAtStart])
+                : exited ? l10n.t(OrbitL10n.Sessions.transcriptExitedDesc, ["runner": this])
+                : checkoutInspect ? l10n.t(OrbitL10n.Sessions.transcriptCheckoutDesc, ["runner": thisAtStart])
+                : l10n.t(OrbitL10n.Sessions.transcriptApiNoAnswer, ["provider": .text(provider)]))
+                + (continues ? nothingToSend : needsYou ? retryOff : "")
         }
 
         return State(
@@ -259,42 +252,41 @@ public enum AutoRetryLogic {
             canArm: canArm,
             continues: continues,
             firingText: continues
-                ? "Continuing — picking up where it left off…"
-                : "Retrying — re-sending your message…",
+                ? l10n.t(OrbitL10n.Sessions.transcriptContinuingNow)
+                : l10n.t(OrbitL10n.Sessions.transcriptRetryingNow),
             countdown: armed ? countdownText(seconds: secondsLeft) : nil,
             showsResetAt: quota,
             showsAutoRow: armed || canArm,
             autoLabel: continues
-                ? (quota ? "Continue when the quota resets" : "Continue — this usually clears")
-                : (quota ? "Auto-retry when the quota resets" : "Auto-retry — this usually clears"),
-            autoDetail: armed
-                ? "Runs on the server — you don't have to stay here."
-                : continues ? "Off — nothing will continue until you do."
-                            : "Off — nothing will re-send until you do.",
+                ? l10n.t(quota ? OrbitL10n.Sessions.transcriptContinueWhenQuotaResets : OrbitL10n.Sessions.transcriptContinueUsuallyClears)
+                : l10n.t(quota ? OrbitL10n.Sessions.transcriptAutoRetryWhenQuotaResets : OrbitL10n.Sessions.transcriptAutoRetryUsuallyClears),
+            autoDetail: l10n.t(armed ? OrbitL10n.Sessions.transcriptRunsOnServer
+                : continues ? OrbitL10n.Sessions.transcriptOffContinue
+                            : OrbitL10n.Sessions.transcriptOffResend),
             rearmAt: rearmAt,
             // …and the press itself is withdrawn: with the task in another run's hands, the only
             // answer this button can get is the refusal that is now standing in its place.
             // A continue is pressable on the same terms — it needs no words from this window, only
             // the server's answer that a continue is what the session is waiting on.
             retryNowTitle: (live && !firing && (hasRetryText || continues) && takenOver == nil)
-                ? (armed ? (continues ? "Continue now anyway" : "Retry now anyway")
-                         : (continues ? "Continue" : "Retry now")) : nil,
+                ? l10n.t(armed ? (continues ? OrbitL10n.Sessions.transcriptContinueAnyway : OrbitL10n.Sessions.transcriptRetryAnyway)
+                               : (continues ? OrbitL10n.Sessions.transcriptContinue : OrbitL10n.Sessions.transcriptRetryNow)) : nil,
             // The one promise the card can make about words nobody wrote: which sentence the press
             // sends. Said under the button rather than left to the transcript, because the sentence
             // goes out in the reader's name.
             retryNowNote: (live && !firing && (hasRetryText || continues) && takenOver == nil)
                 ? (armed
-                    ? (quota ? "The quota hasn’t reset yet — this will likely fail again."
-                             : dropped || unreachable ? "The connection may still drop — this could fail again."
-                             : exited ? "The runner may still be under load — this could fail again."
-                             : checkoutInspect ? "The disk error may not have cleared — this could fail again."
-                                       : "The API may still be failing — this could fail again.")
-                    : continues ? "Sends “\(continueMessage)”" : nil)
+                    ? l10n.t(quota ? OrbitL10n.Sessions.transcriptRetryNoteQuota
+                             : dropped || unreachable ? OrbitL10n.Sessions.transcriptRetryNoteConnection
+                             : exited ? OrbitL10n.Sessions.transcriptRetryNoteExited
+                             : checkoutInspect ? OrbitL10n.Sessions.transcriptRetryNoteCheckout
+                                       : OrbitL10n.Sessions.transcriptRetryNoteApi)
+                    : continues ? l10n.t(OrbitL10n.Sessions.transcriptSendsMessage, ["message": .text(continueMessage)]) : nil)
                 : nil,
             quotesRetryText: live && !firing && hasRetryText && !notice.afterUserMsg
                 && takenOver == nil,
             takenOver: takenOver,
-            cursorAnswer: cursor.map { cursorAnswer($0, message: notice.message, timeZone: timeZone) },
+            cursorAnswer: cursor.map { cursorAnswer($0, message: notice.message, timeZone: timeZone, l10n: l10n) },
             cursorElsewhere: cursor?.elsewhere,
             offersOtherModel: !quota && !runnerLocal && live && !firing && (hasRetryText || continues) && takenOver == nil)
     }
@@ -302,23 +294,38 @@ public enum AutoRetryLogic {
     /// What Cursor answered, as the runner quoted it (`Cursor said: "…"`), and whose plan has nothing
     /// left until when (web `AutoRetryCard`'s Cursor line). Cursor's Free plan runs out of requests;
     /// any other plan, of its included usage.
-    static func cursorAnswer(_ cursor: CursorQuota, message: String, timeZone: TimeZone) -> String {
+    static func cursorAnswer(_ cursor: CursorQuota, message: String, timeZone: TimeZone,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let said = cursorSaid(message) ?? "Upgrade your plan to continue"
-        guard cursor.plan != nil || cursor.resetsAt != nil else { return "Cursor answered “\(said)”." }
-        let plan = cursor.plan.map { "\($0) plan" } ?? "plan"
-        let what = cursor.plan == "Free" ? "requests" : "included usage"
-        let until = cursor.resetsAt.flatMap { day($0, timeZone: timeZone) }.map { " until \($0)" } ?? ""
-        return "Cursor answered “\(said)”: \(cursor.account)’s \(plan) has no \(what) left\(until)."
+        var words: [String: OrbitL10n.Argument] = ["answer": .text(said)]
+        guard cursor.plan != nil || cursor.resetsAt != nil else {
+            return l10n.t(OrbitL10n.Sessions.transcriptCursorAnswered, words)
+        }
+        words["account"] = .text(cursor.account)
+        words["plan"] = .text(cursor.plan.map { l10n.t(OrbitL10n.Sessions.transcriptCursorPlanNamed, ["plan": .text($0)]) }
+            ?? l10n.t(OrbitL10n.Sessions.transcriptCursorPlan))
+        let requests = cursor.plan == "Free"
+        guard let until = cursor.resetsAt.flatMap({ day($0, timeZone: timeZone, l10n: l10n) }) else {
+            return l10n.t(requests ? OrbitL10n.Sessions.transcriptCursorNoRequests : OrbitL10n.Sessions.transcriptCursorNoUsage, words)
+        }
+        words["date"] = .text(until)
+        return l10n.t(requests ? OrbitL10n.Sessions.transcriptCursorNoRequestsUntil : OrbitL10n.Sessions.transcriptCursorNoUsageUntil, words)
     }
 
     /// The card's way to another account, after Cursor's answer (web parity): the conversation stays,
     /// a new session goes there. The link's words are `cursorElsewhereLink`.
-    public static func cursorElsewhereLead(_ account: String) -> String {
-        "This conversation can’t move to \(account) yet — "
+    public static func cursorElsewhereLead(_ account: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        elsewhere(account, l10n).prefix { if case .text = $0 { return true } else { return false } }
+            .map(\.plainText).joined()
     }
 
-    public static func cursorElsewhereLink(_ account: String) -> String {
-        "start a new session on \(account)"
+    public static func cursorElsewhereLink(_ account: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        for case .tag(_, let children) in elsewhere(account, l10n) { return children.map(\.plainText).joined() }
+        return ""
+    }
+
+    private static func elsewhere(_ account: String, _ l10n: OrbitL10n) -> [OrbitL10n.Segment] {
+        l10n.segments(OrbitL10n.Sessions.transcriptCursorElsewhere, ["account": .text(account)])
     }
 
     /// The words the runner quotes Cursor in, without its closing full stop: `Cursor said: "…."`.
@@ -330,13 +337,8 @@ public enum AutoRetryLogic {
     }
 
     /// "Oct 3": the day a plan's usage comes back, in the reader's time zone.
-    private static func day(_ iso: String, timeZone: TimeZone) -> String? {
-        guard let at = RelativeTime.parse(iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "MMM d"
-        return formatter.string(from: at)
+    private static func day(_ iso: String, timeZone: TimeZone, l10n: OrbitL10n) -> String? {
+        RelativeTime.parse(iso).map { l10n.formatDate($0, template: "MMMd", timeZone: timeZone) }
     }
 
     /// Which of an account's quota windows a usage-limit failure says ran out — web's
@@ -363,13 +365,16 @@ public enum AutoRetryLogic {
     /// The runtime calls its 5-hour window a "session limit", but here that reads as a limit on the
     /// Orbit session the card sits in — the one noun this product uses for something else entirely.
     /// Titled by its length instead; the runtime's own phrasing survives in the body.
-    static func quotaWindow(_ message: String) -> (title: String, what: String) {
+    static func quotaWindow(_ message: String, l10n: OrbitL10n = OrbitL10n(.en)) -> (title: String, what: String) {
         // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
-        if let model = EngineErrors.quotaLimitModel(message) { return ("\(model) limit reached", "The \(model) quota") }
+        if let model = EngineErrors.quotaLimitModel(message) {
+            return (l10n.t(OrbitL10n.Sessions.transcriptQuotaModelTitle, ["model": .text(model)]),
+                    l10n.t(OrbitL10n.Sessions.transcriptQuotaModelWhat, ["model": .text(model)]))
+        }
         switch quotaWindowKind(message) {
-        case .fiveHour: return ("5-hour limit reached", "The 5-hour quota")
-        case .weekly:   return ("Weekly limit reached", "The weekly quota")
-        case .other:    return ("Usage limit reached", "The quota")
+        case .fiveHour: return (l10n.t(OrbitL10n.Sessions.transcriptQuotaFiveHourTitle), l10n.t(OrbitL10n.Sessions.transcriptQuotaFiveHourWhat))
+        case .weekly:   return (l10n.t(OrbitL10n.Sessions.transcriptQuotaWeeklyTitle), l10n.t(OrbitL10n.Sessions.transcriptQuotaWeeklyWhat))
+        case .other:    return (l10n.t(OrbitL10n.Sessions.transcriptQuotaTitle), l10n.t(OrbitL10n.Sessions.transcriptQuotaWhat))
         }
     }
 

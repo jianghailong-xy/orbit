@@ -51,6 +51,7 @@ extension AppModel {
 
 /// One document of the confirmed plan, read by its slug; a 404 is a document the plan does not have.
 struct WikiDocScreen: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// A wide shell: a footnote's task opens over the document (owner decision 2026-11-12).
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
@@ -76,15 +77,15 @@ struct WikiDocScreen: View {
                         // The sections written since the reader looked: their versions, for the new sentences' line.
                         .task(id: updatedSections(doc)) { await loadVersions(doc) }
                 } else if wiki.missingDocs.contains(address.slug) {
-                    ContentUnavailableView(WikiCopy.title, systemImage: AppSection.wiki.systemImage,
-                                           description: Text("That document is not in this space’s plan."))
+                    ContentUnavailableView(WikiCopy.title(l10n), systemImage: AppSection.wiki.systemImage,
+                                           description: Text(l10n.t(OrbitL10n.Wiki.docNotInPlan)))
                 } else if wiki.failedDocs.contains(address.slug) {
                     ContentUnavailableView {
-                        Label("The document couldn't be loaded", systemImage: AppSection.wiki.systemImage)
+                        Label(l10n.t(OrbitL10n.Wiki.docLoadFailed), systemImage: AppSection.wiki.systemImage)
                     } description: {
-                        Text("Check the connection, then try again.")
+                        Text(l10n.t(OrbitL10n.Wiki.checkConnection))
                     } actions: {
-                        Button("Retry") { Task { await wiki.loadDoc(address.slug) } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await wiki.loadDoc(address.slug) } }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -242,6 +243,7 @@ private struct WikiPlanEditTarget: Identifiable, Equatable {
 /// The plan page, a document of it, or a section of that, over the model's plan read — and every write the
 /// owner makes from them: Draft plan, Redraft…, Start over…, Confirm plan, Edit, and a change's Accept and Reject.
 struct WikiPlanScreen: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let address: WikiPlanAddress
 
@@ -252,7 +254,7 @@ struct WikiPlanScreen: View {
     @State private var editing: WikiPlanEditTarget?
     @State private var refused: [String: [WikiPlanGateError]] = [:]
     @State private var notice: String?
-    @State private var noticeTitle = WikiCopy.planDraftFailed
+    @State private var noticeTitle = ""
 
     var body: some View {
         if let wiki = model.wiki {
@@ -268,14 +270,14 @@ struct WikiPlanScreen: View {
                 }
                 .sheet(isPresented: $redrafting) { redraftSheet(wiki) }
                 .sheet(item: $editing) { target in editSheet(wiki, target) }
-                .alert(WikiPlanCopy.startOverTitle, isPresented: Binding(get: { startingOver != nil }, set: { if !$0 { startingOver = nil } })) {
-                    Button(WikiPlanCopy.cancel, role: .cancel) { startingOver = nil }
-                    Button(WikiPlanCopy.startOverGo) { Task { _ = await redraft(wiki, nil, failure: WikiCopy.planRedraftFailed) } }
+                .alert(WikiPlanCopy.startOverTitle(l10n), isPresented: Binding(get: { startingOver != nil }, set: { if !$0 { startingOver = nil } })) {
+                    Button(WikiPlanCopy.cancel(l10n), role: .cancel) { startingOver = nil }
+                    Button(WikiPlanCopy.startOverGo(l10n)) { Task { _ = await redraft(wiki, nil, failure: WikiCopy.planRedraftFailed(l10n)) } }
                 } message: {
-                    Text(startingOver.map(WikiPlanCopy.startOverText) ?? "")
+                    Text(startingOver.map({ WikiPlanCopy.startOverText($0, l10n: l10n) }) ?? "")
                 }
                 .alert(noticeTitle, isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                    Button("OK", role: .cancel) { notice = nil }
+                    Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
                 } message: {
                     Text(notice ?? "")
                 }
@@ -296,8 +298,8 @@ struct WikiPlanScreen: View {
                         if index < doc.sections.count {
                             WikiPlanSectionPage(shown: shown, doc: doc, index: index, canEdit: canEdit, actions: actions(wiki))
                         } else {
-                            ContentUnavailableView(WikiPlanCopy.title, systemImage: "list.bullet.rectangle",
-                                                   description: Text("That section is not in this document."))
+                            ContentUnavailableView(WikiPlanCopy.title(l10n), systemImage: "list.bullet.rectangle",
+                                                   description: Text(l10n.t(OrbitL10n.Wiki.sectionNotInDoc)))
                         }
                     } else {
                         WikiPlanDocPage(shown: shown, doc: doc, canEdit: canEdit, actions: actions(wiki))
@@ -305,21 +307,21 @@ struct WikiPlanScreen: View {
                 } else if shown == nil {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ContentUnavailableView(WikiPlanCopy.title, systemImage: "list.bullet.rectangle",
-                                           description: Text("That document is not in this version of the plan."))
+                    ContentUnavailableView(WikiPlanCopy.title(l10n), systemImage: "list.bullet.rectangle",
+                                           description: Text(l10n.t(OrbitL10n.Wiki.docNotInPlanVersion)))
                 }
             } else {
                 page(state, shown: shown, wiki)
             }
         } else if wiki.planMissing {
-            ContentUnavailableView(WikiPlanCopy.title, systemImage: "list.bullet.rectangle", description: Text(WikiPlanCopy.none))
+            ContentUnavailableView(WikiPlanCopy.title(l10n), systemImage: "list.bullet.rectangle", description: Text(WikiPlanCopy.none(l10n)))
         } else if wiki.planState.lastLoadFailed {
             ContentUnavailableView {
-                Label("The plan couldn't be loaded", systemImage: "list.bullet.rectangle")
+                Label(l10n.t(OrbitL10n.Wiki.planLoadFailed), systemImage: "list.bullet.rectangle")
             } description: {
-                Text("Check the connection, then try again.")
+                Text(l10n.t(OrbitL10n.Wiki.checkConnection))
             } actions: {
-                Button("Retry") { Task { await wiki.loadPlan() } }
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await wiki.loadPlan() } }
             }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -333,7 +335,7 @@ struct WikiPlanScreen: View {
         let card = WikiPlanLogic.jobCard(state.job, now: Date(), runnerOnline: online,
                                          failed: failed.map { job -> (job: WikiPlanJob, state: WikiPlanState) in (job, state) },
                                          inForce: inForce, directory: wiki.docsDirectory)
-        let rows = WikiPlanLogic.versionRows(wiki.planVersions)
+        let rows = WikiPlanLogic.versionRows(wiki.planVersions, l10n: l10n)
         return WikiPlanPage(state: state, shown: shown, base: shown.flatMap { WikiPlanLogic.base(of: $0, in: state) }, versions: rows,
                             jobCard: card, written: written(wiki),
                             busy: wiki.busy, refused: refused, actions: actions(wiki))
@@ -376,27 +378,27 @@ struct WikiPlanScreen: View {
     // MARK: the writes
 
     /// Draft plan, Start over…, or Redraft… with the owner's words. True once the server took it.
-    private func redraft(_ wiki: WikiModel, _ words: String?, failure: String = WikiCopy.planDraftFailed) async -> Bool {
+    private func redraft(_ wiki: WikiModel, _ words: String?, failure: String? = nil) async -> Bool {
         let answer = await wiki.redraftPlan(instructions: words)
         if let refusal = answer.refusal {
-            noticeTitle = failure
+            noticeTitle = failure ?? WikiCopy.planDraftFailed(l10n)
             notice = refusal
             return false
         }
-        model.showToast(answer.created ? WikiPlanCopy.redraftAsked : WikiPlanCopy.redraftAlready)
+        model.showToast(answer.created ? WikiPlanCopy.redraftAsked(l10n) : WikiPlanCopy.redraftAlready(l10n))
         return true
     }
 
     private func confirm(_ wiki: WikiModel, _ version: Int) async {
         switch await wiki.confirmPlan(version: version) {
         case .done(let confirmed):
-            model.showToast(WikiPlanCopy.confirmed(confirmed))
+            model.showToast(WikiPlanCopy.confirmed(confirmed, l10n: l10n))
             if address.version != nil && address.doc == nil { model.nav.replaceTop(with: .wikiPlan(version: nil)) }
         case .refused(let errors):
-            noticeTitle = WikiCopy.planConfirmFailed
+            noticeTitle = WikiCopy.planConfirmFailed(l10n)
             notice = errors.map { "\($0.path) \($0.message)" }.joined(separator: "\n")
         case .failed(let message):
-            noticeTitle = WikiCopy.planConfirmFailed
+            noticeTitle = WikiCopy.planConfirmFailed(l10n)
             notice = message
         }
     }
@@ -410,23 +412,23 @@ struct WikiPlanScreen: View {
         let answer = await wiki.acceptPlanProposal(proposal.id, confirm: WikiPlanLogic.acceptConfirms(state) && !edit)
         switch answer.accepted {
         case .done(let version):
-            model.showToast(answer.confirmed ? WikiPlanCopy.confirmed(version) : WikiPlanCopy.changeAdded(version))
+            model.showToast(answer.confirmed ? WikiPlanCopy.confirmed(version, l10n: l10n) : WikiPlanCopy.changeAdded(version, l10n: l10n))
             if address.version != nil && address.doc == nil { model.nav.replaceTop(with: .wikiPlan(version: nil)) }
             if edit, let slug = proposal.change?.doc.slug { editing = WikiPlanEditTarget(slug: slug, section: nil) }
         case .refused(let errors):
             refused[proposal.id] = errors
         case .failed(let message):
-            noticeTitle = edit ? WikiCopy.changeEditFailed : WikiCopy.changeAcceptFailed
+            noticeTitle = edit ? WikiCopy.changeEditFailed(l10n) : WikiCopy.changeAcceptFailed(l10n)
             notice = message
         }
     }
 
     private func reject(_ wiki: WikiModel, _ proposal: WikiPlanProposal) async {
         if let message = await wiki.rejectPlanProposal(proposal.id) {
-            noticeTitle = WikiCopy.changeRejectFailed
+            noticeTitle = WikiCopy.changeRejectFailed(l10n)
             notice = message
         } else {
-            model.showToast(WikiPlanCopy.changeRejected)
+            model.showToast(WikiPlanCopy.changeRejected(l10n))
         }
     }
 
@@ -434,7 +436,7 @@ struct WikiPlanScreen: View {
     private func save(_ wiki: WikiModel, _ request: WikiPlanEditRequest) async -> [String]? {
         switch await wiki.editPlan(request) {
         case .done(let version):
-            model.showToast(WikiPlanCopy.draftSaved(version))
+            model.showToast(WikiPlanCopy.draftSaved(version, l10n: l10n))
             return nil
         case .refused(let errors):
             return errors.map { "\($0.path) \($0.message)" }
@@ -454,7 +456,7 @@ struct WikiPlanScreen: View {
                                  note: WikiPlanCopy.redraftNote(from: newest.map { version -> (version: Int, inForce: Bool) in
                                      (version.version, version.status == .confirmed)
                                  }),
-                                 protectedDocs: protected) { words in await redraft(wiki, words, failure: WikiCopy.planRedraftFailed) }
+                                 protectedDocs: protected) { words in await redraft(wiki, words, failure: WikiCopy.planRedraftFailed(l10n)) }
         }
     }
 

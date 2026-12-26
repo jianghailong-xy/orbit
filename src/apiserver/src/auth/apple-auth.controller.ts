@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { resolveRequestLocale } from '../common/server-locale';
 import { visitorAddress } from '../shared/public-surface.guard';
 import { AppleLoginService } from './apple-login.service';
 import { appleRedirectUri } from './apple-sign-in';
@@ -60,6 +61,7 @@ export class AppleAuthController {
       authorizationCode: dto.authorizationCode,
       name: dto.name,
       visitor: visitorAddress(req),
+      locale: resolveRequestLocale(req.headers),
     });
   }
 
@@ -116,6 +118,7 @@ export class AppleAuthController {
       ticket: dto.ticket,
       codeVerifier: dto.codeVerifier,
       visitor: visitorAddress(req),
+      locale: resolveRequestLocale(req.headers),
     });
   }
 }

@@ -49,62 +49,98 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         XCTAssertTrue(web.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    func testTheOverviewBannersWords() throws {
-        let web = try source(Self.panorama)
-        assertSays(web, ProjectPage.manualReadyTitle, in: Self.panorama)
-        assertSays(web, ProjectPage.manualReadyPress, in: Self.panorama)
-        assertSays(web, "set to start manually.", in: Self.panorama)
-        assertSays(web, "const manual = !notStarted && !paused", in: Self.panorama)
-        assertSays(web, ProjectPage.wrapUpTitle, in: Self.panorama)
-        assertSays(web, "settled. The project stays open until its outcome is confirmed.", in: Self.panorama)
+    private static let swiftPage = "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectPage.swift"
+    private static let swiftSections = "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectPageSections.swift"
+    private static let en = OrbitL10n(.en)
+    private static let zh = OrbitL10n(.zhHans)
+
+    /// The web file reads each `projects.<key>`, and so does this end's page: both draw the words
+    /// from the shared catalog, so a word re-worded at one end is re-worded at both.
+    private func assertShared(_ web: String, _ keys: [String], in file: String, line: UInt = #line) throws {
+        let swift = try source(Self.swiftPage) + source(Self.swiftSections)
+        for key in keys {
+            XCTAssertTrue(web.contains("'projects.\(key)'"), "\(file) no longer reads projects.\(key)", line: line)
+            XCTAssertTrue(swift.contains("P.\(key)") || swift.contains("OrbitL10n.Projects.\(key)"),
+                          "ProjectPage no longer reads projects.\(key)", line: line)
+        }
     }
 
-    /// The landing row's words, and the two decisions its clock makes: minutes AND seconds at every
-    /// length, and the count in the name slot when more than one job is in flight. The row is the
-    /// one the owner approved on 2026-09-25; both clients draw it from the same three facts. The
-    /// list a press on it opens (docs/mocks/landing-jobs-sheet) says its words the same way.
+    func testTheOverviewBannersWords() throws {
+        let web = try source(Self.panorama)
+        try assertShared(web, ["projectManualReadyTitle", "projectManualReady", "projectWrapUpTitle", "projectWrapUp"],
+                         in: Self.panorama)
+        assertSays(web, "const manual = !notStarted && !paused", in: Self.panorama)
+        XCTAssertEqual(ProjectPage.manualReadySentence(2), Self.en.t(OrbitL10n.Projects.projectManualReady, ["count": .number(2)]))
+        XCTAssertNotEqual(ProjectPage.manualReadySentence(2), ProjectPage.manualReadySentence(2, l10n: Self.zh))
+        XCTAssertNotEqual(ProjectPage.wrapUpTitle, ProjectPage.Words(Self.zh).wrapUpTitle)
+    }
+
     func testTheLandingRowsWords() throws {
         let web = try source(Self.panorama)
+        // The English tables both ends still keep, word for word.
         for (kind, word) in ProjectPage.integrationJobWords {
             assertSays(web, "\(kind): '\(word)'", in: Self.panorama)
         }
         for (phase, word) in ProjectPage.integrationPhaseWords {
             assertSays(web, "\(phase): '\(word)'", in: Self.panorama)
         }
-        // The clock: the same expression on both sides, unit for unit.
-        assertSays(web, "return `${Math.floor(whole / 60)}m ${whole % 60}s`;", in: Self.panorama)
+        // …and the catalog's, for the reader's language.
+        assertSays(web, "CHECK_PROMOTION: t('projects.projectJobMergeCheck'),", in: Self.panorama)
+        assertSays(web, "LAND_PROMOTION: t('projects.projectJobMergeTo', { branch: main }),", in: Self.panorama)
+        assertSays(web, "VERIFY: t('projects.projectPhaseVerifying'),", in: Self.panorama)
+        XCTAssertEqual(ProjectPage.integrationJobWords("main", l10n: Self.zh)["CHECK_PROMOTION"],
+                       Self.zh.t(OrbitL10n.Projects.projectJobMergeCheck))
+        try assertShared(web, ["projectClock", "projectLandingJobs", "projectLandingJobsTimedOut", "projectLandingLimit",
+                               "projectLandingElapsed", "projectLandingQueuedFor", "projectLandingUpdatedNow",
+                               "projectLandingUpdateUnavailable", "projectLandingNoReportFor", "projectLandingWaiting",
+                               "projectLivenessOutput", "projectLivenessNoOutput", "projectLivenessBudget",
+                               "projectLivenessNoWord", "projectLivenessNoWordFrom", "projectLivenessClaim",
+                               "projectLivenessRound", "projectLivenessRoundOf", "projectLivenessTakenOver",
+                               "projectLivenessTakenOverFirst", "projectLivenessUsually"], in: Self.panorama)
         // The name slot's second answer, so one task's title cannot stand in for several jobs — and
         // how many of those timed out.
-        assertSays(web, "what: jobs > 1 ? landingJobsCount(jobs, timedOutJobs) : inFlight.taskTitle,",
-                   in: Self.panorama)
-        assertSays(web, "return timedOut > 0 ? `${jobs} jobs · ${timedOut} timed out` : `${jobs} jobs`;",
-                   in: Self.panorama)
-        // A timed-out job's limit, and the list's title.
-        assertSays(web, "return `limit ${Math.round(seconds / 60)}m`;", in: Self.panorama)
+        assertSays(web, "what: jobs > 1 ? landingJobsCount(jobs, timedOutJobs, t) : inFlight.taskTitle,", in: Self.panorama)
+        XCTAssertEqual(ProjectPage.landingJobsCount(3, timedOut: 1), "3 jobs · 1 timed out")
+        XCTAssertEqual(ProjectPage.landingJobsCount(2, timedOut: 0), "2 jobs")
+        // This end's clock takes SECONDS (every caller measures a `TimeInterval`); the web's `landingClock` takes ms.
+        XCTAssertEqual(ProjectPage.landingClock(125), "2m 5s")
+        XCTAssertEqual(ProjectPage.landingClock(125, l10n: Self.zh), "2 分 5 秒")
+        XCTAssertEqual(ProjectPage.landingLimit(600), "limit 10m")
+        // The list's title is still the web's own English.
         assertSays(web, "return `${jobs} ${jobs === 1 ? 'job' : 'jobs'} in flight`;", in: Self.panorama)
-        for word in ["Elapsed", "Queued for", "Updated just now", "Update unavailable"] {
-            assertSays(web, "'\(word)'", in: Self.panorama)
+        // `landingWords(t)`: the same key behind each name at both ends.
+        for (name, key) in [("TIMED_OUT", "projectLandingTimedOut"), ("NO_REPORT_FOR", "projectLandingNoReportForLabel"),
+                            ("RETRY_FAILED", "projectLandingRetryFailed"), ("NO_PUSH_RECORDED", "projectLandingNoPush"),
+                            ("MAY_HAVE_BEEN_PUSHED", "projectLandingMayHavePushed"),
+                            ("RETRIED_BY_OWNER", "projectLandingRetriedByYou"),
+                            ("RETRIED_BY_COORDINATOR", "projectLandingRetriedByCoordinator"),
+                            ("SKIP_CHECK", "projectLandingSkipCheck"), ("SKIP_CHECK_CONFIRM", "projectLandingSkipCheckConfirm"),
+                            ("SKIP_CHECK_GO", "projectLandingSkipCheckGo"), ("SKIP_CHECK_CANCEL", "projectLandingSkipCheckCancel"),
+                            ("SKIP_CHECK_FAILED", "projectLandingSkipCheckFailed"),
+                            ("SKIP_CHECK_STOPPING", "projectLandingSkipCheckStopping"),
+                            ("SKIP_CHECK_SKIPPED", "projectLandingSkipCheckSkipped")] {
+            assertSays(web, "\(name): t('projects.\(key)'),", in: Self.panorama)
         }
-        for (key, word) in [("TIMED_OUT", ProjectPage.landingTimedOut),
-                            ("NO_REPORT_FOR", ProjectPage.landingNoReportFor),
-                            ("RETRY", ProjectPage.landingRetry),
-                            ("RETRY_FAILED", ProjectPage.landingRetryFailed),
-                            ("NO_PUSH_RECORDED", ProjectPage.landingNoPushRecorded),
-                            ("MAY_HAVE_BEEN_PUSHED", ProjectPage.landingMayHaveBeenPushed),
-                            ("RETRIED_BY_OWNER", ProjectPage.landingRetriedByOwner),
-                            ("RETRIED_BY_COORDINATOR", ProjectPage.landingRetriedByCoordinator),
-                            ("SKIP_CHECK", ProjectPage.landingSkipCheck),
-                            ("SKIP_CHECK_GO", ProjectPage.landingSkipCheckGo),
-                            ("SKIP_CHECK_CANCEL", ProjectPage.landingSkipCheckCancel),
-                            ("SKIP_CHECK_FAILED", ProjectPage.landingSkipCheckFailed),
-                            ("SKIP_CHECK_REASON", ProjectPage.landingSkipCheckReason),
-                            ("SKIP_CHECK_STOPPING", ProjectPage.landingSkipCheckStopping),
-                            ("SKIP_CHECK_SKIPPED", ProjectPage.landingSkipCheckSkipped)] {
-            assertSays(web, "\(key): '\(word)'", in: Self.panorama)
+        assertSays(web, "RETRY: t('common.retry'),", in: Self.panorama)
+        for (word, key) in [(ProjectPage.landingTimedOut, "projectLandingTimedOut"),
+                            (ProjectPage.landingRetryFailed, "projectLandingRetryFailed"),
+                            (ProjectPage.landingNoPushRecorded, "projectLandingNoPush"),
+                            (ProjectPage.landingMayHaveBeenPushed, "projectLandingMayHavePushed"),
+                            (ProjectPage.landingRetriedByOwner, "projectLandingRetriedByYou"),
+                            (ProjectPage.landingRetriedByCoordinator, "projectLandingRetriedByCoordinator"),
+                            (ProjectPage.landingSkipCheck, "projectLandingSkipCheck"),
+                            (ProjectPage.landingSkipCheckConfirm, "projectLandingSkipCheckConfirm"),
+                            (ProjectPage.landingSkipCheckGo, "projectLandingSkipCheckGo"),
+                            (ProjectPage.landingSkipCheckCancel, "projectLandingSkipCheckCancel"),
+                            (ProjectPage.landingSkipCheckFailed, "projectLandingSkipCheckFailed"),
+                            (ProjectPage.landingSkipCheckStopping, "projectLandingSkipCheckStopping"),
+                            (ProjectPage.landingSkipCheckSkipped, "projectLandingSkipCheckSkipped")] {
+            XCTAssertEqual(word, Self.en.t("projects.\(key)"), key)
         }
-        // The one the web quotes in double quotes, for the apostrophe it holds.
-        assertSays(web, "SKIP_CHECK_CONFIRM: \"\(ProjectPage.landingSkipCheckConfirm)\"", in: Self.panorama)
-        // §7.2 V6's words (board docs/mocks/landing-session/v4, 05), every one of them in the web's
+        XCTAssertEqual(ProjectPage.landingRetry, "Retry")
+        // The reason the server records stays English at both ends.
+        assertSays(web, "SKIP_CHECK_REASON: '\(ProjectPage.landingSkipCheckReason)',", in: Self.panorama)
+        // §7.2 V6's fragments (board docs/mocks/landing-session/v4, 05), every one of them in the web's
         // `LANDING_LIVENESS_WORDS`; Kotlin's ProjectPage may only use these.
         for (key, word) in [("OUTPUT", ProjectPage.landingOutput),
                             ("NO_OUTPUT_FOR", ProjectPage.landingNoOutputFor),
@@ -126,162 +162,148 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         // `Update unavailable` (the app failing to read the server) and from any timeout (the job's
         // own verdict, which only the server's `blockingReason` words).
         assertSays(web, "export const LANDING_NO_REPORT = '\(ProjectPage.landingNoReport)';", in: Self.panorama)
-        assertSays(web, "export const landingNoReportFor = (minutes: number): string => `No report for ${minutes}m`;",
+        assertSays(web, "export const landingNoReportFor = (minutes: number, t: TranslateFn = englishT): string => t('projects.projectLandingNoReportFor', { count: String(minutes) });",
                    in: Self.panorama)
         assertSays(web, "export const LANDING_NO_REPORT_YET = '\(ProjectPage.landingNoReportYet)';", in: Self.panorama)
         XCTAssertEqual(ProjectPage.landingNoReportFor(11), "No report for 11m")
+        XCTAssertEqual(ProjectPage.landingNoReportFor(11, l10n: Self.zh),
+                       Self.zh.t(OrbitL10n.Projects.projectLandingNoReportFor, ["count": .number(11)]))
         // The head the merge check card wears since 2026-10-11 (board docs/mocks/project-merge-check-row): one
-        // new word, and one composition the two ends run — `ProjectPage.landingHead` /
-        // `landingHead`.
+        // new word, and one composition the two ends run — `ProjectPage.landingHead` / `landingHead`.
         assertSays(web, "export const LANDING_WAITED = '\(ProjectPage.landingWaited)';", in: Self.panorama)
         assertSays(web, "export function landingHead(", in: Self.panorama)
     }
 
-    /// A live conversation is one row on the project page (web's `LiveRow`): its label, the split
-    /// button's lead press, and the caret's two items with what each does.
     func testTheCoordinatorCardsWords() throws {
         let web = try source(Self.coordinator)
         assertSays(web, "if (layout === 'row' && status.state === 'LIVE' && session) {", in: Self.coordinator)
-        assertSays(web, "fontSize: 13 }}>\(ProjectPage.coordinatorRowLabel)</span>", in: Self.coordinator)
-        assertSays(web, "? 'Open coordinator'", in: Self.coordinator)
-        assertSays(web, ": `Review ${pending} request${pending === 1 ? '' : 's'}`", in: Self.coordinator)
+        assertSays(web, "fontSize: 13 }}>{t('projects.projectCoordinator')}</span>", in: Self.coordinator)
+        XCTAssertEqual(ProjectPage.coordinatorRowLabel, Self.en.t(OrbitL10n.Projects.projectCoordinator))
+        assertSays(web, "{finished || !needsYou ? t('projects.projectOpenCoordinator') : t('projects.projectReviewRequests', { count: pending })}",
+                   in: Self.coordinator)
+        try assertShared(web, ["projectOpenCoordinator", "projectReviewRequests", "projectSplitReplaceFinished",
+                               "projectSplitReplaceOpen"], in: Self.coordinator)
         XCTAssertEqual(ProjectPage.coordinatorPress(finished: false, waiting: 0), "Open coordinator")
         XCTAssertEqual(ProjectPage.coordinatorPress(finished: false, waiting: 1), "Review 1 request")
         XCTAssertEqual(ProjectPage.coordinatorPress(finished: false, waiting: 3), "Review 3 requests")
         XCTAssertEqual(ProjectPage.coordinatorPress(finished: true, waiting: 3), "Open coordinator")
-        assertSays(web, "label: item(CHANGE_COPY.button, CHANGE_COPY.foot),", in: Self.coordinator)
-        assertSays(web, "textValue: '\(ProjectPage.startNewCoordinator)'", in: Self.coordinator)
-        for finished in [true, false] {
-            assertSays(web, "'\(ProjectPage.startNewCoordinatorDetail(finished: finished))'", in: Self.coordinator)
-        }
+        XCTAssertNotEqual(ProjectPage.coordinatorPress(finished: false, waiting: 3),
+                          ProjectPage.coordinatorPress(finished: false, waiting: 3, l10n: Self.zh))
+        assertSays(web, "textValue: t('sessions.composerNewCoordinator'),", in: Self.coordinator)
+        XCTAssertEqual(ProjectPage.startNewCoordinator, Self.en.t(OrbitL10n.Sessions.composerNewCoordinator))
         let dialog = try source(Self.replaceDialog)
-        assertSays(dialog, "titleOpen: '\(ProjectPage.replaceCoordinatorQuestion)'", in: Self.replaceDialog)
-        assertSays(dialog, "bodyOpen: '\(ProjectPage.replaceCoordinatorDetail)'", in: Self.replaceDialog)
-        assertSays(dialog, "confirmOpen: '\(ProjectPage.replaceCoordinatorConfirm)'", in: Self.replaceDialog)
-        assertSays(dialog, "cancel: '\(ProjectPage.replaceCoordinatorKeep)'", in: Self.replaceDialog)
+        try assertShared(dialog, ["projectReplaceTitleOpen", "projectReplaceBodyOpen", "projectReplaceConfirmOpen",
+                                  "projectReplaceCancel"], in: Self.replaceDialog)
+        assertSays(dialog, "titleOpen: 'projects.projectReplaceTitleOpen'", in: Self.replaceDialog)
+        assertSays(dialog, "confirmOpen: 'projects.projectReplaceConfirmOpen'", in: Self.replaceDialog)
+        assertSays(dialog, "cancel: 'projects.projectReplaceCancel'", in: Self.replaceDialog)
+        XCTAssertEqual(ProjectPage.replaceCoordinatorQuestion, Self.en.t(OrbitL10n.Projects.projectReplaceTitleOpen))
+        XCTAssertEqual(ProjectPage.replaceCoordinatorKeep, Self.en.t(OrbitL10n.Projects.projectReplaceCancel))
     }
 
     func testTheBlockersWords() throws {
         let web = try source(Self.blockers)
-        for reason in ["OUTSIDE_DECLARED_SCOPE", "ACCEPTANCE_STANDARD_MOVED", "CRITERION_EXEMPTION_ARGUED",
-                       "MERGE_REFUSED_BY_GIT"] {
+        try assertShared(web, ["projectBlockerNeedsApproval", "projectBlockerOutsideScope", "projectBlockerStandardMoved",
+                               "projectBlockerCriterionChanged", "projectBlockerNeedsDecision", "projectBlockerExemption",
+                               "projectBlockerMergeConflict", "projectBlockerGitRefused", "projectBlockerOwnerSystem",
+                               "projectBlockerAskExemption", "projectBlockerAcceptExplanation", "projectBlockerLeaveOpen",
+                               "projectBlockerAskFiles", "projectBlockerAcceptFiles", "projectBlockerAskCriterion",
+                               "projectBlockerConfirmCriterion", "projectBlockerAskConflict", "projectBlockerConflictResolved",
+                               "projectBlockerCriterionRevision", "projectSinceNow", "projectSinceMinutes",
+                               "projectSinceHours", "projectSinceDays", "projectBlockerAutoResolved",
+                               "projectBlockerConditionGone", "projectBlockerResolvedByYou", "projectBlockerNoReason",
+                               "projectBlockerResolvedByCoordinator", "projectBlockerResolvedByCoordinatorNote",
+                               "projectBlockerResolved", "projectBlockerReview", "projectBlockerResolveEllipsis",
+                               "projectBlockerReviewTitle", "projectBlockerResolveTitle", "projectBlockerRecords",
+                               "projectBlockerResolve", "projectBlockerYourDecision", "projectAgentExplanation",
+                               "projectCurrentCriterion", "projectBlockerFiles", "projectBlockers", "projectBlockersOpen",
+                               "projectBlockersResolved"], in: Self.blockers)
+        // The same table at both ends: each reason's tag and title, and the decision it asks for.
+        for (reason, tag, title) in [("OUTSIDE_DECLARED_SCOPE", "projectBlockerNeedsApproval", "projectBlockerOutsideScope"),
+                                     ("ACCEPTANCE_STANDARD_MOVED", "projectBlockerStandardMoved", "projectBlockerCriterionChanged"),
+                                     ("CRITERION_EXEMPTION_ARGUED", "projectBlockerNeedsDecision", "projectBlockerExemption"),
+                                     ("MERGE_REFUSED_BY_GIT", "projectBlockerMergeConflict", "projectBlockerGitRefused")] {
             let blocker = ProjectBlocker(id: "b", kind: "K", detail: .init(reason: reason))
             let headline = ProjectPage.blockerHeadline(blocker)
-            assertSays(web, "tag: '\(headline.tag)'", in: Self.blockers)
-            assertSays(web, "title: '\(headline.title)'", in: Self.blockers)
-            // The decision each of these asks for, and its two answers, under the same reason.
+            XCTAssertEqual(headline.tag, Self.en.t("projects.\(tag)"), reason)
+            XCTAssertEqual(headline.title, Self.en.t("projects.\(title)"), reason)
+            XCTAssertEqual(ProjectPage.blockerHeadline(blocker, l10n: Self.zh).title, Self.zh.t("projects.\(title)"), reason)
             let decision = try XCTUnwrap(ProjectPage.blockerDecision(blocker), reason)
-            assertSays(web, "\(reason): { question: '\(decision.question)', acceptLabel: '\(decision.acceptLabel)', "
-                       + "keepLabel: '\(decision.keepLabel)', }", in: Self.blockers)
+            XCTAssertEqual(decision.keepLabel, Self.en.t(OrbitL10n.Projects.projectBlockerLeaveOpen))
         }
-        for owner in ["USER", "COORDINATOR", "SYSTEM"] {
-            let tag = ProjectPage.blockerHeadline(ProjectBlocker(id: "b", kind: "K", owner: owner)).tag
-            assertSays(web, "\(owner): { tag: '\(tag)'", in: Self.blockers)
-        }
-        assertSays(web, "`criterion ${blocker.criterionOrdinal} is now revision ${blocker.criterionRevision}`",
-                   in: Self.blockers)
-        assertSays(web, "'since just now'", in: Self.blockers)
-        assertSays(web, "`since ${Math.floor(elapsed / DAY)}d`", in: Self.blockers)
-        assertSays(web, "`Auto-resolved — ${note || 'its condition no longer holds'}${when}`", in: Self.blockers)
-        assertSays(web, "`Resolved by you — ${note || 'no reason was recorded'}${when}`", in: Self.blockers)
-        assertSays(web, "`Resolved by the coordinator${note ? ` — ${note}` : ''}${when}`", in: Self.blockers)
+        assertSays(web, "USER: { tag: 'common.needsYou', color: 'gold' },", in: Self.blockers)
+        assertSays(web, "COORDINATOR: { tag: 'projects.projectCoordinator', color: 'blue' },", in: Self.blockers)
+        XCTAssertEqual(ProjectPage.blockerHeadline(ProjectBlocker(id: "b", kind: "K", owner: "USER")).tag, "Needs you")
         // A decision is reviewed and answered in its own words; any other blocker is resolved.
         let decided = ProjectBlocker(id: "b", kind: "K", detail: .init(reason: "OUTSIDE_DECLARED_SCOPE"))
         let plain = ProjectBlocker(id: "b", kind: "K")
         XCTAssertNil(ProjectPage.blockerDecision(plain))
-        assertSays(web, "{prompt ? '\(ProjectPage.resolveBlockerPress(decided))' : '\(ProjectPage.resolveBlockerPress(plain))'}",
+        assertSays(web, "{prompt ? t('projects.projectBlockerReview') : t('projects.projectBlockerResolveEllipsis')}", in: Self.blockers)
+        assertSays(web, "title={prompt ? t('projects.projectBlockerReviewTitle') : t('projects.projectBlockerResolveTitle')}",
                    in: Self.blockers)
-        assertSays(web, "title={prompt ? '\(ProjectPage.resolveBlockerTitle(decided))' : '\(ProjectPage.resolveBlockerTitle(plain))'}",
-                   in: Self.blockers)
-        assertSays(web, "{prompt ? '\(ProjectPage.resolveBlockerQuestion(decided))' : '\(ProjectPage.resolveBlockerQuestion(plain))'}",
-                   in: Self.blockers)
-        assertSays(web, "{prompt?.keepLabel ?? '\(ProjectPage.resolveBlockerKeep(plain))'}", in: Self.blockers)
-        assertSays(web, "{prompt?.acceptLabel ?? '\(ProjectPage.resolveBlockerConfirm(plain))'}", in: Self.blockers)
-        assertSays(web, ">\(ProjectPage.resolveBlockerNote)<", in: Self.blockers)
-        // What the decision rests on, under the dialog's labels and for the same reasons.
-        for label in [ProjectPage.blockerDecisionLabel, ProjectPage.blockerArgumentLabel,
-                      ProjectPage.blockerCriterionLabel, ProjectPage.blockerFilesLabel] {
-            assertSays(web, ">\(label)<", in: Self.blockers)
-        }
+        assertSays(web, "{prompt?.keepLabel ?? t('common.cancel')}", in: Self.blockers)
+        assertSays(web, "{prompt?.acceptLabel ?? t('projects.projectBlockerResolve')}", in: Self.blockers)
+        XCTAssertEqual(ProjectPage.resolveBlockerPress(decided), Self.en.t(OrbitL10n.Projects.projectBlockerReview))
+        XCTAssertEqual(ProjectPage.resolveBlockerPress(plain), Self.en.t(OrbitL10n.Projects.projectBlockerResolveEllipsis))
+        XCTAssertEqual(ProjectPage.resolveBlockerKeep(plain), "Cancel")
+        XCTAssertNotEqual(ProjectPage.resolveBlockerTitle(plain), ProjectPage.resolveBlockerTitle(plain, l10n: Self.zh))
         assertSays(web, "blocker.agentArgument?.trim() && blocker.detail?.reason === 'CRITERION_EXEMPTION_ARGUED'",
                    in: Self.blockers)
         assertSays(web, "return reason === 'CRITERION_EXEMPTION_ARGUED' || reason === 'ACCEPTANCE_STANDARD_MOVED';",
                    in: Self.blockers)
-        assertSays(web, "`${open.length} open`", in: Self.blockers)
-        assertSays(web, "`${blockers.resolvedCount} resolved · latest: `", in: Self.blockers)
     }
 
     func testTheRunQueueWords() throws {
         let web = try source(Self.queue)
+        try assertShared(web, ["projectQueueHelpReady", "projectQueueHelpActive", "projectQueueHelpPaused",
+                               "projectQueueOrderActiveStable", "projectQueueOrderStable", "projectQueueOrderReadyByImpact",
+                               "projectQueueOrderByImpact", "projectQueueReadyPaused", "projectRunQueueEmpty",
+                               "projectImpactNotComputed", "projectImpactNotComputedBody", "projectWorkInProgress",
+                               "projectWaitingForRunner", "projectListPaused", "projectPrerequisitesComplete",
+                               "projectReadyNow", "projectReadyAfterResume", "projectImpactNotRanked", "projectUnblocks",
+                               "projectRunStarting", "projectRun", "projectResumeList", "projectOpenSession",
+                               "projectQueueRunning", "projectPaused", "projectQueued", "projectResumeTitle",
+                               "projectResumeBody", "projectResumeImmediate", "projectRunQueue"], in: Self.queue)
         let busy = ProjectReadyToRun(readyCount: 2, queuedCount: 1, runningCount: 3, pausedCount: 1)
-        for help in ProjectPage.queueHelp(busy).split(separator: ".").map({ $0.trimmingCharacters(in: .whitespaces) }) {
-            assertSays(web, "'\(help).'", in: Self.queue)
-        }
-        for ranking in ["active first · remaining tasks in stable order", "stable order",
-                        "ready tasks sorted by work unblocked", "sorted by work unblocked"] {
-            assertSays(web, "'\(ranking)'", in: Self.queue)
-        }
-        assertSays(web, "`${pausedCount} ready in paused lists`", in: Self.queue)
-        assertSays(web, ProjectPage.queueEmpty, in: Self.queue)
-        let truncated = ProjectPage.queueImpactTruncated(maxTasks: 9)
-        assertSays(web, "title=\"\(truncated.title)\"", in: Self.queue)
-        assertSays(web, "unfinished tasks, so tasks are shown without downstream impact ranking.", in: Self.queue)
-        for state in ["Work in progress", "Waiting for runner", "List paused", "Prerequisites complete"] {
-            assertSays(web, state, in: Self.queue)
-        }
-        for impact in ["'Ready now'", "'Ready after resume'", "'Impact not ranked'", "`Unblocks ${item.downstreamBlocked} "] {
-            assertSays(web, impact, in: Self.queue)
-        }
-        assertSays(web, "'\(ProjectPage.runPressStarting)' : '\(ProjectPage.runPress)'", in: Self.queue)
-        assertSays(web, "> \(ProjectPage.resumeListPress) <", in: Self.queue)
-        assertSays(web, "> \(ProjectPage.openRunSession) <", in: Self.queue)
-        assertSays(web, "'Running' : runState === 'PAUSED' ? 'Paused' : 'Queued'", in: Self.queue)
+        XCTAssertNotEqual(ProjectPage.queueHelp(busy), ProjectPage.queueHelp(busy, l10n: Self.zh))
+        XCTAssertEqual(ProjectPage.queueEmpty, Self.en.t(OrbitL10n.Projects.projectRunQueueEmpty))
+        XCTAssertEqual(ProjectPage.runPress, Self.en.t(OrbitL10n.Projects.projectRun))
+        XCTAssertEqual(ProjectPage.runPressStarting, Self.en.t(OrbitL10n.Projects.projectRunStarting))
+        XCTAssertEqual(ProjectPage.resumeListPress, Self.en.t(OrbitL10n.Projects.projectResumeList))
+        XCTAssertEqual(ProjectPage.openRunSession, Self.en.t(OrbitL10n.Projects.projectOpenSession))
+        // The note the server records stays English at both ends.
         assertSays(web, "note: '\(ProjectPage.resumeListNote)'", in: Self.queue)
-        assertSays(web, "title={`Resume “${item.pausedList.title}”?`}", in: Self.queue)
-        assertSays(web, "`This removes the pause from the entire list. ${eligible} will become eligible.${immediate} Other automatic or scheduled work in the list can also dispatch once resumed.`",
-                   in: Self.queue)
-        assertSays(web, "configured to auto-run and may start immediately.", in: Self.queue)
     }
 
     func testTheCriteriaCardsFramingWords() throws {
         let web = try source(Self.acceptance)
         assertSays(web, "export const MOBILE_CRITERIA_PREVIEW = \(ProjectPage.criteriaPreviewCompact);", in: Self.acceptance)
         assertSays(web, "export const CRITERIA_PREVIEW = \(ProjectPage.criteriaPreviewRegular);", in: Self.acceptance)
-        assertSays(web, "stated. Whether one is met is read off the work filed under it; nothing in Orbit judges the criteria themselves.",
-                   in: Self.acceptance)
-        assertSays(web, ProjectPage.noCriteria, in: Self.acceptance)
-        for text in ["`View all ${criteria.length} criteria`", "`Show all ${criteria.length} criteria`",
-                     "`Show first ${previewLimit} criteria`", "`Showing all ${criteria.length} criteria`",
-                     "more not shown`"] {
-            assertSays(web, text, in: Self.acceptance)
-        }
-        assertSays(web, ProjectPage.criteriaOutcomeNote, in: Self.acceptance)
-        assertSays(web, "{\"\(ProjectPage.howItsChecked)\"}", in: Self.acceptance)
+        try assertShared(web, ["acceptStanding", "acceptNone", "acceptViewAll", "acceptShowAll", "acceptShowFirst",
+                               "acceptShowingAll", "acceptMoreHidden", "acceptNoteCompact", "acceptHowChecked"],
+                         in: Self.acceptance)
+        XCTAssertEqual(ProjectPage.noCriteria, Self.en.t(OrbitL10n.Projects.acceptNone))
+        XCTAssertEqual(ProjectPage.criteriaOutcomeNote, Self.en.t(OrbitL10n.Projects.acceptNoteCompact))
+        XCTAssertEqual(ProjectPage.howItsChecked, Self.en.t(OrbitL10n.Projects.acceptHowChecked))
+        XCTAssertNotEqual(ProjectPage.Words(Self.zh).howItsChecked, ProjectPage.howItsChecked)
     }
 
     func testTheInstructionsField() throws {
         let web = try source(Self.page)
-        assertSays(web, "<Field label=\"\(ProjectPage.instructionsHeading)\" text={p.instructions} empty=\"\(ProjectPage.noInstructions)\" />",
+        assertSays(web, "<Field label={t('projects.projectInstructions')} text={p.instructions} empty={t('projects.projectNoInstructions')} />",
                    in: Self.page)
+        try assertShared(web, ["projectInstructions", "projectNoInstructions"], in: Self.page)
+        XCTAssertEqual(ProjectPage.instructionsHeading, "Instructions")
     }
 
     func testTheGraphsWords() throws {
         let web = try source(Self.graph)
-        for meta in ["'Ready to run'", "`Waiting on ${data.waitingOn}`", "'Blocked'", "'Verification failed'",
-                     "'Missing verifier'", "'Awaiting verification · verifier running'",
-                     "'Awaiting verification · verifier blocked'", "'Awaiting verification · applying result'"] {
-            assertSays(web, meta, in: Self.graph)
+        for key in ["projectGraphTasks", "projectGraphReady", "projectGraphFolded", "projectGraphEmpty",
+                    "projectGraphTruncatedBody", "projectCopyDone", "projectCopyRunning", "projectCopyFailed",
+                    "projectCopyCancelled", "projectLegendOpen"] {
+            assertSays(web, "'projects.\(key)'", in: Self.graph)
         }
-        assertSays(web, "`${drawn.taskCount.toLocaleString()} tasks`", in: Self.graph)
-        assertSays(web, "ready to run` : null", in: Self.graph)
-        assertSays(web, "done` : null", in: Self.graph)
-        assertSays(web, "'dashed marks are folded'", in: Self.graph)
-        assertSays(web, "Finished · ", in: Self.graph)
-        for word in ["done", "running", "failed", "cancelled", "open"] {
-            assertSays(web, "label: '\(word)'", in: Self.graph)
-        }
-        assertSays(web, "This project is larger than one graph request reads (", in: Self.graph)
-        assertSays(web, "description=\"\(ProjectGraph.truncatedNotice(maxTasks: 1).detail)\"", in: Self.graph)
+        XCTAssertEqual(ProjectGraph.truncatedNotice(maxTasks: 1).detail, Self.en.t(OrbitL10n.Projects.projectGraphTruncatedBody))
         let lib = try source(Self.graphLib)
         assertSays(lib, "title: `${members.length} done`", in: Self.graphLib)
         assertSays(lib, "const SETTLED_MIN_MEMBERS = 2;", in: Self.graphLib)
@@ -293,7 +315,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
     func testAZeroTaskProjectStillDrawsTheGraphSection() throws {
         let web = try source(Self.graph)
         assertSays(web, "if (!view || !elements || elements.nodes.length === 0) {", in: Self.graph)
-        assertSays(web, "return <Empty description=\"\(ProjectGraph.emptyNotice)\" />;", in: Self.graph)
+        assertSays(web, "return <Empty description={t('projects.projectGraphEmpty')} />;", in: Self.graph)
         XCTAssertEqual(ProjectGraph.emptyNotice, "No task dependencies to draw yet")
         let page = try source(Self.page)
         assertSays(page, "<ProjectPageBlock name=\"task-graph\"> <ProjectTasksGraph projectId={id} />",
@@ -314,7 +336,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
         assertSays(view, "if let graph = store.graph.map(ProjectGraph.linked), let section = ProjectGraph.section(graph) {",
                    in: "ProjectsView.swift")
-        assertSays(view, "case .empty: Text(ProjectGraph.emptyNotice)", in: "ProjectsView.swift")
+        assertSays(view, "case .empty: Text(ProjectGraph.emptyNotice(l10n))", in: "ProjectsView.swift")
         XCTAssertFalse(view.contains("if let graph = store.graph, !graph.marks.isEmpty {"),
                        "ProjectsView.swift still hides the Task graph section for a zero-task project")
     }
@@ -329,7 +351,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
                      "<ProjectOpenItems", "<ProjectBlockersCard", "<ProjectCrossingsCard projectId",
                      "<ProjectTasksGraph", "<ProjectAcceptanceCard", "<ProjectReadyToRun",
                      "<nav className=\"project-details-nav\"", "<ProjectIntegrationLine",
-                     "<ProjectRunSettings", "<Field label=\"Instructions\"", "<ProjectTasks projectId"]
+                     "<ProjectRunSettings", "<Field label={t('projects.projectInstructions')}", "<ProjectTasks projectId"]
         let positions = order.map { web.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the web page lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted())
@@ -346,23 +368,19 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         XCTAssertEqual(indices, indices.sorted())
     }
 
-    /// The Agent-First page's own words (web 08c5f5b889, 5023ec5e99): the folded goal, the status line,
-    /// the Details links and the header's ⋯ menu, with Delete's question.
     func testTheAgentFirstPagesWords() throws {
         let goal = try source(Self.goal)
-        assertSays(goal, "> \(ProjectPage.goalHeading) </h5>", in: Self.goal)
-        assertSays(goal, "{expanded ? '\(ProjectPage.goalToggle(expanded: true))' : '\(ProjectPage.goalToggle(expanded: false))'}",
-                   in: Self.goal)
-        assertSays(goal, "> \(ProjectPage.noGoal) </div>", in: Self.goal)
+        try assertShared(goal, ["projectGoal", "projectNoGoal", "projectShowFullGoal"], in: Self.goal)
+        XCTAssertEqual(ProjectPage.goalHeading, "Goal")
+        XCTAssertEqual(ProjectPage.goalToggle(expanded: true), "Show less")
+        XCTAssertNotEqual(ProjectPage.goalToggle(expanded: false), ProjectPage.goalToggle(expanded: false, l10n: Self.zh))
         XCTAssertEqual(ProjectPage.goalFoldedLines, 2)
         assertSays(try source("src/web/src/index.css"), ".project-goal-content.is-folded { max-height: 3.2em; line-height: 1.6em;",
                    in: "src/web/src/index.css")
 
         let panorama = try source(Self.panorama)
-        assertSays(panorama, "<span className=\"project-status-total\">\(ProjectPage.noTasksYet)</span>", in: Self.panorama)
-        assertSays(panorama, "{`${shape.taskCount} task${shape.taskCount === 1 ? '' : 's'}`}", in: Self.panorama)
+        try assertShared(panorama, ["projectNoTasksYet", "projectTaskCount", "projectTallyCount"], in: Self.panorama)
         assertSays(panorama, "{cells.filter((cell) => cell.value > 0).map((cell) => (", in: Self.panorama)
-        assertSays(panorama, "{`${cell.value} ${cell.label.toLowerCase()}`}", in: Self.panorama)
         assertSays(panorama, "{cell.key === 'ready' && (notStarted || paused) ? ` · ${cell.footnote}` : null}",
                    in: Self.panorama)
         let cells = [ProjectPage.OverviewCell(key: "done", label: "Done", value: 2, footnote: "20% complete", glyph: .check),
@@ -378,33 +396,39 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectPage.statusLine(cells, taskCount: 1, started: true, paused: false).counts.map(\.text),
                        ["2 done", "4 ready"])
         XCTAssertEqual(ProjectPage.statusLine(cells, taskCount: 1, started: true, paused: true).total, "1 task")
+        XCTAssertEqual(ProjectPage.statusLine(cells, taskCount: 9, started: true, paused: false, l10n: Self.zh).total,
+                       Self.zh.t(OrbitL10n.Projects.projectTaskCount, ["count": .number(9)]))
 
         let page = try source(Self.page)
-        assertSays(page, "<span className=\"project-details-title\">\(ProjectPage.detailsTitle)</span>", in: Self.page)
-        assertSays(page, "<a href=\"#project-tasks\">\(ProjectPage.DetailsLink.tasks.label)</a>", in: Self.page)
-        assertSays(page, "{started !== false ? <a href=\"#project-how-it-runs\">\(ProjectPage.DetailsLink.howItRuns.label)</a> : null}",
+        assertSays(page, "<span className=\"project-details-title\">{t('projects.projectDetails')}</span>", in: Self.page)
+        assertSays(page, "<a href=\"#project-tasks\">{t('projects.projectTasks')}</a>", in: Self.page)
+        assertSays(page, "{started !== false ? <a href=\"#project-how-it-runs\">{t('projects.projectHowItRuns')}</a> : null}",
                    in: Self.page)
-        assertSays(page, "<a href=\"#project-instructions\">\(ProjectPage.DetailsLink.instructions.label)</a>", in: Self.page)
+        assertSays(page, "<a href=\"#project-instructions\">{t('projects.projectInstructions')}</a>", in: Self.page)
+        try assertShared(page, ["projectDetails", "projectTasks", "projectHowItRuns", "projectInstructions",
+                                "projectMenuStart", "projectPressDoneEntry", "projectPressCancelEntry",
+                                "projectPressReopenEntry", "projectMenuDelete", "projectDeleteTitle", "projectDeleteBody"],
+                         in: Self.page)
+        XCTAssertEqual(ProjectPage.detailsTitle, "Details")
+        XCTAssertEqual(ProjectPage.DetailsLink.tasks.label, "Tasks")
+        XCTAssertNotEqual(ProjectPage.DetailsLink.tasks.label(Self.zh), "Tasks")
         XCTAssertEqual(ProjectPage.detailsLinks(started: true), [.tasks, .howItRuns, .instructions])
         XCTAssertEqual(ProjectPage.detailsLinks(started: nil), [.tasks, .howItRuns, .instructions])
         XCTAssertEqual(ProjectPage.detailsLinks(started: false), [.tasks, .instructions])
 
         // The ⋯ menu: Start before the project has started, Record while it is open, Reopen once it is
         // not, and Delete only while nothing is filed under it.
-        assertSays(page, "if (started === false) items.push({ key: 'start', label: '\(ProjectPage.MenuAction.start.label)',",
-                   in: Self.page)
-        assertSays(page, "entry: 'Record as done',", in: Self.page)
-        assertSays(page, "entry: 'Record as cancelled',", in: Self.page)
-        assertSays(page, "entry: 'Reopen project',", in: Self.page)
-        assertSays(page, "label: `${STATUS_PRESS.DONE.entry}…`,", in: Self.page)
-        assertSays(page, "label: `${STATUS_PRESS.CANCELLED.entry}…`,", in: Self.page)
-        assertSays(page, "label: `${STATUS_PRESS.OPEN.entry}…`,", in: Self.page)
+        assertSays(page, "if (started === false) items.push({ key: 'start', label: t('projects.projectMenuStart'),", in: Self.page)
+        assertSays(page, "entry: 'projects.projectPressDoneEntry',", in: Self.page)
+        assertSays(page, "entry: 'projects.projectPressCancelEntry',", in: Self.page)
+        assertSays(page, "entry: 'projects.projectPressReopenEntry',", in: Self.page)
+        assertSays(page, "label: t(STATUS_PRESS.DONE.entry),", in: Self.page)
         XCTAssertEqual(ProjectPage.MenuAction.done.label, "Record as done…")
         XCTAssertEqual(ProjectPage.MenuAction.cancelled.label, "Record as cancelled…")
         XCTAssertEqual(ProjectPage.MenuAction.reopen.label, "Reopen project…")
+        XCTAssertNotEqual(ProjectPage.MenuAction.reopen.label(Self.zh), "Reopen project…")
         assertSays(page, "if (project._count.tasks === 0) {", in: Self.page)
-        assertSays(page, "items.push({ key: 'delete', label: '\(ProjectPage.MenuAction.delete.label)', danger: true,",
-                   in: Self.page)
+        assertSays(page, "items.push({ key: 'delete', label: t('projects.projectMenuDelete'), danger: true,", in: Self.page)
         XCTAssertEqual(ProjectPage.menuStatusActions(status: .open, started: false), [.start, .done, .cancelled])
         XCTAssertEqual(ProjectPage.menuStatusActions(status: .open, started: true), [.done, .cancelled])
         XCTAssertEqual(ProjectPage.menuStatusActions(status: .open, started: nil), [.done, .cancelled])
@@ -412,9 +436,11 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectPage.menuStatusActions(status: .cancelled, started: false), [.reopen])
         XCTAssertTrue(ProjectPage.menuOffersDelete(taskCount: 0))
         XCTAssertFalse(ProjectPage.menuOffersDelete(taskCount: 1))
-        assertSays(page, "title={`Delete “${p.title}”?`}", in: Self.page)
+        assertSays(page, "title={t('projects.projectDeleteTitle', { title: p.title })}", in: Self.page)
+        assertSays(page, "description={t('projects.projectDeleteBody')}", in: Self.page)
+        assertSays(page, "confirmText={t('common.delete')}", in: Self.page)
         XCTAssertEqual(ProjectPage.deleteTitle("Ship it"), "Delete “Ship it”?")
-        assertSays(page, "description=\"\(ProjectPage.deleteMessage)\"", in: Self.page)
-        assertSays(page, "confirmText=\"\(ProjectPage.deleteConfirm)\"", in: Self.page)
+        XCTAssertEqual(ProjectPage.deleteMessage, Self.en.t(OrbitL10n.Projects.projectDeleteBody))
+        XCTAssertEqual(ProjectPage.deleteConfirm, "Delete")
     }
 }

@@ -12,6 +12,10 @@ import { taskStatusLabel } from './TaskStatusPill';
 import { Button } from './ui/Button';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The signed-in address of a project — what Copy link hands its owner, never the public one. */
 export const projectAppUrl = (projectId: string): string =>
@@ -35,36 +39,32 @@ export interface ProjectMarkdownTask {
   workState?: string;
 }
 
-const PROJECT_STATUS_WORD: Record<ProjectMarkdownSource['status'], string> = {
-  OPEN: 'Open',
-  DONE: 'Completed',
-  CANCELLED: 'Cancelled',
-};
+const PROJECT_STATUS_WORD = {
+  OPEN: 'common.statusOpen',
+  DONE: 'common.statusCompleted',
+  CANCELLED: 'common.statusCancelled',
+} as const satisfies Record<ProjectMarkdownSource['status'], string>;
 
 /** Where a criterion's met work is, in the acceptance card's words. */
-const LANDING_WORDS: Record<string, string> = {
-  LANDED: 'on main',
-  ON_INTEGRATION_LINE: 'on the project branch · not on main yet',
-  UNKNOWN: 'no merge receipt either way',
-};
+
 
 /** The same, said of the project's main branch by name — `LANDING_WORDS`, for a project on main. */
-function landingWords(landing: string, main: string): string {
-  if (landing === 'LANDED') return `on ${main}`;
-  if (landing === 'ON_INTEGRATION_LINE') return `on the project branch · not on ${main} yet`;
-  return LANDING_WORDS[landing] ?? landing;
+function landingWords(landing: string, main: string, t: TranslateFn = englishT): string {
+  if (landing === 'LANDED') return t('projects.projectCopyOnMain', { main });
+  if (landing === 'ON_INTEGRATION_LINE') return t('projects.projectCopyOnBranch', { main });
+  return landing === 'UNKNOWN' ? t('projects.projectCopyNoReceipt') : landing;
 }
 
 /** How many of each lane the progress line names, in the Work overview's order and words. */
-const PROGRESS_LANES: { key: keyof ProjectPanoramaBuckets; word: string }[] = [
-  { key: 'done', word: 'done' },
-  { key: 'running', word: 'running' },
-  { key: 'ready', word: 'ready' },
-  { key: 'blocked', word: 'waiting' },
-  { key: 'awaitingVerification', word: 'awaiting verification' },
-  { key: 'failed', word: 'failed' },
-  { key: 'cancelled', word: 'cancelled' },
-];
+const PROGRESS_LANES = [
+  { key: 'done', word: 'projects.projectCopyDone' },
+  { key: 'running', word: 'projects.projectCopyRunning' },
+  { key: 'ready', word: 'projects.projectCopyReady' },
+  { key: 'blocked', word: 'projects.projectCopyWaiting' },
+  { key: 'awaitingVerification', word: 'projects.projectCopyAwaitingVerification' },
+  { key: 'failed', word: 'projects.projectCopyFailed' },
+  { key: 'cancelled', word: 'projects.projectCopyCancelled' },
+] as const satisfies readonly { key: keyof ProjectPanoramaBuckets; word: string }[];
 
 /**
  * The project as Markdown, for pasting into a chat or a PR (docs/share-links-design.md §8, Copy as
@@ -77,41 +77,41 @@ const PROGRESS_LANES: { key: keyof ProjectPanoramaBuckets; word: string }[] = [
 export function projectMarkdown(
   project: ProjectMarkdownSource,
   link: string,
-  extras: { buckets?: ProjectPanoramaBuckets; tasks?: ProjectMarkdownTask[] } = {},
+  extras: { buckets?: ProjectPanoramaBuckets; tasks?: ProjectMarkdownTask[] } = {}, t: TranslateFn = englishT,
 ): string {
   const tasks = project._count.tasks;
   const progress = extras.buckets
     ? PROGRESS_LANES.flatMap(({ key, word }) => {
         const value = extras.buckets?.[key] ?? 0;
-        return typeof value === 'number' && value > 0 ? [`${value} ${word}`] : [];
-      }).join(', ')
+        return typeof value === 'number' && value > 0 ? [t(word, { count: String(value) })] : [];
+      }).join(t('projects.projectListSeparator'))
     : '';
-  const status = [PROJECT_STATUS_WORD[project.status] ?? project.status, `${tasks} task${tasks === 1 ? '' : 's'}`]
+  const status = [PROJECT_STATUS_WORD[project.status] ? t(PROJECT_STATUS_WORD[project.status]) : project.status, t('projects.projectTaskCount', { count: tasks })]
     .concat(progress ? [progress] : [])
     .join(' · ');
-  const out = [`# ${project.title}`, '', `**Status:** ${status}`, `**Link:** ${link}`];
+  const out = [`# ${project.title}`, '', t('projects.projectCopyStatus', { status }), t('projects.projectCopyLink', { link })];
   const goal = project.goal?.trim();
-  out.push('', '## Goal', '', goal || 'No goal set');
+  out.push('', `## ${t('projects.projectGoal')}`, '', goal || t('projects.projectNoGoal'));
 
   const criteria = project.acceptanceCriteriaItems ?? [];
   const main = mainBranchName(project.integration?.upstreamRef);
-  out.push('', '## Acceptance criteria', '');
-  if (criteria.length === 0) out.push('No criteria are stated for this project.');
+  out.push('', `## ${t('projects.projectAcceptanceCriteria')}`, '');
+  if (criteria.length === 0) out.push(t('projects.projectCopyNoCriteria'));
   for (const criterion of criteria) {
     const answer =
       criterion.satisfied === undefined
         ? ''
         : criterion.satisfied
-          ? ` — Met by its work${criterion.landing ? ` · ${landingWords(criterion.landing, main)}` : ''}`
-          : ' — Not met by its work';
+          ? ` — ${t('projects.projectCopyMet')}${criterion.landing ? ` · ${landingWords(criterion.landing, main, t)}` : ''}`
+          : ` — ${t('projects.projectCopyNotMet')}`;
     out.push(`${criterion.ordinal}. ${criterion.text.trim()}${answer}`);
   }
 
   if (extras.tasks) {
-    out.push('', '## Tasks', '');
-    if (extras.tasks.length === 0) out.push('No top-level tasks yet');
+    out.push('', `## ${t('projects.projectTasks')}`, '');
+    if (extras.tasks.length === 0) out.push(t('projects.projectNoTopLevelTasks'));
     for (const task of extras.tasks) {
-      out.push(`- ${task.title} — ${taskStatusLabel(task.status, task.workState === 'RUNNING')}`);
+      out.push(`- ${task.title} — ${taskStatusLabel(task.status, task.workState === 'RUNNING', undefined, undefined, t)}`);
     }
   }
   return `${out.join('\n')}\n`;
@@ -136,6 +136,7 @@ export function ProjectShareControls({
   project: ProjectMarkdownSource;
   moreItems?: MenuItem[];
 }) {
+  const { t } = useLocale();
   const toast = useToast();
   const qc = useQueryClient();
   const [shareOpen, setShareOpen] = useState(false);
@@ -160,32 +161,32 @@ export function ProjectShareControls({
     // fetched for the copy.
     const buckets = qc.getQueryData<{ buckets: ProjectPanoramaBuckets }>(projectPanoramaQuery(projectId).queryKey)?.buckets;
     const tasks = qc.getQueryData<{ items: ProjectMarkdownTask[] }>(['project', projectId, 'tasks', 'root'])?.items;
-    copy(projectMarkdown(project, projectAppUrl(projectId), { buckets, tasks }), 'Markdown copied', "Couldn't copy the Markdown");
+    copy(projectMarkdown(project, projectAppUrl(projectId), { buckets, tasks }, t), t('projects.projectMarkdownCopied'), t('projects.projectMarkdownCopyFailed'));
   };
 
   return (
     <>
       {live ? (
-        <Tooltip content="Anyone with the link can view this project — open its sharing settings" side="bottom" align="end">
+        <Tooltip content={t('projects.projectSharedTooltip')} side="bottom" align="end">
           <button
             type="button"
             className="session-shared-pill"
             onClick={() => openShare(false)}
           >
-            <GlobalOutlined /> Shared · Live
+            <GlobalOutlined /> {t('projects.projectSharedLive')}
           </button>
         </Tooltip>
       ) : (
         <Button size="small" icon={<GlobalOutlined />} onClick={() => openShare(false)}>
-          Share
+          {t('projects.projectShare')}
         </Button>
       )}
       <Button
         size="small"
         icon={<LinkOutlined />}
-        onClick={() => copy(projectAppUrl(projectId), 'Link copied', "Couldn't copy the link")}
+        onClick={() => copy(projectAppUrl(projectId), t('projects.projectLinkCopied'), t('projects.projectLinkCopyFailed'))}
       >
-        Copy link
+        {t('projects.projectCopyLinkAction')}
       </Button>
       {/* Two words for two links (§8): Copy link is the signed-in address, for yourself; Share… is
           the public one. Copy as Markdown needs neither. */}
@@ -195,31 +196,31 @@ export function ProjectShareControls({
           {
             key: 'copy-link',
             icon: <LinkOutlined />,
-            label: 'Copy link',
-            onSelect: () => copy(projectAppUrl(projectId), 'Link copied', "Couldn't copy the link"),
+            label: t('projects.projectCopyLinkAction'),
+            onSelect: () => copy(projectAppUrl(projectId), t('projects.projectLinkCopied'), t('projects.projectLinkCopyFailed')),
           },
           {
             key: 'share',
             icon: <GlobalOutlined className={live ? 'session-share-icon-live' : undefined} />,
             label: live ? (
               <span className="scope-menu-row">
-                Share…<span className="scope-menu-value">Live link</span>
+                {t('projects.projectShareEllipsis')}<span className="scope-menu-value">{t('projects.projectLiveLink')}</span>
               </span>
             ) : (
-              'Share…'
+              t('projects.projectShareEllipsis')
             ),
-            textValue: 'Share…',
+            textValue: t('projects.projectShareEllipsis'),
             onSelect: () => openShare(true),
           },
           {
             key: 'copy-markdown',
             icon: <FileMarkdownOutlined />,
-            label: 'Copy as Markdown',
+            label: t('projects.projectCopyMarkdown'),
             onSelect: copyMarkdown,
           },
           ...(moreItems.length > 0 ? [{ type: 'separator' as const, key: 'project-actions' }, ...moreItems] : []),
         ]}
-        trigger={<Button ref={moreButton} size="small" variant="text" icon={<MoreOutlined />} aria-label="More project actions" />}
+        trigger={<Button ref={moreButton} size="small" variant="text" icon={<MoreOutlined />} aria-label={t('projects.projectMoreActions')} />}
       />
       <ShareModal
         open={shareOpen}

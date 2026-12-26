@@ -4,7 +4,11 @@ import Foundation
 /// The server records its start on the turn (`repliedTo`, sessions/turn-cards.ts) and the web draws it with
 /// `RepliedToQuote` (components/Transcript.tsx); its words are the web's.
 public enum RepliedTo {
-    public static let heading = "Replying to"
+    public static func heading(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.repliedToHeading)
+    }
+
+    public static let heading: String = heading()
 
     /// The quote a payload carries; nil when it carries none, or only blanks.
     public static func parse(_ value: JSONValue?) -> String? {

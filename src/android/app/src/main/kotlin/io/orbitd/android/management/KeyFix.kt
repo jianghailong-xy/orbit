@@ -4,6 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.orbitd.android.composer.CursorRuntime
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import java.net.URI
 import kotlinx.serialization.json.JsonObject
 
@@ -17,19 +21,30 @@ import kotlinx.serialization.json.JsonObject
  * in. Mirrors web's `lib/keyFixPrompt.ts` and the panel on its `ProviderConnectPage`.
  */
 internal object KeyFix {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     // The failure panel (board ②): one way forward, and saving without it as a link.
-    const val TEST_FAILED = "Connection test failed"
-    const val FIX_WITH_AGENT = "Fix with an agent"
-    const val SAVE_ANYWAY = "Save anyway"
-    const val HELP = "Saves this key as disabled and prepares a message for you to review and send."
-    const val TESTING = "Testing the connection…"
+    fun testFailed(l10n: OrbitL10n = en) = l10n.t(Settings.providersTestFailed)
+    fun fixWithAgent(l10n: OrbitL10n = en) = l10n.t(Settings.providersFixWithAgent)
+    fun saveAnyway(l10n: OrbitL10n = en) = l10n.t(Settings.providersSaveAnyway)
+    fun help(l10n: OrbitL10n = en) = l10n.t(Settings.providersFixWithAgentHelp)
+    fun testing(l10n: OrbitL10n = en) = l10n.t(Settings.providersTestingConnection)
     /** A key that is off (board ⑤): tested with the key it holds, and turned on only if that passes. */
-    const val TEST_AND_ENABLE = "Test and enable"
+    fun testAndEnable(l10n: OrbitL10n = en) = l10n.t(Settings.providersTestAndEnable)
+    fun useIt(l10n: OrbitL10n = en) = l10n.t(Settings.keyFixUseIt)
+    fun dismiss(l10n: OrbitL10n = en) = l10n.t(Common.dismiss)
+
+    val TEST_FAILED get() = testFailed()
+    val FIX_WITH_AGENT get() = fixWithAgent()
+    val SAVE_ANYWAY get() = saveAnyway()
+    val HELP get() = help()
+    val TESTING get() = testing()
+    val TEST_AND_ENABLE get() = testAndEnable()
 
     // The New Session that already holds a draft (board ④): the message waits above the composer.
-    fun ready(label: String) = "A message to fix “$label” is ready."
-    const val USE_IT = "Use it"
-    const val DISMISS = "Dismiss"
+    fun ready(label: String, l10n: OrbitL10n = en) = l10n.t(Settings.keyFixReady, mapOf("label" to label))
+    val USE_IT get() = useIt()
+    val DISMISS get() = dismiss()
 
     /** What the message says about a key. [kind] is `custom endpoint` or the vendor's key ("DeepSeek key"); [model] the one the test
      * asked with, when there was one; [savedOff] whether pressing the button saved the key turned off. */

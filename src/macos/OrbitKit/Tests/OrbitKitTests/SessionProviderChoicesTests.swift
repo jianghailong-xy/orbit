@@ -868,12 +868,27 @@ final class SessionProviderChoicesTests: XCTestCase {
     /// The web module these mirror: the same words for the same rows.
     func testCopyMatchesWeb() throws {
         let web = try source("src/web/src/lib/sessionProviderChoices.ts")
-        for phrase in ["label: \"OpenCode's own sign-in\",", "labelDetail: 'opencode auth',", "label: 'Workspace key',",
-                       "labelDetail: 'ORBIT_DSH_API_KEY',", "unavailable: '\(DshRuntime.connectKey)'",
-                       "return `${name} via ${configured?.find((p) => p.slug === provider)?.label ?? provider}`;",
-                       "return vendor ? `the ${vendor} key “${row.label}”` : `the key “${row.label}”`;",
-                       "return model || 'Managed by the provider';"] {
+        for phrase in ["label: t('sessions.pickerOpenCodeSignIn'),", "labelDetail: 'opencode auth',",
+                       "label: t('sessions.pickerWorkspaceKey'),", "labelDetail: 'ORBIT_DSH_API_KEY',",
+                       "unavailable: t('sessions.pickerConnectDeepSeek')",
+                       "return t('sessions.pickerEngineVia', { engine: name, provider: configured?.find((p) => p.slug === provider)?.label ?? provider });",
+                       "? t('sessions.pickerVendorKeyNamed', { vendor, label: row.label })",
+                       ": t('sessions.pickerKeyNamed', { label: row.label });",
+                       "return model || t('sessions.pickerManagedByProvider');"] {
             XCTAssertTrue(web.contains(phrase), "web lost \(phrase)")
+        }
+        // The native words are the catalog's English for those keys.
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(DshRuntime.connectKey, en.t(OrbitL10n.Sessions.pickerConnectDeepSeek))
+        XCTAssertEqual(SessionProviderChoices.engineVia(engine: "claude", provider: "deepseek", configured: [deepseek]),
+                       en.t(OrbitL10n.Sessions.pickerEngineVia, ["engine": "Claude Code", "provider": "DeepSeek"]))
+        let harnessHost = ConfiguredProvider(slug: "ds-proxy", label: "Proxy", runtime: "claude", engines: ["claude", "opencode", "dsh"])
+        XCTAssertEqual(SessionProviderChoices.keyName(harnessHost),
+                       en.t(OrbitL10n.Sessions.pickerVendorKeyNamed, ["vendor": "DeepSeek", "label": "Proxy"]))
+        let native = try source("src/macos/OrbitKit/Sources/OrbitKit/App/SessionProviderChoices.swift")
+        for key in [OrbitL10n.Sessions.pickerOpenCodeSignIn, OrbitL10n.Sessions.pickerWorkspaceKey,
+                    OrbitL10n.Sessions.pickerManagedByProvider] {
+            XCTAssertTrue(native.contains("\"\(en.t(key))\""), "OrbitKit no longer says \(en.t(key))")
         }
         XCTAssertTrue(try source("src/web/src/lib/dshRuntime.ts")
             .contains("export const DSH_CONNECT_HREF = '/settings/providers/new/\(DshRuntime.keyPreset)';"))

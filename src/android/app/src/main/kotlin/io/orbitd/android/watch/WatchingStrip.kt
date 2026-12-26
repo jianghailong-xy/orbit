@@ -24,6 +24,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.navigation.Origin
@@ -74,24 +77,25 @@ internal fun WatchingCardStack(store: WatchStore, sessionId: String, sessionTitl
 private fun StripLine(summary: WatchSessionSummary, opened: Boolean, sessionTitle: (String?) -> String?, toggle: () -> Unit) {
     val label = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
     val meta = MaterialTheme.typography.labelSmall
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth()
-        .clickable(role = Role.Button, onClickLabel = if (opened) "Hides what this session waits on" else "Shows what this session waits on", onClick = toggle)
+        .clickable(role = Role.Button, onClickLabel = l10n.t(if (opened) Projects.watchStripHidesHint else Projects.watchStripShowsHint), onClick = toggle)
         .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("watch-strip-line"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(WatchIcons.eye, null, Modifier.size(14.dp), tint = WatchPalette.secondary)
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(WatchProjection.STRIP_LABEL, style = label, maxLines = 1)
+            Text(l10n.t(WatchProjection.STRIP_LABEL), style = label, maxLines = 1)
             val target = summary.lineTarget
             if (target != null) {
                 // Enough of the name to tell which it is; where it stands keeps its size.
-                Text(stripName(target, sessionTitle), Modifier.weight(1f), style = meta, color = WatchPalette.accent,
+                Text(stripName(target, sessionTitle, l10n), Modifier.weight(1f), style = meta, color = WatchPalette.accent,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 WatchTargetStanding(target)
             } else {
                 // The sentence is what the line is for: when it grows, what the wait needs yields.
-                Text(summary.lineTargetWord, Modifier.weight(1f, fill = false), style = meta, color = WatchPalette.accent,
+                Text(summary.lineTargetWord(l10n), Modifier.weight(1f, fill = false), style = meta, color = WatchPalette.accent,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                CountText(summary.lineParts)
+                CountText(summary.lineParts(l10n))
             }
         }
         Icon(if (opened) WatchIcons.chevronDown else WatchIcons.chevronRight, null, Modifier.size(14.dp), tint = WatchPalette.secondary)
@@ -116,7 +120,7 @@ private fun CountText(parts: List<WatchCountCopy.Part>) {
 private fun WatchBlock(watch: Watch, now: Instant, sessionTitle: (String?) -> String?, open: (OrbitRoute) -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
     Column(Modifier.fillMaxWidth()) {
-        WatchProjection.stripStaleLine(watch, now)?.let { stale ->
+        WatchProjection.stripStaleLine(watch, now, LocalOrbitL10n.current)?.let { stale ->
             Text(stale, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp).testTag("watch-strip-stale:${watch.id}"),
                 style = MaterialTheme.typography.labelSmall, color = WatchPalette.orange)
         }
@@ -133,13 +137,14 @@ private fun StripTargetRow(watch: Watch, target: WatchTarget, sessionTitle: (Str
     // A landing has no page of its own any more: it is followed in its project's coordinator.
     val route = target.targetLanding?.coordinatorSessionId?.takeIf { target.state != WatchTargetState.GONE }
         ?.let { OrbitRoute(Destination.SESSION, it, origin = Origin.LINK) } ?: watchTargetRoute(target)
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth()
-        .clickable(enabled = route != null, role = Role.Button, onClickLabel = "Opens it") { route?.let(open) }
+        .clickable(enabled = route != null, role = Role.Button, onClickLabel = l10n.t(Projects.watchTargetOpensIt)) { route?.let(open) }
         .alpha(if (route == null) 0.5f else 1f)
         .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("watch-strip-target:${watch.id}:${target.targetResourceId}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.widthIn(min = 70.dp)) { WatchTargetStanding(target) }
-        Text(stripName(target, sessionTitle), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+        Text(stripName(target, sessionTitle, l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(WatchIcons.chevronRight, null, Modifier.size(12.dp), tint = WatchPalette.tertiary)
     }
@@ -147,9 +152,9 @@ private fun StripTargetRow(watch: Watch, target: WatchTarget, sessionTitle: (Str
 
 /** A target by the name the watch carries for it, else the one this client holds, else by kind and short id: a
  * strip that can't name what it waits on leaves several watches looking alike. */
-private fun stripName(target: WatchTarget, sessionTitle: (String?) -> String?): String =
+private fun stripName(target: WatchTarget, sessionTitle: (String?) -> String?, l10n: OrbitL10n): String =
     WatchProjection.targetTitle(target.targetKind, target.targetResourceId,
-        target.targetTitle ?: if (target.targetKind == WatchTargetKind.SESSION) sessionTitle(target.targetResourceId) else null)
+        target.targetTitle ?: if (target.targetKind == WatchTargetKind.SESSION) sessionTitle(target.targetResourceId) else null, l10n)
 
 /** Where a target opens: its session or its task — nothing once it was deleted, or for a kind this build can't name. */
 internal fun watchTargetRoute(target: WatchTarget): OrbitRoute? {

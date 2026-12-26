@@ -104,7 +104,7 @@ final class SessionRequestWiringTests: XCTestCase {
         let file = try source(Self.replyCardPath)
         let card = statements(try section(file, from: "struct SessionReplyCardView: View", to: "\n}\n"))
         XCTAssertTrue(card.contains("if let url = SessionRequestCopy.requestLink(reply) {"))
-        XCTAssertTrue(card.contains("Button(SessionRequestCopy.openRequest) { openURL(url) }"))
+        XCTAssertTrue(card.contains("Button(words.openRequest) { openURL(url) }"))
         // Read-only, both cards: the owner does not answer for a session (contract §9.3). Over the
         // code only: the file's header names the GET the status line reads.
         let code = statements(file).joined(separator: "\n")
@@ -127,7 +127,7 @@ final class SessionRequestWiringTests: XCTestCase {
                       "a revealed reply stays folded")
         XCTAssertTrue(says("FoldedProse(bodyHeight: $bodyHeight, lineHeight: $lineHeight, clamped: clamped)"),
                       "the reply no longer goes through the message card's own fold")
-        XCTAssertTrue(says("Button(expanded ? SessionMessageCard.showLess : SessionMessageCard.showMore)"),
+        XCTAssertTrue(says("Button(expanded ? SessionMessageCard.Words(l10n).showLess : SessionMessageCard.Words(l10n).showMore)"),
                       "the fold's button no longer says the web's words")
         XCTAssertFalse(says(".frame(maxHeight: clamped"),
                        "a second clamp was written into the reply card")

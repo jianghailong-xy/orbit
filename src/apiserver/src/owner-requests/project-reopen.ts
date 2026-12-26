@@ -49,6 +49,7 @@ export function projectReopenAskers(payload: unknown): ProjectReopenAsker[] {
 /** The payload a new request is filed with. */
 export function newProjectReopenPayload(input: {
   projectId: string;
+  projectTitle?: string;
   statusAtAsk: ProjectReopenSettledStatus;
   settledAt: Date;
   plannedWork: string;
@@ -57,6 +58,7 @@ export function newProjectReopenPayload(input: {
 }): ProjectReopenPayload {
   return {
     projectId: input.projectId,
+    ...(input.projectTitle ? { projectTitle: input.projectTitle } : {}),
     statusAtAsk: input.statusAtAsk,
     settledAt: input.settledAt.toISOString(),
     plannedWork: input.plannedWork,

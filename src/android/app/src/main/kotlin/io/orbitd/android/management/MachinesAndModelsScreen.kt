@@ -21,6 +21,12 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.FollowManagedRunner
 import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.composer.rememberManagedRunner
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ENROLL_RECORD
 import io.orbitd.android.navigation.ObjectId
@@ -85,16 +91,16 @@ internal class MachinesAndModelsModel(val api: ManagementApi) {
     }
 
     /** The pools the account is in, as GET providers/shared-pools lists them. */
-    fun memberPools(nowMs: Long) = shared.map { ProviderPools.shared(it, nowMs) }
+    fun memberPools(nowMs: Long, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = shared.map { ProviderPools.shared(it, nowMs, l10n = l10n) }
 
     /** Its own pools — not one the list of those it is in holds too — a Codex one with its people and keys once they are read. */
-    fun ownPools(nowMs: Long) = own.filter { pool -> shared.none { ObjectId.same(it.text("id"), pool.text("id")) } }.map { json ->
-        val pool = ProviderPools.own(json, nowMs)
-        access[pool.id]?.let { ProviderPools.withAccess(pool, it, nowMs) } ?: pool
+    fun ownPools(nowMs: Long, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) = own.filter { pool -> shared.none { ObjectId.same(it.text("id"), pool.text("id")) } }.map { json ->
+        val pool = ProviderPools.own(json, nowMs, l10n = l10n)
+        access[pool.id]?.let { ProviderPools.withAccess(pool, it, nowMs, l10n = l10n) } ?: pool
     }
 
-    fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, nowMs: Long, managedRunnerId: String? = null) =
-        MachinesAndModels.attention(runners, workspaces, memberPools(nowMs), ownPools(nowMs), nowMs, managedRunnerId)
+    fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) =
+        MachinesAndModels.attention(runners, workspaces, memberPools(nowMs, l10n), ownPools(nowMs, l10n), nowMs, managedRunnerId, l10n)
 }
 
 /** Which of the Machines & models page's halves is shown (iOS RunnersListView.Part): Settings opens it twice, as the web's Settings nav
@@ -109,6 +115,7 @@ internal enum class MachinesAndModelsPart { ALL, MACHINES, PROVIDERS }
 @Composable
 internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit,
     part: MachinesAndModelsPart = MachinesAndModelsPart.ALL, record: String? = null) {
+    val l10n = LocalOrbitL10n.current
     val machinesHalf = part != MachinesAndModelsPart.PROVIDERS
     val providersHalf = part != MachinesAndModelsPart.MACHINES
     val model = remember(api) { MachinesAndModelsModel(api) }
@@ -155,22 +162,22 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             if (machinesHalf) when {
                 !machines.loaded && machines.failed -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Machines couldn't be loaded", style = MaterialTheme.typography.titleMedium)
-                    Text(machines.error ?: "Request failed — check your connection.", color = Ink.muted)
-                    Button(onClick = { scope.launch { machines.load() } }) { Text("Retry") }
+                    Text(l10n.t(Settings.machinesLoadFailed), style = MaterialTheme.typography.titleMedium)
+                    Text(machines.error ?: l10n.t(Common.couldNotCompleteAction), color = Ink.muted)
+                    Button(onClick = { scope.launch { machines.load() } }) { Text(l10n.t(Common.retry)) }
                 }
-                !machines.loaded -> Text("Loading…", Modifier.fillMaxWidth().padding(24.dp), color = Ink.muted)
+                !machines.loaded -> Text(l10n.t(Common.loading), Modifier.fillMaxWidth().padding(24.dp), color = Ink.muted)
                 // A later read that failed: the rows stay as last read, under a notice that can be put away.
                 machines.failed -> machines.error?.let { error ->
                     Row(Modifier.fillMaxWidth().background(Ink.amber.copy(alpha = .12f)).padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("⚠ $error", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 2)
-                        TextButton(onClick = { machines.error = null }) { Text("Dismiss") }
+                        TextButton(onClick = { machines.error = null }) { Text(l10n.t(Common.dismiss)) }
                     }
                 }
             }
             if (model.settled) {
-                val attention = model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId })
+                val attention = model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId }, l10n)
                     .filter { part == MachinesAndModelsPart.ALL || it.isMachine == machinesHalf }
                 if (attention.isNotEmpty()) NeedsYouSection(attention) { item ->
                     when (val kind = item.kind) {
@@ -189,21 +196,21 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             }
             if (machinesHalf) {
                 if (machines.loaded && machines.runners.isNotEmpty()) {
-                    FormSection(MachinesAndModels.MACHINES, MachinesAndModels.machinesCount(machines.runners), MachinesAndModels.MACHINES_DETAIL) {
+                    FormSection(MachinesAndModels.machines(l10n), MachinesAndModels.machinesCount(machines.runners, l10n), MachinesAndModels.machinesDetail(l10n)) {
                         MachineRows(machines, now, ::runner, managedStatus) { removing = it }
                     }
                 }
-                FormSection(footer = RunnerCopy.ADD_FOOTER) { TextButton(onClick = { adding = true }) { Text(RunnerCopy.ADD) } }
+                FormSection(footer = l10n.t(Settings.runnerAddFooter)) { TextButton(onClick = { adding = true }) { Text(l10n.t(Settings.runnerAdd)) } }
             }
             if (providersHalf) {
-                PoolsSection(model.memberPools(now), model.ownPools(now), now, ::page)
+                PoolsSection(model.memberPools(now, l10n), model.ownPools(now, l10n), now, ::page)
                 KeysSection(model, ::page)
                 // Each model's tier beside how its SubAgent runs went, and the routing switches: a page of its own, as the web's
                 // Providers → Model routing.
                 FormSection {
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.SETTINGS, "model-routing")) }
                         .padding(vertical = 8.dp).testTag("model-routing"), verticalAlignment = Alignment.CenterVertically) {
-                        Text(ModelRouting.TITLE, Modifier.weight(1f), maxLines = 1)
+                        Text(l10n.t(Settings.pageModelRouting), Modifier.weight(1f), maxLines = 1)
                         Text("›", Modifier.clearAndSetSemantics { }, color = Ink.muted)
                     }
                 }
@@ -213,12 +220,12 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
         notice.Host(Modifier.align(Alignment.BottomCenter))
     }
     removing?.let { runner ->
-        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Remove “${RunnerPage.displayName(runner)}”?") },
-            text = { Text(RunnerCopy.REMOVE_FOOTER) }, confirmButton = {
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text(l10n.t(Projects.runnerRemoveTitle, mapOf("name" to RunnerPage.displayName(runner, l10n = l10n)))) },
+            text = { Text(l10n.t(Settings.runnerRemoveFooter)) }, confirmButton = {
                 TextButton(onClick = { removing = null; scope.launch {
                     machines.press { api.delete("runners/${runner.text("id")}") }?.let { machines.error = it; notice.show(it) }
-                } }) { Text(RunnerCopy.REMOVE, color = Ink.red) }
-            }, dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
+                } }) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
+            }, dismissButton = { TextButton(onClick = { removing = null }) { Text(l10n.t(Common.cancel)) } })
     }
     if (confirmingSetup) ManagedRunnerSetupConfirm(onDismiss = { confirmingSetup = false }) { confirmingSetup = false; setUp() }
     enrolling?.let { code -> AddRunnerDialog(api, onDismiss = { enrolling = null }, enrollCode = code) { enrolling = null } }
@@ -232,37 +239,40 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
 /** Machines & models' Managed runner section (board 3): the managed runner the server offers this account, and its Set up. */
 @Composable
 internal fun ManagedRunnerSection(display: ManagedRunner.Display, busy: Boolean, setUp: () -> Unit) {
-    FormSection(ManagedRunner.Entry.TITLE) { ManagedRunnerEntryRow(display, busy, setUp) }
+    FormSection(ManagedRunner.Entry.title(LocalOrbitL10n.current)) { ManagedRunnerEntryRow(display, busy, setUp) }
 }
 
 /** The managed runner's Set up row, as the section above draws it and Settings' Machines group draws it at its top. */
 @Composable
 internal fun ManagedRunnerEntryRow(display: ManagedRunner.Display, busy: Boolean, setUp: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = setUp).padding(vertical = 8.dp)
         .testTag("managed-runner-entry"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("+", Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(display.title)
-            Text(ManagedRunner.Entry.SUBTITLE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text(ManagedRunner.Entry.subtitle(l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
-        TextButton(enabled = !busy, onClick = setUp) { Text(ManagedRunner.Entry.ACTION) }
+        TextButton(enabled = !busy, onClick = setUp) { Text(ManagedRunner.ensure(l10n)) }
     }
 }
 
 /** The question asked before Set up on an account that already has a machine or a workspace (D3). */
 @Composable
 internal fun ManagedRunnerSetupConfirm(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.testTag("managed-runner-confirm"),
-        title = { Text(ManagedRunner.Confirm.TITLE) }, text = { Text(ManagedRunner.Confirm.BODY) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(ManagedRunner.Confirm.CONFIRM) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ManagedRunner.Confirm.CANCEL) } })
+        title = { Text(ManagedRunner.Confirm.title(l10n)) }, text = { Text(ManagedRunner.Confirm.body(l10n)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(ManagedRunner.ensure(l10n)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(l10n.t(Common.cancel)) } })
 }
 
 /** A line for each thing that waits on a person, in the web's words, each with its way out: a machine's record, a pool's page. */
 @Composable
 private fun NeedsYouSection(items: List<MachinesAndModels.Attention>,
     open: (MachinesAndModels.Attention) -> Unit) {
-    FormSection(MachinesAndModels.NEEDS_YOU) {
+    val l10n = LocalOrbitL10n.current
+    FormSection(MachinesAndModels.needsYou(l10n)) {
         items.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("needs-you:${item.id}"), verticalAlignment = Alignment.CenterVertically,
@@ -275,8 +285,8 @@ private fun NeedsYouSection(items: List<MachinesAndModels.Attention>,
                 }
                 when (item.kind) {
                     is MachinesAndModels.Kind.Offline, is MachinesAndModels.Kind.NoCliSignedIn, is MachinesAndModels.Kind.Updating ->
-                        OutlinedButton(onClick = { open(item) }) { Text(MachinesAndModels.DETAILS) }
-                    is MachinesAndModels.Kind.PoolUnavailable -> OutlinedButton(onClick = { open(item) }) { Text(MachinesAndModels.MANAGE) }
+                        OutlinedButton(onClick = { open(item) }) { Text(MachinesAndModels.details(l10n)) }
+                    is MachinesAndModels.Kind.PoolUnavailable -> OutlinedButton(onClick = { open(item) }) { Text(MachinesAndModels.manage(l10n)) }
                 }
             }
         }
@@ -298,25 +308,26 @@ private fun bold(text: String, names: List<String>): AnnotatedString = buildAnno
 @Composable
 private fun PoolsSection(memberPools: List<Pool>, ownPools: List<Pool>, now: Long, page: (String) -> Unit) {
     if (memberPools.isEmpty() && ownPools.isEmpty()) return
-    FormSection(MachinesAndModels.ACCOUNT_POOLS, footer = MachinesAndModels.ACCOUNT_POOLS_DETAIL) {
+    val l10n = LocalOrbitL10n.current
+    FormSection(MachinesAndModels.accountPools(l10n), footer = MachinesAndModels.accountPoolsDetail(l10n)) {
         val rows = memberPools.map { "shared:${it.id}" to it } + ownPools.map { "own:${it.id}" to it }
         rows.forEachIndexed { index, (record, pool) ->
             if (index > 0) HorizontalDivider()
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { page(record) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (ProviderPools.runsCodex(pool)) {
-                    val value = ProviderPools.codexPoolValue(pool, now)
+                    val value = ProviderPools.codexPoolValue(pool, now, l10n = l10n)
                     Column(Modifier.weight(1f)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(pool.label, Modifier.align(Alignment.CenterVertically), maxLines = 1)
-                            if (ProviderPools.isShared(pool)) Chip("SHARED", Modifier.align(Alignment.CenterVertically), brand = true)
+                            if (ProviderPools.isShared(pool)) Chip(l10n.t(Settings.poolChipSharedUpper), Modifier.align(Alignment.CenterVertically), brand = true)
                         }
-                        Text(ProviderPools.codexPoolLine(pool, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                        Text(ProviderPools.codexPoolLine(pool, now, l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                     }
                     value?.let { Text(it.label, color = poolTone(it.tone), style = MaterialTheme.typography.bodySmall) }
                 } else {
                     Text(pool.label, Modifier.weight(1f), maxLines = 1)
-                    Text(ProviderPools.poolSummary(pool, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                    Text(ProviderPools.poolSummary(pool, now, l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
                 Text("›", Modifier.clearAndSetSemantics { }, color = Ink.muted)
             }
@@ -330,13 +341,14 @@ private fun PoolsSection(memberPools: List<Pool>, ownPools: List<Pool>, now: Lon
  * Keys are added on the web. */
 @Composable
 private fun KeysSection(model: MachinesAndModelsModel, page: (String) -> Unit) {
-    FormSection(MachinesAndModels.API_KEYS, footer = MachinesAndModels.API_KEYS_DETAIL + " " + DeepSeekBalance.EDIT_ON_WEB) {
+    val l10n = LocalOrbitL10n.current
+    FormSection(MachinesAndModels.apiKeys(l10n), footer = MachinesAndModels.apiKeysDetail(l10n) + " " + DeepSeekBalance.editOnWeb(l10n)) {
         when {
             // A read that failed is not a list with nothing in it.
             !model.keysLoaded -> model.keysError?.let { error ->
                 Text(error, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.red)
-            } ?: Text("Loading…", Modifier.padding(vertical = 8.dp), color = Ink.muted)
-            model.keys.isEmpty() -> Text(MachinesAndModels.NO_KEYS, Modifier.padding(vertical = 8.dp), color = Ink.muted)
+            } ?: Text(l10n.t(Common.loading), Modifier.padding(vertical = 8.dp), color = Ink.muted)
+            model.keys.isEmpty() -> Text(MachinesAndModels.noKeys(l10n), Modifier.padding(vertical = 8.dp), color = Ink.muted)
         }
         KeyEngines.byVendor(model.keys).forEachIndexed { index, key ->
             if (index > 0) HorizontalDivider()
@@ -354,15 +366,15 @@ private fun KeysSection(model: MachinesAndModelsModel, page: (String) -> Unit) {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                     }
                     // Every engine it runs on: one key, under each engine that can spend it.
-                    KeyEngines.line(key)?.let { Text(it, Modifier.testTag("key-engines"), style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
+                    KeyEngines.line(key, l10n)?.let { Text(it, Modifier.testTag("key-engines"), style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
                     // A key an account refused runs on: the provider's words, the next trial, Check again (§8).
                     key.str("id")?.takeIf { it.isNotEmpty() }?.let { AccountHealthProviderLine(model.api, it) }
                 }
-                if (key.bool("enabled") == false) Text(MachinesAndModels.DISABLED, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                else if (deepSeek != null) DeepSeekBalance.rowValue(DeepSeekBalance.state(model.balances[deepSeek]))?.let {
+                if (key.bool("enabled") == false) Text(MachinesAndModels.disabled(l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                else if (deepSeek != null) DeepSeekBalance.rowValue(DeepSeekBalance.state(model.balances[deepSeek], l10n), l10n)?.let {
                     Text(it.label, color = poolTone(it.tone), style = MaterialTheme.typography.bodySmall)
                 }
-                else if (cursor != null) CursorCopy.rowValue(key)?.let { Text(it.label, color = poolTone(it.tone), style = MaterialTheme.typography.bodySmall) }
+                else if (cursor != null) CursorCopy.rowValue(key, l10n)?.let { Text(it.label, color = poolTone(it.tone), style = MaterialTheme.typography.bodySmall) }
                 if (record != null) Text("›", Modifier.clearAndSetSemantics { }, color = Ink.muted)
             }
         }

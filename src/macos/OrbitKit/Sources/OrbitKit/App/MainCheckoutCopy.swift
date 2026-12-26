@@ -4,97 +4,204 @@ import Foundation
 /// and the worktree isolation dialogs show, and every rule deciding what they show. A port of
 /// src/shared/src/mainCheckoutGit.ts (docs/main-checkout-git-contract.md, boards
 /// docs/mocks/main-checkout-git/01–04); MainCheckoutTests holds it to the shared fixture's exact lines.
-/// The views only lay these out.
+/// The words are the shared catalog's `projects.checkout…` messages, in the UI language a caller passes
+/// (English by default, which the statics below keep); the views only lay these out.
 public enum MainCheckoutCopy {
     public static let fileLimit = 200
     public static let cardVisibleFiles = 8
 
-    public static let label = "Main checkout"
-    public static let moveToThisWorktree = "Move to this worktree"
-    public static let moveToAWorktree = "Move to a worktree"
-    public static let saveAndClean = "Save to a rescue branch and clean"
-    public static let saveAndCleanHint =
-        "Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone."
-    public static let askAgent = "Ask the agent about it"
-    public static let askAgentHint = "Puts a prompt in the composer; nothing changes until you send it."
-    public static let leaveAsIs = "Leave as is"
-    public static let review = "Review"
-    public static let reviewAndCommitShort = "Review and commit…"
-    public static let reviewMainCheckout = "Review main checkout"
-    public static let notShown = "Not shown: files your .gitignore ignores. Untracked files are included."
-    public static let targetOpenedFrom = "The session you opened this from"
-    public static let targetBusy = "Working now — available when this turn ends"
-    public static let cleanUpCheckout = "Clean up checkout"
-    public static let discard = "Discard"
-    public static let chooseFilesFirst = "Choose files first"
-    public static let moreActions = "More actions"
+    /// The fixed words in one UI language (web `mainCheckoutCopy(t)`, `mainCheckoutIdentityCopy(t)`,
+    /// `mainCheckoutCardHandledCopy(t)`, and the sheet's own words).
+    public struct Words: Sendable {
+        let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var label: String { l10n.t(OrbitL10n.Projects.checkoutLabel) }
+        public var moveToThisWorktree: String { l10n.t(OrbitL10n.Projects.checkoutMoveToThisWorktree) }
+        public var moveToAWorktree: String { l10n.t(OrbitL10n.Projects.checkoutMoveToAWorktree) }
+        public var saveAndClean: String { l10n.t(OrbitL10n.Projects.checkoutSaveAndClean) }
+        public var saveAndCleanHint: String { l10n.t(OrbitL10n.Projects.checkoutSaveAndCleanHint) }
+        public var askAgent: String { l10n.t(OrbitL10n.Projects.checkoutAskAgent) }
+        public var askAgentHint: String { l10n.t(OrbitL10n.Projects.checkoutAskAgentHint) }
+        public var leaveAsIs: String { l10n.t(OrbitL10n.Projects.checkoutLeaveAsIs) }
+        public var review: String { l10n.t(OrbitL10n.Projects.checkoutReview) }
+        public var reviewAndCommitShort: String { l10n.t(OrbitL10n.Projects.checkoutReviewAndCommitShort) }
+        public var reviewMainCheckout: String { l10n.t(OrbitL10n.Projects.checkoutReviewMainCheckout) }
+        public var notShown: String { l10n.t(OrbitL10n.Projects.checkoutNotShown) }
+        public var targetOpenedFrom: String { l10n.t(OrbitL10n.Projects.checkoutTargetOpenedFrom) }
+        public var targetBusy: String { l10n.t(OrbitL10n.Projects.checkoutTargetBusy) }
+        public var cleanUpCheckout: String { l10n.t(OrbitL10n.Projects.checkoutCleanUp) }
+        public var discard: String { l10n.t(OrbitL10n.Projects.checkoutDiscard) }
+        public var chooseFilesFirst: String { l10n.t(OrbitL10n.Projects.checkoutChooseFilesFirst) }
+        public var moreActions: String { l10n.t(OrbitL10n.Projects.checkoutMoreActions) }
+        public var cardHandledResult: String { l10n.t(OrbitL10n.Projects.checkoutHandledResult) }
+        public var cardHandledGone: String { l10n.t(OrbitL10n.Projects.checkoutHandledGone) }
+        public var loading: String { l10n.t(OrbitL10n.Projects.checkoutReading) }
+        public var readFailed: String { l10n.t(OrbitL10n.Projects.checkoutCouldntRead) }
+        public var binaryFile: String { l10n.t(OrbitL10n.Projects.checkoutBinaryFile) }
+        public var patchCut: String { l10n.t(OrbitL10n.Projects.checkoutPatchCut) }
+        public var noFiles: String { l10n.t(OrbitL10n.Projects.checkoutNoFiles) }
+        public var sending: String { l10n.t(OrbitL10n.Projects.checkoutSending) }
+        public var actionFailed: String { l10n.t(OrbitL10n.Projects.checkoutActionFailed) }
+        public var notPushed: String { l10n.t(OrbitL10n.Projects.checkoutNotPushedBack) }
+        public var identityName: String { l10n.t(OrbitL10n.Projects.checkoutIdentityName) }
+        public var identityEmail: String { l10n.t(OrbitL10n.Projects.checkoutIdentityEmail) }
+        public var identitySubmit: String { l10n.t(OrbitL10n.Projects.checkoutIdentitySubmit) }
+        public var identitySaving: String { l10n.t(OrbitL10n.Projects.checkoutIdentitySaving) }
+        public var askPrefix: String { l10n.t(OrbitL10n.Projects.checkoutAskPrefix) }
+        public var askPlaceholder: String { l10n.t(OrbitL10n.Projects.checkoutAskPlaceholder) }
+        /// The sheet's chrome, which the board leaves to the client.
+        public var binary: String { l10n.t(OrbitL10n.Projects.checkoutBinary) }
+        public var chosen: String { l10n.t(OrbitL10n.Projects.checkoutChosen) }
+        public var notChosen: String { l10n.t(OrbitL10n.Projects.checkoutNotChosen) }
+        public var more: String { l10n.t(OrbitL10n.Projects.checkoutMore) }
+        public var tryAgain: String { l10n.t(OrbitL10n.Projects.checkoutTryAgain) }
+        public var untitled: String { l10n.t(OrbitL10n.Projects.checkoutUntitledSession) }
+        public var files: String { l10n.t(OrbitL10n.Projects.checkoutFilesHeader) }
+        public var noMessage: String { l10n.t(OrbitL10n.Projects.branchNoMessage) }
+        public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+        public var close: String { l10n.t(OrbitL10n.Common.close) }
+        public var done: String { l10n.t(OrbitL10n.Common.done) }
+
+        /// The Mac window's title: "Main checkout — <workspace>".
+        public func windowTitle(_ name: String) -> String {
+            l10n.t(OrbitL10n.Projects.checkoutWindowTitle, ["label": .text(label), "name": .text(name)])
+        }
+
+        /// The sheet's header: "Checked 12s ago", "Checked 3m ago".
+        public func checked(seconds: Int) -> String {
+            seconds < 60
+                ? l10n.t(OrbitL10n.Projects.checkoutCheckedSeconds, ["count": .text(String(seconds))])
+                : l10n.t(OrbitL10n.Projects.checkoutCheckedMinutesShort, ["count": .text(String(seconds / 60))])
+        }
+
+        /// A commit's file count: "3 files", or "200+ files" past the runner's cap.
+        public func commitFiles(_ n: Int, truncated: Bool) -> String {
+            truncated ? l10n.t(OrbitL10n.Projects.branchFilesAtLeast, ["count": .number(n)])
+                : MainCheckoutCopy.filesCount(n, l10n: l10n)
+        }
+    }
+
+    static let en = Words(OrbitL10n(.en))
+
+    public static let label = en.label
+    public static let moveToThisWorktree = en.moveToThisWorktree
+    public static let moveToAWorktree = en.moveToAWorktree
+    public static let saveAndClean = en.saveAndClean
+    public static let saveAndCleanHint = en.saveAndCleanHint
+    public static let askAgent = en.askAgent
+    public static let askAgentHint = en.askAgentHint
+    public static let leaveAsIs = en.leaveAsIs
+    public static let review = en.review
+    public static let reviewAndCommitShort = en.reviewAndCommitShort
+    public static let reviewMainCheckout = en.reviewMainCheckout
+    public static let notShown = en.notShown
+    public static let targetOpenedFrom = en.targetOpenedFrom
+    public static let targetBusy = en.targetBusy
+    public static let cleanUpCheckout = en.cleanUpCheckout
+    public static let discard = en.discard
+    public static let chooseFilesFirst = en.chooseFilesFirst
+    public static let moreActions = en.moreActions
     /// A handled card's muted line, in place of its Move hint (`MAIN_CHECKOUT_CARD_HANDLED_COPY`).
-    public static let cardHandledResult = "Handled — see the result below"
-    public static let cardHandledGone = "These changes are no longer in the main checkout"
+    public static let cardHandledResult = en.cardHandledResult
+    public static let cardHandledGone = en.cardHandledGone
     /// How old a card must be before the heartbeat's checkout can speak for it (`MAIN_CHECKOUT_CARD_HEALTH_LAG_SECONDS`):
     /// right after the card the heartbeat still reports the checkout from before the turn.
     public static let cardHealthLagSeconds: Double = 120
     /// The sheet's own words, which the board leaves to the client.
-    public static let loading = "Reading the main checkout…"
-    public static let readFailed = "Couldn't read the main checkout"
-    public static let binaryFile = "Binary file — no diff to show."
-    public static let patchCut = "The diff is cut off here."
-    public static let noFiles = "No uncommitted files."
-    public static let sending = "Sent — waiting for the runner…"
-    public static let actionFailed = "Couldn't send that to the runner"
+    public static let loading = en.loading
+    public static let readFailed = en.readFailed
+    public static let binaryFile = en.binaryFile
+    public static let patchCut = en.patchCut
+    public static let noFiles = en.noFiles
+    public static let sending = en.sending
+    public static let actionFailed = en.actionFailed
 
     // MARK: counting words
 
-    public static func filesCount(_ n: Int) -> String { "\(n) \(n == 1 ? "file" : "files")" }
-
-    static func uncommittedFiles(_ n: Int, other: Bool = false) -> String {
-        "\(n) \(other ? "other " : "")uncommitted \(n == 1 ? "file" : "files")"
+    public static func filesCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutFiles, ["count": .number(n)])
     }
 
-    static func commitsCount(_ n: Int) -> String { "\(n) \(n == 1 ? "commit" : "commits")" }
+    static func uncommittedFiles(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutUncommittedFiles, ["count": .number(n)])
+    }
 
     public static func shortSha(_ sha: String?) -> String { String((sha ?? "").prefix(7)) }
 
     /// "a", "a and b", "a, b and c", "a, b, c and 4 more".
-    public static func namePaths(_ paths: [String]) -> String {
+    public static func namePaths(_ paths: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if paths.count <= 1 { return paths.first ?? "" }
-        if paths.count <= 3 { return paths.dropLast().joined(separator: ", ") + " and " + paths[paths.count - 1] }
-        return paths.prefix(3).joined(separator: ", ") + " and \(paths.count - 3) more"
+        let separator = l10n.t(OrbitL10n.Projects.checkoutPathsSeparator)
+        if paths.count <= 3 {
+            return l10n.t(OrbitL10n.Projects.checkoutPathsAnd,
+                          ["paths": .text(paths.dropLast().joined(separator: separator)), "last": .text(paths[paths.count - 1])])
+        }
+        return l10n.t(OrbitL10n.Projects.checkoutPathsMore,
+                      ["paths": .text(paths.prefix(3).joined(separator: separator)), "count": .text(String(paths.count - 3))])
     }
 
     // MARK: board 01 — the card
 
-    public static func cardTitle(fileCount: Int, truncated: Bool) -> String {
-        truncated
-            ? "At least \(filesCount(fileCount)) changed in the main checkout during this turn"
-            : "\(filesCount(fileCount)) changed in the main checkout during this turn"
+    public static func cardTitle(fileCount: Int, truncated: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(truncated ? OrbitL10n.Projects.checkoutCardTitleAtLeast : OrbitL10n.Projects.checkoutCardTitle,
+               ["count": .number(fileCount)])
     }
 
-    public static func cardSubtitle(root: String, branch: String?) -> String {
-        let at = branch.map { "\(root) on \($0)" } ?? root
-        return "\(at), outside this session's worktree. Orbit saw them appear; it can't tell who wrote them."
+    /// The card's second line as segments: the root (tag 0) and the branch (tag 1) are set in monospace.
+    public static func cardSubtitleSegments(root: String, branch: String?,
+                                            l10n: OrbitL10n = OrbitL10n(.en)) -> [OrbitL10n.Segment] {
+        if let branch {
+            return l10n.segments(OrbitL10n.Projects.checkoutCardWhere, ["root": .text(root), "branch": .text(branch)])
+        }
+        return l10n.segments(OrbitL10n.Projects.checkoutCardWhereNoBranch, ["root": .text(root)])
     }
 
-    public static func moreFiles(_ hidden: Int) -> String { "and \(hidden) more" }
+    public static func cardSubtitle(root: String, branch: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let branch {
+            return l10n.t(OrbitL10n.Projects.checkoutCardWhere, ["root": .text(root), "branch": .text(branch)])
+        }
+        return l10n.t(OrbitL10n.Projects.checkoutCardWhereNoBranch, ["root": .text(root)])
+    }
 
-    public static func truncatedNote(limit: Int = fileLimit) -> String { "Orbit stopped counting at \(limit) files." }
+    public static func moreFiles(_ hidden: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutMoreFiles, ["count": .text(String(hidden))])
+    }
 
-    public static func reviewAndCommit(branch: String) -> String { "Review and commit to \(branch)…" }
+    public static func truncatedNote(limit: Int = fileLimit, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutTruncated, ["limit": .text(String(limit))])
+    }
 
-    public static func moveHint(sessionBranch: String) -> String {
-        "Copies them onto \(sessionBranch), then clears them from the main checkout. A recovery branch is saved first."
+    public static func reviewAndCommit(branch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutReviewAndCommit, ["branch": .text(branch)])
+    }
+
+    /// The Move hint as segments: the session's branch (tag 0) is set in monospace.
+    public static func moveHintSegments(sessionBranch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> [OrbitL10n.Segment] {
+        l10n.segments(OrbitL10n.Projects.checkoutMoveHint, ["branch": .text(sessionBranch)])
+    }
+
+    public static func moveHint(sessionBranch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutMoveHint, ["branch": .text(sessionBranch)])
     }
 
     // MARK: board 02 — the review sheet
 
-    public static func chooseFiles(chosen: Int, total: Int) -> String { "Choose files to commit · \(chosen) of \(total)" }
+    public static func chooseFiles(chosen: Int, total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutChooseFiles, ["chosen": .text(String(chosen)), "total": .text(String(total))])
+    }
 
-    public static func commitButton(chosen: Int, branch: String) -> String { "Commit \(filesCount(chosen)) to \(branch)" }
+    public static func commitButton(chosen: Int, branch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutCommitFiles, ["count": .number(chosen), "branch": .text(branch)])
+    }
 
-    public static func uncommitted(_ n: Int) -> String { "\(n) uncommitted" }
+    public static func uncommitted(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutUncommitted, ["count": .text(String(n))])
+    }
 
     /// A commit's message (`mainCheckoutDefaultCommitMessage`): the sheet has no box to type one in, so it is named
-    /// after the chosen files — base names, and Add or Remove when every file was added or deleted.
+    /// after the chosen files — base names, and Add or Remove when every file was added or deleted. English in
+    /// every UI language: it is written into the repository.
     public static func defaultCommitMessage(_ files: [MainCheckoutFile]) -> String {
         func all(_ status: String) -> Bool { !files.isEmpty && files.allSatisfy { $0.status == status } }
         let verb = all("A") ? "Add" : all("D") ? "Remove" : "Update"
@@ -104,58 +211,76 @@ public enum MainCheckoutCopy {
         return "\(verb) \(names.prefix(3).joined(separator: ", ")) and \(more) more \(more == 1 ? "file" : "files")"
     }
 
-    public static func discardButton(chosen: Int) -> String { "Discard \(filesCount(chosen))" }
+    public static func discardButton(chosen: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutDiscardFiles, ["count": .number(chosen)])
+    }
 
     /// The review sheet's ⋯ menu: Move acts on the chosen files, so it says how many.
-    public static func moveFiles(chosen: Int) -> String {
-        chosen > 0 ? "Move \(filesCount(chosen)) to a worktree" : moveToAWorktree
+    public static func moveFiles(chosen: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        chosen > 0 ? l10n.t(OrbitL10n.Projects.checkoutMoveFiles, ["count": .number(chosen)])
+            : l10n.t(OrbitL10n.Projects.checkoutMoveToAWorktree)
     }
 
     /// The review sheet's ⋯ menu: Save acts on every uncommitted file, chosen or not, so it says "all" and the
     /// total. A count the runner stopped at is a lower bound, so it is left out.
-    public static func saveAllAndClean(total: Int, truncated: Bool) -> String {
-        if truncated || total < 1 { return saveAndClean }
-        return total == 1 ? "Save 1 file to a rescue branch and clean" : "Save all \(total) files to a rescue branch and clean"
+    public static func saveAllAndClean(total: Int, truncated: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if truncated || total < 1 { return l10n.t(OrbitL10n.Projects.checkoutSaveAndClean) }
+        return l10n.t(OrbitL10n.Projects.checkoutSaveAllAndClean, ["count": .number(total)])
     }
 
-    public static func discardTitle(chosen: Int) -> String { "Discard \(filesCount(chosen))?" }
+    public static func discardTitle(chosen: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutDiscardTitle, ["count": .number(chosen)])
+    }
 
-    public static func discardBody(chosen: Int, branch: String) -> String {
-        "\(chosen == 1 ? "It goes" : "They go") back to the last commit on \(branch); new files are deleted. "
-            + "A copy of the main checkout is saved on orbit/rescue-… first."
+    public static func discardBody(chosen: Int, branch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutDiscardBody, ["count": .number(chosen), "branch": .text(branch)])
     }
 
     /// "3 uncommitted files", "Clean · 1 commit not pushed", or both.
-    public static func barStatus(fileCount: Int, ahead: Int) -> String {
-        var parts = [fileCount > 0 ? uncommittedFiles(fileCount) : "Clean"]
-        if ahead > 0 { parts.append("\(commitsCount(ahead)) not pushed") }
+    public static func barStatus(fileCount: Int, ahead: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var parts = [fileCount > 0 ? uncommittedFiles(fileCount, l10n: l10n) : l10n.t(OrbitL10n.Projects.checkoutClean)]
+        if ahead > 0 { parts.append(l10n.t(OrbitL10n.Projects.checkoutNotPushed, ["count": .number(ahead)])) }
         return parts.joined(separator: " · ")
     }
 
-    public static func pushLabel(upstream: String) -> String { "Push to \(upstream)" }
+    /// The bar's status a phone-width row falls back to: "1 not pushed".
+    public static func notPushedShort(_ ahead: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutNotPushedShort, ["count": .text(String(ahead))])
+    }
+
+    public static func pushLabel(upstream: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutPushTo, ["upstream": .text(upstream)])
+    }
 
     // MARK: board 02-native — the commits not pushed
 
     /// The back button of a commit opened from the group.
-    public static let notPushed = "Not pushed"
+    public static let notPushed = en.notPushed
 
     /// The review sheet's group heading: "Not pushed · 4".
-    public static func notPushedHeading(_ ahead: Int) -> String { "\(notPushed) · \(ahead)" }
+    public static func notPushedHeading(_ ahead: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutNotPushedTitle, ["count": .text(String(ahead))])
+    }
 
     /// Under the group: "On develop, not on origin/develop."
-    public static func notPushedFooter(branch: String?, upstream: String?) -> String {
-        "On \(branch ?? "HEAD"), not on \(upstream ?? "its upstream")."
+    public static func notPushedFooter(branch: String?, upstream: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutOnNotOn,
+               ["branch": .text(branch ?? "HEAD"), "upstream": .text(upstream ?? l10n.t(OrbitL10n.Projects.checkoutItsUpstream))])
     }
 
     /// Past the runner's cap: "and 5 more not listed".
-    public static func moreNotListed(_ count: Int) -> String { "and \(count) more not listed" }
+    public static func moreNotListed(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutMoreNotListed, ["count": .text(String(count))])
+    }
 
     /// A folded commit list's way out: "3 more".
-    public static func moreCommits(_ hidden: Int) -> String { "\(hidden) more" }
+    public static func moreCommits(_ hidden: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutMoreCommits, ["count": .text(String(hidden))])
+    }
 
     /// Before Commit and Push when the branch is one a project lands on. It informs; it never blocks.
-    public static func managedBranchWarning(projectTitle: String) -> String {
-        "This skips project \(projectTitle)'s landing check."
+    public static func managedBranchWarning(projectTitle: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutManagedBranchWarning, ["project": .text(projectTitle)])
     }
 
     // MARK: board 03 — result lines
@@ -208,44 +333,56 @@ public enum MainCheckoutCopy {
 
     private static func nothing(_ kind: MainCheckoutActionKind) -> String {
         switch kind {
-        case .move: return "Nothing moved"
-        case .commit: return "Nothing committed"
-        case .push: return "Nothing pushed"
-        case .rescue: return "Nothing saved"
-        case .discard: return "Nothing discarded"
-        case .setIdentity: return "Nothing set"
+        case .move: return OrbitL10n.Projects.checkoutNothingMoved
+        case .commit: return OrbitL10n.Projects.checkoutNothingCommitted
+        case .push: return OrbitL10n.Projects.checkoutNothingPushed
+        case .rescue: return OrbitL10n.Projects.checkoutNothingSaved
+        case .discard: return OrbitL10n.Projects.checkoutNothingDiscarded
+        case .setIdentity: return OrbitL10n.Projects.checkoutNothingSet
         }
     }
 
+    /// ACTION_FAILED: what git could not do, as its catalog key.
     private static func gitVerb(_ kind: MainCheckoutActionKind) -> String {
         switch kind {
-        case .rescue: return "save"
-        case .setIdentity: return "set the name and email"
-        default: return kind.rawValue
+        case .move: return OrbitL10n.Projects.checkoutGitMove
+        case .commit: return OrbitL10n.Projects.checkoutGitCommit
+        case .push: return OrbitL10n.Projects.checkoutGitPush
+        case .rescue: return OrbitL10n.Projects.checkoutGitSave
+        case .discard: return OrbitL10n.Projects.checkoutGitDiscard
+        case .setIdentity: return OrbitL10n.Projects.checkoutGitSet
         }
     }
 
     /// GIT_IDENTITY_MISSING: the git write the action needed first.
     private static func identityNeededFor(_ kind: MainCheckoutActionKind) -> String {
         switch kind {
-        case .commit, .push, .setIdentity: return "commit"
-        case .move, .rescue, .discard: return "save a rescue branch"
+        case .commit, .push, .setIdentity: return OrbitL10n.Projects.checkoutGitCommit
+        case .move, .rescue, .discard: return OrbitL10n.Projects.checkoutGitSaveRescue
         }
     }
 
-    private static func cant(_ kind: MainCheckoutActionKind) -> String { "Can't \(gitVerb(kind)) right now" }
+    private static func cant(_ kind: MainCheckoutActionKind) -> String {
+        switch kind {
+        case .move: return OrbitL10n.Projects.checkoutCantMove
+        case .commit: return OrbitL10n.Projects.checkoutCantCommit
+        case .push: return OrbitL10n.Projects.checkoutCantPush
+        case .rescue: return OrbitL10n.Projects.checkoutCantSave
+        case .discard: return OrbitL10n.Projects.checkoutCantDiscard
+        case .setIdentity: return OrbitL10n.Projects.checkoutCantSet
+        }
+    }
 
+    /// CHECKOUT_BLOCKED: the state in the way, as its sentence's catalog key.
     private static func blockedState(_ state: String?) -> String {
         switch state {
-        case "unmerged": return "has unresolved conflicts"
-        case "merge", "rebase", "revert", "cherry-pick": return "is in the middle of a \(state!)"
-        default: return "is in the middle of an unfinished operation"
+        case "unmerged": return OrbitL10n.Projects.checkoutBlockedUnmerged
+        case "merge": return OrbitL10n.Projects.checkoutBlockedMerge
+        case "rebase": return OrbitL10n.Projects.checkoutBlockedRebase
+        case "revert": return OrbitL10n.Projects.checkoutBlockedRevert
+        case "cherry-pick": return OrbitL10n.Projects.checkoutBlockedCherryPick
+        default: return OrbitL10n.Projects.checkoutBlockedUnfinished
         }
-    }
-
-    private static func quoted(_ gitMessage: String?) -> String {
-        guard let gitMessage, !gitMessage.isEmpty else { return "" }
-        return " (“\(gitMessage)”)"
     }
 
     private static func remoteOf(_ upstream: String?) -> String {
@@ -257,156 +394,160 @@ public enum MainCheckoutCopy {
         ResultLine(tone: tone, lead: lead, text: lead + rest, link: link)
     }
 
-    /// The one line an action's outcome writes into the session (board 03).
-    public static func resultLine(_ r: MainCheckoutActionResult, view: LineView = LineView()) -> ResultLine {
+    /// The one line an action's outcome writes into the session (board 03). Its lead and its rest are
+    /// messages of their own; a rest carries the space (or none) its language puts after the lead.
+    public static func resultLine(_ r: MainCheckoutActionResult, view: LineView = LineView(),
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> ResultLine {
+        typealias P = OrbitL10n.Projects
+        func t(_ key: String, _ params: [String: OrbitL10n.Argument] = [:]) -> String { l10n.t(key, params) }
         let branch = r.branch ?? "HEAD"
         let upstream = r.upstream ?? "origin/\(branch)"
-        let none = nothing(r.kind)
-        let n = filesCount(r.fileCount ?? 0)
+        let none = t(P.checkoutLead, ["outcome": .text(t(nothing(r.kind)))])
+        let cantNow = t(P.checkoutLead, ["outcome": .text(t(cant(r.kind)))])
+        let count = OrbitL10n.Argument.number(r.fileCount ?? 0)
         let paths = r.paths ?? []
+        let named = namePaths(paths, l10n: l10n)
+        let rescueBranch = r.rescueBranch ?? ""
+        let runner = r.runnerName ?? t(P.checkoutTheRunner)
+        let reason = (r.gitMessage ?? "").isEmpty ? "" : t(P.checkoutGitReason, ["message": .text(r.gitMessage ?? "")])
+        func after() -> String {
+            (r.remaining ?? 0) > 0
+                ? t(P.checkoutAfterRemaining, ["count": .number(r.remaining ?? 0), "branch": .text(rescueBranch)])
+                : t(P.checkoutAfterClean, ["branch": .text(rescueBranch)])
+        }
 
         if r.status == "done" {
             switch r.kind {
             case .move:
-                let into: String
+                let lead: String
                 if let title = view.targetTitle, let target = r.targetSessionId, target != view.sessionId {
-                    into = "into the worktree of “\(title)”"
+                    lead = t(P.checkoutMovedInto, ["count": count, "session": .text(title)])
                 } else {
-                    into = "into this worktree"
+                    lead = t(P.checkoutMovedHere, ["count": count])
                 }
-                let after = (r.remaining ?? 0) > 0
-                    ? " The main checkout still has \(uncommittedFiles(r.remaining ?? 0, other: true))."
-                    : " The main checkout is clean again."
-                return line(.ok, "Moved \(n) \(into).", "\(after) A copy of what it held is on \(r.rescueBranch ?? "").",
-                            Link(action: .viewChanges, label: "View changes"))
+                return line(.ok, lead, after(), Link(action: .viewChanges, label: t(P.checkoutViewChanges)))
             case .commit:
-                let tail = view.isolated ? " This session's branch is unchanged." : ""
-                return line(.ok, "Committed \(n) to \(branch)",
-                            " in the main checkout as \(shortSha(r.head)) “\(r.subject ?? "")”. Not pushed yet.\(tail)",
-                            Link(action: .push, label: pushLabel(upstream: upstream)))
+                return line(.ok, t(P.checkoutCommitted, ["count": count, "branch": .text(branch)]),
+                            t(view.isolated ? P.checkoutCommittedRest : P.checkoutCommittedRestShared,
+                              ["sha": .text(shortSha(r.head)), "subject": .text(r.subject ?? "")]),
+                            Link(action: .push, label: pushLabel(upstream: upstream, l10n: l10n)))
             case .push:
-                let remote = remoteOf(upstream)
+                let lead = t(P.checkoutPushed, ["branch": .text(branch), "remote": .text(remoteOf(upstream))])
                 if let before = r.remoteBefore, !before.isEmpty {
-                    return line(.ok, "Pushed \(branch) to \(remote)", " (\(shortSha(before))..\(shortSha(r.remoteAfter))).")
+                    return line(.ok, lead, t(P.checkoutPushedRange, ["range": .text("\(shortSha(before))..\(shortSha(r.remoteAfter))")]))
                 }
-                return line(.ok, "Pushed \(branch) to \(remote)", " as a new branch (\(shortSha(r.remoteAfter))).")
+                return line(.ok, lead, t(P.checkoutPushedNewBranch, ["sha": .text(shortSha(r.remoteAfter))]))
             case .rescue:
-                return line(.ok, "Saved \(n) to \(r.rescueBranch ?? "")",
-                            " and returned the main checkout to \(shortSha(r.head)). Ignored files were left alone.",
-                            Link(action: .openInNewSession, label: "Open in a new session"))
+                return line(.ok, t(P.checkoutSaved, ["count": count, "branch": .text(rescueBranch)]),
+                            t(P.checkoutSavedRest, ["sha": .text(shortSha(r.head))]),
+                            Link(action: .openInNewSession, label: t(P.checkoutOpenInNewSession)))
             case .discard:
-                let after = (r.remaining ?? 0) > 0
-                    ? " The main checkout still has \(uncommittedFiles(r.remaining ?? 0, other: true))."
-                    : " The main checkout is clean again."
-                return line(.ok, "Discarded \(n) from the main checkout.", "\(after) A copy of what it held is on \(r.rescueBranch ?? "").")
+                return line(.ok, t(P.checkoutDiscarded, ["count": count]), after())
             case .setIdentity:
-                return line(.ok, "Saved the git name and email for \(r.root)",
-                            " on \(r.runnerName ?? "the runner") to that repository's .git/config only.")
+                return line(.ok, t(P.checkoutIdentitySaved, ["root": .text(r.root)]),
+                            t(P.checkoutIdentitySavedRest, ["runner": .text(runner)]))
             }
         }
 
-        let reviewAgain = Link(action: .reviewAgain, label: "Review again")
+        let reviewAgain = Link(action: .reviewAgain, label: t(P.checkoutReviewAgain))
         switch r.code {
         case "FINGERPRINT_STALE":
-            return line(.refused, "\(none):",
-                        " the main checkout changed since you looked\(paths.isEmpty ? "" : " (\(namePaths(paths)))").",
+            return line(.refused, none,
+                        paths.isEmpty ? t(P.checkoutStale) : t(P.checkoutStalePaths, ["paths": .text(named)]),
                         reviewAgain)
         case "HEAD_MOVED":
-            return line(.refused, "\(none):", " \(branch) moved to \(shortSha(r.head)) since you looked.", reviewAgain)
+            return line(.refused, none, t(P.checkoutHeadMoved, ["branch": .text(branch), "sha": .text(shortSha(r.head))]),
+                        reviewAgain)
         case "MOVE_CONFLICT":
-            let one = paths.count == 1
-            return line(.refused, "\(none):",
-                        " \(namePaths(paths)) \(one ? "is" : "are") also changed in this worktree, in the same lines. "
-                            + "Commit \(one ? "it" : "them") to \(branch) or save \(one ? "it" : "them") to a rescue branch instead, "
-                            + "or ask the agent to combine them.",
-                        Link(action: .askAgentCombine, label: "ask the agent to combine them"))
+            return line(.refused, none,
+                        t(P.checkoutMoveConflict, ["paths": .text(named), "count": .number(paths.count), "branch": .text(branch)]),
+                        Link(action: .askAgentCombine, label: t(P.checkoutAskCombine)))
         case "MOVE_SOURCE_CHANGED":
-            return line(.refused, "Copied \(n) into this worktree but left them in the main checkout:",
-                        " \(namePaths(paths)) changed while they were moving. A copy of what it held is on \(r.rescueBranch ?? "").",
-                        Link(action: .reviewAgain, label: reviewMainCheckout))
+            return line(.refused, t(P.checkoutCopiedNotCleared, ["count": count]),
+                        t(P.checkoutChangedWhileMoving, ["paths": .text(named), "branch": .text(rescueBranch)]),
+                        Link(action: .reviewAgain, label: t(P.checkoutReviewMainCheckout)))
         case "TARGET_BUSY":
-            return line(.refused, "\(none):", " that session is working on a turn. Move the files when it ends.")
+            return line(.refused, none, t(P.checkoutTargetWorking))
         case "CHECKOUT_BLOCKED":
-            return line(.refused, "\(cant(r.kind)):", " the main checkout \(blockedState(r.state)).",
-                        Link(action: .cleanUpCheckout, label: cleanUpCheckout))
+            return line(.refused, cantNow, t(blockedState(r.state)),
+                        Link(action: .cleanUpCheckout, label: t(P.checkoutCleanUp)))
         case "DETACHED":
-            return line(.refused, "\(cant(r.kind)):", " the main checkout isn't on a branch (detached HEAD).")
+            return line(.refused, cantNow, t(P.checkoutDetached))
         case "NO_HEAD":
-            return line(.refused, "\(cant(r.kind)):", " the main checkout has no commits yet.")
+            return line(.refused, cantNow, t(P.checkoutNoHead))
         case "NOTHING_TO_PUSH":
-            return line(.refused, "Nothing to push:", " \(branch) is already on \(upstream).")
+            return line(.refused, t(P.checkoutNothingToPush),
+                        t(P.checkoutAlreadyOn, ["branch": .text(branch), "upstream": .text(upstream)]))
         case "NO_REMOTE":
-            return line(.refused, "\(none):", " \(branch) has no upstream and the main checkout has no remote named origin.")
+            return line(.refused, none, t(P.checkoutNoRemote, ["branch": .text(branch)]))
         case "PUSH_REJECTED":
-            let has = (r.behind ?? 0) > 0 ? "has \(commitsCount(r.behind ?? 0))" : "has commits"
-            return line(.refused, "Push rejected:",
-                        " \(upstream) \(has) the main checkout doesn't. Nothing was changed, and Orbit never force-pushes.",
-                        Link(action: .askAgentRebasePush, label: "Ask the agent to rebase and push"))
+            let behind = r.behind ?? 0
+            return line(.refused, t(P.checkoutPushRejected),
+                        behind > 0
+                            ? t(P.checkoutPushRejectedBehind, ["upstream": .text(upstream), "count": .number(behind)])
+                            : t(P.checkoutPushRejectedCommits, ["upstream": .text(upstream)]),
+                        Link(action: .askAgentRebasePush, label: t(P.checkoutAskRebasePush)))
         case "PUSH_AUTH_FAILED":
-            return line(.refused, "Push failed:",
-                        " the runner's git couldn't authenticate to \(remoteOf(upstream))\(quoted(r.gitMessage)). Your commit is still in the main checkout.")
+            return line(.refused, t(P.checkoutPushFailed),
+                        t(P.checkoutPushAuthFailed, ["remote": .text(remoteOf(upstream)), "reason": .text(reason)]))
         case "PUSH_FAILED":
-            return line(.refused, "Push failed:",
-                        " git couldn't push to \(remoteOf(upstream))\(quoted(r.gitMessage)). Your commit is still in the main checkout.")
+            return line(.refused, t(P.checkoutPushFailed),
+                        t(P.checkoutPushCouldnt, ["remote": .text(remoteOf(upstream)), "reason": .text(reason)]))
         case "RESCUE_FAILED":
-            return line(.refused, "\(none):",
-                        " Orbit couldn't save the main checkout to a rescue branch first\(quoted(r.gitMessage)). The main checkout was left as it was.")
+            return line(.refused, none, t(P.checkoutRescueFailed, ["reason": .text(reason)]))
         case "ACTION_FAILED":
+            let action = t(gitVerb(r.kind))
             // A Discard that failed part way: every chosen file is on its rescue branch.
             if let rescue = r.rescueBranch, !rescue.isEmpty {
-                return line(.refused, "\(none):",
-                            " git couldn't \(gitVerb(r.kind))\(quoted(r.gitMessage)). A copy of what the main checkout held is on \(rescue).",
+                return line(.refused, none,
+                            t(P.checkoutGitCouldntCopy, ["action": .text(action), "reason": .text(reason), "branch": .text(rescue)]),
                             reviewAgain)
             }
-            return line(.refused, "\(none):",
-                        " git couldn't \(gitVerb(r.kind))\(quoted(r.gitMessage)). The main checkout was left as it was.")
+            return line(.refused, none, t(P.checkoutGitCouldnt, ["action": .text(action), "reason": .text(reason)]))
         case "GIT_IDENTITY_MISSING":
-            return line(.refused, "\(none):",
-                        " git on \(r.runnerName ?? "the runner") has no name or email for \(r.root), so Orbit couldn't "
-                            + "\(identityNeededFor(r.kind)). Nothing was changed. Add a name and email to continue.")
+            return line(.refused, none,
+                        t(P.checkoutIdentityMissing,
+                          ["runner": .text(runner), "root": .text(r.root), "action": .text(t(identityNeededFor(r.kind)))]))
         case "ACTION_IN_FLIGHT":
-            return line(.refused, "\(none):", " another action on this main checkout is still running. Try again when it finishes.")
+            return line(.refused, none, t(P.checkoutInFlight))
         case "CHECKOUT_NOT_REPORTED":
-            return line(.refused, "\(none):", " \(r.runnerName ?? "the runner") hasn't reported this main checkout yet. Try again in a minute.")
+            return line(.refused, none, t(P.checkoutNotReported, ["runner": .text(runner)]))
         case "RUNNER_OFFLINE":
-            return line(.waiting, "Waiting for the runner",
-                        " — \(r.runnerName ?? "the runner") hasn't checked in for \(r.minutes ?? 0) min. "
-                            + "Nothing has been changed; this runs when it's back, or you can cancel.",
-                        Link(action: .cancel, label: "Cancel"))
+            return line(.waiting, t(P.checkoutWaitingRunner),
+                        t(P.checkoutWaitingRunnerRest, ["runner": .text(runner), "minutes": .text(String(r.minutes ?? 0))]),
+                        Link(action: .cancel, label: t(OrbitL10n.Common.cancel)))
         case "TIMEOUT":
-            return line(.refused, "Timed out:",
-                        " \(r.runnerName ?? "the runner") didn't answer within \(r.minutes ?? 0) min, so Orbit stopped waiting. "
-                            + "If it ran the action anyway, its result will appear here.")
+            return line(.refused, t(P.checkoutTimedOut),
+                        t(P.checkoutTimedOutRest, ["runner": .text(runner), "minutes": .text(String(r.minutes ?? 0))]))
         case "CANCELLED":
-            return line(.refused, "Cancelled:", " nothing was changed.")
+            return line(.refused, t(P.checkoutCancelled), t(P.checkoutCancelledRest))
         default:
-            return line(.refused, "\(none).", "")
+            return line(.refused, t(P.checkoutLeadAlone, ["outcome": .text(t(nothing(r.kind)))]), "")
         }
     }
 
-    // MARK: "Ask the agent …" prompts (the contract leaves their words to the client)
-
     // MARK: the form under a GIT_IDENTITY_MISSING line
 
-    public static let identityName = "Name"
-    public static let identityEmail = "Email"
-    public static let identitySubmit = "Save and try again"
-    public static let identitySaving = "Saving…"
+    public static let identityName = en.identityName
+    public static let identityEmail = en.identityEmail
+    public static let identitySubmit = en.identitySubmit
+    public static let identitySaving = en.identitySaving
 
     /// Under the fields: what is written, and where.
-    public static func identityNote(root: String) -> String {
-        "Saved as user.name and user.email in \(root)/.git/config only, not your global git config."
+    public static func identityNote(root: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.checkoutIdentityNote, ["root": .text(root)])
     }
 
     public enum IdentityField: Sendable { case name, email }
 
     /// Why a value can't be git's user.name / user.email, or nil when it can: non-blank, one line.
-    public static func identityFieldError(_ field: IdentityField, _ value: String) -> String? {
+    public static func identityFieldError(_ field: IdentityField, _ value: String,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return field == .name ? "Enter a name." : "Enter an email."
+            return l10n.t(field == .name ? OrbitL10n.Projects.checkoutIdentityEnterName : OrbitL10n.Projects.checkoutIdentityEnterEmail)
         }
         if value.contains(where: { $0 == "\r" || $0 == "\n" || $0 == "\0" }) {
-            return field == .name ? "The name must be one line." : "The email must be one line."
+            return l10n.t(field == .name ? OrbitL10n.Projects.checkoutIdentityNameOneLine : OrbitL10n.Projects.checkoutIdentityEmailOneLine)
         }
         return nil
     }
@@ -417,25 +558,28 @@ public enum MainCheckoutCopy {
         laterResults.contains { $0.kind == .setIdentity && $0.status == "done" && $0.root == refusal.root }
     }
 
-    // "Ask the agent" arms the composer's reply bar (web `MAIN_CHECKOUT_ASK_PREFIX` and friends): the
-    // bar names what the send is about, and the prompt rides in front of whatever is typed.
+    // "Ask the agent" arms the composer's reply bar (web `mainCheckoutAskPrefix` and friends): the
+    // bar names what the send is about, and the prompt rides in front of whatever is typed. The bar is
+    // in the UI language; the prompt, which the agent reads, stays English.
 
     /// What the armed composer's bar says, ahead of what it is about.
-    public static let askPrefix = "About: "
+    public static let askPrefix = en.askPrefix
     /// What the empty composer asks for while armed: the prompt alone is a whole request.
-    public static let askPlaceholder = "Add anything, or send to ask as it is…"
+    public static let askPlaceholder = en.askPlaceholder
 
-    public static func askAboutChangesBanner(root: String, fileCount: Int, truncated: Bool = false) -> String {
-        let count = "\(truncated ? "at least " : "")\(fileCount) \(fileCount == 1 ? "file" : "files")"
-        return askPrefix + "\(count) changed in the main checkout \(root)"
+    public static func askAboutChangesBanner(root: String, fileCount: Int, truncated: Bool = false,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).askPrefix + l10n.t(truncated ? OrbitL10n.Projects.checkoutAskChangedAtLeast : OrbitL10n.Projects.checkoutAskChanged,
+                                       ["count": .number(fileCount), "where": .text(root)])
     }
 
-    public static func combineBanner(paths: [String]) -> String {
-        askPrefix + "the refused move of \(namePaths(paths)) from the main checkout"
+    public static func combineBanner(paths: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).askPrefix + l10n.t(OrbitL10n.Projects.checkoutAskMoveRefused, ["paths": .text(namePaths(paths, l10n: l10n))])
     }
 
-    public static func rebasePushBanner(branch: String, upstream: String) -> String {
-        askPrefix + "the rejected push of \(branch) to \(upstream)"
+    public static func rebasePushBanner(branch: String, upstream: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).askPrefix + l10n.t(OrbitL10n.Projects.checkoutAskPushRejected,
+                                       ["branch": .text(branch), "upstream": .text(upstream)])
     }
 
     public static func askAboutChangesPrompt(root: String, paths: [String]) -> String {
@@ -489,7 +633,8 @@ public struct MainCheckoutBar: Equatable, Sendable {
     /// - Shared and Worktree sessions alike: both work in or fork from this one checkout;
     /// - without the runner's capability the bar still says what it sees, with no buttons.
     public static func make(health: RunnerRepoHealth?, isolationStatus: String?, isolated: Bool,
-                            actionsSupported: Bool, commitsListed: Bool = false) -> MainCheckoutBar? {
+                            actionsSupported: Bool, commitsListed: Bool = false,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> MainCheckoutBar? {
         guard isolationStatus != "shared-nogit", let health else { return nil }
         guard health.fileCount != nil || health.ahead != nil else { return nil }
         let files = health.fileCount ?? 0
@@ -499,14 +644,15 @@ public struct MainCheckoutBar: Equatable, Sendable {
         let upstream = health.upstream ?? branch.map { "origin/\($0)" }
         return MainCheckoutBar(
             branch: branch,
-            status: MainCheckoutCopy.barStatus(fileCount: files, ahead: ahead),
-            shortStatus: files > 0 ? MainCheckoutCopy.uncommitted(files) : "\(ahead) not pushed",
+            status: MainCheckoutCopy.barStatus(fileCount: files, ahead: ahead, l10n: l10n),
+            shortStatus: files > 0 ? MainCheckoutCopy.uncommitted(files, l10n: l10n)
+                : MainCheckoutCopy.notPushedShort(ahead, l10n: l10n),
             fileCount: files,
             ahead: ahead,
             reviewLabel: actionsSupported && files > 0
-                ? (isolated ? MainCheckoutCopy.review : MainCheckoutCopy.reviewAndCommitShort) : nil,
+                ? (isolated ? MainCheckoutCopy.Words(l10n).review : MainCheckoutCopy.Words(l10n).reviewAndCommitShort) : nil,
             pushLabel: actionsSupported && ahead > 0 && files == 0
-                ? upstream.map(MainCheckoutCopy.pushLabel(upstream:)) : nil,
+                ? upstream.map { MainCheckoutCopy.pushLabel(upstream: $0, l10n: l10n) } : nil,
             dirty: files > 0,
             caret: ahead > 0 && commitsListed)
     }
@@ -524,17 +670,18 @@ public struct MainCheckoutNotPushed: Equatable, Sendable {
     public let footer: String
 
     /// Nil: nothing to show — no list from the runner (an older runner), or nothing ahead.
-    public static func make(snapshot: MainCheckoutSnapshot, expanded: Bool = false) -> MainCheckoutNotPushed? {
+    public static func make(snapshot: MainCheckoutSnapshot, expanded: Bool = false,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> MainCheckoutNotPushed? {
         guard let commits = snapshot.commits, !commits.isEmpty else { return nil }
         let fold = !snapshot.files.isEmpty && !expanded
         let shown = fold ? Array(commits.prefix(1)) : commits
         return MainCheckoutNotPushed(
-            heading: MainCheckoutCopy.notPushedHeading(max(snapshot.ahead ?? 0, commits.count)),
+            heading: MainCheckoutCopy.notPushedHeading(max(snapshot.ahead ?? 0, commits.count), l10n: l10n),
             shown: shown,
             hidden: commits.count - shown.count,
             notListed: snapshot.commitsTruncated == true
                 ? max((snapshot.ahead ?? commits.count) - commits.count, 0) : 0,
-            footer: MainCheckoutCopy.notPushedFooter(branch: snapshot.branch, upstream: snapshot.upstream))
+            footer: MainCheckoutCopy.notPushedFooter(branch: snapshot.branch, upstream: snapshot.upstream, l10n: l10n))
     }
 }
 
@@ -548,13 +695,13 @@ public struct MainCheckoutCard: Equatable, Sendable {
     /// "Orbit stopped counting at 200 files.", or nil.
     public let truncatedNote: String?
 
-    public init(_ notice: MainCheckoutChangedNotice) {
-        title = MainCheckoutCopy.cardTitle(fileCount: notice.fileCount, truncated: notice.truncated)
-        subtitle = MainCheckoutCopy.cardSubtitle(root: notice.root, branch: notice.branch)
+    public init(_ notice: MainCheckoutChangedNotice, l10n: OrbitL10n = OrbitL10n(.en)) {
+        title = MainCheckoutCopy.cardTitle(fileCount: notice.fileCount, truncated: notice.truncated, l10n: l10n)
+        subtitle = MainCheckoutCopy.cardSubtitle(root: notice.root, branch: notice.branch, l10n: l10n)
         visibleFiles = Array(notice.files.prefix(MainCheckoutCopy.cardVisibleFiles))
         let hidden = notice.fileCount - visibleFiles.count
-        moreFiles = hidden > 0 ? MainCheckoutCopy.moreFiles(hidden) : nil
-        truncatedNote = notice.truncated ? MainCheckoutCopy.truncatedNote() : nil
+        moreFiles = hidden > 0 ? MainCheckoutCopy.moreFiles(hidden, l10n: l10n) : nil
+        truncatedNote = notice.truncated ? MainCheckoutCopy.truncatedNote(l10n: l10n) : nil
     }
 
     /// Whether the card's buttons are drawn: the runner can act and the person hasn't chosen Leave as is.
@@ -611,10 +758,12 @@ public enum MainCheckoutCardHandled: String, Equatable, Sendable {
     /// The checkout no longer holds any of them.
     case gone
 
-    public var line: String {
+    public var line: String { line(OrbitL10n(.en)) }
+
+    public func line(_ l10n: OrbitL10n) -> String {
         switch self {
-        case .result: return MainCheckoutCopy.cardHandledResult
-        case .gone: return MainCheckoutCopy.cardHandledGone
+        case .result: return MainCheckoutCopy.Words(l10n).cardHandledResult
+        case .gone: return MainCheckoutCopy.Words(l10n).cardHandledGone
         }
     }
 }
@@ -659,61 +808,88 @@ public enum WorktreeIsolationDialog: Equatable, Sendable {
     /// Off, with sessions still on worktrees: they keep them.
     case turnOff(body: String)
 
-    public static let turnOnTitle = "Turn on worktree isolation?"
-    public static let turnOffTitle = "Turn off worktree isolation?"
-    public static let unchanged =
-        "Nothing in the checkout is changed. Sessions already running keep working in the main checkout until they end."
-    public static let unseenBody = "Orbit can't see this checkout right now."
-    public static let reviewFiles = "Review files"
-    public static let cancel = "Cancel"
-    public static let turnOn = "Turn on"
-    public static let turnOff = "Turn off"
-    public static let cleanUpCheckout = "Clean up checkout"
-    /// The switch's own row, in web's words.
-    public static let switchLabel = "Worktree isolation"
-    public static let switchDetail =
-        "Each session runs in its own git worktree. Off → sessions run directly in the working directory, sharing it."
+    /// The dialog's fixed words in one UI language (web `worktreeIsolationDialogCopy(t)`).
+    public struct Words: Sendable {
+        let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
 
-    public var title: String {
+        public var turnOnTitle: String { l10n.t(OrbitL10n.Projects.worktreeIsolationOnTitle) }
+        public var turnOffTitle: String { l10n.t(OrbitL10n.Projects.worktreeIsolationOffTitle) }
+        public var unchanged: String { l10n.t(OrbitL10n.Projects.worktreeIsolationUnchanged) }
+        public var unseenBody: String { l10n.t(OrbitL10n.Projects.worktreeIsolationUnseen) }
+        public var reviewFiles: String { l10n.t(OrbitL10n.Projects.worktreeIsolationReviewFiles) }
+        public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+        public var turnOn: String { l10n.t(OrbitL10n.Projects.worktreeIsolationTurnOn) }
+        public var turnOff: String { l10n.t(OrbitL10n.Projects.worktreeIsolationTurnOff) }
+        public var cleanUpCheckout: String { l10n.t(OrbitL10n.Projects.checkoutCleanUp) }
+        /// The switch's own row.
+        public var switchLabel: String { l10n.t(OrbitL10n.Projects.worktreeIsolationSwitch) }
+        public var switchDetail: String { l10n.t(OrbitL10n.Projects.worktreeIsolationSwitchDetail) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static let turnOnTitle = en.turnOnTitle
+    public static let turnOffTitle = en.turnOffTitle
+    public static let unchanged = en.unchanged
+    public static let unseenBody = en.unseenBody
+    public static let reviewFiles = en.reviewFiles
+    public static let cancel = en.cancel
+    public static let turnOn = en.turnOn
+    public static let turnOff = en.turnOff
+    public static let cleanUpCheckout = en.cleanUpCheckout
+    /// The switch's own row, in web's words.
+    public static let switchLabel = en.switchLabel
+    public static let switchDetail = en.switchDetail
+
+    public var title: String { title(OrbitL10n(.en)) }
+
+    public func title(_ l10n: OrbitL10n) -> String {
+        let words = Words(l10n)
         switch self {
-        case .turnOnDirty, .turnOnStuck: return Self.turnOnTitle
-        case .unseen(let on): return on ? Self.turnOnTitle : Self.turnOffTitle
-        case .turnOff: return Self.turnOffTitle
+        case .turnOnDirty, .turnOnStuck: return words.turnOnTitle
+        case .unseen(let on): return on ? words.turnOnTitle : words.turnOffTitle
+        case .turnOff: return words.turnOffTitle
         }
     }
 
-    /// The paragraphs under the title.
-    public var message: String {
+    /// The paragraphs under the title. The bodies were worded when the dialog was made (`make`'s `l10n`).
+    public var message: String { message(OrbitL10n(.en)) }
+
+    public func message(_ l10n: OrbitL10n) -> String {
+        let words = Words(l10n)
         switch self {
-        case .turnOnDirty(let body), .turnOnStuck(let body): return body + "\n\n" + Self.unchanged
-        case .unseen: return Self.unseenBody
+        case .turnOnDirty(let body), .turnOnStuck(let body): return body + "\n\n" + words.unchanged
+        case .unseen: return words.unseenBody
         case .turnOff(let body): return body
         }
     }
 
-    public var confirm: String {
+    public var confirm: String { confirm(OrbitL10n(.en)) }
+
+    public func confirm(_ l10n: OrbitL10n) -> String {
+        let words = Words(l10n)
         switch self {
-        case .turnOnDirty, .turnOnStuck: return Self.turnOn
-        case .unseen(let on): return on ? Self.turnOn : Self.turnOff
-        case .turnOff: return Self.turnOff
+        case .turnOnDirty, .turnOnStuck: return words.turnOn
+        case .unseen(let on): return on ? words.turnOn : words.turnOff
+        case .turnOff: return words.turnOff
         }
     }
 
-    public static func dirtyBody(root: String, fileCount: Int, branch: String, head: String) -> String {
-        "The main checkout \(root) has \(MainCheckoutCopy.uncommittedFiles(fileCount)). "
-            + "New sessions start from the last commit on \(branch) (\(MainCheckoutCopy.shortSha(head))), so they won't see those files."
+    public static func dirtyBody(root: String, fileCount: Int, branch: String, head: String,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.worktreeIsolationDirty,
+               ["root": .text(root), "count": .number(fileCount), "branch": .text(branch),
+                "sha": .text(MainCheckoutCopy.shortSha(head))])
     }
 
-    public static func stuckBody(root: String, state: String) -> String {
-        let what = state == "unmerged" ? "has unresolved conflicts" : "is stuck in a \(state)"
-        return "The main checkout \(root) \(what) — new sessions can be created, but merges stay blocked until it's cleaned up."
+    public static func stuckBody(root: String, state: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        state == "unmerged"
+            ? l10n.t(OrbitL10n.Projects.worktreeIsolationConflicts, ["root": .text(root)])
+            : l10n.t(OrbitL10n.Projects.worktreeIsolationStuck, ["root": .text(root), "operation": .text(state)])
     }
 
-    public static func offBody(root: String, unmergedSessions: Int) -> String {
-        let keep = unmergedSessions == 1
-            ? "The 1 session with an unmerged worktree keeps it — merge or discard it from the session as before."
-            : "The \(unmergedSessions) sessions with unmerged worktrees keep them — merge or discard them from each session as before."
-        return "New sessions will work directly in \(root). \(keep)"
+    public static func offBody(root: String, unmergedSessions: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.worktreeIsolationOffBody, ["root": .text(root), "count": .number(unmergedSessions)])
     }
 
     /// Board 04's rules. Nil: switch at once, as today (a clean checkout, or turning off with no
@@ -721,7 +897,7 @@ public enum WorktreeIsolationDialog: Equatable, Sendable {
     /// - `health`: the workspace's heartbeat report; nil when its runner is offline or reported none.
     /// - `unmergedSessions`: sessions of this workspace still on a worktree.
     public static func make(turningOn: Bool, health: RunnerRepoHealth?, workDir: String?,
-                            unmergedSessions: Int) -> WorktreeIsolationDialog? {
+                            unmergedSessions: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> WorktreeIsolationDialog? {
         guard let health, let state = health.state else {
             // Turning off with no worktree session left says nothing either way.
             if !turningOn && unmergedSessions == 0 { return nil }
@@ -730,13 +906,13 @@ public enum WorktreeIsolationDialog: Equatable, Sendable {
         let root = health.root.flatMap { $0.isEmpty ? nil : $0 } ?? workDir ?? ""
         if turningOn {
             if ["unmerged", "merge", "rebase", "cherry-pick", "revert"].contains(state) {
-                return .turnOnStuck(body: stuckBody(root: root, state: state))
+                return .turnOnStuck(body: stuckBody(root: root, state: state, l10n: l10n))
             }
             let files = health.fileCount ?? (state == "dirty" ? health.paths?.count ?? 0 : 0)
             guard files > 0 else { return nil }
             return .turnOnDirty(body: dirtyBody(root: root, fileCount: files, branch: health.branch ?? "HEAD",
-                                                head: health.head ?? ""))
+                                                head: health.head ?? "", l10n: l10n))
         }
-        return unmergedSessions > 0 ? .turnOff(body: offBody(root: root, unmergedSessions: unmergedSessions)) : nil
+        return unmergedSessions > 0 ? .turnOff(body: offBody(root: root, unmergedSessions: unmergedSessions, l10n: l10n)) : nil
     }
 }

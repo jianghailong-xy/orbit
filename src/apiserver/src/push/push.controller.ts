@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Logger, Optional, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Logger, Optional, Patch, Post, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -6,7 +6,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
-import { RegisterDeviceTokenDto, UnregisterDeviceTokenDto } from './dto';
+import { RegisterDeviceTokenDto, UnregisterDeviceTokenDto, UpdateDeviceLocaleDto } from './dto';
 import { isPushServiceEndpoint, WebPushTransport } from './web-push-transport';
 
 /** Authenticated APNs/FCM/Web Push registration. Sending is independently configured in PushService. */
@@ -52,6 +52,7 @@ export class PushController {
       if (!isPushServiceEndpoint(dto.token)) throw new BadRequestException('Web token must be a browser push service endpoint');
     }
     const webKeys = data.platform === 'web' && dto.webKeys ? { p256dh: dto.webKeys.p256dh, auth: dto.webKeys.auth } : undefined;
+    const localePatch = dto.locale !== undefined ? { locale: dto.locale } : {};
     // Both unique identities (token and installation) move atomically, including across accounts.
     // A new Android row is also a fresh binding key: queued pushes/logout from the old login expire.
     try {
@@ -71,14 +72,14 @@ export class PushController {
             },
           });
           const row = await tx.deviceToken.create({
-            data: { userId: user.userId, token: dto.token, ...data, installationId: dto.installationId },
+            data: { userId: user.userId, token: dto.token, ...data, installationId: dto.installationId, ...localePatch },
           });
           return { ok: true, registrationKey: row.id };
         }
         await tx.deviceToken.upsert({
           where: { token: dto.token },
-          create: { userId: user.userId, token: dto.token, ...data, ...(webKeys ? { webKeys } : {}) },
-          update: { userId: user.userId, ...data, ...(webKeys ? { webKeys } : {}) },
+          create: { userId: user.userId, token: dto.token, ...data, ...(webKeys ? { webKeys } : {}), ...localePatch },
+          update: { userId: user.userId, ...data, ...(webKeys ? { webKeys } : {}), ...localePatch },
         });
         return { ok: true };
       }, loggedRetry(this.log, 'push.register', {
@@ -90,6 +91,28 @@ export class PushController {
       }
       throw err;
     }
+  }
+
+  /**
+   * Update only `DeviceToken.locale` in place without rotating Android's `registrationKey` or
+   * rewriting token/session fields (docs/design/language-switching.md). Keyed by `registrationKey`
+   * for Android, or `(platform, token)` for iOS/Web, always scoped to the caller.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Patch('locale')
+  async updateLocale(@CurrentUser() user: AuthUser, @Body() dto: UpdateDeviceLocaleDto) {
+    const platform = dto.platform ?? (dto.registrationKey && !dto.token ? 'android' : 'ios');
+    if (platform === 'android' && !dto.registrationKey) {
+      throw new BadRequestException('Android requires registrationKey');
+    }
+    if (platform !== 'android' && !dto.token) {
+      throw new BadRequestException('iOS and Web require token');
+    }
+    const where: Prisma.DeviceTokenWhereInput = platform === 'android'
+      ? { id: dto.registrationKey, userId: user.userId, platform: 'android' }
+      : { token: dto.token, userId: user.userId, platform };
+    const { count } = await this.prisma.deviceToken.updateMany({ where, data: { locale: dto.locale } });
+    return { ok: true, updated: count > 0 };
   }
 
   /** Drop a device token (e.g. on sign-out). Scoped to the caller so you can only remove your own. */

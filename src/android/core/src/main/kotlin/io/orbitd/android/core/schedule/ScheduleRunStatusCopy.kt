@@ -1,41 +1,44 @@
 package io.orbitd.android.core.schedule
 
-/** The web run card's words, pinned to runStatusCopy in contracts/schedule.contract.json. */
+import io.orbitd.android.core.i18n.generated.Projects
+
+/** The web run card's words, as catalog keys, pinned to runStatusCopy in contracts/schedule.contract.json. */
 object ScheduleRunStatusCopy {
-    const val strip = "Scheduled run · planned {planned} · access {access}"
+    const val strip = Projects.scheduleRunStatusStrip
 
     object DidntRun {
-        const val title = "Didn't run"
-        const val notPickedUp = "{runner} didn't pick it up on any of {tries} tries, so the run never started."
-        const val notPickedUpOnce = "{runner} didn't pick it up, so the run never started."
-        const val full = "{runner} was full the whole time, so the run never started."
-        const val engineFailed = "{runner} couldn't start the engine on any of {tries} tries, so the run never started."
-        const val engineFailedOnce = "{runner} couldn't start the engine, so the run never started."
-        const val quota = "The engine's usage limit was reached, so the run never started."
-        const val cancelled = "You cancelled the run before it started."
-        const val nothingChanged = "Nothing was changed."
-        const val gaveUp = "gave up {time}"
-        const val nextRun = "Next run: {when}"
+        const val title = Projects.scheduleRunStatusDidntRunTitle
+        const val notPickedUp = Projects.scheduleRunStatusDidntRunNotPickedUp
+        const val notPickedUpOnce = Projects.scheduleRunStatusDidntRunNotPickedUpOnce
+        const val full = Projects.scheduleRunStatusDidntRunFull
+        const val engineFailed = Projects.scheduleRunStatusDidntRunEngineFailed
+        const val engineFailedOnce = Projects.scheduleRunStatusDidntRunEngineFailedOnce
+        const val quota = Projects.scheduleRunStatusDidntRunQuota
+        const val cancelled = Projects.scheduleRunStatusDidntRunCancelled
+        const val nothingChanged = Projects.scheduleRunStatusDidntRunNothingChanged
+        const val gaveUp = Projects.scheduleRunStatusDidntRunGaveUp
+        const val nextRun = Projects.scheduleRunStatusDidntRunNextRun
     }
 
     object Queued {
-        const val title = "Queued · {tag}"
-        const val waited = "{waited} · gives up at {deadline}"
-        const val givesUp = "Gives up at {deadline}"
+        const val title = Projects.scheduleRunStatusQueuedTitle
+        const val waited = Projects.scheduleRunStatusQueuedWaited
+        const val givesUp = Projects.scheduleRunStatusQueuedGivesUp
+        const val deadline = Projects.scheduleRunStatusQueuedDeadline
     }
 
     object StartedOn {
-        const val title = "Started on try {try}"
-        const val body = "This try stopped before its engine started ({why}). Try {try} started at {time}."
-        const val engineExited = "{engine} exited"
-        const val notPickedUp = "{runner} didn't pick it up"
+        const val title = Projects.scheduleRunStatusStartedOnTitle
+        const val body = Projects.scheduleRunStatusStartedOnBody
+        const val engineExited = Projects.scheduleRunStatusStartedOnEngineExited
+        const val notPickedUp = Projects.scheduleRunStatusStartedOnNotPickedUp
     }
 
     object Actions {
-        const val runNow = "Run now"
-        const val openSchedule = "Open schedule"
-        const val cancelRun = "Cancel run"
-        const val openRun = "Open the run →"
+        const val runNow = Projects.scheduleRunStatusActionsRunNow
+        const val openSchedule = Projects.scheduleRunStatusActionsOpenSchedule
+        const val cancelRun = Projects.scheduleRunStatusActionsCancelRun
+        const val openRun = Projects.scheduleRunStatusActionsOpenRun
     }
 
     internal val contract = mapOf(
@@ -54,6 +57,7 @@ object ScheduleRunStatusCopy {
         "queued.title" to Queued.title,
         "queued.waited" to Queued.waited,
         "queued.givesUp" to Queued.givesUp,
+        "queued.deadline" to Queued.deadline,
         "startedOn.title" to StartedOn.title,
         "startedOn.body" to StartedOn.body,
         "startedOn.engineExited" to StartedOn.engineExited,

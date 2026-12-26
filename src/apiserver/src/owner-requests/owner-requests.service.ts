@@ -743,6 +743,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
           why: text.why,
           payload: newProjectReopenPayload({
             projectId,
+            projectTitle: project.title,
             statusAtAsk: project.status as ProjectReopenSettledStatus,
             settledAt: projectSettledAt(project),
             plannedWork: text.plannedWork,
@@ -930,6 +931,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
       const payload = newLandingPolicyChangePayload({
         projectId,
+        projectTitle: project.title,
         basePolicyRevision: currentPolicy?.policyRevision ?? 0,
         previousPolicyText: currentPolicy?.policyText ?? '',
         proposedPolicyText: text.policyText,
@@ -1762,6 +1764,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       applySettingsChanges(tx, { ownerId, requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client));
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
+    this.realtime?.publishForUser(ownerId, RunEventType.PREFERENCES_CHANGED, ownerId);
     return settled;
   }
 

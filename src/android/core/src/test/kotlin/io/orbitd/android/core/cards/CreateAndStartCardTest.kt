@@ -77,4 +77,16 @@ class CreateAndStartCardTest {
             }
         } }
     }
+    /** The same words on every client: one catalog key. */
+    @Test fun theWordsAreTheWebs() {
+        ApprovalCopyParity.assertTranslated("Create this task?") { ApprovalWords.title(card(), it) }
+    }
+
+    /** Every approval's yes and no says what `CardVerb` says in English, and has Chinese of its own. */
+    @Test fun everyApprovalPressIsTranslated() {
+        val verbs = cardList().filter { it.key.startsWith("approval:") }.flatMap { it.actions }.toSet() +
+            setOf(CardVerb.DELETE_IT, CardVerb.SAVE_CHANGES, CardVerb.CREATE_WORKSPACE, CardVerb.ADD_PROVIDER)
+        verbs.forEach { verb -> ApprovalCopyParity.assertTranslated(verb.label) { ApprovalWords.verb(verb, it) } }
+        cardList().filter { it.key.startsWith("approval:") }.forEach { assertEquals(it.title, ApprovalWords.title(it)) }
+    }
 }

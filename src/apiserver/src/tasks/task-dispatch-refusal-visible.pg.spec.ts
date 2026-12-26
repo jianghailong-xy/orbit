@@ -1051,3 +1051,86 @@ test('a checkout refusal for a task in no project records the refusal and opens 
       await stack.db.$disconnect();
     }
   });
+
+test('a CHECKOUT_FAILED refusal is recorded on the task but opens no SOURCE_UNRESOLVED item',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    const f = await fixture(stack, 'checkout-failed-no-item');
+    try {
+      // SR50's one exception: G7's code is a machine's own problem (a full disk, a stale path),
+      // not a line a person has to change, so the project page stays silent while the task still
+      // records the refusal — with the checkout fix, never "enable isolation".
+      const taskId = await task(stack, f, 'refused-at-checkout-by-a-full-disk');
+      const sessionId = randomUUID();
+      await stack.db.session.create({
+        data: {
+          id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, taskId,
+          workspaceId: f.workspaceId, assignedRunnerId: f.runnerId,
+          title: 'refused-at-checkout-by-a-full-disk', prompt: 'do the thing', provider: 'claude',
+          providerBuiltin: true, turnState: 'IN_FLIGHT',
+          dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
+          // A checkout refusal is decided AFTER the pin froze, so the row carries the pin this run
+          // stood on (session_source_pin_chk, 0231).
+          sourceState: 'PINNED', sourceKind: 'PROJECT_UPSTREAM',
+          sourceCodebaseId: randomUUID(), sourceRepoUrl: 'https://github.com/example/dispatch-refusal',
+          sourceRef: `refs/heads/${f.branch}`, sourceRefAuthority: 'REMOTE', sourceConfigRevision: 0n,
+          sourceBaseSha: 'a'.repeat(40), sourceResolvedAt: new Date(),
+          sourceRequiredContains: [],
+        },
+      });
+
+      const finalized = await stack.api.finalize({ id: f.runnerId }, sessionId, {
+        status: SharedRunStatus.FAILED,
+        error: 'CHECKOUT_FAILED: `git worktree add` failed: fatal: could not create directory: No space left on device',
+      });
+      assert.equal(finalized.ok, true);
+
+      const recorded = await refusalOf(stack.db, taskId);
+      assert.equal(recorded?.code, 'CHECKOUT_FAILED');
+      assert.equal(recorded?.fixAction, 'FIX_RUNNER_CHECKOUT');
+      assert.equal(recorded?.sessionId, sessionId);
+      assert.deepEqual(await blockers(stack.db, f.projectId), [], 'a full disk filed the project’s line as unresolved');
+    } finally {
+      release(f, []);
+      await stack.db.$disconnect();
+    }
+  });
+
+test('an old runner’s WORKTREE_REQUIRED on a Legacy session is recorded as CHECKOUT_FAILED and opens no item',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    const f = await fixture(stack, 'legacy-checkout-refusal');
+    try {
+      // The compat half of the split: a Legacy (UNBOUND) session has no isolation gate to trip —
+      // its path DEGRADES to shared when isolation is off — so a WORKTREE_REQUIRED in its error
+      // line is only ever an older runner spelling the environmental failure. `readDispatchRefusal`
+      // classifies it as what it is, and no project item calls a full disk an unresolved line.
+      const taskId = await task(stack, f, 'legacy-run-refused-at-checkout');
+      const sessionId = randomUUID();
+      await stack.db.session.create({
+        data: {
+          id: sessionId, ownerId: f.ownerId, creatorId: f.ownerId, taskId,
+          workspaceId: f.workspaceId, assignedRunnerId: f.runnerId,
+          title: 'legacy-run-refused-at-checkout', prompt: 'do the thing', provider: 'claude',
+          providerBuiltin: true, turnState: 'IN_FLIGHT',
+          dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: true,
+          // UNBOUND: the Legacy path (SR45) — no SOURCE columns at all.
+        },
+      });
+
+      const finalized = await stack.api.finalize({ id: f.runnerId }, sessionId, {
+        status: SharedRunStatus.FAILED,
+        error: 'WORKTREE_REQUIRED: `git worktree add` failed: fatal: already exists',
+      });
+      assert.equal(finalized.ok, true);
+
+      const recorded = await refusalOf(stack.db, taskId);
+      assert.equal(recorded?.code, 'CHECKOUT_FAILED', 'the old spelling was recorded instead of the classification');
+      assert.equal(recorded?.fixAction, 'FIX_RUNNER_CHECKOUT');
+      assert.equal(recorded?.reason, '`git worktree add` failed: fatal: already exists');
+      assert.deepEqual(await blockers(stack.db, f.projectId), [], 'a Legacy checkout failure opened a project item');
+    } finally {
+      release(f, []);
+      await stack.db.$disconnect();
+    }
+  });

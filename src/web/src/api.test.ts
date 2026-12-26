@@ -8,6 +8,8 @@ import {
 import {
   ApiError,
   api,
+  refreshSession,
+  logoutSession,
   decideApproval,
   getSessionEventPage,
   getShareLink,
@@ -32,6 +34,31 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it('sends the resolved language on authenticated and signed-out auth requests', async () => {
+  const values = new Map<string, string>([['orbit-ui-language', 'zh-Hans']]);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+    new Response(JSON.stringify({ accessToken: 'access', refreshToken: 'refresh' }), { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+  await api('/auth/login', { method: 'POST', body: { email: 'a@example.test', password: 'test' } });
+  values.set('orbit_token', 'access');
+  values.set('orbit_refresh', 'refresh');
+  await api('/users/me');
+  await refreshSession();
+  await logoutSession();
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    '/api/auth/login', '/api/users/me', '/api/auth/refresh', '/api/auth/logout',
+  ]);
+  for (const [, init] of fetchMock.mock.calls) {
+    expect(new Headers(init?.headers).get('X-Orbit-Locale')).toBe('zh-Hans');
+  }
+  expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has('Authorization')).toBe(false);
 });
 
 describe('getSessionEventPage', () => {

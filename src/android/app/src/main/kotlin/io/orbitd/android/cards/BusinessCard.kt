@@ -1,5 +1,10 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.LocalTranslation
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -54,6 +59,7 @@ import kotlinx.serialization.builtins.*
 fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState = CardActionState(),
     open: (String) -> Unit, discuss: ((String) -> Unit)? = null, submit: (CardVerb, CardInput) -> Unit, review: Boolean = false,
     recorded: CardInput? = null) {
+    val l10n = LocalOrbitL10n.current
     var note by rememberSaveable(card.key, card.binding) { mutableStateOf("") }
     var noteAction by rememberSaveable(card.key, card.binding) { mutableStateOf<CardVerb?>(null) }
     var selections by rememberSaveable(card.key, card.binding, stateSaver = jsonSaver(MapSerializer(String.serializer(), ListSerializer(String.serializer())))) { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
@@ -102,9 +108,9 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         if (!review) ApprovalCardHeader(card, tone)
         // A record's words are dimmed, still readable — and what opens (a fold, a task) still opens.
         Column(Modifier.alpha(if (recorded != null) 0.6f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (showsProvenance) Text("From Orbit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showsProvenance) Text(l10n.t(Sessions.transcriptFromOrbit), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (recorded == null) card.status?.takeIf { it != "PENDING" }?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(card.statusIn(l10n) ?: it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (batchPreview != null) BatchReviewBody(shown, open, batchPage) { batchPage = it }
             else CardBody(shown, open, owner = when {
@@ -117,8 +123,8 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         if (recorded == null && (owned != null || OrbitCardTranslation.translated(card))) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
         if (card.family == CardFamily.QUESTION && recorded != null) QuestionAnswered(card, recorded)
         if (recorded == null) CardDiscussion.context(card)?.let { context ->
-            if (discuss == null) Text("Conversation discussion is not connected yet.", style = MaterialTheme.typography.bodySmall)
-            else TextButton(onClick = { discuss(context) }, enabled = fresh && !result.busy) { Text("Chat about this") }
+            if (discuss == null) Text(l10n.t(Sessions.cardsBusinessNotConnected), style = MaterialTheme.typography.bodySmall)
+            else TextButton(onClick = { discuss(context) }, enabled = fresh && !result.busy) { Text(l10n.t(Sessions.ownerRequestChat)) }
         }
         if (card.family == CardFamily.QUESTION && card.actions.isNotEmpty() && recorded == null) {
             approvalQuestions(card.source.obj("input") ?: JsonObject(emptyMap())).forEach { q ->
@@ -129,7 +135,7 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (q.multiSelect) {
-                            Text("Multiple choice", Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(50))
+                            Text(l10n.t(Sessions.approvalQuestionMultiple), Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(50))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -148,7 +154,7 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                 OutlinedTextField(custom[q.question].orEmpty(), { value ->
                     custom = custom + (q.question to value)
                     if (!q.multiSelect) selections = selections - q.question
-                }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Or type your own answer…") })
+                }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text(l10n.t(Sessions.ownerRequestOwnAnswer)) })
             }
         }
         if (card.family == CardFamily.OWNER_QUESTION && CardVerb.OWNER_ANSWER in card.actions) {
@@ -157,9 +163,9 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                 ChoiceRow(o.text("label") ?: "", o.text("description"), option == index, enabled,
                     recommended = index == q.number("recommendedOption")) { option = index }
             }
-            if (!q?.objects("options").isNullOrEmpty()) ChoiceRow("Other", null, option == null, enabled) { option = null }
+            if (!q?.objects("options").isNullOrEmpty()) ChoiceRow(l10n.t(Sessions.cardsBusinessOther), null, option == null, enabled) { option = null }
             OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), enabled = enabled,
-                label = { Text(if (option == null) "Your answer" else "Add a note (optional)") })
+                label = { Text(l10n.t(if (option == null) Sessions.ownerRequestYourAnswer else Sessions.ownerRequestAddNote)) })
         }
         if (card.actions.any { it in setOf(CardVerb.WIKI_REJECT, CardVerb.WIKI_REJECT_ENTRY) }) {
             Text("If rejecting, choose a reason", style = MaterialTheme.typography.labelMedium)
@@ -171,10 +177,10 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         }
         if (noteAction != null) {
             // A skip's refusal names the landing it keeps checked (iOS `declineSubject`).
-            Text(if (skip != null && noteAction == CardVerb.CHAT) "${CardVerb.CHAT.label}: ${skip.declineName}" else noteAction!!.label,
+            Text(if (skip != null && noteAction == CardVerb.CHAT) "${CardVerb.CHAT.labelIn(l10n)}: ${skip.taskTitle.ifEmpty { l10n.t(Sessions.cardsBusinessThisLanding) }}" else noteAction!!.labelIn(l10n),
                 style = MaterialTheme.typography.labelMedium)
-            OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Say what to do instead…") })
-            TextButton(onClick = { noteAction = null }, enabled = enabled) { Text("Back") }
+            OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text(l10n.t(Sessions.approvalDeclinePlaceholder)) })
+            TextButton(onClick = { noteAction = null }, enabled = enabled) { Text(l10n.t(Common.back)) }
         }
     }
     val doors: @Composable ColumnScope.() -> Unit = doors@{
@@ -188,7 +194,7 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         else result.message?.let { Text(it, Modifier.testTag("card-result"), style = MaterialTheme.typography.bodySmall,
             color = if (result.uncertain) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         result.response?.takeIf { it.text("code") in setOf("TASK_ALREADY_RUNNING", "TASK_RUN_PIN_CONFLICT", "TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED") }
-            ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton("Open the run", "orbit-session:$it", open) }
+            ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton(l10n.t(Sessions.cardsBusinessOpenRun), "orbit-session:$it", open) }
         if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (card.family == CardFamily.AGY_HOOKS_TRUST) {
             HooksTrustActions(card, enabled, hooksFileOpen, { hooksFileOpen = !hooksFileOpen }, ::send)
@@ -203,17 +209,18 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                 val label: AnnotatedString = if (verb == CardVerb.REMEMBER) {
                     val rules = ApprovalRules.remember(card.source.text("toolName") ?: "", card.source.obj("input") ?: JsonObject(emptyMap()))
                     buildAnnotatedString {
-                        append("Allow & remember ")
+                        append(l10n.t(Sessions.approvalAllowRemember))
                         withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(ApprovalRules.rememberLabel(rules)) }
                     }
                 } else {
                     val text = when {
-                        verb == CardVerb.SEND_BACK && noteAction != verb -> "Chat about this"
+                        verb == CardVerb.SEND_BACK && noteAction != verb -> l10n.t(Sessions.ownerRequestChat)
                         // The batch's yes names its count, because the question above it scrolls away (iOS `batchCreateAction`).
-                        verb == CardVerb.CREATE_BATCH && batchPreview != null -> BatchReview.createAction(batchPreview.number("taskCount") ?: BatchReview.tasks(batchPreview).size)
-                        verb == CardVerb.ALLOW && card.source.text("toolName") == ApprovalRules.mergeCheckChange -> LandingCheckCopy.confirmAction
-                        verb == CardVerb.ALLOW && skip != null -> SkipMergeCheckCards.action
-                        else -> verb.label
+                        verb == CardVerb.CREATE_BATCH && batchPreview != null -> l10n.t(Sessions.approvalBatchCreate,
+                            mapOf("count" to (batchPreview.number("taskCount") ?: BatchReview.tasks(batchPreview).size)))
+                        verb == CardVerb.ALLOW && card.source.text("toolName") == ApprovalRules.mergeCheckChange -> l10n.t(Sessions.ownerRequestConfirm)
+                        verb == CardVerb.ALLOW && skip != null -> l10n.t(Sessions.approvalSkipAction)
+                        else -> verb.labelIn(l10n)
                     }
                     AnnotatedString(text)
                 }
@@ -257,22 +264,23 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         doors()
     }
     confirming?.let { verb -> AlertDialog(onDismissRequest = { confirming = null },
-        title = { Text(if (verb == CardVerb.REOPEN_TASK) TaskReopenCopy.modalTitle else "${verb.label}?") },
+        title = { Text(if (verb == CardVerb.REOPEN_TASK) io.orbitd.android.tasks.TaskReopenWords(l10n).modalTitle else "${verb.labelIn(l10n)}?") },
         text = { Text(when (verb) {
             // The task panel's own question (`TaskReopen`): a receipt's reopen is a second place to press the one door.
-            CardVerb.REOPEN_TASK -> TaskReopen.paragraphs(buildJsonObject { (card.context.obj("view")?.text("projectId"))?.let { put("projectId", it) } })
+            CardVerb.REOPEN_TASK -> TaskReopen.paragraphs(buildJsonObject { (card.context.obj("view")?.text("projectId"))?.let { put("projectId", it) } }, l10n)
                 .joinToString("\n\n")
-            CardVerb.CONFIRM_MERGE -> "Merge the displayed source revision into ${card.source.text("upstreamRef")}. The server checks this exact revision again."
-            CardVerb.WIKI_REVERT -> "Take back the changes shown in this run's revert plan."
-            else -> "Stop this watch. It will no longer wait for its condition."
-        }) }, confirmButton = { TextButton(modifier = Modifier.testTag("confirm:${verb.name}"), enabled = enabled, onClick = { confirming = null; send(verb) }) { Text(verb.label) } },
-        dismissButton = { TextButton(onClick = { confirming = null }) { Text(if (verb == CardVerb.REOPEN_TASK) "Cancel" else "Back") } }) }
+            CardVerb.CONFIRM_MERGE -> l10n.t(Projects.cardConfirmMergeBody, mapOf("branch" to card.source.text("upstreamRef").orEmpty()))
+            CardVerb.WIKI_REVERT -> l10n.t(Projects.cardConfirmWikiRevertBody)
+            else -> l10n.t(Projects.cardConfirmStopWatchBody)
+        }) }, confirmButton = { TextButton(modifier = Modifier.testTag("confirm:${verb.name}"), enabled = enabled, onClick = { confirming = null; send(verb) }) { Text(verb.labelIn(l10n)) } },
+        dismissButton = { TextButton(onClick = { confirming = null }) { Text(l10n.t(if (verb == CardVerb.REOPEN_TASK) Common.cancel else Common.back)) } }) }
 }
 
 /** The questions as they were asked, answered (record-1): each one's options with those picked ticked on a light row and the rest
  * grey, and words typed instead under YOUR ANSWER, ticked, in quotes. */
 @Composable
 private fun QuestionAnswered(card: InteractionCard, answered: CardInput) {
+    val l10n = LocalOrbitL10n.current
     approvalQuestions(card.source.obj("input") ?: JsonObject(emptyMap())).forEachIndexed { index, q ->
         Text(q.header ?: q.question, style = MaterialTheme.typography.titleSmall)
         if (q.header != null) Text(q.question)
@@ -282,7 +290,7 @@ private fun QuestionAnswered(card: InteractionCard, answered: CardInput) {
                 chosen = choice.label in picked, words = null, wordsLabel = null)
         }
         answered.custom[q.question]?.trim()?.takeIf { it.isNotEmpty() }?.let { own ->
-            Text(CardPreviews.yourAnswer, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall,
+            Text(l10n.t(Sessions.approvalYourAnswerCaps), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             ReplayOption("${card.key}:question:$index:own", "“$own”", null, recommended = false, chosen = true, words = null, wordsLabel = null)
         }
@@ -297,23 +305,24 @@ private enum class ActionWeight { PRIMARY, SECONDARY, DESTRUCTIVE }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HooksTrustActions(card: InteractionCard, enabled: Boolean, fileOpen: Boolean, toggleFile: () -> Unit, send: (CardVerb) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val answerable = enabled && CardVerb.ALLOW in card.actions
     val bypassUnavailable = card.source.obj("input")?.flag("bypassUnavailable") == true
-    val hint = if (bypassUnavailable) AgyHooksTrust.bypassUnavailable else AgyHooksTrust.useBypassHint
+    val hint = l10n.t(if (bypassUnavailable) Sessions.agyHooksTrustBypassUnavailable else Sessions.agyHooksTrustUseBypassHint)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (card.actions.isEmpty()) Text("This turn has ended, so an answer here would reach nobody. If it still matters, say so in a new message.",
+        if (card.actions.isEmpty()) Text(l10n.t(Sessions.approvalUnanswerable),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ApprovalActionButton(AnnotatedString(AgyHooksTrust.trust), ActionWeight.PRIMARY, answerable, "${card.key}:ALLOW") { send(CardVerb.ALLOW) }
-        ApprovalActionButton(AnnotatedString(if (fileOpen) AgyHooksTrust.hideFile else AgyHooksTrust.openFile),
+        ApprovalActionButton(AnnotatedString(l10n.t(Sessions.agyHooksTrustAction)), ActionWeight.PRIMARY, answerable, "${card.key}:ALLOW") { send(CardVerb.ALLOW) }
+        ApprovalActionButton(AnnotatedString(l10n.t(if (fileOpen) Sessions.agyHooksTrustHideFile else Sessions.agyHooksTrustOpenFile)),
             ActionWeight.SECONDARY, true, "${card.key}:OPEN_FILE", toggleFile)
         TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
             tooltip = { PlainTooltip { Text(hint) } }, state = rememberTooltipState()) {
-            ApprovalActionButton(AnnotatedString(CardVerb.USE_BYPASS.label), ActionWeight.SECONDARY,
+            ApprovalActionButton(AnnotatedString(l10n.t(Sessions.agyHooksTrustUseBypass)), ActionWeight.SECONDARY,
                 answerable && CardVerb.USE_BYPASS in card.actions && !bypassUnavailable, "${card.key}:USE_BYPASS") {
                 send(CardVerb.USE_BYPASS)
             }
         }
-        if (answerable) Text(AgyHooksTrust.waiting + if (bypassUnavailable) " · $hint" else "",
+        if (answerable) Text(l10n.t(Sessions.agyHooksTrustWaiting) + if (bypassUnavailable) " · $hint" else "",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -374,25 +383,25 @@ private fun cardHeaderIcon(card: InteractionCard): Int {
     }
 }
 
-private fun cardHeaderBadge(card: InteractionCard): String? {
+private fun cardHeaderBadge(card: InteractionCard, l10n: OrbitL10n): String? {
     val tool = card.source.text("toolName").orEmpty()
     val input = card.source.obj("input") ?: JsonObject(emptyMap())
     return when (card.family) {
         CardFamily.TOOL -> when (tool) {
-            ApprovalRules.mergeCheckChange, SkipMergeCheckCards.tool -> "merge check"
-            else -> tool.ifBlank { "Tool" }
+            ApprovalRules.mergeCheckChange, SkipMergeCheckCards.tool -> l10n.t(Sessions.approvalMergeCheckBadge)
+            else -> tool.ifBlank { l10n.t(Sessions.approvalTool) }
         }
         CardFamily.CREATE -> when {
-            tool == "orbit_project_create" -> "new project"
+            tool == "orbit_project_create" -> l10n.t(Sessions.approvalCreateProjectBadge)
             StartWhenCardLines.ofCreateInput(input) != null -> null
-            else -> "new task"
+            else -> l10n.t(Sessions.approvalCreateTaskBadge)
         }
-        CardFamily.DELETE -> if (tool == DeleteCards.runnerTool) "runner" else "workspace"
-        CardFamily.WORKSPACE_WRITE -> if (tool == WorkspaceWriteCards.createTool) "new workspace" else "workspace"
-        CardFamily.PROVIDER -> if (tool == ProviderWriteCards.createTool) "new provider" else "provider"
-        CardFamily.DAG -> "dependencies"
-        CardFamily.BLOCKER -> "blocker"
-        CardFamily.CRITERIA_CHANGE -> if (card.actions.isEmpty()) null else "criteria"
+        CardFamily.DELETE -> if (tool == DeleteCards.runnerTool) l10n.t(Sessions.approvalRunnerBadge) else l10n.t(Sessions.approvalWorkspaceBadge)
+        CardFamily.WORKSPACE_WRITE -> if (tool == WorkspaceWriteCards.createTool) l10n.t(Sessions.cardsBusinessNewWorkspaceBadge) else l10n.t(Sessions.approvalWorkspaceBadge)
+        CardFamily.PROVIDER -> if (tool == ProviderWriteCards.createTool) l10n.t(Sessions.cardsBusinessNewProviderBadge) else l10n.t(Sessions.approvalProviderBadge)
+        CardFamily.DAG -> l10n.t(Sessions.approvalDagBadge)
+        CardFamily.BLOCKER -> l10n.t(Sessions.approvalBlockerBadge)
+        CardFamily.CRITERIA_CHANGE -> if (card.actions.isEmpty()) null else l10n.t(Sessions.approvalCriteriaBadge)
         else -> null
     }
 }
@@ -400,13 +409,14 @@ private fun cardHeaderBadge(card: InteractionCard): String? {
 /** A card's identity row (iOS `ApprovalHeader`): toned 22dp icon chip · bold title · optional trailing monospace badge capsule. */
 @Composable
 private fun ApprovalCardHeader(card: InteractionCard, tone: Color) {
-    val badge = cardHeaderBadge(card)
+    val l10n = LocalOrbitL10n.current
+    val badge = cardHeaderBadge(card, l10n)
     val plainTool = card.family == CardFamily.TOOL && ToolCalls.plain(card.source.text("toolName").orEmpty())
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
             Icon(painterResource(cardHeaderIcon(card)), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = tone)
         }
-        Text(card.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+        Text(card.titleIn(l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         badge?.let {
             Text(it,
@@ -482,6 +492,7 @@ private fun ApprovalActionButton(label: AnnotatedString, weight: ActionWeight, e
 @Composable
 internal fun ChoiceRow(label: String, description: String?, selected: Boolean, enabled: Boolean,
     multiple: Boolean = false, recommended: Boolean = false, choose: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -501,7 +512,7 @@ internal fun ChoiceRow(label: String, description: String?, selected: Boolean, e
             else -> Box(Modifier.padding(top = 3.dp).size(16.dp).border(1.5.dp, secondary, RoundedCornerShape(50)))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label + if (recommended) " · Recommended" else "",
+            Text(label + if (recommended) " · ${l10n.t(Sessions.ownerRequestRecommended)}" else "",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal))
             description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
         }

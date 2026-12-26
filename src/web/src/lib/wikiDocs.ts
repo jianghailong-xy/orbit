@@ -16,6 +16,7 @@
  */
 import {
   WIKI_DOC_RULES,
+  type UiLanguage,
   type WikiDocFootnoteKind,
   type WikiDocFootnoteView,
   type WikiDocSectionView,
@@ -29,16 +30,21 @@ import {
   type WikiPlanSectionKind,
 } from '@orbit/shared';
 import { encodeId } from './idCodec';
+import { currentLanguage, currentTranslator, englishTranslator, type Translator } from './localeState';
 import { sessionRecordHref } from './transcriptDeepLink';
 import {
-  WIKI_HISTORY_MAINTENANCE,
   WIKI_PATH,
-  WIKI_TOPIC_GROUPS,
   shortSha,
+  wikiTopicGroups,
   type WikiEntry,
 } from './wiki';
 import { wikiArticleCount, wikiCount, wikiIndexInitial, wikiPinyinCollator, wikiPlainWords, WIKI_INDEX_LETTERS } from './wikiArticles';
 import { wikiMonthDay } from './wikiReviewMode';
+
+type WikiT = Translator['t'];
+const enT: WikiT = englishTranslator.t;
+const activeT = (): WikiT => currentTranslator().t;
+const activeLang = (): UiLanguage => currentLanguage();
 
 export type {
   WikiDocFootnoteView,
@@ -74,57 +80,73 @@ export const wikiDocSectionPath = (spaceSlug: string, slug: string, key: string)
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
 /** The directory's fourth row (mock 25 ①): the plan, with the amber count of what waits on the owner. */
-export const WIKI_DIRECTORY_PLAN = 'Plan';
+export const WIKI_DIRECTORY_PLAN = enT('wiki.directoryPlan');
 
 /** A section's kind as the pages name it (mock 27's right-hand column, mock 21's Sections table). */
 export const WIKI_SECTION_KIND_LABELS: Record<WikiPlanSectionKind, string> = {
-  overview: 'Overview',
-  concepts: 'Concepts',
-  flow: 'Flow',
-  interface: 'Interface',
-  data: 'Data & config',
-  ops: 'Operations',
-  pitfalls: 'Pitfalls',
-  decisions: 'Decisions',
-  conventions: 'Conventions',
-  other: 'Other',
+  overview: enT('wiki.sectionKindOverview'),
+  concepts: enT('wiki.sectionKindConcepts'),
+  flow: enT('wiki.sectionKindFlow'),
+  interface: enT('wiki.sectionKindInterface'),
+  data: enT('wiki.sectionKindData'),
+  ops: enT('wiki.sectionKindOps'),
+  pitfalls: enT('wiki.sectionKindPitfalls'),
+  decisions: enT('wiki.sectionKindDecisions'),
+  conventions: enT('wiki.sectionKindConventions'),
+  other: enT('wiki.sectionKindOther'),
 };
 
-export const wikiSectionKindLabel = (kind: string): string => WIKI_SECTION_KIND_LABELS[kind as WikiPlanSectionKind] ?? kind;
+export const wikiSectionKindLabel = (kind: string, t: WikiT = activeT()): string => {
+  switch (kind) {
+    case 'overview': return t('wiki.sectionKindOverview');
+    case 'concepts': return t('wiki.sectionKindConcepts');
+    case 'flow': return t('wiki.sectionKindFlow');
+    case 'interface': return t('wiki.sectionKindInterface');
+    case 'data': return t('wiki.sectionKindData');
+    case 'ops': return t('wiki.sectionKindOps');
+    case 'pitfalls': return t('wiki.sectionKindPitfalls');
+    case 'decisions': return t('wiki.sectionKindDecisions');
+    case 'conventions': return t('wiki.sectionKindConventions');
+    case 'other': return t('wiki.sectionKindOther');
+    default: return kind;
+  }
+};
 
 /** The reader and scope block (mock 23 ④): the plan document's own fields, named as the plan page names them. */
-export const WIKI_DOC_QUESTION = 'Question';
-export const WIKI_DOC_WRITTEN_FOR = 'Written for';
-export const WIKI_DOC_COVERS = 'Covers';
-export const WIKI_DOC_NOT_COVERED = 'Not covered';
+export const WIKI_DOC_QUESTION = enT('wiki.docQuestion');
+export const WIKI_DOC_WRITTEN_FOR = enT('wiki.docWrittenFor');
+export const WIKI_DOC_COVERS = enT('wiki.docCovers');
+export const WIKI_DOC_NOT_COVERED = enT('wiki.docNotCovered');
 /** The phone's folded row (mock 24 ①): the three names, then how many lines each holds. */
 export const WIKI_DOC_SCOPE_FOLDED = `${WIKI_DOC_WRITTEN_FOR} · ${WIKI_DOC_COVERS} · ${WIKI_DOC_NOT_COVERED}`;
+export const wikiDocScopeFolded = (t: WikiT = activeT()): string =>
+  `${t('wiki.docWrittenFor')} · ${t('wiki.docCovers')} · ${t('wiki.docNotCovered')}`;
 
 /** The sentence marks (mock 23 ⑤), and the section that has a withdrawn sentence. */
-export const WIKI_MARK_NO_SOURCE = 'No source';
-export const WIKI_MARK_NOT_VERIFIED = 'Not verified';
-export const WIKI_MARK_WITHDRAWN = 'Withdrawn';
-export const WIKI_REWRITE_PENDING = 'Rewrite pending';
+export const WIKI_MARK_NO_SOURCE = enT('wiki.markNoSource');
+export const WIKI_MARK_NOT_VERIFIED = enT('wiki.markNotVerified');
+export const WIKI_MARK_WITHDRAWN = enT('wiki.markWithdrawn');
+export const WIKI_REWRITE_PENDING = enT('wiki.rewritePending');
 
 /** The banner over a document past the threshold (mock 23 ③). */
-export const WIKI_DOC_NEEDS_REVIEW = 'Needs review';
-export const WIKI_NEXT_MARKED = 'Next marked ›';
+export const WIKI_DOC_NEEDS_REVIEW = enT('wiki.docNeedsReview');
+export const WIKI_NEXT_MARKED = enT('wiki.nextMarked');
 
 /** A document the plan has and no run has written yet (mock 23's strip, «Not written yet»). */
-export const WIKI_DOC_NOT_WRITTEN = 'Not written yet.';
+export const WIKI_DOC_NOT_WRITTEN = enT('wiki.docNotWritten');
 /** Its section, when the document is written and that section is not (an accepted proposal's). */
-export const WIKI_DOC_SECTION_NOT_WRITTEN = 'Not written yet — Wiki maintenance writes it on its next run.';
+export const WIKI_DOC_SECTION_NOT_WRITTEN = enT('wiki.docSectionNotWritten');
 /** A section's diagram, as a screen reader names it (contract `docs.diagram`). */
-export const WIKI_DOC_DIAGRAM = 'Diagram';
+export const WIKI_DOC_DIAGRAM = enT('wiki.docDiagram');
 
 /** The footnote card (mock 23 ⑥) and the footnotes under the text (mock 23 ⑦). */
-export const WIKI_DOC_FOOTNOTES = 'Footnotes';
+export const WIKI_DOC_FOOTNOTES = enT('wiki.footnotes');
 /** Whose words a person's comment is, on a public wiki link's card: the Owner's (share-links §6). */
-export const WIKI_OWNER_COMMENT = 'Owner’s comment';
-export const WIKI_VIA_ENTRY = 'Via entry';
-export const WIKI_NO_QUOTE_GIVEN = '— no quote given';
+export const WIKI_OWNER_COMMENT = enT('wiki.ownerComment');
+export const WIKI_VIA_ENTRY = enT('wiki.viaEntry');
+export const WIKI_NO_QUOTE_GIVEN = enT('wiki.noQuoteGiven');
 /** The entries under the document (mock 23 ⑧): the ones its quotes came through. */
-export const WIKI_DOC_ENTRIES = 'Entries';
+export const WIKI_DOC_ENTRIES = enT('wiki.entriesLabel');
 
 /** The lines a code or design-doc footnote shows of its excerpt before `… N more lines`: desktop, phone. */
 export const WIKI_EXCERPT_LINES = 8;
@@ -137,54 +159,58 @@ export const WIKI_DOC_GROUP_SHOWN_PHONE = 3;
 /** The sections Browse shows of the document it has open on a phone, before `N more sections`. */
 export const WIKI_BROWSE_SECTIONS_SHOWN_PHONE = 6;
 
-const plural = (count: number, one: string, many: string): string => `${wikiCount(count)} ${count === 1 ? one : many}`;
+export const wikiDocumentCount = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.documentCount', { count, formatted: wikiCount(count, lang) });
 
-/**
- * A space's documents, as the native space picker says them under its repository (design §12.3.4, mock
- * 31 ④): how many its confirmed plan has — or, with none, `WIKI_NO_DOCUMENTS`. The web's select names the
- * spaces alone; the words are kept here with the documents' others so OrbitKit's `WikiCopy` says the same.
- */
-export const wikiDocumentCount = (count: number): string => plural(count, 'document', 'documents');
-
-export const wikiMoreLines = (count: number): string => `… ${plural(count, 'more line', 'more lines')}`;
-export const wikiMoreSections = (count: number): string => plural(count, 'more section', 'more sections');
-export const wikiDocEntriesHint = (count: number): string => `the ${wikiCount(count)} this document’s quotes came through, by kind`;
+export const wikiMoreLines = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.moreLines', { count, formatted: wikiCount(count, lang) });
+export const wikiMoreSections = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.moreSections', { count, formatted: wikiCount(count, lang) });
+export const wikiDocEntriesHint = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.docEntriesHint', { count: wikiCount(count, lang) });
 
 // ── Dates ───────────────────────────────────────────────────────────────────────────────────────
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 
 /** `Sep 15, 07:37`: when a record a footnote quotes was made, in this reader's time zone. */
-export function wikiMonthDayTime(iso: string | null | undefined): string | null {
+export function wikiMonthDayTime(iso: string | null | undefined, lang: UiLanguage = activeLang()): string | null {
   if (!iso) return null;
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime())) return null;
-  return `${wikiMonthDay(iso)}, ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
+  return `${wikiMonthDay(iso, lang)}, ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
 }
 
 /** `§7`, `§3 and §7`, `§3, §5 and §7`: sections named together in a sentence. */
-export function wikiSectionList(numbers: readonly number[]): string {
+export function wikiSectionList(numbers: readonly number[], t: WikiT = activeT()): string {
   const marks = [...new Set(numbers)].sort((a, b) => a - b).map((n) => `§${n}`);
   if (marks.length <= 1) return marks[0] ?? '';
-  return `${marks.slice(0, -1).join(', ')} and ${marks[marks.length - 1]}`;
+  return t('wiki.listJoinAnd', { head: marks.slice(0, -1).join(', '), tail: marks[marks.length - 1]! });
 }
 
 // ── One document's head ─────────────────────────────────────────────────────────────────────────
 
 /** Which kinds of original a document's quotes come from, as its tags and its footnotes' heading count them. */
-const QUOTE_GROUPS: ReadonlyArray<{ kinds: readonly WikiDocFootnoteKind[]; one: string; many: string }> = [
-  { kinds: ['turn', 'event', 'tool_call'], one: 'session quote', many: 'session quotes' },
-  { kinds: ['design_doc', 'code', 'contract'], one: 'code & doc quote', many: 'code & doc quotes' },
-  { kinds: ['task', 'task_comment'], one: 'task quote', many: 'task quotes' },
-  { kinds: ['approval', 'owner_decision', 'merge_receipt'], one: 'record quote', many: 'record quotes' },
-  { kinds: ['note'], one: 'note', many: 'notes' },
+const QUOTE_GROUPS: ReadonlyArray<{
+  kinds: readonly WikiDocFootnoteKind[];
+  key: 'wiki.quoteSession' | 'wiki.quoteCodeDoc' | 'wiki.quoteTask' | 'wiki.quoteRecord' | 'wiki.quoteNote';
+}> = [
+  { kinds: ['turn', 'event', 'tool_call'], key: 'wiki.quoteSession' },
+  { kinds: ['design_doc', 'code', 'contract'], key: 'wiki.quoteCodeDoc' },
+  { kinds: ['task', 'task_comment'], key: 'wiki.quoteTask' },
+  { kinds: ['approval', 'owner_decision', 'merge_receipt'], key: 'wiki.quoteRecord' },
+  { kinds: ['note'], key: 'wiki.quoteNote' },
 ];
 
 /** How many of a document's footnotes quote each kind of original: `14 session quotes`, `1 note`. */
-export function wikiQuoteCounts(footnotes: ReadonlyArray<Pick<WikiDocFootnoteView, 'kind'>>): string[] {
+export function wikiQuoteCounts(
+  footnotes: ReadonlyArray<Pick<WikiDocFootnoteView, 'kind'>>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string[] {
   return QUOTE_GROUPS.flatMap((group) => {
     const count = footnotes.filter((note) => group.kinds.includes(note.kind)).length;
-    return count > 0 ? [plural(count, group.one, group.many)] : [];
+    return count > 0 ? [t(group.key, { count, formatted: wikiCount(count, lang) })] : [];
   });
 }
 
@@ -192,9 +218,18 @@ export function wikiQuoteCounts(footnotes: ReadonlyArray<Pick<WikiDocFootnoteVie
  * The tags after the category (mock 23 ②): its sections, its footnotes, and what the footnotes quote —
  * `9 sections · 45 footnotes · 14 session quotes · 30 code & doc quotes · 1 note`.
  */
-export function wikiDocTags(doc: { sections: readonly unknown[]; footnotes: ReadonlyArray<Pick<WikiDocFootnoteView, 'kind'>> }): string[] {
-  const tags = [plural(doc.sections.length, 'section', 'sections')];
-  if (doc.footnotes.length > 0) tags.push(plural(doc.footnotes.length, 'footnote', 'footnotes'), ...wikiQuoteCounts(doc.footnotes));
+export function wikiDocTags(
+  doc: { sections: readonly unknown[]; footnotes: ReadonlyArray<Pick<WikiDocFootnoteView, 'kind'>> },
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string[] {
+  const tags = [t('wiki.sectionCount', { count: doc.sections.length, formatted: wikiCount(doc.sections.length, lang) })];
+  if (doc.footnotes.length > 0) {
+    tags.push(
+      t('wiki.footnoteCount', { count: doc.footnotes.length, formatted: wikiCount(doc.footnotes.length, lang) }),
+      ...wikiQuoteCounts(doc.footnotes, t, lang),
+    );
+  }
   return tags;
 }
 
@@ -206,14 +241,15 @@ export function wikiDocTags(doc: { sections: readonly unknown[]; footnotes: Read
  */
 export function wikiDocUpdatedParts(
   doc: Pick<WikiDocView, 'written' | 'updatedAt' | 'repoSha' | 'writtenFromPlanVersion' | 'planVersion' | 'counts'>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): string[] {
   if (!doc.written) return [];
-  const day = doc.updatedAt ? (wikiMonthDay(doc.updatedAt) ?? '') : '';
-  const at = doc.repoSha ? ` at ${shortSha(doc.repoSha)}` : '';
+  const day = doc.updatedAt ? (wikiMonthDay(doc.updatedAt, lang) ?? '') : '';
   return [
-    `Updated ${day}${at}`,
-    `written by ${WIKI_HISTORY_MAINTENANCE} from plan v${doc.writtenFromPlanVersion ?? doc.planVersion}`,
-    plural(doc.counts.sentences, 'sentence', 'sentences'),
+    doc.repoSha ? t('wiki.docUpdatedAt', { day, ref: shortSha(doc.repoSha) }) : t('wiki.docUpdated', { day }),
+    t('wiki.docWrittenByPlan', { by: t('wiki.historyMaintenance'), version: String(doc.writtenFromPlanVersion ?? doc.planVersion) }),
+    t('wiki.sentenceCount', { count: doc.counts.sentences, formatted: wikiCount(doc.counts.sentences, lang) }),
   ];
 }
 
@@ -221,11 +257,15 @@ export function wikiDocUpdatedParts(
  * The amber end of that line on a document under the threshold (mock 23 strip, «Fine»): what is marked
  * in it all the same — `1 without a source`. A document past the threshold says it in its banner instead.
  */
-export function wikiDocUpdatedWarn(doc: Pick<WikiDocView, 'written' | 'status' | 'counts'>): string | null {
+export function wikiDocUpdatedWarn(
+  doc: Pick<WikiDocView, 'written' | 'status' | 'counts'>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string | null {
   if (!doc.written || doc.status === 'needs_review') return null;
   const parts: string[] = [];
-  if (doc.counts.unsourced > 0) parts.push(`${wikiCount(doc.counts.unsourced)} without a source`);
-  if (doc.counts.unverified > 0) parts.push(`${wikiCount(doc.counts.unverified)} not verified`);
+  if (doc.counts.unsourced > 0) parts.push(t('wiki.docWithoutSource', { count: wikiCount(doc.counts.unsourced, lang) }));
+  if (doc.counts.unverified > 0) parts.push(t('wiki.docNotVerifiedCount', { count: wikiCount(doc.counts.unverified, lang) }));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -237,14 +277,19 @@ export const wikiNeedsReviewThreshold = (): string => `${Math.round(WIKI_DOC_RUL
  * and what that means. The share is the server's (`unsourcedShare`: withdrawn sentences count in the
  * whole but not in the marked).
  */
-export function wikiDocNeedsReviewText(doc: Pick<WikiDocView, 'counts' | 'unsourcedShare'>): string {
+export function wikiDocNeedsReviewText(
+  doc: Pick<WikiDocView, 'counts' | 'unsourcedShare'>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string {
   const marked = doc.counts.unsourced + doc.counts.unverified;
   const share = (Math.round(doc.unsourcedShare * 1000) / 10).toFixed(1);
-  return (
-    `${wikiCount(marked)} of ${plural(doc.counts.sentences, 'sentence', 'sentences')} (${share}%) state something no footnote `
-    + `backs, or cite one that couldn’t be verified. Over ${wikiNeedsReviewThreshold()}, the whole document is marked; `
-    + 'they’re marked below, and written again when their section is.'
-  );
+  return t('wiki.docNeedsReviewText', {
+    marked: wikiCount(marked, lang),
+    sentences: t('wiki.sentenceCount', { count: doc.counts.sentences, formatted: wikiCount(doc.counts.sentences, lang) }),
+    share,
+    threshold: wikiNeedsReviewThreshold(),
+  });
 }
 
 export type WikiSentenceMark = 'unsourced' | 'unverified' | 'withdrawn';
@@ -255,6 +300,14 @@ export const WIKI_MARK_LABELS: Record<WikiSentenceMark, string> = {
   withdrawn: WIKI_MARK_WITHDRAWN,
 };
 
+export function wikiMarkLabel(mark: WikiSentenceMark, t: WikiT = activeT()): string {
+  switch (mark) {
+    case 'unsourced': return t('wiki.markNoSource');
+    case 'unverified': return t('wiki.markNotVerified');
+    case 'withdrawn': return t('wiki.markWithdrawn');
+  }
+}
+
 /** The mark a sentence wears, or null for a sourced sentence or a transition. */
 export function wikiSentenceMark(sentence: Pick<WikiDocSentenceView, 'status'>): WikiSentenceMark | null {
   return sentence.status === 'unsourced' || sentence.status === 'unverified' || sentence.status === 'withdrawn'
@@ -263,27 +316,41 @@ export function wikiSentenceMark(sentence: Pick<WikiDocSentenceView, 'status'>):
 }
 
 /** The banner's legend: each mark the document has, with how many sentences wear it. */
-export function wikiDocLegend(doc: Pick<WikiDocView, 'counts'>): Array<{ mark: WikiSentenceMark; label: string; count: number }> {
+export function wikiDocLegend(
+  doc: Pick<WikiDocView, 'counts'>,
+  t: WikiT = activeT(),
+): Array<{ mark: WikiSentenceMark; label: string; count: number }> {
   return (['unsourced', 'unverified', 'withdrawn'] as const)
-    .map((mark) => ({ mark, label: WIKI_MARK_LABELS[mark], count: doc.counts[mark] }))
+    .map((mark) => ({ mark, label: wikiMarkLabel(mark, t), count: doc.counts[mark] }))
     .filter((item) => item.count > 0);
 }
 
 /** The sections a withdrawal left waiting for the next run, in the legend's words: `§7 rewritten at the next run`. */
-export function wikiDocRewriteNote(sections: ReadonlyArray<Pick<WikiDocSectionView, 'number' | 'stale'>>): string | null {
+export function wikiDocRewriteNote(
+  sections: ReadonlyArray<Pick<WikiDocSectionView, 'number' | 'stale'>>,
+  t: WikiT = activeT(),
+): string | null {
   const stale = sections.filter((section) => section.stale).map((section) => section.number);
-  return stale.length > 0 ? `${wikiSectionList(stale)} rewritten at the next run` : null;
+  return stale.length > 0 ? t('wiki.docRewriteNote', { sections: wikiSectionList(stale, t) }) : null;
 }
 
 /** The sentence under a document no run has written yet (mock 23 strip, «Not written yet»). */
-export function wikiDocNotWrittenNote(docs: { written: number; total: number } | null): string {
-  const count = docs ? ` — ${wikiCount(docs.written)} of ${plural(docs.total, 'document is', 'documents are')} written` : '';
-  return `Wiki maintenance writes it on its next run${count}. What it will cover is below.`;
+export function wikiDocNotWrittenNote(
+  docs: { written: number; total: number } | null,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string {
+  if (!docs) return t('wiki.docNotWrittenNote');
+  return t('wiki.docNotWrittenNoteCount', {
+    written: wikiCount(docs.written, lang),
+    total: docs.total,
+    totalFormatted: wikiCount(docs.total, lang),
+  });
 }
 
 /** The phone's folded reader-and-scope row: how many lines each of its three fields holds, `2 · 5 · 3`. */
 export function wikiDocScopeCounts(doc: Pick<WikiDocView, 'audience' | 'scopeIn' | 'scopeOut'>): string {
-  return [doc.audience.length, doc.scopeIn.length, doc.scopeOut.length].map(wikiCount).join(' · ');
+  return [doc.audience.length, doc.scopeIn.length, doc.scopeOut.length].map((n) => wikiCount(n)).join(' · ');
 }
 
 /** Where a «Not covered» line leaves its matter: `→ 3.2`, the document's number, else its title. */
@@ -294,52 +361,55 @@ export function wikiScopeTarget(target: { slug: string; number: string | null; t
 // ── A marked sentence, explained (mock 23 strip, the three hover notes) ──────────────────────────
 
 /** What a footnote points at, as the explanations name it. */
-function originWord(note: Pick<WikiDocFootnoteView, 'kind'>): string {
+function originWord(note: Pick<WikiDocFootnoteView, 'kind'>, t: WikiT): string {
   switch (note.kind) {
     case 'code':
-      return 'code';
+      return t('wiki.originCode');
     case 'design_doc':
-      return 'a design doc';
+      return t('wiki.originDesignDoc');
     case 'contract':
-      return 'a contract';
+      return t('wiki.originContract');
     default:
-      return 'a record';
+      return t('wiki.originRecord');
   }
 }
 
 /** The record a footnote quotes, as a sentence names it: `event #2703`, `turn #4`, `tool call Bash`. */
-export function wikiRecordName(note: Pick<WikiDocFootnoteView, 'kind' | 'seq' | 'label'>): string {
+export function wikiRecordName(note: Pick<WikiDocFootnoteView, 'kind' | 'seq' | 'label'>, t: WikiT = activeT()): string {
   switch (note.kind) {
     case 'turn':
-      return note.seq !== null ? `turn #${note.seq}` : 'turn';
+      return note.seq !== null ? t('wiki.recordTurnSeq', { seq: String(note.seq) }) : t('wiki.recordTurn');
     case 'event':
-      return note.seq !== null ? `event #${note.seq}` : 'event';
+      return note.seq !== null ? t('wiki.recordEventSeq', { seq: String(note.seq) }) : t('wiki.recordEvent');
     case 'tool_call':
-      return note.label ? `tool call ${note.label}` : 'tool call';
+      return note.label ? t('wiki.recordToolCallLabel', { label: note.label }) : t('wiki.recordToolCall');
     case 'task':
-      return 'task';
+      return t('wiki.recordTask');
     case 'task_comment':
-      return 'comment';
+      return t('wiki.recordComment');
     case 'approval':
-      return note.label ? `approval of ${note.label}` : 'approval';
+      return note.label ? t('wiki.recordApprovalLabel', { label: note.label }) : t('wiki.recordApproval');
     case 'owner_decision':
-      return 'decision';
+      return t('wiki.recordDecision');
     case 'merge_receipt':
-      return 'merge receipt';
+      return t('wiki.recordMergeReceipt');
     case 'note':
-      return 'note';
+      return t('wiki.recordNote');
     default:
-      return 'lines';
+      return t('wiki.recordLines');
   }
 }
 
-const WITHDRAW_CLAUSES: Record<Exclude<WikiDocWithdrawReason, 'out_of_scope'>, string> = {
-  rejected: 'which you rejected',
-  retired: 'which was retired',
-  superseded: 'which was superseded',
-  anchor_changed: 'whose anchor changed',
-  anchor_missing: 'whose anchor went missing',
-};
+function withdrawClause(reason: Exclude<WikiDocWithdrawReason, 'out_of_scope'>, t: WikiT): string {
+  switch (reason) {
+    case 'rejected': return t('wiki.withdrawRejected');
+    case 'retired': return t('wiki.withdrawRetired');
+    case 'superseded': return t('wiki.withdrawSuperseded');
+    case 'anchor_changed': return t('wiki.withdrawAnchorChanged');
+    case 'anchor_missing': return t('wiki.withdrawAnchorMissing');
+    default: return t('wiki.withdrawLeft');
+  }
+}
 
 export interface WikiMarkNote {
   /** Bold, first: `No source.` */
@@ -351,8 +421,8 @@ export interface WikiMarkNote {
   entryId: string | null;
 }
 
-export const wikiSeeFootnote = (n: number): string => `See footnote [${n}]`;
-export const WIKI_OPEN_THE_ENTRY = 'Open the entry ›';
+export const wikiSeeFootnote = (n: number, t: WikiT = activeT()): string => t('wiki.seeFootnote', { n: String(n) });
+export const WIKI_OPEN_THE_ENTRY = enT('wiki.openTheEntry');
 
 /**
  * Why a marked sentence wears its mark, in the words the hover note says (web) and the tap bubble says
@@ -363,12 +433,14 @@ export function wikiMarkNote(
   sentence: WikiDocSentenceView,
   section: Pick<WikiDocSectionView, 'number'>,
   doc: Pick<WikiDocView, 'footnotes' | 'entries'>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
 ): WikiMarkNote | null {
   const mark = wikiSentenceMark(sentence);
   if (mark === 'unsourced') {
     return {
-      title: `${WIKI_MARK_NO_SOURCE}.`,
-      text: `This sentence states something no footnote backs. It’s written again, with a source or without the claim, when §${section.number} is.`,
+      title: t('wiki.markNoSourceTitle'),
+      text: t('wiki.markNoSourceText', { section: String(section.number) }),
       see: null,
       entryId: null,
     };
@@ -376,29 +448,30 @@ export function wikiMarkNote(
   if (mark === 'unverified') {
     const notes = new Map(doc.footnotes.map((note) => [note.n, note]));
     const failed = sentence.notes.map((n) => notes.get(n)).find((note) => note && note.verdict !== 'verified') ?? null;
-    let text = 'Its footnote couldn’t be checked, so neither could the sentence.';
-    if (failed?.verdict === 'no_quote') text = `Its footnote cites ${originWord(failed)} without quoting it, so the sentence couldn’t be checked.`;
-    else if (failed?.verdict === 'not_found') text = `Its footnote’s quote isn’t in the ${wikiRecordName(failed)} it cites, so the sentence couldn’t be checked.`;
-    else if (failed?.verdict === 'unresolved') text = 'Its footnote cites a record this wiki can’t read, so the sentence couldn’t be checked.';
-    return { title: `${WIKI_MARK_NOT_VERIFIED}.`, text, see: failed?.n ?? null, entryId: null };
+    let text = t('wiki.markNotVerifiedDefault');
+    if (failed?.verdict === 'no_quote') text = t('wiki.markNotVerifiedNoQuote', { origin: originWord(failed, t) });
+    else if (failed?.verdict === 'not_found') text = t('wiki.markNotVerifiedNotFound', { record: wikiRecordName(failed, t) });
+    else if (failed?.verdict === 'unresolved') text = t('wiki.markNotVerifiedUnresolved');
+    return { title: t('wiki.markNotVerifiedTitle'), text, see: failed?.n ?? null, entryId: null };
   }
   if (mark === 'withdrawn' && sentence.withdrawn) {
     if (sentence.withdrawn.reason === 'out_of_scope') {
       return {
-        title: `${WIKI_MARK_WITHDRAWN}.`,
-        text: `This sentence cited a record outside this wiki space. §${section.number} is written again at the next maintenance run.`,
+        title: t('wiki.markWithdrawnTitle'),
+        text: t('wiki.markWithdrawnOutOfScope', { section: String(section.number) }),
         see: null,
         entryId: null,
       };
     }
     const entry = doc.entries.find((row) => row.id === sentence.withdrawn!.entryId);
-    const name = entry ? `「${entry.title}」` : 'an entry';
-    const day = wikiMonthDay(sentence.withdrawn.at);
+    const name = entry ? `「${entry.title}」` : t('wiki.anEntryQuoteFallback');
+    const day = wikiMonthDay(sentence.withdrawn.at, lang);
+    const clause = withdrawClause(sentence.withdrawn.reason, t);
     return {
-      title: `${WIKI_MARK_WITHDRAWN}.`,
-      text:
-        `It came through ${name}, ${WITHDRAW_CLAUSES[sentence.withdrawn.reason] ?? 'which left the wiki'}${day ? ` on ${day}` : ''}. `
-        + `§${section.number} is written again at the next maintenance run.`,
+      title: t('wiki.markWithdrawnTitle'),
+      text: day
+        ? t('wiki.markWithdrawnEntryOn', { name, clause, day, section: String(section.number) })
+        : t('wiki.markWithdrawnEntry', { name, clause, section: String(section.number) }),
       see: null,
       entryId: sentence.withdrawn.entryId,
     };
@@ -409,50 +482,70 @@ export function wikiMarkNote(
 // ── A footnote ──────────────────────────────────────────────────────────────────────────────────
 
 export const WIKI_FOOTNOTE_KIND_LABELS: Record<WikiDocFootnoteKind, string> = {
-  design_doc: 'Design doc',
-  code: 'Code',
-  contract: 'Contract',
-  turn: 'Session',
-  event: 'Session',
-  tool_call: 'Session',
-  task: 'Task',
-  task_comment: 'Task comment',
-  approval: 'Approval',
-  owner_decision: 'Owner decision',
-  merge_receipt: 'Merge receipt',
-  note: 'Note',
+  design_doc: enT('wiki.fnKindDesignDoc'),
+  code: enT('wiki.fnKindCode'),
+  contract: enT('wiki.fnKindContract'),
+  turn: enT('wiki.fnKindSession'),
+  event: enT('wiki.fnKindSession'),
+  tool_call: enT('wiki.fnKindSession'),
+  task: enT('wiki.fnKindTask'),
+  task_comment: enT('wiki.fnKindTaskComment'),
+  approval: enT('wiki.fnKindApproval'),
+  owner_decision: enT('wiki.fnKindOwnerDecision'),
+  merge_receipt: enT('wiki.fnKindMergeReceipt'),
+  note: enT('wiki.fnKindNote'),
 };
+
+export function wikiFootnoteKindLabel(kind: WikiDocFootnoteKind, t: WikiT = activeT()): string {
+  switch (kind) {
+    case 'design_doc': return t('wiki.fnKindDesignDoc');
+    case 'code': return t('wiki.fnKindCode');
+    case 'contract': return t('wiki.fnKindContract');
+    case 'turn':
+    case 'event':
+    case 'tool_call': return t('wiki.fnKindSession');
+    case 'task': return t('wiki.fnKindTask');
+    case 'task_comment': return t('wiki.fnKindTaskComment');
+    case 'approval': return t('wiki.fnKindApproval');
+    case 'owner_decision': return t('wiki.fnKindOwnerDecision');
+    case 'merge_receipt': return t('wiki.fnKindMergeReceipt');
+    case 'note': return t('wiki.fnKindNote');
+  }
+}
 
 /** A repository original: its lines are read on the runner at a sha, not by the server. */
 export const wikiFootnoteIsRepo = (note: Pick<WikiDocFootnoteView, 'kind'>): boolean =>
   note.kind === 'design_doc' || note.kind === 'code' || note.kind === 'contract';
 
-const EVENT_LABELS: Record<string, string> = {
-  assistant: 'Agent reply',
-  user: 'User message',
-  tool_use: 'Tool call',
-  tool_result: 'Command output',
-  error: 'Error',
-  thinking: 'Thinking',
-  result: 'Run result',
-  status: 'Status',
-};
+function eventSubLabel(label: string, t: WikiT): string | null {
+  switch (label) {
+    case 'assistant': return t('wiki.fnSubAgentReply');
+    case 'user': return t('wiki.fnSubUserMessage');
+    case 'tool_use': return t('wiki.fnSubToolCall');
+    case 'tool_result': return t('wiki.fnSubCommandOutput');
+    case 'error': return t('wiki.fnSubError');
+    case 'thinking': return t('wiki.fnSubThinking');
+    case 'result': return t('wiki.fnSubRunResult');
+    case 'status': return t('wiki.fnSubStatus');
+    default: return null;
+  }
+}
 
 /**
  * Whose words a record footnote quotes, after its kind (mock 23 ⑥ `Session · User message`): a turn is
  * the owner's message, an event the engine's (an agent's reply, a command's output), a comment its
  * author's. Null where the read gives nothing to say it with.
  */
-export function wikiFootnoteSubLabel(note: Pick<WikiDocFootnoteView, 'kind' | 'label'>): string | null {
+export function wikiFootnoteSubLabel(note: Pick<WikiDocFootnoteView, 'kind' | 'label'>, t: WikiT = activeT()): string | null {
   switch (note.kind) {
     case 'turn':
-      return note.label === 'steer' ? 'Steer' : 'User message';
+      return note.label === 'steer' ? t('wiki.fnSubSteer') : t('wiki.fnSubUserMessage');
     case 'event':
-      return note.label ? (EVENT_LABELS[note.label] ?? null) : null;
+      return note.label ? eventSubLabel(note.label, t) : null;
     case 'tool_call':
-      return 'Command output';
+      return t('wiki.fnSubCommandOutput');
     case 'task_comment':
-      return note.label === 'AGENT' ? 'Agent’s comment' : note.label === 'USER' ? 'Your comment' : null;
+      return note.label === 'AGENT' ? t('wiki.fnSubAgentComment') : note.label === 'USER' ? t('wiki.fnSubYourComment') : null;
     default:
       return null;
   }
@@ -460,19 +553,37 @@ export function wikiFootnoteSubLabel(note: Pick<WikiDocFootnoteView, 'kind' | 'l
 
 /** The card's verdict, right of its head (mock 23 ⑥): `quote verified ✓` or what went wrong. */
 export const WIKI_VERDICT_CARD: Record<WikiDocVerdict, string> = {
-  verified: 'quote verified ✓',
-  not_found: '✗ quote not found',
-  no_quote: '✗ no quote given',
-  unresolved: '✗ source not found',
+  verified: enT('wiki.verdictCardVerified'),
+  not_found: enT('wiki.verdictCardNotFound'),
+  no_quote: enT('wiki.verdictCardNoQuote'),
+  unresolved: enT('wiki.verdictCardUnresolved'),
 };
+
+export function wikiVerdictCard(verdict: WikiDocVerdict, t: WikiT = activeT()): string {
+  switch (verdict) {
+    case 'verified': return t('wiki.verdictCardVerified');
+    case 'not_found': return t('wiki.verdictCardNotFound');
+    case 'no_quote': return t('wiki.verdictCardNoQuote');
+    case 'unresolved': return t('wiki.verdictCardUnresolved');
+  }
+}
 
 /** The same verdict in the list under the text (mock 23 ⑦), where a tick says the quote is verified. */
 export const WIKI_VERDICT_LIST: Record<WikiDocVerdict, string> = {
-  verified: '✓',
-  not_found: '✗ quote not found',
-  no_quote: '✗ no quote',
-  unresolved: '✗ not found',
+  verified: enT('wiki.verdictListVerified'),
+  not_found: enT('wiki.verdictListNotFound'),
+  no_quote: enT('wiki.verdictListNoQuote'),
+  unresolved: enT('wiki.verdictListUnresolved'),
 };
+
+export function wikiVerdictList(verdict: WikiDocVerdict, t: WikiT = activeT()): string {
+  switch (verdict) {
+    case 'verified': return t('wiki.verdictListVerified');
+    case 'not_found': return t('wiki.verdictListNotFound');
+    case 'no_quote': return t('wiki.verdictListNoQuote');
+    case 'unresolved': return t('wiki.verdictListUnresolved');
+  }
+}
 
 /** `L330–341`, or `L12` for one line. */
 export function wikiLineRange(start: number | null, end: number | null): string | null {
@@ -564,30 +675,30 @@ export function wikiGithubRepo(repoUrlNorm: string | null | undefined): string |
  * link criterion 10 rests on); a comment its task; repository lines the file on GitHub at the commit the
  * run read it at, those lines highlighted. Null where Orbit has nothing to open — a note.
  */
-export function wikiFootnoteOpen(note: WikiDocFootnoteView, github: string | null): WikiFootnoteOpen | null {
+export function wikiFootnoteOpen(note: WikiDocFootnoteView, github: string | null, t: WikiT = activeT()): WikiFootnoteOpen | null {
   if (wikiFootnoteIsRepo(note)) {
     if (!github || !note.path || !note.sha) return null;
     const lines = note.lineStart !== null ? `#L${note.lineStart}${note.lineEnd !== null && note.lineEnd !== note.lineStart ? `-L${note.lineEnd}` : ''}` : '';
     const path = note.path.split('/').map(encodeURIComponent).join('/');
-    return { label: `Open on GitHub at ${shortSha(note.sha)} ↗`, href: `${github}/blob/${note.sha}/${path}${lines}`, external: true };
+    return { label: t('wiki.openOnGithub', { ref: shortSha(note.sha) }), href: `${github}/blob/${note.sha}/${path}${lines}`, external: true };
   }
   const session = note.sessionId && note.recordId ? sessionRecordHref(note.sessionId, note.recordId) : null;
   switch (note.kind) {
     case 'turn':
-      return session ? { label: 'Open at this turn', href: session, external: false } : null;
+      return session ? { label: t('wiki.openAtTurn'), href: session, external: false } : null;
     case 'event':
-      return session ? { label: 'Open at this event', href: session, external: false } : null;
+      return session ? { label: t('wiki.openAtEvent'), href: session, external: false } : null;
     case 'tool_call':
-      return session ? { label: 'Open at this tool call', href: session, external: false } : null;
+      return session ? { label: t('wiki.openAtToolCall'), href: session, external: false } : null;
     case 'task':
-      return note.taskId ? { label: 'Open the task', href: `/tasks/${encodeId(note.taskId)}`, external: false } : null;
+      return note.taskId ? { label: t('wiki.openTheTask'), href: `/tasks/${encodeId(note.taskId)}`, external: false } : null;
     case 'task_comment':
-      return note.taskId ? { label: 'Open the comment', href: `/tasks/${encodeId(note.taskId)}`, external: false } : null;
+      return note.taskId ? { label: t('wiki.openTheComment'), href: `/tasks/${encodeId(note.taskId)}`, external: false } : null;
     case 'approval':
     case 'merge_receipt':
-      return note.sessionId ? { label: 'Open the session', href: `/sessions/${encodeId(note.sessionId)}`, external: false } : null;
+      return note.sessionId ? { label: t('wiki.openTheSession'), href: `/sessions/${encodeId(note.sessionId)}`, external: false } : null;
     case 'owner_decision':
-      return note.projectId ? { label: 'Open the project', href: `/projects/${encodeId(note.projectId)}`, external: false } : null;
+      return note.projectId ? { label: t('wiki.openTheProject'), href: `/projects/${encodeId(note.projectId)}`, external: false } : null;
     default:
       return null;
   }
@@ -601,14 +712,18 @@ export const wikiFootnoteOpenInline = (open: WikiFootnoteOpen): string => (open.
  * says it — the quote is not in the record, the sentence gave no quote to check, or the record is none
  * this wiki can read.
  */
-export function wikiFootnoteProblem(note: WikiDocFootnoteView): string | null {
+export function wikiFootnoteProblem(note: WikiDocFootnoteView, t: WikiT = activeT()): string | null {
   switch (note.verdict) {
     case 'not_found':
-      return `These words aren’t in the ${wikiRecordName(note)} it cites. Open it to see what it does say.`;
-    case 'no_quote':
-      return `The sentence cites this ${wikiFootnoteIsRepo(note) ? (note.kind === 'design_doc' ? 'design doc' : note.kind) : 'record'} without quoting it, so it couldn’t be checked.`;
+      return t('wiki.fnProblemNotFound', { record: wikiRecordName(note, t) });
+    case 'no_quote': {
+      const what = wikiFootnoteIsRepo(note)
+        ? (note.kind === 'design_doc' ? t('wiki.fnProblemNoQuoteDesignDoc') : note.kind === 'code' ? t('wiki.fnProblemNoQuoteCode') : t('wiki.fnProblemNoQuoteContract'))
+        : t('wiki.fnProblemNoQuoteRecord');
+      return t('wiki.fnProblemNoQuote', { what });
+    }
     case 'unresolved':
-      return 'The record it cites isn’t one this wiki can read, so it couldn’t be checked.';
+      return t('wiki.fnProblemUnresolved');
     default:
       return null;
   }
@@ -662,14 +777,14 @@ export function wikiFootnotesSummary(footnotes: ReadonlyArray<Pick<WikiDocFootno
 // ── The entries under the document (mock 23 ⑧) ──────────────────────────────────────────────────
 
 /** An entry's line after `via` in the footnote list, and its own row's note: what happened to it. */
-export function wikiViaEntryStatus(entry: Pick<WikiDocViaEntry, 'status'>): string | null {
+export function wikiViaEntryStatus(entry: Pick<WikiDocViaEntry, 'status'>, t: WikiT = activeT()): string | null {
   switch (entry.status) {
     case 'rejected':
-      return 'Rejected by you';
+      return t('wiki.viaRejectedByYou');
     case 'retired':
-      return 'Retired';
+      return t('wiki.viaRetired');
     case 'superseded':
-      return 'Superseded';
+      return t('wiki.viaSuperseded');
     default:
       return null;
   }
@@ -679,8 +794,12 @@ export function wikiViaEntryStatus(entry: Pick<WikiDocViaEntry, 'status'>): stri
  * A via entry that left the wiki, under its title in the entries (mock 23 ⑧): what happened to it, and
  * what that did to the document — `Rejected by you · its sentence in §7 is withdrawn`.
  */
-export function wikiViaEntryNote(entry: Pick<WikiDocViaEntry, 'id' | 'status'>, doc: Pick<WikiDocView, 'sections'>): string | null {
-  const status = wikiViaEntryStatus(entry);
+export function wikiViaEntryNote(
+  entry: Pick<WikiDocViaEntry, 'id' | 'status'>,
+  doc: Pick<WikiDocView, 'sections'>,
+  t: WikiT = activeT(),
+): string | null {
+  const status = wikiViaEntryStatus(entry, t);
   const withdrawn: number[] = [];
   let count = 0;
   for (const section of doc.sections) {
@@ -694,8 +813,8 @@ export function wikiViaEntryNote(entry: Pick<WikiDocViaEntry, 'id' | 'status'>, 
     }
   }
   const parts = status ? [status] : [];
-  if (count === 1) parts.push(`its sentence in ${wikiSectionList(withdrawn)} is withdrawn`);
-  else if (count > 1) parts.push(`its sentences in ${wikiSectionList(withdrawn)} are withdrawn`);
+  if (count === 1) parts.push(t('wiki.viaSentenceWithdrawn', { sections: wikiSectionList(withdrawn, t) }));
+  else if (count > 1) parts.push(t('wiki.viaSentencesWithdrawn', { sections: wikiSectionList(withdrawn, t) }));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -709,9 +828,9 @@ export interface WikiDocEntryGroup {
  * The entries by kind, in the topic page's groups (`WIKI_TOPIC_GROUPS`), each in the order its quotes
  * first appear — the entry a reader just followed footnote [28] to is where [28] would put it.
  */
-export function wikiDocEntryGroups(entries: readonly WikiDocViaEntry[]): WikiDocEntryGroup[] {
+export function wikiDocEntryGroups(entries: readonly WikiDocViaEntry[], t: WikiT = activeT()): WikiDocEntryGroup[] {
   const first = (entry: WikiDocViaEntry): number => (entry.notes.length > 0 ? Math.min(...entry.notes) : Number.MAX_SAFE_INTEGER);
-  return WIKI_TOPIC_GROUPS.map((group) => ({
+  return wikiTopicGroups(t).map((group) => ({
     title: group.title,
     note: group.note,
     entries: entries
@@ -784,34 +903,49 @@ const sectionCount = (directory: WikiDocsDirectory): number =>
   directory.categories.reduce((sum, category) => sum + category.docs.reduce((n, doc) => n + doc.sections.length, 0), 0);
 
 /** Browse's line under its title: `49 documents · 10 categories · 371 sections`, then `plan v1`. */
-export function wikiDocsBrowseSummary(directory: WikiDocsDirectory): string[] {
+export function wikiDocsBrowseSummary(
+  directory: WikiDocsDirectory,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string[] {
   const categories = directory.categories.filter((category) => category.docs.length > 0).length;
   const docs = directory.categories.reduce((sum, category) => sum + category.docs.length, 0);
-  const parts = [`${plural(docs, 'document', 'documents')} · ${plural(categories, 'category', 'categories')} · ${plural(sectionCount(directory), 'section', 'sections')}`];
-  if (directory.plan) parts.push(`plan v${directory.plan.version}`);
+  const secs = sectionCount(directory);
+  const parts = [
+    `${wikiDocumentCount(docs, t, lang)} · ${t('wiki.categoryCount', { count: categories, formatted: wikiCount(categories, lang) })} · ${t('wiki.sectionCount', { count: secs, formatted: wikiCount(secs, lang) })}`,
+  ];
+  if (directory.plan) parts.push(t('wiki.planVersionShort', { version: String(directory.plan.version) }));
   return parts;
 }
 
 /** A category's line beside its title: `3 documents · 20 sections`. */
-export function wikiDocsCategoryLine(category: WikiDocsDirectory['categories'][number]): string {
+export function wikiDocsCategoryLine(
+  category: WikiDocsDirectory['categories'][number],
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string {
   const sections = category.docs.reduce((n, doc) => n + doc.sections.length, 0);
-  return `${plural(category.docs.length, 'document', 'documents')} · ${plural(sections, 'section', 'sections')}`;
+  return `${wikiDocumentCount(category.docs.length, t, lang)} · ${t('wiki.sectionCount', { count: sections, formatted: wikiCount(sections, lang) })}`;
 }
 
 /** A document's state beside its sections' count in Browse: amber `Needs review`, grey `Not written yet`. */
 export const WIKI_DOC_NEEDS_REVIEW_SHORT = WIKI_DOC_NEEDS_REVIEW;
-export const WIKI_DOC_NOT_WRITTEN_SHORT = WIKI_DOC_NOT_WRITTEN.replace(/\.$/u, '');
+export const WIKI_DOC_NOT_WRITTEN_SHORT = enT('wiki.docNotWrittenShort');
 
-export function wikiDocsDocLine(doc: Pick<WikiDocsDirectory['categories'][number]['docs'][number], 'sections' | 'written' | 'status'>): {
+export function wikiDocsDocLine(
+  doc: Pick<WikiDocsDirectory['categories'][number]['docs'][number], 'sections' | 'written' | 'status'>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): {
   sections: string;
   state: { text: string; tone: 'warn' | 'muted' } | null;
 } {
   return {
-    sections: plural(doc.sections.length, 'section', 'sections'),
+    sections: t('wiki.sectionCount', { count: doc.sections.length, formatted: wikiCount(doc.sections.length, lang) }),
     state: !doc.written
-      ? { text: WIKI_DOC_NOT_WRITTEN_SHORT, tone: 'muted' }
+      ? { text: t('wiki.docNotWrittenShort'), tone: 'muted' }
       : doc.status === 'needs_review'
-        ? { text: WIKI_DOC_NEEDS_REVIEW_SHORT, tone: 'warn' }
+        ? { text: t('wiki.docNeedsReview'), tone: 'warn' }
         : null,
   };
 }
@@ -819,16 +953,23 @@ export function wikiDocsDocLine(doc: Pick<WikiDocsDirectory['categories'][number
 // ── The A–Z index, by document (mocks 27 ③④, 28 ②) ──────────────────────────────────────────────
 
 /** The index's line under its title: `49 documents and 301 sections by title · Chinese titles by pinyin`. */
-export function wikiDocsIndexSummary(items: readonly Pick<WikiDocsIndexItem, 'kind'>[]): string {
+export function wikiDocsIndexSummary(
+  items: readonly Pick<WikiDocsIndexItem, 'kind'>[],
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string {
   const docs = items.filter((item) => item.kind === 'doc').length;
   const sections = items.length - docs;
-  return `${plural(docs, 'document', 'documents')} and ${plural(sections, 'section', 'sections')} by title · Chinese titles by pinyin`;
+  return t('wiki.docsIndexSummary', {
+    docs: wikiDocumentCount(docs, t, lang),
+    sections: t('wiki.sectionCount', { count: sections, formatted: wikiCount(sections, lang) }),
+  });
 }
 
 /** An index row's right-hand line: `1.3 · 产品概览 · document`, or `§2 in 7.1 Runner 架构与注册`. */
-export function wikiDocsIndexMeta(item: WikiDocsIndexItem): string {
-  if (item.kind === 'doc') return `${item.docNumber} · ${item.category.title} · document`;
-  return `§${item.sectionNumber} in ${item.docNumber} ${item.docTitle}`;
+export function wikiDocsIndexMeta(item: WikiDocsIndexItem, t: WikiT = activeT()): string {
+  if (item.kind === 'doc') return t('wiki.docsIndexMetaDoc', { number: item.docNumber, category: item.category.title });
+  return t('wiki.docsIndexMetaSection', { section: String(item.sectionNumber), docNumber: item.docNumber, docTitle: item.docTitle });
 }
 
 export interface WikiDocsIndexGroup {
@@ -863,23 +1004,29 @@ export const wikiDocsIndexPath = (spaceSlug: string, item: WikiDocsIndexItem): s
 // ── The home, by the confirmed plan (design §12.3.1, mocks 30 ③, 31 ① ③ ⑥) ──────────────────────────
 
 /** The line under the home's head once a plan is confirmed (`docs.total`, `docs.written`): `35 documents · 5 written`. */
-export const wikiDocsWritten = (total: number, written: number): string =>
-  `${plural(total, 'document', 'documents')} · ${wikiCount(written)} written`;
+export const wikiDocsWritten = (total: number, written: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.docsWritten', { docs: wikiDocumentCount(total, t, lang), written: wikiCount(written, lang) });
 /** The same line while there is nothing to read: no plan confirmed and no topic article. */
-export const WIKI_NO_DOCUMENTS = 'No documents yet';
+export const WIKI_NO_DOCUMENTS = enT('wiki.noDocuments');
 /** A category's documents not written yet, folded into one row under its written ones: `+3 not written yet`. */
-export const wikiNotWrittenYet = (count: number): string => `+${wikiCount(count)} not written yet`;
+export const wikiNotWrittenYet = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.notWrittenYet', { count: wikiCount(count, lang) });
 /** A category none of whose documents is written yet, as its one row: `3 documents · Not written yet`. */
-export const wikiDocsNotWrittenYet = (count: number): string =>
-  `${plural(count, 'document', 'documents')} · ${WIKI_DOC_NOT_WRITTEN_SHORT}`;
+export const wikiDocsNotWrittenYet = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.docsNotWrittenYet', { docs: wikiDocumentCount(count, t, lang) });
 
 /**
  * The line under the home's head: the confirmed plan's documents and how many are written; before a plan, the
  * topic articles the home lists in its place (`wikiArticleCount`); with neither, `No documents yet`.
  */
-export function wikiHomeLine(directory: WikiDocsDirectory | null | undefined, articles: number): string {
-  if (directory && wikiReadsByDocs(directory)) return wikiDocsWritten(directory.docs.total, directory.docs.written);
-  return articles > 0 ? wikiArticleCount(articles) : WIKI_NO_DOCUMENTS;
+export function wikiHomeLine(
+  directory: WikiDocsDirectory | null | undefined,
+  articles: number,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string {
+  if (directory && wikiReadsByDocs(directory)) return wikiDocsWritten(directory.docs.total, directory.docs.written, t, lang);
+  return articles > 0 ? wikiArticleCount(articles, t, lang) : t('wiki.noDocuments');
 }
 
 /** A written document on the home: its number, title and lead, and whether it is new to the reader. */

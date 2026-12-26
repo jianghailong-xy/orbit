@@ -103,6 +103,8 @@ internal object ProjectShell {
     @Volatile var needsYouItems: String? = null
     /** The project's answered questions (`closedQuestions` of the open-items read), as a JSON array. */
     @Volatile var closedQuestions: String = "[]"
+    /** The owner's Accept (`open-items/:itemId/accept`), when a test answers it itself; null answers 200 and changes nothing. */
+    @Volatile var onAccept: (() -> ApiResponse)? = null
     /** The code session's derived `sourceLanding` (A-2's label at its bottom); null for a conversation that produced none. */
     @Volatile var sourceLanding: String? = null
     /** What `GET sessions/<LANDING>/landing/log` answers, one page. */
@@ -199,7 +201,7 @@ internal object ProjectShell {
         done = false; doneBy = "DERIVED"; doneCounts = true; completedMembers = emptySet()
         promotion = null; merged = "[]"; mergeCheck = false; mergeJobKind = "CHECK_PROMOTION"; holder = null; criteria = null; pressStatus = 200; mergeWaiting = false; bodies.clear()
         landTasks = null; plan = null; documentStatus = 200; holdDocument = null; landing = null; landingById = emptyMap(); landingTitle = null; inFlightJobs = null
-        landings = null; needsYouItems = null; closedQuestions = "[]"; sourceLanding = null
+        landings = null; needsYouItems = null; onAccept = null; closedQuestions = "[]"; sourceLanding = null
         landingLog = """{"jobId":"j-1","entries":[],"nextCursor":null}"""; taskTitle = "Wire the page"
         landingStatus = 200; landingLogStatus = 200
         coordinatorStatus = "{\"state\":\"NEVER_OPENED\"}"; doorStatus = 200; doorMessage = "The job is no longer running."
@@ -459,6 +461,8 @@ internal object ProjectShell {
                     ok("{}")
                 }
             }
+            method == "POST" && path.startsWith("projects/$LAUNCH/open-items/") && path.endsWith("/accept") ->
+                onAccept?.invoke() ?: ok("{}")
             method == "POST" && path.startsWith("projects/$LAUNCH/promotions/") -> press(path.substringAfterLast('/'))
             path == "owner-requests" && method == "GET" -> ok("""{"requests":$ownerRequests}""")
             method == "POST" && path.startsWith("owner-requests/") && path.endsWith("/reopen-project") -> {

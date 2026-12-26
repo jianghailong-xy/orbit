@@ -110,7 +110,7 @@ A direct chat has one **current session**: the last one started there, or contin
 4. An unquoted message continues the current session only if it is live **and no other session has posted in the chat since the owner
    last spoke**, or within a few seconds of the message's own `createAt`.
 5. With no live current session, an unquoted message starts one, unless a session has posted since the owner last spoke.
-6. In every other case nothing is sent, and the bot asks the owner to quote a message or use `/new`.
+6. In every other case nothing is sent, and the bot asks the owner to quote one of its replies or use `/new`.
 
 **Every message that can be continued by quoting is sent through the send API, not `sessionWebhook`,** because a webhook reply returns
 no id to match. The webhook is only for messages that belong to no session, such as "quote a message or use `/new`".
@@ -124,6 +124,11 @@ Details the rules leave open, as built in S2:
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.
+- With Settings › Translation on, the message that starts a session is translated before the session is created, as a later message is
+  before its turn is written: the agent gets the translation, and Orbit shows the owner's own words. When it cannot be translated,
+  nothing is created or sent and the bot says so in the chat. It is not held as the App's opening is: the hold and its Retry are
+  only visible in Orbit, and the owner is in DingTalk.
+- The answers of rules 2 and 6 say to quote one of the bot's replies, not a message of one's own.
 - Starting a session or sending a turn is not confirmed in the chat; the finished turn's reply is the answer (§6).
 
 So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it gets a question back. Feishu starts

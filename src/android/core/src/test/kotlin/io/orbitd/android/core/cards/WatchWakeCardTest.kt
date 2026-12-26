@@ -79,12 +79,28 @@ class WatchWakeCardTest {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit/App/WatchWake.swift").isFile }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/WatchWake.swift").readText()
-        listOf(WatchWakeCard.details, WatchWakeCard.undelivered, WatchWakeCard.rawSummary, WatchWakeQueue.status,
-            WatchWakeQueue.withdraw, WatchWakeQueue.consequence, WatchWakeQueue.confirmTitle, WatchWakeQueue.keep, "Watch triggered", "Watch expired",
-            "Watch stopped: access lost", "Watch stopped: every target is gone", "Queued by a watch, not typed by you", "Its condition held.",
-        ).forEach { assertTrue("WatchWake.swift no longer says \"$it\"", swift.contains("\"$it\"")) }
+        // Both ends draw the same catalog keys: `ns.key` here is `OrbitL10n.Ns.key` in Swift.
+        fun swiftKey(key: String): String = key.substringBefore('.').replaceFirstChar { it.uppercase() }
+            .let { "OrbitL10n.$it.${key.substringAfter('.')}" }
+        (listOf(WatchWakeCard.detailsKey, WatchWakeCard.undeliveredKey, WatchWakeCard.rawSummaryKey,
+            "projects.watchWakeQueuedBy", "projects.watchWakeWhyHeld", "projects.watchWakeGeneration")
+            + WatchWakeCard.titles.values + WatchWakeCard.whys.values + WatchWakeCard.statuses.values)
+            .forEach { assertTrue("WatchWake.swift no longer draws ${swiftKey(it)}", swift.contains(swiftKey(it))) }
+        assertEquals("Details", WatchWakeCard.details)
+        assertEquals("Watch triggered", WatchWakeCard.title("MATCHED"))
+        assertEquals("监控已触发", WatchWakeCard.title("MATCHED", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)))
+        // The queued foot's words (`WatchWakeQueue`) are the same keys at both ends too.
+        val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        val queue = swift.substringAfter("public enum WatchWakeQueue {", "").substringBefore("}")
+        mapOf("status" to WatchWakeQueue.status, "withdraw" to WatchWakeQueue.withdraw, "consequence" to WatchWakeQueue.consequence,
+            "confirmTitle" to WatchWakeQueue.confirmTitle, "keep" to WatchWakeQueue.keep).forEach { (field, key) ->
+            assertTrue("WatchWake.swift no longer draws $field from ${swiftKey(key)}", queue.contains("public static let $field = ${swiftKey(key)}\n"))
+            assertNotEquals("$key reads the same in Simplified Chinese", en.t(key), zh.t(key))
+        }
         assertTrue(swift.contains("public static let shownChanges = ${WatchWakeCard.shownChanges}"))
-        assertTrue(swift.contains("\"\\(failed.count) of \\(changed.count) failed\""))
-        assertTrue(swift.contains("\"\\(noun(target)) \\(shown) is now \\(status)\""))
+        assertTrue(swift.contains("l10n.say(OrbitL10n.Projects.watchReasonPart,"))
+        assertTrue(swift.contains("\"met\": l10n.t(OrbitL10n.Projects.watchLeafTaskFailedMet)"))
+        assertTrue(swift.contains("l10n.say(OrbitL10n.Projects.watchWakeIsNow, [\"status\": statusWord(status, l10n: l10n)])"))
     }
 }

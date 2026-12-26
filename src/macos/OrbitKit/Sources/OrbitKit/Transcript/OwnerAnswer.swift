@@ -125,14 +125,15 @@ extension OwnerAnswer {
 /// `OwnerAnswerCopyParityTests` holds this end to.
 public enum OwnerAnswerCard {
     /// The heading over the words the coordinator was handed, once the line is opened.
-    public static let told = "What the coordinator was told"
+    public static let told = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerAnswerTold)
     /// What the line says when the session has not confirmed it received the answer.
-    public static let undelivered = "The session has not confirmed it received this."
+    public static let undelivered = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerAnswerUndelivered)
 
     /// "Sent to the coordinator · 08:29": the line a version handed to its coordinator leaves, in the
     /// same words and on the same clock (`EvidenceDecisions.sentLine`), so one thing reads as one
     /// sentence wherever it is drawn.
-    public static func line(_ card: OwnerAnswer, now: Date = Date()) -> String {
-        EvidenceDecisions.sentLine(card.deliveredAt, now: now)
+    public static func line(_ card: OwnerAnswer, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerAnswerSent,
+               ["time": .text(EvidenceDecisions.receiptTime(card.deliveredAt, now: now))])
     }
 }

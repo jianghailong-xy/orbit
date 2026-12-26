@@ -8,6 +8,7 @@ import OrbitKit
 
 /// A SETTINGS_CHANGE request: pending, the whole card (board 1 frame ②); answered, one line.
 struct SettingsChangeCardView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let model: OwnerRequestsModel
     let request: OwnerRequest
@@ -23,7 +24,7 @@ struct SettingsChangeCardView: View {
     var body: some View {
         Group {
             if request.state == .declined {
-                folded(SettingsChangeCopy.declined, symbol: "xmark.circle.fill", tint: .red)
+                folded(l10n.t(OrbitL10n.Sessions.ownerRequestDeclined), symbol: "xmark.circle.fill", tint: .red)
             } else if request.state == .done {
                 SettingsChangeDoneLine(request: request)
             } else if stale {
@@ -37,7 +38,7 @@ struct SettingsChangeCardView: View {
 
     #if os(macOS)
     private var card: some View {
-        MacAskCard(title: SettingsChangeCopy.heading(entries.count), face: MacCardFace()) {
+        MacAskCard(title: SettingsChangeCopy.heading(entries.count, l10n: l10n), face: MacCardFace()) {
             details
         } actions: {
             if declining { declineForm } else { actions }
@@ -46,7 +47,7 @@ struct SettingsChangeCardView: View {
     #else
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(SettingsChangeCopy.heading(entries.count)).font(.headline)
+            Text(SettingsChangeCopy.heading(entries.count, l10n: l10n)).font(.headline)
             details
             if declining { declineForm } else { actions }
         }
@@ -58,20 +59,20 @@ struct SettingsChangeCardView: View {
     #endif
 
     @ViewBuilder private var details: some View {
-            ForEach(Array(SettingsFromConversation.groups(entries).enumerated()), id: \.offset) { _, group in
+            ForEach(Array(SettingsFromConversation.groups(entries, l10n: l10n).enumerated()), id: \.offset) { _, group in
                 VStack(alignment: .leading, spacing: 8) {
                     if let path = group.path { Text(path).font(.orbitLabel).foregroundStyle(.secondary) }
                     ForEach(group.entries, id: \.key) { entry in changeRow(entry) }
                 }
             }
             if !request.why.isEmpty {
-                Text(SettingsChangeCopy.agentSays(request.why))
+                Text(SettingsChangeCopy.agentSays(request.why, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(SettingsChangeCopy.foot).font(.orbitLabel).foregroundStyle(.secondary)
+            Text(l10n.t(OrbitL10n.Sessions.approvalSettingsFoot)).font(.orbitLabel).foregroundStyle(.secondary)
             if let failure {
-                Label { Text("\(OwnerRequests.notRecorded): \(failure)") } icon: {
+                Label { Text("\(l10n.t(OrbitL10n.Sessions.ownerRequestNotRecorded)): \(failure)") } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }
                 .font(.orbitLabel).foregroundStyle(.red)
@@ -81,16 +82,16 @@ struct SettingsChangeCardView: View {
     private func changeRow(_ entry: SettingsChangeEntry) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(SettingsFromConversation.title(entry.key)).font(.orbitControl)
+                Text(SettingsFromConversation.title(entry.key, l10n: l10n)).font(.orbitControl)
                 Spacer(minLength: 8)
-                Text(SettingsFromConversation.valueLabel(entry.key, entry.from))
+                Text(SettingsFromConversation.valueLabel(entry.key, entry.from, l10n: l10n))
                     .strikethrough().foregroundStyle(.secondary)
                 Text("→").foregroundStyle(.secondary)
-                Text(SettingsFromConversation.valueLabel(entry.key, entry.to)).bold()
+                Text(SettingsFromConversation.valueLabel(entry.key, entry.to, l10n: l10n)).bold()
             }
             .font(.orbitSubtext)
             if entry.tier == 2 {
-                Text(SettingsChangeCopy.newSessionsOnly).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.approvalSettingsNewSessionsOnly)).font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
         .accessibilityIdentifier("settings-change-row-\(entry.key)")
@@ -100,7 +101,7 @@ struct SettingsChangeCardView: View {
         ApprovalActions {
             Button { save() } label: {
                 HStack(spacing: 6) {
-                    Text(SettingsChangeCopy.save).bold().approvalActionLabel()
+                    Text(l10n.t(OrbitL10n.Sessions.approvalSaveChanges)).bold().approvalActionLabel()
                     #if os(macOS)
                     // The key that presses it, as web's button says.
                     if !busy { Text(StartProject.enterHint).font(.orbitCardFoot).opacity(0.8) }
@@ -112,7 +113,7 @@ struct SettingsChangeCardView: View {
             .disabled(busy)
             .accessibilityIdentifier("settings-change-save")
             Button { declining = true } label: {
-                Text(SettingsChangeCopy.chat).approvalActionLabel()
+                Text(l10n.t(OrbitL10n.Sessions.approvalChatEmoji)).approvalActionLabel()
             }
             .cardAction(.secondary)
             .disabled(busy)
@@ -123,14 +124,14 @@ struct SettingsChangeCardView: View {
 
     private var declineForm: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField(SettingsChangeCopy.declinePlaceholder, text: $reason, axis: .vertical)
+            TextField(l10n.t(OrbitL10n.Sessions.approvalSettingsDeclinePlaceholder), text: $reason, axis: .vertical)
                 .lineLimit(2...6)
                 .textFieldStyle(.roundedBorder)
             HStack(spacing: 12) {
-                Button(SettingsChangeCopy.decline) { decline(reason.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                Button(l10n.t(OrbitL10n.Sessions.ownerRequestDecline)) { decline(reason.trimmingCharacters(in: .whitespacesAndNewlines)) }
                     .cardAction(.primary)
                     .disabled(busy || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(SettingsChangeCopy.keep) { declining = false }.keepAction()
+                Button(l10n.t(OrbitL10n.Sessions.ownerRequestKeepIt)) { declining = false }.keepAction()
             }
         }
     }
@@ -138,9 +139,9 @@ struct SettingsChangeCardView: View {
     private var staleLine: some View {
         HStack(spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            Text(SettingsChangeCopy.stale)
+            Text(l10n.t(OrbitL10n.Sessions.approvalSettingsStale))
             Text("·").foregroundStyle(.secondary)
-            Button(SettingsChangeCopy.decline) { decline(SettingsChangeCopy.stale) }
+            Button(l10n.t(OrbitL10n.Sessions.ownerRequestDecline)) { decline(SettingsChangeCopy.stale) }
                 .buttonStyle(.borderless).disabled(busy)
         }
         .foldedRequestRow()
@@ -182,6 +183,7 @@ struct SettingsChangeCardView: View {
 /// `✓ Changed 2 settings · Undo` (§8.1). Undo is the owner's own PATCH with each `from`, for the keys this card still
 /// marks: a setting changed since is the owner's, and is left alone.
 struct SettingsChangeDoneLine: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let request: OwnerRequest
     @State private var busy = false
@@ -191,13 +193,13 @@ struct SettingsChangeDoneLine: View {
     var body: some View {
         let undoBody = SettingsFromConversation.undoBody(request: request, user: appModel.user)
         HStack(spacing: 6) {
-            Text(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count))
+            Text(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count, l10n: l10n))
             if undone {
                 Text("·").foregroundStyle(.secondary)
-                Text(SettingsChangeCopy.undone).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.approvalSettingsUndone)).foregroundStyle(.secondary)
             } else if !undoBody.isEmpty {
                 Text("·").foregroundStyle(.secondary)
-                Button(SettingsChangeCopy.undo) {
+                Button(l10n.t(OrbitL10n.Common.undo)) {
                     busy = true
                     Task { @MainActor in
                         do {
@@ -219,17 +221,18 @@ struct SettingsChangeDoneLine: View {
 /// An `orbit-settings:<key>` link on a line of its own, drawn as the Open in Settings row (board 2 frame ③): the
 /// setting's title, where it is, and a button that opens Settings at that row.
 struct SettingsLinkCardView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel: AppModel?
     let place: SettingPlace
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(place.title).font(.orbitProse.weight(.semibold))
-                Text(SettingsFromConversation.pathLabel(place)).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(l10n.t(place.titleKey)).font(.orbitProse.weight(.semibold))
+                Text(SettingsFromConversation.pathLabel(place, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button(SettingsChangeCopy.openInSettings) { appModel?.openSettings(at: place) }
+            Button(l10n.t(OrbitL10n.Sessions.approvalSettingsOpen)) { appModel?.openSettings(at: place) }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("settings-link-open")
         }
@@ -244,6 +247,7 @@ struct SettingsLinkCardView: View {
 /// `Turned on from <conversation> · 2m ago · Undo`, in the description's grey. The row is also what an
 /// `orbit-settings:` link scrolls to and flashes (`settingRow`).
 struct SettingChangedLineView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let key: String
     @State private var busy = false
@@ -251,8 +255,8 @@ struct SettingChangedLineView: View {
     var body: some View {
         if let mark = appModel.user?.changedBy?[key] {
             HStack(alignment: .lastTextBaseline, spacing: 0) {
-                Text(SettingsFromConversation.changedLine(mark))
-                Button(SettingsChangeCopy.undo) {
+                Text(SettingsFromConversation.changedLine(mark, l10n: l10n))
+                Button(l10n.t(OrbitL10n.Common.undo)) {
                     busy = true
                     Task { @MainActor in
                         try? await appModel.undoSettingsChange([key: mark.from ?? .null])

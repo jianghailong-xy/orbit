@@ -36,28 +36,28 @@ public enum ManagedRunnerUpdateLogic {
     /// `95884b1`: a sha as every client names a build.
     public static func shortSha(_ sha: String) -> String { String(sha.prefix(7)) }
 
-    private static func dayLabel(_ iso: String?, timeZone: TimeZone) -> String? {
+    /// `Nov 16` (zh-Hans `11月16日`): the catalog's month-day pattern.
+    private static func dayLabel(_ iso: String?, timeZone: TimeZone, l10n: OrbitL10n) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "MMM d"
-        return formatter.string(from: date)
+        return l10n.formatDate(date, template: "MMMd", timeZone: timeZone)
     }
 
     /// The version line: `Build 95884b1 · Nov 16`, or `Build 95884b1` when no build date is known.
-    public static func buildLine(_ build: ManagedRunnerBuild, timeZone: TimeZone = .current) -> String {
-        guard let day = dayLabel(build.builtAt, timeZone: timeZone) else {
-            return RunnerPageCopy.managedBuildLine(sha: shortSha(build.sha))
+    public static func buildLine(_ build: ManagedRunnerBuild, timeZone: TimeZone = .current,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let day = dayLabel(build.builtAt, timeZone: timeZone, l10n: l10n) else {
+            return RunnerPageCopy.managedBuildLine(sha: shortSha(build.sha), l10n: l10n)
         }
-        return RunnerPageCopy.managedBuildLineBuilt(sha: shortSha(build.sha), built: day)
+        return RunnerPageCopy.managedBuildLineBuilt(sha: shortSha(build.sha), built: day, l10n: l10n)
     }
 
     /// How a card names a build: its release version (`0.1.261-beta.83`) as a self-managed runner's reads, else
     /// `the Nov 18 build`, or `the 1a2b3c4 build` when it has no date.
-    public static func buildName(_ build: ManagedRunnerBuild, timeZone: TimeZone = .current) -> String {
+    public static func buildName(_ build: ManagedRunnerBuild, timeZone: TimeZone = .current,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let version = build.version, !version.isEmpty { return version }
-        return RunnerPageCopy.managedBuildNamed(name: dayLabel(build.builtAt, timeZone: timeZone) ?? shortSha(build.sha))
+        return RunnerPageCopy.managedBuildNamed(
+            name: dayLabel(build.builtAt, timeZone: timeZone, l10n: l10n) ?? shortSha(build.sha), l10n: l10n)
     }
 
     /// The build a runner's `managed-<sha>` version names, with the date the status knows for it.
@@ -92,21 +92,23 @@ public enum ManagedRunnerUpdateLogic {
     /// The card the status calls for; nil when the runner is current (no `update`) and no update finished in the
     /// last day. A reader who is not the runner's owner sees the card without Update Now….
     public static func card(status: ManagedRunnerStatus?, updated: ManagedRunnerUpdated? = nil, isOwner: Bool = true, pendingTurns: Int? = nil,
-                            now: Date = Date(), timeZone: TimeZone = .current) -> Card? {
+                            now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> Card? {
         if let update = status?.update {
-            let build = buildName(update.current, timeZone: timeZone)
+            let build = buildName(update.current, timeZone: timeZone, l10n: l10n)
             switch update.phase {
             case "available":
                 return Card(phase: "available", warn: false,
-                            title: RunnerPageCopy.managedUpdateAvailableTitle(build: capitalized(build)),
-                            tag: RunnerPageCopy.RUNNER_UPDATE_TAG_AVAILABLE, body: RunnerPageCopy.MANAGED_UPDATE_AVAILABLE_BODY,
+                            title: RunnerPageCopy.managedUpdateAvailableTitle(build: capitalized(build), l10n: l10n),
+                            tag: RunnerPageCopy.updateTagAvailable(l10n), body: RunnerPageCopy.managedUpdateAvailableBody(l10n),
                             canUpdateNow: isOwner, build: update.current)
             case "updating":
                 let interrupted = pendingTurns ?? 0
-                return Card(phase: "updating", warn: true, title: RunnerPageCopy.managedUpdateRestartingTitle(build: build),
-                            tag: RunnerPageCopy.RUNNER_UPDATE_TAG_RESTARTING,
-                            body: interrupted > 0 ? RunnerPageCopy.runnerUpdateRestartingBodyInterrupted(turns: interrupted)
-                                : RunnerPageCopy.RUNNER_UPDATE_RESTARTING_BODY,
+                return Card(phase: "updating", warn: true,
+                            title: RunnerPageCopy.managedUpdateRestartingTitle(build: build, l10n: l10n),
+                            tag: RunnerPageCopy.updateTagRestarting(l10n),
+                            body: interrupted == 0 ? RunnerPageCopy.updateRestartingBody(l10n)
+                                : interrupted == 1 ? RunnerPageCopy.updateRestartingBodyOne(l10n)
+                                : RunnerPageCopy.runnerUpdateRestartingBodyMany(turns: interrupted, l10n: l10n),
                             canUpdateNow: false, build: update.current)
             default:
                 return nil
@@ -115,12 +117,38 @@ public enum ManagedRunnerUpdateLogic {
         guard let updated, now.timeIntervalSince(updated.at) <= Double(RunnerPageCopy.RUNNER_UPDATE_TAG_UPDATED_HOURS) * 3600,
               now >= updated.at.addingTimeInterval(-60) else { return nil }
         return Card(phase: "updated", warn: false,
-                    title: RunnerPageCopy.managedUpdateUpdatedTitle(build: buildName(updated.build, timeZone: timeZone)),
-                    tag: RunnerPageCopy.MANAGED_UPDATE_TAG_UPDATED,
-                    body: RunnerPageCopy.runnerUpdateUpdatedBody(
-                        took: updated.tookSeconds.map { RunnerPageCopy.runnerUpdateTook(seconds: $0) },
-                        interruptedTurns: updated.interruptedTurns),
+                    title: RunnerPageCopy.managedUpdateUpdatedTitle(
+                        build: buildName(updated.build, timeZone: timeZone, l10n: l10n), l10n: l10n),
+                    tag: RunnerPageCopy.managedUpdateTagUpdated(l10n),
+                    body: updatedBody(took: updated.tookSeconds, interruptedTurns: updated.interruptedTurns, l10n: l10n),
                     canUpdateNow: false, build: updated.build)
+    }
+
+    /// `Took 34 s. 2 interrupted turns resumed.`, either half alone (the words of
+    /// `RunnerPageCopy.runnerUpdateUpdatedBody`, in the UI language).
+    private static func updatedBody(took seconds: Int?, interruptedTurns: Int, l10n: OrbitL10n) -> String {
+        var parts: [String] = []
+        if let seconds {
+            let rest = seconds % 60
+            let took = seconds < 60 ? RunnerPageCopy.runnerUpdateTookSeconds(seconds: seconds, l10n: l10n)
+                : rest > 0 ? RunnerPageCopy.runnerUpdateTookMinutesSeconds(minutes: seconds / 60, seconds: rest, l10n: l10n)
+                : RunnerPageCopy.runnerUpdateTookMinutes(minutes: seconds / 60, l10n: l10n)
+            parts.append(RunnerPageCopy.runnerUpdateUpdatedTook(took: took, l10n: l10n))
+        }
+        if interruptedTurns == 1 {
+            parts.append(RunnerPageCopy.updateResumedOne(l10n))
+        } else if interruptedTurns > 1 {
+            parts.append(RunnerPageCopy.runnerUpdateResumedMany(turns: interruptedTurns, l10n: l10n))
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// `38 min`, `1 h 52 min`, `2 h` (`RunnerPageFormat.updateWaited`, in the UI language).
+    private static func waited(minutes: Int, l10n: OrbitL10n) -> String {
+        if minutes < 60 { return RunnerPageCopy.runnerUpdateWaitedMinutes(minutes: minutes, l10n: l10n) }
+        let hours = minutes / 60, rest = minutes % 60
+        return rest > 0 ? RunnerPageCopy.runnerUpdateWaitedHoursMinutes(hours: hours, minutes: rest, l10n: l10n)
+            : RunnerPageCopy.runnerUpdateWaitedHours(hours: hours, l10n: l10n)
     }
 
     private static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
@@ -162,29 +190,33 @@ public enum ManagedRunnerUpdateLogic {
 
     /// The confirmation for a busy runner: the turns and background jobs the 409 named, as of `now`.
     public static func confirmation(_ busy: ManagedRunnerBusy, build: ManagedRunnerBuild, now: Date,
-                                    timeZone: TimeZone = .current) -> Confirmation {
-        let name = buildName(build, timeZone: timeZone)
+                                    timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> Confirmation {
+        let name = buildName(build, timeZone: timeZone, l10n: l10n)
         let turns = busy.turns.map { turn -> String in
             let title = turn.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let shown = title.isEmpty ? RunnerPageCopy.RUNNER_UPDATE_UNTITLED_TURN : title
+            let shown = title.isEmpty ? RunnerPageCopy.updateUntitledTurn(l10n) : title
             guard let started = turn.startedAt.flatMap({ RelativeTime.parse($0) }) else { return shown }
             let minutes = max(0, Int(now.timeIntervalSince(started) / 60))
-            return shown + RunnerPageCopy.RUNNER_LINE_SEPARATOR
-                + RunnerPageCopy.runnerUpdateTurnRunning(duration: RunnerPageFormat.updateWaited(minutes: minutes))
+            return shown + RunnerPageCopy.lineSeparator(l10n)
+                + RunnerPageCopy.runnerUpdateTurnRunning(duration: waited(minutes: minutes, l10n: l10n), l10n: l10n)
         }
         let count = busy.turns.count
         return Confirmation(
-            title: RunnerPageCopy.runnerUpdateNowTitle(runner: RunnerPageCopy.MANAGED_RUNNER_LABEL),
-            body: count == 0 ? RunnerPageCopy.managedUpdateNowBodyNone(build: name)
-                : count == 1 ? RunnerPageCopy.managedUpdateNowBodyOne(build: name)
-                : RunnerPageCopy.managedUpdateNowBodyMany(build: name),
+            title: RunnerPageCopy.runnerUpdateNowTitle(runner: RunnerPageCopy.managedRunnerLabel(l10n), l10n: l10n),
+            body: count == 0 ? RunnerPageCopy.managedUpdateNowBodyNone(build: name, l10n: l10n)
+                : count == 1 ? RunnerPageCopy.managedUpdateNowBodyOne(build: name, l10n: l10n)
+                : RunnerPageCopy.managedUpdateNowBodyMany(build: name, l10n: l10n),
             turns: turns,
             jobsNote: busy.backgroundJobs > 0
                 ? RunnerPageCopy.managedUpdateNowJobs(
                     jobs: busy.backgroundJobs,
-                    noun: busy.backgroundJobs == 1 ? "background job" : "background jobs")
-                : RunnerPageCopy.MANAGED_UPDATE_NOW_SERVICES,
-            confirm: RunnerPageCopy.runnerUpdateNowConfirm(turns: count), build: build)
+                    noun: l10n.t(busy.backgroundJobs == 1 ? OrbitL10n.Sessions.consoleManagedJob : OrbitL10n.Sessions.consoleManagedJobs),
+                    l10n: l10n)
+                : RunnerPageCopy.managedUpdateNowServices(l10n),
+            confirm: count == 0 ? RunnerPageCopy.updateNowConfirm(l10n)
+                : count == 1 ? RunnerPageCopy.updateNowConfirmOne(l10n)
+                : RunnerPageCopy.runnerUpdateNowConfirmMany(turns: count, l10n: l10n),
+            build: build)
     }
 
     /// The busy answer inside a refused Update Now, or nil for any other failure.

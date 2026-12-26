@@ -15,7 +15,8 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.OwnerRequest
 import io.orbitd.android.core.cards.OwnerRequests
-import io.orbitd.android.core.cards.ProjectReopenCopy
+import io.orbitd.android.core.cards.ProjectReopenWords
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
@@ -31,6 +32,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: ((String) -> Unit)? = null, onProjectPage: Boolean = false,
     reopened: () -> Unit = {}) {
+    val reopenWords = ProjectReopenWords(LocalOrbitL10n.current)
     val tag = "owner-request:${request.id}"
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (!request.pending) {
@@ -46,27 +48,27 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
     val tone = LocalOrbitColors.current.needsYou
     Column(Modifier.fillMaxWidth().testTag(tag).background(tone.copy(alpha = 0.03f), RoundedCornerShape(12.dp))
         .border(1.dp, tone.copy(alpha = 0.45f), RoundedCornerShape(12.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (onProjectPage) Text(ProjectReopenCopy.projectPageRow, Modifier.testTag("$tag:row-label"),
+        if (onProjectPage) Text(reopenWords.projectPageRow, Modifier.testTag("$tag:row-label"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = secondary)
-        Text(ProjectReopenCopy.heading(request.title), Modifier.testTag("$tag:title"), style = MaterialTheme.typography.titleMedium)
-        if (facts != null) Text(ProjectReopenCopy.settledLine(facts.statusAtAsk, facts.settledAt), Modifier.testTag("$tag:settled"),
+        Text(reopenWords.heading(request.title), Modifier.testTag("$tag:title"), style = MaterialTheme.typography.titleMedium)
+        if (facts != null) Text(reopenWords.settledLine(facts.statusAtAsk, facts.settledAt), Modifier.testTag("$tag:settled"),
             style = MaterialTheme.typography.bodySmall, color = secondary)
-        if (request.why.isNotEmpty()) Labelled(ProjectReopenCopy.whyLabel, ProjectReopenCopy.agentSays(request.why), "$tag:why")
-        facts?.plannedWork?.takeIf { it.isNotEmpty() }?.let { Labelled(ProjectReopenCopy.plannedWorkLabel, it, "$tag:planned") }
+        if (request.why.isNotEmpty()) Labelled(reopenWords.whyLabel, reopenWords.agentSays(request.why), "$tag:why")
+        facts?.plannedWork?.takeIf { it.isNotEmpty() }?.let { Labelled(reopenWords.plannedWorkLabel, it, "$tag:planned") }
         val others = facts?.otherAskerTitles(request.askedBySessionId).orEmpty()
-        listOfNotNull(if (onProjectPage) ProjectReopenCopy.askedBy(request.askedBySessionTitle) else null, ProjectReopenCopy.alsoAskedBy(others))
+        listOfNotNull(if (onProjectPage) reopenWords.askedBy(request.askedBySessionTitle) else null, reopenWords.alsoAskedBy(others))
             .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), Modifier.testTag("$tag:askers"), style = MaterialTheme.typography.labelMedium, color = secondary) }
         failure?.let { Text("${OwnerRequests.notRecorded}: $it", Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.error) }
         if (declining) {
             OutlinedTextField(reason, { reason = it.take(2000) }, Modifier.fillMaxWidth().testTag("$tag:reason"),
-                placeholder = { Text(ProjectReopenCopy.declinePlaceholder) }, minLines = 2, maxLines = 6)
+                placeholder = { Text(reopenWords.declinePlaceholder) }, minLines = 2, maxLines = 6)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     busy = true; failure = null
                     scope.launch { failure = store.act { decline(request.id, reason.trim()) }; busy = false }
-                }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy) { Text(ProjectReopenCopy.decline) }
-                TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) { Text(ProjectReopenCopy.keep) }
+                }, Modifier.testTag("$tag:decline-send"), enabled = reason.isNotBlank() && !busy) { Text(reopenWords.decline) }
+                TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) { Text(reopenWords.keep) }
             }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Two full-width buttons, stacked, as iOS draws them.
@@ -77,9 +79,9 @@ fun ProjectReopenCard(request: OwnerRequest, store: OwnerRequestStore, discuss: 
                     if (failure == null) reopened()
                     busy = false
                 }
-            }, Modifier.fillMaxWidth().testTag("$tag:primary"), enabled = !busy) { Text(ProjectReopenCopy.reopen, fontWeight = FontWeight.Bold) }
+            }, Modifier.fillMaxWidth().testTag("$tag:primary"), enabled = !busy) { Text(reopenWords.reopen, fontWeight = FontWeight.Bold) }
             OutlinedButton(onClick = { if (discuss != null) discuss(OwnerRequests.chatContext(request) + "\n\n") else declining = true },
-                Modifier.fillMaxWidth().testTag("$tag:chat"), enabled = !busy) { Text(ProjectReopenCopy.chat) }
+                Modifier.fillMaxWidth().testTag("$tag:chat"), enabled = !busy) { Text(reopenWords.chat) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
@@ -96,11 +98,12 @@ private fun Labelled(label: String, text: String, tag: String) {
 /** An answered request, one line: "Reopened · Nov 23 14:02" or "Declined: <reason>". */
 @Composable
 private fun ProjectReopenFolded(request: OwnerRequest, tag: String) {
+    val reopenWords = ProjectReopenWords(LocalOrbitL10n.current)
     val done = request.state == "DONE"
     Row(Modifier.fillMaxWidth().testTag("$tag:resolved").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(if (done) R.drawable.ic_check_circle else R.drawable.ic_x_circle), null, Modifier.size(16.dp),
             tint = if (done) LocalOrbitColors.current.success else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(ProjectReopenCopy.outcomeLine(request), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
+        Text(reopenWords.outcomeLine(request), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
     }
 }

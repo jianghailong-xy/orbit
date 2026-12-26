@@ -24,9 +24,10 @@ struct DriveStorageFreshness: View {
 
 /// The failed read's sentence, above its Retry.
 struct DriveStorageReadFailed: View {
+    @Environment(\.l10n) private var l10n
     var body: some View {
         Label {
-            Text(DriveLogic.storageReadFailed).font(.orbitLabel)
+            Text(l10n.t(OrbitL10n.Settings.storageReadFailed)).font(.orbitLabel)
         } icon: {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
         }

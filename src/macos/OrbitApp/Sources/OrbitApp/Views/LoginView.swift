@@ -6,6 +6,7 @@ import OrbitKit
 /// remembers the last one); double-tapping the logo opens the hidden server sheet for self-hosters.
 struct LoginView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @FocusState private var focus: Field?
     @State private var showsPassword = false
     @State private var serverSheet = false
@@ -32,9 +33,10 @@ struct LoginView: View {
                 VStack(spacing: 0) {
                     header
                     VStack(spacing: 12) {
-                        LoginField(label: "Email", focused: focus == .email) {
+                        LoginField(label: l10n.t(OrbitL10n.Auth.email), focused: focus == .email) {
                             // Verbatim: a LocalizedStringKey would turn the address into a blue link.
-                            TextField("Email", text: $model.email, prompt: Text(verbatim: "you@example.com"))
+                            TextField(l10n.t(OrbitL10n.Auth.email), text: $model.email,
+                                      prompt: Text(verbatim: l10n.t(OrbitL10n.Auth.emailPlaceholder)))
                                 .textContentType(.username)
                                 #if os(iOS)
                                 .keyboardType(.emailAddress)
@@ -45,13 +47,13 @@ struct LoginView: View {
                                 .submitLabel(.next)
                                 .onSubmit { focus = .password }
                         }
-                        LoginField(label: "Password", focused: focus == .password) {
+                        LoginField(label: l10n.t(OrbitL10n.Auth.password), focused: focus == .password) {
                             HStack(spacing: 8) {
                                 Group {
                                     if showsPassword {
-                                        TextField("Enter your password", text: $model.password)
+                                        TextField(l10n.t(OrbitL10n.Auth.passwordPlaceholder), text: $model.password)
                                     } else {
-                                        SecureField("Enter your password", text: $model.password)
+                                        SecureField(l10n.t(OrbitL10n.Auth.passwordPlaceholder), text: $model.password)
                                     }
                                 }
                                 .textContentType(.password)
@@ -63,7 +65,7 @@ struct LoginView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(.secondary)
-                                .accessibilityLabel(showsPassword ? "Hide password" : "Show password")
+                                .accessibilityLabel(showsPassword ? l10n.t(OrbitL10n.Auth.hidePassword) : l10n.t(OrbitL10n.Auth.showPassword))
                             }
                         }
 
@@ -73,7 +75,7 @@ struct LoginView: View {
                         }
 
                         Button(action: submit) {
-                            Text(model.busy ? "Signing in…" : "Sign In")
+                            Text(model.busy ? l10n.t(OrbitL10n.Auth.signingIn) : l10n.t(OrbitL10n.Auth.signInButton))
                         }
                         .buttonStyle(SignInButtonStyle())
                         .keyboardShortcut(.return)
@@ -127,9 +129,9 @@ struct LoginView: View {
         let apple = appleOffered && model.signInMethods.appleSignup
         let google = model.signInMethods.google && model.signInMethods.googleSignup
         switch (apple, google) {
-        case (true, true): return "New to Orbit? Continue with Apple or Google to create an account."
-        case (true, false): return "New to Orbit? Sign in with Apple to create an account."
-        case (false, true): return "New to Orbit? Continue with Google to create an account."
+        case (true, true): return l10n.t(OrbitL10n.Auth.signupAppleAndGoogle)
+        case (true, false): return l10n.t(OrbitL10n.Auth.signupAppleOnly)
+        case (false, true): return l10n.t(OrbitL10n.Auth.signupGoogleOnly)
         case (false, false): return nil
         }
     }
@@ -140,7 +142,7 @@ struct LoginView: View {
     @ViewBuilder private var otherSignIn: some View {
         HStack(spacing: 12) {
             Rectangle().fill(.quaternary).frame(height: 1)
-            Text("or").font(.orbitLabel).foregroundStyle(.secondary)
+            Text(l10n.t(OrbitL10n.Auth.or)).font(.orbitLabel).foregroundStyle(.secondary)
             Rectangle().fill(.quaternary).frame(height: 1)
         }
         .padding(.vertical, 4)
@@ -159,7 +161,7 @@ struct LoginView: View {
                     } else {
                         GoogleMark().frame(width: 18, height: 18)
                     }
-                    Text("Continue with Google")
+                    Text(l10n.t(OrbitL10n.Auth.continueWithGoogle))
                 }
             }
             .buttonStyle(GoogleButtonStyle())
@@ -202,8 +204,8 @@ struct LoginView: View {
             HStack(spacing: 12) {
                 logo(40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Welcome back").font(.title3.bold())
-                    Text("Sign in to continue to Orbit").font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Auth.welcomeBack)).font(.title3.bold())
+                    Text(l10n.t(OrbitL10n.Auth.signInSubtitle)).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -220,8 +222,8 @@ struct LoginView: View {
                         .allowsHitTesting(false)
                     }
                     .padding(.bottom, 20)
-                Text("Welcome back").font(.largeTitle.bold())
-                Text("Sign in to continue to Orbit").foregroundStyle(.secondary).padding(.top, 6)
+                Text(l10n.t(OrbitL10n.Auth.welcomeBack)).font(.largeTitle.bold())
+                Text(l10n.t(OrbitL10n.Auth.signInSubtitle)).foregroundStyle(.secondary).padding(.top, 6)
             }
         }
     }
@@ -231,7 +233,7 @@ struct LoginView: View {
             .shadow(color: Color.accentColor.opacity(0.28), radius: size / 6, y: size / 10)
             .onTapGesture(count: 2) { serverSheet = true }
             .accessibilityLabel("Orbit")
-            .accessibilityAction(named: "Change server") { serverSheet = true }
+            .accessibilityAction(named: l10n.t(OrbitL10n.Auth.changeServer)) { serverSheet = true }
     }
 
     private func submit() {
@@ -372,6 +374,7 @@ private extension Color {
 /// The hidden server picker behind the logo's double tap.
 private struct ServerSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var invalid = false
@@ -380,7 +383,7 @@ private struct ServerSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
-                LoginField(label: "Server address", focused: focused) {
+                LoginField(label: l10n.t(OrbitL10n.Auth.serverAddress), focused: focused) {
                     TextField(AppModel.defaultInstance, text: $draft)
                         .textContentType(.URL)
                         #if os(iOS)
@@ -392,11 +395,11 @@ private struct ServerSheet: View {
                         .submitLabel(.done)
                         .onSubmit(save)
                 }
-                Text(invalid ? "Enter a valid server address."
-                             : "For self-hosted Orbit. Leave as \(AppModel.defaultInstance) unless your admin gave you another address.")
+                Text(invalid ? l10n.t(OrbitL10n.Auth.serverInvalid)
+                             : l10n.t(OrbitL10n.Auth.serverHint, ["server": .text(AppModel.defaultInstance)]))
                     .font(.orbitLabel)
                     .foregroundStyle(invalid ? .red : .secondary)
-                Button("Reset to \(AppModel.defaultInstance)") {
+                Button(l10n.t(OrbitL10n.Auth.serverReset, ["server": .text(AppModel.defaultInstance)])) {
                     draft = AppModel.defaultInstance
                     invalid = false
                 }
@@ -405,13 +408,13 @@ private struct ServerSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(20)
-            .navigationTitle("Server")
+            .navigationTitle(l10n.t(OrbitL10n.Auth.serverTitle))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
+                ToolbarItem(placement: .cancellationAction) { Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(l10n.t(OrbitL10n.Common.save), action: save) }
             }
         }
         .presentationDetents([.medium])

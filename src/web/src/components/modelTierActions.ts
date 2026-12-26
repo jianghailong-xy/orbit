@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ModelTiersResponse, ModelTierTableRow } from '@orbit/shared';
 import { api } from '../api';
+import { useLocale } from '../lib/locale';
 import { listText, sizesOf } from '../lib/modelTierAdaptive';
 import { useToast } from '../lib/toast';
 
@@ -18,6 +19,7 @@ export type RowAction = 'undo' | 'lock' | 'unlock' | 'put-back';
  * read again.
  */
 export function useRowAction(row: ModelTierTableRow) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const key = modelTiersQuery().queryKey;
@@ -25,18 +27,27 @@ export function useRowAction(row: ModelTierTableRow) {
     mutationFn: (action: RowAction) => api<ModelTierTableRow>(`/admin/model-tiers/${row.id}/${action}`, { method: 'POST' }),
     onSuccess: (after, action) => {
       qc.setQueryData<ModelTiersResponse>(key, (data) => data && { ...data, rows: data.rows.map((r) => (r.id === after.id ? after : r)) });
-      if (action === 'lock') message.success(`Locked ${after.name}`, 'Orbit won’t try or move it until you unlock it.');
-      else if (action === 'unlock') message.success(`Unlocked ${after.name}`, 'Orbit judges it again, with the runs gathered meanwhile.');
-      else if (action === 'put-back') message.success(`Put back ${after.name}`, 'It is routed again. Orbit counts only new runs and waits 30 days.');
-      else {
-        const change = row.adjustment?.kind === 'PROMOTE' ? 'the promotion' : 'the demotion';
-        message.success(`Undid ${change} of ${after.name}`, `It serves ${listText(sizesOf(after.tiers))} again. Orbit won’t change it for 30 days.`);
+      if (action === 'lock') {
+        message.success(t('admin.modelTiersLockSuccess', { name: after.name }), t('admin.modelTiersLockSuccessDetail'));
+      } else if (action === 'unlock') {
+        message.success(t('admin.modelTiersUnlockSuccess', { name: after.name }), t('admin.modelTiersUnlockSuccessDetail'));
+      } else if (action === 'put-back') {
+        message.success(t('admin.modelTiersPutBackSuccess', { name: after.name }), t('admin.modelTiersPutBackSuccessDetail'));
+      } else {
+        const title = row.adjustment?.kind === 'PROMOTE'
+          ? t('admin.modelTiersUndoPromoteSuccess', { name: after.name })
+          : t('admin.modelTiersUndoDemoteSuccess', { name: after.name });
+        message.success(title, t('admin.modelTiersUndoSuccessDetail', { sizes: listText(sizesOf(after.tiers), t) }));
       }
     },
     onError: (e: Error, action) => {
-      const title = action === 'undo' ? 'Couldn’t undo the change'
-        : action === 'put-back' ? `Couldn’t put back ${row.name}`
-          : `Couldn’t ${action} ${row.name}`;
+      const title = action === 'undo'
+        ? t('admin.modelTiersUndoError')
+        : action === 'put-back'
+          ? t('admin.modelTiersPutBackError', { name: row.name })
+          : action === 'lock'
+            ? t('admin.modelTiersLockError', { name: row.name })
+            : t('admin.modelTiersUnlockError', { name: row.name });
       message.error(title, e.message);
     },
     // Not returned: the button stops spinning on the answer, not on the reads after it.

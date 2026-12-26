@@ -277,7 +277,8 @@ final class RunnerUpdateNowTests: XCTestCase {
         let row = try read("Views/Console/UserTurnRow.swift")
         XCTAssertTrue(row.contains("} else if let line = RunnerUpdateNow.resumeLine(b.text) {"))
         let console = try read("Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains("RunnerPageCopy.runnerUpdateInterruptedLine(version: runnerUpdate.targetVersion)"))
+        XCTAssertTrue(console.contains("runnerUpdate.targetVersion.map { RunnerPageCopy.runnerUpdateInterruptedTo(version: $0, l10n: l10n) }"))
+        XCTAssertTrue(console.contains("?? RunnerPageCopy.updateInterrupted(l10n))"))
     }
 }
 

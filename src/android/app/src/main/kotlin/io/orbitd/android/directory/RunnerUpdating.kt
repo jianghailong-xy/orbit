@@ -1,5 +1,8 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import java.time.Instant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -8,34 +11,56 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
-/** The server's account of a runner draining for a self-update (web `QueuedRunnerUpdate`, docs/runner-update-drain-design.md): the
- *  release it installs next, when the wait began, and the reader's own turns the drain waits for, oldest first. [stopping]: the runner
- *  drains because its process is stopping, not for a release (docs/mocks/runner-stopping); false from a server that predates it. */
-data class QueuedRunnerUpdate(val targetVersion: String? = null, val since: String? = null, val turns: List<Turn> = emptyList(),
-    val stopping: Boolean = false) {
+/** The server's account of a runner draining for a self-update (web `QueuedRunnerUpdate`, docs/runner-update-drain-design.md). */
+data class QueuedRunnerUpdate(
+    val targetVersion: String? = null,
+    val since: String? = null,
+    val turns: List<Turn> = emptyList(),
+    val stopping: Boolean = false,
+) {
     data class Turn(val id: String, val title: String?)
 
     companion object {
-        /** Read leniently from the row's JSON: a shape this build cannot read is no update rather than a row that fails to decode. */
         fun of(json: JsonElement?): QueuedRunnerUpdate? {
             val o = json as? JsonObject ?: return null
             fun JsonObject.str(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
             val turns = (o["turns"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                 .mapNotNull { t -> t.str("id")?.let { Turn(it, t.str("title")) } }
-            return QueuedRunnerUpdate(o.str("targetVersion"), o.str("since"), turns, (o["stopping"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true)
+            return QueuedRunnerUpdate(
+                o.str("targetVersion"),
+                o.str("since"),
+                turns,
+                (o["stopping"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true,
+            )
         }
     }
 }
 
-/** Which gate the server found holding a queued session (web `QueuedGate`), as the runner_updating and capacity copy read it.
- *  [queuedLimit] and [queuedHeldByJobs] beside a capacity gate ([QueuedCapacity]); [since], when the session went PENDING. */
-data class QueuedGate(val queuedReason: String? = null, val queuedActive: Int? = null, val queuedRunnerUpdate: QueuedRunnerUpdate? = null,
-    val queuedLimit: Int? = null, val queuedHeldByJobs: Int? = null, val since: String? = null,
-    val runNowAvailable: Boolean = false, val runNowRefusal: String? = null, val queuedSubagents: Int? = null)
+/** Which gate the server found holding a queued session (web `QueuedGate`). */
+data class QueuedGate(
+    val queuedReason: String? = null,
+    val queuedActive: Int? = null,
+    val queuedRunnerUpdate: QueuedRunnerUpdate? = null,
+    val queuedLimit: Int? = null,
+    val queuedHeldByJobs: Int? = null,
+    val since: String? = null,
+    val runNowAvailable: Boolean = false,
+    val runNowRefusal: String? = null,
+    val queuedSubagents: Int? = null,
+)
 
 internal val DirectorySession.queuedGate: QueuedGate
-    get() = QueuedGate(queuedReason, queuedActive, QueuedRunnerUpdate.of(queuedRunnerUpdate), queuedLimit, queuedHeldByJobs, lastTurnAt,
-        runNowAvailable == true, runNowRefusal, queuedSubagents)
+    get() = QueuedGate(
+        queuedReason,
+        queuedActive,
+        QueuedRunnerUpdate.of(queuedRunnerUpdate),
+        queuedLimit,
+        queuedHeldByJobs,
+        lastTurnAt,
+        runNowAvailable == true,
+        runNowRefusal,
+        queuedSubagents,
+    )
 
 /** A run of the explanation: words, or a turn the reader can open (web `RunnerUpdatingPart`). */
 sealed interface RunnerUpdatingPart {
@@ -44,107 +69,140 @@ sealed interface RunnerUpdatingPart {
 }
 
 /**
- * A session held by its runner's self-update (queuedReason `runner_updating`, board 2 and 5 of docs/mocks/runner-update-drain): every
- * word a port of web `runnerSlots.ts`'s, held to that source by RunnerUpdatingCopyParityTest.
+ * A session held by its runner's self-update (queuedReason `runner_updating`).
+ * Backed by shared `Settings.runnerUpdating*` catalog keys across Web, macOS/iOS, and Android
+ * (`RunnerUpdatingCopyParityTest`).
  */
 internal object RunnerUpdating {
-    const val RUNNER_UPDATING_TITLE = "Runner updating"
-    /** The foot-row tag under a message the drain holds: `Queued · ` then this, underlined, to open why. */
-    const val RUNNER_UPDATING_TAG = "runner updating"
-    const val RUNNER_STOPPING_TITLE = "Runner stopping"
-    /** RUNNER_UPDATING_TAG's words for a runner that is stopping rather than updating. */
-    const val RUNNER_STOPPING_TAG = "runner stopping"
-    /** The word before the tag on the foot row (web `QUEUED_LABEL`). */
-    const val QUEUED = "Queued"
-    const val THE_RUNNER = "The runner"
-    const val UNTITLED_SESSION = "Untitled session"
-    const val SESSION_STARTS = "This session starts right after."
-    const val MESSAGE_SENT = "This message is sent right after."
-    const val LESS_THAN_A_MINUTE = "Waiting less than a minute"
-    const val AND = " and "
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    fun updatingTitle(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdatingTitle)
+    val RUNNER_UPDATING_TITLE: String get() = updatingTitle()
+    fun updatingTag(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdatingTag)
+    val RUNNER_UPDATING_TAG: String get() = updatingTag()
+    fun stoppingTitle(l10n: OrbitL10n = en) = l10n.t(Settings.runnerStoppingTitle)
+    val RUNNER_STOPPING_TITLE: String get() = stoppingTitle()
+    fun stoppingTag(l10n: OrbitL10n = en) = l10n.t(Settings.runnerStoppingTag)
+    val RUNNER_STOPPING_TAG: String get() = stoppingTag()
+    fun queued(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdatingQueued)
+    val QUEUED: String get() = queued()
+    val THE_RUNNER: String get() = en.t(Settings.runnerUpdatingTheRunner)
+    val UNTITLED_SESSION: String get() = en.t(Settings.runnerAccountInUseUntitled)
+    val SESSION_STARTS: String get() = en.t(Settings.runnerUpdatingSessionStartsRightAfter)
+    val LESS_THAN_A_MINUTE: String get() = en.t(Settings.runnerUpdatingWaitingLessThanMinute)
+    val AND: String get() = en.t(Settings.poolListLastSeparator)
 
     fun isRunnerUpdating(gate: QueuedGate?): Boolean = gate?.queuedReason == "runner_updating"
 
-    /** Whether the runner holding this session is stopping rather than updating (board runner-stopping ①; web `isRunnerStopping`): it has
-     *  nothing to postpone or install now, so the places that offer Later and Update Now offer neither. */
     fun isRunnerStopping(gate: QueuedGate?): Boolean = isRunnerUpdating(gate) && gate?.queuedRunnerUpdate?.stopping == true
 
-    /** `Runner updating`, or `Runner stopping` (web `runnerUpdatingTitle`). */
-    fun runnerUpdatingTitle(gate: QueuedGate?): String = if (isRunnerStopping(gate)) RUNNER_STOPPING_TITLE else RUNNER_UPDATING_TITLE
+    fun runnerUpdatingTitle(gate: QueuedGate?, l10n: OrbitL10n = en): String =
+        if (isRunnerStopping(gate)) stoppingTitle(l10n) else updatingTitle(l10n)
 
-    /** The foot-row tag's words: `runner updating`, or `runner stopping` (web `runnerUpdatingTag`). */
-    fun runnerUpdatingTag(gate: QueuedGate?): String = if (isRunnerStopping(gate)) RUNNER_STOPPING_TAG else RUNNER_UPDATING_TAG
+    fun runnerUpdatingTag(gate: QueuedGate?, l10n: OrbitL10n = en): String =
+        if (isRunnerStopping(gate)) stoppingTag(l10n) else updatingTag(l10n)
 
-    private fun turnTitle(title: String?) = title?.trim()?.takeIf { it.isNotEmpty() } ?: UNTITLED_SESSION
+    private fun turnTitle(title: String?, l10n: OrbitL10n) =
+        title?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Settings.runnerAccountInUseUntitled)
 
-    /** "2 turns finish" — the count is every turn in flight on the runner, the reader's or not. */
-    private fun turnsFinish(count: Int) = if (count == 1) "1 turn finishes" else "$count turns finish"
+    private fun turnsFinish(count: Int, l10n: OrbitL10n) =
+        l10n.t(Settings.runnerUpdatingTurnsFinish, mapOf("count" to count))
 
     private fun turnCount(gate: QueuedGate) = gate.queuedActive ?: gate.queuedRunnerUpdate?.turns?.size ?: 0
 
-    /** The turns, named, joined as a sentence lists them, with "N more" for the turns that are not the reader's to name. */
-    private fun namedTurns(gate: QueuedGate): List<RunnerUpdatingPart> {
+    private fun namedTurns(gate: QueuedGate, l10n: OrbitL10n): List<RunnerUpdatingPart> {
         val named = gate.queuedRunnerUpdate?.turns.orEmpty()
         val count = gate.queuedActive ?: named.size
-        val items: MutableList<RunnerUpdatingPart> = named.map { RunnerUpdatingPart.Session(it.id, turnTitle(it.title)) }.toMutableList()
-        if (count > named.size) items += RunnerUpdatingPart.Words("${count - named.size} more")
+        val items: MutableList<RunnerUpdatingPart> =
+            named.map { RunnerUpdatingPart.Session(it.id, turnTitle(it.title, l10n)) }.toMutableList()
+        if (count > named.size) {
+            items += RunnerUpdatingPart.Words(l10n.t(Settings.runnerUpdatingMoreTurns, mapOf("count" to (count - named.size))))
+        }
         val parts = mutableListOf<RunnerUpdatingPart>()
         items.forEachIndexed { i, item ->
-            if (i > 0) parts += RunnerUpdatingPart.Words(if (i == items.size - 1) AND else ", ")
+            if (i > 0) {
+                parts += RunnerUpdatingPart.Words(
+                    l10n.t(if (i == items.size - 1) Settings.poolListLastSeparator else Settings.poolListSeparator),
+                )
+            }
             parts += item
         }
         return parts
     }
 
-    /** The queued page's explanation (board 2 ②), its turns as parts the page draws as links (web `runnerUpdatingDescription`). A runner
-     *  that is stopping says so, and the session starts once it is back (board runner-stopping ①). */
-    fun runnerUpdatingDescription(gate: QueuedGate, machine: String?): List<RunnerUpdatingPart> {
+    fun runnerUpdatingDescription(gate: QueuedGate, machine: String?, l10n: OrbitL10n = en): List<RunnerUpdatingPart> {
         val name = machine?.trim()?.takeIf { it.isNotEmpty() }
-        val who = name ?: THE_RUNNER
+        val who = name ?: l10n.t(Settings.runnerUpdatingTheRunner)
         val stopping = isRunnerStopping(gate)
         val version = gate.queuedRunnerUpdate?.targetVersion?.takeIf { it.isNotEmpty() }
-        val parts = mutableListOf<RunnerUpdatingPart>(RunnerUpdatingPart.Words(
-            if (stopping) "$who is stopping. " else if (version != null) "$who is updating to $version. " else "$who is updating. "))
+        val lead = when {
+            stopping -> l10n.t(Settings.runnerUpdatingStoppingLead, mapOf("who" to who))
+            version != null -> l10n.t(Settings.runnerUpdatingToVersionLead, mapOf("who" to who, "version" to version))
+            else -> l10n.t(Settings.runnerUpdatingBareLead, mapOf("who" to who))
+        }
+        val parts = mutableListOf<RunnerUpdatingPart>(RunnerUpdatingPart.Words(lead))
         val count = turnCount(gate)
         if (count > 0) {
-            parts += RunnerUpdatingPart.Words("It starts no new work until ${turnsFinish(count)}: ")
-            parts += namedTurns(gate)
-            parts += RunnerUpdatingPart.Words(". ")
+            parts += RunnerUpdatingPart.Words(l10n.t(Settings.runnerUpdatingStartsNoNewWork, mapOf("turns" to turnsFinish(count, l10n))))
+            parts += namedTurns(gate, l10n)
+            parts += RunnerUpdatingPart.Words(l10n.t(Settings.runnerUpdatingTurnsEnd))
         }
-        parts += RunnerUpdatingPart.Words(if (stopping) "This session starts once ${name ?: "it"} is back." else SESSION_STARTS)
+        val tail = if (stopping) {
+            l10n.t(Settings.runnerUpdatingSessionStartsOnceBack, mapOf("who" to (name ?: l10n.t(Settings.runnerUpdatingIt))))
+        } else {
+            l10n.t(Settings.runnerUpdatingSessionStartsRightAfter)
+        }
+        parts += RunnerUpdatingPart.Words(tail)
         return parts
     }
 
-    /** The popover a queued message's `runner updating` tag opens (board 2 ⑤; web `runnerUpdatingMessageText`). */
-    fun runnerUpdatingMessageText(gate: QueuedGate, machine: String?): String {
-        val who = machine?.trim()?.takeIf { it.isNotEmpty() } ?: THE_RUNNER
+    fun runnerUpdatingMessageText(gate: QueuedGate, machine: String?, l10n: OrbitL10n = en): String {
+        val who = machine?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Settings.runnerUpdatingTheRunner)
+        val count = turnCount(gate)
         if (isRunnerStopping(gate)) {
-            // Board runner-stopping ②.
-            val count = turnCount(gate)
-            val first = if (count > 0) "$who starts no new turns until ${turnsFinish(count)}, then stops." else "$who stops now."
-            return "$first This message is sent once it is back."
+            return if (count > 0) {
+                l10n.t(Settings.runnerUpdatingMessageStopsAfterTurns, mapOf("who" to who, "turns" to turnsFinish(count, l10n)))
+            } else {
+                l10n.t(Settings.runnerUpdatingMessageStopsNow, mapOf("who" to who))
+            }
         }
         val version = gate.queuedRunnerUpdate?.targetVersion?.takeIf { it.isNotEmpty() }
-        val update = if (version != null) "updates to $version" else "updates"
-        val count = turnCount(gate)
-        val first = if (count > 0) "$who starts no new turns until ${turnsFinish(count)}, then $update." else "$who $update now."
-        return "$first $MESSAGE_SENT"
+        return if (count > 0) {
+            if (version != null) {
+                l10n.t(
+                    Settings.runnerUpdatingMessageUpdatesToAfterTurns,
+                    mapOf("who" to who, "turns" to turnsFinish(count, l10n), "version" to version),
+                )
+            } else {
+                l10n.t(Settings.runnerUpdatingMessageUpdatesAfterTurns, mapOf("who" to who, "turns" to turnsFinish(count, l10n)))
+            }
+        } else if (version != null) {
+            l10n.t(Settings.runnerUpdatingMessageUpdatesToNow, mapOf("who" to who, "version" to version))
+        } else {
+            l10n.t(Settings.runnerUpdatingMessageUpdatesNow, mapOf("who" to who))
+        }
     }
 
-    /** `Waiting 38 min`, from the gate's clock; null when the server sent none it can be read from (web `runnerUpdatingWaited`). */
-    fun runnerUpdatingWaited(gate: QueuedGate, now: Instant): String? {
+    fun runnerUpdatingWaited(gate: QueuedGate, now: Instant, l10n: OrbitL10n = en): String? {
         val since = gate.queuedRunnerUpdate?.since ?: return null
         val at = runCatching { Instant.parse(since) }.getOrNull() ?: return null
         if (at.isAfter(now)) return null
         val minutes = (now.toEpochMilli() - at.toEpochMilli()) / 60_000
-        if (minutes < 1) return LESS_THAN_A_MINUTE
-        if (minutes < 60) return "Waiting $minutes min"
+        if (minutes < 1) return l10n.t(Settings.runnerUpdatingWaitingLessThanMinute)
+        if (minutes < 60) return l10n.t(Settings.runnerUpdatingWaitingMinutes, mapOf("minutes" to minutes))
+        val hours = minutes / 60
         val rest = minutes % 60
-        return "Waiting ${minutes / 60} h${if (rest != 0L) " $rest min" else ""}"
+        return if (rest != 0L) {
+            l10n.t(Settings.runnerUpdatingWaitingHoursMinutes, mapOf("hours" to hours, "minutes" to rest))
+        } else {
+            l10n.t(Settings.runnerUpdatingWaitingHours, mapOf("hours" to hours))
+        }
     }
 
-    /** The parts as one plain line (web `runnerUpdatingPlain`). */
     fun runnerUpdatingPlain(parts: List<RunnerUpdatingPart>): String = parts.joinToString("") {
-        when (it) { is RunnerUpdatingPart.Words -> it.text; is RunnerUpdatingPart.Session -> it.title }
+        when (it) {
+            is RunnerUpdatingPart.Words -> it.text
+            is RunnerUpdatingPart.Session -> it.title
+        }
     }
 }

@@ -32,6 +32,7 @@ import {
   tierLine, tierMarks, trialText, worseLines, type CellView,
 } from '../lib/modelTierAdaptive';
 import { meQuery } from '../lib/queries';
+import { useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import './AdminModelTiersPage.css';
 
@@ -88,16 +89,17 @@ const newDraft = (ids: string[] = []): Draft => ({ id: null, name: '', ids, tier
  * undone, put back and its history read from it.
  */
 export function AdminModelTiersPage() {
+  const { t } = useLocale();
   const tiers = useQuery(modelTiersQuery());
   const [draft, setDraft] = useState<Draft | null>(null);
   return (
     <div className="settings-page settings-page--wide model-tiers-page">
       <SettingsHeader
-        title="Model tiers"
-        description="Which model routing picks for each task size. Within a size, models higher in the list go first. A person’s own tiers in Providers come before this table."
+        title={t('admin.navModelTiers')}
+        description={t('admin.modelTiersDesc')}
         action={
           <Button variant="primary" icon={<PlusOutlined />} onClick={() => setDraft(newDraft())}>
-            Add model
+            {t('admin.modelTiersAddModel')}
           </Button>
         }
       />
@@ -105,7 +107,7 @@ export function AdminModelTiersPage() {
         <Spinner />
       ) : tiers.isError ? (
         <p className="admin-signin-error" role="alert">
-          Couldn’t load the model tiers: {tiers.error.message}
+          {t('admin.modelTiersLoadError', { error: tiers.error.message })}
         </p>
       ) : (
         <>
@@ -121,6 +123,7 @@ export function AdminModelTiersPage() {
 
 /** The three switches (§7.1) and a line for each tier: whether it is explored, and what is being tried there. */
 function Adaptive({ rows, adaptive }: { rows: ModelTierTableRow[]; adaptive: ModelTierAdaptiveState }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const key = modelTiersQuery().queryKey;
@@ -135,42 +138,56 @@ function Adaptive({ rows, adaptive }: { rows: ModelTierTableRow[]; adaptive: Mod
     onSuccess: (_state, change) => {
       const entry = SWITCHES.find((s) => s.key in change)!;
       const on = change[entry.key] === true;
-      message.success(`${entry.title} is ${on ? 'on' : 'off'}`, on ? entry.on : entry.off);
+      const title = t(entry.titleKey);
+      message.success(
+        on ? t('admin.modelTiersSwitchOnToast', { title }) : t('admin.modelTiersSwitchOffToast', { title }),
+        on ? t(entry.onKey) : t(entry.offKey),
+      );
     },
     onError: (e: Error, change, context) => {
       if (context?.previous) qc.setQueryData(key, context.previous);
       const entry = SWITCHES.find((s) => s.key in change)!;
-      message.error(`Couldn’t change ${entry.title}`, `${e.message.replace(/\.$/, '')}. It is still ${change[entry.key] ? 'off' : 'on'}.`);
+      const title = t(entry.titleKey);
+      const cleanError = e.message.replace(/\.$/, '');
+      message.error(
+        t('admin.modelTiersSwitchErrorTitle', { title }),
+        change[entry.key]
+          ? t('admin.modelTiersSwitchErrorStillOff', { error: cleanError })
+          : t('admin.modelTiersSwitchErrorStillOn', { error: cleanError }),
+      );
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
   return (
     <SettingsSection
-      title="Adaptive tiers"
-      action={<span className="model-tiers-checked">{checkedText(adaptive, Date.now())}</span>}
+      title={t('admin.modelTiersAdaptiveTitle')}
+      action={<span className="model-tiers-checked">{checkedText(adaptive, Date.now(), t)}</span>}
     >
       <SettingsCard>
-        {SWITCHES.map((entry) => (
-          <SettingsRow
-            key={entry.key}
-            title={entry.title}
-            description={entry.description}
-            control={
-              <Switch
-                aria-label={entry.title}
-                checked={adaptive[entry.key]}
-                loading={flip.isPending && entry.key in (flip.variables ?? {})}
-                disabled={flip.isPending || (entry.key !== 'enabled' && !adaptive.enabled)}
-                onCheckedChange={(on) => flip.mutate({ [entry.key]: on })}
-              />
-            }
-          />
-        ))}
+        {SWITCHES.map((entry) => {
+          const title = t(entry.titleKey);
+          return (
+            <SettingsRow
+              key={entry.key}
+              title={title}
+              description={t(entry.descriptionKey)}
+              control={
+                <Switch
+                  aria-label={title}
+                  checked={adaptive[entry.key]}
+                  loading={flip.isPending && entry.key in (flip.variables ?? {})}
+                  disabled={flip.isPending || (entry.key !== 'enabled' && !adaptive.enabled)}
+                  onCheckedChange={(on) => flip.mutate({ [entry.key]: on })}
+                />
+              }
+            />
+          );
+        })}
       </SettingsCard>
       {adaptive.enabled ? (
         <div className="model-tiers-lines">
           {SIZES.map((size) => {
-            const line = tierLine(size, rows, adaptive);
+            const line = tierLine(size, rows, adaptive, t);
             return (
               <div className={`model-tiers-line${line.out ? ' model-tiers-line--out' : ''}`} key={size} data-size={size}>
                 <b>{line.head}</b>
@@ -182,7 +199,7 @@ function Adaptive({ rows, adaptive }: { rows: ModelTierTableRow[]; adaptive: Mod
       ) : (
         <p className="model-tiers-notice">
           <PauseCircleOutlined aria-hidden />
-          <span>Adaptive tiers is off. Orbit isn’t judging runs; routing uses the table as it stands.</span>
+          <span>{t('admin.modelTiersAdaptiveOffNotice')}</span>
         </p>
       )}
     </SettingsSection>
@@ -198,6 +215,7 @@ function Models({
   adaptive: ModelTierAdaptiveState;
   onEdit: (row: ModelTierTableRow) => void;
 }) {
+  const { t, resolved } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [confirm, confirmation] = useConfirm();
@@ -218,7 +236,7 @@ function Models({
     },
     onError: (e: Error, _ids, context) => {
       if (context?.previous) qc.setQueryData(key, context.previous);
-      message.error("Couldn't reorder the models", e.message);
+      message.error(t('admin.modelTiersReorderError'), e.message);
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
@@ -238,14 +256,14 @@ function Models({
     reorder.mutate(arrayMove(rows, from, to).map((row) => row.id));
   };
   const addedBy = (row: ModelTierTableRow) => {
-    if (row.addedBy === 'initial') return 'Initial table';
+    if (row.addedBy === 'initial') return t('admin.modelTiersAddedByInitial');
     if (row.addedBy === 'schedule') {
       const added = addedAt(row.id);
       return (
         <>
-          Daily check
+          {t('admin.modelTiersAddedBySchedule')}
           <small>
-            {added && dayText(added)}
+            {added && dayText(added, resolved)}
             {added && row.sourceUrl && ' · '}
             {row.sourceUrl && (
               <>
@@ -259,43 +277,43 @@ function Models({
       );
     }
     const admin = admins.data?.find((user) => user.id === row.addedById);
-    return admin ? admin.name || admin.email : 'An admin';
+    return admin ? admin.name || admin.email : t('admin.modelTiersAddedByAdmin');
   };
   const askDelete = (row: ModelTierTableRow) =>
     void confirm({
-      title: `Delete ${row.name}?`,
-      description: 'Routing stops using it at once. Runs already going are not affected.',
-      confirmText: 'Delete',
+      title: t('admin.modelTiersDeleteTitle', { name: row.name }),
+      description: t('admin.modelTiersDeleteDesc'),
+      confirmText: t('common.delete'),
       danger: true,
       onConfirm: () => remove.mutateAsync(row.id),
     });
   return (
     <SettingsSection
-      title="Models"
-      description={adaptive.enabled ? 'Under each tier: first runs that passed there. A tick holds its own, an arrow is below the other models, “n of 20” still needs runs.' : undefined}
+      title={t('admin.modelTiersModelsSection')}
+      description={adaptive.enabled ? t('admin.modelTiersModelsAdaptiveDesc') : undefined}
     >
       <TableFrame>
-        <table className="orbit-table model-tiers-table" aria-label="Models">
+        <table className="orbit-table model-tiers-table" aria-label={t('admin.modelTiersModelsSection')}>
           <thead>
             <tr>
-              <th scope="col" aria-label="Order" />
-              <th scope="col">Model</th>
+              <th scope="col" aria-label={t('admin.modelTiersColOrder')} />
+              <th scope="col">{t('admin.modelTiersColModel')}</th>
               {SIZES.map((size) => (
                 <th scope="col" key={size}>
                   {size}
                 </th>
               ))}
-              <th scope="col">IDs</th>
-              <th scope="col">Measured</th>
-              <th scope="col">Added by</th>
-              <th scope="col" aria-label="Actions" />
+              <th scope="col">{t('admin.modelTiersColIds')}</th>
+              <th scope="col">{t('admin.modelTiersColMeasured')}</th>
+              <th scope="col">{t('admin.modelTiersColAddedBy')}</th>
+              <th scope="col" aria-label={t('common.actions')} />
             </tr>
           </thead>
           {rows.length === 0 ? (
             <tbody>
               <tr className="orbit-table-empty">
                 <td colSpan={10}>
-                  <div>No models yet. Routing has no table to pick from.</div>
+                  <div>{t('admin.modelTiersEmptyModels')}</div>
                 </td>
               </tr>
             </tbody>
@@ -353,6 +371,7 @@ function ModelRow({
   onDelete: () => void;
   onHistory: () => void;
 }) {
+  const { t, resolved } = useLocale();
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } = useSortable({
     id: row.id,
     disabled: dragDisabled,
@@ -363,7 +382,7 @@ function ModelRow({
   // The marks of changes older than the newest are named from the row's history.
   const older = useQuery({ ...modelTierHistoryQuery(row.id), enabled: needsHistory(row) });
   const fresh = row.addedBy === 'schedule' && row.measuredOn === null;
-  const cells = SIZES.map((size) => ({ size, view: cellView(rows, row, size, adaptive) }));
+  const cells = SIZES.map((size) => ({ size, view: cellView(rows, row, size, adaptive, t, resolved) }));
   const standings = cells.filter(({ view }) => view.standing);
   const benched = row.benchedAt !== null;
   const lines: ReactNode[] = [];
@@ -377,10 +396,10 @@ function ModelRow({
       <Fragment key="locked">
         <span className="model-tiers-badge model-tiers-badge--locked">
           <LockOutlined aria-hidden />
-          Locked
+          {t('admin.modelTiersLockedBadge')}
         </span>
-        <span className="model-tiers-note">{lockedText(row, meId, Date.now())}</span>
-        {press('Unlock', <UnlockOutlined />, 'unlock')}
+        <span className="model-tiers-note">{lockedText(row, meId, Date.now(), t, resolved)}</span>
+        {press(t('admin.modelTiersUnlock'), <UnlockOutlined />, 'unlock')}
       </Fragment>,
     );
   }
@@ -389,10 +408,10 @@ function ModelRow({
       <Fragment key="benched">
         <span className="model-tiers-badge model-tiers-badge--bad">
           <StopOutlined aria-hidden />
-          Not routed: below the other tier S models
+          {t('admin.modelTiersBenchedBadge')}
         </span>
-        <span className="model-tiers-note">{benchedText(row)}</span>
-        {press('Put back', <UndoOutlined />, 'put-back')}
+        <span className="model-tiers-note">{benchedText(row, t, resolved)}</span>
+        {press(t('admin.modelTiersPutBack'), <UndoOutlined />, 'put-back')}
       </Fragment>,
     );
   }
@@ -403,23 +422,23 @@ function ModelRow({
         {mark.kind === 'added' ? (
           <span className="model-tiers-badge model-tiers-badge--added">
             <ArrowUpOutlined aria-hidden />
-            {mark.size} · {markText(mark)}
+            {mark.size} · {markText(mark, t)}
           </span>
         ) : (
           <span className="model-tiers-badge model-tiers-badge--removed">
-            <s>{mark.size}</s>· {markText(mark)}
+            <s>{mark.size}</s>· {markText(mark, t)}
           </span>
         )}
         <span className="model-tiers-note">
-          {dayText(mark.event.createdAt)}
-          {!newest && row.canUndo && ' · change it by editing the row’s tiers'}
+          {dayText(mark.event.createdAt, resolved)}
+          {!newest && row.canUndo && t('admin.modelTiersChangeByEditing')}
         </span>
-        {newest && row.canUndo && press('Undo', <UndoOutlined />, 'undo')}
+        {newest && row.canUndo && press(t('common.undo'), <UndoOutlined />, 'undo')}
       </Fragment>,
     );
   }
   if (adaptive.enabled && row.trial) {
-    const trial = trialText(row);
+    const trial = trialText(row, t, resolved);
     lines.push(
       <Fragment key="trial">
         <span className="model-tiers-badge model-tiers-badge--trial">
@@ -431,7 +450,7 @@ function ModelRow({
     );
   }
   if (judged(row, adaptive)) {
-    for (const line of worseLines(row)) {
+    for (const line of worseLines(row, t)) {
       lines.push(
         <Fragment key={`worse-${line.size}`}>
           <span className="model-tiers-badge model-tiers-badge--bad">
@@ -463,7 +482,7 @@ function ModelRow({
             type="button"
             ref={setActivatorNodeRef}
             className="model-tiers-handle"
-            aria-label={`Reorder ${row.name}`}
+            aria-label={t('common.reorderItem', { name: row.name })}
             {...attributes}
             {...listeners}
           >
@@ -475,7 +494,7 @@ function ModelRow({
             <button
               type="button"
               className="model-tiers-fold"
-              aria-label={`${opened ? 'Hide' : 'Show'} standings of ${row.name}`}
+              aria-label={opened ? t('admin.modelTiersHideStandings', { name: row.name }) : t('admin.modelTiersShowStandings', { name: row.name })}
               aria-expanded={opened}
               disabled={standings.length === 0}
               onClick={() => setOpen(!open)}
@@ -498,7 +517,7 @@ function ModelRow({
           </div>
         </td>
         <td className="model-tiers-muted model-tiers-measured-cell">
-          {row.measuredOn ? dayText(row.measuredOn) : row.addedBy === 'initial' ? '—' : 'Not measured'}
+          {row.measuredOn ? dayText(row.measuredOn, resolved) : row.addedBy === 'initial' ? '—' : t('admin.modelTiersNotMeasured')}
         </td>
         <td className="model-tiers-muted model-tiers-source">{addedBy}</td>
         <td className="model-tiers-more">
@@ -507,21 +526,21 @@ function ModelRow({
             variant="text"
             className={row.autoLocked ? 'model-tiers-lock-on' : undefined}
             icon={row.autoLocked ? <LockOutlined /> : <UnlockOutlined />}
-            aria-label={`${row.autoLocked ? 'Unlock' : 'Lock'} ${row.name}`}
+            aria-label={row.autoLocked ? t('admin.modelTiersUnlockNamed', { name: row.name }) : t('admin.modelTiersLockNamed', { name: row.name })}
             disabled={action.isPending}
             onClick={lock}
           />
-          <Button size="small" variant="text" icon={<HistoryOutlined />} aria-label={`History of ${row.name}`} onClick={onHistory} />
+          <Button size="small" variant="text" icon={<HistoryOutlined />} aria-label={t('admin.modelTiersHistoryNamed', { name: row.name })} onClick={onHistory} />
           <Menu
             align="end"
             items={[
-              { key: 'edit', label: 'Edit', icon: <EditOutlined />, onSelect: onEdit },
-              { key: 'lock', label: row.autoLocked ? 'Unlock' : 'Lock', icon: row.autoLocked ? <UnlockOutlined /> : <LockOutlined />, onSelect: lock },
-              { key: 'history', label: 'History', icon: <HistoryOutlined />, onSelect: onHistory },
+              { key: 'edit', label: t('common.edit'), icon: <EditOutlined />, onSelect: onEdit },
+              { key: 'lock', label: row.autoLocked ? t('admin.modelTiersUnlock') : t('admin.modelTiersLock'), icon: row.autoLocked ? <UnlockOutlined /> : <LockOutlined />, onSelect: lock },
+              { key: 'history', label: t('admin.modelTiersHistory'), icon: <HistoryOutlined />, onSelect: onHistory },
               { type: 'separator', key: 'separator' },
-              { key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true, onSelect: onDelete },
+              { key: 'delete', label: t('common.delete'), icon: <DeleteOutlined />, danger: true, onSelect: onDelete },
             ]}
-            trigger={<Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`More for ${row.name}`} />}
+            trigger={<Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={t('admin.modelTiersMoreFor', { name: row.name })} />}
           />
         </td>
       </tr>
@@ -537,7 +556,7 @@ function ModelRow({
         <tr className="model-tiers-sub">
           <td />
           <td colSpan={9}>
-            <dl className="model-tiers-standings" aria-label={`Standings of ${row.name}`}>
+            <dl className="model-tiers-standings" aria-label={t('admin.modelTiersStandingsOf', { name: row.name })}>
               {standings.map(({ size, view }) => (
                 <Fragment key={size}>
                   <dt>
@@ -561,6 +580,7 @@ const STANDING_ICON = { share: CheckOutlined, worse: ArrowDownOutlined, unreache
 
 /** One size of one model: the effort it asks, marked when a trial or the job made it differ, and its standing. */
 function TierCell({ size, view }: { size: SubagentSize; view: CellView }) {
+  const { t } = useLocale();
   const { effort, flag, standing } = view;
   const kind = size === 'S' || size === 'M' ? 'small' : 'large';
   const tone = !effort ? 'off' : flag === 'removed' || flag === 'trial' ? flag : kind;
@@ -569,7 +589,7 @@ function TierCell({ size, view }: { size: SubagentSize; view: CellView }) {
     <td data-size={size}>
       <span
         className={`model-tiers-effort model-tiers-effort--${tone}${flag === 'added' ? ' model-tiers-effort--added' : ''}`}
-        title={flag === 'added' ? 'Added by performance' : flag === 'removed' ? 'Removed by performance' : undefined}
+        title={flag === 'added' ? t('admin.modelTiersAddedByPerfTitle') : flag === 'removed' ? t('admin.modelTiersRemovedByPerfTitle') : undefined}
       >
         {effort ?? '—'}
       </span>
@@ -582,7 +602,7 @@ function TierCell({ size, view }: { size: SubagentSize; view: CellView }) {
       {flag === 'trial' && (
         <span className="model-tiers-standing model-tiers-standing--trial">
           <ExperimentOutlined aria-hidden />
-          trial
+          {t('admin.modelTiersTrialCell')}
         </span>
       )}
     </td>
@@ -593,27 +613,28 @@ function TierCell({ size, view }: { size: SubagentSize; view: CellView }) {
 const offeredRank = (entry: ModelTierOffered): number => (entry.row ? (entry.inherited ? 0 : 2) : 1);
 
 function OnServer({ offered, onAdd }: { offered: ModelTierOffered[]; onAdd: (model: string) => void }) {
+  const { t } = useLocale();
   const ordered = [...offered].sort((a, b) => offeredRank(a) - offeredRank(b));
   return (
     <SettingsSection
-      title="On this server now"
-      description="Model IDs the runners and providers offer today, and the row each one uses. Inherited IDs go just before the model they inherit from."
+      title={t('admin.modelTiersOnServerTitle')}
+      description={t('admin.modelTiersOnServerDesc')}
     >
       <TableFrame>
-        <table className="orbit-table model-tiers-table" aria-label="On this server now">
+        <table className="orbit-table model-tiers-table" aria-label={t('admin.modelTiersOnServerTitle')}>
           <thead>
             <tr>
-              <th scope="col">ID</th>
-              <th scope="col">Offered by</th>
-              <th scope="col">Uses</th>
-              <th scope="col" aria-label="Actions" />
+              <th scope="col">{t('admin.modelTiersColId')}</th>
+              <th scope="col">{t('admin.modelTiersColOfferedBy')}</th>
+              <th scope="col">{t('admin.modelTiersColUses')}</th>
+              <th scope="col" aria-label={t('common.actions')} />
             </tr>
           </thead>
           <tbody>
             {ordered.length === 0 ? (
               <tr className="orbit-table-empty">
                 <td colSpan={4}>
-                  <div>No runner or provider offers a model on this server now.</div>
+                  <div>{t('admin.modelTiersOnServerEmpty')}</div>
                 </td>
               </tr>
             ) : (
@@ -625,9 +646,9 @@ function OnServer({ offered, onAdd }: { offered: ModelTierOffered[]; onAdd: (mod
                   <td className="model-tiers-muted">{entry.offeredBy.map((by) => by.label).join(', ')}</td>
                   <td>
                     {!entry.row ? (
-                      <span className="model-tiers-chip model-tiers-chip--off">No tier</span>
+                      <span className="model-tiers-chip model-tiers-chip--off">{t('admin.modelTiersNoTier')}</span>
                     ) : entry.inherited ? (
-                      <span className="model-tiers-chip model-tiers-chip--inherits">Inherits {entry.row.name} · Not measured</span>
+                      <span className="model-tiers-chip model-tiers-chip--inherits">{t('admin.modelTiersInherits', { name: entry.row.name })}</span>
                     ) : (
                       <span className="model-tiers-chip model-tiers-chip--own">{entry.row.name}</span>
                     )}
@@ -635,7 +656,7 @@ function OnServer({ offered, onAdd }: { offered: ModelTierOffered[]; onAdd: (mod
                   <td className="model-tiers-add">
                     {(!entry.row || entry.inherited) && (
                       <Button size="small" onClick={() => onAdd(entry.model)}>
-                        Add as model
+                        {t('admin.modelTiersAddAsModel')}
                       </Button>
                     )}
                   </td>
@@ -651,6 +672,7 @@ function OnServer({ offered, onAdd }: { offered: ModelTierOffered[]; onAdd: (mod
 
 /** Add model / ⋯ → Edit (admin.html part 2): Name, IDs, the sizes with an effort each, and Measured. */
 function ModelDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const [name, setName] = useState(draft.name);
   const [ids, setIds] = useState(draft.ids);
@@ -682,26 +704,26 @@ function ModelDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
       open
       onClose={onClose}
       busy={save.isPending}
-      title={draft.id ? 'Edit model' : 'Add model'}
+      title={draft.id ? t('admin.modelTiersEditModel') : t('admin.modelTiersAddModel')}
       width={560}
       className="model-tiers-dialog"
       footer={
         <>
           <Button onClick={onClose} disabled={save.isPending}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" loading={save.isPending} disabled={!ready} onClick={() => save.mutate()}>
-            Save
+            {t('common.save')}
           </Button>
         </>
       }
     >
       <div className="model-tiers-field">
-        <label htmlFor="model-tier-name">Name</label>
+        <label htmlFor="model-tier-name">{t('admin.modelTiersFieldName')}</label>
         <Input id="model-tier-name" value={name} onChange={(event) => setName(event.target.value)} />
       </div>
       <div className="model-tiers-field">
-        <label htmlFor="model-tier-ids">IDs</label>
+        <label htmlFor="model-tier-ids">{t('admin.modelTiersFieldIds')}</label>
         <MultiSelect
           id="model-tier-ids"
           mode="tags"
@@ -717,16 +739,16 @@ function ModelDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
           tokenSeparators={[',', ' ']}
           open={false}
           showArrow={false}
-          placeholder="Add an ID…"
+          placeholder={t('admin.modelTiersFieldIdsPlaceholder')}
           aria-describedby="model-tier-ids-hint"
         />
         <p className="model-tiers-hint" id="model-tier-ids-hint">
-          Every spelling of this model on any engine or key. Case, a vendor/ prefix and a [variant] are ignored when matching.
+          {t('admin.modelTiersFieldIdsHint')}
         </p>
       </div>
       <div className="model-tiers-field" role="group" aria-labelledby="model-tier-sizes">
         <span className="model-tiers-label" id="model-tier-sizes">
-          Sizes
+          {t('admin.modelTiersFieldSizes')}
         </span>
         <div className="model-tiers-sizes">
           {SIZES.map((size) => {
@@ -738,7 +760,7 @@ function ModelDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
                 </Checkbox>
                 <Select
                   size="small"
-                  aria-label={`${size} effort`}
+                  aria-label={t('admin.modelTiersFieldSizeEffort', { size })}
                   disabled={!effort}
                   value={effort ?? DEFAULT_EFFORT[size]}
                   options={EFFORTS.map((value) => ({ value, label: value }))}
@@ -748,34 +770,34 @@ function ModelDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
             );
           })}
         </div>
-        <p className="model-tiers-hint">The effort each size asks for. A model that can’t run that effort runs the nearest one below it.</p>
+        <p className="model-tiers-hint">{t('admin.modelTiersFieldSizesHint')}</p>
       </div>
       <div className="model-tiers-field">
-        <label htmlFor="model-tier-measured">Measured</label>
+        <label htmlFor="model-tier-measured">{t('admin.modelTiersFieldMeasured')}</label>
         <div className="model-tiers-measured">
           <Select
             id="model-tier-measured"
             value={measuredOn === null ? 'no' : 'yes'}
             options={[
-              { value: 'no', label: 'Not measured' },
-              { value: 'yes', label: 'Measured on' },
+              { value: 'no', label: t('admin.modelTiersNotMeasured') },
+              { value: 'yes', label: t('admin.modelTiersFieldMeasuredOn') },
             ]}
             onValueChange={(value) => setMeasuredOn(value === 'yes' ? (measuredOn ?? new Date().toISOString().slice(0, 10)) : null)}
           />
           {measuredOn !== null && (
             <Input
               type="date"
-              aria-label="Measured on"
+              aria-label={t('admin.modelTiersFieldMeasuredOn')}
               value={measuredOn}
               onChange={(event) => setMeasuredOn(event.target.value)}
             />
           )}
         </div>
-        <p className="model-tiers-hint">The date it was tested against the size benchmarks, if it was.</p>
+        <p className="model-tiers-hint">{t('admin.modelTiersFieldMeasuredHint')}</p>
       </div>
       {save.isError && (
         <p className="admin-signin-error" role="alert">
-          Couldn’t save the model: {save.error.message}
+          {t('admin.modelTiersSaveError', { error: save.error.message })}
         </p>
       )}
     </Dialog>

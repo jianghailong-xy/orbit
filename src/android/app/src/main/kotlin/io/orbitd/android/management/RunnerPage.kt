@@ -7,6 +7,12 @@ import io.orbitd.android.composer.ManagedRunnerUpdateLogic
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.ClaudeRegionCopy
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
 import java.time.Instant
@@ -22,382 +28,391 @@ import kotlin.math.floor
  * the latest release are inputs — so RunnerPageTest runs the web's runnerAttention.cases.json on it.
  */
 internal object RunnerCopy {
-    // The Update card (docs/runner-update-drain-design.md, board 4): OrbitKit RunnerPageCopy's words.
-    const val UPDATE_TAG_AVAILABLE = "Available"
-    const val UPDATE_TAG_DRAINING = "Not taking new work"
-    const val UPDATE_TAG_RESTARTING = "Restarting"
-    const val UPDATE_TAG_POSTPONED = "Postponed"
-    fun updateAvailableTitle(version: String) = "$version is available"
-    const val UPDATE_AVAILABLE_BODY = "It installs when no turn is running. If turns keep running for an hour, it stops taking new " +
-        "work so they can finish."
-    /** The Available card's body for a runner that reports its quiet window (`selfUpdate.quietWindowSeconds`), in whole
-     * [minutes]; [unit] is "minute" or "minutes". OrbitKit RunnerPageCopy.runnerUpdateAvailableBodyQuiet. */
-    fun updateAvailableBodyQuiet(minutes: Int, unit: String) =
-        "It installs once the runner has been idle for $minutes $unit. If it stays busy for an hour, it stops taking new work so its turns can finish."
-    /** About's version note for a runner that reports its quiet window. OrbitKit RunnerPageCopy.runnerVersionInstallsWhenQuiet. */
-    fun versionInstallsWhenQuiet(minutes: Int) = "installs when the runner has been idle for $minutes min"
-    /** A quiet window in whole minutes, at least one. */
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    val UPDATE_TAG_AVAILABLE: String get() = en.t(Settings.runnerUpdateTagAvailable)
+    val UPDATE_TAG_DRAINING: String get() = en.t(Settings.runnerUpdateTagDraining)
+    val UPDATE_TAG_RESTARTING: String get() = en.t(Settings.runnerUpdateTagRestarting)
+    val UPDATE_TAG_POSTPONED: String get() = en.t(Settings.runnerUpdateTagPostponed)
+    fun updateAvailableTitle(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateAvailableTitle, mapOf("version" to version))
+    val UPDATE_AVAILABLE_BODY: String get() = en.t(Settings.runnerUpdateAvailableBody)
+    fun updateAvailableBodyQuiet(minutes: Int, unit: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerUpdateAvailableBodyQuiet, mapOf("minutes" to minutes, "unit" to unit))
+    fun versionInstallsWhenQuiet(minutes: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerVersionInstallsWhenQuiet, mapOf("minutes" to minutes))
     fun quietMinutes(seconds: Int): Int = maxOf(1, Math.round(seconds / 60.0).toInt())
-    /** The Available card's body for a runner with a quiet window of [seconds]. */
-    fun availableBodyQuiet(seconds: Int): String = quietMinutes(seconds).let { updateAvailableBodyQuiet(it, if (it == 1) "minute" else "minutes") }
-    fun updateDrainingTitle(version: String) = "Updating to $version"
-    fun updateDrainingBody(version: String, since: String) = "$version has been waiting since $since. After an hour it stopped taking " +
-        "new work so the turns in flight can finish; then it installs and restarts."
-    const val UPDATE_DRAINING_BODY_NO_SINCE = "It stopped taking new work so the turns in flight can finish; then it installs and restarts."
-    fun updateWaitingForOf(left: Int, of: Int, unit: String) = "Waiting for $left of $of $unit"
-    fun updateWaitingFor(left: Int, unit: String) = "Waiting for $left $unit"
-    fun updateTurnRunning(duration: String) = "running $duration"
-    const val UPDATE_UNTITLED_TURN = "Untitled session"
-    fun updateRestartingTitle(version: String) = "Restarting into $version…"
-    const val UPDATE_RESTARTING_BODY = "Usually under a minute."
-    /** Restarting for the owner's Update Now: `2 interrupted turns continue once it is back. Usually under a minute.` */
-    fun updateRestartingBodyInterrupted(turns: Int) =
-        (if (turns == 1) "1 interrupted turn continues once it is back. " else "$turns interrupted turns continue once it is back. ") + UPDATE_RESTARTING_BODY
-    // The Updated card (board 4): shown for a day after the update, then About's Last Update says it.
-    const val UPDATE_TAG_UPDATED_HOURS = 24
-    fun updateUpdatedTitle(version: String) = "Updated to $version"
-    /** `34 s`, `1 min 12 s`, `2 min`. */
-    fun updateTook(seconds: Int): String = when {
-        seconds < 60 -> "$seconds s"
-        seconds % 60 == 0 -> "${seconds / 60} min"
-        else -> "${seconds / 60} min ${seconds % 60} s"
+    fun availableBodyQuiet(seconds: Int, l10n: OrbitL10n = en): String = quietMinutes(seconds).let {
+        updateAvailableBodyQuiet(it, l10n.t(if (it == 1) Settings.runnerUnitMinute else Settings.runnerUnitMinutes), l10n)
     }
-    /** `Took 34 s. 2 interrupted turns resumed.`; either half alone when the runner measured only that. */
-    fun updateUpdatedBody(took: String?, interruptedTurns: Int): String = listOfNotNull(took?.let { "Took $it." }, when {
-        interruptedTurns == 1 -> "1 interrupted turn resumed."
-        interruptedTurns > 1 -> "$interruptedTurns interrupted turns resumed."
-        else -> null
-    }).joinToString(" ")
-    fun updatePostponedTitle(version: String, until: String) = "$version postponed until $until"
-    fun updatePostponedBody(until: String) = "Taking work as usual. At $until it waits for the turns in flight again, for up to an hour."
-    fun versionUpdatingTo(version: String) = "updating to $version"
-    const val ONLINE = "Online"
-    const val OFFLINE = "Offline"
-    /** A managed runner that has not reported yet (preparing, waiting for capacity, failed to start): its Resources and Engines say
-     * only this (web runnerCopy MANAGED_RUNNER_NOT_REPORTED). */
-    const val MANAGED_NOT_REPORTED = "Available once the runner is ready."
-    /** The account's managed runner wherever its name is shown, unless its owner renamed it: its stored name (`orbit-managed` on a server before migration 1250) is
-     * the server's, not a word for anyone to read (web runnerCopy MANAGED_RUNNER_LABEL). */
-    const val MANAGED_RUNNER_LABEL = "Orbit Cloud"
-    /** A managed runner's version when it reports none that is a release (its image is `managed-<sha>`). */
-    const val MANAGED_RUNNER_KEPT_UP_TO_DATE = "Kept up to date by Orbit"
-    /** About's Version note on a managed runner: Orbit rolls its image, so it neither updates itself nor needs to. */
-    const val MANAGED_RUNNER_UPDATED_BY_ORBIT = "Orbit moves it to each new build."
-    const val SEP = " · "
-    const val NO_PROVIDER_KEY = "No provider key"
-    const val COULDNT_CHECK = "Couldn’t check"
-    fun offlineLastSeen(whenText: String) = "Offline · last seen $whenText"
-    /** The country a machine's IP is in, first in the line under a machine page's title (OrbitKit `runnerLocation`). */
-    fun location(place: String) = "📍 $place"
-    /** The same, when the check went through a proxy: the country is the proxy's, not the machine's. */
-    fun locationViaProxy(place: String) = "📍 $place (via proxy)"
-    fun versionTag(version: String) = "v$version"
-    fun runningOf(active: Int, max: Int) = "$active of $max running"
-    const val LANDING_JOBS = "Landing Jobs"
-    fun queuedCount(queued: Int) = "$queued queued"
-    const val HOLD_MEMORY_LOW = "Waiting for memory — low free RAM on this runner."
-    const val HOLD_DISK_LOW = "Waiting for disk space — below Keep Free."
-    const val HOLD_UPDATING = "Waiting — runner is draining for an update."
-    const val HOLD_STOPPING = "Waiting — runner is stopping."
-    const val HOLD_CHECKOUT_BUSY = "Waiting — a checkout operation is in progress."
-    const val HOLD_LIMIT_HELD = "Waiting — run or batch concurrency limit reached."
-    const val HOLD_AT_CAPACITY = "Waiting for a free slot."
-    fun dialogStatus(active: Int, queued: Int) = "$active running" + if (queued > 0) "$SEP${queuedCount(queued)}" else ""
-    const val ADD = "Add a machine"
-    const val ADD_FOOTER = "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
-    const val NEEDS_ATTENTION = "Needs Attention"
-    const val CAPACITY = "Capacity"
-    const val ENGINES = "Engines"
-    const val WORKSPACES = "Workspaces"
-    const val ABOUT = "About This Runner"
-    const val MAX_CONCURRENT = "Max Concurrent"
-    const val MAX_CONCURRENT_HINT = "How many sessions this machine runs at once."
-    const val EDIT = "Edit"
-    const val DISK = "Disk"
-    const val KEEP_FREE = "Keep Free"
-    const val CAPACITY_FOOTER = "Below Keep Free, new sessions and " +
-        "task runs wait until space frees up, and finished worktrees are cleaned up sooner."
-    fun gb(amount: String) = "$amount GB"
-    fun diskUsed(used: String, total: String) = "$used of $total GB used"
-    // Resources (web runnerCopy.ts "MARK: Resources", docs/mocks/runner-resource-monitor)
-    const val RESOURCES = "Resources"
-    const val RESOURCES_CPU = "CPU"
-    const val RESOURCES_MEMORY = "Memory"
-    const val RESOURCES_LIVE = "Live · every 30 s · last hour"
-    const val RESOURCES_OFFLINE = "Offline"
-    const val RESOURCES_DISK_ONLY = "Disk is read from your workspaces"
-    const val RESOURCES_UPDATE = "Update runner"
-    const val RESOURCES_NO_READING = "No reading yet"
-    const val RESOURCES_MEMORY_FULL = "Nearly full — new sessions may be slow to start."
-    fun resourcesLastReading(ago: String) = "Offline · last reading $ago"
-    fun resourcesPredates(what: String) = "This runner predates $what readings."
-    const val CPU_ONE_CORE = "1 core"
-    fun cpuCores(count: String) = "$count cores"
-    fun cpuLoad(load: String) = "load $load"
-    fun diskFree(free: String) = "$free GB free"
-    const val SIGNED_IN = "Signed in"
-    const val SIGNED_OUT = "Signed out"
-    const val NOT_INSTALLED = "Not installed"
-    const val NO_QUOTA = "No quota reported"
-    /** A Kimi login whose plan carries no quota limit: its quota was read and held no window at all — not a read that
-     * failed or never ran (NO_QUOTA). Web RUNNER_ENGINE_NO_QUOTA_LIMIT. */
-    const val NO_QUOTA_LIMIT = "No quota limit"
-    const val SIGN_IN = "Sign In"
-    const val UPDATE_ENGINES_NOW = "Update Engines Now"
-    const val REFRESH_MODEL_LISTS = "Refresh Model Lists"
-    const val ENGINES_FOOTER = "Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends " +
-        "that subscription, nothing to paste."
-    /** A hosted runner's: its CLIs are fixed in Orbit's image, which moves with each Orbit release, not every 30 min. */
-    const val ENGINES_MANAGED_FOOTER = "Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends " +
-        "that subscription, nothing to paste."
-    const val ENGINES_OFFLINE_FOOTER = "Signing in and updating need the runner online."
-    /** DeepSeek Harness has no sign-in: its row, its page and the footer under it say what it runs on instead (board 1 ⑤⑥⑦). */
-    const val USES_API_KEYS = "Uses API keys"
-    /** Under DeepSeek Harness's row where it is ready (web's Add key): the web's form for a DeepSeek key, the account's, so offline too. */
-    const val ADD_KEY = "Add key"
-    const val DSH_READY = "Ready · each session uses the DeepSeek key it was started with"
-    const val DSH_FOOTER = "Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key."
-    const val DSH_MANAGED_FOOTER = "Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key."
-    fun enginesChecked(whenText: String) = "Checked $whenText"
-    fun enginesReported(whenText: String) = "Reported $whenText"
-    fun accountsSignedIn(count: Int) = "$count accounts signed in"
-    fun updateFailed(version: String, whenText: String) = "Update to $version failed $whenText"
-    /** The Needs Attention card's second action, beside Update Engines Now; [engine] is the CLI's own name (web
-     * attentionDismissUntilNextRelease). */
-    fun dismissUntilNextRelease(engine: String) = "Dismiss until next $engine release"
-    /** The engine row's warning: the same dismissal (web RUNNER_ENGINE_UPDATE_DISMISS). */
-    const val UPDATE_DISMISS = "Dismiss"
-    /** What the version line adds after the drift once its warning is dismissed (web ENGINE_UPDATE_WARNING_DISMISSED). */
-    const val UPDATE_WARNING_DISMISSED = " · warning dismissed"
-    const val UPDATE_DISMISS_FAILED = "Couldn’t dismiss the warning"
-    /** Fix with an agent (docs: agent-fix contract): one press starts a session on this machine, no sheet. */
-    const val FIX_WITH_AGENT = "Fix with an agent"
-    /** The line in the button's place while the session a press started is open; "Open session" follows it as a link. */
-    fun agentFixing(workspace: String) = "An agent is fixing this in $workspace · "
-    /** A transcript's history row, after the agent it was handed to finished; "Open session" follows it as a link. */
-    fun agentFixFixed(workspace: String) = "Fixed by an agent in $workspace · "
-    const val OPEN_SESSION = "Open session"
-    /** Under the Install failed panel's button, while a press can start a session. */
-    fun agentFixStarts(workspace: String, engine: String) = "Starts a session in $workspace on this machine, with $engine."
-    /** Appended to a signed-out reason on the Install failed panel, whose engine rows sit above it. */
-    fun agentFixSignIn(engine: String) = " Sign in to $engine above to use this."
-    /** Appended to a signed-out reason in a transcript, which has no engine list of its own. */
-    fun agentFixSignInOnMachinePage(engine: String) = " Sign in to $engine on the machine page to use this."
-    const val FIX_FAILED = "Couldn't start the agent"
-    const val WORKTREES = "Worktrees"
-    fun workspaceRunning(count: Int) = "$count running"
-    const val ABOUT_NAME = "Name"
-    const val ABOUT_HOSTNAME = "Hostname"
-    const val ABOUT_VERSION = "Version"
-    const val ABOUT_RUNS_AS = "Runs As"
-    const val ABOUT_REPOS_FOLDER = "Repos Folder"
-    const val ABOUT_LAST_CHECK_IN = "Last Check-in"
-    const val ABOUT_REGISTERED = "Registered"
-    const val ABOUT_LAST_UPDATE = "Last Update"
-    const val UPDATE_RUNNER_NOW = "Update Runner Now"
-    const val UPDATE_RUNNER_REQUESTED = "Checking for a runner release now — a new one installs once no turn is running."
-    const val ROOT_NO_BYPASS = "Runs as root, so sessions here can’t use Bypass permissions."
-    const val ROTATE_TOKEN = "Rotate Token…"
-    const val ROTATE_TOKEN_FOOTER = "Replaces this runner’s credential. It stays offline until the new token is in its " +
-        "~/.orbit/config.json and it restarts."
-    const val REMOVE = "Remove Runner"
-    const val REMOVE_FOOTER = "Removes it and its workspaces from your account. Register the machine again to add it back."
-    /** The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and Copy prompt are WelcomeCopy's. */
-    const val ASK_AGENT = "Ask the agent on that machine"
-    const val ASK_AGENT_HELP =
-        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
-    const val RUN_YOURSELF = "Or run the command yourself"
-    const val ADD_LEAD = "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the machine is yours."
-    const val COPY = "Copy"
-    const val SHARE = "Share"
-    const val WAITING_FOR_NEW = "Waiting for a new runner to check in…"
-    const val NO_BROWSER = "No browser on that machine?"
-    const val DEVICE_CODE = "Code"
-    const val DEVICE_CODE_PLACEHOLDER = "ABCD-1234"
-    const val DEVICE_CODE_FOOTER = "orbit register prints a code there. Enter it to approve the machine from this phone — its " +
-        "name and hostname show before you confirm."
-    const val APPROVE = "Approve"
-    /** Approve, for a request whose name a runner of this account already has. */
-    const val REREGISTER = "Re-register"
-    const val DENY = "Deny"
-    // What became of a request looked up by its code, and a runner already of its name: the web /enroll page's words, held to runnerCopy.ts's
-    // by AddRunnerCopyParityTest.
-    const val DEVICE_APPROVED = "Machine registered"
-    fun deviceApprovedDetail(name: String) = "$name is on your account. Go back to the terminal — it finishes setting up by itself."
-    const val DEVICE_DENIED = "Request denied"
-    const val DEVICE_DENIED_DETAIL = "Nothing was added to your account. orbit register in that terminal stops and says the request was denied."
-    fun deviceNameTaken(name: String) = "\"$name\" is already on your account"
-    /** When the runner already of that name last checked in: `3d ago`. */
-    fun deviceLastOnline(whenText: String) = "Last online $whenText."
-    const val DEVICE_NAME_TAKEN_DETAIL = "Approving gives it a new credential and the old one stops working; its workspaces and history stay. " +
-        "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
-    // The request a register link opened, drawn as the web /enroll page draws it: its title, the lines under it, and the page a link past
-    // its ten minutes opens on.
-    const val ENROLL_TITLE = "Approve this machine?"
-    const val ENROLL_REREGISTER_TITLE = "Re-register this machine?"
-    const val ENROLL_LEAD = "A terminal ran orbit register and is waiting. Approve only if that was you, just now."
-    const val ENROLL_CODE_HINT = "It should match the code in your terminal."
-    const val ENROLL_NOTE = "Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any " +
-        "time in Settings → Machines & models."
-    const val ENROLL_EXPIRED = "This link has expired"
-    const val ENROLL_EXPIRED_DETAIL =
-        "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
+    fun updateDrainingTitle(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateDrainingTitle, mapOf("version" to version))
+    fun updateDrainingBody(version: String, since: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerUpdateDrainingBody, mapOf("version" to version, "since" to since))
+    val UPDATE_DRAINING_BODY_NO_SINCE: String get() = en.t(Settings.runnerUpdateDrainingBodyNoSince)
+    fun updateWaitingForOf(left: Int, of: Int, unit: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerUpdateWaitingForOf, mapOf("left" to left, "of" to of, "unit" to unit))
+    fun updateWaitingFor(left: Int, unit: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerUpdateWaitingFor, mapOf("left" to left, "unit" to unit))
+    fun updateTurnRunning(duration: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateTurnRunning, mapOf("duration" to duration))
+    val UPDATE_UNTITLED_TURN: String get() = en.t(Settings.runnerUpdateUntitledTurn)
+    fun updateRestartingTitle(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateRestartingTitle, mapOf("version" to version))
+    val UPDATE_RESTARTING_BODY: String get() = en.t(Settings.runnerUpdateRestartingBody)
+    fun updateRestartingBodyInterrupted(turns: Int, l10n: OrbitL10n = en) =
+        if (turns == 1) l10n.t(Settings.runnerUpdateRestartingBodyOne)
+        else l10n.t(Settings.runnerUpdateRestartingBodyMany, mapOf("turns" to turns))
+    const val UPDATE_TAG_UPDATED_HOURS = 24
+    fun updateUpdatedTitle(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateUpdatedTitle, mapOf("version" to version))
+    fun updateTook(seconds: Int, l10n: OrbitL10n = en): String = when {
+        seconds < 60 -> l10n.t(Settings.runnerUpdateTookSeconds, mapOf("seconds" to seconds))
+        seconds % 60 == 0 -> l10n.t(Settings.runnerUpdateTookMinutes, mapOf("minutes" to (seconds / 60)))
+        else -> l10n.t(Settings.runnerUpdateTookMinutesSeconds, mapOf("minutes" to (seconds / 60), "seconds" to (seconds % 60)))
+    }
+    fun updateUpdatedBody(took: String?, interruptedTurns: Int, l10n: OrbitL10n = en): String = listOfNotNull(
+        took?.let { l10n.t(Settings.runnerUpdateUpdatedTook, mapOf("took" to it)) },
+        when {
+            interruptedTurns == 1 -> l10n.t(Settings.runnerUpdateResumedOne)
+            interruptedTurns > 1 -> l10n.t(Settings.runnerUpdateResumedMany, mapOf("turns" to interruptedTurns))
+            else -> null
+        },
+    ).joinToString(" ")
+    fun updatePostponedTitle(version: String, until: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerUpdatePostponedTitle, mapOf("version" to version, "until" to until))
+    fun updatePostponedBody(until: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerUpdatePostponedBody, mapOf("until" to until))
+    fun versionUpdatingTo(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerVersionUpdatingTo, mapOf("version" to version))
+    val ONLINE: String get() = en.t(Settings.runnerOnline)
+    val OFFLINE: String get() = en.t(Settings.runnerOffline)
+    val MANAGED_NOT_REPORTED: String get() = en.t(Settings.managedRunnerNotReported)
+    val MANAGED_RUNNER_LABEL: String get() = en.t(Settings.managedRunnerLabel)
+    val MANAGED_RUNNER_KEPT_UP_TO_DATE: String get() = en.t(Settings.managedRunnerKeptUpToDate)
+    val MANAGED_RUNNER_UPDATED_BY_ORBIT: String get() = en.t(Settings.managedRunnerUpdatedByOrbit)
+    val SEP: String get() = en.t(Settings.runnerLineSeparator)
+    val NO_PROVIDER_KEY: String get() = en.t(Settings.runnerEngineNoProviderKey)
+    val COULDNT_CHECK: String get() = en.t(Settings.runnerEngineCouldntCheck)
+    fun offlineLastSeen(whenText: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerOfflineLastSeen, mapOf("when" to whenText))
+    fun location(place: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerLocation, mapOf("place" to place))
+    fun locationViaProxy(place: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerLocationViaProxy, mapOf("place" to place))
+    fun versionTag(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerVersionTag, mapOf("version" to version))
+    fun runningOf(active: Int, max: Int, l10n: OrbitL10n = en) = l10n.t(Settings.runnerRunningOf, mapOf("active" to active, "max" to max))
+    val LANDING_JOBS: String get() = en.t(Settings.runnerLandingJobs)
+    fun queuedCount(queued: Int, l10n: OrbitL10n = en) = l10n.t(Settings.runnerQueuedCount, mapOf("queued" to queued))
+    val HOLD_MEMORY_LOW: String get() = en.t(Settings.runnerHoldMemoryLow)
+    val HOLD_DISK_LOW: String get() = en.t(Settings.runnerHoldDiskLow)
+    val HOLD_UPDATING: String get() = en.t(Settings.runnerHoldUpdating)
+    val HOLD_STOPPING: String get() = en.t(Settings.runnerHoldStopping)
+    val HOLD_CHECKOUT_BUSY: String get() = en.t(Settings.runnerHoldCheckoutBusy)
+    val HOLD_LIMIT_HELD: String get() = en.t(Settings.runnerHoldLimitHeld)
+    val HOLD_AT_CAPACITY: String get() = en.t(Settings.runnerHoldAtCapacity)
+    fun dialogStatus(active: Int, queued: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerRunningNow, mapOf("active" to active)) +
+            if (queued > 0) "${l10n.t(Settings.runnerLineSeparator)}${queuedCount(queued, l10n)}" else ""
+    val ADD: String get() = en.t(Settings.runnerAdd)
+    val ADD_FOOTER: String get() = en.t(Settings.runnerAddFooter)
+    val NEEDS_ATTENTION: String get() = en.t(Settings.runnerNeedsAttention)
+    val CAPACITY: String get() = en.t(Settings.runnerCapacity)
+    val ENGINES: String get() = en.t(Settings.runnerEngines)
+    val WORKSPACES: String get() = en.t(Settings.runnerWorkspaces)
+    val ABOUT: String get() = en.t(Settings.runnerAbout)
+    val MAX_CONCURRENT: String get() = en.t(Settings.runnerMaxConcurrent)
+    val MAX_CONCURRENT_HINT: String get() = en.t(Settings.runnerMaxConcurrentHint)
+    val EDIT: String get() = en.t(Settings.runnerEdit)
+    val DISK: String get() = en.t(Settings.runnerDisk)
+    val KEEP_FREE: String get() = en.t(Settings.runnerKeepFree)
+    val CAPACITY_FOOTER: String get() = en.t(Settings.runnerCapacityFooter)
+    fun gb(amount: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerGb, mapOf("amount" to amount))
+    fun diskUsed(used: String, total: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDiskUsed, mapOf("used" to used, "total" to total))
+    val RESOURCES: String get() = en.t(Settings.runnerResources)
+    val RESOURCES_CPU: String get() = en.t(Settings.runnerResourcesCpu)
+    val RESOURCES_MEMORY: String get() = en.t(Settings.runnerResourcesMemory)
+    val RESOURCES_LIVE: String get() = en.t(Settings.runnerResourcesLive)
+    val RESOURCES_OFFLINE: String get() = en.t(Settings.runnerResourcesOffline)
+    val RESOURCES_DISK_ONLY: String get() = en.t(Settings.runnerResourcesDiskOnly)
+    val RESOURCES_UPDATE: String get() = en.t(Settings.runnerResourcesUpdate)
+    val RESOURCES_NO_READING: String get() = en.t(Settings.runnerResourcesNoReading)
+    val RESOURCES_MEMORY_FULL: String get() = en.t(Settings.runnerResourcesMemoryFull)
+    fun resourcesLastReading(ago: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerResourcesLastReading, mapOf("ago" to ago))
+    fun resourcesPredates(what: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerResourcesPredates, mapOf("what" to what))
+    val CPU_ONE_CORE: String get() = en.t(Settings.runnerCpuOneCore)
+    fun cpuCores(count: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerCpuCores, mapOf("count" to count))
+    fun cpuLoad(load: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerCpuLoad, mapOf("load" to load))
+    fun diskFree(free: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDiskFree, mapOf("free" to free))
+    val SIGNED_IN: String get() = en.t(Settings.runnerEngineSignedIn)
+    val SIGNED_OUT: String get() = en.t(Settings.runnerEngineSignedOut)
+    val NOT_INSTALLED: String get() = en.t(Settings.runnerEngineNotInstalled)
+    val NO_QUOTA: String get() = en.t(Settings.runnerEngineNoQuota)
+    val NO_QUOTA_LIMIT: String get() = en.t(Settings.runnerEngineNoQuotaLimit)
+    val SIGN_IN: String get() = en.t(Settings.runnerSignIn)
+    val UPDATE_ENGINES_NOW: String get() = en.t(Settings.runnerUpdateEnginesNow)
+    val REFRESH_MODEL_LISTS: String get() = en.t(Settings.runnerRefreshModelLists)
+    val ENGINES_FOOTER: String get() = en.t(Settings.runnerEnginesFooter)
+    val ENGINES_MANAGED_FOOTER: String get() = en.t(Settings.runnerEnginesManagedFooter)
+    val ENGINES_OFFLINE_FOOTER: String get() = en.t(Settings.runnerEnginesOfflineFooter)
+    val USES_API_KEYS: String get() = en.t(Settings.runnerEngineUsesApiKeys)
+    val ADD_KEY: String get() = en.t(Settings.runnerAddKey)
+    val DSH_READY: String get() = en.t(Settings.runnerDshReady)
+    val DSH_FOOTER: String get() = en.t(Settings.runnerDshFooter)
+    val DSH_MANAGED_FOOTER: String get() = en.t(Settings.runnerDshManagedFooter)
+    fun enginesChecked(whenText: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnginesChecked, mapOf("when" to whenText))
+    fun enginesReported(whenText: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnginesReported, mapOf("when" to whenText))
+    fun accountsSignedIn(count: Int, l10n: OrbitL10n = en) = l10n.t(Settings.runnerEngineAccountsSignedIn, mapOf("count" to count))
+    fun updateFailed(version: String, whenText: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerEngineUpdateFailed, mapOf("version" to version, "when" to whenText))
+    fun dismissUntilNextRelease(engine: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.attentionDismissUntilNextRelease, mapOf("engine" to engine))
+    val UPDATE_DISMISS: String get() = en.t(Settings.runnerEngineUpdateDismiss)
+    val UPDATE_WARNING_DISMISSED: String get() = en.t(Settings.runnerEngineUpdateWarningDismissed)
+    val UPDATE_DISMISS_FAILED: String get() = en.t(Settings.runnerEngineUpdateDismissFailed)
+    val FIX_WITH_AGENT: String get() = en.t(Settings.agentFixButton)
+    fun agentFixing(workspace: String, l10n: OrbitL10n = en) = l10n.t(Settings.agentFixFixing, mapOf("workspace" to workspace))
+    fun agentFixFixed(workspace: String, l10n: OrbitL10n = en) = l10n.t(Settings.agentFixFixed, mapOf("workspace" to workspace))
+    val OPEN_SESSION: String get() = en.t(Settings.agentFixOpenSession)
+    fun agentFixStarts(workspace: String, engine: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.agentFixStartsIn, mapOf("workspace" to workspace, "engine" to engine))
+    fun agentFixSignIn(engine: String, l10n: OrbitL10n = en) = l10n.t(Settings.agentFixSignInAbove, mapOf("engine" to engine))
+    fun agentFixSignInOnMachinePage(engine: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.agentFixSignInOnMachinePage, mapOf("engine" to engine))
+    val FIX_FAILED: String get() = en.t(Settings.agentFixFailed)
+    val WORKTREES: String get() = en.t(Settings.runnerWorkspaceWorktrees)
+    fun workspaceRunning(count: Int, l10n: OrbitL10n = en) = l10n.t(Settings.runnerWorkspaceRunning, mapOf("count" to count))
+    val ABOUT_NAME: String get() = en.t(Settings.runnerAboutName)
+    val ABOUT_HOSTNAME: String get() = en.t(Settings.runnerAboutHostname)
+    val ABOUT_VERSION: String get() = en.t(Settings.runnerAboutVersion)
+    val ABOUT_RUNS_AS: String get() = en.t(Settings.runnerAboutRunsAs)
+    val ABOUT_REPOS_FOLDER: String get() = en.t(Settings.runnerAboutReposFolder)
+    val ABOUT_LAST_CHECK_IN: String get() = en.t(Settings.runnerAboutLastCheckIn)
+    val ABOUT_REGISTERED: String get() = en.t(Settings.runnerAboutRegistered)
+    val ABOUT_LAST_UPDATE: String get() = en.t(Settings.runnerAboutLastUpdate)
+    val UPDATE_RUNNER_NOW: String get() = en.t(Settings.runnerUpdateRunnerNow)
+    val UPDATE_RUNNER_REQUESTED: String get() = en.t(Settings.runnerUpdateRunnerRequested)
+    val ROOT_NO_BYPASS: String get() = en.t(Settings.runnerRootNoBypass)
+    val ROTATE_TOKEN: String get() = en.t(Settings.runnerRotateToken)
+    val ROTATE_TOKEN_FOOTER: String get() = en.t(Settings.runnerRotateTokenFooter)
+    val REMOVE: String get() = en.t(Settings.runnerRemove)
+    val REMOVE_FOOTER: String get() = en.t(Settings.runnerRemoveFooter)
+    fun askAgent(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAskAgent)
+    val ASK_AGENT: String get() = askAgent()
+    fun askAgentHelp(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAskAgentHelp)
+    val ASK_AGENT_HELP: String get() = askAgentHelp()
+    fun runYourself(l10n: OrbitL10n = en) = l10n.t(Settings.runnerRunYourself)
+    val RUN_YOURSELF: String get() = runYourself()
+    fun addLead(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAddLead)
+    val ADD_LEAD: String get() = addLead()
+    val COPY: String get() = en.t(Settings.runnerCopy)
+    val SHARE: String get() = en.t(Settings.runnerShare)
+    val WAITING_FOR_NEW: String get() = en.t(Settings.runnerWaitingForNew)
+    fun noBrowser(l10n: OrbitL10n = en) = l10n.t(Settings.runnerNoBrowser)
+    val NO_BROWSER: String get() = noBrowser()
+    fun deviceCode(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceCode)
+    val DEVICE_CODE: String get() = deviceCode()
+    fun deviceCodePlaceholder(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceCodePlaceholder)
+    val DEVICE_CODE_PLACEHOLDER: String get() = deviceCodePlaceholder()
+    fun deviceCodeFooter(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceCodeFooter)
+    val DEVICE_CODE_FOOTER: String get() = deviceCodeFooter()
+    fun approve(l10n: OrbitL10n = en) = l10n.t(Settings.runnerApprove)
+    val APPROVE: String get() = approve()
+    fun reregister(l10n: OrbitL10n = en) = l10n.t(Settings.runnerReregister)
+    val REREGISTER: String get() = reregister()
+    fun deny(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeny)
+    val DENY: String get() = deny()
+    fun deviceApproved(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceApproved)
+    val DEVICE_APPROVED: String get() = deviceApproved()
+    fun deviceApprovedDetail(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceApprovedDetail, mapOf("name" to name))
+    fun deviceDenied(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceDenied)
+    val DEVICE_DENIED: String get() = deviceDenied()
+    fun deviceDeniedDetail(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceDeniedDetail)
+    val DEVICE_DENIED_DETAIL: String get() = deviceDeniedDetail()
+    fun deviceNameTaken(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceNameTaken, mapOf("name" to name))
+    fun deviceLastOnline(whenText: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDeviceLastOnline, mapOf("when" to whenText))
+    fun deviceNameTakenDetail(l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDeviceNameTakenDetail, mapOf("command" to "orbit register --name <new-name>"))
+    val DEVICE_NAME_TAKEN_DETAIL: String get() = deviceNameTakenDetail()
+    fun enrollTitle(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnrollTitle)
+    val ENROLL_TITLE: String get() = enrollTitle()
+    fun enrollReregisterTitle(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnrollReregisterTitle)
+    val ENROLL_REREGISTER_TITLE: String get() = enrollReregisterTitle()
+    fun enrollLead(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnrollLead)
+    val ENROLL_LEAD: String get() = enrollLead()
+    fun enrollCodeHint(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnrollCodeHint)
+    val ENROLL_CODE_HINT: String get() = enrollCodeHint()
+    fun enrollNote(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnrollNote)
+    val ENROLL_NOTE: String get() = enrollNote()
+    fun enrollExpired(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnrollExpired)
+    val ENROLL_EXPIRED: String get() = enrollExpired()
+    fun enrollExpiredDetail(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEnrollExpiredDetail)
+    val ENROLL_EXPIRED_DETAIL: String get() = enrollExpiredDetail()
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
     fun installCommandWindows(origin: String) = "irm $origin/install.ps1 | iex"
-    /** Under the Windows tab, outside the command box: where to run it, and the Git for Windows requirement. */
-    const val WINDOWS_NOTE = "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing."
-    const val REPAIR = "Repair"
-    const val SET_A_RESERVE = "Set a Reserve…"
-    const val COPY_COMMAND = "Copy Command"
-    /** The upgrade command when the runner doesn't say where it is installed: one too old to report it. */
+    val WINDOWS_NOTE: String get() = en.t(Settings.runnerWindowsNote)
+    val REPAIR: String get() = en.t(Settings.runnerRepair)
+    val SET_A_RESERVE: String get() = en.t(Settings.runnerSetAReserve)
+    val COPY_COMMAND: String get() = en.t(Settings.runnerCopyCommand)
     const val UPGRADE_COMMAND = "sudo orbit upgrade"
-    /** The upgrade command for a runner that reports its install folder (`selfUpdate.installDir`). sudo runs the binary by its path:
-     * it looks a bare `orbit` up only on its secure_path, which an account's own ~/.orbit/bin is never on. */
     fun upgradeCommandIn(folder: String) = "sudo $folder/orbit upgrade"
-    const val UPDATES_TURN_ON = "To turn them back on, remove ORBIT_NO_SELFUPDATE from the runner’s environment and restart it — " +
-        "on a Mac, opening the latest Orbit app does this."
-    /** A machine where no coding CLI is signed in (RunnerPage.noCliSignedIn): the list's short line, the card's title, and what it is
-     * told — [cli] the one CLI installed there, [clis] every one of them, listed. */
-    const val NO_CLI_SIGNED_IN_SHORT = "No coding CLI signed in"
-    const val NO_CLI_SIGNED_IN = "No coding CLI is signed in"
-    fun noCliSignedInDetail(cli: String) = "Nothing can run on this machine until one is. $cli is installed here."
-    fun noCliSignedInDetailMany(clis: String) = "Nothing can run on this machine until one is. $clis are installed here."
-    /** Names listed in one sentence: the last after "and", the rest between commas — `Claude Code, Codex and Kimi Code`. */
-    fun namesTwo(first: String, second: String) = "$first and $second"
-    const val NAMES_COMMA = ", "
+    val UPDATES_TURN_ON: String get() = en.t(Settings.attentionUpdatesTurnOn)
+    val NO_CLI_SIGNED_IN_SHORT: String get() = en.t(Settings.attentionNoCliSignedInShort)
+    val NO_CLI_SIGNED_IN: String get() = en.t(Settings.attentionNoCliSignedIn)
+    fun noCliSignedInDetail(cli: String, l10n: OrbitL10n = en) = l10n.t(Settings.attentionNoCliSignedInDetail, mapOf("cli" to cli))
+    fun noCliSignedInDetailMany(clis: String, l10n: OrbitL10n = en) = l10n.t(Settings.attentionNoCliSignedInDetailMany, mapOf("clis" to clis))
+    fun namesTwo(first: String, second: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerNamesTwo, mapOf("first" to first, "second" to second))
+    val NAMES_COMMA: String get() = en.t(Settings.runnerNamesComma)
 }
 
-/** An engine's accounts and Antigravity's Google sign-in in iOS's words (RunnerPageCopy, EngineAuth, RunnerEnginePage,
- * RunnerSignInView); AccountCopyParityTest finds each one in those Swift sources. */
+/** An engine's accounts and Antigravity's Google sign-in, backed by shared `Settings.accountCopy*` / `runner*` catalog keys. */
 internal object AccountCopy {
-    const val SIGN_IN_AGAIN = "Sign In Again"
-    const val SIGN_IN_WITH_GOOGLE = "Sign in with Google"
-    const val RENEW = "Renew"
-    const val ACCOUNT_SIGNED_OUT_NOTE = "Sessions can’t use this account until you sign in again."
-    /** Under an account whose check came back unknown because the Mac's login Keychain would not open (iOS RunnerPageCopy
-     * RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE). */
-    const val KEYCHAIN_UNREADABLE_NOTE =
-        "The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes."
-    const val UNIT_DAY = "day"
-    const val UNIT_DAYS = "days"
-    const val ENV_KEY = "env key"
-    const val ENV_KEY_LINE = "env key · runs on your Gemini key"
-    const val UPDATE_RUNNER = "Update runner"
-    const val HINT_UPDATE = "Update this runner to sign in with Google."
-    const val GOOGLE_TERMS_WARNING = "Google terms restrict personal account sign-in through third-party tools; your account may be suspended."
-    const val GOOGLE_TERMS = "Google terms"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    fun signInAgain(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopySignInAgain)
+    val SIGN_IN_AGAIN: String get() = signInAgain()
+    fun signInWithGoogle(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopySignInWithGoogle)
+    val SIGN_IN_WITH_GOOGLE: String get() = signInWithGoogle()
+    fun renew(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEngineRenew)
+    val RENEW: String get() = renew()
+    fun accountSignedOutNote(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEngineAccountSignedOutNote)
+    val ACCOUNT_SIGNED_OUT_NOTE: String get() = accountSignedOutNote()
+    fun keychainUnreadableNote(l10n: OrbitL10n = en) = l10n.t(Settings.runnerEngineKeychainUnreadableNote)
+    val KEYCHAIN_UNREADABLE_NOTE: String get() = keychainUnreadableNote()
+    fun unitDay(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUnitDay)
+    val UNIT_DAY: String get() = unitDay()
+    fun unitDays(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUnitDays)
+    val UNIT_DAYS: String get() = unitDays()
+    fun envKey(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyEnvKey)
+    val ENV_KEY: String get() = envKey()
+    fun envKeyLine(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyEnvKeyLine)
+    val ENV_KEY_LINE: String get() = envKeyLine()
+    fun updateRunner(l10n: OrbitL10n = en) = l10n.t(Settings.runnerResourcesUpdate)
+    val UPDATE_RUNNER: String get() = updateRunner()
+    fun hintUpdate(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyHintUpdate)
+    val HINT_UPDATE: String get() = hintUpdate()
+    fun googleTermsWarning(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyGoogleTermsWarning)
+    val GOOGLE_TERMS_WARNING: String get() = googleTermsWarning()
+    fun googleTerms(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyGoogleTerms)
+    val GOOGLE_TERMS: String get() = googleTerms()
     const val GOOGLE_TERMS_URL = "https://antigravity.google/terms"
-    const val RENAME = "Rename…"
-    const val PAUSE = "Pause…"
-    const val RESUME_NOW = "Resume Now"
-    const val CHANGE_DURATION = "Change Duration…"
-    const val REMOVE = "Remove…"
-    const val ADD_ACCOUNT = "Add Account"
-    const val CANCEL = "Cancel"
-    const val CLOSE = "Close"
-    const val ENTER_CODE = "Enter this one-time code on the sign-in page:"
-    const val COPY_CODE_AND_OPEN = "Copy Code & Open Sign-In Page"
-    /** The one-time code's own copy button, and what it says for a moment after a press. */
-    const val COPY = "Copy"
-    const val COPIED = "Copied"
-    const val OPEN_PAGE = "Open the sign-in page"
-    const val PASTE_THE_CODE = "Paste the code"
-    const val APPROVE_THEN_PASTE = "Approve it there, then paste the code the page gives you:"
-    const val SUBMIT = "Submit"
-    const val WAITING_FOR_APPROVAL = "Waiting for you to approve it…"
-    fun loginExpires(count: Int, unit: String) = "Login expires in $count $unit"
-    fun signedOutAlone(engine: String) = "Sessions on this runner can’t use $engine until you sign in again."
-    fun next(account: String) = "Next: $account"
+    fun rename(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyRename)
+    val RENAME: String get() = rename()
+    fun pause(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyPause)
+    val PAUSE: String get() = pause()
+    fun resumeNow(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyResumeNow)
+    val RESUME_NOW: String get() = resumeNow()
+    fun changeDuration(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyChangeDuration)
+    val CHANGE_DURATION: String get() = changeDuration()
+    fun remove(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyRemove)
+    val REMOVE: String get() = remove()
+    fun addAccount(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyAddAccount)
+    val ADD_ACCOUNT: String get() = addAccount()
+    fun cancel(l10n: OrbitL10n = en) = l10n.t(Common.cancel)
+    val CANCEL: String get() = cancel()
+    fun close(l10n: OrbitL10n = en) = l10n.t(Common.close)
+    val CLOSE: String get() = close()
+    fun enterCode(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyEnterCode)
+    val ENTER_CODE: String get() = enterCode()
+    fun copyCodeAndOpen(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyCopyCodeAndOpen)
+    val COPY_CODE_AND_OPEN: String get() = copyCodeAndOpen()
+    fun copy(l10n: OrbitL10n = en) = l10n.t(Settings.runnerCopy)
+    val COPY: String get() = copy()
+    fun copied(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyCopied)
+    val COPIED: String get() = copied()
+    fun openPage(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyOpenPage)
+    val OPEN_PAGE: String get() = openPage()
+    fun pasteTheCode(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyPasteTheCode)
+    val PASTE_THE_CODE: String get() = pasteTheCode()
+    fun approveThenPaste(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyApproveThenPaste)
+    val APPROVE_THEN_PASTE: String get() = approveThenPaste()
+    fun submit(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopySubmit)
+    val SUBMIT: String get() = submit()
+    fun waitingForApproval(l10n: OrbitL10n = en) = l10n.t(Settings.accountCopyWaitingForApproval)
+    val WAITING_FOR_APPROVAL: String get() = waitingForApproval()
+    fun loginExpires(count: Int, unit: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerEngineLoginExpires, mapOf("count" to count, "unit" to unit))
+    fun signedOutAlone(engine: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerEngineSignedOutAlone, mapOf("engine" to engine))
+    fun next(account: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerEngineNext, mapOf("account" to account))
 }
 
-/** Removing a runner's Default from Orbit and bringing it back, and making an added Claude Code account the Default, in the web's words:
- * src/web/src/lib/runnerAccountCopy.ts, which RunnerAccountCopyParityTest reads as text — the web's, not Swift's, so the order the native clients land in changes nothing. Its two
- * lines for the workspace form's account field have no counterpart here: no Android page sets a workspace's account. */
+/** Removing a runner's Default from Orbit and bringing it back, and making an added Claude Code account the Default.
+ * Backed by shared `Settings.runnerAccount*` / `runnerDefault*` catalog keys across Web, macOS/iOS, and Android
+ * (`RunnerAccountCopyParityTest`). */
 internal object RunnerAccountCopy {
-    /** The question in front of Default's Remove…, and an added account's while Default is removed. */
-    fun removeTitle(name: String) = "Remove $name?"
-    /** Removing an added account while Default is in use. */
-    const val REMOVE_DETAIL = "Its sessions move to another account first. Workspaces using it switch to Default."
-    /** Removing Default, which only Orbit stops using; [cli] is the CLI's own name (Codex, Claude Code). */
-    fun defaultRemoveDetail(runner: String, cli: String) = "Orbit stops using it on $runner. Its sign-in stays on the machine, and $cli in a " +
-        "terminal there keeps working. Workspaces set to it run on Automatic."
-    /** Removing an added account while Default is removed from Orbit, with another account left. */
-    fun removeDetailAutomatic(runner: String) = "Its sessions move to another account first, then its sign-in is deleted from $runner. " +
-        "Workspaces set to this account run on Automatic."
-    /** Removing the last account Orbit uses while Default is removed: the removal holds only while another account is there, so Default
-     * ([name]) comes back into use. */
-    fun removeDetailLast(runner: String, name: String) = "Its sign-in is deleted from $runner. Without it, Orbit uses $name there again, " +
-        "and workspaces set to this account run on it."
-    /** The line that ends an engine's accounts while its Default is removed: its name, and its directory as a terminal spells it. */
-    fun defaultRemovedLine(name: String, dir: String) = "$name · $dir isn’t used by Orbit"
-    /** That line's button, which brings Default back. */
-    const val USE_AGAIN = "Use again"
-    fun useAgainFailed(name: String) = "Couldn’t use $name again"
-    /** Over the sessions a refused removal lists, when one session in the account can't move to another — no other account is signed in,
-     * or its runner can't carry the conversation; [engine] is the CLI's own name (Codex, Claude Code). Sessions that can move are moved. */
-    fun inUseOne(engine: String) = "This $engine account can’t be removed while a session on it can’t move to another account — sign in another account, or end the session below; then remove the account"
-    /** The same, when several sessions in it can't move. */
-    fun inUseMany(engine: String, count: Int) = "This $engine account can’t be removed while $count sessions on it can’t move to another account — sign in another account, or end them below; then remove the account"
-    /** Under an account whose removal is waiting on the one session it moved to another account to leave. */
-    fun movingOne(engine: String) = "Moving a session to another $engine account — this one is removed once it has left, after its turn if one is running"
-    /** The same, when it moved several. */
-    fun movingMany(engine: String, count: Int) = "Moving $count sessions to another $engine account — this one is removed once they have left, after their turns if any are running"
-    /** Each listed session's way to it. */
-    const val IN_USE_OPEN = "Open session"
-    /** A listed session in a turn (RUNNING, or PENDING on its way to one). */
-    const val IN_USE_RUNNING = "Running"
-    /** A listed session between turns (AWAITING_INPUT): its process still holds the account. */
-    const val IN_USE_WAITING = "Waiting for input"
-    /** A listed session with no title yet. */
-    const val IN_USE_UNTITLED = "Untitled session"
+    private val en = OrbitL10n(UiLanguage.EN)
 
-    /** An added Claude Code account's way to become the Default: the item in its ⋯ menu, and what it does. */
-    const val SET_DEFAULT = "Set as default"
-    const val SET_DEFAULT_HINT = "Moves this login into ~/.claude, so the terminal uses it too"
-    /** Why that item can't be chosen: the runner is offline, too old to swap logins, or swapping already. */
-    const val SET_DEFAULT_OFFLINE = "The runner is offline"
-    const val SET_DEFAULT_UPDATE = "Update the runner to set a default Claude Code account on it"
-    const val SET_DEFAULT_BUSY = "A default is already being set on this runner"
-    /** The question in front of Set as default. */
-    fun setDefaultTitle(name: String) = "Make $name the default?"
-    /** What Set as default comes to: [name] is the added account and [dir] its folder, [defaultName] and [defaultDir] the Default's, each
-     * the way a terminal spells it. */
-    fun setDefaultDetail(name: String, defaultDir: String, defaultName: String, dir: String, runner: String) = "$name’s login moves to " +
-        "$defaultDir, and $defaultName’s to $dir. Claude Code in a terminal on $runner uses $name from then on — restart any that are open. " +
-        "Sessions stay on their accounts, and a turn in progress finishes first. Workspaces keep their account."
-    /** The confirmation's own button. */
-    const val SET_DEFAULT_CONFIRM = "Make default"
-    /** Under the account while it is being made the Default, with no turn left to wait for. */
-    fun settingDefault(name: String) = "Making $name the default"
-    /** The same, while one session on either account finishes its turn. */
-    fun settingDefaultOne(name: String) = "Making $name the default — waiting for 1 session to finish its turn"
-    /** The same, while several do. */
-    fun settingDefaultMany(name: String, count: Int) = "Making $name the default — waiting for $count sessions to finish their turns"
-    /** Beside it, while Claude Code runs in a terminal on either folder: the swap waits for it to exit. */
-    const val SETTING_DEFAULT_TERMINAL = "It also waits for Claude Code running in a terminal there to exit."
-    /** A swap that failed, or that the control plane refused: over the reason. */
-    fun setDefaultFailed(name: String) = "Couldn’t make $name the default"
-    /** Under that reason: a failed swap puts both logins back. */
-    const val SET_DEFAULT_UNCHANGED = "Both logins are as they were."
-    /** What a former Default is called — the account a Set as default moved out of ~/.claude into an added folder — while the owner has
-     * not named it and no email is known for it. */
-    const val FORMER_DEFAULT = "Former default"
+    fun removeTitle(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountRemoveTitle, mapOf("name" to name))
+    fun removeDetail(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountRemoveDetail)
+    val REMOVE_DETAIL: String get() = removeDetail()
+    fun defaultRemoveDetail(runner: String, cli: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultRemoveDetail, mapOf("runner" to runner, "cli" to cli))
+    fun removeDetailAutomatic(runner: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountRemoveDetailAutomatic, mapOf("runner" to runner))
+    fun removeDetailLast(runner: String, name: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountRemoveDetailLast, mapOf("runner" to runner, "name" to name))
+    fun defaultRemovedLine(name: String, dir: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultRemovedLine, mapOf("name" to name, "dir" to dir))
+    fun useAgain(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultUseAgain)
+    val USE_AGAIN: String get() = useAgain()
+    fun useAgainFailed(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultUseAgainFailed, mapOf("name" to name))
+    fun inUseOne(engine: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseOne, mapOf("engine" to engine))
+    fun inUseMany(engine: String, count: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountInUseMany, mapOf("engine" to engine, "count" to count))
+    fun movingOne(engine: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountMovingOne, mapOf("engine" to engine))
+    fun movingMany(engine: String, count: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountMovingMany, mapOf("engine" to engine, "count" to count))
+    fun inUseOpen(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseOpen)
+    val IN_USE_OPEN: String get() = inUseOpen()
+    fun inUseRunning(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseRunning)
+    val IN_USE_RUNNING: String get() = inUseRunning()
+    fun inUseWaiting(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseWaiting)
+    val IN_USE_WAITING: String get() = inUseWaiting()
+    fun inUseUntitled(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseUntitled)
+    val IN_USE_UNTITLED: String get() = inUseUntitled()
 
-    /** The question in front of Default's Sign out…, which deletes its login from the machine. */
-    fun defaultSignOutTitle(name: String) = "Sign out of $name?"
-    /** What Sign out of Default does to the machine: the login goes, the history and settings stay. */
-    fun defaultSignOutDetail(runner: String) = "Its login is deleted from $runner. Its history and settings stay."
-    /** Added for Claude Code and Codex, whose CLI shares Default's login; [command] is `claude` or `codex`. */
-    fun defaultSignOutTerminal(runner: String, command: String) = "$command in a terminal on $runner is signed out too."
-    const val DEFAULT_SIGN_OUT_CONFIRM = "Sign out"
-    /** The menu item, and the row's state while the runner takes the login off the machine. */
-    const val DEFAULT_SIGN_OUT = "Sign out…"
-    const val DEFAULT_SIGNING_OUT = "Signing out…"
-    /** The second question, after the runner refused because sessions are running on Default. */
-    fun defaultSignOutRunningOne(name: String) = "1 session is running on $name. Sign out anyway?"
-    fun defaultSignOutRunningMany(count: Int, name: String) = "$count sessions are running on $name. Sign out anyway?"
-    const val DEFAULT_SIGN_OUT_RUNNING_DETAIL = "They will stop working until you sign in again."
-    fun defaultSignOutFailed(name: String) = "Couldn’t sign out of $name"
+    fun setDefault(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefault)
+    val SET_DEFAULT: String get() = setDefault()
+    fun setDefaultHint(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultHint)
+    val SET_DEFAULT_HINT: String get() = setDefaultHint()
+    fun setDefaultOffline(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultOffline)
+    val SET_DEFAULT_OFFLINE: String get() = setDefaultOffline()
+    fun setDefaultUpdate(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultUpdate)
+    val SET_DEFAULT_UPDATE: String get() = setDefaultUpdate()
+    fun setDefaultBusy(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultBusy)
+    val SET_DEFAULT_BUSY: String get() = setDefaultBusy()
+    fun setDefaultTitle(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultTitle, mapOf("name" to name))
+    fun setDefaultDetail(name: String, defaultDir: String, defaultName: String, dir: String, runner: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountSetDefaultDetail, mapOf(
+            "name" to name,
+            "defaultDir" to defaultDir,
+            "defaultName" to defaultName,
+            "dir" to dir,
+            "runner" to runner,
+        ))
+    fun setDefaultConfirm(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultConfirm)
+    val SET_DEFAULT_CONFIRM: String get() = setDefaultConfirm()
+    fun settingDefault(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSettingDefault, mapOf("name" to name))
+    fun settingDefaultOne(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSettingDefaultOne, mapOf("name" to name))
+    fun settingDefaultMany(name: String, count: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountSettingDefaultMany, mapOf("name" to name, "count" to count))
+    fun settingDefaultTerminal(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSettingDefaultTerminal)
+    val SETTING_DEFAULT_TERMINAL: String get() = settingDefaultTerminal()
+    fun setDefaultFailed(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultFailed, mapOf("name" to name))
+    fun setDefaultUnchanged(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultUnchanged)
+    val SET_DEFAULT_UNCHANGED: String get() = setDefaultUnchanged()
+    fun formerDefault(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountFormerDefault)
+    val FORMER_DEFAULT: String get() = formerDefault()
+
+    fun defaultSignOutTitle(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutTitle, mapOf("name" to name))
+    fun defaultSignOutDetail(runner: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutDetail, mapOf("runner" to runner))
+    fun defaultSignOutTerminal(runner: String, command: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultSignOutTerminal, mapOf("runner" to runner, "command" to command))
+    fun defaultSignOutConfirm(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutConfirm)
+    val DEFAULT_SIGN_OUT_CONFIRM: String get() = defaultSignOutConfirm()
+    fun defaultSignOut(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOut)
+    val DEFAULT_SIGN_OUT: String get() = defaultSignOut()
+    fun defaultSigningOut(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSigningOut)
+    val DEFAULT_SIGNING_OUT: String get() = defaultSigningOut()
+    fun defaultSignOutRunningOne(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutRunningOne, mapOf("name" to name))
+    fun defaultSignOutRunningMany(count: Int, name: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultSignOutRunningMany, mapOf("count" to count, "name" to name))
+    fun defaultSignOutRunningDetail(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutRunningDetail)
+    val DEFAULT_SIGN_OUT_RUNNING_DETAIL: String get() = defaultSignOutRunningDetail()
+    fun defaultSignOutFailed(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutFailed, mapOf("name" to name))
 }
 
 /**
@@ -669,6 +684,7 @@ internal fun isoMs(iso: String?): Long? {
 }
 
 internal object RunnerPage {
+    private val en = OrbitL10n(UiLanguage.EN)
     const val OFFLINE_AFTER_MS = 90_000L
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE
@@ -677,7 +693,9 @@ internal object RunnerPage {
     private const val GIB = 1024 * MIB
     private const val STALE_UPDATE_MS = 7 * DAY
     /** Keep Free's choices: what PATCH /runners/:id sends as minFreeDiskMb, and what the picker says. */
-    val KEEP_FREE_TIERS = listOf<Pair<Int?, String>>(null to "Off", 10_240 to "10 GB", 20_480 to "20 GB", 51_200 to "50 GB")
+    fun keepFreeTiers(l10n: OrbitL10n = en) = listOf<Pair<Int?, String>>(null to l10n.t(Settings.runnerKeepFreeOff),
+        10_240 to l10n.t(Settings.runnerKeepFree10Gb), 20_480 to l10n.t(Settings.runnerKeepFree20Gb), 51_200 to l10n.t(Settings.runnerKeepFree50Gb))
+    val KEEP_FREE_TIERS: List<Pair<Int?, String>> get() = keepFreeTiers()
     /** The engines a runner reports on, in the page's order, with each CLI's own name. Cursor CLI's row comes after them all
      * ([engines]), where a machine draws it at all. */
     val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh", ProviderEngines.GROK, ProviderEngines.PI)
@@ -690,13 +708,13 @@ internal object RunnerPage {
      * Antigravity's as the sign-in sentences say it. */
     private val loginCliNames = loginEngines.associateWith { if (it == "antigravity") loginNames.getValue(it) else ProviderEngines.cliName(it) }
     /** Antigravity's buckets by the label usageRows gives the window agy names for each. */
-    private val antigravityWindows = mapOf("5-hour" to "5-hour limit", "Weekly" to "weekly limit")
-    private val stuckIn = mapOf("unmerged" to "a conflict", "merge" to "a merge", "rebase" to "a rebase",
-        "cherry-pick" to "a cherry-pick", "revert" to "a revert")
-    private val claudeWindows = mapOf("fiveHour" to "5-hour limit", "sevenDay" to "weekly limit",
-        "sevenDayOpus" to "weekly Opus limit", "sevenDaySonnet" to "weekly Sonnet limit")
-    private val codexWindows = listOf("5h limit" to "5-hour limit", "Daily limit" to "daily limit",
-        "Weekly limit" to "weekly limit", "Monthly limit" to "monthly limit", "Annual limit" to "annual limit")
+    private val antigravityWindows = mapOf("5-hour" to Settings.runnerQuotaFiveHour, "Weekly" to Settings.runnerQuotaWeekly)
+    private val stuckIn = mapOf("unmerged" to Settings.runnerGitConflict, "merge" to Settings.runnerGitMerge, "rebase" to Settings.runnerGitRebase,
+        "cherry-pick" to Settings.runnerGitCherryPick, "revert" to Settings.runnerGitRevert)
+    private val claudeWindows = mapOf("fiveHour" to Settings.runnerQuotaFiveHour, "sevenDay" to Settings.runnerQuotaWeekly,
+        "sevenDayOpus" to Settings.runnerQuotaWeeklyOpus, "sevenDaySonnet" to Settings.runnerQuotaWeeklySonnet)
+    private val codexWindows = listOf("5h limit" to Settings.runnerQuotaFiveHour, "Daily limit" to Settings.runnerQuotaDaily,
+        "Weekly limit" to Settings.runnerQuotaWeekly, "Monthly limit" to Settings.runnerQuotaMonthly, "Annual limit" to Settings.runnerQuotaAnnual)
 
     /** Each engine by its CLI's own product name (ENGINE_CLI_NAMES), the one every engine list, title and pin says. */
     fun engineName(engine: String) = ProviderEngines.cliName(engine)
@@ -766,42 +784,44 @@ internal object RunnerPage {
     }
 
     fun keepFreeValue(mb: Int?): Int? = mb?.takeIf { it > 0 }
-    fun keepFreeLabel(mb: Int?): String {
+    fun keepFreeLabel(mb: Int?, l10n: OrbitL10n = en): String {
         val value = keepFreeValue(mb)
-        return KEEP_FREE_TIERS.firstOrNull { it.first == value }?.second ?: RunnerCopy.gb(formatDiskGb((value ?: 0) * MIB))
+        return keepFreeTiers(l10n).firstOrNull { it.first == value }?.second ?: RunnerCopy.gb(formatDiskGb((value ?: 0) * MIB), l10n)
     }
-    fun keepFreeChoices(mb: Int?): List<Pair<Int?, String>> {
-        val current = keepFreeValue(mb) ?: return KEEP_FREE_TIERS
-        return if (KEEP_FREE_TIERS.any { it.first == current }) KEEP_FREE_TIERS else KEEP_FREE_TIERS + (current to keepFreeLabel(current))
+    fun keepFreeChoices(mb: Int?, l10n: OrbitL10n = en): List<Pair<Int?, String>> {
+        val tiers = keepFreeTiers(l10n)
+        val current = keepFreeValue(mb) ?: return tiers
+        return if (tiers.any { it.first == current }) tiers else tiers + (current to keepFreeLabel(current, l10n))
     }
-    fun diskUsedLine(disk: RunnerDisk) = RunnerCopy.diskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes))
+    fun diskUsedLine(disk: RunnerDisk, l10n: OrbitL10n = en) =
+        RunnerCopy.diskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes), l10n)
     /** The disk bar turns amber at 90% used, or once what is free is under the Keep Free reserve. */
     fun diskIsTight(disk: RunnerDisk, minFreeDiskMb: Int?): Boolean =
         disk.usedPercent >= 90 || keepFreeValue(minFreeDiskMb)?.let { disk.freeBytes < it * MIB } == true
 
     // time
     /** `just now`, `5m ago`, `3h ago`, `14d ago`. */
-    fun ago(iso: String?, nowMs: Long): String {
-        val then = isoMs(iso) ?: return "just now"
+    fun ago(iso: String?, nowMs: Long, l10n: OrbitL10n = en): String {
+        val then = isoMs(iso) ?: return l10n.t(Settings.deepseekAgoJustNow)
         val difference = nowMs - then
         return when {
-            difference < MINUTE -> "just now"
-            difference < HOUR -> "${difference / MINUTE}m ago"
-            difference < DAY -> "${difference / HOUR}h ago"
-            else -> "${difference / DAY}d ago"
+            difference < MINUTE -> l10n.t(Settings.deepseekAgoJustNow)
+            difference < HOUR -> l10n.t(Projects.runnerMinutesAgoShort, mapOf("count" to difference / MINUTE))
+            difference < DAY -> l10n.t(Projects.runnerHoursAgoShort, mapOf("count" to difference / HOUR))
+            else -> l10n.t(Projects.runnerDaysAgoShort, mapOf("count" to difference / DAY))
         }
     }
 
     /** What an engine row says about being kept current; warn means only a person can say why. [pinned]: an engine Orbit keeps on one
      * build rather than the newest (Cursor CLI, whose version a runner release moves) — its routine note says so, since "checked" alone
      * would read as "and it is the latest" (web `updateNoteOf`'s `pinned`). */
-    fun updateNoteOf(update: JsonObject?, nowMs: Long, pinned: Boolean = false, dismissed: String? = null): Pair<String, String>? {
-        val note = undismissedUpdateNoteOf(update, nowMs, pinned)
+    fun updateNoteOf(update: JsonObject?, nowMs: Long, pinned: Boolean = false, dismissed: String? = null, l10n: OrbitL10n = en): Pair<String, String>? {
+        val note = undismissedUpdateNoteOf(update, nowMs, pinned, l10n)
         // Dismissed until the next release (engineUpdateDismissedFor): while the release it was dismissed against is still the latest, the
         // warning goes quiet — no card, no warning, out of Needs Attention — but the drift stays on the version line. A newer latest no
         // longer matches, and warns again.
         if (note?.first == "warn" && !dismissed.isNullOrEmpty() && update?.str("latest") == dismissed) {
-            return "quiet" to "${note.second}${RunnerCopy.UPDATE_WARNING_DISMISSED}"
+            return "quiet" to "${note.second}${l10n.t(Settings.runnerEngineUpdateWarningDismissed)}"
         }
         return note
     }
@@ -843,17 +863,17 @@ internal object RunnerPage {
 
     /** The transcript's missing-bubblewrap warning (docs/mocks/codex-sandbox-fix-with-agent): nil from an older server, which sends no
      * `agentFix`. The handled line comes before the button, so a history row already handed to an agent offers no second one. */
-    fun sandboxFixView(runner: JsonObject?): SandboxFixView? {
+    fun sandboxFixView(runner: JsonObject?, l10n: OrbitL10n = en): SandboxFixView? {
         val fix = runner?.let(::agentFixOf) ?: return null
         agentFixing(fix, "sandboxMissing", "codex")?.let { return SandboxFixView.Fixing(it) }
         fix.handled.firstOrNull { it.kind == "sandboxMissing" && it.engine == "codex" }?.let {
             return SandboxFixView.Handled(it.sessionId, it.workspaceName)
         }
         fix.blockedCode?.let { code ->
-            val signIn = if (code == "engineSignedOut") RunnerCopy.agentFixSignInOnMachinePage(fix.engineName ?: engineName(fix.engine.orEmpty())) else ""
+            val signIn = if (code == "engineSignedOut") RunnerCopy.agentFixSignInOnMachinePage(fix.engineName ?: engineName(fix.engine.orEmpty()), l10n) else ""
             return SandboxFixView.Blocked(fix.blockedMessage.orEmpty() + signIn)
         }
-        val starts = fix.workspaceName?.let { RunnerCopy.agentFixStarts(it, fix.engineName ?: engineName(fix.engine.orEmpty())) }
+        val starts = fix.workspaceName?.let { RunnerCopy.agentFixStarts(it, fix.engineName ?: engineName(fix.engine.orEmpty()), l10n) }
         return SandboxFixView.Ready(starts)
     }
 
@@ -875,26 +895,26 @@ internal object RunnerPage {
 
     /** An engine's Install failed panel: the button with a line saying where the session starts, or, blocked — offline too — why not; a
      * signed-out engine's reason adds that its sign-in is on the rows above. */
-    fun agentFixOnInstall(runner: JsonObject, engine: String): AgentFixView? {
+    fun agentFixOnInstall(runner: JsonObject, engine: String, l10n: OrbitL10n = en): AgentFixView? {
         val fix = agentFixOf(runner) ?: return null
-        return agentFixOnPanel(fix, "installFailed", engine)
+        return agentFixOnPanel(fix, "installFailed", engine, l10n)
     }
 
     /** Under an Update Engines Now report (docs/mocks/engine-update-fix-with-agent/03-mobile.png): only while the finished run has a
      * failed line, drawn red; then as on an Install failed panel, the engine rows being above it here too. */
-    fun agentFixOnUpdate(runner: JsonObject): AgentFixView? {
+    fun agentFixOnUpdate(runner: JsonObject, l10n: OrbitL10n = en): AgentFixView? {
         val fix = agentFixOf(runner) ?: return null
         if (updateRelayLines(runner.obj("install")).none { it.failed }) return null
-        return agentFixOnPanel(fix, "engineUpdateFailed", null)
+        return agentFixOnPanel(fix, "engineUpdateFailed", null, l10n)
     }
 
-    private fun agentFixOnPanel(fix: AgentFix, kind: String, engine: String?): AgentFixView {
+    private fun agentFixOnPanel(fix: AgentFix, kind: String, engine: String?, l10n: OrbitL10n): AgentFixView {
         agentFixing(fix, kind, engine)?.let { return AgentFixView(it, enabled = false, line = null) }
         if (fix.blockedCode != null) {
-            val signIn = if (fix.blockedCode == "engineSignedOut") RunnerCopy.agentFixSignIn(fix.engineName ?: engineName(fix.engine.orEmpty())) else ""
+            val signIn = if (fix.blockedCode == "engineSignedOut") RunnerCopy.agentFixSignIn(fix.engineName ?: engineName(fix.engine.orEmpty()), l10n) else ""
             return AgentFixView(null, enabled = false, line = (fix.blockedMessage.orEmpty() + signIn).ifEmpty { null })
         }
-        val starts = fix.workspaceName?.let { RunnerCopy.agentFixStarts(it, fix.engineName ?: engineName(fix.engine.orEmpty())) }
+        val starts = fix.workspaceName?.let { RunnerCopy.agentFixStarts(it, fix.engineName ?: engineName(fix.engine.orEmpty()), l10n) }
         return AgentFixView(null, enabled = true, line = starts)
     }
 
@@ -908,30 +928,32 @@ internal object RunnerPage {
         else if (kind != "engineUpdateFailed") engine?.let { put("engine", it) }
     }
 
-    private fun undismissedUpdateNoteOf(update: JsonObject?, nowMs: Long, pinned: Boolean): Pair<String, String>? {
+    private fun undismissedUpdateNoteOf(update: JsonObject?, nowMs: Long, pinned: Boolean, l10n: OrbitL10n): Pair<String, String>? {
         update ?: return null
-        if (update.str("status") == "skipped") return "quiet" to "not auto-updated"
+        if (update.str("status") == "skipped") return "quiet" to l10n.t(Projects.runnerEngineNotAutoUpdated)
         val latest = update.str("latest")?.takeIf { it.isNotEmpty() }
         isoMs(update.str("behindSince"))?.let { behindSince ->
             val behind = nowMs - behindSince
             if (behind > STALE_UPDATE_MS) {
                 val days = maxOf(1, floor(behind.toDouble() / DAY).toInt())
-                return "warn" to "${days}d behind${latest?.let { " $it" }.orEmpty()}"
+                return "warn" to (latest?.let { l10n.t(Projects.runnerEngineDaysBehindVersion, mapOf("days" to days, "version" to it)) }
+                    ?: l10n.t(Projects.runnerEngineDaysBehind, mapOf("days" to days)))
             }
             return "quiet" to when {
-                update.str("status") == "failed" -> "last update failed · retrying every 30 min"
-                latest != null -> "updating to $latest"
-                else -> "update pending"
+                update.str("status") == "failed" -> l10n.t(Projects.runnerEngineUpdateRetrying)
+                latest != null -> RunnerCopy.versionUpdatingTo(latest, l10n)
+                else -> l10n.t(Projects.runnerEngineUpdatePending)
             }
         }
         val lastOk = isoMs(update.str("okAt"))
         if (lastOk != null && nowMs - lastOk <= STALE_UPDATE_MS) {
-            if (update.str("status") == "failed") return "quiet" to "last update failed · retrying every 30 min"
-            val verb = if (update.str("status") == "checked") "checked" else "updated"
-            return "quiet" to "${if (pinned) "pinned · " else ""}$verb ${ago(update.str("at").orEmpty(), nowMs)}"
+            if (update.str("status") == "failed") return "quiet" to l10n.t(Projects.runnerEngineUpdateRetrying)
+            val key = if (update.str("status") == "checked") { if (pinned) Projects.runnerEnginePinnedCheckedAgo else Projects.runnerEngineCheckedAgo }
+                else if (pinned) Projects.runnerEnginePinnedUpdatedAgo else Projects.runnerEngineUpdatedAgo
+            return "quiet" to l10n.t(key, mapOf("ago" to ago(update.str("at").orEmpty(), nowMs, l10n)))
         }
-        lastOk ?: return "warn" to "never updated"
-        return "warn" to "not updated in ${maxOf(1, (nowMs - lastOk) / DAY)}d"
+        lastOk ?: return "warn" to l10n.t(Projects.runnerEngineNeverUpdated)
+        return "warn" to l10n.t(Projects.runnerEngineNotUpdatedIn, mapOf("days" to maxOf(1, (nowMs - lastOk) / DAY)))
     }
 
     // offline
@@ -941,26 +963,30 @@ internal object RunnerPage {
         return nowMs - seen > OFFLINE_AFTER_MS
     }
 
-    private fun offlineFor(ms: Long): String = when {
-        ms >= DAY -> (ms / DAY).let { "Offline for $it ${if (it == 1L) "day" else "days"}" }
-        ms >= HOUR -> (ms / HOUR).let { "Offline for $it ${if (it == 1L) "hour" else "hours"}" }
-        else -> maxOf(1, ms / MINUTE).let { "Offline for $it ${if (it == 1L) "minute" else "minutes"}" }
+    private fun offlineFor(ms: Long, l10n: OrbitL10n): String {
+        fun offline(count: Long, one: String, many: String) =
+            l10n.t(Settings.attentionOfflineFor, mapOf("count" to count, "unit" to l10n.t(if (count == 1L) one else many)))
+        return when {
+            ms >= DAY -> offline(ms / DAY, Settings.runnerUnitDay, Settings.runnerUnitDays)
+            ms >= HOUR -> offline(ms / HOUR, Settings.runnerUnitHour, Settings.runnerUnitHours)
+            else -> offline(maxOf(1, ms / MINUTE), Settings.runnerUnitMinute, Settings.runnerUnitMinutes)
+        }
     }
 
-    private fun offlineItem(runner: JsonObject, nowMs: Long): AttentionItem {
+    private fun offlineItem(runner: JsonObject, nowMs: Long, l10n: OrbitL10n): AttentionItem {
         val sessions = runner.int("activeSessions") ?: 0
-        val waiting = when { sessions == 1 -> "Its 1 session waits until it checks in again."
-            sessions > 1 -> "Its $sessions sessions wait until it checks in again."; else -> null }
-        val wake = "Start the runner on that machine — it reconnects within 30 seconds."
-        return AttentionItem("offline", "idle", RunnerCopy.OFFLINE,
-            isoMs(runner.str("lastHeartbeatAt"))?.let { offlineFor(maxOf(0, nowMs - it)) } ?: "Never checked in",
+        val waiting = when { sessions == 1 -> l10n.t(Settings.attentionOfflineOneSessionWaits)
+            sessions > 1 -> l10n.t(Settings.attentionOfflineSessionsWait, mapOf("count" to sessions)); else -> null }
+        val wake = l10n.t(Settings.attentionOfflineWake)
+        return AttentionItem("offline", "idle", l10n.t(Settings.runnerOffline),
+            isoMs(runner.str("lastHeartbeatAt"))?.let { offlineFor(maxOf(0, nowMs - it), l10n) } ?: l10n.t(Settings.attentionNeverCheckedIn),
             waiting?.let { "$it $wake" } ?: wake)
     }
 
     // the rules
-    private fun namesPhrase(names: List<String>) = when {
-        names.size == 2 -> "${names[0]} and ${names[1]}"
-        names.size > 2 -> "${names[0]} and ${names.size - 1} more"
+    private fun namesPhrase(names: List<String>, l10n: OrbitL10n) = when {
+        names.size == 2 -> RunnerCopy.namesTwo(names[0], names[1], l10n)
+        names.size > 2 -> l10n.t(Settings.runnerNamesMore, mapOf("first" to names[0], "others" to names.size - 1))
         else -> names.firstOrNull().orEmpty()
     }
 
@@ -1003,24 +1029,25 @@ internal object RunnerPage {
     }
 
     /** What a machine [noCliSignedIn] names is told: nothing runs until one is, and every CLI it has, by its own name. */
-    fun noCliSignedInDetail(engines: List<String>): String {
+    fun noCliSignedInDetail(engines: List<String>, l10n: OrbitL10n = en): String {
         val names = engines.map { loginCliNames[it] ?: engineName(it) }
-        return if (names.size == 1) RunnerCopy.noCliSignedInDetail(names.single())
-        else RunnerCopy.noCliSignedInDetailMany(RunnerCopy.namesTwo(names.dropLast(1).joinToString(RunnerCopy.NAMES_COMMA), names.last()))
+        return if (names.size == 1) RunnerCopy.noCliSignedInDetail(names.single(), l10n)
+        else RunnerCopy.noCliSignedInDetailMany(RunnerCopy.namesTwo(names.dropLast(1).joinToString(l10n.t(Settings.runnerNamesComma)), names.last(), l10n), l10n)
     }
 
     /** One item for the machine [noCliSignedIn] names, listing every CLI it has and signing in the first. */
-    private fun noCliSignedInItem(engines: List<String>) = AttentionItem("noCliSignedIn", "bad", RunnerCopy.NO_CLI_SIGNED_IN_SHORT,
-        RunnerCopy.NO_CLI_SIGNED_IN, noCliSignedInDetail(engines), AttentionAction("signIn", engine = engines.first()))
+    private fun noCliSignedInItem(engines: List<String>, l10n: OrbitL10n) = AttentionItem("noCliSignedIn", "bad", l10n.t(Settings.attentionNoCliSignedInShort),
+        l10n.t(Settings.attentionNoCliSignedIn), noCliSignedInDetail(engines, l10n), AttentionAction("signIn", engine = engines.first()))
 
-    private fun signedOutItems(runner: JsonObject, workspaces: List<JsonObject>) = loginEngines.mapNotNull { engine ->
+    private fun signedOutItems(runner: JsonObject, workspaces: List<JsonObject>, l10n: OrbitL10n) = loginEngines.mapNotNull { engine ->
         val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && !engineSignedIn(it) } ?: return@mapNotNull null
         if (claudeRegionBlocked(runner, engine)) return@mapNotNull null
         val users = workspacesOn(workspaces, engine).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         val name = loginNames.getValue(engine)
-        AttentionItem("engineSignedOut", "bad", "$name signed out", "$name is signed out",
-            if (users.size == 1) "${users[0]} runs on this machine’s $name login — its sessions fail until you sign in again."
-            else "${namesPhrase(users)} run on this machine’s $name login — their sessions fail until you sign in again.",
+        AttentionItem("engineSignedOut", "bad", l10n.t(Settings.attentionSignedOutShort, mapOf("engine" to name)),
+            l10n.t(Settings.attentionSignedOutTitle, mapOf("engine" to name)),
+            if (users.size == 1) l10n.t(Settings.attentionSignedOutDetail, mapOf("workspace" to users[0], "engine" to name))
+            else l10n.t(Settings.attentionSignedOutDetailMany, mapOf("workspaces" to namesPhrase(users, l10n), "engine" to name)),
             AttentionAction("signIn", engine = health.str("engine")), names = users)
     }
 
@@ -1034,22 +1061,23 @@ internal object RunnerPage {
      * what still runs there; then when it was checked and where Claude's connection came out. */
     data class RegionNote(val note: String, val checked: String?)
 
-    fun claudeRegionNote(runner: JsonObject, nowMs: Long): RegionNote? {
+    fun claudeRegionNote(runner: JsonObject, nowMs: Long, l10n: OrbitL10n = en): RegionNote? {
         val region = runner.obj("region")?.takeIf(ClaudeRegion::blocked) ?: return null
         val name = region.str("name")?.takeIf { it.isNotEmpty() } ?: return null
-        val checked = region.str("checkedAt")?.let { ClaudeRegionCopy.claudeRegionChecked(ago(it, nowMs), name, region.bool("viaProxy") == true) }
-        return RegionNote(ClaudeRegionCopy.claudeRegionMachineNote(name), checked)
+        val checked = region.str("checkedAt")?.let { ClaudeRegionCopy.claudeRegionChecked(ago(it, nowMs, l10n), name, region.bool("viaProxy") == true, l10n) }
+        return RegionNote(ClaudeRegionCopy.claudeRegionMachineNote(name, l10n), checked)
     }
 
     /** Claude Code can't use Anthropic here, with Check again (OrbitKit RunnerAttention's claudeRegionItem). */
-    private fun claudeRegionItem(runner: JsonObject): AttentionItem? {
+    private fun claudeRegionItem(runner: JsonObject, l10n: OrbitL10n): AttentionItem? {
         val region = runner.obj("region")?.takeIf(ClaudeRegion::blocked) ?: return null
-        return AttentionItem("claudeRegionUnsupported", "warn", ClaudeRegionCopy.CLAUDE_REGION_ATTENTION, ClaudeRegionCopy.CLAUDE_REGION_ATTENTION,
-            ClaudeRegionCopy.claudeRegionAttentionDetail(region.str("name").orEmpty()), AttentionAction("checkRegion"))
+        val attention = l10n.t(Settings.claudeRegionAttention)
+        return AttentionItem("claudeRegionUnsupported", "warn", attention, attention,
+            ClaudeRegionCopy.claudeRegionAttentionDetail(region.str("name").orEmpty(), l10n), AttentionAction("checkRegion"))
     }
 
     /** One item per stuck checkout, however many workspaces work in it, named after the first. */
-    private fun checkoutItems(workspaces: List<JsonObject>): List<AttentionItem> {
+    private fun checkoutItems(workspaces: List<JsonObject>, l10n: OrbitL10n): List<AttentionItem> {
         val byRoot = linkedMapOf<String, MutableList<JsonObject>>()
         for (workspace in workspaces) {
             val health = workspace.obj("repoHealth") ?: continue
@@ -1059,9 +1087,9 @@ internal object RunnerPage {
         }
         return byRoot.values.map { stuck ->
             val first = stuck.first()
-            val summary = "${first.text("name")} checkout stuck in ${stuckIn.getValue(first.obj("repoHealth")!!.str("state")!!)}"
-            AttentionItem("checkoutStuck", "bad", summary, summary,
-                "Nothing can merge into it until it’s cleaned up. Repair saves everything it holds to an orbit/rescue-… branch, then returns it to its last commit.",
+            val summary = l10n.t(Settings.attentionCheckoutStuck, mapOf("workspace" to first.text("name"),
+                "operation" to l10n.t(stuckIn.getValue(first.obj("repoHealth")!!.str("state")!!))))
+            AttentionItem("checkoutStuck", "bad", summary, summary, l10n.t(Settings.attentionCheckoutDetail),
                 AttentionAction("repair", workspaceId = first.text("id")), names = stuck.map { it.text("name") })
         }
     }
@@ -1084,9 +1112,9 @@ internal object RunnerPage {
     }
 
     /** What a quota sentence calls an Antigravity bucket group (shared `antigravityGroupName`). */
-    private fun antigravityGroupName(group: String) = when (group) {
+    private fun antigravityGroupName(group: String, l10n: OrbitL10n) = when (group) {
         "gemini" -> "Gemini"
-        "3p" -> "third-party"
+        "3p" -> l10n.t(Projects.runnerQuotaThirdParty)
         else -> group
     }
 
@@ -1104,27 +1132,28 @@ internal object RunnerPage {
         return if (own.isNotEmpty()) own else buckets.filter { antigravityBucketGroup(it.text("id"), it.text("window")) == family }
     }
 
-    private fun quotaWindow(row: UsageRow, engine: String? = null): String {
-        claudeWindows[row.key]?.let { return it }
+    private fun quotaWindow(row: UsageRow, engine: String?, l10n: OrbitL10n): String {
+        claudeWindows[row.key]?.let { return l10n.t(it) }
         // An Antigravity bucket belongs to a model group (`gemini`, `3p`, …), never the whole engine.
         if (engine == "antigravity" || row.label in antigravityWindows) {
-            val base = antigravityWindows[row.label] ?: "usage limit"
-            val groupName = antigravityGroupName(antigravityRowGroup(row))
+            val base = l10n.t(antigravityWindows[row.label] ?: Settings.runnerQuotaOther)
+            val groupName = antigravityGroupName(antigravityRowGroup(row), l10n)
             return if (groupName.isEmpty()) base else "$groupName $base"
         }
-        return codexWindows.firstOrNull { row.label.endsWith(it.first) }?.second ?: "usage limit"
+        return l10n.t(codexWindows.firstOrNull { row.label.endsWith(it.first) }?.second ?: Settings.runnerQuotaOther)
     }
 
     /** How much of a window is used, whichever way its row counts it: Cursor's allowance says what is left. */
     private fun usedPercent(row: UsageRow) = if (row.remaining) 100 - row.percent else row.percent
 
-    private fun quotaAttentionItem(engine: String, row: UsageRow, users: List<String>): AttentionItem {
+    private fun quotaAttentionItem(engine: String, row: UsageRow, users: List<String>, l10n: OrbitL10n): AttentionItem {
         val name = loginNames.getValue(engine)
-        val window = quotaWindow(row, engine)
+        val window = quotaWindow(row, engine, l10n)
         val percent = usedPercent(row)
-        return AttentionItem("quotaNearLimit", "warn", "$name $window $percent%", "$name $window at $percent%",
-            if (users.size == 1) "${users[0]} runs on this machine’s $name login — its sessions pause if the limit runs out."
-            else "${namesPhrase(users)} run on this machine’s $name login — their sessions pause if the limit runs out.",
+        val said = mapOf("engine" to name, "window" to window, "percent" to percent)
+        return AttentionItem("quotaNearLimit", "warn", l10n.t(Settings.attentionQuotaShort, said), l10n.t(Settings.attentionQuotaTitle, said),
+            if (users.size == 1) l10n.t(Settings.attentionQuotaDetail, mapOf("workspace" to users[0], "engine" to name))
+            else l10n.t(Settings.attentionQuotaDetailMany, mapOf("workspaces" to namesPhrase(users, l10n), "engine" to name)),
             resetsAt = row.window.str("resetsAt"), names = users)
     }
 
@@ -1135,6 +1164,7 @@ internal object RunnerPage {
         snapshots: List<JsonObject?>,
         engineWorkspaces: List<JsonObject>,
         nowMs: Long,
+        l10n: OrbitL10n,
     ): List<AttentionItem> {
         if (snapshots.isEmpty() || snapshots.any { it == null }) return emptyList()
         val valid = snapshots.filterNotNull()
@@ -1185,13 +1215,13 @@ internal object RunnerPage {
         return allGroups.mapNotNull { group ->
             val row = fullestByGroup[group] ?: return@mapNotNull null
             val users = usersByGroup[group]?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            quotaAttentionItem("antigravity", row, users)
+            quotaAttentionItem("antigravity", row, users, l10n)
         }
     }
 
     /** Warn only when every candidate account is near its limit; name the fullest window of the roomiest. An Antigravity
      * Default that runs on the machine's Gemini key (runsOnEnvKey) has no quota to run out of. */
-    private fun quotaItems(runner: JsonObject, workspaces: List<JsonObject>, nowMs: Long) = loginEngines.flatMap { engine ->
+    private fun quotaItems(runner: JsonObject, workspaces: List<JsonObject>, nowMs: Long, l10n: OrbitL10n) = loginEngines.flatMap { engine ->
         val engineWorkspaces = workspaces.filter { it.str("lastProvider") == engine && (it.str("lastEngine") ?: engine) == engine }
         val users = engineWorkspaces.map { it.text("name") }.takeIf { it.isNotEmpty() } ?: return@flatMap emptyList()
         // No Anthropic account runs on a machine blocked for the region, nor is its usage read there.
@@ -1204,7 +1234,7 @@ internal object RunnerPage {
             fun onKey(account: JsonObject) = runsOnEnvKey(health, account.text("id"), account.str("auth"))
             accounts.filter { it.str("auth") != "no" || onKey(it) }.map { if (onKey(it)) null else accountSnapshot(usage, it.text("id")) }
         } else listOf(usage)
-        if (engine == "antigravity") return@flatMap antigravityQuotaItems(snapshots, engineWorkspaces, nowMs)
+        if (engine == "antigravity") return@flatMap antigravityQuotaItems(snapshots, engineWorkspaces, nowMs, l10n)
         var fullest: UsageRow? = null
         for (snapshot in snapshots) {
             val near = snapshot?.let(::usageRows).orEmpty().filter { row -> row.nearLimit && isoMs(row.window.str("resetsAt"))?.let { it <= nowMs } != true }
@@ -1213,20 +1243,20 @@ internal object RunnerPage {
             if (fullest == null || usedPercent(accountFullest) < usedPercent(fullest)) fullest = accountFullest
         }
         val row = fullest ?: return@flatMap emptyList()
-        listOf(quotaAttentionItem(engine, row, users))
+        listOf(quotaAttentionItem(engine, row, users, l10n))
     }
 
     /** Below Keep Free when one is set; with none, under 10% of the disk free. */
-    private fun diskItem(runner: JsonObject, workspaces: List<JsonObject>): AttentionItem? {
+    private fun diskItem(runner: JsonObject, workspaces: List<JsonObject>, l10n: OrbitL10n): AttentionItem? {
         val disk = runnerDisk(workspaces) ?: return null
         val reserve = keepFreeValue(runner.int("minFreeDiskMb"))
         val low = reserve?.let { disk.freeBytes < it * MIB } ?: (disk.freeBytes.toDouble() * 10 < disk.totalBytes.toDouble())
         if (!low) return null
         val free = formatDiskGb(disk.freeBytes); val total = formatDiskGb(disk.totalBytes)
-        val summary = "Disk ${disk.usedPercent}% full"
+        val summary = l10n.t(Settings.attentionDiskFull, mapOf("percent" to disk.usedPercent))
         return AttentionItem("diskLow", "warn", summary, summary,
-            reserve?.let { "$free GB free of $total GB, under the ${formatDiskGb(it * MIB)} GB it keeps free — new sessions and task runs wait until space frees up." }
-                ?: "$free GB free of $total GB. No reserve is set, so task runs keep landing here until the disk fills.",
+            reserve?.let { l10n.t(Settings.attentionDiskBelowReserve, mapOf("free" to free, "total" to total, "reserve" to formatDiskGb(it * MIB))) }
+                ?: l10n.t(Settings.attentionDiskNoReserve, mapOf("free" to free, "total" to total)),
             AttentionAction("setReserve"))
     }
 
@@ -1244,7 +1274,7 @@ internal object RunnerPage {
      * `enabled`, `waitingForIdle`, `heldByRollout` and a state this client doesn't know raise nothing. One too old to
      * report it is judged by runsAsRoot, as before: a regular user stays on its version until someone runs the command.
      */
-    private fun cannotSelfUpdateItem(runner: JsonObject, latest: String?, offline: Boolean): AttentionItem? {
+    private fun cannotSelfUpdateItem(runner: JsonObject, latest: String?, offline: Boolean, l10n: OrbitL10n): AttentionItem? {
         // A version that isn't a release number (a managed runner's managed-<sha>, a dev build) is behind nothing.
         val version = runner.str("version")?.trim()?.takeIf { Regex("^[vV]?[0-9]").containsMatchIn(it) } ?: return null
         if (latest.isNullOrEmpty() || compareRunnerVersions(version, latest) >= 0) return null
@@ -1252,26 +1282,31 @@ internal object RunnerPage {
         val report = runner.obj("selfUpdate")
         if (report == null) {
             if (runner.bool("runsAsRoot") != false) return null
-            return AttentionItem("cannotSelfUpdate", "warn", "Can’t update itself", "Can’t update itself",
-                "It runs as a regular user, so it can’t replace its own binary — still on $version, latest is $latest. On that machine, run $command.",
+            val title = l10n.t(Settings.attentionCantUpdateItself)
+            return AttentionItem("cannotSelfUpdate", "warn", title, title,
+                l10n.t(Settings.attentionCantUpdateItselfDetail, mapOf("version" to version, "latest" to latest, "command" to command)),
                 AttentionAction("copyCommand", command = command))
         }
         return when (report.str("state")) {
             "dirNotWritable" -> {
                 val upgrade = report.str("installDir")?.takeIf { it.isNotEmpty() }?.let(RunnerCopy::upgradeCommandIn) ?: command
-                AttentionItem("cannotSelfUpdate", "warn", "Install folder isn’t writable", "Install folder isn’t writable",
-                    "It can’t write to ${report.str("installDir") ?: "its install folder"}, so it can’t replace its own binary — still on $version, " +
-                        "latest is $latest. On that machine, run $upgrade once; after that it updates itself.",
+                val title = l10n.t(Settings.attentionInstallFolderNotWritable)
+                AttentionItem("cannotSelfUpdate", "warn", title, title,
+                    l10n.t(Settings.attentionInstallFolderNotWritableDetail, mapOf("folder" to (report.str("installDir") ?: l10n.t(Settings.runnerInstallFolder)),
+                        "version" to version, "latest" to latest, "command" to upgrade)),
                     AttentionAction("copyCommand", command = upgrade))
             }
             "disabledByEnv" -> {
-                val detail = "${runnerSaid(report.str("reason"), "Its updater is switched off")}, so it doesn’t update itself — still on $version, latest is $latest."
-                AttentionItem("cannotSelfUpdate", "warn", "Updates are turned off", "Updates are turned off",
-                    if (report.str("reason")?.contains("ORBIT_NO_SELFUPDATE") == true) "$detail ${RunnerCopy.UPDATES_TURN_ON}" else detail)
+                val detail = l10n.t(Settings.attentionUpdatesTurnedOffDetail, mapOf("reason" to runnerSaid(report.str("reason"), l10n.t(Settings.attentionUpdaterOff)),
+                    "version" to version, "latest" to latest))
+                val title = l10n.t(Settings.attentionUpdatesTurnedOff)
+                AttentionItem("cannotSelfUpdate", "warn", title, title,
+                    if (report.str("reason")?.contains("ORBIT_NO_SELFUPDATE") == true) "$detail ${l10n.t(Settings.attentionUpdatesTurnOn)}" else detail)
             }
-            "failed" -> if (offline) null else AttentionItem("cannotSelfUpdate", "warn", "Runner update failed", "Runner update failed",
-                "${runnerSaid(report.str("reason"), "Its last update didn’t go through")}. Still on $version, latest is $latest. " +
-                    "It retries every 10 min — Update Runner Now tries again right away.",
+            "failed" -> if (offline) null else AttentionItem("cannotSelfUpdate", "warn", l10n.t(Settings.attentionRunnerUpdateFailed),
+                l10n.t(Settings.attentionRunnerUpdateFailed),
+                l10n.t(Settings.attentionRunnerUpdateFailedDetail, mapOf("reason" to runnerSaid(report.str("reason"), l10n.t(Settings.attentionUpdateDidntGoThrough)),
+                    "version" to version, "latest" to latest)),
                 AttentionAction("updateRunner"))
             else -> null
         }
@@ -1284,38 +1319,39 @@ internal object RunnerPage {
         return state != "disabledByEnv" && state != "dirNotWritable" && !isOffline(runner, nowMs)
     }
 
-    private fun engineUpdateItems(runner: JsonObject, nowMs: Long) = (engineOrder + ProviderEngines.CURSOR).mapNotNull { engine ->
+    private fun engineUpdateItems(runner: JsonObject, nowMs: Long, l10n: OrbitL10n) = (engineOrder + ProviderEngines.CURSOR).mapNotNull { engine ->
         val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true } ?: return@mapNotNull null
-        val note = updateNoteOf(health.obj("update"), nowMs, dismissed = engineUpdateDismissedFor(runner, engine))?.takeIf { it.first == "warn" }
+        val note = updateNoteOf(health.obj("update"), nowMs, dismissed = engineUpdateDismissedFor(runner, engine), l10n = l10n)?.takeIf { it.first == "warn" }
             ?: return@mapNotNull null
-        val summary = "${engineName(engine)} update failed"
+        val summary = l10n.t(Settings.attentionEngineUpdateFailed, mapOf("engine" to engineName(engine)))
         AttentionItem("engineNotUpdating", "warn", summary, summary,
-            "${note.second.replaceFirstChar { it.uppercase() }}. Orbit retries every 30 min — Update Engines Now tries again right away.",
+            l10n.t(Settings.attentionEngineUpdateDetail, mapOf("note" to note.second.replaceFirstChar { it.uppercase() })),
             AttentionAction("updateEngines", engine = engine))
     }
 
     /** Everything about this runner that needs a person, most severe first. */
-    fun attention(runner: JsonObject, workspaces: List<JsonObject>, nowMs: Long, latestVersion: String?, managed: Boolean = false): List<AttentionItem> {
+    fun attention(runner: JsonObject, workspaces: List<JsonObject>, nowMs: Long, latestVersion: String?, managed: Boolean = false,
+                  l10n: OrbitL10n = en): List<AttentionItem> {
         val offline = isOffline(runner, nowMs)
         val items = mutableListOf<AttentionItem>()
-        if (offline) items += offlineItem(runner, nowMs)
+        if (offline) items += offlineItem(runner, nowMs, l10n)
         else {
-            items += noCliSignedIn(runner, workspaces)?.let { listOf(noCliSignedInItem(it)) } ?: signedOutItems(runner, workspaces)
-            claudeRegionItem(runner)?.let { items += it }
-            items += checkoutItems(workspaces)
-            items += quotaItems(runner, workspaces, nowMs)
-            diskItem(runner, workspaces)?.let { items += it }
+            items += noCliSignedIn(runner, workspaces)?.let { listOf(noCliSignedInItem(it, l10n)) } ?: signedOutItems(runner, workspaces, l10n)
+            claudeRegionItem(runner, l10n)?.let { items += it }
+            items += checkoutItems(workspaces, l10n)
+            items += quotaItems(runner, workspaces, nowMs, l10n)
+            diskItem(runner, workspaces, l10n)?.let { items += it }
         }
         // Orbit rolls the managed runner's image: it is never told to update itself.
-        if (!managed) cannotSelfUpdateItem(runner, latestVersion, offline)?.let { items += it }
-        if (!offline) items += engineUpdateItems(runner, nowMs)
+        if (!managed) cannotSelfUpdateItem(runner, latestVersion, offline, l10n)?.let { items += it }
+        if (!offline) items += engineUpdateItems(runner, nowMs, l10n)
         return items
     }
 
     /** What needs a person on the machine, as the list row says it: the first two items' short lines; none for an offline runner. */
-    fun listAttentionLine(items: List<AttentionItem>): String? {
+    fun listAttentionLine(items: List<AttentionItem>, l10n: OrbitL10n = en): String? {
         if (items.any { it.kind == "offline" }) return null
-        return items.take(2).map { it.short }.takeIf { it.isNotEmpty() }?.joinToString(RunnerCopy.SEP)
+        return items.take(2).map { it.short }.takeIf { it.isNotEmpty() }?.joinToString(l10n.t(Settings.runnerLineSeparator))
     }
 
     /**
@@ -1323,15 +1359,16 @@ internal object RunnerPage {
      * by its row's `managed` (GET /runners), else by [managedRunnerId], the managed status's runnerId (by default the one the
      * signed-in shell last read), never by its stored name — else the name it registered with (web machineName).
      */
-    fun displayName(runner: JsonObject, managedRunnerId: String? = ManagedRunnerIdentity.runnerId): String =
+    fun displayName(runner: JsonObject, managedRunnerId: String? = ManagedRunnerIdentity.runnerId, l10n: OrbitL10n = en): String =
         runner.str("displayName")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: if (isManaged(runner, managedRunnerId)) RunnerCopy.MANAGED_RUNNER_LABEL else runner.text("name")
+            ?: if (isManaged(runner, managedRunnerId)) l10n.t(Settings.managedRunnerLabel) else runner.text("name")
 
     /** The same from a runner's fields, for a row that is not a runner's own JSON (a directory runner, a session's assignedRunner).
      *  [managed] is the row's own flag where it has one (a GET /runners row); null leaves it to the id. */
-    fun nameOf(id: String?, name: String?, displayName: String?, managedRunnerId: String? = ManagedRunnerIdentity.runnerId, managed: Boolean? = null): String =
+    fun nameOf(id: String?, name: String?, displayName: String?, managedRunnerId: String? = ManagedRunnerIdentity.runnerId, managed: Boolean? = null,
+               l10n: OrbitL10n = en): String =
         displayName?.trim()?.takeIf { it.isNotEmpty() }
-            ?: if (isManaged(id, managedRunnerId, managed)) RunnerCopy.MANAGED_RUNNER_LABEL
+            ?: if (isManaged(id, managedRunnerId, managed)) l10n.t(Settings.managedRunnerLabel)
             else name.orEmpty()
 
     /** Whether [runner] is the account's managed runner: its row says so (`managed`), or (an older server, which sends no flag) its
@@ -1355,45 +1392,47 @@ internal object RunnerPage {
     fun isReleaseVersion(version: String?): Boolean = version != null && Regex("^[vV]?[0-9]").containsMatchIn(version.trim())
 
     /** The build a managed runner runs, `Build 95884b1 · Nov 16`; only when it has none to name does Orbit say it keeps it up to date. */
-    private fun managedBuildLine(version: String?): String =
-        ManagedRunnerRunningBuild.build?.let { ManagedRunnerUpdateLogic.runningBuild(version, it) }?.let { ManagedRunnerUpdateLogic.buildLine(it) }
-            ?: RunnerCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE
+    private fun managedBuildLine(version: String?, l10n: OrbitL10n): String =
+        ManagedRunnerRunningBuild.build?.let { ManagedRunnerUpdateLogic.runningBuild(version, it) }?.let { ManagedRunnerUpdateLogic.buildLine(it, l10n = l10n) }
+            ?: l10n.t(Settings.managedRunnerKeptUpToDate)
 
     /** A version beside a runner's name: `v<version>`. A managed runner shows its release when it reports one, and otherwise says
      * Orbit keeps it up to date — never its image hash (web runnerVersionLine). */
-    fun versionLine(version: String?, managed: Boolean = false): String? {
+    fun versionLine(version: String?, managed: Boolean = false, l10n: OrbitL10n = en): String? {
         val v = version?.trim()?.takeIf { it.isNotEmpty() }
-        if (managed) return if (isReleaseVersion(v)) RunnerCopy.versionTag(v!!) else managedBuildLine(v)
-        return v?.let(RunnerCopy::versionTag)
+        if (managed) return if (isReleaseVersion(v)) RunnerCopy.versionTag(v!!, l10n) else managedBuildLine(v, l10n)
+        return v?.let { RunnerCopy.versionTag(it, l10n) }
     }
 
     /** Online: `<hostname> · v<version>`; offline: `Offline · last seen 14d ago · v<version>`. A managed runner's version is [versionLine]'s. */
-    fun listSubtitle(runner: JsonObject, nowMs: Long, managed: Boolean = false): String {
-        val version = versionLine(runner.str("version"), managed)
+    fun listSubtitle(runner: JsonObject, nowMs: Long, managed: Boolean = false, l10n: OrbitL10n = en): String {
+        val version = versionLine(runner.str("version"), managed, l10n)
         if (isOffline(runner, nowMs)) {
-            val status = runner.str("lastHeartbeatAt")?.takeIf { it.isNotEmpty() }?.let { RunnerCopy.offlineLastSeen(ago(it, nowMs)) } ?: RunnerCopy.OFFLINE
-            return listOfNotNull(status, version).joinToString(RunnerCopy.SEP)
+            val status = runner.str("lastHeartbeatAt")?.takeIf { it.isNotEmpty() }?.let { RunnerCopy.offlineLastSeen(ago(it, nowMs, l10n), l10n) }
+                ?: l10n.t(Settings.runnerOffline)
+            return listOfNotNull(status, version).joinToString(l10n.t(Settings.runnerLineSeparator))
         }
-        return hostLine(runner, managed)
+        return hostLine(runner, managed, l10n)
     }
 
-    fun hostLine(runner: JsonObject, managed: Boolean = false): String {
+    fun hostLine(runner: JsonObject, managed: Boolean = false, l10n: OrbitL10n = en): String {
+        // The name the runner registered with is compared, not the word shown for the managed runner: only a real hostname is repeated.
         val shown = runner.str("displayName")?.trim()?.takeIf { it.isNotEmpty() } ?: if (managed) RunnerCopy.MANAGED_RUNNER_LABEL else runner.text("name")
         val host = runner.str("hostname")?.trim()?.takeIf { it.isNotEmpty() && it != shown }
-        return listOfNotNull(host, versionLine(runner.str("version"), managed)).joinToString(RunnerCopy.SEP)
+        return listOfNotNull(host, versionLine(runner.str("version"), managed, l10n)).joinToString(l10n.t(Settings.runnerLineSeparator))
     }
 
     /** Where a machine's IP is, from the Claude region check's last answer (`runner.region`): `📍 Japan`, `📍 Japan (via proxy)`.
      *  Null for a runner no check has decided, or one too old to check. The web's `runnerLocationLine`. */
-    fun location(runner: JsonObject): String? {
+    fun location(runner: JsonObject, l10n: OrbitL10n = en): String? {
         val region = runner.obj("region") ?: return null
         val place = region.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: region.str("country")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return if (region.bool("viaProxy") == true) RunnerCopy.locationViaProxy(place) else RunnerCopy.location(place)
+        return if (region.bool("viaProxy") == true) RunnerCopy.locationViaProxy(place, l10n) else RunnerCopy.location(place, l10n)
     }
 
     /** The head's line under the title: the country its IP is in, then [hostLine]. */
-    fun headLine(runner: JsonObject, managed: Boolean = false): String =
-        listOfNotNull(location(runner), hostLine(runner, managed).takeIf { it.isNotEmpty() }).joinToString(RunnerCopy.SEP)
+    fun headLine(runner: JsonObject, managed: Boolean = false, l10n: OrbitL10n = en): String =
+        listOfNotNull(location(runner, l10n), hostLine(runner, managed, l10n).takeIf { it.isNotEmpty() }).joinToString(l10n.t(Settings.runnerLineSeparator))
 
     /** green online, amber while it drains, grey offline. */
     /** The status dot, by the web's rule: "online" or "offline" — a machine that drains is online. */
@@ -1404,7 +1443,7 @@ internal object RunnerPage {
         val queuedFraction: Float, val landingJobs: LandingJobs?)
     data class LandingJobs(val running: Int, val queued: Int, val max: Int, val full: Boolean)
 
-    fun capacity(runner: JsonObject, nowMs: Long): Capacity? {
+    fun capacity(runner: JsonObject, nowMs: Long, l10n: OrbitL10n = en): Capacity? {
         if (isOffline(runner, nowMs)) return null
         val max = runner.int("maxConcurrent")?.takeIf { it > 0 } ?: return null
         val active = (runner.int("activeSessions") ?: 0).coerceAtLeast(0)
@@ -1412,13 +1451,13 @@ internal object RunnerPage {
         val runFraction = (active.toFloat() / max).coerceIn(0f, 1f)
         val queuedFraction = (queued.toFloat() / max).coerceIn(0f, 1f - runFraction)
         val note = if (queued > 0 && active < max) when (runner.str("queuedHoldReason")) {
-            "runner_memory_low" -> RunnerCopy.HOLD_MEMORY_LOW
-            "disk_below_floor" -> RunnerCopy.HOLD_DISK_LOW
-            "runner_updating" -> RunnerCopy.HOLD_UPDATING
-            "runner_stopping" -> RunnerCopy.HOLD_STOPPING
-            "checkout_busy" -> RunnerCopy.HOLD_CHECKOUT_BUSY
-            "limit_held" -> RunnerCopy.HOLD_LIMIT_HELD
-            "runner_at_capacity" -> RunnerCopy.HOLD_AT_CAPACITY
+            "runner_memory_low" -> l10n.t(Settings.runnerHoldMemoryLow)
+            "disk_below_floor" -> l10n.t(Settings.runnerHoldDiskLow)
+            "runner_updating" -> l10n.t(Settings.runnerHoldUpdating)
+            "runner_stopping" -> l10n.t(Settings.runnerHoldStopping)
+            "checkout_busy" -> l10n.t(Settings.runnerHoldCheckoutBusy)
+            "limit_held" -> l10n.t(Settings.runnerHoldLimitHeld)
+            "runner_at_capacity" -> l10n.t(Settings.runnerHoldAtCapacity)
             else -> null
         } else null
         val jobs = runner.obj("integrationJobs")
@@ -1444,17 +1483,18 @@ internal object RunnerPage {
         return if (first.tone == "bad") "warn" else first.tone
     }
 
-    fun statusLine(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-        if (isOffline(runner, nowMs)) return runner.str("lastHeartbeatAt")?.let { lastSeen(it, zone) }?.let(RunnerCopy::offlineLastSeen) ?: RunnerCopy.OFFLINE
-        val max = runner.int("maxConcurrent")?.takeIf { it > 0 } ?: return RunnerCopy.ONLINE
-        return RunnerCopy.ONLINE + RunnerCopy.SEP + RunnerCopy.runningOf(runner.int("activeSessions") ?: 0, max)
+    fun statusLine(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String {
+        if (isOffline(runner, nowMs)) return runner.str("lastHeartbeatAt")?.let { lastSeen(it, zone, l10n) }?.let { RunnerCopy.offlineLastSeen(it, l10n) }
+            ?: l10n.t(Settings.runnerOffline)
+        val max = runner.int("maxConcurrent")?.takeIf { it > 0 } ?: return l10n.t(Settings.runnerOnline)
+        return l10n.t(Settings.runnerOnline) + l10n.t(Settings.runnerLineSeparator) + RunnerCopy.runningOf(runner.int("activeSessions") ?: 0, max, l10n)
     }
 
     /** A nearly spent quota leads with when it resets, in the reader's time zone. */
-    fun attentionDetail(item: AttentionItem, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun attentionDetail(item: AttentionItem, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String {
         if (item.kind != "quotaNearLimit") return item.detail
-        val whenText = item.resetsAt?.let { resetsWhen(it, nowMs, zone) } ?: return item.detail
-        return "Resets $whenText. ${item.detail}"
+        val whenText = item.resetsAt?.let { resetsWhen(it, nowMs, zone, l10n) } ?: return item.detail
+        return "${l10n.t(Settings.attentionQuotaResets, mapOf("when" to whenText))} ${item.detail}"
     }
 
     // engines
@@ -1483,12 +1523,12 @@ internal object RunnerPage {
     /** EngineAuth.antigravityLoginHint: why Google sign-in can't be started on this runner, or null where it can.
      * Anything but `available` is a runner an update fixes: so is the `unsupported_platform` a server from before
      * the Windows sign-in still answers for a Windows runner. */
-    fun antigravityLoginHint(googleLogin: String?): String? = if (googleLogin == "available") null else AccountCopy.HINT_UPDATE
+    fun antigravityLoginHint(googleLogin: String?, l10n: OrbitL10n = en): String? = if (googleLogin == "available") null else AccountCopy.hintUpdate(l10n)
     /** Why the engine page cannot sign [engine] in here, where a sentence says it: only Antigravity's Google sign-in. */
-    fun signInHint(runner: JsonObject, engine: String) = when (engine) {
-        "antigravity" -> antigravityLoginHint(runner.obj("antigravity")?.str("googleLogin"))
+    fun signInHint(runner: JsonObject, engine: String, l10n: OrbitL10n = en) = when (engine) {
+        "antigravity" -> antigravityLoginHint(runner.obj("antigravity")?.str("googleLogin"), l10n)
         // Cursor CLI's is the server's refusal of a sign-in it would not hand this runner, said while one is needed.
-        ProviderEngines.CURSOR -> CursorCopy.SIGN_IN_TOO_OLD.takeIf {
+        ProviderEngines.CURSOR -> CursorCopy.signInTooOld(l10n).takeIf {
             !CursorRuntime.signsIn(runner) && CursorRuntime.state(runner) == CursorRuntime.RunnerState.READY &&
                 CursorRuntime.health(runner)?.str("auth") == "no"
         }
@@ -1516,8 +1556,8 @@ internal object RunnerPage {
     }
     /** The engine page's name for its section of logins: Accounts where the engine keeps several on this runner, Sign-In
      * where it has the one — as Kimi and Cursor CLI do on a runner that cannot add a second, whose page reads as it always has. */
-    fun accountsTitle(runner: JsonObject, engine: String) = if (keepsAccounts(engine) &&
-        (engine != "kimi" && engine != ProviderEngines.CURSOR || canAddAccount(runner, engine))) "Accounts" else "Sign-In"
+    fun accountsTitle(runner: JsonObject, engine: String, l10n: OrbitL10n = en) = if (keepsAccounts(engine) &&
+        (engine != "kimi" && engine != ProviderEngines.CURSOR || canAddAccount(runner, engine))) l10n.t(Settings.poolAccountsHeader) else l10n.t(Projects.runnerAccountsSignInTitle)
     /** Which of Kimi's two sites its login is on, said after the version on its Engines row (`2.1.1 · kimi.ai`): the same
      * CLI signs in to either, and a session spends that site's subscription. Null for every other engine, before Kimi's
      * first sign-in — and with several accounts, which can be on different sites: each says its own on the engine page. */
@@ -1538,57 +1578,57 @@ internal object RunnerPage {
     }
 
     /** Only the CLI's own yes is signed in; a CLI that wouldn't say is shown as neither. */
-    fun authStatus(auth: String?): Pair<String, String>? = when (auth) {
-        "yes" -> RunnerCopy.SIGNED_IN to "ok"; "no" -> RunnerCopy.SIGNED_OUT to "warn"; else -> null
+    fun authStatus(auth: String?, l10n: OrbitL10n = en): Pair<String, String>? = when (auth) {
+        "yes" -> l10n.t(Settings.runnerEngineSignedIn) to "ok"; "no" -> l10n.t(Settings.runnerEngineSignedOut) to "warn"; else -> null
     }
 
     /** With several accounts the engine is signed in only when every one of them is. An Antigravity that can't sign in with
      * Google here says why (given its [runner]); one on the machine's Gemini key says "env key", whose Default counts as in. A Cursor
      * CLI this runner can't run at all says why, in the tone the web's badge has (CursorRuntime.state). */
-    fun engineStatus(health: JsonObject, runner: JsonObject? = null): Pair<String, String>? {
+    fun engineStatus(health: JsonObject, runner: JsonObject? = null, l10n: OrbitL10n = en): Pair<String, String>? {
         // Claude's connection from this machine comes out where Anthropic doesn't offer Claude: the row's whole story, which no install or
         // sign-in here changes (web's orange Region not supported).
-        if (runner != null && claudeRegionBlocked(runner, health.text("engine"))) return ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED to "warn"
-        if (health.text("engine") == ProviderEngines.DSH) return dshStatus(health, runner)
+        if (runner != null && claudeRegionBlocked(runner, health.text("engine"))) return l10n.t(Settings.claudeRegionNotSupported) to "warn"
+        if (health.text("engine") == ProviderEngines.DSH) return dshStatus(health, runner, l10n)
         if (health.text("engine") == ProviderEngines.CURSOR && runner != null) {
             val state = CursorRuntime.state(runner)
-            if (state.blocksRow) return state.label!! to "warn"
+            if (state.blocksRow) return state.label(l10n)!! to "warn"
         }
         if (health.text("engine") == "antigravity" && runner != null && health.bool("installed") != false && health.str("auth") != "yes") {
-            if (runner.obj("antigravity")?.str("googleLogin") != "available") return AccountCopy.UPDATE_RUNNER to "muted"
+            if (runner.obj("antigravity")?.str("googleLogin") != "available") return AccountCopy.updateRunner(l10n) to "muted"
         }
-        if (health.bool("installed") != true) return RunnerCopy.NOT_INSTALLED to "muted"
+        if (health.bool("installed") != true) return l10n.t(Settings.runnerEngineNotInstalled) to "muted"
         if (health.text("engine") == "opencode") return when {
-            health.str("auth") == "yes" -> RunnerCopy.SIGNED_IN to "ok"
-            health.bool("openCodeOrbitKeys") == true -> RunnerCopy.USES_API_KEYS to "muted"
-            health.bool("openCodeNoKey") == true -> RunnerCopy.NO_PROVIDER_KEY to "muted"
-            else -> RunnerCopy.COULDNT_CHECK to "muted"
+            health.str("auth") == "yes" -> l10n.t(Settings.runnerEngineSignedIn) to "ok"
+            health.bool("openCodeOrbitKeys") == true -> l10n.t(Settings.runnerEngineUsesApiKeys) to "muted"
+            health.bool("openCodeNoKey") == true -> l10n.t(Settings.runnerEngineNoProviderKey) to "muted"
+            else -> l10n.t(Settings.runnerEngineCouldntCheck) to "muted"
         }
         if (health.text("engine") == ProviderEngines.PI) return when {
-            health.str("auth") == "yes" -> RunnerCopy.SIGNED_IN to "ok"
+            health.str("auth") == "yes" -> l10n.t(Settings.runnerEngineSignedIn) to "ok"
             // Its own ~/.pi/agent holds no credential: "Pi's own config" can't run here (web `piNoKey`).
-            health.bool("piNoKey") == true -> RunnerCopy.NO_PROVIDER_KEY to "muted"
-            else -> RunnerCopy.USES_API_KEYS to "muted"
+            health.bool("piNoKey") == true -> l10n.t(Settings.runnerEngineNoProviderKey) to "muted"
+            else -> l10n.t(Settings.runnerEngineUsesApiKeys) to "muted"
         }
         if (!isLoginEngine(health.text("engine"))) return null
         val accounts = health.list("accounts")
         if (accounts.size < 2) {
-            if (runsOnEnvKey(health, EngineAccounts.DEFAULT, accounts.firstOrNull()?.str("auth"))) return AccountCopy.ENV_KEY to "ok"
-            return authStatus(health.str("auth"))
+            if (runsOnEnvKey(health, EngineAccounts.DEFAULT, accounts.firstOrNull()?.str("auth"))) return AccountCopy.envKey(l10n) to "ok"
+            return authStatus(health.str("auth"), l10n)
         }
         val auths = accounts.map { if (runsOnEnvKey(health, it.text("id"), it.str("auth"))) "yes" else it.str("auth") }
-        if (auths.all { it == "yes" }) return RunnerCopy.accountsSignedIn(accounts.size) to "ok"
-        return if (auths.any { it == "no" }) authStatus("no") else null
+        if (auths.all { it == "yes" }) return RunnerCopy.accountsSignedIn(accounts.size, l10n) to "ok"
+        return if (auths.any { it == "no" }) authStatus("no", l10n) else null
     }
 
     /** DeepSeek Harness's row (web board 1): it has no sign-in, every session runs on a DeepSeek key — or why it can't run here, most
      * fundamental first, as the server admits it (web `dshRunnerState`). */
-    fun dshStatus(health: JsonObject, runner: JsonObject? = null): Pair<String, String> = when {
-        runner != null && "provider:dsh" !in runner.strings("capabilities") -> "Update runner" to "muted"
-        Regex("^DSH_(PLATFORM|NODE)_UNSUPPORTED").containsMatchIn(health.str("installationError").orEmpty()) -> "Not supported here" to "muted"
-        health.bool("installed") != true -> RunnerCopy.NOT_INSTALLED to "muted"
-        health.obj("dsh")?.let { it.bool("versionCompatible") != true } == true -> "Unsupported version" to "warn"
-        else -> RunnerCopy.USES_API_KEYS to "muted"
+    fun dshStatus(health: JsonObject, runner: JsonObject? = null, l10n: OrbitL10n = en): Pair<String, String> = when {
+        runner != null && "provider:dsh" !in runner.strings("capabilities") -> l10n.t(Settings.runnerResourcesUpdate) to "muted"
+        Regex("^DSH_(PLATFORM|NODE)_UNSUPPORTED").containsMatchIn(health.str("installationError").orEmpty()) -> l10n.t(Sessions.pickerCursorNotSupported) to "muted"
+        health.bool("installed") != true -> l10n.t(Settings.runnerEngineNotInstalled) to "muted"
+        health.obj("dsh")?.let { it.bool("versionCompatible") != true } == true -> l10n.t(Sessions.pickerCursorUnsupportedVersion) to "warn"
+        else -> l10n.t(Settings.runnerEngineUsesApiKeys) to "muted"
     }
 
     /** The Engines row's Sign In: a login it needs is out — never an Antigravity Default on the machine's Gemini key, nor a Cursor CLI
@@ -1598,21 +1638,21 @@ internal object RunnerPage {
         (health.str("auth") == "no" || health.list("accounts").any { it.str("auth") == "no" && !runsOnEnvKey(health, it.text("id"), it.str("auth")) })
 
     /** [dismissed]: the release this engine's warning was dismissed against (engineUpdateDismissedFor) — while it is the latest, no line. */
-    fun updateFailedLine(health: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), dismissed: String? = null): String? {
+    fun updateFailedLine(health: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), dismissed: String? = null, l10n: OrbitL10n = en): String? {
         if (health.bool("installed") != true) return null
         val update = health.obj("update")?.takeIf { it.str("status") == "failed" } ?: return null
         val latest = update.str("latest")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (updateNoteOf(update, nowMs, dismissed = dismissed)?.first != "warn") return null
-        val whenText = update.str("at")?.let { day(it, nowMs, zone) } ?: return null
-        return RunnerCopy.updateFailed(latest, whenText)
+        val whenText = update.str("at")?.let { day(it, nowMs, zone, l10n) } ?: return null
+        return RunnerCopy.updateFailed(latest, whenText, l10n)
     }
 
     /** `Checked 6m ago`, or for a runner gone quiet the day it last reported (`Reported Sep 14`). */
-    fun enginesNote(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
-        if (isOffline(runner, nowMs)) return runner.str("lastHeartbeatAt")?.let { day(it, nowMs, zone) }?.let(RunnerCopy::enginesReported)
+    fun enginesNote(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
+        if (isOffline(runner, nowMs)) return runner.str("lastHeartbeatAt")?.let { day(it, nowMs, zone, l10n) }?.let { RunnerCopy.enginesReported(it, l10n) }
         val checked = runner.list("engines").filter { it.bool("installed") == true }
             .mapNotNull { health -> health.obj("update")?.str("at")?.let { at -> isoMs(at)?.let { at to it } } }.maxByOrNull { it.second }
-        return checked?.let { RunnerCopy.enginesChecked(ago(it.first, nowMs)) }
+        return checked?.let { RunnerCopy.enginesChecked(ago(it.first, nowMs, l10n), l10n) }
     }
 
     /** The one quota window an Engines row shows: the binding one (bindingRow, the composer gauge's) — Default's while the
@@ -1634,11 +1674,11 @@ internal object RunnerPage {
 
     /** The account an Engines row names above its window while the engine has several, or the one a removed Default leaves: the
      * one a new session starts on. Null with one account of its own, none signed in, or no window to show for it. */
-    fun engineNextAccount(runner: JsonObject, engine: String, nowMs: Long = System.currentTimeMillis()): String? {
+    fun engineNextAccount(runner: JsonObject, engine: String, nowMs: Long = System.currentTimeMillis(), l10n: OrbitL10n = en): String? {
         val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true } ?: return null
         val next = nextAccount(runner, health, nowMs) ?: return null
         if (engineWindows(runner, engine, nowMs).isEmpty()) return null
-        return accountLabel(next, health.list("accounts"))
+        return accountLabel(next, health.list("accounts"), l10n)
     }
 
     /** Whether the engine page marks [account] NEXT beside its name, as the account pools mark theirs: the account a new
@@ -1672,14 +1712,14 @@ internal object RunnerPage {
 
     /** CodexAccounts.label: what the user called it, else Default; a former Default (the account a Set as default moved out of
      * ~/.claude) by its email, else "Former default"; or `Account <id>`. */
-    fun accountLabel(id: String, accounts: List<JsonObject>): String {
+    fun accountLabel(id: String, accounts: List<JsonObject>, l10n: OrbitL10n = en): String {
         val account = accounts.firstOrNull { it.str("id") == id }
         account?.str("name")?.takeIf { it.isNotEmpty() }?.let { return it }
-        if (id == "default") return "Default"
+        if (id == "default") return l10n.t(Projects.runnerAccountDefault)
         if ((account?.get("formerDefault") as? JsonPrimitive)?.booleanOrNull == true) {
-            return account?.str("email")?.takeIf { it.isNotEmpty() } ?: RunnerAccountCopy.FORMER_DEFAULT
+            return account?.str("email")?.takeIf { it.isNotEmpty() } ?: RunnerAccountCopy.formerDefault(l10n)
         }
-        return "Account $id"
+        return l10n.t(Projects.runnerAccountNumbered, mapOf("id" to id))
     }
 
     /** One sign-in on the engine page. [auth] is none for an Antigravity Default on the machine's Gemini key ([envKey]),
@@ -1689,12 +1729,16 @@ internal object RunnerPage {
                            val signInAccount: String?, val pausedUntil: String?, val envKey: Boolean = false, val loginExpiresAt: String? = null,
                            val site: KimiSite? = null, val plan: String? = null,
                            /** Claude Code on a Mac: its check came back unknown because the login Keychain would not open. */
-                           val keychainUnreadable: Boolean = false) {
+                           val keychainUnreadable: Boolean = false,
+                           /** The language its [subtitle] is said in. */
+                           val l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
         val isDefault get() = id == "default"
         /** Where its login lives — a Kimi account's after the site it is on (`kimi.com · ~/.orbit/kimi-accounts/5c2e91a0`), a Cursor CLI
          * account's after its plan (`Free plan · ~/.orbit/cursor/default`) — and, for a Default renamed in Orbit, that it is still the
          * machine's own login. */
-        val subtitle get() = listOfNotNull(site?.domain, plan?.let(CursorCopy::plan), home, "Default".takeIf { isDefault && name != "Default" })
+        val subtitle get() = l10n.t(Projects.runnerAccountDefault).let { default ->
+            listOfNotNull(site?.domain, plan?.let { CursorCopy.plan(it, l10n) }, home, default.takeIf { isDefault && name != default })
+        }
             .takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
@@ -1703,7 +1747,7 @@ internal object RunnerPage {
      * the accounts that remain, each with its own state — the only one too, which on its own would read the engine's sign-in, on the
      * machine Default's. A Cursor CLI account says the plan Cursor names it on, read off the runner's [usage] of the engine
      * (EngineAccounts.usage). */
-    fun accountLines(health: JsonObject, usage: JsonObject? = null): List<AccountLine> {
+    fun accountLines(health: JsonObject, usage: JsonObject? = null, l10n: OrbitL10n = en): List<AccountLine> {
         val accounts = health.list("accounts")
         val kimi = health.str("engine") == "kimi"
         fun plan(account: String) = if (health.str("engine") != ProviderEngines.CURSOR) null
@@ -1711,17 +1755,17 @@ internal object RunnerPage {
         if (accounts.size < 2 && removedDefault(health) == null) {
             val own = accounts.firstOrNull()
             val envKey = runsOnEnvKey(health, EngineAccounts.DEFAULT, own?.str("auth"))
-            return listOf(AccountLine("default", accountLabel("default", accounts), (own?.str("home") ?: own?.str("codexHome"))?.let(::tildePath),
+            return listOf(AccountLine("default", accountLabel("default", accounts, l10n), (own?.str("home") ?: own?.str("codexHome"))?.let(::tildePath),
                 if (envKey) null else health.str("auth"), null, own?.str("pausedUntil"), envKey, own?.str("loginExpiresAt"),
                 if (kimi) KimiSite.of(health.str("kimiRegion")) else null, plan(EngineAccounts.DEFAULT),
-                health.str("auth") == "unknown" && own?.bool("keychainUnreadable") == true))
+                health.str("auth") == "unknown" && own?.bool("keychainUnreadable") == true, l10n))
         }
         return accounts.map { account ->
             val envKey = runsOnEnvKey(health, account.text("id"), account.str("auth"))
-            AccountLine(account.text("id"), accountLabel(account.text("id"), accounts), (account.str("home") ?: account.str("codexHome"))?.let(::tildePath),
+            AccountLine(account.text("id"), accountLabel(account.text("id"), accounts, l10n), (account.str("home") ?: account.str("codexHome"))?.let(::tildePath),
                 if (envKey) null else account.str("auth"), account.text("id"), account.str("pausedUntil"), envKey, account.str("loginExpiresAt"),
                 if (kimi) KimiSite.of(account.str("kimiRegion")) else null, plan(account.text("id")),
-                account.str("auth") == "unknown" && account.bool("keychainUnreadable") == true)
+                account.str("auth") == "unknown" && account.bool("keychainUnreadable") == true, l10n)
         }
     }
 
@@ -1730,31 +1774,32 @@ internal object RunnerPage {
 
     /** The warning under a signed-in account whose login lapses within three days, in whole days rounded up the way Claude
      * Code counts them. None further off, past it (the runner reports that signed out), not signed in, or with no time read. */
-    fun loginExpiresLine(line: AccountLine, nowMs: Long): String? {
+    fun loginExpiresLine(line: AccountLine, nowMs: Long, l10n: OrbitL10n = en): String? {
         if (line.auth != "yes") return null
         val left = (isoMs(line.loginExpiresAt) ?: return null) - nowMs
         if (left <= 0 || left > LOGIN_WARNING_LEAD) return null
         val days = kotlin.math.ceil(left.toDouble() / DAY).toInt()
-        return AccountCopy.loginExpires(days, if (days == 1) AccountCopy.UNIT_DAY else AccountCopy.UNIT_DAYS)
+        return AccountCopy.loginExpires(days, if (days == 1) AccountCopy.unitDay(l10n) else AccountCopy.unitDays(l10n), l10n)
     }
 
     /** What a signed-out account costs: nothing runs on it — or, the engine's only account there, on the engine at all. */
-    fun signedOutNote(line: AccountLine, alone: Boolean, engine: String): String? {
+    fun signedOutNote(line: AccountLine, alone: Boolean, engine: String, l10n: OrbitL10n = en): String? {
         if (line.auth != "no") return null
-        return if (alone) AccountCopy.signedOutAlone(engineName(engine)) else AccountCopy.ACCOUNT_SIGNED_OUT_NOTE
+        return if (alone) AccountCopy.signedOutAlone(engineName(engine), l10n) else AccountCopy.accountSignedOutNote(l10n)
     }
 
     /** Why an account's check came back unknown, where the Mac's Keychain is the reason, and the fix
      * (board claude-keychain-unreadable ②). None for every other account. */
-    fun keychainUnreadableNote(line: AccountLine): String? =
-        AccountCopy.KEYCHAIN_UNREADABLE_NOTE.takeIf { line.auth == "unknown" && line.keychainUnreadable }
+    fun keychainUnreadableNote(line: AccountLine, l10n: OrbitL10n = en): String? =
+        AccountCopy.keychainUnreadableNote(l10n).takeIf { line.auth == "unknown" && line.keychainUnreadable }
 
     /** What Add Account calls a new account until the user names it. */
-    fun defaultAccountName(accounts: List<JsonObject>): String {
-        val taken = accounts.map { accountLabel(it.text("id"), accounts) }.toSet()
+    fun defaultAccountName(accounts: List<JsonObject>, l10n: OrbitL10n = en): String {
+        val taken = accounts.map { accountLabel(it.text("id"), accounts, l10n) }.toSet()
+        fun numbered(number: Int) = l10n.t(Projects.runnerAccountNumbered, mapOf("id" to number))
         var number = maxOf(accounts.size, 1) + 1
-        while ("Account $number" in taken) number++
-        return "Account $number"
+        while (numbered(number) in taken) number++
+        return numbered(number)
     }
 
     /** What became of the last removal asked of this account: under way, or refused in the machine's words. */
@@ -1775,13 +1820,13 @@ internal object RunnerPage {
 
     /** Under an account whose removal is under way and waiting on the sessions it moved to another account (`moving`) to leave it;
      * null otherwise, and from a server older than the move. */
-    fun movingLine(state: JsonObject?, engine: String, account: String): String? {
+    fun movingLine(state: JsonObject?, engine: String, account: String, l10n: OrbitL10n = en): String? {
         if (state == null || state.str("engine") != engine || state.str("account") != account || state.str("status") != "pending") return null
         val count = state.int("moving") ?: return null
         return when {
             count < 1 -> null
-            count == 1 -> RunnerAccountCopy.movingOne(engineName(engine))
-            else -> RunnerAccountCopy.movingMany(engineName(engine), count)
+            count == 1 -> RunnerAccountCopy.movingOne(engineName(engine), l10n)
+            else -> RunnerAccountCopy.movingMany(engineName(engine), count, l10n)
         }
     }
 
@@ -1797,19 +1842,19 @@ internal object RunnerPage {
     fun canSignOut(offline: Boolean, pending: Boolean) = !offline && !pending
 
     /** The question before Default's Sign out…, title and body; Claude Code and Codex name their CLI in a terminal, which shares the login. */
-    fun signOutQuestion(runner: JsonObject, engine: String, line: AccountLine): Pair<String, String> {
-        val machine = displayName(runner)
-        var message = RunnerAccountCopy.defaultSignOutDetail(machine)
-        if (engine == "claude" || engine == "codex") message += " " + RunnerAccountCopy.defaultSignOutTerminal(machine, engine)
-        return RunnerAccountCopy.defaultSignOutTitle(line.name) to message
+    fun signOutQuestion(runner: JsonObject, engine: String, line: AccountLine, l10n: OrbitL10n = en): Pair<String, String> {
+        val machine = displayName(runner, l10n = l10n)
+        var message = RunnerAccountCopy.defaultSignOutDetail(machine, l10n)
+        if (engine == "claude" || engine == "codex") message += " " + RunnerAccountCopy.defaultSignOutTerminal(machine, engine, l10n)
+        return RunnerAccountCopy.defaultSignOutTitle(line.name, l10n) to message
     }
 
     /** The second question, once the runner named [count] sessions running on Default. */
-    fun signOutAgainQuestion(line: AccountLine, count: Int): Pair<String, String> =
-        signOutInUse(line.name, count) to RunnerAccountCopy.DEFAULT_SIGN_OUT_RUNNING_DETAIL
+    fun signOutAgainQuestion(line: AccountLine, count: Int, l10n: OrbitL10n = en): Pair<String, String> =
+        signOutInUse(line.name, count, l10n) to RunnerAccountCopy.defaultSignOutRunningDetail(l10n)
 
-    fun signOutInUse(name: String, count: Int) =
-        if (count == 1) RunnerAccountCopy.defaultSignOutRunningOne(name) else RunnerAccountCopy.defaultSignOutRunningMany(count, name)
+    fun signOutInUse(name: String, count: Int, l10n: OrbitL10n = en) =
+        if (count == 1) RunnerAccountCopy.defaultSignOutRunningOne(name, l10n) else RunnerAccountCopy.defaultSignOutRunningMany(count, name, l10n)
 
     /** What a runner declares when it can make an added Claude Code account the Default: the swap itself, and moving a session into its
      * account's new folder (RunnersService.setDefaultAccount asks for both). */
@@ -1822,49 +1867,49 @@ internal object RunnerPage {
     fun swapOf(runner: JsonObject, account: String): JsonObject? = runner.obj("claudeAccountSwap")?.takeIf { it.str("account") == account }
 
     /** Why Set as default can't be chosen now, said where its hint is; null when it can. [pressing]: this page's own request is on its way. */
-    fun setDefaultBlocked(runner: JsonObject, offline: Boolean, pressing: Boolean): String? = when {
-        offline -> RunnerAccountCopy.SET_DEFAULT_OFFLINE
-        !runner.strings("capabilities").containsAll(CLAUDE_ACCOUNT_SWAP_CAPABILITIES) -> RunnerAccountCopy.SET_DEFAULT_UPDATE
-        pressing || runner.obj("claudeAccountSwap")?.str("status") == "pending" -> RunnerAccountCopy.SET_DEFAULT_BUSY
+    fun setDefaultBlocked(runner: JsonObject, offline: Boolean, pressing: Boolean, l10n: OrbitL10n = en): String? = when {
+        offline -> RunnerAccountCopy.setDefaultOffline(l10n)
+        !runner.strings("capabilities").containsAll(CLAUDE_ACCOUNT_SWAP_CAPABILITIES) -> RunnerAccountCopy.setDefaultUpdate(l10n)
+        pressing || runner.obj("claudeAccountSwap")?.str("status") == "pending" -> RunnerAccountCopy.setDefaultBusy(l10n)
         else -> null
     }
 
     /** The question before [line]'s Set as default, title and body: the swap of the two folders, the terminal, the sessions and the
      * workspaces. The Default's folder is the one the runner reports, else ~/.claude. */
-    fun setDefaultQuestion(runner: JsonObject, health: JsonObject, line: AccountLine): Pair<String, String> {
+    fun setDefaultQuestion(runner: JsonObject, health: JsonObject, line: AccountLine, l10n: OrbitL10n = en): Pair<String, String> {
         val accounts = health.list("accounts")
         val default = accounts.firstOrNull { it.str("id") == "default" }
         val defaultDir = (default?.str("home") ?: default?.str("codexHome"))?.let(::tildePath) ?: "~/.claude"
-        return RunnerAccountCopy.setDefaultTitle(line.name) to RunnerAccountCopy.setDefaultDetail(line.name, defaultDir,
-            accountLabel("default", accounts), line.home.orEmpty(), displayName(runner))
+        return RunnerAccountCopy.setDefaultTitle(line.name, l10n) to RunnerAccountCopy.setDefaultDetail(line.name, defaultDir,
+            accountLabel("default", accounts, l10n), line.home.orEmpty(), displayName(runner, l10n = l10n), l10n)
     }
 
     /** Under an account while it is being made the Default: how many sessions' turns the swap waits on, and any terminal Claude Code on
      * either folder. Null unless its swap is pending. */
-    fun settingDefaultLine(runner: JsonObject, line: AccountLine): String? {
+    fun settingDefaultLine(runner: JsonObject, line: AccountLine, l10n: OrbitL10n = en): String? {
         val swap = swapOf(runner, line.id)?.takeIf { it.str("status") == "pending" } ?: return null
         val waiting = swap.list("waitingOn").size
         val said = when (waiting) {
-            0 -> RunnerAccountCopy.settingDefault(line.name)
-            1 -> RunnerAccountCopy.settingDefaultOne(line.name)
-            else -> RunnerAccountCopy.settingDefaultMany(line.name, waiting)
+            0 -> RunnerAccountCopy.settingDefault(line.name, l10n)
+            1 -> RunnerAccountCopy.settingDefaultOne(line.name, l10n)
+            else -> RunnerAccountCopy.settingDefaultMany(line.name, waiting, l10n)
         }
-        return if (swap.list("foreignProcesses").isNotEmpty()) "$said ${RunnerAccountCopy.SETTING_DEFAULT_TERMINAL}" else said
+        return if (swap.list("foreignProcesses").isNotEmpty()) "$said ${RunnerAccountCopy.settingDefaultTerminal(l10n)}" else said
     }
 
     /** A swap of this account's that failed, which puts both logins back: its `message` is the machine's reason. Null otherwise. */
     fun failedSwap(runner: JsonObject, line: AccountLine): JsonObject? = swapOf(runner, line.id)?.takeIf { it.str("status") == "failed" }
 
     /** What stands over those sessions in place of the machine's sentence, the engine named as its CLI is. */
-    fun inUseHeading(engine: String, count: Int) =
-        if (count == 1) RunnerAccountCopy.inUseOne(engineName(engine)) else RunnerAccountCopy.inUseMany(engineName(engine), count)
+    fun inUseHeading(engine: String, count: Int, l10n: OrbitL10n = en) =
+        if (count == 1) RunnerAccountCopy.inUseOne(engineName(engine), l10n) else RunnerAccountCopy.inUseMany(engineName(engine), count, l10n)
 
-    fun inUseTitle(session: InUseSession) = session.title.ifBlank { RunnerAccountCopy.IN_USE_UNTITLED }
+    fun inUseTitle(session: InUseSession, l10n: OrbitL10n = en) = session.title.ifBlank { RunnerAccountCopy.inUseUntitled(l10n) }
 
     /** A listed session's state, and its dot's tone: in a turn (green), waiting for input (amber), else no words and a grey dot. */
-    fun inUseStatus(status: String?): Pair<String?, String?> = when (status) {
-        "RUNNING", "PENDING" -> RunnerAccountCopy.IN_USE_RUNNING to "ok"
-        "AWAITING_INPUT" -> RunnerAccountCopy.IN_USE_WAITING to "warn"
+    fun inUseStatus(status: String?, l10n: OrbitL10n = en): Pair<String?, String?> = when (status) {
+        "RUNNING", "PENDING" -> RunnerAccountCopy.inUseRunning(l10n) to "ok"
+        "AWAITING_INPUT" -> RunnerAccountCopy.inUseWaiting(l10n) to "warn"
         else -> null to null
     }
 
@@ -1878,10 +1923,11 @@ internal object RunnerPage {
     fun removedDefaultShown(removed: JsonObject) = removed.str("auth") != "no"
 
     /** What a removed Default goes by: the name it was given in Orbit, else Default. */
-    fun removedDefaultName(removed: JsonObject) = removed.str("name")?.takeIf { it.isNotEmpty() } ?: "Default"
+    fun removedDefaultName(removed: JsonObject, l10n: OrbitL10n = en) = removed.str("name")?.takeIf { it.isNotEmpty() } ?: l10n.t(Projects.runnerAccountDefault)
 
     /** The line that ends an engine's accounts while its Default is removed from Orbit. */
-    fun removedDefaultLine(removed: JsonObject) = RunnerAccountCopy.defaultRemovedLine(removedDefaultName(removed), tildePath(removed.text("home")))
+    fun removedDefaultLine(removed: JsonObject, l10n: OrbitL10n = en) =
+        RunnerAccountCopy.defaultRemovedLine(removedDefaultName(removed, l10n), tildePath(removed.text("home")), l10n)
 
     /** How many of the engine's accounts besides [account] stay on the runner: one asked to be removed is as good as gone, though it is
      * listed until the check-in after the machine's "done" drops it (web beingRemoved). */
@@ -1897,13 +1943,13 @@ internal object RunnerPage {
     /** The question before [line]'s Remove…, title and body. Default's, and an added account's while Default is removed, are the web's:
      * that only Orbit stops using Default; that the added account's workspaces then run on Automatic, or, for the last account Orbit
      * uses there, that Orbit uses Default again; while Default is in use, that its workspaces switch to Default. */
-    fun removeQuestion(runner: JsonObject, health: JsonObject, line: AccountLine): Pair<String, String> {
-        val name = displayName(runner)
-        val title = RunnerAccountCopy.removeTitle(line.name)
-        if (line.isDefault) return title to RunnerAccountCopy.defaultRemoveDetail(name, engineName(health.text("engine")))
-        val removed = removedDefault(health) ?: return title to RunnerAccountCopy.REMOVE_DETAIL
-        return title to if (othersStaying(runner, health, line.id) > 0) RunnerAccountCopy.removeDetailAutomatic(name)
-            else RunnerAccountCopy.removeDetailLast(name, removedDefaultName(removed))
+    fun removeQuestion(runner: JsonObject, health: JsonObject, line: AccountLine, l10n: OrbitL10n = en): Pair<String, String> {
+        val name = displayName(runner, l10n = l10n)
+        val title = RunnerAccountCopy.removeTitle(line.name, l10n)
+        if (line.isDefault) return title to RunnerAccountCopy.defaultRemoveDetail(name, engineName(health.text("engine")), l10n)
+        val removed = removedDefault(health) ?: return title to RunnerAccountCopy.removeDetail(l10n)
+        return title to if (othersStaying(runner, health, line.id) > 0) RunnerAccountCopy.removeDetailAutomatic(name, l10n)
+            else RunnerAccountCopy.removeDetailLast(name, removedDefaultName(removed, l10n), l10n)
     }
 
     fun engineUpdateInFlight(install: JsonObject?) = install?.str("mode") == "update" && install.str("status") in setOf("pending", "installing")
@@ -1916,18 +1962,19 @@ internal object RunnerPage {
      * someone: the failures, and an install Orbit may not replace. Current, updated, pinned, waiting for sessions or retried
      * on the next pass sort themselves out, and listing them buried the line that mattered.
      */
-    fun updateRelayLines(install: JsonObject?): List<UpdateRelayLine> {
+    fun updateRelayLines(install: JsonObject?, l10n: OrbitL10n = en): List<UpdateRelayLine> {
         if (install?.str("mode") != "update") return emptyList()
         return when (install.str("status")) {
-            "pending" -> listOf(UpdateRelayLine("Queued — the runner picks this up on its next check-in."))
-            "installing" -> listOf(UpdateRelayLine("Updating this machine’s engine CLIs…"))
+            "pending" -> listOf(UpdateRelayLine(l10n.t(Projects.machineEngineUpdateQueued)))
+            "installing" -> listOf(UpdateRelayLine(l10n.t(Projects.machineEngineUpdateRunning)))
             "done", "failed" -> {
                 val message = install.str("message")?.trim().orEmpty()
-                if (message.isEmpty()) return listOf(UpdateRelayLine("Nothing to update."))
+                if (message.isEmpty()) return listOf(UpdateRelayLine(l10n.t(Projects.machineUpdateNothing)))
+                // The runner's own lines stay as it wrote them.
                 message.split("\n")
                     .filter { updateLineFailed(it) || it.contains("owned by another user") }
                     .map { UpdateRelayLine(it, failed = updateLineFailed(it)) }
-                    .ifEmpty { listOf(UpdateRelayLine("Nothing here needs your attention.")) }
+                    .ifEmpty { listOf(UpdateRelayLine(l10n.t(Projects.machineUpdateAllFine))) }
             }
             else -> emptyList()
         }
@@ -1949,8 +1996,8 @@ internal object RunnerPage {
         return path
     }
 
-    fun workspaceLine(workspace: JsonObject) = listOfNotNull(workspace.str("workDir")?.trim()?.takeIf { it.isNotEmpty() }?.let(::tildePath),
-        if (workspace.bool("enableWorktree") == true) RunnerCopy.WORKTREES else null).joinToString(RunnerCopy.SEP)
+    fun workspaceLine(workspace: JsonObject, l10n: OrbitL10n = en) = listOfNotNull(workspace.str("workDir")?.trim()?.takeIf { it.isNotEmpty() }?.let(::tildePath),
+        if (workspace.bool("enableWorktree") == true) l10n.t(Settings.runnerWorkspaceWorktrees) else null).joinToString(l10n.t(Settings.runnerLineSeparator))
 
     fun runningCount(workspace: JsonObject, counts: List<JsonObject>) =
         counts.firstOrNull { ObjectId.same(it.text("workspaceId"), workspace.text("id")) }?.int("running") ?: 0
@@ -1958,27 +2005,28 @@ internal object RunnerPage {
     // about
     /** `0.1.197 · Latest`; a runner behind that installs the release itself says so, and so does one a staged rollout holds
      * back. One that reports where its updates stand says which it is; an older one is judged by runsAsRoot, as before. */
-    fun versionValue(runner: JsonObject, latest: String?, managed: Boolean = false): String? {
+    fun versionValue(runner: JsonObject, latest: String?, managed: Boolean = false, l10n: OrbitL10n = en): String? {
+        val sep = l10n.t(Settings.runnerLineSeparator)
         // Orbit rolls the managed runner's image: its release and that Orbit updates it, or that Orbit keeps it up to date.
-        if (managed) return runner.str("version")?.trim()?.takeIf(::isReleaseVersion)?.let { it + RunnerCopy.SEP + RunnerCopy.MANAGED_RUNNER_UPDATED_BY_ORBIT }
-            ?: managedBuildLine(runner.str("version"))
+        if (managed) return runner.str("version")?.trim()?.takeIf(::isReleaseVersion)?.let { it + sep + l10n.t(Settings.managedRunnerUpdatedByOrbit) }
+            ?: managedBuildLine(runner.str("version"), l10n)
         val version = runner.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val newest = latest?.trim()?.takeIf { it.isNotEmpty() } ?: return version
-        if (compareRunnerVersions(version, newest) >= 0) return version + RunnerCopy.SEP + "Latest"
+        if (compareRunnerVersions(version, newest) >= 0) return version + sep + l10n.t(Settings.runnerVersionLatest)
         // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
         if (RunnerBetaHeld.latest(runner) != null) return version
         // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`.
         val report = runner.obj("selfUpdate")
         val target = report?.str("targetVersion")
-        if (target != null && report.str("phase") in setOf("draining", "restarting")) return version + RunnerCopy.SEP + RunnerCopy.versionUpdatingTo(target)
+        if (target != null && report.str("phase") in setOf("draining", "restarting")) return version + sep + RunnerCopy.versionUpdatingTo(target, l10n)
         val note = when (runner.obj("selfUpdate")?.str("state")) {
-            null -> if (runner.bool("runsAsRoot") == true) "installs when no turn is running" else null
+            null -> if (runner.bool("runsAsRoot") == true) l10n.t(Settings.runnerVersionInstallsWhenIdle) else null
             "enabled", "waitingForIdle" -> runner.obj("selfUpdate")?.int("quietWindowSeconds")?.takeIf { it > 0 }
-                ?.let { RunnerCopy.versionInstallsWhenQuiet(RunnerCopy.quietMinutes(it)) } ?: "installs when no turn is running"
-            "heldByRollout" -> "not rolled out to it yet"
+                ?.let { RunnerCopy.versionInstallsWhenQuiet(RunnerCopy.quietMinutes(it), l10n) } ?: l10n.t(Settings.runnerVersionInstallsWhenIdle)
+            "heldByRollout" -> l10n.t(Settings.runnerVersionNotRolledOut)
             else -> null
         } ?: return version
-        return "$version${RunnerCopy.SEP}$newest $note"
+        return "$version$sep$newest $note"
     }
 
     /** The runner page's Update card (board 4): a release this runner is behind, in the phase it reports — OrbitKit
@@ -1992,61 +2040,63 @@ internal object RunnerPage {
 
     /** The card a runner's report calls for; none with no phase (nothing waiting, or a runner too old to say), no version to
      * name, or a phase this client doesn't know — those keep the page's wording from before. */
-    fun updateCard(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): UpdateCard? {
+    fun updateCard(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): UpdateCard? {
         val report = runner.obj("selfUpdate") ?: return null
-        val phase = report.str("phase") ?: return updatedCard(report, nowMs, zone)
+        val phase = report.str("phase") ?: return updatedCard(report, nowMs, zone, l10n)
         val version = report.str("targetVersion") ?: return null
         return when (phase) {
             // A runner that reports its quiet window waits for it; one that doesn't keeps the old wording.
-            "available" -> UpdateCard(phase, false, RunnerCopy.updateAvailableTitle(version), RunnerCopy.UPDATE_TAG_AVAILABLE,
-                report.int("quietWindowSeconds")?.takeIf { it > 0 }?.let { RunnerCopy.availableBodyQuiet(it) } ?: RunnerCopy.UPDATE_AVAILABLE_BODY)
+            "available" -> UpdateCard(phase, false, RunnerCopy.updateAvailableTitle(version, l10n), l10n.t(Settings.runnerUpdateTagAvailable),
+                report.int("quietWindowSeconds")?.takeIf { it > 0 }?.let { RunnerCopy.availableBodyQuiet(it, l10n) } ?: l10n.t(Settings.runnerUpdateAvailableBody))
             "draining" -> {
                 val left = report.int("turnsInFlight") ?: 0
                 val of = report.int("turnsAtDrain")?.let { maxOf(it, left) }
-                val waited = isoMs(report.str("drainingSince"))?.let { updateWaited(maxOf(0L, (nowMs - it) / 60_000).toInt()) }
-                val unit = if ((of ?: left) == 1) "turn" else "turns"
-                val count = if (of != null) RunnerCopy.updateWaitingForOf(left, of, unit) else RunnerCopy.updateWaitingFor(left, unit)
+                val waited = isoMs(report.str("drainingSince"))?.let { updateWaited(maxOf(0L, (nowMs - it) / 60_000).toInt(), l10n) }
+                val unit = l10n.t(if ((of ?: left) == 1) Settings.runnerUpdateTurn else Settings.runnerUpdateTurns)
+                val count = if (of != null) RunnerCopy.updateWaitingForOf(left, of, unit, l10n) else RunnerCopy.updateWaitingFor(left, unit, l10n)
                 val since = report.str("availableSince")?.let { updateClock(it, zone) }
-                UpdateCard(phase, true, RunnerCopy.updateDrainingTitle(version), RunnerCopy.UPDATE_TAG_DRAINING,
-                    since?.let { RunnerCopy.updateDrainingBody(version, it) } ?: RunnerCopy.UPDATE_DRAINING_BODY_NO_SINCE,
-                    progressLabel = waited?.let { count + RunnerCopy.SEP + it } ?: count,
+                UpdateCard(phase, true, RunnerCopy.updateDrainingTitle(version, l10n), l10n.t(Settings.runnerUpdateTagDraining),
+                    since?.let { RunnerCopy.updateDrainingBody(version, it, l10n) } ?: l10n.t(Settings.runnerUpdateDrainingBodyNoSince),
+                    progressLabel = waited?.let { count + l10n.t(Settings.runnerLineSeparator) + it } ?: count,
                     progress = if (of != null && of > 0) (of - left).toFloat() / of else 0f,
-                    turns = updateTurns(runner, nowMs))
+                    turns = updateTurns(runner, nowMs, l10n))
             }
             // After the owner's Update Now, the turns it interrupted continue once it is back.
-            "restarting" -> UpdateCard(phase, true, RunnerCopy.updateRestartingTitle(version), RunnerCopy.UPDATE_TAG_RESTARTING,
-                report.int("interruptedTurns")?.takeIf { it > 0 }?.let(RunnerCopy::updateRestartingBodyInterrupted) ?: RunnerCopy.UPDATE_RESTARTING_BODY)
+            "restarting" -> UpdateCard(phase, true, RunnerCopy.updateRestartingTitle(version, l10n), l10n.t(Settings.runnerUpdateTagRestarting),
+                report.int("interruptedTurns")?.takeIf { it > 0 }?.let { RunnerCopy.updateRestartingBodyInterrupted(it, l10n) }
+                    ?: l10n.t(Settings.runnerUpdateRestartingBody))
             "postponed" -> report.str("postponedUntil")?.let { updateClock(it, zone) }?.let { until ->
-                UpdateCard(phase, false, RunnerCopy.updatePostponedTitle(version, until), RunnerCopy.UPDATE_TAG_POSTPONED, RunnerCopy.updatePostponedBody(until))
+                UpdateCard(phase, false, RunnerCopy.updatePostponedTitle(version, until, l10n), l10n.t(Settings.runnerUpdateTagPostponed),
+                    RunnerCopy.updatePostponedBody(until, l10n))
             }
             else -> null
         }
     }
 
     /** The owner's running turns on this runner (its `updateTurns`, longest first): the draining card's rows and Update Now's list. */
-    fun updateTurns(runner: JsonObject, nowMs: Long): List<UpdateTurn> = runner.list("updateTurns").mapNotNull { turn ->
+    fun updateTurns(runner: JsonObject, nowMs: Long, l10n: OrbitL10n = en): List<UpdateTurn> = runner.list("updateTurns").mapNotNull { turn ->
         val turnId = turn.str("id") ?: return@mapNotNull null
-        UpdateTurn(turnId, turn.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: RunnerCopy.UPDATE_UNTITLED_TURN,
-            isoMs(turn.str("startedAt"))?.let { RunnerCopy.updateTurnRunning(updateWaited(maxOf(0L, (nowMs - it) / 60_000).toInt())) })
+        UpdateTurn(turnId, turn.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Settings.runnerUpdateUntitledTurn),
+            isoMs(turn.str("startedAt"))?.let { RunnerCopy.updateTurnRunning(updateWaited(maxOf(0L, (nowMs - it) / 60_000).toInt(), l10n), l10n) })
     }
 
     /** The Updated card (board 4): the last update, for a day after it was installed — how long the restart took and how many turns
      * an Update Now interrupted for it, as far as the runner measured them. None with no update recorded, or an older one. */
-    private fun updatedCard(report: JsonObject, nowMs: Long, zone: ZoneId): UpdateCard? {
+    private fun updatedCard(report: JsonObject, nowMs: Long, zone: ZoneId, l10n: OrbitL10n): UpdateCard? {
         val to = report.str("lastUpdatedTo") ?: return null
         val atIso = report.str("lastUpdatedAt") ?: return null
         val at = isoMs(atIso) ?: return null
         if (nowMs - at > RunnerCopy.UPDATE_TAG_UPDATED_HOURS * 3_600_000L || at - nowMs > 60_000) return null
-        return UpdateCard("updated", false, RunnerCopy.updateUpdatedTitle(to), updateClock(atIso, zone) ?: return null,
-            RunnerCopy.updateUpdatedBody(report.int("lastUpdateSeconds")?.takeIf { it > 0 }?.let(RunnerCopy::updateTook),
-                report.int("lastUpdateInterruptedTurns") ?: 0))
+        return UpdateCard("updated", false, RunnerCopy.updateUpdatedTitle(to, l10n), updateClock(atIso, zone) ?: return null,
+            RunnerCopy.updateUpdatedBody(report.int("lastUpdateSeconds")?.takeIf { it > 0 }?.let { RunnerCopy.updateTook(it, l10n) },
+                report.int("lastUpdateInterruptedTurns") ?: 0, l10n))
     }
 
     /** How long it has waited: `38 min`, `1 h 52 min`, `2 h`. */
-    fun updateWaited(minutes: Int): String = when {
-        minutes < 60 -> "$minutes min"
-        minutes % 60 == 0 -> "${minutes / 60} h"
-        else -> "${minutes / 60} h ${minutes % 60} min"
+    fun updateWaited(minutes: Int, l10n: OrbitL10n = en): String = when {
+        minutes < 60 -> l10n.t(Settings.runnerUpdateWaitedMinutes, mapOf("minutes" to minutes))
+        minutes % 60 == 0 -> l10n.t(Settings.runnerUpdateWaitedHours, mapOf("hours" to minutes / 60))
+        else -> l10n.t(Settings.runnerUpdateWaitedHoursMinutes, mapOf("hours" to minutes / 60, "minutes" to minutes % 60))
     }
 
     /** The clock time the card names, as the board writes it: `09:58`. */
@@ -2054,40 +2104,51 @@ internal object RunnerPage {
 
     /** `Sep 20, 4:00 PM · 0.1.189 → 0.1.190`: when the runner last updated itself, in the reader's time zone, and between
      * which versions; none from a runner that doesn't report its updates, or hasn't updated itself yet. */
-    fun lastUpdate(runner: JsonObject, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun lastUpdate(runner: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
         val report = runner.obj("selfUpdate") ?: return null
         val from = report.str("lastUpdatedFrom"); val to = report.str("lastUpdatedTo")
         val versions = if (from != null && to != null) "$from → $to" else to
-        return listOfNotNull(report.str("lastUpdatedAt")?.let { lastSeen(it, zone) }, versions).takeIf { it.isNotEmpty() }?.joinToString(RunnerCopy.SEP)
+        return listOfNotNull(report.str("lastUpdatedAt")?.let { lastSeen(it, zone, l10n) }, versions).takeIf { it.isNotEmpty() }
+            ?.joinToString(l10n.t(Settings.runnerLineSeparator))
     }
 
-    fun runsAsValue(runner: JsonObject) = when (runner.bool("runsAsRoot")) { true -> "root"; false -> "regular user"; null -> null }
+    fun runsAsValue(runner: JsonObject, l10n: OrbitL10n = en) = when (runner.bool("runsAsRoot")) {
+        true -> "root"; false -> l10n.t(Settings.runnerRunsAsRegularUser); null -> null
+    }
 
-    fun lastCheckIn(runner: JsonObject, nowMs: Long) = runner.str("lastHeartbeatAt")?.takeIf { it.isNotEmpty() }
-        ?.let { ago(it, nowMs).replaceFirstChar { c -> c.uppercase() } }
+    fun lastCheckIn(runner: JsonObject, nowMs: Long, l10n: OrbitL10n = en) = runner.str("lastHeartbeatAt")?.takeIf { it.isNotEmpty() }
+        ?.let { ago(it, nowMs, l10n).replaceFirstChar { c -> c.uppercase() } }
 
-    fun registered(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()) = runner.str("enrolledAt")?.let { day(it, nowMs, zone) }
+    fun registered(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en) =
+        runner.str("enrolledAt")?.let { day(it, nowMs, zone, l10n) }
 
-    // times, in the reader's own time zone; the words are English, so the dates are too
-    private fun format(pattern: String, ms: Long, zone: ZoneId) =
-        DateTimeFormatter.ofPattern(pattern, Locale.US).withZone(zone).format(Instant.ofEpochMilli(ms))
+    // times, in the reader's own time zone and language: English's dates keep their US shape
+    private fun format(pattern: String, ms: Long, zone: ZoneId, l10n: OrbitL10n = en) =
+        DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag(l10n.language.tag))
+            .withZone(zone).format(Instant.ofEpochMilli(ms))
     private fun sameDay(a: Long, b: Long, zone: ZoneId) = Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
     private fun sameYear(a: Long, b: Long, zone: ZoneId) = Instant.ofEpochMilli(a).atZone(zone).year == Instant.ofEpochMilli(b).atZone(zone).year
 
     /** `10:59 AM` today, `Thu, Oct 2 at 11:59 AM` on another day. */
-    fun resetsWhen(iso: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun resetsWhen(iso: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
         val at = isoMs(iso) ?: return null
+        if (l10n.language != UiLanguage.EN) {
+            // The composer's reset times, said the reader's way (ComposerWords.resetsLine).
+            return format(if (sameDay(at, nowMs, zone)) "HH:mm" else "${l10n.t(Settings.machineSetupDateSameYearPattern)} EEE HH:mm", at, zone, l10n)
+        }
         val time = format("h:mm a", at, zone)
         return if (sameDay(at, nowMs, zone)) time else "${format("EEE, MMM d", at, zone)} at $time"
     }
-    fun resetsLine(row: UsageRow, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()) =
-        row.window.str("resetsAt")?.let { resetsWhen(it, nowMs, zone) }?.let { "Resets $it" }
+    fun resetsLine(row: UsageRow, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en) =
+        row.window.str("resetsAt")?.let { resetsWhen(it, nowMs, zone, l10n) }?.let { l10n.t(Sessions.composerResetsAt, mapOf("time" to it)) }
     /** `Sep 14, 10:25 PM`. */
-    fun lastSeen(iso: String, zone: ZoneId = ZoneId.systemDefault()) = isoMs(iso)?.let { format("MMM d, h:mm a", it, zone) }
+    fun lastSeen(iso: String, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en) =
+        isoMs(iso)?.let { format(l10n.t(Sessions.composerResetDatePattern), it, zone, l10n) }
     /** `Sep 13`, with its year when it isn't this one. */
-    fun day(iso: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun day(iso: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
         val at = isoMs(iso) ?: return null
-        return format(if (sameYear(at, nowMs, zone)) "MMM d" else "MMM d, yyyy", at, zone)
+        return format(l10n.t(if (sameYear(at, nowMs, zone)) Settings.machineSetupDateSameYearPattern else Settings.machineSetupDateOtherYearPattern),
+            at, zone, l10n)
     }
 
     // Add Runner
@@ -2112,13 +2173,20 @@ internal object RunnerPage {
 
     /** The notice under a request whose name a runner of this account already has (OrbitKit deviceNameTakenDetail): when that runner was
      * last online, if the server says, then what re-registering does. */
-    fun deviceNameTakenDetail(device: JsonObject, nowMs: Long): String =
+    fun deviceNameTakenDetail(device: JsonObject, nowMs: Long, l10n: OrbitL10n = en): String =
         device.str("existingLastSeenAt")?.takeIf { it.isNotEmpty() }
-            ?.let { "${RunnerCopy.deviceLastOnline(ago(it, nowMs))} ${RunnerCopy.DEVICE_NAME_TAKEN_DETAIL}" }
-            ?: RunnerCopy.DEVICE_NAME_TAKEN_DETAIL
+            ?.let { "${RunnerCopy.deviceLastOnline(ago(it, nowMs, l10n), l10n)} ${RunnerCopy.deviceNameTakenDetail(l10n)}" }
+            ?: RunnerCopy.deviceNameTakenDetail(l10n)
 
     /** AccountPause.presets, in minutes: the pauses offered beside the quota's reset and a time of the reader's own. */
-    val PAUSE_PRESETS = listOf(60 to "1 hour", 8 * 60 to "8 hours", 24 * 60 to "1 day", 3 * 24 * 60 to "3 days")
+    fun pausePresets(l10n: OrbitL10n = en) = listOf(
+        60 to l10n.t(Projects.runnerPausePreset1h),
+        8 * 60 to l10n.t(Projects.runnerPausePreset8h),
+        24 * 60 to l10n.t(Projects.runnerPausePreset1d),
+        3 * 24 * 60 to l10n.t(Projects.runnerPausePreset3d),
+    )
+
+    val PAUSE_PRESETS = pausePresets()
 
     /** The longest pause the server takes: 7 days. */
     const val PAUSE_MAX_MINUTES = 7 * 24 * 60

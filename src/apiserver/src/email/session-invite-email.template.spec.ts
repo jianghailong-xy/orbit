@@ -33,8 +33,22 @@ const INPUT: SessionInviteEmailInput = {
 test('session invite email snapshot', () => {
   const mail = renderSessionInviteEmail(INPUT);
   assert.equal(mail.subject, 'Alex Rivera invited you to reply in “Fix the flaky login test”');
+  assert.match(mail.html, /<html lang="en">/);
   matchSnapshot('session-invite.html', mail.html);
   matchSnapshot('session-invite.txt', mail.text);
+});
+
+test('session invite email snapshot (zh-Hans)', () => {
+  const mail = renderSessionInviteEmail({ ...INPUT, locale: 'zh-Hans' });
+  assert.equal(mail.subject, 'Alex Rivera 邀请你在“Fix the flaky login test”中回复');
+  assert.match(mail.html, /<html lang="zh-Hans">/);
+  assert.equal(inviteTitleOf('', 'zh-Hans'), '未命名会话');
+  assert.equal(
+    renderSessionInviteEmail({ ...INPUT, sessionTitle: '', locale: 'zh-Hans' }).subject,
+    'Alex Rivera 邀请你在“未命名会话”中回复',
+  );
+  matchSnapshot('session-invite.zh-Hans.html', mail.html);
+  matchSnapshot('session-invite.zh-Hans.txt', mail.text);
 });
 
 test('the body, the button, the link line and the sign-in line say what D7 says', () => {

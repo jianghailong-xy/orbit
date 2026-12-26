@@ -560,6 +560,9 @@ type HeartbeatResponse struct {
 	// A "clean up this checkout" the user asked for after seeing it reported wedged. Nil on older
 	// control planes and whenever no repair is in flight. Redelivered until we report an outcome.
 	RepoCleanupRequest *RepoCleanupCommand `json:"repoCleanupRequest,omitempty"`
+	// A fenced on-demand sweep of this runner's session checkouts. Redelivered until its result is
+	// accepted; the relay deduplicates it by OperationID and retries an unacknowledged result.
+	WorktreeReclaimRequest *WorktreeReclaimCommand `json:"worktreeReclaimRequest,omitempty"`
 	// Main checkout reads and actions (docs/main-checkout-git-contract.md §10), each handed out
 	// once and answered at /runner/main-checkout/:id/{snapshot,result}. Only to a runner that
 	// declares main-checkout-git/v1.
@@ -1461,6 +1464,9 @@ type MergeCommand struct {
 	// TargetBranch is the branch to merge INTO. Empty → auto-detect main, else master (the
 	// original behavior); set when the user picked a target from the status bar's dropdown.
 	TargetBranch string `json:"targetBranch,omitempty"`
+	// CreateTarget: the owner asked for a target this repository did not report, so a TargetBranch
+	// that is neither here nor on origin is created from main (see ensureMergeTarget).
+	CreateTarget bool `json:"createTarget,omitempty"`
 	// BaseSha is the commit the session's branch forked from, as the control plane recorded it
 	// at /complete. The merge replays from here so it carries only the session's own commits
 	// (see replayAnchor); the local base ref is gone by then for a torn-down checkout. Empty on

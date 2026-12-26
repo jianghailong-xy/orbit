@@ -35,6 +35,7 @@ import { RunnerBrowserPage } from './pages/RunnerBrowserPage';
 import { GeneralSettingsPage } from './pages/settings/GeneralPage';
 import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
+import { ServicesSettingsPage } from './pages/settings/ServicesPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
 import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
@@ -48,6 +49,7 @@ import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
+import { AdminServicesPage } from './pages/AdminServicesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
@@ -83,7 +85,7 @@ import { WikiPage } from './pages/WikiPage';
 import { HelpLayout } from './pages/help/HelpLayout';
 import { HelpHomePage } from './pages/help/HelpHomePage';
 import { HelpArticlePage } from './pages/help/HelpArticlePage';
-import { HelpCategoryPage, HelpPlaceholderPage } from './pages/help/HelpCategoryPage';
+import { HelpCategoryPage, HelpWhatsNewPage } from './pages/help/HelpCategoryPage';
 import { HelpQuestionPage, HelpQuestionsPage } from './pages/help/HelpQuestionsPage';
 import { PreviewOpenPage } from './pages/PreviewOpenPage';
 
@@ -138,6 +140,18 @@ function SandboxesGate({ children, notFound }: { children: ReactNode; notFound: 
     );
   }
   return me.data?.sandboxesAvailable === true ? <>{children}</> : <>{notFound}</>;
+}
+
+function ServicesGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
+  const me = useQuery(meQuery());
+  if (!me.isFetched) {
+    return (
+      <div className="settings-page" style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner aria-busy="true" />
+      </div>
+    );
+  }
+  return me.data?.servicesAvailable === true ? <>{children}</> : <>{notFound}</>;
 }
 
 function DriveGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
@@ -334,7 +348,7 @@ export function App() {
         <Route index element={<HelpHomePage />} />
         <Route
           path="whats-new"
-          element={<HelpPlaceholderPage title="What's new" text="What changed in each Orbit release will be listed here." />}
+          element={<HelpWhatsNewPage />}
         />
         <Route
           path="questions"
@@ -406,6 +420,7 @@ export function App() {
             <Route path="model-tiers" element={<AdminModelTiersPage />} />
             {/* The largest sandbox (docs/sandbox-design.md §5): not found on a server without sandboxes. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
+            <Route path="services" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
@@ -424,6 +439,7 @@ export function App() {
             <Route path="storage/:kind/:id" element={<DriveGate notFound={notFound}><StorageFilesPage /></DriveGate>} />
             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
+            <Route path="services" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}

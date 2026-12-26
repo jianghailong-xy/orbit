@@ -7,6 +7,10 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.directory.DirectoryApi
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.directory.DirectoryData
 import io.orbitd.android.directory.SessionProjectGrouping
 import io.orbitd.android.directory.StatusMessage
@@ -35,12 +39,13 @@ class DrawerProjectsState {
 @Composable
 fun rememberDrawerProjects(app: OrbitApplication, handle: SessionHandle, api: DirectoryApi): DrawerProjectsState {
     val state = remember { DrawerProjectsState() }
+    val l10n = LocalOrbitL10n.current
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS, api, state.retry) {
         try {
             state.projects = api.read(listOf("projects"), JsonArray.serializer(), listOf("status" to "OPEN")).filterIsInstance<JsonObject>()
             state.error = null
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { state.error = directoryError(failure) }
+        catch (failure: Exception) { state.error = directoryError(failure, l10n) }
     }
     return state
 }
@@ -77,9 +82,10 @@ fun projectDrawerRoot(id: String, data: DirectoryData, showing: String?): OrbitR
 @Composable
 fun DrawerProjects(state: DrawerProjectsState, coordinators: Map<String, CoordinatorPulse>, live: Boolean, section: String,
     root: (String) -> OrbitRoute, select: (String, OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val projects = ProjectAttention.drawerProjects(state.projects.filter { it.text("id") != null && it.text("title") != null }, coordinators)
-    if (projects.isNotEmpty()) DrawerGroupLabel(DrawerCopy.projects, projects.size)
-    state.error?.let { StatusMessage("Couldn't load projects", it, { state.retry++ }) }
+    if (projects.isNotEmpty()) DrawerGroupLabel(DrawerCopy.projects(l10n), projects.size)
+    state.error?.let { StatusMessage(l10n.t(Common.couldNotLoadProjects), it, { state.retry++ }) }
     projects.forEach { project ->
         val id = project.text("id") ?: return@forEach
         val title = project.text("title") ?: return@forEach
@@ -95,7 +101,10 @@ fun DrawerProjects(state: DrawerProjectsState, coordinators: Map<String, Coordin
 /** The drawer's words, as iOS says them: a project row's count (`NeedsYouCountCapsule`'s label) and spinner, and the project rows'
  * group (`AppSection.projects.title`). */
 internal object DrawerCopy {
-    fun waitingForYou(count: Int) = "$count waiting for you"
-    const val running = "Running"
-    const val projects = "Projects"
+    private val en = OrbitL10n(UiLanguage.EN)
+    fun waitingForYou(count: Int, l10n: OrbitL10n = en) = l10n.t(Common.waitingForYou, mapOf("count" to count))
+    fun running(l10n: OrbitL10n = en) = l10n.t(Common.running)
+    fun projects(l10n: OrbitL10n = en) = l10n.t(Common.navProjects)
+    val running: String get() = running(en)
+    val projects: String get() = projects(en)
 }

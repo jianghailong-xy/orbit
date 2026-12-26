@@ -146,6 +146,9 @@ class PoolLogicTest {
         assertTrue(own.members[0].next)
         assertEquals("Next: a1@example.test", ProviderPools.headline(own, now, ZoneOffset.UTC))
         assertEquals(PoolStatus("5h 10%", "neutral"), ProviderPools.headGauge(own, now))
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals(PoolStatus("${zh.t(io.orbitd.android.core.i18n.generated.Sessions.composerWindowFiveHourShort)} 10%", "neutral"),
+            ProviderPools.headGauge(own, now, zh))
         assertEquals(PoolStatus("Spent · resets 14:00", "warning"), ProviderPools.memberStatus(own.members[1], now, ZoneOffset.UTC))
         assertEquals("1 of 2 accounts available", ProviderPools.availability(own, now))
         assertEquals("Just me · 1 of 2 accounts available", ProviderPools.codexPoolLine(own, now))

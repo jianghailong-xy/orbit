@@ -1,5 +1,8 @@
 package io.orbitd.android.tasks
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Projects
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -31,8 +34,8 @@ import kotlinx.serialization.json.*
  * (`MODEL_TIER_UNAVAILABLE`, docs/model-routing-design.md §3.6).
  */
 internal object TaskAccountHold {
-    const val OPEN_ACCOUNT = "Open account"
-    const val RUN_ELSEWHERE = "Run elsewhere"
+    val OPEN_ACCOUNT get() = ENGLISH_TASK_WORDS.t(Projects.taskHoldOpenAccount)
+    val RUN_ELSEWHERE get() = ENGLISH_TASK_WORDS.t(Projects.taskHoldRunElsewhere)
     const val ACCOUNTS_PAGE = "machines"
     const val SETTINGS_PAGE = io.orbitd.android.core.cards.SettingsFromConversation.MODEL_ROUTING_PAGE
 
@@ -47,18 +50,20 @@ internal object TaskAccountHold {
     /** A tier wait is answered by a model coming within reach, not on an account's page: it offers no Open account. */
     fun offersAccount(hold: JsonObject): Boolean = hold.str("kind") != "MODEL_TIER_UNAVAILABLE"
 
-    private fun time(iso: String?, now: Long, zone: ZoneId): String? = isoMs(iso)?.let {
-        val day = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US).withZone(zone)
+    private fun time(iso: String?, now: Long, zone: ZoneId, l10n: OrbitL10n): String? = isoMs(iso)?.let {
+        val locale = Locale.forLanguageTag(l10n.language.tag)
+        val day = DateTimeFormatter.ofPattern("yyyy-MM-dd", locale).withZone(zone)
         val at = Instant.ofEpochMilli(it)
-        DateTimeFormatter.ofPattern(if (day.format(at) == day.format(Instant.ofEpochMilli(now))) "HH:mm" else "MMM d, HH:mm", Locale.US).withZone(zone).format(at)
+        DateTimeFormatter.ofPattern(if (day.format(at) == day.format(Instant.ofEpochMilli(now))) "HH:mm" else "MMM d, HH:mm", locale).withZone(zone).format(at)
     }
 
     /** `Held · Cursor said "…" · Next try 13:19`: the first account's words (else the reason) and the first next trial. */
-    fun lineText(hold: JsonObject, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun lineText(hold: JsonObject, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
         val first = (hold["accounts"] as? JsonArray)?.firstOrNull() as? JsonObject
         val words = first?.str("line") ?: hold.str("reason").orEmpty()
-        val next = first?.let { time(hold.str("until"), now, zone) }?.let { " · Next try $it" }.orEmpty()
-        return "Held · $words$next"
+        val next = first?.let { time(hold.str("until"), now, zone, l10n) }
+        return if (next == null) l10n.t(Projects.taskHoldLine, mapOf("reason" to words))
+            else l10n.t(Projects.taskHoldLineNext, mapOf("reason" to words, "time" to next))
     }
 
     fun accountRoute() = OrbitRoute(Destination.SETTINGS, ACCOUNTS_PAGE)
@@ -74,14 +79,16 @@ internal object TaskAccountHold {
 @Composable
 internal fun TaskAccountHoldLine(task: JsonObject, open: (OrbitRoute) -> Unit, modifier: Modifier = Modifier) {
     val hold = TaskAccountHold.of(task) ?: return
-    val text = TaskAccountHold.lineText(hold)
+    val l10n = LocalOrbitL10n.current
+    val openAccount = l10n.t(Projects.taskHoldOpenAccount)
+    val text = TaskAccountHold.lineText(hold, l10n = l10n)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val account = TaskAccountHold.offersAccount(hold)
-    val spoken = if (account) "$text · ${TaskAccountHold.OPEN_ACCOUNT}" else text
+    val spoken = if (account) "$text · $openAccount" else text
     Row(modifier.fillMaxWidth().testTag("task-account-hold-line").semantics(mergeDescendants = false) { contentDescription = spoken },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text, Modifier.weight(1f, fill = false).clearAndSetSemantics { }, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (account) Text(TaskAccountHold.OPEN_ACCOUNT, Modifier.clickable(role = Role.Button) { open(TaskAccountHold.accountRoute()) }.testTag("task-account-hold-open"),
+        if (account) Text(openAccount, Modifier.clickable(role = Role.Button) { open(TaskAccountHold.accountRoute()) }.testTag("task-account-hold-open"),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
     }
 }
@@ -89,17 +96,18 @@ internal fun TaskAccountHoldLine(task: JsonObject, open: (OrbitRoute) -> Unit, m
 /** The fuller block on the task view: a Held pill, the reason, for an account hold Open account, and for a pinned task Run elsewhere. */
 @Composable
 internal fun TaskAccountHoldNote(hold: JsonObject, open: (OrbitRoute) -> Unit, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val reason = (hold["reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
     val setting = TaskAccountHold.settingRoute(hold)
     Column(modifier.fillMaxWidth().testTag("task-account-hold"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Held", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = LocalOrbitColors.current.needsYou)
+            Text(l10n.t(Projects.taskHeld), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = LocalOrbitColors.current.needsYou)
             Text(reason, Modifier.weight(1f).testTag("task-account-hold:reason"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (TaskAccountHold.offersAccount(hold)) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(TaskAccountHold.OPEN_ACCOUNT, Modifier.clickable(role = Role.Button) { open(TaskAccountHold.accountRoute()) }.testTag("task-account-hold-open"),
+            Text(l10n.t(Projects.taskHoldOpenAccount), Modifier.clickable(role = Role.Button) { open(TaskAccountHold.accountRoute()) }.testTag("task-account-hold-open"),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            if (setting != null) Text(TaskAccountHold.RUN_ELSEWHERE, Modifier.clickable(role = Role.Button) { open(setting) }.testTag("task-account-hold-elsewhere"),
+            if (setting != null) Text(l10n.t(Projects.taskHoldRunElsewhere), Modifier.clickable(role = Role.Button) { open(setting) }.testTag("task-account-hold-elsewhere"),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
     }

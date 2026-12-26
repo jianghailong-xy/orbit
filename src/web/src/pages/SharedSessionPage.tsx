@@ -31,6 +31,7 @@ import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { mergeTimelineMarkers } from '../lib/decisionReceipt';
 import { memoizeEventFull } from '../lib/eventFull';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { projectLinkResolver, taskLinkResolver } from '../lib/publicLinks';
 import {
   isSessionLive,
@@ -105,20 +106,22 @@ const NOTHING_ELSE_SHARED: PublicLinkResolver = () => null;
 
 /** What a public page shows while its link is being read. */
 export function SharedLoading() {
+  const { t } = useLocale();
   return (
     <div className="share-page">
-      <div className="share-state">Loading…</div>
+      <div className="share-state">{t('common.loading')}</div>
     </div>
   );
 }
 
 /** What a public page shows for a link that opens nothing — the same whatever the reason. */
 export function SharedUnavailable() {
+  const { t } = useLocale();
   return (
     <div className="share-page">
       <div className="share-state">
-        <div className="share-state-title">This shared link isn’t available</div>
-        <div className="share-state-desc">It may have been revoked, or the link is incorrect.</div>
+        <div className="share-state-title">{t('common.sharedUnavailableTitle')}</div>
+        <div className="share-state-desc">{t('common.sharedUnavailableDesc')}</div>
       </div>
     </div>
   );
@@ -161,13 +164,14 @@ export function sharedStateTone(head: SessionStateSource, canReply: boolean): st
  * of it (lib/sessionDisplay).
  */
 export function SharedSessionStatus({ head, canReply }: { head: SessionStateSource; canReply: boolean }) {
+  const { t } = useLocale();
   const tone = sharedStateTone(head, canReply);
   const shown = sessionDisplayState(head);
   const legacyIcon = tone === 'running' ? <LoadingOutlined spin /> : <span className="status-dot" />;
   const pill = (
     <span className={`status-pill ${tone}`}>
       {shown ? <SessionStateGlyph state={shown} size={12} /> : legacyIcon}
-      {sessionStateWord(head, canReply ? {} : { canReply: false })}
+      {sessionStateWord(head, canReply ? {} : { canReply: false }, t)}
     </span>
   );
   if (!shown) return pill;
@@ -176,7 +180,7 @@ export function SharedSessionStatus({ head, canReply }: { head: SessionStateSour
       {pill}
       <SessionMarkChips marks={sessionMarks(head)} />
       {sessionLifecycleStateOf(head) === 'COMPLETED' && (
-        <span className="share-badge">{sessionLifecycleLabel('COMPLETED')}</span>
+        <span className="share-badge">{sessionLifecycleLabel('COMPLETED', t)}</span>
       )}
     </>
   );
@@ -202,6 +206,7 @@ export function SharedSessionPage() {
 }
 
 function SharedConversation() {
+  const { t, resolved } = useLocale();
   const { token = '', sessionId: sessionParam } = useParams();
   // A conversation under the link rather than its root, in the spelling every id here has.
   const sessionId = sessionParam ? routeId(sessionParam) ?? undefined : undefined;
@@ -624,14 +629,14 @@ function SharedConversation() {
                       label: titleFirstLine(task.title),
                       to: scope({ kind: 'task', id: task.id }) ?? undefined,
                     },
-                    { label: `Run · ${shortDate(head.createdAt)}` },
+                    { label: t('common.sharedRunCrumb', { date: shortDate(head.createdAt, resolved) }) },
                   ]
-                : [{ label: 'Coordinator' }]),
+                : [{ label: t('common.sharedCoordinatorCrumb') }]),
             ]
           : task
             ? [
                 { label: titleFirstLine(task.title), to: `/s/${encodeURIComponent(token)}` },
-                { label: `Run · ${shortDate(head.createdAt)}` },
+                { label: t('common.sharedRunCrumb', { date: shortDate(head.createdAt, resolved) }) },
               ]
             : [{ label: titleFirstLine(head.title) }]
       }
@@ -643,7 +648,7 @@ function SharedConversation() {
     >
       {loadingOlder && (
         <div className="chat-older-top">
-          <span className="chat-older-pill">Loading earlier messages…</span>
+          <span className="chat-older-pill">{t('common.sharedLoadingEarlier')}</span>
         </div>
       )}
       <PublicLinkResolverCtx.Provider value={scope}>

@@ -10,21 +10,68 @@ import Foundation
 /// Read-only by design: no retry, merge or release button. A port of the web's `LandTaskStatus`, and
 /// its words are held to that file by `TaskDetailCopyParityTests`.
 public enum TaskLandingCopy {
-    public static let landingSection = "Landing"
-    /// What each state of a landing attempt is called, wherever one is shown.
-    public static let labels: [String: String] = [
-        "QUEUED": "Waiting to land",
-        "RUNNING": "Landing",
-        "LANDED": "Landed",
-        "ALREADY_LANDED": "Already landed",
-        "NOTHING_TO_LAND": "Nothing to land",
-        "READY": "Ready to merge",
-        "CONFLICT": "Landing conflict",
-        "CHECK_FAILED": "Landing checks failed",
-        "ERROR": "Landing error",
-        "CANCELLED": "Landing cancelled",
-        "SUPERSEDED": "Landing superseded",
+    /// The words in one UI language, read from the shared catalog; the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func w(_ key: String) -> String { l10n.t(key) }
+
+        public var landingSection: String { w(OrbitL10n.Projects.landingFixLanding) }
+        /// What a state of a landing attempt is called, wherever one is shown; nil for a state it has no word for.
+        public func label(_ state: String) -> String? { TaskLandingCopy.labelKeys[state].map(w) }
+        /// "Task DONE".
+        public func taskStatus(_ status: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingTaskStatus, ["status": .text(status)])
+        }
+        /// "generation 3".
+        public func generation(_ number: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingTaskGeneration, ["number": .text(number)])
+        }
+        /// "stopped while checking".
+        public func stoppedWhile(_ step: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingTaskStoppedWhile, ["step": .text(step)])
+        }
+        /// "On main".
+        public func on(_ main: String) -> String { l10n.t(OrbitL10n.Projects.landingTaskOn, ["main": .text(main)]) }
+        public var waitingNotQueued: String { w(OrbitL10n.Projects.landingTaskNotQueued) }
+        /// The two receipt sentences: a receipt says where the work IS, and no attempt after it takes
+        /// that back.
+        public func receiptOn(_ main: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingTaskReceipt, ["branch": .text(main)])
+        }
+        public var receiptOnBranch: String { w(OrbitL10n.Projects.landingTaskReceiptProject) }
+        /// The fact rows under the badge, in the web's order.
+        public var targetLabel: String { w(OrbitL10n.Projects.landingTaskTarget) }
+        public var queueWaitLabel: String { w(OrbitL10n.Projects.landingTaskQueueWait) }
+        public var queuedLabel: String { w(OrbitL10n.Projects.landingTaskQueuedAt) }
+        public var startedLabel: String { w(OrbitL10n.Projects.landingTaskStartedAt) }
+        public var heartbeatLabel: String { w(OrbitL10n.Projects.landingTaskHeartbeat) }
+        public var finishedLabel: String { w(OrbitL10n.Projects.landingTaskFinishedAt) }
+        /// The one liveness fact with no other place on this page: a legacy claim reports only between
+        /// steps. The web's `LANDING_LIVENESS_WORDS.REPORTS_ONLY_BETWEEN_STEPS`.
+        public var reportsOnlyBetweenSteps: String { w(OrbitL10n.Projects.landingPageBetweenSteps) }
+    }
+
+    static let en = Words(OrbitL10n(.en))
+
+    /// The catalog key of what each state of a landing attempt is called (web `LANDING_LABELS`).
+    public static let labelKeys: [String: String] = [
+        "QUEUED": OrbitL10n.Projects.landingTaskQueued,
+        "RUNNING": OrbitL10n.Projects.landingTaskRunning,
+        "LANDED": OrbitL10n.Projects.landingTaskLanded,
+        "ALREADY_LANDED": OrbitL10n.Projects.landingTaskAlreadyLanded,
+        "NOTHING_TO_LAND": OrbitL10n.Projects.landingTaskNothingToLand,
+        "READY": OrbitL10n.Projects.landingTaskReady,
+        "CONFLICT": OrbitL10n.Projects.landingTaskConflict,
+        "CHECK_FAILED": OrbitL10n.Projects.landingTaskCheckFailed,
+        "ERROR": OrbitL10n.Projects.landingTaskError,
+        "CANCELLED": OrbitL10n.Projects.landingTaskCancelled,
+        "SUPERSEDED": OrbitL10n.Projects.landingTaskSuperseded,
     ]
+
+    public static var landingSection: String { en.landingSection }
+    /// What each state of a landing attempt is called, wherever one is shown, in English.
+    public static var labels: [String: String] { labelKeys.mapValues { OrbitL10n(.en).t($0) } }
     /// The badge's ink per state: amber, blue, green, muted or red.
     public static let tones: [String: String] = [
         "QUEUED": "amber",
@@ -39,27 +86,23 @@ public enum TaskLandingCopy {
         "CANCELLED": "muted",
         "SUPERSEDED": "muted",
     ]
-    public static let taskPrefix = "Task "
-    public static let generation = "generation"
-    public static let stoppedWhile = "stopped while"
-    public static let onPrefix = "On "
-    public static let waitingNotQueued = "Waiting to land: the landing has not been queued yet"
+    public static func taskStatus(_ status: String) -> String { en.taskStatus(status) }
+    public static func generation(_ number: String) -> String { en.generation(number) }
+    public static func stoppedWhile(_ step: String) -> String { en.stoppedWhile(step) }
+    public static func on(_ main: String) -> String { en.on(main) }
+    public static var waitingNotQueued: String { en.waitingNotQueued }
     /// The two receipt sentences: a receipt says where the work IS, and no attempt after it takes
     /// that back.
-    public static func receiptOn(_ main: String) -> String {
-        "Its work is on \(main) by an existing receipt."
-    }
-    public static let receiptOnBranch = "Its work is on the project branch by an existing receipt."
+    public static func receiptOn(_ main: String) -> String { en.receiptOn(main) }
+    public static var receiptOnBranch: String { en.receiptOnBranch }
     /// The fact rows under the badge, in the web's order.
-    public static let targetLabel = "Target"
-    public static let queueWaitLabel = "Queue wait"
-    public static let queuedLabel = "Queued"
-    public static let startedLabel = "Started"
-    public static let heartbeatLabel = "Heartbeat"
-    public static let finishedLabel = "Finished"
-    /// The one liveness fact with no other place on this page: a legacy claim reports only between
-    /// steps. The web's `LANDING_LIVENESS_WORDS.REPORTS_ONLY_BETWEEN_STEPS`.
-    public static let reportsOnlyBetweenSteps = "Reports only between steps"
+    public static var targetLabel: String { en.targetLabel }
+    public static var queueWaitLabel: String { en.queueWaitLabel }
+    public static var queuedLabel: String { en.queuedLabel }
+    public static var startedLabel: String { en.startedLabel }
+    public static var heartbeatLabel: String { en.heartbeatLabel }
+    public static var finishedLabel: String { en.finishedLabel }
+    public static var reportsOnlyBetweenSteps: String { en.reportsOnlyBetweenSteps }
 
     /// §2.7a's cadence for the task page: a landing that RUNS is read every 4 s, a queued one every
     /// 15 s, and a settled one not at all.
@@ -128,22 +171,23 @@ public enum TaskLandingLogic {
     /// otherwise where the receipts say the work is — on `main`, the project's main branch by name.
     /// Nil when the task has no landing to speak of.
     public static func badge(_ integration: TaskIntegrationView?,
-                             main: String = "main") -> TaskLandingStatus.Badge? {
+                             main: String = "main", l10n: OrbitL10n = OrbitL10n(.en)) -> TaskLandingStatus.Badge? {
+        let words = TaskLandingCopy.Words(l10n)
         if let job = integration?.landTask {
             return TaskLandingStatus.Badge(
-                label: TaskLandingCopy.labels[job.state] ?? job.state,
+                label: words.label(job.state) ?? job.state,
                 tone: TaskLandingCopy.tones[job.state] ?? "muted")
         }
         switch integration?.state {
         // Done code work on a line whose landing has not been queued yet (§2.3 J-T1d).
         case "QUEUED":
-            return TaskLandingStatus.Badge(label: TaskLandingCopy.labels["QUEUED"]!,
+            return TaskLandingStatus.Badge(label: words.label("QUEUED")!,
                                            tone: TaskLandingCopy.tones["QUEUED"]!)
         case "ON_INTEGRATION_LINE":
-            return TaskLandingStatus.Badge(label: TaskLandingCopy.labels["LANDED"]!,
+            return TaskLandingStatus.Badge(label: words.label("LANDED")!,
                                            tone: TaskLandingCopy.tones["LANDED"]!)
         case "ON_UPSTREAM":
-            return TaskLandingStatus.Badge(label: "\(TaskLandingCopy.onPrefix)\(main)", tone: "green")
+            return TaskLandingStatus.Badge(label: words.on(main), tone: "green")
         default:
             return nil
         }
@@ -154,10 +198,12 @@ public enum TaskLandingLogic {
 
     /// The section, or nil for a task with no landing to speak of.
     public static func status(_ integration: TaskIntegrationView?, taskStatus: String? = nil,
-                              now: Date = Date(), main: String = "main") -> TaskLandingStatus? {
-        guard let integration, let badge = badge(integration, main: main) else { return nil }
+                              now: Date = Date(), main: String = "main",
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> TaskLandingStatus? {
+        guard let integration, let badge = badge(integration, main: main, l10n: l10n) else { return nil }
+        let words = TaskLandingCopy.Words(l10n)
         let job = integration.landTask
-        let phaseWords = ProjectPage.integrationPhaseWords(main)
+        let phaseWords = ProjectPage.integrationPhaseWords(main, l10n: l10n)
         let step: String?
         if let job, let phase = job.phase, job.state == "RUNNING" || stopped.contains(job.state) {
             step = phaseWords[phase]
@@ -175,65 +221,66 @@ public enum TaskLandingLogic {
         let runner = job?.runnerName
         let silent = liveness.map { $0 == "SILENT" }
             ?? (job?.state == "RUNNING" && (heartbeat == nil || now.timeIntervalSince(heartbeat!) > 600))
+        let noReportFor = l10n.t(OrbitL10n.Projects.landingPageNoReportFor, ["minutes": .number(minutes)])
+        let noReportYet = l10n.t(OrbitL10n.Projects.landingTaskNoReportYet)
         let noReport: String?
         if let liveness {
             switch liveness {
             case "LEASE_EXPIRED":
-                noReport = reported
-                    ? ProjectPage.landingNoReportFor(minutes) : ProjectPage.landingNoReportYet
+                noReport = reported ? noReportFor : noReportYet
             case "SILENT":
-                let who = (runner.flatMap { $0.isEmpty ? nil : $0 })
-                    .map { "\(ProjectPage.landingNoWordFromRunner) \($0)" }
-                    ?? ProjectPage.landingNoWordFromTheRunner
-                noReport = "\(who) for \(minutes)m"
+                noReport = (runner.flatMap { $0.isEmpty ? nil : $0 })
+                    .map { l10n.t(OrbitL10n.Projects.landingPageNoWordFromRunner, ["runner": .text($0), "minutes": .number(minutes)]) }
+                    ?? l10n.t(OrbitL10n.Projects.landingPageNoWordFromTheRunner, ["minutes": .number(minutes)])
             default:
                 noReport = nil
             }
         } else if silent {
-            noReport = reported
-                ? ProjectPage.landingNoReportFor(minutes) : ProjectPage.landingNoReportYet
+            noReport = reported ? noReportFor : noReportYet
         } else {
             noReport = nil
         }
-        let legacy = liveness == "LEGACY" ? TaskLandingCopy.reportsOnlyBetweenSteps : nil
+        let legacy = liveness == "LEGACY" ? words.reportsOnlyBetweenSteps : nil
         let receiptLine: String?
         if receipt, let job, job.state != "LANDED", job.state != "ALREADY_LANDED" {
             receiptLine = integration.state == "ON_UPSTREAM"
-                ? TaskLandingCopy.receiptOn(main) : TaskLandingCopy.receiptOnBranch
+                ? words.receiptOn(main) : words.receiptOnBranch
         } else {
             receiptLine = nil
         }
         // A task on a line whose landing has not been queued yet says so, as the web does.
         let baselineWait = job?.blockingReason?.code == "WAITING_BASELINE"
         let summary = job?.blockingReason?.summary
-        let reason = baselineWait ? [LandingCheckCopy.waiting, summary ?? "", LandingCheckCopy.resumes].joined(separator: "\n") : summary
-            ?? (job == nil && integration.state == "QUEUED" ? TaskLandingCopy.waitingNotQueued : nil)
+        let check = LandingCheckCopy.Words(l10n)
+        let reason = baselineWait ? [check.waiting, summary ?? "", check.resumes].joined(separator: "\n") : summary
+            ?? (job == nil && integration.state == "QUEUED" ? words.waitingNotQueued : nil)
         return TaskLandingStatus(
             badge: badge,
             generation: job?.generation,
-            step: step.map { job?.state == "RUNNING" ? $0 : "\(TaskLandingCopy.stoppedWhile) \($0)" },
+            step: step.map { job?.state == "RUNNING" ? $0 : words.stoppedWhile($0) },
             noReport: noReport, legacy: legacy,
             reason: reason,
             receipt: receiptLine,
-            facts: facts(job),
+            facts: facts(job, l10n: l10n),
             landingSessionId: job?.landingSessionId)
     }
 
     /// The six rows under the badge, from the job row's own columns.
-    static func facts(_ job: LandTaskIntegrationView?) -> [TaskLandingStatus.Fact] {
+    static func facts(_ job: LandTaskIntegrationView?, l10n: OrbitL10n = OrbitL10n(.en)) -> [TaskLandingStatus.Fact] {
         guard let job else { return [] }
+        let words = TaskLandingCopy.Words(l10n)
         func time(_ iso: String?) -> String {
             guard let iso, let date = RelativeTime.parse(iso) else { return "—" }
-            return instant.string(from: date)
+            return l10n.formatDate(date, template: "MMMdjmmss")
         }
         let wait = job.waitMs.map { $0 < 1_000 ? "0s" : RelativeTime.span(Double($0) / 1_000) } ?? "0s"
         return [
-            TaskLandingStatus.Fact(label: TaskLandingCopy.targetLabel, value: branch(job.targetRef)),
-            TaskLandingStatus.Fact(label: TaskLandingCopy.queueWaitLabel, value: wait),
-            TaskLandingStatus.Fact(label: TaskLandingCopy.queuedLabel, value: time(job.queuedAt)),
-            TaskLandingStatus.Fact(label: TaskLandingCopy.startedLabel, value: time(job.startedAt)),
-            TaskLandingStatus.Fact(label: TaskLandingCopy.heartbeatLabel, value: time(job.heartbeatAt)),
-            TaskLandingStatus.Fact(label: TaskLandingCopy.finishedLabel, value: time(job.finishedAt)),
+            TaskLandingStatus.Fact(label: words.targetLabel, value: branch(job.targetRef)),
+            TaskLandingStatus.Fact(label: words.queueWaitLabel, value: l10n.spanWords(wait)),
+            TaskLandingStatus.Fact(label: words.queuedLabel, value: time(job.queuedAt)),
+            TaskLandingStatus.Fact(label: words.startedLabel, value: time(job.startedAt)),
+            TaskLandingStatus.Fact(label: words.heartbeatLabel, value: time(job.heartbeatAt)),
+            TaskLandingStatus.Fact(label: words.finishedLabel, value: time(job.finishedAt)),
         ]
     }
 
@@ -241,12 +288,4 @@ public enum TaskLandingLogic {
     public static func branch(_ ref: String) -> String {
         ref.replacingOccurrences(of: "refs/heads/", with: "")
     }
-
-    /// One formatter for every fact instant, built once: the section redraws on each read.
-    private static let instant: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.dateFormat = "MMM d, h:mm:ss a"
-        return f
-    }()
 }

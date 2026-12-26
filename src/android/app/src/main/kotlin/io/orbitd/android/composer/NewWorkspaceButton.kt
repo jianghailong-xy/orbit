@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
@@ -35,6 +36,7 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 @Composable
 internal fun NewWorkspaceButton(machines: List<NewWorkspaceMachine>, open: (NewWorkspaceMachine) -> Unit) {
     if (machines.isEmpty()) return
+    val l10n = LocalOrbitL10n.current
     var menu by remember { mutableStateOf(false) }
     Box {
         Box(
@@ -42,7 +44,7 @@ internal fun NewWorkspaceButton(machines: List<NewWorkspaceMachine>, open: (NewW
                 .size(32.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button) { if (machines.size == 1) open(machines.first()) else menu = true }
-                .semantics { contentDescription = NewWorkspaceCopy.NEW_WORKSPACE }
+                .semantics { contentDescription = NewWorkspaceCopy.newWorkspace(l10n) }
                 .testTag("new-workspace"),
             contentAlignment = Alignment.Center,
         ) {
@@ -50,7 +52,7 @@ internal fun NewWorkspaceButton(machines: List<NewWorkspaceMachine>, open: (NewW
         }
         OrbitDropdownMenu(menu, onDismissRequest = { menu = false }) {
             Text(
-                NewWorkspaceCopy.NEW_WORKSPACE_ON,
+                NewWorkspaceCopy.newWorkspaceOn(l10n),
                 Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -62,7 +64,7 @@ internal fun NewWorkspaceButton(machines: List<NewWorkspaceMachine>, open: (NewW
                         Column {
                             Text(machine.name, maxLines = 1)
                             Text(
-                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online),
+                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online, l10n),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

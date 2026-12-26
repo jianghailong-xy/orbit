@@ -2,10 +2,18 @@
 // The rules are the native clients' — OrbitKit's `SessionFolderGrouping`, `SessionFolderCopy`,
 // `SessionMoveCopy` and `SessionWorkspaceMove` — and the words are theirs verbatim, so a folder or a
 // move reads the same on every client. Pure, so each rule is tested without mounting the console.
-import type { SessionMoveFolder, SessionMoveTarget, SessionMoveTargets } from '@orbit/shared';
+import {
+  t as englishT,
+  type createTranslator,
+  type SessionMoveFolder,
+  type SessionMoveTarget,
+  type SessionMoveTargets,
+} from '@orbit/shared';
 import { ApiError, type SessionFolder } from '../api';
 import { routeId } from './idCodec';
 import type { SessionListView } from './queries';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // ── The list ──
 
@@ -130,34 +138,44 @@ export const folderNameDraft = (draft: string): string | null => {
 
 // ── Words (OrbitKit's SessionFolderCopy / SessionMoveCopy, verbatim) ──
 
-export const FOLDER_COPY = {
-  newFolder: 'New Folder…',
-  newSession: 'New Session',
-  pin: 'Pin',
-  unpin: 'Unpin',
-  rename: 'Rename…',
-  delete: 'Delete Folder…',
-  deleteTitle: (name: string) => `Delete “${name}”?`,
+export const folderCopy = (t: TranslateFn = englishT) => ({
+  newFolder: t('sessions.folderNewFolder'),
+  newSession: t('sessions.folderNewSession'),
+  pin: t('sessions.listPin'),
+  unpin: t('sessions.listUnpin'),
+  rename: t('sessions.listRename'),
+  delete: t('sessions.folderDelete'),
+  deleteTitle: (name: string) => t('sessions.folderDeleteTitle', { name }),
   /** Names no number: the list that asks counts only the sessions in its own view (Open or
    *  Completed), while every session filed in the folder goes back to the list. */
-  deleteMessage: 'Its sessions move back to the list. No session is deleted.',
-  deleteConfirm: 'Delete',
-  namePlaceholder: 'Name',
-  editHint: 'Enter to save · Esc to cancel',
-  back: (workspace: string) => `Back to ${workspace}`,
-  more: 'Folder actions',
+  deleteMessage: t('sessions.folderDeleteMessage'),
+  deleteConfirm: t('common.delete'),
+  namePlaceholder: t('sessions.folderNamePlaceholder'),
+  editHint: t('sessions.folderEditHint'),
+  back: (workspace: string) => t('sessions.folderBack', { workspace }),
+  more: t('sessions.folderActions'),
   /** The column's search field on a folder's page, which opens the palette scoped to the folder. */
-  searchIn: (folder: string) => `Search in ${folder}`,
+  searchIn: (folder: string) => t('sessions.folderSearchIn', { folder }),
   /** The tag chip under it, and the empty page's way out of the filter. */
-  clearTag: (tag: string) => `Clear the “${tag}” filter`,
-  clearFilter: 'Clear filter',
-} as const;
+  clearTag: (tag: string) => t('sessions.folderClearTag', { tag }),
+  clearFilter: t('sessions.listClearFilter'),
+});
+/** The English words, for code that runs outside a rendered tree (and tests that read them). */
+export const FOLDER_COPY = folderCopy();
 
 /** A folder's page with nothing to list, naming what narrowed it: the view when it is Completed, and
  *  the tag when one filters it. */
-export const folderPageEmpty = (view: SessionListView, tag: string | null, place = 'this folder'): string => {
-  const what = view === 'completed' ? 'completed sessions' : 'sessions';
-  return tag ? `No ${what} with “${tag}” in ${place}.` : `No ${what} in ${place}.`;
+export const folderPageEmpty = (
+  view: SessionListView,
+  tag: string | null,
+  place?: string,
+  t: TranslateFn = englishT,
+): string => {
+  const where = place ?? t('sessions.folderThisFolder');
+  if (tag) {
+    return t(view === 'completed' ? 'sessions.folderEmptyCompletedTaggedIn' : 'sessions.folderEmptyTaggedIn', { tag, place: where });
+  }
+  return t(view === 'completed' ? 'sessions.folderEmptyCompletedIn' : 'sessions.folderEmptyIn', { place: where });
 };
 
 /**
@@ -176,26 +194,27 @@ export const placedByOwnFiling = (session: { projectMembership?: { role?: string
   return !role || role === 'COORDINATOR' || role === 'LANDING';
 };
 
-export const MOVE_COPY = {
-  title: 'Move',
-  action: 'Move…',
-  noFolder: 'No Folder',
-  newFolder: 'New Folder…',
-  folderGroup: (workspace: string) => `Folder in ${workspace}`,
-  anotherWorkspaceGroup: 'Move to Another Workspace',
-  runnerOffline: 'Runner offline',
-  loadingWorkspaces: 'Loading workspaces…',
-  moving: 'Moving…',
+export const moveCopy = (t: TranslateFn = englishT) => ({
+  title: t('sessions.folderMove'),
+  action: t('sessions.folderMoveEllipsis'),
+  noFolder: t('sessions.folderNoFolder'),
+  newFolder: t('sessions.folderNewFolder'),
+  folderGroup: (workspace: string) => t('sessions.folderFolderIn', { workspace }),
+  anotherWorkspaceGroup: t('sessions.folderAnotherWorkspace'),
+  runnerOffline: t('common.runnerOffline'),
+  loadingWorkspaces: t('sessions.folderLoadingWorkspaces'),
+  moving: t('sessions.folderMoving'),
   /** After the session's title when it is a project's coordinator. */
-  coordinatorOf: (project: string) => `Coordinator of ${project}`,
+  coordinatorOf: (project: string) => t('sessions.folderCoordinatorOf', { project }),
   /** Under Move to Another Workspace for a project's coordinator. */
-  coordinatorMoves: 'The project’s coordinator moves with it.',
-} as const;
+  coordinatorMoves: t('sessions.folderCoordinatorMoves'),
+});
+export const MOVE_COPY = moveCopy();
 
 /** Why a request failed, in a clause: the server's own sentence when it gave one. */
-const failureReason = (error: unknown): string => {
+const failureReason = (error: unknown, t: TranslateFn): string => {
   const text = error instanceof Error ? error.message.trim().replace(/\.$/, '') : '';
-  return text || 'something went wrong';
+  return text || t('sessions.folderSomethingWrong');
 };
 
 const isConflict = (error: unknown): boolean => error instanceof ApiError && error.status === 409;
@@ -207,27 +226,30 @@ export const folderNameFailure = (
   name: string,
   workspace: string,
   doing: 'created' | 'renamed',
+  t: TranslateFn = englishT,
 ): string =>
   isConflict(error)
-    ? `There’s already a folder named “${name}” in ${workspace}. Choose another name.`
-    : `The folder couldn’t be ${doing}: ${failureReason(error)}.`;
+    ? t('sessions.folderNameTaken', { name, workspace })
+    : t(doing === 'created' ? 'sessions.folderCreateFailure' : 'sessions.folderRenameFailure', { reason: failureReason(error, t) });
 
-export const folderDeleteFailure = (error: unknown): string =>
-  `The folder couldn’t be deleted: ${failureReason(error)}.`;
+export const folderDeleteFailure = (error: unknown, t: TranslateFn = englishT): string =>
+  t('sessions.folderDeleteFailure', { reason: failureReason(error, t) });
 
 /** The toast once a session has gone into a folder — or, moved to No Folder, out of the one it
  *  was in. */
 export const movedToFolderToast = (
   destination: { name: string } | null,
   origin: { name: string } | null,
+  t: TranslateFn = englishT,
 ): string =>
   destination
-    ? `Moved to “${destination.name}”`
+    ? t('sessions.folderMovedTo', { folder: destination.name })
     : origin
-      ? `Moved out of “${origin.name}”`
-      : 'Moved out of its folder';
+      ? t('sessions.folderMovedOut', { folder: origin.name })
+      : t('sessions.folderMovedOutOfFolder');
 
-export const movedToWorkspaceToast = (workspace: string): string => `Moved to ${workspace}`;
+export const movedToWorkspaceToast = (workspace: string, t: TranslateFn = englishT): string =>
+  t('sessions.folderMovedToWorkspace', { workspace });
 
 // ── Move to Another Workspace (OrbitKit's SessionWorkspaceMoveLogic) ──
 
@@ -267,37 +289,37 @@ export const moveTargetFolders = (
 
 /** The sentence under a workspace step's folders: the runner the session goes to and how the
  *  conversation comes along, the directory the agent works in, and an away runner. */
-export const moveTargetFooter = (target: SessionMoveTarget): string => {
-  const runner = target.runnerName ? ` (${target.runnerName})` : '';
+export const moveTargetFooter = (target: SessionMoveTarget, t: TranslateFn = englishT): string => {
+  const runner = target.runnerName;
   const sentences: string[] = [];
   if (target.conversation === 'continues') {
-    sentences.push(`Same runner${runner}. The conversation carries over as it is.`);
+    sentences.push(runner ? t('sessions.folderSameRunnerNamed', { runner }) : t('sessions.folderSameRunner'));
   } else if (target.conversation === 'rebuilt') {
-    sentences.push(
-      `Another runner${runner}. The conversation is rebuilt from Orbit’s record, its earlier parts summarized if it is long.`,
-    );
+    sentences.push(runner ? t('sessions.folderOtherRunnerNamed', { runner }) : t('sessions.folderOtherRunner'));
   } else if (target.conversation === 'handedOver') {
-    if (target.runnerName) sentences.push(`It runs on ${target.runnerName}.`);
-    sentences.push('The agent starts a new conversation with Orbit’s record of this one.');
-  } else if (target.runnerName) {
-    sentences.push(`It runs on ${target.runnerName}.`);
+    if (runner) sentences.push(t('sessions.folderRunsOn', { runner }));
+    sentences.push(t('sessions.folderHandedOver'));
+  } else if (runner) {
+    sentences.push(t('sessions.folderRunsOn', { runner }));
   }
-  if (target.workDir) sentences.push(`The agent works in ${target.workDir} from your next message.`);
+  if (target.workDir) sentences.push(t('sessions.folderWorksIn', { folder: target.workDir }));
   if (!target.runnerOnline) {
-    sentences.push(`${target.runnerName ?? 'The runner'} is offline: your next message waits for it.`);
+    sentences.push(runner ? t('sessions.folderRunnerOffline', { runner }) : t('sessions.folderTheRunnerOffline'));
   }
   return sentences.join(' ');
 };
 
-export const moveConfirmTitle = (target: SessionMoveTarget, answer?: SessionMoveTargets): string =>
-  answer?.coordinates ? `Move the coordinator to ${target.name}?` : `Move to ${target.name}?`;
+export const moveConfirmTitle = (
+  target: SessionMoveTarget,
+  answer?: SessionMoveTargets,
+  t: TranslateFn = englishT,
+): string =>
+  t(answer?.coordinates ? 'sessions.folderConfirmCoordinatorTitle' : 'sessions.folderConfirmTitle', { workspace: target.name });
 
 /** What the agent keeps when another runner rebuilds Claude's own conversation (§5.3), word for word on iOS and Android. */
-export const MOVE_REBUILT =
-  'The agent keeps the messages but not most tool output. If the conversation is long, its earlier parts are summarized.';
+export const MOVE_REBUILT = englishT('sessions.folderConfirmSummarized');
 /** What the agent keeps when its engine starts a new conversation led by Orbit's handoff (§5.3), likewise. */
-export const MOVE_HANDED_OVER =
-  'The agent starts a new conversation with Orbit’s record of this one: the messages, and one line per tool call. If the record is long, its earlier parts are summarized.';
+export const MOVE_HANDED_OVER = englishT('sessions.folderConfirmHandedOver');
 
 /** The confirmation's paragraphs (§5.3): the conversation goes, what the agent keeps of it when it is
  *  rebuilt or handed over, the changes stay on their branch in the old
@@ -308,41 +330,49 @@ export const moveConfirmParagraphs = (
   answer: SessionMoveTargets,
   target: SessionMoveTarget,
   fromWorkspace: string,
+  t: TranslateFn = englishT,
 ): string[] => {
-  const paragraphs = [`The conversation moves with it. Your next message continues it in ${target.name}.`];
+  const paragraphs = [t('sessions.folderConfirmConversation', { workspace: target.name })];
   if (target.conversation === 'rebuilt') {
-    paragraphs.push(MOVE_REBUILT);
+    paragraphs.push(t('sessions.folderConfirmSummarized'));
   } else if (target.conversation === 'handedOver') {
-    paragraphs.push(MOVE_HANDED_OVER);
+    paragraphs.push(t('sessions.folderConfirmHandedOver'));
   }
   // A project's coordinator takes its project along (the server writes both in one transaction).
   if (answer.coordinates) {
     paragraphs.push(
-      `${answer.coordinates.title} is coordinated from ${target.name} from now on, and its row moves to ${target.name}’s list. Its tasks keep running where they are.`,
+      t('sessions.folderConfirmCoordinates', { project: answer.coordinates.title, workspace: target.name }),
     );
   }
-  const files = moveFilesSentence(answer, fromWorkspace);
+  const files = moveFilesSentence(answer, fromWorkspace, t);
   if (files) paragraphs.push(files);
   if (answer.needsEnd && answer.coordinates) {
     // A released coordinator is not handed Orbit's updates (it is never revived for them): they wait
     // on the project page until someone messages it again.
-    paragraphs.push('Until you message it again, Orbit’s updates for the project wait on the project page.');
+    paragraphs.push(t('sessions.folderConfirmUpdatesWait'));
   }
   return paragraphs;
 };
 
 /** What becomes of the changes the session made: how many aren't merged yet, on which branch, in
  *  which workspace. Null when the session changed nothing on a branch. */
-export const moveFilesSentence = (answer: SessionMoveTargets, fromWorkspace: string): string | null => {
+export const moveFilesSentence = (
+  answer: SessionMoveTargets,
+  fromWorkspace: string,
+  t: TranslateFn = englishT,
+): string | null => {
   if (!answer.branch || answer.changedFiles <= 0) return null;
   const unmerged = answer.unmergedFiles;
-  if (unmerged <= 0) return `Changes made so far stay on branch ${answer.branch} in ${fromWorkspace}.`;
-  const files = unmerged === 1 ? '1 changed file isn’t' : `${unmerged} changed files aren’t`;
-  const they = unmerged === 1 ? 'It stays' : 'They stay';
-  return `${files} merged into ${answer.mergeTarget ?? 'main'} yet. ${they} on branch ${answer.branch} in ${fromWorkspace}.`;
+  if (unmerged <= 0) return t('sessions.folderFilesStay', { branch: answer.branch, workspace: fromWorkspace });
+  return t('sessions.folderFilesUnmerged', {
+    count: unmerged,
+    target: answer.mergeTarget ?? 'main',
+    branch: answer.branch,
+    workspace: fromWorkspace,
+  });
 };
 
 /** The move's reason goes below the failed-action title. A refusal (409) is the server's own
  *  sentence, shown as it is; other failures also show only their reason. */
-export const moveFailureText = (error: unknown): string =>
-  (error instanceof Error && error.message.trim()) || 'something went wrong';
+export const moveFailureText = (error: unknown, t: TranslateFn = englishT): string =>
+  (error instanceof Error && error.message.trim()) || t('sessions.folderSomethingWrong');

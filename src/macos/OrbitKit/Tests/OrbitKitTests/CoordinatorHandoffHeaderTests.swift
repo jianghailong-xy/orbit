@@ -84,7 +84,7 @@ final class CoordinatorHandoffHeaderTests: XCTestCase {
               let capsuleEnd = console.range(of: "private func questionCapsule", range: capsule.upperBound..<console.endIndex)
         else { return XCTFail("ConsoleView.handingOverCapsule was not found") }
         let body = String(console[capsule.upperBound..<capsuleEnd.lowerBound])
-        XCTAssertTrue(body.contains("Text(CoordinatorHandoffCopy.badgeHandingOver)"), "the web and Mac headers' word")
+        XCTAssertTrue(body.contains("Text(l10n.t(OrbitL10n.Sessions.consoleHandoffBadge))"), "the web and Mac headers' word")
         XCTAssertFalse(body.contains("Button"), "nothing to press: the transcript's row carries the actions")
     }
 

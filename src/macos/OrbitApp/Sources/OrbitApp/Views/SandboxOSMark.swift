@@ -43,9 +43,10 @@ struct SandboxOSMark<Dot: View>: View {
 }
 
 /// "Linux · orbit-sandbox · ", its system's name first and strongest; without the last separator when nothing follows.
-func sandboxMachineLead(kind: String?, detail: String?, strong: Color, alone: Bool = false) -> Text {
+func sandboxMachineLead(kind: String?, detail: String?, strong: Color, alone: Bool = false,
+                        l10n: OrbitL10n = OrbitL10n(.en)) -> Text {
     let os = SandboxOS(kind: kind)
-    let name = os.map { Text($0.title).fontWeight(.semibold).foregroundStyle(strong) } ?? Text(verbatim: "")
+    let name = os.map { Text($0.title(l10n)).fontWeight(.semibold).foregroundStyle(strong) } ?? Text(verbatim: "")
     let rest = [os == nil ? nil : "", detail, alone ? nil : ""].compactMap { $0 }.joined(separator: " · ")
     return name + Text(verbatim: rest)
 }
@@ -55,6 +56,7 @@ struct SandboxTypeTiles: View {
     let types: [SandboxOS]
     let card: Color
     let border: Color
+    @Environment(\.l10n) private var l10n
 
     /// The kinds this build can name, in the order the server gave them.
     static func types(_ usage: SandboxUsage?) -> [SandboxOS] {
@@ -68,8 +70,8 @@ struct SandboxTypeTiles: View {
                     SandboxOSIcon(kind: os.rawValue, size: 28)
                         .foregroundStyle(Color.accentColor)
                         .padding(.bottom, 5)
-                    Text(os.title).font(.orbitSubtext.weight(.semibold)).foregroundStyle(Color.primary)
-                    Text(os.use).font(.orbitMeta).foregroundStyle(Color.secondary)
+                    Text(os.title(l10n)).font(.orbitSubtext.weight(.semibold)).foregroundStyle(Color.primary)
+                    Text(os.use(l10n)).font(.orbitMeta).foregroundStyle(Color.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 6)

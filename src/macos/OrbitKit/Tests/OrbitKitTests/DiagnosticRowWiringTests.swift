@@ -46,7 +46,7 @@ final class DiagnosticRowWiringTests: XCTestCase {
         let item = try section(try source(Self.console), from: "struct TranscriptItemView: View {",
                                to: "private func steerControls(")
         let notice = try section(item, from: "case .notice(let id, let message, _, _):", to: "case .diagnostic(let notice):")
-        XCTAssertTrue(notice.contains(#"Label(message, systemImage: "exclamationmark.triangle.fill")"#)
+        XCTAssertTrue(notice.contains(#"Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")"#)
                       && notice.contains(": Color.orange)"),
                       "a notice keeps the warning tone on its whole line")
         XCTAssertTrue(item.contains(#"case .diagnostic(let notice):"#)
@@ -60,7 +60,7 @@ final class DiagnosticRowWiringTests: XCTestCase {
                               to: "struct SandboxFixActionView: View {")
         XCTAssertTrue(row.contains(#"Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)"#),
                       "the mark keeps the warning tone")
-        XCTAssertTrue(row.contains("Text(notice.label).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)"),
+        XCTAssertTrue(row.contains("Text(l10n.diagnosticLabel(notice.label)).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)"),
                       "the label is dim")
         XCTAssertTrue(row.contains("Text(notice.text).foregroundStyle(.secondary)"), "the engine's words are grey")
         XCTAssertTrue(row.contains(#"Text("×\(notice.repeats)")"#)
@@ -74,15 +74,15 @@ final class DiagnosticRowWiringTests: XCTestCase {
     func testTheSandboxWarningDrawsTheAgentAtWorkOrTheButton() throws {
         let action = try section(try source(Self.console), from: "struct SandboxFixActionView: View {",
                                  to: "/// What `TranscriptView` watches")
-        XCTAssertTrue(action.contains("RunnerAgentFixLogic.sandboxState(console.runnerAgentFix)"),
+        XCTAssertTrue(action.contains("RunnerAgentFixLogic.sandboxState(console.runnerAgentFix, l10n: l10n)"),
                       "the row reads this machine's agent-fix state")
-        XCTAssertTrue(action.contains("Button(RunnerPageCopy.AGENT_FIX_BUTTON) { Task { await console.fixSandbox() } }"),
+        XCTAssertTrue(action.contains("Button(RunnerPageCopy.agentFixButton(l10n)) { Task { await console.fixSandbox() } }"),
                       "the press starts the agent on that machine")
-        XCTAssertTrue(action.contains("RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName)"),
+        XCTAssertTrue(action.contains("RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName, l10n: l10n)"),
                       "the fixing line names the workspace")
-        XCTAssertTrue(action.contains("RunnerPageCopy.agentFixFixed(workspace: workspaceName)"),
+        XCTAssertTrue(action.contains("RunnerPageCopy.agentFixFixed(workspace: workspaceName, l10n: l10n)"),
                       "a finished row says what was done with it")
-        XCTAssertTrue(action.contains("Button(RunnerPageCopy.AGENT_FIX_OPEN_SESSION) { openSession(sessionId) }"),
+        XCTAssertTrue(action.contains("Button(RunnerPageCopy.agentFixOpenSession(l10n)) { openSession(sessionId) }"),
                       "the finished row still opens that session")
     }
 }

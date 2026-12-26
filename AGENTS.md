@@ -62,13 +62,14 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 5. Copy Is English
 
-**Every word a person or an agent reads is English.**
+**English is the canonical source for product copy.**
 
-That is every label a client draws (web, macOS/iOS, Android) and every sentence the server or a runner writes: errors, notifications, session titles, task comments, prompts.
-
-- Design boards and task descriptions are often written in Chinese. That is the owner's working language, not the copy to ship: translate what you take from them.
-- `src/web/src/copyLanguage.test.ts` counts the Chinese string literals in every product source file and fails on new ones.
-- The one exception is the help center's article library: English is the source (`docs/help/<category>/<slug>.md`), and a translated copy ships beside it (`docs/help/<language>/<category>/<slug>.md`) for readers who choose that language. Those articles, and the language picker's own names for languages (English, 中文), are the only place another language ships; the help center's chrome stays English.
+- Write new UI and human-facing server copy in `src/shared/locales/en/<namespace>.json` with a matching Simplified Chinese translation in `src/shared/locales/zh-Hans/<namespace>.json`. Run `node scripts/gen-i18n.mjs` and use the generated keys and locale-aware formatters. Keep hand-written product copy English during migration.
+- Design boards and task descriptions are often written in Chinese. Translate them into canonical English copy, then add catalog translations.
+- `src/web/src/copyLanguage.test.ts` guards hand-written product code against new Chinese literals. Generated i18n directories and the native names in `UI_LANGUAGES` and `HELP_LANGUAGES` are the language-specific exceptions. Existing parsing of historical records and owner input retains its narrowly counted exceptions.
+- Agent-facing copy, runner logs, MCP receipts, stored system errors and public marketing/SEO pages stay English. Human-facing copy at client and server edges follows `uiLanguage`, independently of Session Translation.
+- Help articles remain English source Markdown with translated copies under `docs/help/<language>/<category>/<slug>.md`. Help chrome follows the UI language.
+- See `docs/design/language-switching.md` for the product scope, architecture, and rollout.
 
 ## 6. CI Verification
 

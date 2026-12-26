@@ -70,13 +70,18 @@ public enum PromptOptimizationContext: Equatable, Sendable, Decodable {
     }
 
     /// The chip's words, or nil for a kind the card does not draw.
-    public var chip: String? {
+    public var chip: String? { words(OrbitL10n(.en)) }
+
+    /// The chip's words in the UI language (web `usedLabel`).
+    public func words(_ l10n: OrbitL10n) -> String? {
         switch self {
-        case .turns(let n):        return n == 1 ? "this session's last turn" : "this session's last \(n) turns"
-        case .recap:               return "session recap"
-        case .project(let title):  return "project \"\(title)\" goal"
-        case .wiki(let n):         return n == 1 ? "1 wiki entry" : "\(n) wiki entries"
-        case .workspace(let name): return "workspace \"\(name)\""
+        case .turns(let n):
+            return n == 1 ? l10n.t(OrbitL10n.Sessions.optimizerSourceLastTurn)
+                          : l10n.t(OrbitL10n.Sessions.optimizerSourceTurns, ["count": .number(n)])
+        case .recap:               return l10n.t(OrbitL10n.Sessions.optimizerSourceRecap)
+        case .project(let title):  return l10n.t(OrbitL10n.Sessions.optimizerSourceProject, ["title": .text(title)])
+        case .wiki(let n):         return l10n.t(OrbitL10n.Sessions.optimizerSourceWiki, ["count": .number(n)])
+        case .workspace(let name): return l10n.t(OrbitL10n.Sessions.optimizerSourceWorkspaceQuoted, ["name": .text(name)])
         case .unknown:             return nil
         }
     }
@@ -129,76 +134,120 @@ public struct PromptOptimization: Decodable, Equatable, Sendable {
     public var insertText: String { gloss ?? text }
 
     /// The "Used: …" chips, in the server's order.
-    public var chips: [String] { contextUsed.compactMap(\.chip) }
+    public var chips: [String] { chipWords(OrbitL10n(.en)) }
+
+    /// The "Used: …" chips in the UI language.
+    public func chipWords(_ l10n: OrbitL10n) -> [String] { contextUsed.compactMap { $0.words(l10n) } }
 }
 
 // MARK: - Copy
 
-/// Every word the iOS and macOS clients show about the optimizer (board frames 1–6).
+/// Every word the iOS and macOS clients show about the optimizer (board frames 1–6): the catalog's
+/// `sessions.optimizer*` keys, the web's too. The static words are English; a view draws `Words(l10n)`.
 public enum PromptOptimizerCopy {
-    // Settings (frames 1 and 1b)
-    public static let title = "Prompt optimizer"
-    public static let hint = "Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft."
-    public static let unavailable = "This server has no DeepSeek key (DEEPSEEK_API_KEY), so it cannot optimize prompts."
     /// The switch's accessibility identifier: a Mac Form draws a Toggle with no label of its own.
     public static let toggleIdentifier = "settings.promptOptimizer.enabled"
-
-    // Composer (frames 2–3)
-    public static let optimize = "Optimize"
-    public static let optimizing = "Optimizing…"
-    public static let optimizeHelp = "Have DeepSeek improve this draft before you send it"
-    /// The Mac's ✦ tooltip: optimizeHelp with the keys that press it there. Android, with no Tab, says optimizeHelp.
-    public static let optimizeHelpWithKeys = optimizeHelp + " · Tab · ⌘⇧O"
-    public static let cancelHelp = "Stop optimizing"
     public static let buttonIdentifier = "composer.optimize"
-
-    // The suggestion (frame 4)
-    public static let cardTitle = "Optimized prompt"
-    public static let basedOnEarlierDraft = "Based on an earlier draft"
-    public static let used = "Used:"
-    public static let use = "Use"
-    public static let editThenUse = "Edit, then use"
-    /// A phone's shorter "Edit, then use".
-    public static let edit = "Edit"
-    /// A phone's line under the gloss (as under a bilingual message): "Sent to the agent in English",
-    /// and its Show / Hide for the prompt beneath.
-    public static func sentToAgent(_ language: TranslationLanguage?) -> String {
-        TranslationCopy.sentToAgentLabel(language ?? .agentDefault)
-    }
-    public static let show = "Show"
-    public static let hide = "Hide"
-    /// A phone's "Used:" chips as one line: "Used this session's last 106 turns · session recap".
-    public static func usedLine(_ chips: [String]) -> String { "Used " + chips.joined(separator: " · ") }
-    public static let tryAgain = "Try again"
-    public static let dismiss = "Dismiss"
-    /// The Mac card's keys: Tab in the box is Use (as it takes a reply suggestion), Esc dismisses.
-    public static let keysHint = "Tab uses it · Esc dismisses · your draft is kept"
     /// The key drawn inside Use on a Mac.
     public static let useKey = "Tab"
-    /// From the gloss the card opens on to the prompt the agent receives: the prompt's own language
-    /// ("Show in English"), or "Show original" for a code this client does not know.
-    public static func showPrompt(_ language: TranslationLanguage?) -> String {
-        language.map(showIn) ?? TranslationCopy.showOriginal
-    }
-    public static func showIn(_ language: TranslationLanguage) -> String { "Show in \(language.bareName)" }
-    /// Under a gloss (D2): which language the agent gets, so the reader knows what they are not reading.
-    public static func agentReceives(_ language: TranslationLanguage?) -> String {
-        "The agent receives the \(language?.bareName ?? "translated") version."
+
+    /// The optimizer's words in one UI language.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func t(_ key: String) -> String { l10n.t(key) }
+
+        // Settings (frames 1 and 1b)
+        public var title: String { t(OrbitL10n.Settings.promptOptimizer) }
+        public var hint: String { t(OrbitL10n.Settings.promptOptimizerDescription) }
+        public var unavailable: String { t(OrbitL10n.Settings.promptOptimizerUnavailable) }
+
+        // Composer (frames 2–3)
+        public var optimize: String { t(OrbitL10n.Sessions.optimizerOptimize) }
+        public var optimizing: String { t(OrbitL10n.Sessions.optimizerOptimizing) }
+        public var optimizeHelp: String { t(OrbitL10n.Sessions.optimizerHelp) }
+        /// The Mac's ✦ tooltip: optimizeHelp with the keys that press it there. Android, with no Tab, says optimizeHelp.
+        public var optimizeHelpWithKeys: String { optimizeHelp + " · Tab · ⌘⇧O" }
+        public var cancelHelp: String { t(OrbitL10n.Sessions.optimizerCancelHelp) }
+
+        // The suggestion (frame 4)
+        public var cardTitle: String { t(OrbitL10n.Sessions.optimizerCardTitle) }
+        public var basedOnEarlierDraft: String { t(OrbitL10n.Sessions.optimizerBasedOnEarlier) }
+        public var used: String { t(OrbitL10n.Sessions.optimizerUsed) }
+        public var use: String { t(OrbitL10n.Sessions.optimizerUse) }
+        public var editThenUse: String { t(OrbitL10n.Sessions.optimizerEditThenUse) }
+        /// A phone's shorter "Edit, then use".
+        public var edit: String { t(OrbitL10n.Sessions.optimizerEdit) }
+        /// A phone's line under the gloss (as under a bilingual message): "Sent to the agent in English",
+        /// and its Show / Hide for the prompt beneath.
+        public func sentToAgent(_ language: TranslationLanguage?) -> String {
+            TranslationCopy.Words(l10n).sentToAgentLabel(language ?? .agentDefault)
+        }
+        public var show: String { t(OrbitL10n.Sessions.optimizerShow) }
+        public var hide: String { t(OrbitL10n.Sessions.optimizerHide) }
+        /// A phone's "Used:" chips as one line: "Used this session's last 106 turns · session recap".
+        public func usedLine(_ chips: [String]) -> String {
+            l10n.t(OrbitL10n.Sessions.optimizerUsedLine, ["sources": .text(chips.joined(separator: " · "))])
+        }
+        public var tryAgain: String { t(OrbitL10n.Sessions.optimizerTryAgain) }
+        public var dismiss: String { t(OrbitL10n.Common.dismiss) }
+        /// The Mac card's keys: Tab in the box is Use (as it takes a reply suggestion), Esc dismisses.
+        public var keysHint: String { t(OrbitL10n.Sessions.optimizerKeysHint) }
+        /// From the gloss the card opens on to the prompt the agent receives: the prompt's own language
+        /// ("Show in English"), or "Show original" for a code this client does not know.
+        public func showPrompt(_ language: TranslationLanguage?) -> String {
+            language.map(showIn) ?? TranslationCopy.Words(l10n).showOriginal
+        }
+        public func showIn(_ language: TranslationLanguage) -> String {
+            l10n.t(OrbitL10n.Sessions.optimizerShowIn, ["language": .text(language.localizedShortName(l10n))])
+        }
+        /// Under a gloss (D2): which language the agent gets, so the reader knows what they are not reading.
+        public func agentReceives(_ language: TranslationLanguage?) -> String {
+            guard let language else { return t(OrbitL10n.Sessions.optimizerAgentReceivesTranslated) }
+            return l10n.t(OrbitL10n.Sessions.optimizerAgentReceives, ["language": .text(language.localizedShortName(l10n))])
+        }
+
+        // After Use (frame 5) and failure (frame 6)
+        public var replaced: String { t(OrbitL10n.Sessions.optimizerReplaced) }
+        public var undo: String { t(OrbitL10n.Sessions.optimizerUndo) }
+        public var failed: String { t(OrbitL10n.Sessions.optimizerFailed) }
+        /// A guest's daily-limit line when the server's 429 carries no sentence (web `PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK`).
+        public var dailyLimitFallback: String { t(OrbitL10n.Sessions.optimizerDailyLimit) }
+        /// The daily-limit line as it is drawn: the server's own sentence, or the fallback in the UI language.
+        public func dailyLimit(_ message: String) -> String {
+            message == PromptOptimizerCopy.dailyLimitFallback ? dailyLimitFallback : message
+        }
     }
 
-    // After Use (frame 5) and failure (frame 6)
-    public static let replaced = "Draft replaced with the optimized prompt"
-    public static let undo = "Undo"
-    public static let failed = "Couldn't optimize this draft."
-    /// A guest's daily-limit line when the server's 429 carries no sentence (web `PROMPT_OPTIMIZER_DAILY_LIMIT_FALLBACK`).
-    public static let dailyLimitFallback = "You've reached today's limit for \u{2726} Optimize."
-}
-
-extension TranslationLanguage {
-    /// The language's name without its parenthesis: "Chinese", as "Show in Chinese" says it.
-    public var bareName: String {
-        name.range(of: " (").map { String(name[..<$0.lowerBound]) } ?? name
-    }
+    private static let en = Words(OrbitL10n(.en))
+    public static var title: String { en.title }
+    public static var hint: String { en.hint }
+    public static var unavailable: String { en.unavailable }
+    public static var optimize: String { en.optimize }
+    public static var optimizing: String { en.optimizing }
+    public static var optimizeHelp: String { en.optimizeHelp }
+    public static var optimizeHelpWithKeys: String { en.optimizeHelpWithKeys }
+    public static var cancelHelp: String { en.cancelHelp }
+    public static var cardTitle: String { en.cardTitle }
+    public static var basedOnEarlierDraft: String { en.basedOnEarlierDraft }
+    public static var used: String { en.used }
+    public static var use: String { en.use }
+    public static var editThenUse: String { en.editThenUse }
+    public static var edit: String { en.edit }
+    public static func sentToAgent(_ language: TranslationLanguage?) -> String { en.sentToAgent(language) }
+    public static var show: String { en.show }
+    public static var hide: String { en.hide }
+    public static func usedLine(_ chips: [String]) -> String { en.usedLine(chips) }
+    public static var tryAgain: String { en.tryAgain }
+    public static var dismiss: String { en.dismiss }
+    public static var keysHint: String { en.keysHint }
+    public static func showPrompt(_ language: TranslationLanguage?) -> String { en.showPrompt(language) }
+    public static func showIn(_ language: TranslationLanguage) -> String { en.showIn(language) }
+    public static func agentReceives(_ language: TranslationLanguage?) -> String { en.agentReceives(language) }
+    public static var replaced: String { en.replaced }
+    public static var undo: String { en.undo }
+    public static var failed: String { en.failed }
+    public static var dailyLimitFallback: String { en.dailyLimitFallback }
 }
 
 // MARK: - Rules

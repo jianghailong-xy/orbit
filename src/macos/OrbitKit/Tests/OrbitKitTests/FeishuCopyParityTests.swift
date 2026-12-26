@@ -2,8 +2,9 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// Settings → Feishu says what the web's page says. `FeishuCopy` is a hand-copy of the web's three Feishu files and the
-/// names in shared `feishu.ts`; all are read as text here. A missing web file is a failure and never an `XCTSkip`.
+/// Settings → Feishu says what the web's page says, through the same shared catalog keys (`OrbitL10n.Settings`)
+/// read by the web's three Feishu files and the names in shared `feishu.ts`. A missing web file is a failure and
+/// never an `XCTSkip`.
 final class FeishuCopyParityTests: XCTestCase {
     private enum ParityError: Error { case noRepo(String) }
 
@@ -17,57 +18,73 @@ final class FeishuCopyParityTests: XCTestCase {
         throw ParityError.noRepo(relative)
     }
 
-    /// The web's files as the sentences they draw: literals joined over `+`, a JSX text's line breaks as spaces, and
-    /// its escapes undone.
-    private func webText() throws -> String {
-        let text = try ["src/web/src/pages/FeishuIntegrationPage.tsx", "src/web/src/pages/FeishuAgentSetup.tsx",
-                        "src/web/src/pages/FeishuConnectGroupPage.tsx"].map(source).joined(separator: "\n")
-        return text
-            .replacingOccurrences(of: #"['"`]\s*\+\s*['"`]"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "&apos;", with: "'")
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "\\'", with: "'")
-    }
-
-    func testEverySentenceIsTheWebs() throws {
-        let web = try webText()
-        typealias C = FeishuCopy
-        var sentences = [
-            C.description, C.loadFailed, C.notAllowed, C.notAllowedWithApp, C.notAllowedNoApp,
-            C.yourApp, C.needsSecret, C.secretUnreadable, C.problem, C.secretSaved, C.secretSavedUnreadable, C.noEvent,
-            C.useApp, C.useAppHint, C.alerts, C.alertsHint, C.detail, C.detailHint, C.approvals, C.approvalsHint,
-            C.showOrbit, C.showOrbitHint, C.defaultWorkspace, C.defaultWorkspaceHint, C.noDefaultWorkspace,
-            C.changeFailed, C.replaceCredentials, C.removeApp, C.removeTitle, C.removeDetail, C.removed, C.removeFailed,
-            C.account, C.unnamedOwner, C.noOwner, C.nameUnread, C.nameUnreadDetail, C.copyFixPrompt, C.ownerHint,
-            C.codeHint, C.openBot, C.connectAccount, C.anotherCode, C.differentAccount, C.codeFailed, C.disconnect,
-            C.disconnectTitle, C.disconnectDetail, C.disconnected, C.disconnectedDetail, C.disconnectFailed,
-            C.sendTest, C.sendTestNeedsOwner, C.testSent, C.testSentDetail, C.testFailed,
-            C.access, C.openToOthers, C.onlyYou, C.onlyYouHint, C.everyone, C.everyoneHint, C.othersSessions,
-            C.workspaceHint, C.chooseWorkspace, C.limitsHint, C.eachPerson, C.everyoneTogether, C.openConsequence,
-            C.openAvailability, C.openConsole, C.ownerChannelNote, C.accessOpened, C.accessClosed, C.accessFailed,
-            C.groups, C.groupsHint, C.groupsHintOpen, C.groupsLoadFailed, C.noGroups, C.noGroupsOpen, C.unnamedGroup,
-            C.ownSettings, C.usesSettingsAbove, C.botRemoved, C.groupOff, C.openGroupOff, C.openGroupIdle,
-            C.groupChangeFailed, C.removeGroup, C.removeGroupDetail, C.groupRemoved, C.groupRemoveFailed,
-            C.connectApp, C.appIDPlaceholder, C.secretPlaceholder, C.secretAgainPlaceholder, C.credentialsHint,
-            C.saveFailed, C.saved, C.savedDetail,
-            C.agentTitle, C.agentHelp, C.agentLaunch, C.manageTitle, C.manageHelp, C.manageLaunch, C.launchHint,
-            C.launchFailed, C.haveCode, C.checkCode, C.approveTitle, C.codeNotFound, C.codeUnavailable, C.requestOver,
-            C.willReplace, C.approveSecretPlaceholder, C.approveSecretHint, C.confirmReplace, C.approve, C.approved,
-            C.approvedDetail, C.approveFailed, C.declined, C.declineFailed, C.requestOverTitle("EXPIRED"),
-            C.steps, C.stepCreate, C.stepCreateDetail, C.stepPermissions, C.stepPermissionsNote, C.stepCredentials,
-            C.stepCredentialsDetail, C.stepConnection, C.stepConnectionDetail, C.stepCallback, C.stepConnectionNote,
-            C.stepPublish, C.stepPublishDetail, C.oneConsumer,
-            C.agentPrompt(origin: "${origin}"),
-            C.groupRemovedFixPrompt(origin: "${origin}", group: "${groupName}"),
+    func testEveryCatalogKeyIsSharedWithWebAndTranslated() throws {
+        let web = try ["src/web/src/pages/FeishuIntegrationPage.tsx", "src/web/src/pages/FeishuAgentSetup.tsx",
+                       "src/web/src/pages/FeishuConnectGroupPage.tsx"].map(source).joined(separator: "\n")
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        typealias S = OrbitL10n.Settings
+        let keys = [
+            S.feishuPageDescription, S.feishuLoadFailed, S.feishuNotAllowedNotice, S.feishuNotAllowedWithApp,
+            S.feishuNotAllowedNoApp, S.feishuYourApp, S.feishuBadgeNeedsSecret, S.feishuSecretUnreadableNotice,
+            S.feishuAppProblemTitle, S.feishuSecretSavedState, S.feishuSecretUnreadableState, S.feishuNoEventsYet,
+            S.feishuUseThisApp, S.feishuUseThisAppHint, S.feishuSendAlerts, S.feishuAlertsHint,
+            S.feishuIncludeDetails, S.feishuMessageDetailHint, S.feishuAnswerApprovals, S.feishuApprovalsHint,
+            S.feishuShowOrbit, S.feishuShowOrbitHint, S.feishuDefaultWorkspace, S.feishuDefaultWorkspaceHint,
+            S.feishuNoDefaultWorkspace, S.feishuChangeAppFailed, S.feishuReplaceCredentials, S.feishuRemoveApp,
+            S.feishuRemoveAppTitle, S.feishuRemoveAppDescription, S.feishuAppRemoved, S.feishuRemoveAppFailed,
+            S.feishuYourFeishuAccount, S.feishuUnknownOwnerName, S.feishuNoOwnerYet, S.feishuOwnerNameMissingTitle,
+            S.feishuOwnerNameMissingDesc, S.feishuCopyFixPrompt, S.feishuOwnerHint, S.feishuSendCodeHint,
+            S.feishuOpenBot, S.feishuConnectAccount, S.feishuGenerateAnotherCode, S.feishuConnectDifferentAccount,
+            S.feishuGenerateCodeFailed, S.feishuDisconnectOwnerTitle, S.feishuDisconnectOwnerDesc,
+            S.feishuOwnerDisconnected, S.feishuOwnerDisconnectedDetail, S.feishuDisconnectFailed,
+            S.feishuSendTest, S.feishuConnectAccountFirst, S.feishuTestSent, S.feishuTestSentDetail, S.feishuTestFailed,
+            S.feishuWhoCanUseBot, S.feishuOpenToOthers, S.feishuAccessOwnerOnly, S.feishuAccessOwnerOnlyHint,
+            S.feishuAccessAvailability, S.feishuAccessAvailabilityHint, S.feishuSessionsOthersStart,
+            S.feishuWorkspaceSafeHint, S.feishuChooseWorkspace, S.feishuLimitsHint, S.feishuEachPerson,
+            S.feishuEveryoneTogether, S.feishuOpenAccessConsequence, S.feishuOpenAccessAvailability,
+            S.feishuOpenDevConsole, S.feishuAccessOwnerChannelNote, S.feishuBotOpenToast, S.feishuBotOwnerOnlyToast,
+            S.feishuSaveAccessFailed, S.feishuGroupsTitle, S.feishuGroupsHintOwnerOnly, S.feishuGroupsHintOpen,
+            S.feishuLoadGroupsFailed, S.feishuNoGroupsConnected, S.feishuNoGroupUsedYet, S.feishuUnnamedGroup,
+            S.feishuOwnSettings, S.feishuUsesSettingsAbove, S.feishuOffReasonBotRemoved, S.feishuOffReasonOwner,
+            S.feishuOpenGroupOff, S.feishuOpenGroupIdle, S.feishuChangeGroupFailed, S.feishuRemoveGroup,
+            S.feishuRemoveGroupDesc, S.feishuGroupRemoved, S.feishuRemoveGroupFailed, S.feishuConnectYourApp,
+            S.feishuSecretPastePlaceholder, S.feishuSecretReenterPlaceholder, S.feishuSecretVerifyHint,
+            S.feishuSaveAppFailed, S.feishuAppSaved, S.feishuAppSavedDetail, S.feishuSetUpWithAgent,
+            S.feishuSetUpWithAgentHelp, S.feishuSetUpWithOrbitAgent, S.feishuConfigureWithAgentTitle,
+            S.feishuConfigureWithAgentHelp, S.feishuConfigureWithOrbitAgent, S.feishuOpensCloudBrowser,
+            S.feishuStartAgentFailed, S.feishuHaveSetupCodeLink, S.feishuCheckCode, S.feishuApproveAppTitle,
+            S.feishuSetupCodeNotFound, S.feishuSetupCodeUnavailable, S.feishuSetupRetryDesc,
+            S.feishuReplaceAppWarningTitle, S.feishuApproveSecretPlaceholder, S.feishuApproveSecretHint,
+            S.feishuReplaceConfirmCheck, S.feishuApproveAndConnect, S.feishuAppApprovedToast,
+            S.feishuAppApprovedDetail, S.feishuApproveFailed, S.feishuSetupDeclinedToast, S.feishuDeclineFailed,
+            S.feishuSetupExpiredTitle, S.feishuSetupStepsTitle, S.feishuStep1Title, S.feishuStep1Body,
+            S.feishuStep2Title, S.feishuStep2Note, S.feishuStep3Title, S.feishuStep3Body,
+            S.feishuStep4Title, S.feishuStep4Body, S.feishuStep4CallbackIntro, S.feishuStep4Note,
+            S.feishuStep5Title, S.feishuStep5Body, S.feishuOneConsumerNote,
+            S.feishuGroupModeDefault, S.feishuGroupModeDefaultHint, S.feishuGroupModePlan, S.feishuGroupModePlanHint,
+            S.feishuGroupModeAcceptEdits, S.feishuGroupModeAcceptEditsHint, S.feishuGroupModeAuto,
+            S.feishuGroupModeAutoHint, S.feishuGroupModeDontAsk, S.feishuGroupModeDontAskHint,
+            S.feishuGroupModeBypass, S.feishuGroupModeBypassHint,
+            S.feishuScopeSendAsBot, S.feishuScopeP2pMsg, S.feishuScopeGroupAtMsg, S.feishuScopeMessageRead,
+            S.feishuScopeChatRead, S.feishuScopeUserBase, S.feishuScopeAppSelfManage,
         ]
-        sentences += C.modes.flatMap { [$0.label, $0.hint] } + C.scopes.flatMap { ["'\($0.name)': ", $0.purpose] }
-        for sentence in sentences { XCTAssertTrue(web.contains(sentence), "the web no longer says: \(sentence)") }
+        for key in keys {
+            XCTAssertTrue(web.contains("'\(key)'"), "web no longer references \(key)")
+            XCTAssertFalse(en.t(key, ["time": .text("10:00")]).isEmpty, "missing en for \(key)")
+            XCTAssertFalse(zh.t(key, ["time": .text("10:00")]).isEmpty, "missing zh-Hans for \(key)")
+        }
+        // Agent-facing prompts stay English and match the web's prompts.
+        XCTAssertTrue(web.contains(FeishuCopy.agentPrompt(origin: "${origin}")))
+        XCTAssertTrue(web.contains(FeishuCopy.groupRemovedFixPrompt(origin: "${origin}", group: "${groupName}")))
+        // Localized words change between en and zh-Hans.
+        XCTAssertNotEqual(FeishuCopy.Words(en).yourApp, FeishuCopy.Words(zh).yourApp)
+        XCTAssertNotEqual(FeishuCopy.title(en), FeishuCopy.title(zh))
     }
 
     func testTheNavNamesTheRowAsTheWebs() throws {
         let index = try source("src/web/src/pages/settings/settingsIndex.ts")
-        XCTAssertTrue(index.contains("{ path: '/settings/integrations/feishu', label: '\(FeishuCopy.title)' }"))
+        XCTAssertTrue(index.contains("{ path: '/settings/integrations/feishu', label: '\(FeishuCopy.title)', labelKey: '\(OrbitL10n.Settings.pageFeishu)' }"))
     }
 
     func testTheConsoleNamesAndLimitsAreTheServers() throws {

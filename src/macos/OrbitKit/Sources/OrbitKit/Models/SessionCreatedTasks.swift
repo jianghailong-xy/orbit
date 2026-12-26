@@ -41,13 +41,19 @@ public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
 
     /// The row badge's accessibility and hover text for the checkbox badge, matching the web's
     /// sessionCreatedTasksTip.
-    public var tip: String {
+    public var tip: String { tip(l10n: OrbitL10n(.en)) }
+
+    /// `tip` in the reader's language, by the web's keys (`sessionCreatedTasksTip`).
+    public func tip(l10n: OrbitL10n) -> String {
         if running > 0 {
-            let runningText = "\(running) \(running == 1 ? "task" : "tasks") running"
-            return queued > 0 ? runningText + SessionCreatedTasksCopy.separator + "\(queued) queued" : runningText
+            let runningText = l10n.t(OrbitL10n.Sessions.displayTasksRunning, ["count": .number(running)])
+            return queued > 0
+                ? runningText + SessionCreatedTasksCopy.separator
+                    + l10n.t(OrbitL10n.Sessions.displayCountQueued, ["count": .text(String(queued))])
+                : runningText
         }
         if queued > 0 {
-            return "\(queued) \(queued == 1 ? "task" : "tasks") queued"
+            return l10n.t(OrbitL10n.Sessions.displayTasksQueued, ["count": .number(queued)])
         }
         return ""
     }
@@ -55,14 +61,18 @@ public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
     /// The progress tip, matching the web's sessionCreatedTasksProgressTip: `1 of 2 tasks done`,
     /// then `N running`, `N queued`, `N open` (not started, or started and not running now) and
     /// `N failed`, leaving out what is none.
-    public var progressTip: String {
-        guard let p = progress else { return tip }
-        var parts = ["\(p.done) of \(p.total) \(p.total == 1 ? "task" : "tasks") done"]
-        if running > 0 { parts.append("\(running) running") }
-        if queued > 0 { parts.append("\(queued) queued") }
+    public var progressTip: String { progressTip(l10n: OrbitL10n(.en)) }
+
+    /// `progressTip` in the reader's language, by the web's keys.
+    public func progressTip(l10n: OrbitL10n) -> String {
+        guard let p = progress else { return tip(l10n: l10n) }
+        func counted(_ key: String, _ n: Int) -> String { l10n.t(key, ["count": .text(String(n))]) }
+        var parts = [l10n.t(OrbitL10n.Sessions.displayTasksDone, ["done": .text(String(p.done)), "count": .number(p.total)])]
+        if running > 0 { parts.append(counted(OrbitL10n.Sessions.displayCountRunning, running)) }
+        if queued > 0 { parts.append(counted(OrbitL10n.Sessions.displayCountQueued, queued)) }
         let open = p.total - p.done - p.failed - p.inFlight
-        if open > 0 { parts.append("\(open) open") }
-        if p.failed > 0 { parts.append("\(p.failed) failed") }
+        if open > 0 { parts.append(counted(OrbitL10n.Sessions.displayCountOpen, open)) }
+        if p.failed > 0 { parts.append(counted(OrbitL10n.Sessions.displayCountFailed, p.failed)) }
         return parts.joined(separator: SessionCreatedTasksCopy.separator)
     }
 
@@ -136,9 +146,11 @@ public struct SessionCreatedTaskRow: Codable, Equatable, Sendable, Identifiable 
 extension SessionCreatedTaskRow {
     /// The row's pill, in the task list's own words: a live run outranks the lifecycle
     /// (`TaskListLogic.pill`), so one task reads the same word here as on the Tasks page.
-    public var pill: TaskPill {
-        TaskListLogic.overlayPill(running: running, queued: queued)
-            ?? ReferencedTaskNote.pill(status: status)
+    public var pill: TaskPill { pill(l10n: OrbitL10n(.en)) }
+
+    /// The row's pill in the reader's language.
+    public func pill(l10n: OrbitL10n) -> TaskPill {
+        ReferencedTaskNote.pill(status: status, running: running, queued: queued, l10n: l10n)
     }
 }
 

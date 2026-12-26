@@ -4,18 +4,28 @@ import Foundation
 /// web page's words (`SettingsCopyParityTests` reads them back out of the web source). Adding or
 /// editing a key stays on the web; a pool's row opens the pool's page, where a shared pool is run from.
 public enum ProvidersOverview {
-    public static let accountPools = "Account pools"
-    public static let accountPoolsDetail = "Several accounts under one name."
-    public static let apiKeys = "API keys"
-    public static let apiKeysDetail = "On your account and usable from every machine — billed per token."
-    public static let noKeys = "No keys yet"
-    public static let editOnWeb = "Adding or changing a key happens on the web."
+    public static func accountPools(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersAccountPools) }
+    public static func accountPoolsDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersAccountPoolsDetail) }
+    public static func apiKeys(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersApiKeys) }
+    public static func apiKeysDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersApiKeysDetail) }
+    public static func noKeys(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersNoKeysYet) }
+    public static func editOnWeb(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersEditOnWeb) }
+    public static func poolGone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersPoolGone) }
+    public static func keyGone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersKeyGone) }
+    public static func subscriptionToken(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersSubscriptionToken) }
+
+    public static let accountPools = accountPools(OrbitL10n(.en))
+    public static let accountPoolsDetail = accountPoolsDetail(OrbitL10n(.en))
+    public static let apiKeys = apiKeys(OrbitL10n(.en))
+    public static let apiKeysDetail = apiKeysDetail(OrbitL10n(.en))
+    public static let noKeys = noKeys(OrbitL10n(.en))
+    public static let editOnWeb = editOnWeb(OrbitL10n(.en))
     /// A pool's page when the pool has gone — deleted, or left — as the web page says it.
-    public static let poolGone = "That pool no longer exists."
+    public static let poolGone = poolGone(OrbitL10n(.en))
     /// A key's page when the key has gone, as the web's edit page says it.
-    public static let keyGone = "That provider no longer exists."
+    public static let keyGone = keyGone(OrbitL10n(.en))
     /// What a Claude subscription token's line says after its one engine.
-    public static let subscriptionToken = "subscription token"
+    public static let subscriptionToken = subscriptionToken(OrbitL10n(.en))
 
     /// The keys with each vendor's together, in the order of each vendor's first key and, within a vendor,
     /// in the list's own order (web's `byVendor`, whose groups the page heads with the vendor): a key
@@ -40,19 +50,22 @@ public enum ProvidersOverview {
     /// every engine it runs on, by its CLI's name, in the server's order — a DeepSeek key's "Claude Code ·
     /// OpenCode · DeepSeek Harness" — and for a Claude subscription token, which Claude Code alone runs,
     /// that it is one (web's `KeyEngines`).
-    public static func keyLine(_ key: ConfiguredProvider) -> String {
+    public static func keyLine(_ key: ConfiguredProvider, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         // Anthropic's protocol on Claude Code alone: what the server, holding the key, answers for a token.
         let token = ["claude", "dsh"].contains(key.runtime ?? "claude") && key.engines == ["claude"]
         let names = ProviderEngines.of(key).map(ProviderEngines.cliName)
-        return (names + (token ? [subscriptionToken] : [])).joined(separator: " · ")
+        return (names + (token ? [subscriptionToken(l10n)] : [])).joined(separator: " · ")
     }
 
     /// A pool of Claude keys' value: why nothing in it can run, when that is so; otherwise how many of its
     /// accounts a session could start on now, in the words a phone gives the web card's head ("2 of 3
     /// available" — the web drops "accounts" at that width to keep the pool's name).
-    public static func poolSummary(_ pool: ProviderPool) -> String {
+    public static func poolSummary(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let unavailable = pool.unavailable { return unavailable }
-        return "\(ProviderPools.readyCount(pool)) of \(pool.members.count) available"
+        return l10n.t(OrbitL10n.Settings.poolAvailableCompact, [
+            "available": .number(ProviderPools.readyCount(pool)),
+            "total": .number(pool.members.count),
+        ])
     }
 
     // MARK: a Codex pool, by who reads it (web's `PoolCard` head, docs/mocks/account-pool-access/03-6)
@@ -67,13 +80,13 @@ public enum ProvidersOverview {
     /// can run on — its accounts and its gauge are on its page; a pool its owner keeps to themselves, "Just
     /// me" and how many of its accounts are left to run on; once shared, how many of them a session could
     /// start on now, beside Shared.
-    public static func codexPoolLine(_ pool: ProviderPool) -> String {
+    public static func codexPoolLine(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if ProviderPools.readByMember(pool) {
             let owner = pool.shared.flatMap(SharedPoolPage.owner)?.name ?? ""
-            return "\(CodexPoolPage.whose(owner)) · \(pool.members.count) \(ProviderPools.memberNoun(pool, pool.members.count))"
+            return "\(CodexPoolPage.whose(owner, l10n: l10n)) · \(pool.members.count) \(ProviderPools.memberNoun(pool, pool.members.count, l10n: l10n))"
         }
-        if isShared(pool) { return ProviderPools.availability(pool) }
-        return "\(CodexPoolPage.justMe) · \(ProviderPools.availability(pool))"
+        if isShared(pool) { return ProviderPools.availability(pool, l10n: l10n) }
+        return "\(CodexPoolPage.justMe(l10n)) · \(ProviderPools.availability(pool, l10n: l10n))"
     }
 
     /// A Codex pool's value at the row's end: its head's gauge (web's `PoolGauge`) less the account's name,
@@ -81,9 +94,9 @@ public enum ProvidersOverview {
     /// — or, with none to start on, when the first frees up or why. Nil to somebody its owner added: their
     /// gauge is on the pool's page.
     public static func codexPoolValue(_ pool: ProviderPool, now: Date = Date(),
-                                      timeZone: TimeZone = .current) -> PoolStatus? {
+                                      timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> PoolStatus? {
         guard !ProviderPools.readByMember(pool) else { return nil }
-        return ProviderPools.headGauge(pool, now: now)
-            ?? PoolStatus(label: ProviderPools.headline(pool, now: now, timeZone: timeZone), tone: .neutral)
+        return ProviderPools.headGauge(pool, now: now, l10n: l10n)
+            ?? PoolStatus(label: ProviderPools.headline(pool, now: now, timeZone: timeZone, l10n: l10n), tone: .neutral)
     }
 }

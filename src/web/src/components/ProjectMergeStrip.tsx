@@ -11,9 +11,6 @@ import {
   landingLine,
 } from './ProjectPanoramaHeader';
 import {
-  CANCEL_MERGE,
-  NOT_NOW,
-  OPEN_COORDINATOR,
   ProjectPromotion,
   decidePromotion,
   mergeTo,
@@ -24,22 +21,12 @@ import {
   type PromotionProjectView,
 } from './ProjectPromotionCard';
 import {
-  ABANDON,
-  CANCEL_MAY_STILL_MERGE,
-  CANCEL_REQUESTED,
-  CANCEL_STOPS_SOON,
-  CANCELLING_THE_MERGE,
-  DETAILS,
-  NEEDS_YOU,
-  PAGE_NOTHING_TO_DO,
-  RERUN_THE_CHECK,
-  STOP_REQUESTED,
-  TOO_LATE_TO_CANCEL,
   abandonJob,
   isMergeJob,
   mergeCardShape,
   moreJobsQueued,
   moreTasks,
+  projectMergeCopy,
   promotionBlockedBy,
   promotionBlockedLine,
   promotionBranchLine,
@@ -60,7 +47,8 @@ import {
 } from '../lib/landingPolicy';
 import { integrationInFlight, pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
 import { mainBranchName } from '../lib/projectStart';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
@@ -208,6 +196,8 @@ function LegacyProjectMergeStrip({
   projectId: string;
   onOpenCoordinator: (() => void) | null;
 }): JSX.Element | null {
+  const { t } = useLocale();
+  const copy = projectMergeCopy(t);
   const qc = useQueryClient();
   const integration = useProjectIntegration(projectId);
   // No event says when a merge check or a landing ends, so while one runs the candidate is read on
@@ -232,7 +222,7 @@ function LegacyProjectMergeStrip({
     queryFn: () => api<PromotionProjectView>(`/projects/${encodeURIComponent(projectId)}`),
     enabled: shape === 'asking',
   });
-  const criteriaLine = project.isError ? null : promotionCriteriaLine(project.data ?? null);
+  const criteriaLine = project.isError ? null : promotionCriteriaLine(project.data ?? null, t);
   const [now, setNow] = useState(() => Date.now());
   const [detailsOpen, setDetailsOpen] = useState(false);
   // A server that lists the jobs in flight is one whose landing row opens that list.
@@ -261,14 +251,14 @@ function LegacyProjectMergeStrip({
   const mergeJobDetail = integration.data && mergeJob
     ? landingJobLines(integration.data, now, {
         updatedAt: integration.dataUpdatedAt, failed: integration.isError,
-      }).find((job) => job.jobId === mergeJob.jobId)?.detail ?? null
+      }, t).find((job) => job.jobId === mergeJob.jobId)?.detail ?? null
     : null;
   // How many jobs this round stands for: the merge's own plus everything queued beside it. The card
   // shows the number queued beside it in the footer.
   const jobCount = integration.data
     ? integration.data.integratingCount + integration.data.queuedCount
     : 0;
-  const queuedLine = listed ? moreJobsQueued(jobCount) : null;
+  const queuedLine = listed ? moreJobsQueued(jobCount, t) : null;
   // §3.3 M-T10: a stop has been asked for and the job has not answered, or the ask came after the
   // push boundary. Both are the card's own facts, never read off the job's phase here.
   const cancelling = current?.cancelRequested === true;
@@ -294,12 +284,12 @@ function LegacyProjectMergeStrip({
   });
   if (shape === null) return null;
   const line = integration.data && isMergeJob(inFlight)
-    ? landingLine(integration.data, now, { updatedAt: integration.dataUpdatedAt, failed: integration.isError })
+    ? landingLine(integration.data, now, { updatedAt: integration.dataUpdatedAt, failed: integration.isError }, t)
     : null;
-  const headShape = line ? landingHead(line) : null;
+  const headShape = line ? landingHead(line, t) : null;
   const head = line && headShape
     ? <LandingHead title={line.word}
-        head={cancelling ? { ...headShape, detail: `${headShape.detail} · ${STOP_REQUESTED}` } : headShape}
+        head={cancelling ? { ...headShape, detail: `${headShape.detail} · ${copy.STOP_REQUESTED}` } : headShape}
         running={line.running} timedOut={line.timedOut} />
     : null;
   // The two doors a TIMED-OUT round offers (board v4 04 c5, c6): a check can be run again — the
@@ -311,25 +301,25 @@ function LegacyProjectMergeStrip({
       {mergeJob?.kind === 'CHECK_PROMOTION' && current ? (
         <button type="button" className="session-project-merge-rerun" disabled={recheck.isPending}
           onClick={() => recheck.mutate(current)}>
-          {RERUN_THE_CHECK}
+          {copy.RERUN_THE_CHECK}
         </button>
       ) : null}
       <span className="spl-spacer" />
       <button type="button" className="session-project-merge-abandon" disabled={abandon.isPending}
         onClick={() => { if (mergeJob) abandon.mutate(mergeJob.jobId); }}>
-        {ABANDON}
+        {copy.ABANDON}
       </button>
     </div>
   ) : null;
   const item = current ? promotionItem(items.data, current.promotionId) : undefined;
   // Who has it, or null when the read came back and nobody does — then there is no press to draw.
-  const resolving = resolvingPress(item, now);
-  const inFront = current ? promotionBlockedBy(current, integration.data?.landTasks ?? null) : null;
+  const resolving = resolvingPress(item, now, t);
+  const inFront = current ? promotionBlockedBy(current, integration.data?.landTasks ?? null, t) : null;
   const press = (door: 'confirm' | 'decline' | 'cancel'): void => {
     if (current) decide.mutate({ door, candidate: current });
   };
   // What the check running now leads to: the Automatic setting's merge, or the asking card.
-  const onPass = shape === 'checking' ? promotionOnPassLine(current) : null;
+  const onPass = shape === 'checking' ? promotionOnPassLine(current, t) : null;
 
   return (
     <div className={`session-project-merge is-${shape}${line?.timedOut ? ' is-timed-out' : ''}`} data-shape={shape}>
@@ -353,28 +343,28 @@ function LegacyProjectMergeStrip({
         <>
           <div className="session-project-merge-head">
             <span className="session-project-merge-tile"><MergeGlyph /></span>
-            <span className="session-project-merge-title">{promotionPageTitle(current)}</span>
-            <span className="session-project-merge-badge">{NEEDS_YOU}</span>
+            <span className="session-project-merge-title">{promotionPageTitle(current, t)}</span>
+            <span className="session-project-merge-badge">{copy.NEEDS_YOU}</span>
           </div>
           <Tooltip content={current.sourceRef} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-            <div className="session-project-merge-ref">{promotionBranchLine(current)}</div>
+            <div className="session-project-merge-ref">{promotionBranchLine(current, t)}</div>
           </Tooltip>
           <div className="session-project-merge-rule" />
-          <div className="session-project-merge-counts">{promotionPageCounts(current)}</div>
+          <div className="session-project-merge-counts">{promotionPageCounts(current, t)}</div>
           <TaskTitles promotion={current} />
-          <div className={`session-project-merge-checks${promotionChecksSummary(current).clean ? ' is-ok' : ''}`}>
-            {promotionChecksSummary(current).text}
+          <div className={`session-project-merge-checks${promotionChecksSummary(current, t).clean ? ' is-ok' : ''}`}>
+            {promotionChecksSummary(current, t).text}
           </div>
           {criteriaLine ? <div className="session-project-merge-criteria">{criteriaLine}</div> : null}
           <div className="session-project-merge-actions">
             <button type="button" className="session-project-merge-primary" disabled={decide.isPending}
-              onClick={() => press('confirm')}>{mergeTo(mainBranchName(current.upstreamRef))}</button>
-            <button type="button" disabled={decide.isPending} onClick={() => press('decline')}>{NOT_NOW}</button>
+              onClick={() => press('confirm')}>{mergeTo(mainBranchName(current.upstreamRef), t)}</button>
+            <button type="button" disabled={decide.isPending} onClick={() => press('decline')}>{t('sessions.ownerRequestNotNow')}</button>
           </div>
           <div className="session-project-merge-foot">
-            {current.askedAt ? <span>{`asked ${ago(current.askedAt, now)}`}</span> : <span />}
+            {current.askedAt ? <span>{t('projects.mergeAsked', { ago: cardAgo(current.askedAt, now, t) })}</span> : <span />}
             <button type="button" className="session-project-merge-link" onClick={() => setDetailsOpen(true)}>
-              {`${DETAILS} ›`}
+              {`${copy.DETAILS} ›`}
             </button>
           </div>
         </>
@@ -384,11 +374,11 @@ function LegacyProjectMergeStrip({
           <div className="session-project-merge-head">
             <span className="session-project-merge-tile"><MergeGlyph /></span>
             <span className="session-project-merge-title">
-              {cancelling ? (tooLate ? TOO_LATE_TO_CANCEL : CANCELLING_THE_MERGE) : promotionPageTitle(current)}
+              {cancelling ? (tooLate ? copy.TOO_LATE_TO_CANCEL : copy.CANCELLING_THE_MERGE) : promotionPageTitle(current, t)}
             </span>
           </div>
           <div className="session-project-merge-status">
-            {cancelling && !tooLate ? CANCEL_STOPS_SOON : promotionMergingStatus(current)}
+            {cancelling && !tooLate ? copy.CANCEL_STOPS_SOON : promotionMergingStatus(current, t)}
           </div>
           {head}
           {timedOut ? (
@@ -399,7 +389,7 @@ function LegacyProjectMergeStrip({
           ) : (
             <>
               <div className="session-project-merge-note">
-                {cancelling ? CANCEL_MAY_STILL_MERGE : PAGE_NOTHING_TO_DO}
+                {cancelling ? copy.CANCEL_MAY_STILL_MERGE : copy.PAGE_NOTHING_TO_DO}
               </div>
               {/* While a merge job leads, the Landing card is not drawn (it is the merge's own):
                   the landings queued behind it keep their way in here, the same line the checking
@@ -413,16 +403,16 @@ function LegacyProjectMergeStrip({
                 {cancelling ? (
                   <>
                     <span className="spl-spacer" />
-                    <button type="button" disabled>{CANCEL_REQUESTED}</button>
+                    <button type="button" disabled>{copy.CANCEL_REQUESTED}</button>
                   </>
                 ) : (
                   <>
                     <button type="button" className="session-project-merge-link" onClick={() => setDetailsOpen(true)}>
-                      {`${DETAILS} ›`}
+                      {`${copy.DETAILS} ›`}
                     </button>
                     <span className="spl-spacer" />
                     <button type="button" disabled={decide.isPending || current.execution?.phase === 'PUSH'}
-                      onClick={() => press('cancel')}>{CANCEL_MERGE}</button>
+                      onClick={() => press('cancel')}>{t('common.cancel')}</button>
                   </>
                 )}
               </div>
@@ -433,9 +423,9 @@ function LegacyProjectMergeStrip({
       {shape === 'blocked' && current ? (
         <>
           <div className="session-project-merge-head">
-            <span className="session-project-merge-title">{promotionPageTitle(current)}</span>
+            <span className="session-project-merge-title">{promotionPageTitle(current, t)}</span>
           </div>
-          <div className="session-project-merge-status">{promotionBlockedLine(current)}</div>
+          <div className="session-project-merge-status">{promotionBlockedLine(current, t)}</div>
           {/* Who is in front of it, off the same project read this strip already holds. */}
           {inFront ? <div className="session-project-merge-blocked-by">{inFront}</div> : null}
           {resolving ? (
@@ -446,11 +436,11 @@ function LegacyProjectMergeStrip({
           ) : null}
           <div className="session-project-merge-foot">
             <button type="button" className="session-project-merge-link" onClick={() => setDetailsOpen(true)}>
-              {`${DETAILS} ›`}
+              {`${copy.DETAILS} ›`}
             </button>
             {onOpenCoordinator ? (
               <button type="button" className="session-project-merge-link" onClick={onOpenCoordinator}>
-                {`${OPEN_COORDINATOR} ›`}
+                {`${t('projects.projectOpenCoordinator')} ›`}
               </button>
             ) : null}
           </div>
@@ -458,21 +448,21 @@ function LegacyProjectMergeStrip({
       ) : null}
       {decide.isError && current ? (
         <div className="session-project-merge-error" role="alert">
-          {`${current.sourceRef.replace(/^refs\/heads\//, '')} was not merged — ${(decide.error as Error).message}`}
+          {t('projects.mergeNotMerged', { branch: current.sourceRef.replace(/^refs\/heads\//, ''), message: (decide.error as Error).message })}
         </div>
       ) : null}
       {abandon.isError ? (
         <div className="session-project-merge-error" role="alert">
-          {`The attempt was not ended — ${(abandon.error as Error).message}`}
+          {t('projects.mergeAttemptNotEnded', { message: (abandon.error as Error).message })}
         </div>
       ) : null}
       {recheck.isError ? (
         <div className="session-project-merge-error" role="alert">
-          {`The check was not re-run — ${(recheck.error as Error).message}`}
+          {t('projects.mergeCheckNotRerun', { message: (recheck.error as Error).message })}
         </div>
       ) : null}
       {current ? (
-        <Dialog open={detailsOpen} onClose={() => setDetailsOpen(false)} title={promotionHeading(current)}
+        <Dialog open={detailsOpen} onClose={() => setDetailsOpen(false)} title={promotionHeading(current, t)}
           className="review-card-dialog" width={720}>
           {/* The project page's card, whole: every row, the criteria tally and the doors. */}
           {detailsOpen ? (
@@ -488,8 +478,9 @@ function LegacyProjectMergeStrip({
 
 /** The tasks the candidate carries, by name — three at most, then how many more. */
 function TaskTitles({ promotion }: { promotion: ProjectPromotionView }): JSX.Element | null {
+  const { t } = useLocale();
   const { shown, more } = promotionTaskTitles(promotion);
-  const rest = moreTasks(more);
+  const rest = moreTasks(more, t);
   if (shown.length === 0 && rest === null) return null;
   return (
     <ul className="session-project-merge-tasks">

@@ -10,10 +10,13 @@ public struct DeviceTokenRequest: Codable, Equatable, Sendable {
     public let environment: String  // "production" | "sandbox"
     public let bundleId: String     // e.g. io.orbitd.app
 
-    public init(token: String, platform: String = "ios", environment: String, bundleId: String) {
+    public let locale: UiLanguage?
+
+    public init(token: String, platform: String = "ios", environment: String, bundleId: String, locale: UiLanguage? = nil) {
         self.token = token
         self.platform = platform
         self.environment = environment
         self.bundleId = bundleId
+        self.locale = locale
     }
 }

@@ -11,8 +11,8 @@ import {
   DECISION_CONFIRM_ACTION,
   DECISION_RECEIPT_CONFIRMED,
   DECISION_RECEIPT_HIDE,
-  DECISION_RECEIPT_OPEN,
   DECISION_RECEIPT_NOTE,
+  DECISION_RECEIPT_OPEN,
   DECISION_RECEIPT_PROVENANCE,
   DECISION_RECEIPT_REASON,
   DECISION_RECEIPT_SENT_BACK,
@@ -161,7 +161,7 @@ describe('the receipt a decision leaves', () => {
     await act(async () => root.unmount());
     host.remove();
 
-    expect(receipt(decided())).not.toContain(DECISION_RECEIPT_REASON);
+    expect(receipt(decided())).not.toContain('the reason it was sent back');
   });
 
   it("labels a confirm's note as a note, not as a reason it was sent back", async () => {

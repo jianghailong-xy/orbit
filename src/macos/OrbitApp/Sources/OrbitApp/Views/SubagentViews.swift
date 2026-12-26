@@ -12,14 +12,16 @@ struct SubagentSettingsSection: View {
     @Binding var enabled: Bool
     @Binding var workflowsEnabled: Bool
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @State private var editingProviders = false
 
     private var blocked: [String] { app.user?.preferences?.subagentBlockedProviders ?? [] }
 
     var body: some View {
-        Section(SubagentSettings.groupTitle) {
+        Section(l10n.t(OrbitL10n.Settings.subagentsGroup)) {
             Toggle(isOn: $enabled) {
-                SubagentRowLabel(title: SubagentSettings.enabledTitle, detail: SubagentSettings.enabledDetail)
+                SubagentRowLabel(title: l10n.t(OrbitL10n.Settings.subagentsGroup),
+                                 detail: l10n.t(OrbitL10n.Settings.subagentsEnabledDetail))
             }
 
             // It follows SubAgents: off and not to be turned on while SubAgents is off (SubagentSettings.workflowsOn).
@@ -28,18 +30,18 @@ struct SubagentSettingsSection: View {
                 set: { workflowsEnabled = $0 }
             )) {
                 // Under SubAgents (board docs/mocks/workspace-settings-redesign), and saying why while it is off.
-                SubagentRowLabel(title: "↳ " + SubagentSettings.workflowsTitle,
-                                 detail: enabled ? SubagentSettings.workflowsDetail : SubagentSettings.workflowsNeedsSubagents)
+                SubagentRowLabel(title: "↳ " + l10n.t(OrbitL10n.Settings.subagentsWorkflows),
+                                 detail: l10n.t(enabled ? OrbitL10n.Settings.subagentsWorkflowsDetail : OrbitL10n.Settings.subagentsWorkflowsNeedsSubagents))
             }
             .disabled(!enabled)
             .padding(.leading, 16)
             .accessibilityIdentifier("subagents.workflows")
 
             HStack(spacing: 12) {
-                SubagentRowLabel(title: SubagentSettings.providers,
-                                 detail: SubagentSettings.providersLine(agents.subagentTiers?.providers, blocked: blocked))
+                SubagentRowLabel(title: l10n.t(OrbitL10n.Settings.subagentsProviders),
+                                 detail: SubagentSettings.providersLine(agents.subagentTiers?.providers, blocked: blocked, l10n: l10n))
                 Spacer(minLength: 8)
-                Button(SubagentSettings.edit) { editingProviders = true }
+                Button(l10n.t(OrbitL10n.Common.edit)) { editingProviders = true }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("subagents.providers")
                     // On the button, not the Section: a Section hands its modifiers to every row, and four
@@ -73,6 +75,7 @@ private struct SubagentRowLabel: View {
 struct SubagentProvidersSheet: View {
     let agents: AgentsModel
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var blocked: [String] = []
 
@@ -97,19 +100,19 @@ struct SubagentProvidersSheet: View {
                             }
                         }
                     } else if agents.subagentTiersFailed {
-                        Text(SubagentSettings.providersLoadFailed).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Settings.subagentsProvidersLoadFailed)).foregroundStyle(.secondary)
                     } else {
                         ProgressView()
                     }
                 } footer: {
-                    Text(SubagentSettings.providersDetail)
+                    Text(l10n.t(OrbitL10n.Settings.subagentsProvidersDetail))
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(SubagentSettings.providers)
+            .navigationTitle(l10n.t(OrbitL10n.Settings.subagentsProviders))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
             }
         }
@@ -136,10 +139,11 @@ struct SubagentProvidersSheet: View {
 /// Mac and a popover a tap opens on the phone.
 struct ModelQualityCell: View {
     let quality: ModelQuality
+    @Environment(\.l10n) private var l10n
     @State private var showsDetail = false
 
     var body: some View {
-        let summary = SubagentSettings.qualitySummary(quality)
+        let summary = SubagentSettings.qualitySummary(quality, l10n: l10n)
         let text = Text(summary.text)
             .monospacedDigit()
             #if os(macOS)

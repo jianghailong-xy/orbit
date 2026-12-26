@@ -73,7 +73,8 @@ final class WorktreeCommitToastWiringTests: XCTestCase {
     func testASuccessfulCommitShowsTheRunnerLineUnderItsHeadline() throws {
         let branch = try committedBranch()
         XCTAssertTrue(
-            branch.contains(#"message: "Changes committed", detail: Self.trimmed(detail.commitResultMessage)"#),
+            branch.contains("message: l10n.t(OrbitL10n.Sessions.consoleChangesCommitted), "
+                + "detail: Self.trimmed(detail.commitResultMessage)"),
             "the runner's own sentence about a commit that landed mid-write has to reach the card it "
                 + "is about — attached to THIS headline, and trimmed so a blank line cannot draw an "
                 + "empty row. Branch as written: \(branch)")
@@ -84,7 +85,8 @@ final class WorktreeCommitToastWiringTests: XCTestCase {
     func testNoChangeShowsItTooAndStaysNeutral() throws {
         let branch = try nochangeBranch()
         XCTAssertTrue(
-            branch.contains(#"message: "No changes to commit", detail: Self.trimmed(detail.commitResultMessage)"#),
+            branch.contains("message: l10n.t(OrbitL10n.Sessions.consoleNothingToCommit), "
+                + "detail: Self.trimmed(detail.commitResultMessage)"),
             "a commit that found nothing to commit still has something to say (which background jobs "
                 + "were live while it looked), and the card is still neutral. Branch as written: \(branch)")
         XCTAssertTrue(branch.contains("tone: .neutral"),
@@ -98,10 +100,10 @@ final class WorktreeCommitToastWiringTests: XCTestCase {
         let branch = try errorBranch()
         XCTAssertTrue(
             branch.contains("WorktreeBarLogic.commitFailure(commitStatus: detail.commitStatus, "
-                + "commitError: detail.commitError, commitResultMessage: detail.commitResultMessage)"),
+                + "commitError: detail.commitError, commitResultMessage: detail.commitResultMessage, l10n: l10n)"),
             "the failure card has to read the failure the way the bar does. Branch as written: \(branch)")
         XCTAssertTrue(
-            branch.contains(#"message: "Couldn't commit", detail: failure?.why, tone: .error"#),
+            branch.contains("message: l10n.t(OrbitL10n.Sessions.consoleCommitFailed), detail: failure?.why, tone: .error"),
             "and say it under THIS headline, in the error tone. Branch as written: \(branch)")
     }
 
@@ -113,7 +115,7 @@ final class WorktreeCommitToastWiringTests: XCTestCase {
         let bar = flat(try source(Self.barPath))
         XCTAssertTrue(
             bar.contains("WorktreeBarLogic.commitFailure(commitStatus: d.commitStatus, "
-                + "commitError: d.commitError, commitResultMessage: d.commitResultMessage)"),
+                + "commitError: d.commitError, commitResultMessage: d.commitResultMessage, l10n: l10n)"),
             "the bar no longer reads a failed commit through WorktreeBarLogic.commitFailure")
         XCTAssertTrue(
             bar.contains("WorktreeCommitFailureView(console: console, failure: commitFailure, branch: branch)"),
@@ -123,7 +125,13 @@ final class WorktreeCommitToastWiringTests: XCTestCase {
             "\"Resolve in session\" no longer hands the failure to the session")
         let model = flat(try source(Self.modelPath))
         XCTAssertTrue(
-            model.contains("WorktreeBarLogic.resolveCommitPrompt(branch: branch, why: why)"),
+            model.contains("WorktreeBarLogic.resolveCommitPrompt(branch: branch, why: englishWhy)"),
             "the hand-off no longer sends the prompt web sends")
+        // The prompt is the agent's to read, so it quotes the failure in English whatever language the bar
+        // showed it in: read again without a language, which is English.
+        XCTAssertTrue(
+            model.contains("WorktreeBarLogic.commitFailure(commitStatus: $0.commitStatus, commitError: $0.commitError, "
+                + "commitResultMessage: $0.commitResultMessage)?.why"),
+            "the hand-off no longer quotes the failure in English")
     }
 }

@@ -26,6 +26,7 @@ final class WatchesModel {
     var onMatched: ((NotificationEvent) -> Void)?
 
     private let api: APIClient
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
     /// The nudge's and `watch.changed`'s reads, and the floor's cadence (`ListReads`).
     @ObservationIgnored private let nudges = ListReads(key: "watches", delay: 2)
     @ObservationIgnored private let changes = ListReads(key: "watches", delay: 1)
@@ -89,14 +90,15 @@ final class WatchesModel {
             adopt(WatchIndex.replacing(created, in: watches))
             return (created, nil)
         } catch {
-            return (nil, WatchProjection.failureMessage(error, verb: "follow"))
+            return (nil, WatchProjection.followFailed(
+                error, l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))))
         }
     }
 
     /// The one writer of `watches` and `summaries`. An identical list writes nothing: Observation
     /// invalidates on assignment, equal or not, and every session row reads `summaries`.
     private func adopt(_ list: [Watch]) {
-        for event in WatchDelta.matched(previous: watches, current: list) { onMatched?(event) }
+        for event in WatchDelta.matched(previous: watches, current: list, l10n: l10n) { onMatched?(event) }
         guard list != watches else { return }
         watches = list
         summaries = WatchIndex.summariesByObserver(list)

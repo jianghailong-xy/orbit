@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 659 |
-| `admin` | 56 |
-| `runner` | 305 |
+| `user` | 663 |
+| `admin` | 60 |
+| `runner` | 308 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1073** |
+| **Total** | **1084** |
 
 ## Public routes
 
@@ -474,6 +474,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/providers/shared-pools/:id/people/:userId` | body `UpdateSharedPoolPersonDto`; path `id`, `userId` | `SharedPoolsController.setRole` |
 | `GET` | `/api/providers/subagent-tiers` | — | `ProvidersController.subagentTiers` |
 | `POST` | `/api/providers/test` | body `TestModelProviderDto` | `ProvidersController.test` |
+| `PATCH` | `/api/push/locale` | body `UpdateDeviceLocaleDto` | `PushController.updateLocale` |
 | `POST` | `/api/push/register` | body `RegisterDeviceTokenDto` | `PushController.register` |
 | `POST` | `/api/push/unregister` | body `UnregisterDeviceTokenDto` | `PushController.unregister` |
 | `GET` | `/api/push/web-config` | — | `PushController.webConfig` |
@@ -516,6 +517,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runners/:id/self-update` | path `id` | `RunnersController.requestSelfUpdate` |
 | `POST` | `/api/runners/:id/self-update/now` | body `Object`; path `id` | `RunnersController.updateSelfNow` |
 | `POST` | `/api/runners/:id/self-update/postpone` | body `Object`; path `id` | `RunnersController.postponeSelfUpdate` |
+| `GET` | `/api/runners/:id/worktree-reclaim` | path `id`; query `operationId` | `RunnersController.worktreeReclaim` |
+| `POST` | `/api/runners/:id/worktree-reclaim` | body `Object`; path `id` | `RunnersController.requestWorktreeReclaim` |
 | `GET` | `/api/runners/device/:userCode` | path `userCode` | `RunnersController.deviceInfo` |
 | `POST` | `/api/runners/device/:userCode/approve` | path `userCode` | `RunnersController.approveDevice` |
 | `POST` | `/api/runners/device/:userCode/deny` | path `userCode` | `RunnersController.denyDevice` |
@@ -568,6 +571,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/services/:id/start` | path `id` | `OwnerServiceController.start` |
 | `POST` | `/api/services/:id/stop` | path `id` | `OwnerServiceController.stop` |
 | `POST` | `/api/services/:id/visibility` | body `ServiceVisibilityDto`; path `id` | `OwnerServiceController.setVisibility` |
+| `GET` | `/api/services/usage` | query `tz` | `OwnerServiceController.usage` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
@@ -851,6 +855,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/admin/sandboxes/previews/:id/revoke` | path `id` | `SandboxAdminController.revokePreview` |
 | `GET` | `/api/admin/sandboxes/usage` | — | `SandboxAdminController.usage` |
 | `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
+| `GET` | `/api/admin/services` | — | `ServiceAdminController.settings` |
+| `PUT` | `/api/admin/services` | body `SetServiceAdminDto` | `ServiceAdminController.set` |
+| `GET` | `/api/admin/services/routes` | — | `ServiceAdminController.publicRoutes` |
+| `POST` | `/api/admin/services/routes/:id/revoke` | path `id` | `ServiceAdminController.revokeRoute` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
@@ -1011,6 +1019,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/runners/:id` | path `id` | `RunnerDeleteController.deleteRunner` |
 | `GET` | `/api/runner/runners/:id/engine-install` | path `id` | `RunnerEngineInstallController.engineInstallState` |
 | `POST` | `/api/runner/runners/:id/engine-install` | body `RequestEngineInstallDto`; path `id` | `RunnerEngineInstallController.requestEngineInstall` |
+| `GET` | `/api/runner/runners/:id/worktree-reclaim` | path `id`; query `operationId` | `RunnerWorktreeReclaimController.read` |
+| `POST` | `/api/runner/runners/:id/worktree-reclaim` | body `Object`; path `id` | `RunnerWorktreeReclaimController.request` |
 | `GET` | `/api/runner/sandboxes` | — | `RunnerSandboxController.list` |
 | `POST` | `/api/runner/sandboxes` | body `SandboxCreateDto` | `RunnerSandboxController.create` |
 | `DELETE` | `/api/runner/sandboxes/:id` | path `id` | `RunnerSandboxController.delete` |
@@ -1182,6 +1192,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.updateMachine` |
 | `POST` | `/api/runner/workspaces/:id/machines/reorder` | body `Object`; path `id` | `RunnerAgentsController.reorderMachines` |
 | `GET` | `/api/runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId` | path `runId`, `sessionId`, `workspaceId` | `RunnerSubagentsController.syncRefSweepEligibility` |
+| `POST` | `/api/runner/worktree-reclaim-result` | body `Object` | `RunnerApiController.worktreeReclaimResult` |
 
 ## Channel routes
 

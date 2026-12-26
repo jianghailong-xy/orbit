@@ -172,7 +172,7 @@ final class TaskOverPageWiringTests: XCTestCase, WiringTestCase {
                       "and so does a press in the graph")
         XCTAssertTrue(content.contains("Button { openTaskProject(project.id) } label: {"),
                       "the header's project line is the one that leads out")
-        let delete = try slice(content, from: "Button(\"Delete task\", role: .destructive) {", to: "} message: {")
+        let delete = try slice(content, from: "Button(l10n.t(OrbitL10n.Projects.taskDeleteAction), role: .destructive) {", to: "} message: {")
         XCTAssertTrue(delete.contains("if overPage { model.closeTaskOverPage() }"),
                       "a deleted task does not leave its sheet on a spinner")
     }

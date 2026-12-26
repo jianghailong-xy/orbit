@@ -271,7 +271,7 @@ final class TaskMovesTests: XCTestCase {
         let card = try appSource("Views/CrossingDecisionCard.swift")
         XCTAssertTrue(card.contains("console.crossingBatchRefusals[batch.id]"),
                       "the card draws the batch door's refusal")
-        XCTAssertTrue(card.contains("CrossingBatches.toText(batch)"),
+        XCTAssertTrue(card.contains("CrossingBatches.toText(batch, l10n: l10n)"),
                       "the asking session names the target project rather than 'this project'")
 
         // No second move card: the row kind, the view and the card copy this task first shipped are

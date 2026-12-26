@@ -2,10 +2,6 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ManagedRunnerBuild } from '@orbit/shared';
 import {
-  RUNNER_UPDATE_NOW,
-  RUNNER_UPDATE_NOW_CONFIRM,
-  RUNNER_UPDATE_NOW_CONFIRM_ONE,
-  RUNNER_UPDATE_NOW_FAILED,
   runnerUpdateNowConfirmMany,
   runnerUpdateNowTitle,
 } from '../lib/runnerCopy';
@@ -29,13 +25,18 @@ import { useToast } from '../lib/toast';
 import { BetaHeldCard } from './BetaHeldCard';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/ConfirmDialog';
+import { useLocale } from '../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The confirmation's body (board 3): what it does, the turns it stops, and the jobs and services that stop. */
 function ManagedUpdateNowDescription({ build, busy }: { build: string; busy: ManagedBusy | null }) {
+  const { t } = useLocale();
   const turns = busy?.turns ?? [];
   return (
     <div className="runner-update-now">
-      <p>{managedUpdateNowBody(build, turns.length)}</p>
+      <p>{managedUpdateNowBody(build, turns.length, t)}</p>
       {turns.length > 0 && (
         <ul className="runner-update-now-turns">
           {turns.map((turn) => (
@@ -46,13 +47,13 @@ function ManagedUpdateNowDescription({ build, busy }: { build: string; busy: Man
           ))}
         </ul>
       )}
-      {busy && <p className="runner-update-now-jobs">{managedUpdateNowJobsNote(busy.backgroundJobs)}</p>}
+      {busy && <p className="runner-update-now-jobs">{managedUpdateNowJobsNote(busy.backgroundJobs, t)}</p>}
     </div>
   );
 }
 
-const confirmText = (turns: number) =>
-  turns === 0 ? RUNNER_UPDATE_NOW_CONFIRM : turns === 1 ? RUNNER_UPDATE_NOW_CONFIRM_ONE : runnerUpdateNowConfirmMany(turns);
+const confirmText = (turns: number, t: TranslateFn = englishT) =>
+  turns === 0 ? t('settings.runnerUpdateNowConfirm') : turns === 1 ? t('settings.runnerUpdateNowConfirmOne') : runnerUpdateNowConfirmMany(turns, t);
 
 /**
  * Orbit Cloud's Update card (docs/managed-runner-update-now-design.md, boards 2 to 4), shown on its machine page:
@@ -61,6 +62,7 @@ const confirmText = (turns: number) =>
  * Only the owner's own managed status reaches here, so only the owner has the button.
  */
 export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }: { managed: ManagedRunner; machine: string; runnerId: string; idle: boolean; onChange?: () => void }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [confirm, confirmation] = useConfirm();
@@ -88,7 +90,7 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
   // The account's Beta updates holds it back from a newer beta (docs/runner-beta-updates-design.md): that line, in this card's place.
   if (status.betaHeld) return <BetaHeldCard latest={status.betaHeld.latest} />;
   const outcome = readUpdateOutcome(runnerId);
-  const card = managedUpdateCard(status, outcome, Date.now(), interrupted ?? 0);
+  const card = managedUpdateCard(status, outcome, Date.now(), interrupted ?? 0, t);
   if (!card) return null;
 
   const run = async (to: ManagedRunnerBuild, interruptTurns: boolean, turns: number) => {
@@ -103,9 +105,9 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
   };
   const askBusy = (to: ManagedRunnerBuild, busy: ManagedBusy) => {
     void confirm({
-      title: runnerUpdateNowTitle(machine),
-      description: <ManagedUpdateNowDescription build={buildName(to)} busy={busy} />,
-      confirmText: confirmText(busy.turns.length),
+      title: runnerUpdateNowTitle(machine, t),
+      description: <ManagedUpdateNowDescription build={buildName(to, t)} busy={busy} />,
+      confirmText: confirmText(busy.turns.length, t),
       danger: true,
       width: 520,
       onConfirm: () => run(to, true, busy.turns.length),
@@ -117,9 +119,9 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
     try {
       await run(to, false, 0);
     } catch (error) {
-      const busy = managedBusyOf(error, Date.now());
+      const busy = managedBusyOf(error, Date.now(), t);
       if (!busy) {
-        message.error(RUNNER_UPDATE_NOW_FAILED, error instanceof Error ? error.message : undefined);
+        message.error(t('settings.runnerUpdateNowFailed'), error instanceof Error ? error.message : undefined);
         return;
       }
       // The first dialog closes as this call returns; the busy one opens after it.
@@ -132,9 +134,9 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
       return;
     }
     void confirm({
-      title: runnerUpdateNowTitle(machine),
-      description: <ManagedUpdateNowDescription build={buildName(to)} busy={null} />,
-      confirmText: RUNNER_UPDATE_NOW_CONFIRM,
+      title: runnerUpdateNowTitle(machine, t),
+      description: <ManagedUpdateNowDescription build={buildName(to, t)} busy={null} />,
+      confirmText: t('settings.runnerUpdateNowConfirm'),
       danger: false,
       width: 520,
       onConfirm: () => attempt(to),
@@ -151,7 +153,7 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
       {card.phase === 'available' && card.to && (
         <div className="rd-update-actions">
           <Button variant="primary" className="runner-update-now-button" onClick={() => press(card.to!)}>
-            {RUNNER_UPDATE_NOW}
+            {t('settings.runnerUpdateNow')}
           </Button>
         </div>
       )}

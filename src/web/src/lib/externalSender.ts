@@ -1,4 +1,6 @@
-import type { ExternalMessageFrom } from '@orbit/shared';
+import { t as englishT, type createTranslator, type ExternalMessageFrom } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Somebody outside Orbit who sent a turn: a member of a connected Feishu group whose words the bot
@@ -11,12 +13,11 @@ import type { ExternalMessageFrom } from '@orbit/shared';
  * Somebody the owner invited to reply in the session (ORBIT_GUEST, docs/session-guests-design.md §3)
  * is another Orbit account, recorded the same way and drawn as `From <name>` in the same two places.
  *
- * Every word is copied verbatim by the native clients (OrbitKit, Android); their parity tests read
- * this file, so the declarations below stay literal.
+ * The native clients (OrbitKit, Android) say the same words by the same catalog keys; their parity
+ * tests read this file.
  */
-export const EXTERNAL_SENDER_FROM_FEISHU = 'From Feishu';
+export const EXTERNAL_SENDER_FROM_FEISHU = englishT('sessions.messageFromFeishu');
 export const EXTERNAL_SENDER_NAME_SEPARATOR = ' · ';
-export const EXTERNAL_SENDER_FROM_GUEST = 'From';
 
 /**
  * The sender a payload or a row carries, or null. Anything that is not one — absent, from an older
@@ -34,7 +35,7 @@ export function parseExternalSender(raw: unknown): ExternalMessageFrom | null {
 }
 
 /** `From <name>` for a guest; `From Feishu · <name>`, or `From Feishu` when Feishu would not say the name. */
-export function externalSenderLabel(from: ExternalMessageFrom): string {
-  if (from.source === 'ORBIT_GUEST') return `${EXTERNAL_SENDER_FROM_GUEST} ${from.name}`;
-  return from.name ? `${EXTERNAL_SENDER_FROM_FEISHU}${EXTERNAL_SENDER_NAME_SEPARATOR}${from.name}` : EXTERNAL_SENDER_FROM_FEISHU;
+export function externalSenderLabel(from: ExternalMessageFrom, t: TranslateFn = englishT): string {
+  if (from.source === 'ORBIT_GUEST') return t('sessions.messageFromNamed', { name: String(from.name) });
+  return from.name ? t('sessions.messageFromFeishuNamed', { name: from.name }) : t('sessions.messageFromFeishu');
 }

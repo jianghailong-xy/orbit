@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
+import type { UiLanguage } from '@orbit/shared';
 
+import { serverTranslator } from '../common/server-locale';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { CoordinatorSpend, CoordinatorSpendReason } from './coordinator-convergence';
 import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.service';
@@ -86,17 +88,19 @@ export interface FusePausedPayload {
 
 /** Which spend crossed, in the words the owner reads it in. Exported because the push that
  *  announces a pause carries this clause as its body (§7.6 V12) and must not reword it. */
-export function fusePausedWhy(payload: FusePausedPayload): string {
-  const { observed, limit } = payload;
+export function fusePausedWhy(payload: FusePausedPayload, locale: UiLanguage = 'en'): string {
+  const { t } = serverTranslator(locale);
+  const observed = String(payload.observed);
+  const limit = String(payload.limit);
   switch (payload.dimension) {
     case 'SELF_STARTED_TURNS':
-      return `It started ${observed} turns on its own today — the limit is ${limit}`;
+      return t('server.pushFuseSelfStartedTurns', { observed, limit });
     case 'SESSIONS_OPENED':
-      return `It opened ${observed} sessions today — the limit is ${limit}`;
+      return t('server.pushFuseSessionsOpened', { observed, limit });
     case 'SUCCESSOR_RETRIES':
-      return `It retried one piece of work ${observed} times — the limit is ${limit}`;
+      return t('server.pushFuseSuccessorRetries', { observed, limit });
     default:
-      return `It spent ${observed} of the ${limit} it may spend on its own today`;
+      return t('server.pushFuseDefault', { observed, limit });
   }
 }
 

@@ -8,6 +8,7 @@ import {
   type RunnerEngineHealth,
 } from '@orbit/shared';
 import { api } from '../api';
+import { useLocale } from '../lib/locale';
 import { DSH_PRESET_SLUG } from '../lib/dshRuntime';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { PROVIDER_GLYPHS } from '../lib/providerGlyphs';
@@ -163,6 +164,7 @@ function connectedCounts(rows: readonly ProviderRow[]): Map<string, number> {
  *  identical logos with no way to tell what's set up. It stays a link either way: a second key for the
  *  same vendor is a supported thing to want. */
 export function ProviderGallery() {
+  const { t } = useLocale();
   const providers = useQuery({
     queryKey: PROVIDERS_LIST_KEY,
     meta: { entities: ['provider'] },
@@ -213,23 +215,23 @@ export function ProviderGallery() {
               <div className={`pc-sub${!count && signedInOn.has(p.slug) ? ' pc-local' : ''}`}>
                 {count === 0
                   ? (signedInOn.get(p.slug)
-                      ? `Already signed in on ${signedInOn.get(p.slug)}`
+                      ? t('settings.providersAlreadySignedInOn', { machine: signedInOn.get(p.slug)! })
                       : newKeyEngines({ runtime: p.runtime, presetSlug: p.slug, baseUrl: p.baseUrl })
                           .map((engine) => ENGINE_CLI_NAMES[engine])
                           .join(' · '))
                   : count === 1
-                    ? 'Connected'
-                    : `Connected · ${count} keys`}
+                    ? t('settings.providersConnected')
+                    : t('settings.providersConnectedCount', { count: String(count) })}
               </div>
             </div>
           </Link>
         );
       })}
       <Link to="/settings/providers/new/custom" className="provider-card custom">
-        <ProviderTile slug="custom" label="Custom" muted />
+        <ProviderTile slug="custom" label={t('settings.providersCustom')} muted />
         <div style={{ minWidth: 0 }}>
-          <div className="pc-name">Custom</div>
-          <div className="pc-sub">Manual endpoint</div>
+          <div className="pc-name">{t('settings.providersCustom')}</div>
+          <div className="pc-sub">{t('settings.providersManualEndpoint')}</div>
         </div>
       </Link>
     </div>

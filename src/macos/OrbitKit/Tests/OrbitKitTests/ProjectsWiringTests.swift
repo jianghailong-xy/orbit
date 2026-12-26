@@ -321,18 +321,19 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(dot.contains("MacPulsingDotView("))
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
         XCTAssertTrue(menu.contains("WorkspaceRowMenuItem.items(for: agent"))
-        for label in ["Wake Machine", "New Session", "Add Machine…", "Settings…"] {
-            XCTAssertTrue(menu.contains("Button(\"\(label)\")"))
+        for key in ["OrbitL10n.Common.wakeMachine", "OrbitL10n.Common.newSession",
+                    "OrbitL10n.Common.addMachineEllipsis", "OrbitL10n.Macos.settings"] {
+            XCTAssertTrue(menu.contains(key), "workspaceMenu missing \(key)")
         }
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user)", "model.openSettings(page: .profile)",
-                                   "AccountMenuLogic.appearanceTitle", "AccountMenuLogic.ThemeChoice.allCases",
-                                   "AccountMenuLogic.machinesTitle", "AccountMenuLogic.addMachineTitle",
-                                   "ModelRouting.title", "model.openSettings(page: .routing)",
-                                   "AccountMenuLogic.helpCenterTitle", "model.helpCenterWebURL",
-                                   "OrbitMenuAction(AppSection.settings.title", "model.openSettings(page: .general)",
-                                   "SettingsCopy.signOut", "role: .destructive"],
+        try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user, l10n: l10n)", "model.openSettings(page: .profile)",
+                                   "AccountMenuLogic.appearanceTitle(l10n: l10n)", "AccountMenuLogic.ThemeChoice.allCases",
+                                   "AccountMenuLogic.machinesTitle(l10n: l10n)", "AccountMenuLogic.addMachineTitle(l10n: l10n)",
+                                   "OrbitL10n.Settings.pageModelRouting", "model.openSettings(page: .routing)",
+                                   "AccountMenuLogic.helpCenterTitle(l10n: l10n)", "model.helpCenterWebURL",
+                                   "OrbitMenuAction(AppSection.settings.title(l10n: l10n)", "model.openSettings(page: .general)",
+                                   "OrbitL10n.Auth.signOut", "role: .destructive"],
                           "the web-aligned account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
                        "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")
@@ -414,19 +415,19 @@ final class ProjectsWiringTests: XCTestCase {
         // D3 A: the section is on the page at all times, with web's header detail and its groups.
         let section = try slice(view, from: "private func openItemsPageSection(", to: "private func openItemsSheet(")
         XCTAssertTrue(section.contains("ProjectPage.openItemsBlock(status: document.status, started: document.started,"))
-        XCTAssertTrue(section.contains("readFailed: store.openItemsReadFailed)"),
+        XCTAssertTrue(section.contains("readFailed: store.openItemsReadFailed, l10n: l10n)"),
                       "a failed read is never drawn as nothing needing the reader")
         XCTAssertTrue(section.contains("Text(section.hint)"))
-        XCTAssertTrue(section.contains("groupLabel(ProjectPage.needsYouGroup)"))
+        XCTAssertTrue(section.contains("groupLabel(ProjectPage.Words(l10n).needsYouGroup)"))
         XCTAssertTrue(section.contains("if let done = section.done { doneItem(done, store: store, now: now) }"),
                       "the coordinator's request to record it done is a Needs you row")
         XCTAssertTrue(section.contains("if let start = section.start { startItem(start, store: store, now: now) }"),
                       "the coordinator's request to start is a Needs you row")
         XCTAssertTrue(section.contains("case .nothingNeedsYou?:"))
-        XCTAssertTrue(section.contains("Text(ProjectPage.nothingNeedsYou)"))
+        XCTAssertTrue(section.contains("Text(ProjectPage.Words(l10n).nothingNeedsYou)"))
         XCTAssertTrue(section.contains("case .unreadable?:"))
-        XCTAssertTrue(section.contains("Text(ProjectPage.openItemsUnreadable)"))
-        XCTAssertTrue(section.contains("Button(ProjectPage.openItemsRetry) { Task { await store.load(refreshGraph: false) } }"))
+        XCTAssertTrue(section.contains("Text(ProjectPage.Words(l10n).openItemsUnreadable)"))
+        XCTAssertTrue(section.contains("Button(ProjectPage.Words(l10n).retry) { Task { await store.load(refreshGraph: false) } }"))
         let model = code(try appSource("ProjectsModel.swift"))
         XCTAssertTrue(model.contains("private(set) var openItemsReadFailed = false"))
         XCTAssertTrue(model.contains("openItemsReadFailed = true"), "a failed read says so")
@@ -452,11 +453,11 @@ final class ProjectsWiringTests: XCTestCase {
     func testTheOverviewAndTheCriteriaNameTheProjectsMainBranch() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let overview = try slice(view, from: "private func overviewSection(", to: "private func overviewColor(")
-        XCTAssertTrue(overview.contains("main: RunSettings.mainBranchName(store.integration?.upstreamRef))"))
+        XCTAssertTrue(overview.contains("main: RunSettings.mainBranchName(store.integration?.upstreamRef),\n                                                  l10n: l10n)"))
         let criteria = try slice(view, from: "private func criteriaSection(", to: "private func criterionRow(")
         XCTAssertTrue(criteria.contains("main: RunSettings.mainBranchName(document.integration?.upstreamRef))"))
         let row = try slice(view, from: "private func criterionRow(", to: "\n    }\n")
-        XCTAssertTrue(row.contains("ProjectPage.criterionWork(criterion, integrationRef: ref, main: main)"))
+        XCTAssertTrue(row.contains("ProjectPage.criterionWork(criterion, integrationRef: ref, main: main, l10n: l10n)"))
     }
 
     /// A project nobody has started (mock board3 ②) says so in its header, and its Open items lead
@@ -467,7 +468,7 @@ final class ProjectsWiringTests: XCTestCase {
     func testANotStartedProjectLeadsItsOpenItemsWithTheStart() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         XCTAssertTrue(view.contains(
-            "if document.status == .open && document.started == false { return StartProject.notStarted }"),
+            "if document.status == .open && document.started == false { return StartProject.PageWords(l10n).notStarted }"),
                       "the status tag says Not started for an open project nobody has started")
         let items = try slice(view, from: "private func openItemsSection(", to: "private func startItem(")
         XCTAssertTrue(items.contains("StartProject.pageRow(status: document.status, started: document.started,"))
@@ -478,14 +479,14 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("private func startItem(_ row: ProjectOpenItemRow,"))
         XCTAssertTrue(row.contains("StartProject.requestSummary($0.settings, main: StartProject.mainBranch("),
                       "the request's row says directly into the main branch the start card opens with")
-        XCTAssertTrue(row.contains("suggested: $0.settings.upstreamRef, standing: store.integration))"))
+        XCTAssertTrue(row.contains("suggested: $0.settings.upstreamRef, standing: store.integration), l10n: l10n)"))
         XCTAssertTrue(row.contains("reviewStart(store)"))
         XCTAssertFalse(row.contains("StartProject.rowOwn"), "the owner's own start is not a row any more")
         XCTAssertFalse(row.contains("StartProjectCard("),
                        "a request is answered on its card in the conversation; the page draws no second copy")
         let menu = try slice(view, from: "private func menu(", to: "} label: { isOpen in")
         XCTAssertTrue(menu.contains("if actions.contains(.start) {"))
-        XCTAssertTrue(menu.contains("OrbitMenuAction(ProjectPage.MenuAction.start.label, systemImage: \"play.circle\") {"))
+        XCTAssertTrue(menu.contains("OrbitMenuAction(ProjectPage.MenuAction.start.label(l10n), systemImage: \"play.circle\") {"))
         XCTAssertTrue(menu.contains("pageSheet = .start"), "the ⋯ menu's Start project… opens the start card over the page")
 
         // Review is Answer's door with the start card as where it lands — one door, one origin.
@@ -532,9 +533,9 @@ final class ProjectsWiringTests: XCTestCase {
         let cards = code(try appSource("Views/ApprovalCards.swift"))
         let card = try slice(cards, from: "struct StartProjectCard: View {",
                              to: "private struct CriteriaChangeCardView: View")
-        XCTAssertTrue(card.contains("Text(StartProject.howItRunsNote(asked: asked))"),
+        XCTAssertTrue(card.contains("Text(StartProject.howItRunsNote(asked: asked, l10n: l10n))"),
                       "whose settings these are: the coordinator's suggestion, or the default rule's")
-        XCTAssertTrue(card.contains(": StartProject.nobodyAskedLine(hasCoordinator: hasCoordinator))"),
+        XCTAssertTrue(card.contains(": StartProject.nobodyAskedLine(hasCoordinator: hasCoordinator, l10n: l10n))"),
                       "a card nobody asked for quotes nobody")
         XCTAssertFalse(card.contains("checkedLine"),
                        "and no card says Orbit checked the plan (the owner, 2026-10-07)")
@@ -556,9 +557,9 @@ final class ProjectsWiringTests: XCTestCase {
 
         let block = try slice(view, from: "private func runSettingsSection(", to: "private func runSettingsSummary(")
         XCTAssertTrue(block.contains("if RunSettings.shown(started: document.started) {"))
-        XCTAssertTrue(block.contains("sectionHeader(LandingSettingsCopy.sectionTitle, detail: nil)"))
+        XCTAssertTrue(block.contains("sectionHeader(LandingSettingsCopy.Words(l10n).sectionTitle, detail: nil)"))
         XCTAssertTrue(block.contains("ProjectLandingSettingsView("))
-        XCTAssertTrue(block.contains("sectionHeader(StartProject.howItRuns, detail: RunSettings.appliesFromNextTask)"))
+        XCTAssertTrue(block.contains("sectionHeader(StartProject.Words(l10n).howItRuns, detail: RunSettings.HowItRunsWords(l10n).appliesFromNextTask)"))
         XCTAssertTrue(block.contains("Text(RunSettings.notLoaded)"))
         let order = ["ProjectLandingSettingsView(", "atMostSetting(", "pauseSetting("]
         let positions = order.map { block.range(of: $0)?.lowerBound }
@@ -571,12 +572,12 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(sheet.contains("MainBranchPicker(current:"))
         XCTAssertTrue(sheet.contains("store.updateLandingPolicy("))
         let atMost = try slice(view, from: "private func atMostSetting(", to: "private func pauseSetting(")
-        XCTAssertTrue(atMost.contains("Stepper(RunSettings.atMost"))
+        XCTAssertTrue(atMost.contains("Stepper(RunSettings.Words(l10n).atMost"))
         XCTAssertTrue(atMost.contains("store.stepConcurrency(to: next)"))
         let pause = try slice(view, from: "private func pauseSetting(", to: "private func goalSection(")
         XCTAssertTrue(pause.contains("Button(paused ? RunSettings.resume : RunSettings.pause)"))
         XCTAssertTrue(pause.contains("store.setPaused(!paused)"))
-        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main)"),
+        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main, l10n: l10n)"),
                       "and what a pause stops is merges into the main branch the project stands on")
 
         // The writes: landing policy, integration fallback, concurrency limit, and pause/resume.

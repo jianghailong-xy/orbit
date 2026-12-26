@@ -29,13 +29,19 @@ import io.orbitd.android.core.cards.ClaudeRegionCopy
 import io.orbitd.android.core.cards.SessionRunStart
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.NetworkException
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.reader.EngineErrors
 import io.orbitd.android.reader.SessionConsole
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.tasks.TaskApi
+import io.orbitd.android.tasks.deviceRefusal
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.ui.LocalOrbitColors
@@ -66,6 +72,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
     val isQueued = status == "PENDING" || status == "QUEUED" || detail.text("runState") == "QUEUED"
     if (hasOpenTranscriptRepair && !isQueued) return
     val runner = detail.obj("assignedRunner")
+    val l10n = LocalOrbitL10n.current
     val runnerName = console.runnerName ?: runner?.let {
         RunnerPage.nameOf(detail.text("assignedRunnerId") ?: it.text("id"), it.text("name"), it.text("displayName")).takeIf { n -> n.isNotEmpty() }
     }
@@ -77,6 +84,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         queuedReason = queuedReason,
         cloneRepository = WorkspaceClone.repositoryOf(detail.obj("workspace")?.text("repoUrl")),
         isAutoRetryError = { EngineErrors.isUsageLimitErrorText(it) || EngineErrors.isRetryableApiErrorText(it) },
+        l10n = l10n,
     ) ?: return
     val api = remember(handle) { TaskApi(app.session, handle) { app.canWrite(handle) } }
     val scope = rememberCoroutineScope()
@@ -105,7 +113,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         .padding(10.dp).testTag("session-run-start"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(16.dp), tint = warn)
-            Text(SessionRunStart.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = warn)
+            Text(SessionRunStart.title(l10n), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold), color = warn)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.why, Modifier.testTag("session-run-start:why"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
@@ -149,9 +157,9 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
                             starting = true; said = null
                             try {
                                 api.execute(task, UUID.randomUUID().toString(), revision = "run-start:${detail.text("id")}")
-                                said = SessionRunStart.startingAgain
+                                said = l10n.t(SessionRunStart.startingAgain)
                             } catch (cancel: CancellationException) { throw cancel }
-                            catch (failure: Exception) { said = "Couldn't start it again — ${failureReason(failure)}." }
+                            catch (failure: Exception) { said = l10n.t(Projects.runStartAgainFailed, mapOf("reason" to failureReason(failure, l10n))) }
                             finally { starting = false; app.realtime.refreshSession() }
                         } }
                         SessionRunStart.Kind.SEND_IT_AGAIN -> sendAgain()
@@ -162,7 +170,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
                             try { retryClone?.invoke() }
                             catch (cancel: CancellationException) { throw cancel }
                             catch (failure: Exception) {
-                                OrbitToasts.show(MachineSetupCopy.CLONE_RETRY_FAILED, detail = failureReason(failure), tone = ToastTone.ERROR)
+                                OrbitToasts.show(MachineSetupCopy.cloneRetryFailed(l10n = l10n), detail = failureReason(failure, l10n), tone = ToastTone.ERROR)
                             } finally { retryingClone = false }
                         }
                         SessionRunStart.Kind.CHAT_ABOUT_THIS -> chat()
@@ -170,7 +178,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
                         SessionRunStart.Kind.MOVE_SESSION -> move?.invoke()
                         SessionRunStart.Kind.CHECK_AGAIN -> scope.launch {
                             said = null
-                            console.checkRegionAgain()?.let { said = "${ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED} — ${it.trimEnd('.')}." }
+                            console.checkRegionAgain()?.let { said = "${ClaudeRegionCopy.checkFailed(l10n)} — ${it.trimEnd('.')}." }
                         }
                     }
                     Unit
@@ -183,28 +191,28 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         said?.let { line ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(line, Modifier.weight(1f).testTag("session-run-start:said"), style = MaterialTheme.typography.bodySmall,
-                    color = if (line == SessionRunStart.startingAgain) secondary else warn)
-                IconButton(onClick = { said = null }) { Icon(painterResource(R.drawable.ic_close), "Dismiss", Modifier.size(14.dp)) }
+                    color = if (line == l10n.t(SessionRunStart.startingAgain)) secondary else warn)
+                IconButton(onClick = { said = null }) { Icon(painterResource(R.drawable.ic_close), l10n.t(Common.dismiss), Modifier.size(14.dp)) }
             }
         }
         card.footer?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary) }
     }
     // The credentials the Provider menu offers to move to, by name; a pick moves the session's credential, never its engine.
     if (choosingProvider) AlertDialog(onDismissRequest = { choosingProvider = false },
-        title = { Text(ClaudeRegionCopy.CLAUDE_REGION_USE_ANOTHER_PROVIDER) },
+        title = { Text(ClaudeRegionCopy.useAnotherProvider(l10n)) },
         text = { Column(Modifier.testTag("session-run-start:providers")) {
             otherProviders.forEach { choice ->
                 TextButton(onClick = { choosingProvider = false; console.switchTo(choice) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("session-run-start:provider:${choice.id}")) { Text(choice.label) }
             }
         } },
-        confirmButton = {}, dismissButton = { TextButton(onClick = { choosingProvider = false }) { Text("Cancel") } })
+        confirmButton = {}, dismissButton = { TextButton(onClick = { choosingProvider = false }) { Text(l10n.t(Common.cancel)) } })
 }
 
 /** What went wrong, in the words iOS's `APIClient.failureReason` uses. */
-internal fun failureReason(error: Throwable): String = when {
-    error is ApiError && error.status == 401 -> "you're signed out"
-    error is ApiError -> error.messages.joinToString("\n").ifBlank { "the server returned ${error.status}" }
-    error is NetworkException -> "the connection dropped"
-    else -> error.message?.trimEnd('.') ?: "the server's reply couldn't be read"
+internal fun failureReason(error: Throwable, l10n: OrbitL10n): String = when {
+    error is ApiError && error.status == 401 -> l10n.t(Projects.worktreeFileSignedOut)
+    error is ApiError -> error.messages.joinToString("\n").ifBlank { l10n.t(Sessions.approvalPressServerReturned, mapOf("status" to error.status)) }
+    error is NetworkException -> l10n.t(Sessions.composerConnectionDropped)
+    else -> error.message?.let { deviceRefusal(it, l10n) }?.trimEnd('.', '。') ?: l10n.t(Sessions.composerReplyUnreadable)
 }

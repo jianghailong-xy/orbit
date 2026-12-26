@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -20,11 +25,67 @@ func withShortPromptWaits(t *testing.T, wait, budget time.Duration) {
 	t.Cleanup(func() { kimiServerPromptTimeout, kimiServerPromptBudget = prevWait, prevBudget })
 }
 
+// sentKimiPrompts records the body of every POST .../prompts as the driver sends it, through http.DefaultTransport:
+// what the fake has recorded so far depends on how fast its process gets to a request.
+type sentKimiPrompts struct {
+	next http.RoundTripper
+	// endFirstWait, when set, ends the wait for the first request's answer once it closes, as the timeout would.
+	endFirstWait <-chan struct{}
+	mu           sync.Mutex
+	sent         []string
+}
+
+func withSentKimiPrompts(t *testing.T, endFirstWait <-chan struct{}) *sentKimiPrompts {
+	t.Helper()
+	s := &sentKimiPrompts{next: http.DefaultTransport, endFirstWait: endFirstWait}
+	http.DefaultTransport = s
+	t.Cleanup(func() { http.DefaultTransport = s.next })
+	return s
+}
+
+func (s *sentKimiPrompts) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodPost || !strings.HasSuffix(req.URL.Path, "/prompts") {
+		return s.next.RoundTrip(req)
+	}
+	raw, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	req.Body = io.NopCloser(bytes.NewReader(raw))
+	s.mu.Lock()
+	s.sent = append(s.sent, string(raw))
+	first := len(s.sent) == 1
+	s.mu.Unlock()
+	if !first || s.endFirstWait == nil {
+		return s.next.RoundTrip(req)
+	}
+	ctx, cancel := context.WithCancelCause(req.Context())
+	defer cancel(nil)
+	go func() {
+		select {
+		case <-s.endFirstWait:
+			cancel(context.DeadlineExceeded)
+		case <-ctx.Done():
+		}
+	}()
+	resp, err := s.next.RoundTrip(req.WithContext(ctx))
+	if err != nil && context.Cause(ctx) == context.DeadlineExceeded {
+		err = context.DeadlineExceeded
+	}
+	return resp, err
+}
+
+func (s *sentKimiPrompts) bodies() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.sent...)
+}
+
 // requireOnePromptSentAgain checks that the prompt went more than once and every time under the turn's own id with the
 // same body.
-func requireOnePromptSentAgain(t *testing.T, fake *fakeKimiEngine, turnID string) {
+func requireOnePromptSentAgain(t *testing.T, sent *sentKimiPrompts, turnID string) {
 	t.Helper()
-	bodies := fake.promptBodies()
+	bodies := sent.bodies()
 	if len(bodies) < 2 {
 		t.Fatalf("POST .../prompts went %d time(s), want it sent again: %q", len(bodies), bodies)
 	}
@@ -42,12 +103,13 @@ func requireOnePromptSentAgain(t *testing.T, fake *fakeKimiEngine, turnID string
 
 // (1) Kimi stands still past several waits, then takes the prompt and answers: the turn succeeds, every request was
 // the same, and the prompt ran once. Also when no POST is ever answered and only the turn's events show Kimi took it:
-// the turn runs to its end, and the prompt is not sent again.
+// the turn runs to its end, and the prompt is not sent again. There the first wait ends when the driver has shown the
+// running turn, not on a clock: a wait that ends before the turn is seen rightly sends the prompt again.
 func TestKimiServerSlowPromptIsSentAgainUnderTheSameID(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		fake func(*fakeKimiEngine) *fakeKimiEngine
-		// resent: Kimi stood still past the first wait. A turn already running when it passes is Kimi's acceptance,
+		// resent: Kimi stood still past the first wait. A turn already seen running when it ends is Kimi's acceptance,
 		// and the prompt is not sent again.
 		resent bool
 	}{
@@ -55,17 +117,27 @@ func TestKimiServerSlowPromptIsSentAgainUnderTheSameID(t *testing.T) {
 		{"never answered, its turn runs", func(f *fakeKimiEngine) *fakeKimiEngine { return f.withSilentPrompts() }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			withShortPromptWaits(t, 300*time.Millisecond, 20*time.Second)
+			var turnSeen chan struct{}
+			if c.resent {
+				withShortPromptWaits(t, 300*time.Millisecond, 20*time.Second)
+			} else {
+				turnSeen = make(chan struct{})
+			}
+			sent := withSentKimiPrompts(t, turnSeen)
 			fake := c.fake(newFakeKimiEngine(t,
-				map[string]interface{}{"sleepMs": 800},
 				map[string]interface{}{
 					"sessionUpdate": "agent_message_chunk", "content": map[string]interface{}{"type": "text", "text": "DONE_ONCE"},
 				},
+				map[string]interface{}{"sleepMs": 800},
 			))
 			h := startFakeKimiServerHarness(t, fake, "auto")
 			defer h.endAndWait()
 
 			h.inbox <- RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "go"}
+			if turnSeen != nil {
+				h.waitForEvent(15*time.Second, func(_, typ string, _ map[string]interface{}) bool { return typ == evTextDelta })
+				close(turnSeen)
+			}
 			got := h.waitCompletion(15 * time.Second)
 			if got.TurnID != "turn-1" || got.Status != stSucceeded || got.Result != "DONE_ONCE" {
 				t.Fatalf("completion = %+v, want turn-1 succeeded with DONE_ONCE", got)
@@ -77,8 +149,8 @@ func TestKimiServerSlowPromptIsSentAgainUnderTheSameID(t *testing.T) {
 				t.Errorf("the prompt ran %s time(s), want once", n)
 			}
 			if c.resent {
-				requireOnePromptSentAgain(t, fake, "turn-1")
-			} else if n := len(fake.promptBodies()); n != 1 {
+				requireOnePromptSentAgain(t, sent, "turn-1")
+			} else if n := len(sent.bodies()); n != 1 {
 				t.Errorf("POST .../prompts went %d times, want once: the running turn showed Kimi took it", n)
 			}
 
@@ -96,6 +168,7 @@ func TestKimiServerSlowPromptIsSentAgainUnderTheSameID(t *testing.T) {
 // (runner-api.controller.ts noEngineTurnRan) instead of failing the session for good.
 func TestKimiServerUnansweredPromptEndsTheTurnRetryable(t *testing.T) {
 	withShortPromptWaits(t, 300*time.Millisecond, 1200*time.Millisecond)
+	sent := withSentKimiPrompts(t, nil)
 	fake := newFakeKimiEngine(t).withSlowPrompts(60000)
 	h := startFakeKimiServerHarness(t, fake, "auto")
 
@@ -124,7 +197,7 @@ func TestKimiServerUnansweredPromptEndsTheTurnRetryable(t *testing.T) {
 		}
 	}
 	h.evMu.Unlock()
-	requireOnePromptSentAgain(t, fake, "turn-1")
+	requireOnePromptSentAgain(t, sent, "turn-1")
 	select {
 	case status := <-h.done:
 		if status != stFailed {
@@ -140,16 +213,17 @@ func TestKimiServerStopWhilePromptWaitsEndsTheTurnInterrupted(t *testing.T) {
 	withShortPromptWaits(t, 300*time.Millisecond, time.Minute)
 	defer func(prev time.Duration) { kimiServerInterruptGrace = prev }(kimiServerInterruptGrace)
 	kimiServerInterruptGrace = 30 * time.Second // the Stop must not need the grace timer to end the turn
+	sent := withSentKimiPrompts(t, nil)
 	fake := newFakeKimiEngine(t).withSlowPrompts(60000)
 	h := startFakeKimiServerHarness(t, fake, "auto")
 	defer h.endAndWait()
 
 	h.inbox <- RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "go"}
 	deadline := time.Now().Add(5 * time.Second)
-	for len(fake.promptBodies()) < 2 && time.Now().Before(deadline) {
+	for len(sent.bodies()) < 2 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if n := len(fake.promptBodies()); n < 2 {
+	if n := len(sent.bodies()); n < 2 {
 		t.Fatalf("POST .../prompts went %d time(s), want the Stop to come while it is sent again", n)
 	}
 	stopped := time.Now()
@@ -164,10 +238,10 @@ func TestKimiServerStopWhilePromptWaitsEndsTheTurnInterrupted(t *testing.T) {
 	if turnCompletionEndsSession(got) {
 		t.Errorf("the interrupted turn ends the session")
 	}
-	sent := len(fake.promptBodies())
+	before := len(sent.bodies())
 	time.Sleep(3 * kimiServerPromptTimeout)
-	if after := len(fake.promptBodies()); after != sent {
-		t.Errorf("the prompt was sent %d more time(s) after the Stop", after-sent)
+	if after := len(sent.bodies()); after != before {
+		t.Errorf("the prompt was sent %d more time(s) after the Stop", after-before)
 	}
-	requireOnePromptSentAgain(t, fake, "turn-1")
+	requireOnePromptSentAgain(t, sent, "turn-1")
 }

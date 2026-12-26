@@ -6,10 +6,18 @@
 // sources: the call's own receipt, the job's runner reports (the Background list's `BgShell`), the wake
 // turns the control plane opened for it (lib/backgroundWake), and the tail read route.
 
-import { toolResultText, type BgShell, type BackgroundJobTailResponse } from '@orbit/shared';
+import {
+  t as englishT,
+  toolResultText,
+  type BgShell,
+  type BackgroundJobTailResponse,
+  type createTranslator,
+} from '@orbit/shared';
 import { parseBackgroundWake, type BackgroundWake, type BackgroundWakeJob } from './backgroundWake';
 import { parseSubagentFinished } from './subagentFinished';
 import { parseWorkflowFinished } from './orbitWorkflow';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Orbit's background-job tool, as every engine's MCP name for it reaches the transcript. */
 export const BG_RUN_TOOL = 'mcp__orbit__bg_run';
@@ -103,19 +111,19 @@ export function queuedJobWake(content: string): { jobIds: string[]; alone: boole
  * runner-api/background-job-wake.ts `KILLED_BECAUSE`), cut to its first clause, and the board's own line for
  * the agent's bg_kill. Null for a reason none of them names.
  */
-export function killedByLine(reason: string | null | undefined): string | null {
+export function killedByLine(reason: string | null | undefined, t: TranslateFn = englishT): string | null {
   switch (reason) {
     case 'requested':
-      return 'Killed by the agent.';
+      return t('sessions.transcriptJobKilledByAgent');
     case 'stopped_by_owner':
     case 'stop':
-      return 'The person who owns this session stopped it from the app.';
+      return t('sessions.transcriptJobKilledByOwner');
     case 'runner_shutdown':
-      return 'The runner process hosting it stopped — a restart or a self-update — and the job was killed with it.';
+      return t('sessions.transcriptJobKilledWithRunner');
     case 'session_cancelled':
-      return 'The session was cancelled, or handed to another runner process, and the job was killed with it.';
+      return t('sessions.transcriptJobKilledWithSession');
     case 'not_allowed':
-      return "It never ran: this session's permission mode asked the owner first, and they did not allow it.";
+      return t('sessions.transcriptJobNotAllowed');
     default:
       return null;
   }

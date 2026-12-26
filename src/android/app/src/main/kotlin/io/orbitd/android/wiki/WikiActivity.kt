@@ -1,5 +1,9 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -37,6 +41,7 @@ import java.time.Instant
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiActivityScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val now = rememberMinuteClock()
@@ -50,24 +55,24 @@ internal fun WikiActivityScreen(store: WikiStore, route: OrbitRoute, data: Direc
         if (held == null || !sameWikiId(held.space.id, store.state.value.currentSpace?.id)) store.loadActivity()
         store.loadPlan(); store.loadDocsDirectory()
     }
-    PageBar.Bind(route, title = WikiCopy.activity, subtitle = space?.let { WikiSpaceLogic.name(it, state.spaces) })
+    PageBar.Bind(route, title = WikiCopy.activity(l10n), subtitle = space?.let { WikiSpaceLogic.name(it, state.spaces) })
     val content = state.activity
     if (state.disabled) { WikiDisabledNote(); return }
     if (content == null || space == null) {
         Box(Modifier.fillMaxSize().testTag("wiki-activity-loading"), contentAlignment = Alignment.Center) {
             when {
-                state.activityState.lastLoadFailed -> StatusMessage("The wiki couldn't be loaded", "Check the connection, then try again.") {
+                state.activityState.lastLoadFailed -> StatusMessage(l10n.t(Wiki.wikiLoadFailed), l10n.t(Wiki.checkConnection)) {
                     scope.launch { store.loadActivity() }
                 }
-                state.spacesState.hasLoaded && state.spaces.isEmpty() -> StatusMessage(WikiCopy.title, WikiCopy.noSpaces)
-                else -> LoadingMessage("Loading…")
+                state.spacesState.hasLoaded && state.spaces.isEmpty() -> StatusMessage(WikiCopy.title(l10n), WikiCopy.noSpaces(l10n))
+                else -> LoadingMessage(l10n.t(Common.loading))
             }
         }
         return
     }
     val plans = state.plan?.let { mapOf(space.id to it) } ?: emptyMap()
     val docs = state.docsDirectory?.takeIf { it.plan != null }?.docs?.let { it.written to it.total }
-    val banners = WikiSpaceLogic.activityBanners(state.spaces, space, plans, now, docs) { wikiMaintenanceRunnerOnline(it, data) }
+    val banners = WikiSpaceLogic.activityBanners(state.spaces, space, plans, now, docs, l10n = l10n) { wikiMaintenanceRunnerOnline(it, data) }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
         scope.launch { refreshing = true; try { store.loadActivity(); store.loadPlan() } finally { refreshing = false } }
     }, modifier = Modifier.fillMaxSize().testTag("wiki-activity")) {
@@ -99,6 +104,7 @@ private fun openActivityBanner(to: WikiSpaceLogic.ActivityBanner.To, store: Wiki
 internal fun WikiActivityPage(content: WikiHomeContent, banners: List<WikiSpaceLogic.ActivityBanner>, seen: Double?, now: Instant,
     jobs: List<WikiJob>?, openEntry: (String) -> Unit, openRun: (String) -> Unit, openSettings: () -> Unit, openSession: (String) -> Unit,
     openJob: (String) -> Unit, openBanner: (WikiSpaceLogic.ActivityBanner) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     // How many rows came after the reader last looked, and each row's dot: none before the stamp is read.
     val newRows = seen?.let(content::newRows) ?: 0
     fun isNew(at: String?): Boolean? = seen?.let { WikiSeenLog.isNew(at, it) }
@@ -106,7 +112,7 @@ internal fun WikiActivityPage(content: WikiHomeContent, banners: List<WikiSpaceL
         WikiLogic.ActivityBand.entries.forEach { band ->
             when (band) {
                 WikiLogic.ActivityBand.STATUS -> item(key = "status") {
-                    Text(wikiStatusText(content.statusParts(now), openSettings) {
+                    Text(wikiStatusText(content.statusParts(now, l10n = l10n), openSettings) {
                         // A run the server's job made has no session: its page is the run's call log (P9).
                         val last = content.health?.maintenance?.lastRun
                         if (last?.jobId != null) openJob(last.jobId) else last?.sessionId?.let(openSession)
@@ -121,16 +127,16 @@ internal fun WikiActivityPage(content: WikiHomeContent, banners: List<WikiSpaceL
                     }
                 WikiLogic.ActivityBand.RUNS -> if (content.health?.serverExecutes == true) {
                     item(key = "runs-head") { RunsBandHead(content.health?.systemModel) }
-                    if (jobs.isNullOrEmpty()) item(key = "runs-empty") { WikiEmptyLine(WikiRunsCopy.none) }
+                    if (jobs.isNullOrEmpty()) item(key = "runs-empty") { WikiEmptyLine(WikiRunsCopy.none(l10n)) }
                     else items(jobs, key = { "job:${it.id}" }) { job ->
-                        WikiRunRowView(WikiRunsLogic.row(job, now), WikiRunsLogic.tier(job)) { openJob(job.id) }
+                        WikiRunRowView(WikiRunsLogic.row(job, now, l10n = l10n), WikiRunsLogic.tier(job, l10n = l10n)) { openJob(job.id) }
                     }
                 }
                 WikiLogic.ActivityBand.RECENT_DECISIONS -> {
-                    item(key = "decisions") { WikiBandHeader(WikiCopy.recentDecisions, content.recentDecisions.size) }
-                    if (content.recentDecisions.isEmpty()) item(key = "decisions-empty") { WikiEmptyLine(WikiCopy.noDecisions) }
+                    item(key = "decisions") { WikiBandHeader(WikiCopy.recentDecisions(l10n), content.recentDecisions.size) }
+                    if (content.recentDecisions.isEmpty()) item(key = "decisions-empty") { WikiEmptyLine(WikiCopy.noDecisions(l10n)) }
                     items(content.recentDecisions, key = { "decision:${it.id}" }) { entry ->
-                        val line = listOf(WikiCopy.statusLabel(entry.status), entry.summary ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
+                        val line = listOf(WikiCopy.statusLabel(entry.status, l10n = l10n), entry.summary ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
                         WikiRowButton("wiki-entry:${entry.id}", onClick = { openEntry(entry.id) }) {
                             WikiRowLabel(entry.displayTitle, WikiDate.monthDay(entry.validFrom), line, struck = entry.isEnded)
                         }
@@ -138,31 +144,31 @@ internal fun WikiActivityPage(content: WikiHomeContent, banners: List<WikiSpaceL
                 }
                 WikiLogic.ActivityBand.RECENTLY_CHANGED -> {
                     item(key = "changed") {
-                        WikiBandHeader(WikiCopy.recentlyChanged, new = if (newRows > 0) WikiCopy.newSinceLastLooked(newRows) else null)
+                        WikiBandHeader(WikiCopy.recentlyChanged(l10n), new = if (newRows > 0) WikiCopy.newSinceLastLooked(newRows, l10n = l10n) else null)
                     }
-                    if (content.timeline.isEmpty()) item(key = "changed-empty") { WikiEmptyLine(WikiCopy.noChanges) }
+                    if (content.timeline.isEmpty()) item(key = "changed-empty") { WikiEmptyLine(WikiCopy.noChanges(l10n)) }
                     // One run is one row, by the changeset its items name; a row after the stamp wears the blue dot.
                     else items(content.recentRows, key = { it.id }) { row ->
                         when (row) {
                             is WikiModeLogic.RecentRow.Op -> WikiChangeRow(row.item, now, isNew(row.item.at)) { row.item.entryId?.let(openEntry) }
                             is WikiModeLogic.RecentRow.Run -> {
                                 val summary = content.run(row.changesetId)?.let(WikiModeLogic::runSummary)
-                                val line = (listOf(WikiModeCopy.appliedChanges(summary?.applied ?: row.items.size)) +
+                                val line = (listOf(WikiModeCopy.appliedChanges(summary?.applied ?: row.items.size, l10n = l10n)) +
                                     (summary?.let(WikiModeLogic::runCounts) ?: emptyList())).joinToString(" · ")
                                 WikiRowButton("wiki-run:${row.changesetId}", onClick = { openRun(row.changesetId) }) {
-                                    WikiRowLabel(WikiModeCopy.originWord(row.origin), WikiDate.relative(row.at, now), line, dot = isNew(row.at)?.let { wikiNewDot(it) })
+                                    WikiRowLabel(WikiModeCopy.originWord(row.origin, l10n = l10n), WikiDate.relative(row.at, now, l10n = l10n), line, dot = isNew(row.at)?.let { wikiNewDot(it) })
                                 }
                             }
                         }
                     }
                 }
                 WikiLogic.ActivityBand.AGENTS_USED -> {
-                    item(key = "agents") { WikiBandHeader(WikiCopy.agentsUsed, hint = WikiCopy.agentsUsedHint) }
+                    item(key = "agents") { WikiBandHeader(WikiCopy.agentsUsed(l10n), hint = WikiCopy.agentsUsedHint(l10n)) }
                     val usage = content.space.usage
                     if (content.usedThisWeek && usage != null) {
                         item(key = "usage-stats") {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                WikiStat(usage.sessionsPushed ?: 0, WikiCopy.sessionsReceived); WikiStat(usage.searches ?: 0, WikiCopy.searches)
+                                WikiStat(usage.sessionsPushed ?: 0, WikiCopy.sessionsReceived(l10n)); WikiStat(usage.searches ?: 0, WikiCopy.searches(l10n))
                             }
                         }
                         items(content.mostUsed, key = { "used:${it.entryId}" }) { used ->
@@ -173,7 +179,7 @@ internal fun WikiActivityPage(content: WikiHomeContent, banners: List<WikiSpaceL
                                 }
                             }
                         }
-                    } else item(key = "usage-empty") { WikiEmptyLine(WikiCopy.noAgentsYet) }
+                    } else item(key = "usage-empty") { WikiEmptyLine(WikiCopy.noAgentsYet(l10n)) }
                 }
             }
         }
@@ -204,11 +210,12 @@ internal fun WikiBannerRow(text: String, amber: Boolean, tag: String, onClick: (
  * dot, blue for what came after the reader last looked ([new]; none when the stamp is not read yet). */
 @Composable
 internal fun WikiChangeRow(item: WikiTimelineItem, now: Instant, new: Boolean?, onClick: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val ended = item.status == "retired" || item.status == "superseded" || item.status == "rejected"
-    val line = listOf(WikiLogic.changeVerb(item), WikiCopy.kindLabel(item.kind)).filter { it.isNotEmpty() }.joinToString(" · ")
+    val line = listOf(WikiLogic.changeVerb(item, l10n = l10n), WikiCopy.kindLabel(item.kind, l10n = l10n)).filter { it.isNotEmpty() }.joinToString(" · ")
     val marked = item.appliedByMode != null && !ended && (item.trust == "auto" || item.trust == "unreviewed")
     WikiRowButton("wiki-change:${item.opId}", enabled = item.entryId != null, onClick = onClick) {
-        WikiRowLabel(item.title ?: "—", WikiDate.relative(item.at, now), line, WikiLogic.changeNote(item), ended, if (marked) item.trust else null,
+        WikiRowLabel(item.title ?: "—", WikiDate.relative(item.at, now, l10n = l10n), line, WikiLogic.changeNote(item, l10n = l10n), ended, if (marked) item.trust else null,
             dot = new?.let { wikiNewDot(it) })
     }
 }
@@ -225,12 +232,13 @@ internal fun WikiStat(value: Int, label: String) {
  * says them — never where the model answers (P9, as main drew it on the Wiki page). */
 @Composable
 private fun RunsBandHead(model: WikiSystemModelStatus?) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp, top = 18.dp, bottom = 4.dp)
         .semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(WikiRunsCopy.runs, style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
+        Text(WikiRunsCopy.runs(l10n), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
         if (model != null) {
-            Text(WikiRunsCopy.systemModelLabel(model.model), Modifier.weight(1f), style = WikiType.label, color = WikiPalette.secondary,
+            Text(WikiRunsCopy.systemModelLabel(model.model, l10n = l10n), Modifier.weight(1f), style = WikiType.label, color = WikiPalette.secondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             WikiModelStateText(model)
         }

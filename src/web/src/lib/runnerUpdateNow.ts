@@ -3,10 +3,6 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { Runner } from '../components/TasksSidePanel';
 import { api } from '../api';
 import {
-  RUNNER_UPDATE_INTERRUPTED,
-  RUNNER_UPDATE_NOW_CONFIRM,
-  RUNNER_UPDATE_NOW_CONFIRM_ONE,
-  RUNNER_UPDATE_UNTITLED_TURN,
   runnerUpdateInterruptedTo,
   runnerUpdateNowBodyMany,
   runnerUpdateNowBodyNone,
@@ -15,6 +11,9 @@ import {
   runnerUpdateTurnRunning,
 } from './runnerCopy';
 import { runnerUpdateWaited } from './runnerUpdateCard';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Whether this runner takes the owner's Update Now: it says it does, and has a release waiting. */
 export function runnerTakesUpdateNow(runner: Pick<Runner, 'capabilities' | 'selfUpdate'>): boolean {
@@ -25,12 +24,12 @@ export function runnerTakesUpdateNow(runner: Pick<Runner, 'capabilities' | 'self
 }
 
 /** The turns Update Now's confirmation names (board 3 ⑧): title, and how long each has run. */
-export function runnerUpdateNowTurns(runner: Pick<Runner, 'updateTurns'>, nowMs: number): Array<{ id: string; title: string; running: string | null }> {
+export function runnerUpdateNowTurns(runner: Pick<Runner, 'updateTurns'>, nowMs: number, t: TranslateFn = englishT): Array<{ id: string; title: string; running: string | null }> {
   return (runner.updateTurns ?? []).map((turn) => ({
     id: turn.id,
-    title: turn.title?.trim() || RUNNER_UPDATE_UNTITLED_TURN,
+    title: turn.title?.trim() || t('settings.runnerUpdateUntitledTurn'),
     running: turn.startedAt
-      ? runnerUpdateTurnRunning(runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(turn.startedAt)) / 60_000))))
+      ? runnerUpdateTurnRunning(runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(turn.startedAt)) / 60_000)), t), t)
       : null,
   }));
 }
@@ -73,18 +72,18 @@ export function isRunnerUpdateResume(text: string | null | undefined): boolean {
 }
 
 /** The confirmation's first paragraph, by how many turns it interrupts. */
-export function runnerUpdateNowBody(version: string, turns: number): string {
-  if (turns === 0) return runnerUpdateNowBodyNone(version);
-  return turns === 1 ? runnerUpdateNowBodyOne(version) : runnerUpdateNowBodyMany(version);
+export function runnerUpdateNowBody(version: string, turns: number, t: TranslateFn = englishT): string {
+  if (turns === 0) return runnerUpdateNowBodyNone(version, t);
+  return turns === 1 ? runnerUpdateNowBodyOne(version, t) : runnerUpdateNowBodyMany(version, t);
 }
 
 /** The red button: `Interrupt 2 Turns and Update`; with nothing running, `Update Now`. */
-export function runnerUpdateNowConfirm(turns: number): string {
-  if (turns === 0) return RUNNER_UPDATE_NOW_CONFIRM;
-  return turns === 1 ? RUNNER_UPDATE_NOW_CONFIRM_ONE : runnerUpdateNowConfirmMany(turns);
+export function runnerUpdateNowConfirm(turns: number, t: TranslateFn = englishT): string {
+  if (turns === 0) return t('settings.runnerUpdateNowConfirm');
+  return turns === 1 ? t('settings.runnerUpdateNowConfirmOne') : runnerUpdateNowConfirmMany(turns, t);
 }
 
 /** The transcript's line for an interrupt the owner's Update Now made, naming the release where the runner did. */
-export function runnerUpdateInterruptedLine(version: string | null): string {
-  return version ? runnerUpdateInterruptedTo(version) : RUNNER_UPDATE_INTERRUPTED;
+export function runnerUpdateInterruptedLine(version: string | null, t: TranslateFn = englishT): string {
+  return version ? runnerUpdateInterruptedTo(version, t) : t('settings.runnerUpdateInterrupted');
 }

@@ -128,7 +128,7 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         let groups = scheduled.timeline(now: Date())
         let found = try XCTUnwrap(groups.first { $0.key == group }, "group \(group)")
         let rows = ScheduleTimelineRows.rows(found, scheduled: scheduled, now: Date(), wide: true,
-                                             openTask: { _ in })
+                                             l10n: OrbitL10n(.en), openTask: { _ in })
         let row = try XCTUnwrap(rows.first { $0.title == title }, "row \(title) in \(group)")
         row.open()
     }

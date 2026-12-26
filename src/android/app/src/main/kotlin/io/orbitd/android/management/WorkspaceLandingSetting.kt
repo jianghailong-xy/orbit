@@ -19,7 +19,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.orbitd.android.core.cards.WorkspaceLandingWords as Words
+import io.orbitd.android.core.cards.WorkspaceLandingText
+import io.orbitd.android.core.cards.WorkspaceLandingWords
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.cards.LocalSettingsAnchor
@@ -42,12 +44,14 @@ import kotlinx.serialization.json.put
 internal fun WorkspaceLandingSetting(api: ManagementApi, workspaceId: String, workspace: JsonObject, open: (OrbitRoute) -> Unit,
     changed: () -> Unit, onFailure: (Throwable) -> Unit) {
     val landing = workspace.obj("landing") ?: return
+    val l10n = LocalOrbitL10n.current
+    val words = remember(l10n.language) { WorkspaceLandingText(l10n) }
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     var mode by remember(workspaceId) { mutableStateOf(landing.text("mode")) }
     var saving by remember { mutableStateOf(false) }
     if (mode == null) {
-        FormSection(Words.SECTION) { Text(Words.NOT_GITHUB, Modifier.padding(vertical = 12.dp).testTag("landing-setting:not-github"),
+        FormSection(words.SECTION) { Text(words.NOT_GITHUB, Modifier.padding(vertical = 12.dp).testTag("landing-setting:not-github"),
             style = MaterialTheme.typography.bodyMedium, color = Ink.muted) }
         return
     }
@@ -71,37 +75,37 @@ internal fun WorkspaceLandingSetting(api: ManagementApi, workspaceId: String, wo
     val anchored = LocalSettingsAnchor.current == "landing"
     LaunchedEffect(anchored) { if (anchored) { kotlinx.coroutines.delay(100); requester.bringIntoView() } }
     // A Column, not a Box: FormSection draws its header and its card one under the other.
-    Column(Modifier.bringIntoViewRequester(requester)) { FormSection(Words.SECTION) {
+    Column(Modifier.bringIntoViewRequester(requester)) { FormSection(words.SECTION) {
         // One row (board docs/mocks/workspace-settings-redesign): the lead as its title, the two modes side by side, the chosen one's
         // words under them.
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(Words.LEAD.removeSuffix("."))
+            Text(words.LEAD.removeSuffix(".").removeSuffix("\u3002"))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().testTag("landing-setting")) {
                 SegmentedButton(mode == "PUSH_AS_ME", { choose("PUSH_AS_ME") }, SegmentedButtonDefaults.itemShape(0, 2),
                     Modifier.testTag("landing-setting:PUSH_AS_ME"), enabled = !saving && !pushDisabled, icon = {}) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(Words.PUSH_AS_ME, maxLines = 1)
-                        Text(Words.DEFAULT, Modifier.testTag("landing-setting:PUSH_AS_ME:badge"), style = MaterialTheme.typography.labelSmall,
+                        Text(words.PUSH_AS_ME, maxLines = 1)
+                        Text(words.DEFAULT, Modifier.testTag("landing-setting:PUSH_AS_ME:badge"), style = MaterialTheme.typography.labelSmall,
                             color = Ink.muted, maxLines = 1)
                     }
                 }
                 SegmentedButton(mode == "PULL_REQUEST", { choose("PULL_REQUEST") }, SegmentedButtonDefaults.itemShape(1, 2),
-                    Modifier.testTag("landing-setting:PULL_REQUEST"), enabled = !saving, icon = {}) { Text(Words.PULL_REQUEST, maxLines = 1) }
+                    Modifier.testTag("landing-setting:PULL_REQUEST"), enabled = !saving, icon = {}) { Text(words.PULL_REQUEST, maxLines = 1) }
             }
-            Text(if (mode == "PUSH_AS_ME") Words.PUSH_AS_ME_BODY else Words.PULL_REQUEST_BODY, style = MaterialTheme.typography.bodySmall,
+            Text(if (mode == "PUSH_AS_ME") words.PUSH_AS_ME_BODY else words.PULL_REQUEST_BODY, style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted)
             if (landing.obj("pushAsMe")?.text("reason") == "GITHUB_NOT_CONNECTED") Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Words.NOT_CONNECTED, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Text(words.NOT_CONNECTED, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 TextButton(onClick = { open(OrbitRoute(Destination.SETTINGS, "github")) }, modifier = Modifier.testTag("landing-setting:connect")) {
-                    Text(Words.CONNECT, fontWeight = FontWeight.SemiBold) }
+                    Text(words.CONNECT, fontWeight = FontWeight.SemiBold) }
             }
         }
         pending?.let {
-            Notice("permissions-pending", Words.permissionsText(it.text("account").orEmpty()), null, Words.REVIEW, { it.text("reviewUrl")?.let(uri::openUri) })
+            Notice("permissions-pending", words.permissionsText(it.text("account").orEmpty()), null, words.REVIEW, { it.text("reviewUrl")?.let(uri::openUri) })
         }
         refusal?.let {
-            Notice("refused", Words.refusalText(it.text("branch").orEmpty(), Words.repoSlug(workspace.text("repoUrl")), it.text("message").orEmpty()),
-                Words.REFUSED, Words.CONNECT_AGAIN, { open(OrbitRoute(Destination.SETTINGS, "github")) })
+            Notice("refused", words.refusalText(it.text("branch").orEmpty(), WorkspaceLandingWords.repoSlug(workspace.text("repoUrl")), it.text("message").orEmpty()),
+                words.REFUSED, words.CONNECT_AGAIN, { open(OrbitRoute(Destination.SETTINGS, "github")) })
         }
     } }
 }

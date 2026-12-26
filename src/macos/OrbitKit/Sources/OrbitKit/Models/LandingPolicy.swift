@@ -998,16 +998,27 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
 public struct ProjectLandingsResponse: Codable, Equatable, Sendable {
     public let projectId: String
     public let candidates: [ProjectLandingCandidate]
+    /// Read by `candidateId`: the newest catch-up of that candidate, nil when nothing caught up from it.
+    public let latestInLineage: ProjectLandingCandidate?
 
-    public init(projectId: String, candidates: [ProjectLandingCandidate]) {
+    public init(projectId: String, candidates: [ProjectLandingCandidate],
+                latestInLineage: ProjectLandingCandidate? = nil) {
         self.projectId = projectId
         self.candidates = candidates
+        self.latestInLineage = latestInLineage
+    }
+
+    /// The candidate a card for `candidateId` draws: the catch-up that took its place, else itself
+    /// (web `resolveLineageCandidate`).
+    public func shown(for candidateId: String?) -> ProjectLandingCandidate? {
+        latestInLineage ?? candidates.first { $0.id == candidateId } ?? candidates.first
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         projectId = try c.decodeIfPresent(String.self, forKey: .projectId) ?? ""
         candidates = (try? c.decodeIfPresent([ProjectLandingCandidate].self, forKey: .candidates)) ?? []
+        latestInLineage = (try? c.decodeIfPresent(ProjectLandingCandidate.self, forKey: .latestInLineage)) ?? nil
     }
 }
 

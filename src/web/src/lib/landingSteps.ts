@@ -1,6 +1,13 @@
-import type { IntegrationJobKind, IntegrationTimelineEntry } from '@orbit/shared';
+import {
+  t as englishT,
+  type createTranslator,
+  type IntegrationJobKind,
+  type IntegrationTimelineEntry,
+} from '@orbit/shared';
 import { landingCheckLabel } from './landingSession';
 import { LANDING_FIX_ENTRY_KINDS } from './landingFix';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A landing's timeline, read as the session chat reads a turn (owner 2026-11-11,
@@ -9,14 +16,17 @@ import { LANDING_FIX_ENTRY_KINDS } from './landingFix';
  * drawn as one of the chat's tool rows. Every line stays the server's own sentence; a step only
  * groups them, and its summary is one of its own lines.
  */
-export const LANDING_STEP_COPY = {
-  QUEUE: 'Queue',
-  CLAIM: 'Claim',
-  SYNC: 'Sync',
-  PUSH: 'Push',
-  MERGE: 'Merge',
-  RESULT: 'Result',
-} as const;
+export function landingStepCopy(t: TranslateFn = englishT) {
+  return {
+    QUEUE: t('projects.landingStepQueue'),
+    CLAIM: t('projects.landingStepClaim'),
+    SYNC: t('projects.landingStepSync'),
+    PUSH: t('projects.landingStepPush'),
+    MERGE: t('projects.landingStepMerge'),
+    RESULT: t('projects.landingStepResult'),
+  };
+}
+export const LANDING_STEP_COPY = landingStepCopy();
 
 export type LandingStepKey = 'queue' | 'claim' | 'sync' | 'check:TASK_ACCEPTANCE' | 'check:LANDING_CHECK' | 'check:BASELINE' | 'check:MERGE_CHECK' | 'push';
 
@@ -105,18 +115,19 @@ function stepOf(entry: IntegrationTimelineEntry, current: LandingStepKey | null)
   }
 }
 
-function stepName(key: LandingStepKey, kind: IntegrationJobKind): string {
+function stepName(key: LandingStepKey, kind: IntegrationJobKind, t: TranslateFn): string {
+  const copy = landingStepCopy(t);
   switch (key) {
-    case 'queue': return LANDING_STEP_COPY.QUEUE;
-    case 'claim': return LANDING_STEP_COPY.CLAIM;
-    case 'sync': return LANDING_STEP_COPY.SYNC;
-    case 'check:TASK_ACCEPTANCE': return landingCheckLabel('TASK_ACCEPTANCE');
+    case 'queue': return copy.QUEUE;
+    case 'claim': return copy.CLAIM;
+    case 'sync': return copy.SYNC;
+    case 'check:TASK_ACCEPTANCE': return landingCheckLabel('TASK_ACCEPTANCE', t);
     case 'check:BASELINE':
-    case 'check:LANDING_CHECK': return landingCheckLabel('LANDING_CHECK');
-    case 'check:MERGE_CHECK': return landingCheckLabel('MERGE_CHECK');
+    case 'check:LANDING_CHECK': return landingCheckLabel('LANDING_CHECK', t);
+    case 'check:MERGE_CHECK': return landingCheckLabel('MERGE_CHECK', t);
     case 'push':
-      return kind === 'LAND_TASK' ? LANDING_STEP_COPY.PUSH
-        : kind === 'LAND_PROMOTION' ? LANDING_STEP_COPY.MERGE : LANDING_STEP_COPY.RESULT;
+      return kind === 'LAND_TASK' ? copy.PUSH
+        : kind === 'LAND_PROMOTION' ? copy.MERGE : copy.RESULT;
   }
 }
 
@@ -127,7 +138,7 @@ const TRIGGER_KINDS = new Set<string>(['ENQUEUED', 'RETRY', 'CONFIRMATION', 'AUT
 /** One attempt's lines as its steps, in the order a landing goes through them. `triggered`: its section carries a
  *  trigger, so the lines that queued it are the opening message's, not a step's. */
 export function landingSteps(entries: readonly IntegrationTimelineEntry[], kind: IntegrationJobKind,
-  triggered = false): LandingStep[] {
+  triggered = false, t: TranslateFn = englishT): LandingStep[] {
   const groups = new Map<LandingStepKey, LandingStep['entries']>();
   let current: LandingStepKey | null = null;
   entries.forEach((entry, index) => {
@@ -146,6 +157,6 @@ export function landingSteps(entries: readonly IntegrationTimelineEntry[], kind:
     const lines = group.map((item) => item.entry);
     const verdict = [...lines].reverse().find((line) => VERDICTS.has(line.kind));
     const summary = verdict ?? (key === 'queue' || key === 'claim' ? lines[0] : lines[lines.length - 1]);
-    return { key, name: stepName(key, kind), entries: group, summary, at: lines[lines.length - 1].at };
+    return { key, name: stepName(key, kind, t), entries: group, summary, at: lines[lines.length - 1].at };
   });
 }

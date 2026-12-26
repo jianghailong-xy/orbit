@@ -10,6 +10,8 @@ import OrbitKit
 private enum SessionSettingsRoute: Hashable { case variables, machine }
 
 struct SessionSettingsSheet: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     @Environment(\.dismiss) private var dismiss
     @State private var model: SessionSettingsModel
 
@@ -25,13 +27,13 @@ struct SessionSettingsSheet: View {
     var body: some View {
         NavigationStack {
             SessionSettingsForm(model: model, column: false)
-                .navigationTitle(SessionSettingsPanel.title)
+                .navigationTitle(words.title)
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(SessionSettingsPanel.done) { dismiss() }
+                        Button(words.done) { dismiss() }
                     }
                 }
                 .navigationDestination(for: SessionSettingsRoute.self) { route in
@@ -52,6 +54,8 @@ struct SessionSettingsSheet: View {
 /// web's (docs/mocks/session-settings-column) — opened from the title or ⋯ Settings…, closed with × or
 /// Esc, the conversation readable and live beside it. Over the web's sheet it adds the session's Name.
 struct SessionSettingsColumn: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     @Environment(AppModel.self) private var app
     let sessionID: String
     /// What the column reads and writes through; nil is the server's (`APIClient`). The evidence shots pass a fixture.
@@ -60,7 +64,7 @@ struct SessionSettingsColumn: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(SessionSettingsPanel.columnTitle)
+                Text(words.columnTitle)
                     .font(.orbitHeader)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .accessibilityAddTraits(.isHeader)
@@ -70,7 +74,7 @@ struct SessionSettingsColumn: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel(SessionSettingsPanel.close)
+                .accessibilityLabel(words.close)
             }
             .frame(height: MacChromeLayout.panelHeaderHeight)
             .padding(.top, MacChromeLayout.panelHeaderTop)
@@ -103,6 +107,8 @@ private struct SessionSettingsColumnBody: View {
 /// The column (`column`) reads as the web's does: the session's Name first, a hint under the rows the web
 /// explains, and the variables listed and edited in place rather than on a page of their own.
 struct SessionSettingsForm: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     @Environment(AppModel.self) private var app
     let model: SessionSettingsModel
     let column: Bool
@@ -132,9 +138,9 @@ struct SessionSettingsForm: View {
                 .environment(app)
                 .task { await app.loadSessionTags() }
         }
-        .alert("Couldn't save", isPresented: Binding(get: { model.saveError != nil },
+        .alert(words.couldNotSave, isPresented: Binding(get: { model.saveError != nil },
                                                       set: { if !$0 { model.saveError = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
         } message: {
             Text(model.saveError ?? "")
         }
@@ -143,12 +149,12 @@ struct SessionSettingsForm: View {
     // MARK: Session
 
     private var sessionSection: some View {
-        Section(SessionSettingsPanel.sessionGroup) {
+        Section(words.sessionGroup) {
             #if os(macOS)
             if column { SessionNameField(sessionID: sessionID) }
             #endif
             VStack(alignment: .leading, spacing: 8) {
-                Text(SessionSettingsPanel.labels)
+                Text(words.labels)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(session?.tags ?? []) { tag in labelChip(tag) }
@@ -171,17 +177,17 @@ struct SessionSettingsForm: View {
                 if on { Task { await model.setPublicLink(true) } } else { confirmTurnOff = true }
             })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(SessionSettingsPanel.publicLink)
-                    Text(model.publicLinkOn ? SessionSettingsPanel.publicLinkLive : SessionSettingsPanel.publicLinkOff)
+                    Text(words.publicLink)
+                    Text(model.publicLinkOn ? words.publicLinkLive : words.publicLinkOff)
                         .font(.orbitListSubtitle)
                         .foregroundStyle(model.publicLinkOn ? Color.green : Color.secondary)
                 }
             }
-            .orbitConfirmation(SessionSettingsPanel.turnOffTitle, isPresented: $confirmTurnOff) {
-                Button(SessionSettingsPanel.turnOff, role: .destructive) { Task { await model.setPublicLink(false) } }
-                Button(SessionSettingsPanel.cancel, role: .cancel) {}
+            .orbitConfirmation(words.turnOffTitle, isPresented: $confirmTurnOff) {
+                Button(words.turnOff, role: .destructive) { Task { await model.setPublicLink(false) } }
+                Button(words.cancel, role: .cancel) {}
             } message: {
-                Text(SessionSettingsPanel.turnOffMessage)
+                Text(words.turnOffMessage)
             }
             if model.publicLinkOn, let url = publicURL {
                 HStack {
@@ -191,7 +197,7 @@ struct SessionSettingsForm: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
-                    Button(SessionSettingsPanel.copy) { copy(url.absoluteString, toast: SessionSettingsPanel.linkCopied) }
+                    Button(words.copy) { copy(url.absoluteString, toast: words.linkCopied) }
                         .buttonStyle(.borderless)
                 }
             }
@@ -199,7 +205,7 @@ struct SessionSettingsForm: View {
     }
 
     private var addLabelChip: some View {
-        Label(SessionSettingsPanel.addLabel, systemImage: "plus")
+        Label(words.addLabel, systemImage: "plus")
             .font(.orbitLabel)
             .padding(.horizontal, 10).padding(.vertical, 4)
             .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.4),
@@ -240,7 +246,7 @@ struct SessionSettingsForm: View {
                 Image(systemName: "xmark").font(.orbitMeta)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(tag.name)")
+            .accessibilityLabel(words.remove(tag.name))
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
@@ -257,7 +263,8 @@ struct SessionSettingsForm: View {
         Section {
             machineRow
             if let dir = SessionSettingsPanel.workingDirectory(sessionID: sessionID, branch: session?.branch,
-                                                               workspaceDir: model.currentMachine?.workDir ?? model.detail?.workspace?.workDir) {
+                                                               workspaceDir: model.currentMachine?.workDir ?? model.detail?.workspace?.workDir,
+                                                               machine: runnerName, l10n: l10n) {
                 LabeledContent {
                     Text(dir.path)
                         .font(.orbitMono)
@@ -265,7 +272,7 @@ struct SessionSettingsForm: View {
                         .truncationMode(.head)
                         .help(dir.path)
                 } label: {
-                    Text(SessionSettingsPanel.workingDirectory)
+                    Text(words.workingDirectory)
                     Text(dir.hint)
                 }
                 .contextMenu { copyButton(dir.path) }
@@ -274,32 +281,32 @@ struct SessionSettingsForm: View {
                 Picker(selection: Binding(
                     get: { model.compactAt },
                     set: { size in Task { await model.setCompactAt(size) } })) {
-                    ForEach(SessionSettingsPanel.compactOptions(current: model.compactAt)) { option in
+                    ForEach(SessionSettingsPanel.compactOptions(current: model.compactAt, l10n: l10n)) { option in
                         Text(option.label).tag(option.value)
                     }
                 } label: {
-                    Text(SessionSettingsPanel.compactAt)
-                    if column { Text(SessionSettingsPanel.compactAtHint) }
+                    Text(words.compactAt)
+                    if column { Text(words.compactAtHint) }
                 }
                 .pickerStyle(.menu)
                 if column {
                     columnVariables(settings)
                 } else {
                     NavigationLink(value: SessionSettingsRoute.variables) {
-                        LabeledContent(SessionSettingsPanel.variables,
+                        LabeledContent(words.variables,
                                        value: SessionSettingsPanel.variablesCount(settings))
                     }
                 }
                 if model.restartBanner != nil {
                     SessionRestartBanner(model: model)
                 }
-            } else if let error = model.loadError {
+            } else if let error = model.loadFailure(in: l10n) {
                 Text(error).foregroundStyle(.secondary)
             } else {
                 ProgressView().frame(maxWidth: .infinity)
             }
         } header: {
-            groupHeader(SessionSettingsPanel.environmentGroup, note: SessionSettingsPanel.environmentNote)
+            groupHeader(words.environmentGroup, note: words.environmentNote)
         }
     }
 
@@ -310,24 +317,24 @@ struct SessionSettingsForm: View {
             Section {
                 // What following Settings means: the account's switch for a finished session (absent is on);
                 // there is no account switch for being needed, so following Settings notifies.
-                notifyPicker(SessionSettingsPanel.whenSessionFinishes, hint: nil, settings.notifyTurnFinished,
+                notifyPicker(words.whenSessionFinishes, hint: nil, settings.notifyTurnFinished,
                              inherited: app.user?.preferences?.notifySessionFinished != false) { value in
                     Task { await model.setNotifyTurnFinished(value) }
                 }
-                notifyPicker(SessionSettingsPanel.whenItNeedsYou, hint: SessionSettingsPanel.whenItNeedsYouHint,
+                notifyPicker(words.whenItNeedsYou, hint: words.whenItNeedsYouHint,
                              settings.notifyNeedsYou, inherited: true) { value in
                     Task { await model.setNotifyNeedsYou(value) }
                 }
                 Toggle(isOn: Binding(get: { settings.muted }, set: { on in Task { await model.setMuted(on) } })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(SessionSettingsPanel.mute)
-                        Text(SessionSettingsPanel.muteNote)
+                        Text(words.mute)
+                        Text(words.muteNote)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
                 }
             } header: {
-                groupHeader(SessionSettingsPanel.notificationsGroup, note: SessionSettingsPanel.notificationsNote)
+                groupHeader(words.notificationsGroup, note: words.notificationsNote)
             }
         }
     }
@@ -336,8 +343,8 @@ struct SessionSettingsForm: View {
                               set: @escaping (SessionNotifyOverride) -> Void) -> some View {
         Picker(selection: Binding(get: { value }, set: set)) {
             ForEach(SessionNotifyOverride.allCases, id: \.self) { option in
-                Text(column ? SessionSettingsPanel.notifyLabel(option, inherited: inherited)
-                            : SessionSettingsPanel.notifyLabel(option)).tag(option)
+                Text(column ? SessionSettingsPanel.notifyLabel(option, inherited: inherited, l10n: l10n)
+                            : SessionSettingsPanel.notifyLabel(option, l10n: l10n)).tag(option)
             }
         } label: {
             Text(title)
@@ -350,7 +357,7 @@ struct SessionSettingsForm: View {
 
     @ViewBuilder private func columnVariables(_ settings: SessionSettingsValues) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(SessionSettingsPanel.variables)
+            Text(words.variables)
             ForEach(SessionSettingsPanel.inheritedRows(settings)) { row in
                 HStack(spacing: 8) {
                     Text(row.key).font(.orbitMono).foregroundStyle(.secondary)
@@ -361,7 +368,7 @@ struct SessionSettingsForm: View {
                         .truncationMode(.middle)
                         .help(row.value)
                     Spacer(minLength: 4)
-                    Text(SessionSettingsPanel.workspaceTag).font(.orbitMeta).foregroundStyle(.tertiary)
+                    Text(words.workspaceTag).font(.orbitMeta).foregroundStyle(.tertiary)
                 }
             }
             ForEach(SessionSettingsPanel.ownRows(settings)) { row in
@@ -371,7 +378,7 @@ struct SessionSettingsForm: View {
                 SessionNewVariableRow(model: model) { addingVariable = false }
             } else {
                 Button { addingVariable = true } label: {
-                    Label(SessionSettingsPanel.addVariableRow, systemImage: "plus").font(.orbitLabel)
+                    Label(words.addVariableRow, systemImage: "plus").font(.orbitLabel)
                 }
                 .buttonStyle(.borderless)
             }
@@ -393,7 +400,7 @@ struct SessionSettingsForm: View {
                     if model.moving {
                         HStack {
                             ProgressView().controlSize(.small)
-                            Text(SessionSettingsPanel.moving)
+                            Text(words.moving)
                         }
                     } else if model.offersMachinePicker {
                         Button { showingMachines = true } label: {
@@ -417,14 +424,14 @@ struct SessionSettingsForm: View {
     }
 
     @ViewBuilder private var machineLabel: some View {
-        Text(SessionSettingsPanel.machine)
+        Text(words.machine)
         if let destination = model.movingTo {
-            Text(SessionSettingsPanel.movingTo(destination))
+            Text(words.movingTo(destination))
         } else if let source = model.movedFrom {
-            Text(SessionSettingsPanel.movedFrom(source))
+            Text(words.movedFrom(source))
         } else {
             Text(model.moveTargets?.machines.count == 1
-                 ? SessionSettingsPanel.onlyMachine : SessionSettingsPanel.machineHint)
+                 ? words.onlyMachine : words.machineHint)
         }
     }
 
@@ -442,49 +449,49 @@ struct SessionSettingsForm: View {
         if let current = model.currentMachine { return current.runnerName }
         guard let ref = model.detail?.assignedRunner, let name = ref.name else { return nil }
         return RunnerPageFormat.isManaged(ref.id, managedRunnerID: ManagedRunnerIdentity.runnerID)
-            ? RunnerPageCopy.MANAGED_RUNNER_LABEL : name
+            ? RunnerPageCopy.managedRunnerLabel(l10n) : name
     }
 
     private var infoSection: some View {
         Section {
             let engine = session?.engine
             if let label = SessionSettingsPanel.engineLabel(engine, version: model.detail?.engineVersion) {
-                LabeledContent(SessionSettingsPanel.engine, value: label)
+                LabeledContent(words.engine, value: label)
             }
             if let account = accountLabel {
-                LabeledContent(SessionSettingsPanel.account, value: account)
+                LabeledContent(words.account, value: account)
             }
             if let branch = session?.branch, !branch.isEmpty {
-                LabeledContent(SessionSettingsPanel.branch) {
+                LabeledContent(words.branch) {
                     Text(branch).font(.orbitMono).lineLimit(1).truncationMode(.tail)
                 }
                 .contextMenu { copyButton(branch) }
             }
-            if let created = SessionSettingsPanel.created(session?.createdAt) {
-                LabeledContent(SessionSettingsPanel.created, value: created)
+            if let created = SessionSettingsPanel.created(session?.createdAt, l10n: l10n) {
+                LabeledContent(words.created, value: created)
             }
             if let usage = model.detail?.usage {
                 LabeledContent {
                     Text(SessionSettingsPanel.tokensTotal(usage))
                 } label: {
-                    Text(SessionSettingsPanel.tokens)
-                    Text(SessionSettingsPanel.tokensSplit(usage))
+                    Text(words.tokens)
+                    Text(SessionSettingsPanel.tokensSplit(usage, l10n: l10n))
                 }
                 LabeledContent {
                     Text(SessionSettingsPanel.cost(usage))
                 } label: {
-                    Text(SessionSettingsPanel.cost)
-                    Text(SessionSettingsPanel.turns(usage))
+                    Text(words.cost)
+                    Text(SessionSettingsPanel.turns(usage, l10n: l10n))
                 }
             }
-            idRow(SessionSettingsPanel.sessionID, PublicID.toPublic(sessionID))
+            idRow(words.sessionID, PublicID.toPublic(sessionID))
             if let runtime = session?.runtimeSessionId, !runtime.isEmpty {
-                idRow(SessionSettingsPanel.engineSession, runtime, keep: 8)
+                idRow(words.engineSession, runtime, keep: 8)
             }
         } header: {
-            Text(SessionSettingsPanel.infoGroup)
+            Text(words.infoGroup)
         } footer: {
-            Text(SessionSettingsPanel.copyHint)
+            Text(words.copyHint)
         }
     }
 
@@ -513,8 +520,8 @@ struct SessionSettingsForm: View {
     }
 
     private func copyButton(_ value: String) -> some View {
-        Button { copy(value, toast: SessionSettingsPanel.idCopied) } label: {
-            Label(SessionSettingsPanel.copyID, systemImage: "doc.on.doc")
+        Button { copy(value, toast: words.idCopied) } label: {
+            Label(words.copyID, systemImage: "doc.on.doc")
         }
     }
 
@@ -535,10 +542,11 @@ struct SessionSettingsForm: View {
 /// The yellow banner a pending restart puts under Environment and on the Variables page (③): Restart
 /// on an idle engine, Restart after this turn while one runs, nothing to press once it is queued.
 struct SessionRestartBanner: View {
+    @Environment(\.l10n) private var l10n
     let model: SessionSettingsModel
 
     var body: some View {
-        if let banner = model.restartBanner {
+        if let banner = model.banner(in: l10n) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(banner.title).fontWeight(.semibold)
                 Text(banner.body).font(.orbitSubtext)
@@ -564,16 +572,18 @@ struct SessionRestartBanner: View {
 /// Variables (③): the session's own, editable — tap to edit, swipe left (or right-click) to delete,
 /// Add — then the restart banner, then the workspace's, grey and read-only.
 struct SessionVariablesPage: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     let model: SessionSettingsModel
     @State private var editing: VariableEdit?
 
     var body: some View {
         let settings = model.settings ?? SessionSettingsValues()
         List {
-            Section(SessionSettingsPanel.thisSession) {
+            Section(words.thisSession) {
                 let rows = SessionSettingsPanel.sessionRows(settings)
                 if rows.isEmpty {
-                    Text(SessionSettingsPanel.noSessionVariables).foregroundStyle(.secondary)
+                    Text(words.noSessionVariables).foregroundStyle(.secondary)
                 }
                 ForEach(rows) { row in
                     Button { editing = VariableEdit(original: row.key, value: row.value) } label: {
@@ -582,7 +592,7 @@ struct SessionVariablesPage: View {
                     .buttonStyle(.plain)
                     .contextMenu {
                         Button(role: .destructive) { Task { await model.removeVariable(row.key) } } label: {
-                            Label(SessionSettingsPanel.delete, systemImage: "trash")
+                            Label(words.delete, systemImage: "trash")
                         }
                     }
                 }
@@ -601,9 +611,9 @@ struct SessionVariablesPage: View {
                     variableRow(row, dim: true)
                 }
             } header: {
-                Text(SessionSettingsPanel.fromWorkspace)
+                Text(words.fromWorkspace)
             } footer: {
-                Text(SessionSettingsPanel.variablesFootnote)
+                Text(words.variablesFootnote)
             }
         }
         #if os(macOS)
@@ -611,10 +621,10 @@ struct SessionVariablesPage: View {
         #else
         .listStyle(.insetGrouped)
         #endif
-        .navigationTitle(SessionSettingsPanel.variables)
+        .navigationTitle(words.variables)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(SessionSettingsPanel.addVariable) { editing = VariableEdit(original: nil, value: "") }
+                Button(words.addVariable) { editing = VariableEdit(original: nil, value: "") }
             }
         }
         .sheet(item: $editing) { edit in
@@ -626,7 +636,7 @@ struct SessionVariablesPage: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.key).font(.orbitMono).foregroundStyle(dim ? .secondary : .primary)
-                Text(row.replaced ? SessionSettingsPanel.replacedByThisSession : row.value)
+                Text(row.replaced ? words.replacedByThisSession : row.value)
                     .font(.orbitMonoFine)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -635,7 +645,7 @@ struct SessionVariablesPage: View {
             Spacer()
             if !dim, model.changedKeys.contains(row.key), model.settings?.envPendingRestart == true {
                 Circle().fill(Color.orange).frame(width: 7, height: 7)
-                    .accessibilityLabel("Waiting for a restart")
+                    .accessibilityLabel(words.awaitingRestart)
             }
         }
         .contentShape(Rectangle())
@@ -650,6 +660,8 @@ struct VariableEdit: Identifiable {
 }
 
 private struct SessionVariableEditor: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     let model: SessionSettingsModel
     let edit: VariableEdit
     @Environment(\.dismiss) private var dismiss
@@ -663,19 +675,19 @@ private struct SessionVariableEditor: View {
         _value = State(initialValue: edit.value)
     }
 
-    private var problem: String? { SessionSettingsPanel.nameProblem(name) }
+    private var problem: String? { SessionSettingsPanel.nameProblem(name, l10n: l10n) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(SessionSettingsPanel.name, text: $name)
+                    TextField(words.name, text: $name)
                         .font(.orbitMono)
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.characters)
                         #endif
-                    TextField(SessionSettingsPanel.value, text: $value, axis: .vertical)
+                    TextField(words.value, text: $value, axis: .vertical)
                         .font(.orbitMono)
                         .autocorrectionDisabled()
                         #if os(iOS)
@@ -686,16 +698,16 @@ private struct SessionVariableEditor: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(edit.original == nil ? SessionSettingsPanel.newVariable : SessionSettingsPanel.editVariable)
+            .navigationTitle(edit.original == nil ? words.newVariable : words.editVariable)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(SessionSettingsPanel.cancel) { dismiss() }
+                    Button(words.cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(SessionSettingsPanel.save) {
+                    Button(words.save) {
                         Task {
                             await model.setVariable(name, value: value, replacing: edit.original)
                             dismiss()
@@ -716,6 +728,8 @@ private struct SessionVariableEditor: View {
 /// One of the session's own variables in the column: its value saves on Return or when the field is
 /// left, Esc puts it back, the bin removes it (web `OwnVariable`).
 private struct SessionVariableField: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     let model: SessionSettingsModel
     let name: String
     let value: String
@@ -725,7 +739,7 @@ private struct SessionVariableField: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(name).font(.orbitMono)
-            TextField(SessionSettingsPanel.value, text: $draft)
+            TextField(words.value, text: $draft)
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .font(.orbitMono)
@@ -738,13 +752,13 @@ private struct SessionVariableField: View {
                     return .handled
                 }
                 #endif
-                .accessibilityLabel("Value of \(name)")
+                .accessibilityLabel(words.valueOf(name))
             Button { Task { await model.removeVariable(name) } } label: {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
-            .accessibilityLabel("Remove \(name)")
+            .accessibilityLabel(words.remove(name))
         }
         .onAppear { draft = value }
         .onChange(of: value) { _, next in if !focused { draft = next } }
@@ -759,6 +773,8 @@ private struct SessionVariableField: View {
 
 /// The row + Add variable opens: a name and a value, saved together on Return; Esc or × drops it.
 private struct SessionNewVariableRow: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     @Environment(AppModel.self) private var app
     let model: SessionSettingsModel
     let onDone: () -> Void
@@ -774,17 +790,17 @@ private struct SessionNewVariableRow: View {
                 .font(.orbitMono)
                 .autocorrectionDisabled()
                 .focused($nameFocused)
-                .accessibilityLabel("Variable name")
-            TextField("value", text: $value)
+                .accessibilityLabel(words.variableName)
+            TextField(words.valuePlaceholder, text: $value)
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .font(.orbitMono)
                 .autocorrectionDisabled()
-                .accessibilityLabel("Variable value")
+                .accessibilityLabel(words.variableValue)
             Button(action: onDone) { Image(systemName: "xmark") }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel(SessionSettingsPanel.cancel)
+                .accessibilityLabel(words.cancel)
         }
         .onSubmit(commit)
         #if os(macOS)
@@ -799,7 +815,7 @@ private struct SessionNewVariableRow: View {
     private func commit() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return onDone() }
-        if let problem = SessionSettingsPanel.nameProblem(trimmed) {
+        if let problem = SessionSettingsPanel.nameProblem(trimmed, l10n: l10n) {
             app.showToast(problem, tone: .error)
             return
         }
@@ -813,6 +829,8 @@ private struct SessionNewVariableRow: View {
 /// Return saves — even an unchanged name, which takes a project-managed title out of the project's hands —
 /// Esc puts the name back, leaving the field saves a changed one. ⋯ Rename… focuses it.
 private struct SessionNameField: View {
+    @Environment(\.l10n) private var l10n
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
     @Environment(AppModel.self) private var app
     let sessionID: String
     @State private var draft = ""
@@ -823,8 +841,8 @@ private struct SessionNameField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(SessionSettingsPanel.nameField)
-            TextField(SessionSettingsPanel.nameField, text: $draft)
+            Text(words.nameField)
+            TextField(words.nameField, text: $draft)
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
@@ -882,9 +900,12 @@ private struct MachineStatusDot: View {
 
 struct SessionMachinePicker: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let model: SessionSettingsModel
     let column: Bool
     @State private var destination: SessionMoveMachine?
+
+    private var words: SessionSettingsPanel.Words { .init(l10n) }
 
     var body: some View {
         Group {
@@ -901,34 +922,34 @@ struct SessionMachinePicker: View {
                         choices
                     } header: {
                         if let name = model.detail?.workspace?.name {
-                            Text("Machines in \(name)")
+                            Text(l10n.t(OrbitL10n.Sessions.consoleSettingsMachinesIn, ["workspace": .text(name)]))
                         }
                     } footer: {
-                        Text(SessionSettingsPanel.machinePickerFooter)
+                        Text(words.machinePickerFooter)
                     }
                 }
                 #if os(iOS)
                 .listStyle(.insetGrouped)
                 #endif
-                .navigationTitle(SessionSettingsPanel.machine)
+                .navigationTitle(words.machine)
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
             }
         }
         .task { await model.refreshMachineTargets() }
-        .alert(destination.map { SessionSettingsPanel.moveTitle($0.runnerName) } ?? "",
+        .alert(destination.map { words.moveTitle($0.runnerName) } ?? "",
                isPresented: Binding(get: { destination != nil }, set: { if !$0 { destination = nil } }),
                presenting: destination) { machine in
-            Button(SessionSettingsPanel.cancel, role: .cancel) {}
-            Button(SessionSettingsPanel.move) { Task { await model.move(to: machine) } }
+            Button(words.cancel, role: .cancel) {}
+            Button(words.move) { Task { await model.move(to: machine) } }
                 .keyboardShortcut(.defaultAction)
         } message: { machine in
             let session = app.session(id: model.sessionID)
-            Text(SessionSettingsPanel.moveMessage(from: model.currentMachine?.runnerName ?? "",
-                                                  to: machine.runnerName, branch: model.moveTargets?.branch ?? session?.branch,
-                                                  claude: session?.engine == "claude"
-                                                      && model.currentMachine?.runnerId != machine.runnerId))
+            Text(words.moveMessage(from: model.currentMachine?.runnerName ?? "",
+                                   to: machine.runnerName, branch: model.moveTargets?.branch ?? session?.branch,
+                                   claude: session?.engine == "claude"
+                                       && model.currentMachine?.runnerId != machine.runnerId))
         }
     }
 
@@ -940,7 +961,7 @@ struct SessionMachinePicker: View {
             Text(error).foregroundStyle(.red)
         }
         if model.moving {
-            ProgressView(SessionSettingsPanel.moving)
+            ProgressView(words.moving)
         }
         ForEach(model.moveTargets?.machines ?? []) { machine in
             machineRow(machine)
@@ -962,7 +983,7 @@ struct SessionMachinePicker: View {
             MachineStatusDot(online: machine.runnerOnline)
             VStack(alignment: .leading, spacing: 3) {
                 Text(machine.runnerName)
-                if let status = SessionSettingsPanel.machineStatus(machine) {
+                if let status = words.machineStatus(machine) {
                     Text(status).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 if !machine.current, model.moveTargets?.machineReason == nil, let reason = machine.reason {
