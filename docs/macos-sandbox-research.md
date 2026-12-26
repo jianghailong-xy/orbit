@@ -712,6 +712,26 @@ Load is not needed. `screencapture -D 1` works when Tart's agent starts it, as i
 session's sparse checkout were then copied in by hand with `orbit sandbox cp`, and `swift test` of OrbitKit ran through `bg_run {sandbox}` (`bgj_00626fdc408e`): 7,313 tests, 5 skipped, 0 failures, exit 0; build 91 s, tests 62 s.
 Meanwhile the Mac had a load of at most 4.1, at least 24.1 GiB free (25.6 at the start), an unchanged 2.6 GiB of swap and at least 58% of its memory free, with 6.5 GiB resident in the VM's processes. The guest used 7 MiB of swap at the end.
 
+**A heavy build starves the heartbeat** (2026-12-26). A `swift test` on a seeded checkout lost its sandbox in the build: three heartbeats of 5 s each timed out (`AGENT_OFFLINE`), though nothing says that the guest had stopped. Each heartbeat starts processes through
+Tart's guest agent, which run at priority 20. The build runs under `orbit-mac-agent`, whose `ProcessType` is `Interactive`, at priority 31. One `status`, asked every second in lab copies of production's clean state (4 vCPUs, 4 GiB, one VM at a time):
+
+| In the guest | Runs | Median | Slowest |
+| --- | --- | --- | --- |
+| `swift build --build-tests` or `swift test`, load 25 to 32 | 11 | 0.4–0.6 s | 2.7–9.9 s |
+| The same build under `taskpolicy -c utility`, which is priority 20 (`bgj_85b7cf55abfb`) | 2 | 0.33, 0.36 s | 0.67 s |
+| 32 busy processes, at priority 31 and at 20 | 1 each | 1.3, 0.34 s | 2.1, 0.67 s |
+| The build beside 64 busy processes, load 85 (`bgj_2ba27c2caabe`) | 2 | 1.4 s | 3.0, 3.7 s |
+
+- **The guest did not freeze.** A 50 ms ticker in it was late by at most 1.05 s, and it always came back by itself. The loss itself was not reproduced: the nearest was 9.9 s and then 7.6 s in a row.
+- **Not Spotlight, not the host.** Indexing is off on the guest's volume, and it made no difference whether the marker file was kept. The Mac's memory pressure stayed normal. The longest silences came with the guest's memory at its lowest, so a shortage may add to them.
+- **`nice` changes nothing here.** The priority stays at 31.
+- **What changed:** the channel now gives a guest up after 60 s without an answer (`a6f4a4e25e`; [what it means](sandbox-operations.md#productions-mac-and-its-limits)). `ProcessType` `Interactive` for Tart's agent too should remove the cause. It needs a new image and has not been tried.
+- **Do not run a VM made from production's clean state in the lab while the canary restores it.** macOS refused the second restore (`VZErrorDomain Code=12`), and macOS creates were refused for a minute.
+
+The new limit in production: four `swift test` runs, one of them beside 64 busy processes, passed with 7,314 tests, 5 skipped, 0 failures, and no guest was lost (`bgj_cbcd9bd4bb8c`, `bgj_c7bc19803d2f`; slowest `status` 2.9 s, longest silence 6.6 s, so the old rule would have kept them too).
+With the guest agent suspended for 30 s the guest was silent for 32.9 s and was kept. With it suspended for good the guest was given up after 65 s, and the slot was free 2 s later (`bgj_7d85be3fa7c2`).
+The files were copied in with `orbit sandbox cp`, not seeded by a runner.
+
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |
