@@ -1421,6 +1421,7 @@
   "composerAttachFileTooLarge": "File exceeds the 25MB limit",
   "composerUploadImageFailed": "Couldn't upload the image",
   "composerUploadFileFailed": "Couldn't upload the file",
+  "composerUploadUnreadable": "This file can't be read any more. Save a copy and attach that.",
   "composerUploadFailed": "Upload failed — {name}: {reason}",
   "composerUploadsUnfinished": "Retry or remove failed uploads before sending.",
   "composerSavedCopyGone": "Select the file again; its saved copy is unavailable.",

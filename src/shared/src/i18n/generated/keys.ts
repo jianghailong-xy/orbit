@@ -4457,6 +4457,7 @@ export interface MessageParams {
   "sessions.composerAttachFileTooLarge": undefined;
   "sessions.composerUploadImageFailed": undefined;
   "sessions.composerUploadFileFailed": undefined;
+  "sessions.composerUploadUnreadable": undefined;
   "sessions.composerUploadFailed": { name: string; reason: string };
   "sessions.composerUploadsUnfinished": undefined;
   "sessions.composerSavedCopyGone": undefined;

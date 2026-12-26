@@ -4456,6 +4456,7 @@ export const messages: Messages = {
   "sessions.composerAttachFileTooLarge": [["text","File exceeds the 25MB limit"]],
   "sessions.composerUploadImageFailed": [["text","Couldn't upload the image"]],
   "sessions.composerUploadFileFailed": [["text","Couldn't upload the file"]],
+  "sessions.composerUploadUnreadable": [["text","This file can't be read any more. Save a copy and attach that."]],
   "sessions.composerUploadFailed": [["text","Upload failed — "],["arg","name"],["text",": "],["arg","reason"]],
   "sessions.composerUploadsUnfinished": [["text","Retry or remove failed uploads before sending."]],
   "sessions.composerSavedCopyGone": [["text","Select the file again; its saved copy is unavailable."]],

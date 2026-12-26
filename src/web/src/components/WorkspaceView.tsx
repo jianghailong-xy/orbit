@@ -821,6 +821,7 @@ import {
   withPendingSend,
 } from '../lib/pendingSend';
 import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer, stopSession } from '../lib/stopAnswer';
+import { uploadFailureReason } from '../lib/uploadFailure';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -18618,7 +18619,7 @@ export function useComposerImages(
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         message.error(
           t(isInlineImage ? 'sessions.composerUploadImageFailed' : 'sessions.composerUploadFileFailed'),
-          (e as Error).message,
+          await uploadFailureReason(e, file, t),
         );
       }
     },

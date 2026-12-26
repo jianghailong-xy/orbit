@@ -4456,6 +4456,7 @@ export const messages: Messages = {
   "sessions.composerAttachFileTooLarge": [["text","文件超过 25MB 上限"]],
   "sessions.composerUploadImageFailed": [["text","无法上传图片"]],
   "sessions.composerUploadFileFailed": [["text","无法上传文件"]],
+  "sessions.composerUploadUnreadable": [["text","无法再读取此文件。请另存一份副本，然后附加该副本。"]],
   "sessions.composerUploadFailed": [["text","上传失败 — "],["arg","name"],["text","："],["arg","reason"]],
   "sessions.composerUploadsUnfinished": [["text","请先重试或移除上传失败的附件，再发送。"]],
   "sessions.composerSavedCopyGone": [["text","请重新选择该文件；已保存的副本不可用。"]],

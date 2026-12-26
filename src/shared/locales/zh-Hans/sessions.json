@@ -1421,6 +1421,7 @@
   "composerAttachFileTooLarge": "文件超过 25MB 上限",
   "composerUploadImageFailed": "无法上传图片",
   "composerUploadFileFailed": "无法上传文件",
+  "composerUploadUnreadable": "无法再读取此文件。请另存一份副本，然后附加该副本。",
   "composerUploadFailed": "上传失败 — {name}：{reason}",
   "composerUploadsUnfinished": "请先重试或移除上传失败的附件，再发送。",
   "composerSavedCopyGone": "请重新选择该文件；已保存的副本不可用。",
