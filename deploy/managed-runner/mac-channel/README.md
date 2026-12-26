@@ -107,10 +107,21 @@ cp org.orbit.mac-channel.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.orbit.mac-channel.plist
 ```
 
-Then bake each profile's image. It fetches about 30 GB, and stops if the disk reaches `minFreeBytes`:
+Then bake each profile's image. It fetches about 30 GB, and stops if the disk reaches `minFreeBytes`. The request must come from
+an address in `allowPeers`, so not from the Mac itself. From a machine that reaches both over SSH, this keeps the token out of
+command lines and logs:
 
 ```bash
-curl -X POST -H "Authorization: Bearer $(cat ~/orbit-mac-channel/operator-token)" http://10.66.0.5:7400/v1/images/sha256:…/bake
+ssh orbit-vm@10.66.0.5 'printf "Authorization: Bearer "; cat orbit-mac-channel/operator-token' |
+  ssh root@10.66.0.4 'curl -sS -H @- -X POST http://10.66.0.5:7400/v1/images/sha256:…/bake'
+```
+
+To take the channel off the Mac, first turn off `sandbox.macos` ([sandbox operations](../../../docs/sandbox-operations.md#turning-off-macos-sandboxes)).
+Then stop it, which deletes its machines, and remove its LaunchAgent:
+
+```bash
+launchctl bootout gui/$(id -u)/org.orbit.mac-channel
+rm ~/Library/LaunchAgents/org.orbit.mac-channel.plist
 ```
 
 ## Tests
