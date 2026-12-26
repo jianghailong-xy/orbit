@@ -464,9 +464,9 @@ export class ShareLinksService {
     const route = await this.prisma.managedSandboxRoute.updateMany({
       where: {
         id,
-        OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId, deletedAt: null } }],
         visibility: 'PUBLIC',
         revokedAt: null,
+        OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
       },
       data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
     });
@@ -482,9 +482,9 @@ export class ShareLinksService {
       this.prisma.managedSandboxRoute.updateMany({
         where: {
           id: { in: unique },
-          OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId, deletedAt: null } }],
           visibility: 'PUBLIC',
           revokedAt: null,
+          OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
         },
         data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
       }),

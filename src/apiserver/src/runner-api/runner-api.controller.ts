@@ -300,6 +300,7 @@ import { modelRoutingEnabled } from '../common/model-routing-switch';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import { claimPermissionMode, claimPermissionModeLogLine, configTurnSubstitution } from '../queue/claim-permission-mode';
 import { QueueService } from '../queue/queue.service';
+import { sessionsLastRunElsewhere } from '../queue/ran-elsewhere';
 import { approvalRequestEvent, RealtimeService, type RestatedSeqs } from '../realtime/realtime.service';
 import { PushService } from '../push/push.service';
 import { CreateTaskBatchItemDto } from '../tasks/dto';
@@ -5238,6 +5239,11 @@ export class RunnerApiController {
         maxSeqs.set(row.session_id, Number(row.max));
       }
     }
+    const ranElsewhere = await sessionsLastRunElsewhere(
+      this.prisma,
+      reclaimable.filter((s) => s.engine == null || s.engine === AgentProvider.CLAUDE).map((s) => s.id),
+      runner.id,
+    );
     // A legacy session may be visible to reclaim before its first claim stamps the active pair.
     // Read those pairs once per page. Reclaim is a snapshot and does not stamp them.
     const unstampedWorkspaces = [...new Set(reclaimable.flatMap(s =>
@@ -5471,6 +5477,8 @@ export class RunnerApiController {
         title: s.title,
         sessionUuid: runtime.sessionUuid,
         maxSeq: maxSeqs.get(s.id) ?? 0,
+        // cf. the claim path: a transcript the runner holds from before the session ran on another is not resumed.
+        ...(provider === AgentProvider.CLAUDE && ranElsewhere.has(s.id) ? { ranElsewhere: true } : {}),
         // cf. the claim path: a handoff its new conversation has not taken yet is seeded again.
         ...(s.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(s.seedFromRecord) } : {}),
         // cf. the claim path: non-null = import PENDING, and the runner performs the import step

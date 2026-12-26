@@ -82,11 +82,12 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(cap.turnedOn.preferences?.sandboxesEnabled, true)
         XCTAssertEqual(cap.sandboxes.count, 6)
 
-        // History order: Running/Pending -> Stopped/Cancelled -> Failed -> Deleted (newest first within each).
+        // History order: running and pending, then every ended one (newest first within each).
         let ordered = AccountSandboxes.orderedHistory(cap.sandboxes)
-        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "CANCELLED", "STOPPED", "FAILED", "PURGED"])
+        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "CANCELLED", "FAILED", "STOPPED", "PURGED"])
         XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("STOPPED"))
-        XCTAssertLessThan(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("FAILED"))
+        XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("FAILED"))
+        XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("PURGED"))
         XCTAssertEqual(AccountSandboxes.dotKind("CANCELLED"), .stopped)
         XCTAssertTrue(AccountSandboxes.settledStates.contains("CANCELLED"))
 

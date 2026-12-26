@@ -62,7 +62,7 @@ describe('sandbox-account-page', () => {
     assert.throws(() => parseAccountSandboxPageQuery({ month: '2026-1' }), BadRequestException);
   });
 
-  it('pages across all four state groups in exact order with createdAt DESC, id DESC tie-breaking', async () => {
+  it('pages active sandboxes first, then every ended one by date, in exact order with createdAt DESC, id DESC tie-breaking', async () => {
     type Row = { id: string; state: ManagedSandboxState; createdAt: Date };
     const t1 = new Date('2026-12-05T10:00:00.000Z');
     const t2 = new Date('2026-12-05T12:00:00.000Z');
@@ -111,12 +111,12 @@ describe('sandbox-account-page', () => {
     } while (cursor !== null);
 
     assert.equal(pages, 3);
-    assert.deepEqual(visited, [idC, idB, idD, idE, idF, idA]);
+    assert.deepEqual(visited, [idC, idB, idF, idD, idA, idE]);
     assert.equal(sandboxHistoryGroup('QUEUED'), 0);
     assert.equal(sandboxHistoryGroup('STOPPED'), 1);
     assert.equal(sandboxHistoryGroup('CANCELLED'), 1);
-    assert.equal(sandboxHistoryGroup('FAILED'), 2);
-    assert.equal(sandboxHistoryGroup('PURGED'), 3);
+    assert.equal(sandboxHistoryGroup('FAILED'), 1);
+    assert.equal(sandboxHistoryGroup('PURGED'), 1);
   });
 
   it('returns empty page and null cursor when there are no sandboxes', async () => {

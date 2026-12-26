@@ -199,6 +199,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
 | S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
 | S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). On 2026-12-06 the owner dropped the per-row History button and the `⋯` menu, showing each sandbox's total core-hours (`GET /sandboxes/usage`'s `sandboxes`) on the right instead. |
+| S38 | Ended sandboxes go by date | The owner, 2026-12-26: under All sandboxes only the running ones stay on top; stopped, cancelled, failed and deleted ones are one list, newest first by when they were made. Before, deleted ones came last (S27), so a macOS, Windows or Android sandbox, whose files go when it stops, was at the bottom the moment it ended. |
 
 ## Owner decision (2026-12-04): no room is a queue
 
@@ -1089,7 +1090,7 @@ secret.
     (`GET /sandboxes/account/page`, cursor-paginated 50 at a time on demand when opened and loaded automatically while
     scrolling with a Show more fallback, while the page's live poll reads only `?scope=active` plus the total count;
     `GET /sandboxes/account` remains for full reads), ordered running (and on
-    their way), stopped and cancelled, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
+    their way), then every ended one however it ended (S38), newest first within each. Each row has its purpose, its state with its reason
     (a failed one its failure, without the state or code it starts with; a deleted one the date and reason its storage
     went), the time left or the purge date, its disk, its operating system's logo and name, and its image in the short form; and its total core-hours over all
     its runs (from the page's per-row `coreHours` / `GET /sandboxes/usage`'s `sandboxes`, 0 for one that never ran), with
