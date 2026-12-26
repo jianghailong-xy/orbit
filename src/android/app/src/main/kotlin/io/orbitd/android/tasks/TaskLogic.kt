@@ -212,13 +212,18 @@ fun resolvedRunState(session: JsonObject): String? {
         else -> null
     }
 }
+/** Where a run stands for the task it carries (web isTaskRunGoing): a held session whose phase is RUNNING is running, also between turns
+ * while a background job or a sub-agent goes on. [resolvedRunState] reads that session as parked, which is right for its conversation and
+ * not for its task. */
+fun taskRunState(session: JsonObject): String? =
+    if (SessionFacts.phase(session) == "RUNNING" && SessionFacts.released(session) == false) "RUNNING" else resolvedRunState(session)
 private val RUN_STATES = setOf("QUEUED", "RUNNING", "AWAITING_INPUT", "INTERRUPTED", "SUCCEEDED", "FAILED", "ENDED")
 
 object TaskListLogic {
     fun isRunning(task: JsonObject): Boolean = task.flag("running") ||
-        task.objects("sessions").any { resolvedRunState(it) == "RUNNING" }
+        task.objects("sessions").any { taskRunState(it) == "RUNNING" }
     fun isQueued(task: JsonObject): Boolean = !isRunning(task) &&
-        (task.flag("queued") || task.objects("sessions").any { resolvedRunState(it) == "QUEUED" })
+        (task.flag("queued") || task.objects("sessions").any { taskRunState(it) == "QUEUED" })
     fun isBusy(task: JsonObject) = isRunning(task) || isQueued(task)
     fun isBlocked(task: JsonObject): Boolean = task.flag("blocked") ||
         task.text("dependencyState") in setOf("BLOCKED", "BLOCKED_FAILED") ||
@@ -707,7 +712,7 @@ object TaskRunHandoff {
     data class Entry(val kind: EntryKind, val label: String, val sessionId: String?)
     /** The live run wins over `status`, which lags. */
     fun entry(task: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): Entry {
-        val busy = task.objects("sessions").firstOrNull { it.text("status") == "RUNNING" || it.text("status") == "PENDING" }
+        val busy = TaskDetailLogic.liveRun(task)
         if (task.flag("running") || task.flag("queued") || busy != null) return Entry(EntryKind.OPEN_RUN, openTheRun(l10n), busy?.text("id"))
         return if (task.text("status") == "FAILED") Entry(EntryKind.RETRY, l10n.t(Common.retry), null)
             else Entry(EntryKind.RUN, l10n.t(Projects.taskRunRun), null)

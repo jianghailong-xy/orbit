@@ -50,14 +50,14 @@ fun TaskDetailLogic.elapsedLabel(iso: String?, now: Instant = Instant.now(), l10
 /** The run going now: running first, else queued. Null when nothing is moving. */
 fun TaskDetailLogic.liveRun(task: JsonObject): JsonObject? {
     val sessions = task.objects("sessions")
-    return sessions.firstOrNull { resolvedRunState(it) == "RUNNING" } ?: sessions.firstOrNull { resolvedRunState(it) == "QUEUED" }
+    return sessions.firstOrNull { taskRunState(it) == "RUNNING" } ?: sessions.firstOrNull { taskRunState(it) == "QUEUED" }
 }
 
 /** The status pill, with how long the run has been going while one is. */
 fun TaskDetailLogic.headPill(task: JsonObject, now: Instant = Instant.now(), l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskPill {
     val pill = TaskListLogic.pill(task, l10n)
     if (pill.kind != PillKind.RUNNING) return pill
-    val started = task.objects("sessions").firstOrNull { resolvedRunState(it) == "RUNNING" }?.text("createdAt")
+    val started = task.objects("sessions").firstOrNull { taskRunState(it) == "RUNNING" }?.text("createdAt")
     val elapsed = elapsedLabel(started, now, l10n) ?: return pill
     return TaskPill(PillKind.RUNNING, "${pill.label} · $elapsed")
 }

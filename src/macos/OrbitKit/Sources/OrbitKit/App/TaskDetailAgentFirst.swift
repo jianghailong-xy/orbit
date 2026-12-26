@@ -154,8 +154,8 @@ extension TaskDetailLogic {
     /// The run going now: running first, else queued. Nil when nothing is moving.
     public static func liveRun(_ task: TaskItem) -> SessionRef? {
         let sessions = task.sessions ?? []
-        return sessions.first { $0.resolvedRunState == .running }
-            ?? sessions.first { $0.resolvedRunState == .queued }
+        return sessions.first { $0.taskRunState == .running }
+            ?? sessions.first { $0.taskRunState == .queued }
     }
 
     /// The status pill, with how long the run has been going while one is: one status, not an Open
@@ -163,7 +163,7 @@ extension TaskDetailLogic {
     public static func headPill(_ task: TaskItem, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill {
         let pill = TaskListLogic.pill(task, l10n: l10n)
         guard pill.kind == .running,
-              let started = (task.sessions ?? []).first(where: { $0.resolvedRunState == .running })?.createdAt,
+              let started = (task.sessions ?? []).first(where: { $0.taskRunState == .running })?.createdAt,
               let elapsed = elapsedLabel(started, now: now, l10n: l10n) else { return pill }
         return TaskPill(kind: .running, label: "\(pill.label) · \(elapsed)")
     }
