@@ -60,7 +60,7 @@ const (
 	RestoreFailed     = "RESTORE_FAILED"     // the clean state did not come back as it was saved
 	GuestCheckFailed  = "GUEST_CHECK_FAILED" // the clock or the public network
 	NetworkUnconfined = "NETWORK_UNCONFINED" // the guest reached a private target
-	AgentOffline      = "AGENT_OFFLINE"      // three heartbeats missed, or the agent started again
+	AgentOffline      = "AGENT_OFFLINE"      // no answer for SilenceLimit, or the agent started again
 	DiskFull          = "DISK_FULL"          // the host's disk is at its floor
 	VMExit            = "VM_EXIT"            // the VM ended by itself
 	HelperExit        = "HELPER_EXIT"        // the network filter ended

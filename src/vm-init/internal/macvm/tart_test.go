@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -56,7 +58,8 @@ check-network) echo '{"ok":true}' ;;
 screenshot) [ ! -e "$TART_HOME/screenshot-fails" ] || { echo 'capture could not create an image' >&2; echo 'the screenshot failed' >&2; exit 125; }
   echo 'it may be incomplete' >&2; printf '\211PNG\r\n\032\nrest' ;;
 attach) sleep 600 ;;
-status) echo '{"utc":"2026-12-25T00:00:00Z"}' ;;
+status) [ ! -e "$TART_HOME/status-hangs" ] || { echo $$ >> "$TART_HOME/hung"; exec sleep 600; }
+  echo '{"utc":"2026-12-25T00:00:00Z"}' ;;
 esac
 `
 
@@ -359,6 +362,36 @@ func TestTartExecStdinEnd(t *testing.T) {
 		if code != 3 || err != nil || out.String() != "hello" || errw.String() != "partial" {
 			t.Errorf("%s stdin: code %d, %v, out %q, err %q", name, code, err, out.String(), errw.String())
 		}
+	}
+}
+
+// A status that runs into its limit, or whose machine ends, takes its process with it.
+func TestTartHungStatus(t *testing.T) {
+	t.Parallel()
+	f := newFakeTart(t)
+	if err := os.WriteFile(filepath.Join(f.home, "status-hangs"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHost(f.Tart, "", Clean{}, f.home, log.New(io.Discard, "", 0))
+	h.HeartbeatEvery, h.AnswerLimit, h.SilenceLimit = 20*time.Millisecond, 500*time.Millisecond, 1200*time.Millisecond
+	p := f.start(t, "m1")
+	m := &Machine{h: h, name: "m1"}
+	if got := m.watchUntil(context.Background(), p); got == nil || got.Reason != AgentOffline {
+		t.Fatalf("a silent guest: %v", got)
+	}
+	time.Sleep(300 * time.Millisecond) // the last one is killed as the watch ends
+	b, _ := os.ReadFile(filepath.Join(f.home, "hung"))
+	pids := strings.Fields(string(b))
+	if len(pids) < 2 {
+		t.Fatalf("%d statuses were asked", len(pids))
+	}
+	for _, s := range pids {
+		if pid, _ := strconv.Atoi(s); syscall.Kill(pid, 0) == nil {
+			t.Errorf("the status's process %s is left", s)
+		}
+	}
+	if err := f.Stop(context.Background(), "m1"); err != nil {
+		t.Error(err)
 	}
 }
 
