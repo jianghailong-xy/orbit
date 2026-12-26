@@ -18,7 +18,7 @@ struct TaskEvidenceBody: View {
         let counts = TaskDetailLogic.evidenceCounts(row, l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             if !summary.isEmpty {
-                Text(summary).font(.orbitSubtext).lineLimit(6)
+                Text(summary).font(.orbitSubtext).lineLimit(6).fixedSize(horizontal: false, vertical: true)
             }
             TaskEvidenceChecks(row: row) { $0.succeeded == false }
             if !gaps.isEmpty {
